@@ -114,7 +114,7 @@ impl Interpreter {
             if args.len() == 1 && self.buf_coercion_keeps(name, &value) {
                 return Ok(value);
             }
-            return Ok(Self::build_native_buf_value(Symbol::intern(name), args));
+            return Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_buf_value(Symbol::intern(name), args));
         }
         let coerced = match name {
             // `Rat($x)` / `FatRat($x)` / `Complex($x)` delegate to the method

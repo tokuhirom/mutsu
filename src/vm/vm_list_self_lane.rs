@@ -65,7 +65,7 @@ impl Interpreter {
         }
         let target = self.stack.last()?;
         let is_match = target.is_lazy_match_value();
-        if !is_match && !Self::is_plain_list_self_receiver(target) {
+        if !is_match && !is_plain_list_self_receiver(target) {
             return None;
         }
         let target = target.clone();
@@ -98,20 +98,20 @@ impl Interpreter {
         self.has_user_method_of(class, name)
             || self.has_user_method_of(class, crate::sym!("iterator"))
     }
+}
 
-    /// Whether `target` is a `List` / `Array` whose `.list` is itself: not
-    /// itemized, shaped or lazy, with no type metadata and no composed role.
-    // Cost: O(1).
-    fn is_plain_list_self_receiver(target: &Value) -> bool {
-        let ValueView::Array(items, kind) = target.view() else {
-            return false;
-        };
-        matches!(
-            kind,
-            crate::value::ArrayKind::List | crate::value::ArrayKind::Array
-        ) && !items.is_lazy()
-            && !items.has_type_meta()
-            && !items.composition.is_composed()
-            && !crate::runtime::utils::is_shaped_array(target)
-    }
+/// Whether `target` is a `List` / `Array` whose `.list` is itself: not
+/// itemized, shaped or lazy, with no type metadata and no composed role.
+// Cost: O(1).
+fn is_plain_list_self_receiver(target: &Value) -> bool {
+    let ValueView::Array(items, kind) = target.view() else {
+        return false;
+    };
+    matches!(
+        kind,
+        crate::value::ArrayKind::List | crate::value::ArrayKind::Array
+    ) && !items.is_lazy()
+        && !items.has_type_meta()
+        && !items.composition.is_composed()
+        && !crate::runtime::utils::is_shaped_array(target)
 }

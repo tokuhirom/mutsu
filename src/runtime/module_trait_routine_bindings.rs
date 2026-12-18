@@ -39,7 +39,7 @@ impl Interpreter {
                 };
                 self.env
                     .get_sym(*key)
-                    .is_some_and(|value| Self::is_composed_routine_named(value, bare))
+                    .is_some_and(|value| is_composed_routine_named(value, bare))
             })
             .collect();
         for key in stale {
@@ -47,17 +47,18 @@ impl Interpreter {
         }
     }
 
-    /// Whether `value` is the routine `name` itself, seen with the roles a
-    /// trait composed into it: a `Mixin` over a `Sub` of that name whose
-    /// identity cell records the composition.
-    // Cost: O(1).
-    fn is_composed_routine_named(value: &Value, name: &str) -> bool {
-        let ValueView::Mixin(inner, _) = value.view() else {
-            return false;
-        };
-        let ValueView::Sub(data) = inner.view() else {
-            return false;
-        };
-        data.name.resolve() == name && data.routine_cell.get().is_some()
-    }
+}
+
+/// Whether `value` is the routine `name` itself, seen with the roles a
+/// trait composed into it: a `Mixin` over a `Sub` of that name whose
+/// identity cell records the composition.
+// Cost: O(1).
+fn is_composed_routine_named(value: &Value, name: &str) -> bool {
+    let ValueView::Mixin(inner, _) = value.view() else {
+        return false;
+    };
+    let ValueView::Sub(data) = inner.view() else {
+        return false;
+    };
+    data.name.resolve() == name && data.routine_cell.get().is_some()
 }

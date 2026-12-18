@@ -189,34 +189,6 @@ impl Interpreter {
         }
     }
 
-    fn wrap_in_begin_time(inner: RuntimeError, phaser: &str) -> RuntimeError {
-        let inner_exception = inner
-            .exception
-            .as_ref()
-            .map(|e| e.as_ref().clone())
-            .unwrap_or_else(|| Value::str(inner.message.to_string()));
-        let msg = format!(
-            "An exception occurred while evaluating a {}\nException details:\n  {}",
-            phaser, inner.message
-        );
-        let mut attrs = ValueMap::default();
-        attrs.insert("message".to_string(), Value::str(msg));
-        attrs.insert("exception".to_string(), inner_exception);
-        RuntimeError::typed("X::Comp::BeginTime", attrs)
-    }
-
-    // Cost: O(1) amortized, on every `run_inner`/`run_reuse` entry (the label
-    // table is built once per chunk -- `CompiledCode::duplicate_label`).
-    fn validate_labels(code: &CompiledCode) -> Result<(), RuntimeError> {
-        match code.duplicate_label() {
-            Some(label_name) => Err(RuntimeError::new(format!(
-                "X::Redeclaration: Label '{}' already declared",
-                label_name
-            ))),
-            None => Ok(()),
-        }
-    }
-
     /// Run the compiled bytecode. Always returns the interpreter back
     /// (even on error) so the caller can restore it.
     ///
@@ -277,9 +249,7 @@ impl Interpreter {
                     entry_let_saves_mark,
                     entry_test_assertion_depth,
                 );
-                Err(Self::vm_panic_error(panic_payload_message(
-                    payload.as_ref(),
-                )))
+                Err(vm_panic_error(panic_payload_message(payload.as_ref())))
             }
         }
     }
@@ -315,24 +285,9 @@ impl Interpreter {
                     entry_let_saves_mark,
                     entry_test_assertion_depth,
                 );
-                Err(Self::vm_panic_error(panic_payload_message(
-                    payload.as_ref(),
-                )))
+                Err(vm_panic_error(panic_payload_message(payload.as_ref())))
             }
         }
-    }
-
-    /// Build a catchable `X::AdHoc` error from a caught panic message.
-    pub(crate) fn vm_panic_error(message: String) -> RuntimeError {
-        let message = format!("Internal error: {message}");
-        let mut err = RuntimeError::new(message.clone());
-        let mut attrs = HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message));
-        err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::AdHoc"),
-            attrs,
-        )));
-        err
     }
 
     /// The exec loop, borrowing `&mut self` so the `catch_unwind` closure in
@@ -347,7 +302,7 @@ impl Interpreter {
         code: &CompiledCode,
         compiled_fns: &CompiledFns,
     ) -> Result<Option<Value>, RuntimeError> {
-        Self::validate_labels(code)?;
+        validate_labels(code)?;
         // Initialize local variable slots
         self.locals.refill_slots(code.locals.len());
         for (i, name) in code.locals.iter().enumerate() {
@@ -440,7 +395,7 @@ impl Interpreter {
                 if e.is_return() && self.routine_stack().is_empty() && self.nested_run_depth == 0 {
                     let inner_err = self.dead_return_error();
                     if self.control.check_phaser_depth > entry_check_phaser_depth {
-                        let wrapped = Self::wrap_in_begin_time(
+                        let wrapped = wrap_in_begin_time(
                             inner_err,
                             self.control
                                 .check_phaser_kinds
@@ -470,7 +425,7 @@ impl Interpreter {
                 // body as is, so the body can still catch it; the run that owns
                 // the region wraps whatever escapes it.
                 if self.control.check_phaser_depth > entry_check_phaser_depth {
-                    let wrapped = Self::wrap_in_begin_time(
+                    let wrapped = wrap_in_begin_time(
                         e,
                         self.control
                             .check_phaser_kinds
@@ -546,23 +501,6 @@ impl Interpreter {
         self.with_nested_registers(|me| me.run_inner_guarded(code, compiled_fns))
     }
 
-    /// Run `f` with fresh per-execution registers (stack/locals/call_frames/topic/
-    /// context flags reset to their `Interpreter::new` defaults), restoring the outer
-    /// registers afterwards and flagging `env_dirty` so the outer execution
-    /// re-syncs its locals from env. This is the in-place replacement for the old
-    /// `mem::take(self)` + `Interpreter::new` ping-pong: shared state (env, interpreter
-    /// fields, registry/io/output handles, gen-counted caches) is *not* reset, so
-    /// the nested work observes and mutates the same state. Used by `run_nested`
-    /// (single compiled block) and by the map/sort `run_reuse` loops (many
-    /// iterations sharing one fresh-register scope).
-    /// Identity fingerprint of a CompiledCode for resume-point validation.
-    /// A recorded `resume_ip` is only meaningful inside the code object whose
-    /// op array it indexes; the ops pointer distinguishes frames cheaply.
-    #[inline]
-    pub(crate) fn resume_code_fp(code: &CompiledCode) -> usize {
-        code.ops.as_ptr() as usize
-    }
-
     /// Take the recorded resume point if (and only if) it belongs to `code`.
     /// A mismatched fingerprint means the point was recorded in a different
     /// (typically callee) frame — resuming there would jump to an arbitrary
@@ -570,7 +508,7 @@ impl Interpreter {
     #[inline]
     pub(crate) fn take_resume_ip_for(&mut self, code: &CompiledCode) -> Option<usize> {
         match self.resume_ip {
-            Some((fp, ip)) if fp == Self::resume_code_fp(code) => {
+            Some((fp, ip)) if fp == resume_code_fp(code) => {
                 self.resume_ip = None;
                 Some(ip)
             }
@@ -590,7 +528,7 @@ impl Interpreter {
         code: &CompiledCode,
     ) -> Option<(String, Option<u32>)> {
         let (name, slot, fp) = self.topic_state.container_ref_var.take()?;
-        (fp == Self::resume_code_fp(code)).then(|| (name.as_str().to_string(), slot))
+        (fp == resume_code_fp(code)).then(|| (name.as_str().to_string(), slot))
     }
 
     pub(crate) fn with_nested_registers<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
@@ -798,7 +736,7 @@ impl Interpreter {
         mut seed: Option<(usize, Value)>,
     ) -> Result<(), RuntimeError> {
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
-        Self::validate_labels(code)?;
+        validate_labels(code)?;
         self.stack.clear();
         // Initialize local variable slots
         self.locals.resize_slots(code.locals.len());
@@ -910,7 +848,8 @@ impl Interpreter {
         if !crate::value::SubData::is_named_routine(data) {
             return data.id;
         }
-        let key = crate::runtime::Interpreter::callable_id_key_for_syms(data.package, data.name);
+        let key =
+            crate::runtime::runtime_var_meta::callable_id_key_for_syms(data.package, data.name);
         self.registration_callable_id(key)
             .map_or(data.id, |i| i as u64)
     }
@@ -1127,9 +1066,7 @@ impl Interpreter {
                     entry_let_saves_mark,
                     entry_test_assertion_depth,
                 );
-                Err(Self::vm_panic_error(panic_payload_message(
-                    payload.as_ref(),
-                )))
+                Err(vm_panic_error(panic_payload_message(payload.as_ref())))
             }
         }
     }
@@ -1176,10 +1113,10 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let given_depth = self.topic_state.inline_given_scopes.len();
         let result = self.run_range_polled_inner(code, start, end, compiled_fns, entry_poll);
-        if result
-            .as_ref()
-            .is_err_and(|e| !Self::is_await_park(e) && !Self::is_gather_take_limit_signal(e))
-        {
+        if result.as_ref().is_err_and(|e| {
+            !Self::is_await_park(e)
+                && !crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(e)
+        }) {
             self.unwind_inline_given_scopes(given_depth);
         }
         result
@@ -1560,38 +1497,10 @@ impl Interpreter {
     /// excluded (container-alias writeback, see `itemize_scalar_assign_result`),
     /// as are `&`-sigiled and internal `__mutsu_` names.
     pub(crate) fn itemize_scalar_store(name: &str, val: Value) -> Value {
-        if Self::name_is_itemize_exempt(name) {
+        if name_is_itemize_exempt(name) {
             return val;
         }
         Self::itemize_scalar_store_value(val)
-    }
-
-    /// True when the topic's current alias target is anything but a bare
-    /// (non-itemized) Array/Hash, i.e. it aliases a `Scalar` rather than a whole
-    /// `@`/`%` container. Elements and `$` variables hold scalars or itemized
-    /// aggregates; `given @a` aliases the bare container itself.
-    // Cost: O(1).
-    pub(crate) fn topic_holds_scalar(cur: &Value) -> bool {
-        let cur = if let ValueView::ContainerRef(cell) = cur.view() {
-            cell.load()
-        } else {
-            cur.clone()
-        };
-        match cur.view() {
-            ValueView::Array(_, kind) => kind.is_itemized(),
-            ValueView::Hash(_) => cur.hash_is_itemized(),
-            _ => true,
-        }
-    }
-
-    /// True when a name is exempt from scalar-store itemization: the topic, a
-    /// `&`-sigiled Callable binding, and the internal `__mutsu*` keys. Purely a
-    /// property of the name, so a caller binding the same name repeatedly (a
-    /// routine parameter, on every call) can settle it once -- see
-    /// `CompiledFunction::param_itemize_on_bind`.
-    #[inline]
-    pub(crate) fn name_is_itemize_exempt(name: &str) -> bool {
-        crate::param_bind_shape::name_is_itemize_exempt(name)
     }
 
     /// The value half of [`Self::itemize_scalar_store`], for a caller that has
@@ -1680,44 +1589,6 @@ impl Interpreter {
                 overrides.clone(),
             ),
             _ => val,
-        }
-    }
-
-    /// True when a scalar store is an identity restore: the incoming value is
-    /// the SAME backing array with the SAME kind the slot already holds (the
-    /// compiler-emitted hyper-func-op writeback re-storing an unmutated left
-    /// operand). Skipping itemization then preserves a `:=`-bound bare List —
-    /// re-storing what was read must not manufacture a Scalar container.
-    ///
-    /// A `:=`-bound slot holds its binding's holder (ADR-0097 §19); the
-    /// restore is compared against the value the holder binds.
-    pub(crate) fn is_identity_scalar_restore(current: &Value, val: &Value) -> bool {
-        if current.is_bound_decont_holder() || val.is_bound_decont_holder() {
-            return Self::is_identity_scalar_restore(
-                &current.deref_container(),
-                &val.deref_container(),
-            );
-        }
-        if let (ValueView::Array(cur, ck), ValueView::Array(new, nk)) = (current.view(), val.view())
-        {
-            crate::gc::Gc::ptr_eq(&cur, &new) && ck == nk
-        } else {
-            false
-        }
-    }
-
-    /// The rvalue produced by a *scalar* assignment expression is the itemized
-    /// container value, so a following list context sees it as one element:
-    /// `@p = ($x = 3, 4)` gives `((3,4),)`. `@`/`%`/`&` names keep their value.
-    ///
-    /// The topic `$_` is excluded: when it aliases a whole container (`given @a {
-    /// .=reverse }`) the assignment writes back through the alias, and itemizing
-    /// the result would wrap the container written back to `@a`.
-    pub(crate) fn itemize_scalar_assign_result(name: &str, val: Value) -> Value {
-        if name.starts_with('@') || name.starts_with('%') || name.starts_with('&') || name == "_" {
-            val
-        } else {
-            Self::itemize_value(val)
         }
     }
 
@@ -1821,6 +1692,126 @@ impl Interpreter {
             return Ok(deitemized);
         }
         self.try_compiled_method_or_interpret(val, "list", vec![])
+    }
+}
+
+fn wrap_in_begin_time(inner: RuntimeError, phaser: &str) -> RuntimeError {
+    let inner_exception = inner
+        .exception
+        .as_ref()
+        .map(|e| e.as_ref().clone())
+        .unwrap_or_else(|| Value::str(inner.message.to_string()));
+    let msg = format!(
+        "An exception occurred while evaluating a {}\nException details:\n  {}",
+        phaser, inner.message
+    );
+    let mut attrs = ValueMap::default();
+    attrs.insert("message".to_string(), Value::str(msg));
+    attrs.insert("exception".to_string(), inner_exception);
+    RuntimeError::typed("X::Comp::BeginTime", attrs)
+}
+
+// Cost: O(1) amortized, on every `run_inner`/`run_reuse` entry (the label
+// table is built once per chunk -- `CompiledCode::duplicate_label`).
+fn validate_labels(code: &CompiledCode) -> Result<(), RuntimeError> {
+    match code.duplicate_label() {
+        Some(label_name) => Err(RuntimeError::new(format!(
+            "X::Redeclaration: Label '{}' already declared",
+            label_name
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Build a catchable `X::AdHoc` error from a caught panic message.
+pub(crate) fn vm_panic_error(message: String) -> RuntimeError {
+    let message = format!("Internal error: {message}");
+    let mut err = RuntimeError::new(message.clone());
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message));
+    err.exception = Some(Box::new(Value::make_instance(
+        Symbol::intern("X::AdHoc"),
+        attrs,
+    )));
+    err
+}
+
+/// Run `f` with fresh per-execution registers (stack/locals/call_frames/topic/
+/// context flags reset to their `Interpreter::new` defaults), restoring the outer
+/// registers afterwards and flagging `env_dirty` so the outer execution
+/// re-syncs its locals from env. This is the in-place replacement for the old
+/// `mem::take(self)` + `Interpreter::new` ping-pong: shared state (env, interpreter
+/// fields, registry/io/output handles, gen-counted caches) is *not* reset, so
+/// the nested work observes and mutates the same state. Used by `run_nested`
+/// (single compiled block) and by the map/sort `run_reuse` loops (many
+/// iterations sharing one fresh-register scope).
+/// Identity fingerprint of a CompiledCode for resume-point validation.
+/// A recorded `resume_ip` is only meaningful inside the code object whose
+/// op array it indexes; the ops pointer distinguishes frames cheaply.
+#[inline]
+pub(crate) fn resume_code_fp(code: &CompiledCode) -> usize {
+    code.ops.as_ptr() as usize
+}
+
+/// True when the topic's current alias target is anything but a bare
+/// (non-itemized) Array/Hash, i.e. it aliases a `Scalar` rather than a whole
+/// `@`/`%` container. Elements and `$` variables hold scalars or itemized
+/// aggregates; `given @a` aliases the bare container itself.
+// Cost: O(1).
+pub(crate) fn topic_holds_scalar(cur: &Value) -> bool {
+    let cur = if let ValueView::ContainerRef(cell) = cur.view() {
+        cell.load()
+    } else {
+        cur.clone()
+    };
+    match cur.view() {
+        ValueView::Array(_, kind) => kind.is_itemized(),
+        ValueView::Hash(_) => cur.hash_is_itemized(),
+        _ => true,
+    }
+}
+
+/// True when a name is exempt from scalar-store itemization: the topic, a
+/// `&`-sigiled Callable binding, and the internal `__mutsu*` keys. Purely a
+/// property of the name, so a caller binding the same name repeatedly (a
+/// routine parameter, on every call) can settle it once -- see
+/// `CompiledFunction::param_itemize_on_bind`.
+#[inline]
+pub(crate) fn name_is_itemize_exempt(name: &str) -> bool {
+    crate::param_bind_shape::name_is_itemize_exempt(name)
+}
+
+/// True when a scalar store is an identity restore: the incoming value is
+/// the SAME backing array with the SAME kind the slot already holds (the
+/// compiler-emitted hyper-func-op writeback re-storing an unmutated left
+/// operand). Skipping itemization then preserves a `:=`-bound bare List —
+/// re-storing what was read must not manufacture a Scalar container.
+///
+/// A `:=`-bound slot holds its binding's holder (ADR-0097 §19); the
+/// restore is compared against the value the holder binds.
+pub(crate) fn is_identity_scalar_restore(current: &Value, val: &Value) -> bool {
+    if current.is_bound_decont_holder() || val.is_bound_decont_holder() {
+        return is_identity_scalar_restore(&current.deref_container(), &val.deref_container());
+    }
+    if let (ValueView::Array(cur, ck), ValueView::Array(new, nk)) = (current.view(), val.view()) {
+        crate::gc::Gc::ptr_eq(&cur, &new) && ck == nk
+    } else {
+        false
+    }
+}
+
+/// The rvalue produced by a *scalar* assignment expression is the itemized
+/// container value, so a following list context sees it as one element:
+/// `@p = ($x = 3, 4)` gives `((3,4),)`. `@`/`%`/`&` names keep their value.
+///
+/// The topic `$_` is excluded: when it aliases a whole container (`given @a {
+/// .=reverse }`) the assignment writes back through the alias, and itemizing
+/// the result would wrap the container written back to `@a`.
+pub(crate) fn itemize_scalar_assign_result(name: &str, val: Value) -> Value {
+    if name.starts_with('@') || name.starts_with('%') || name.starts_with('&') || name == "_" {
+        val
+    } else {
+        crate::runtime::Interpreter::itemize_value(val)
     }
 }
 

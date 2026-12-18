@@ -44,7 +44,7 @@ impl Walk<'_> {
             OpCode::StrCmpLocals {
                 left,
                 right,
-                kind: 0 | 1,
+                kind: 0..=5,
             } => {
                 lanes.get(left)?;
                 lanes.get(right)?;
@@ -66,19 +66,20 @@ impl Walk<'_> {
 }
 
 impl Em<'_, '_> {
-    /// `x eq y` (`ne` when `negate`) of two lanes or constants, as a `Bool`.
+    /// `x eq y` (or the `StrCmp` comparison `kind` names) of two lanes or
+    /// constants, as a `Bool`.
     // Cost: O(1) instructions.
     fn strv_eq(
         &mut self,
         (x, kx): (u32, StrOperand),
         (y, ky): (u32, StrOperand),
-        negate: bool,
+        kind: u8,
     ) -> ClValue {
         let a = self.b.ins().iconst(types::I64, i64::from(x));
         let b = self.b.ins().iconst(types::I64, i64::from(y));
         let r = self.strv_call(
             kernel_strv_eq as *const () as usize,
-            eq_desc(kx, ky, negate),
+            eq_desc(kx, ky, kind),
             a,
             b,
         );
@@ -102,10 +103,10 @@ impl Em<'_, '_> {
         };
         let r = match &self.code.ops[i] {
             op @ (OpCode::StrEq | OpCode::StrNe) => {
-                let negate = matches!(op, OpCode::StrNe);
+                let kind = u8::from(matches!(op, OpCode::StrNe));
                 let (_, ky) = stack.pop()?;
                 let (_, kx) = stack.pop()?;
-                self.strv_eq(word(kx)?, word(ky)?, negate)
+                self.strv_eq(word(kx)?, word(ky)?, kind)
             }
             OpCode::StrEqLocalConst {
                 slot,
@@ -113,18 +114,16 @@ impl Em<'_, '_> {
                 negate,
             } => {
                 let lane = u32::from(*self.strv.slot_lanes.get(slot)?);
-                let negate = *negate;
                 self.strv_eq(
                     (lane, StrOperand::Lane),
                     (*const_idx, StrOperand::Const),
-                    negate,
+                    u8::from(*negate),
                 )
             }
             OpCode::StrCmpLocals { left, right, kind } => {
                 let l = u32::from(*self.strv.slot_lanes.get(left)?);
                 let r = u32::from(*self.strv.slot_lanes.get(right)?);
-                let negate = *kind == 1;
-                self.strv_eq((l, StrOperand::Lane), (r, StrOperand::Lane), negate)
+                self.strv_eq((l, StrOperand::Lane), (r, StrOperand::Lane), *kind)
             }
             op if chars_call(self.code, op).is_some() => {
                 let (_, K::StrVal(lane)) = stack.pop()? else {

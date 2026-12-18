@@ -43,18 +43,6 @@ pub(crate) fn method_object_cell(attrs: &AttrMap) -> Option<crate::value::Routin
 }
 
 impl Interpreter {
-    /// The wrap slot a `.wrap`/`.unwrap` on a method Sub with
-    /// `__mutsu_lookup_*` markers addresses: its candidate index, or
-    /// [`DISPATCHER_WRAP_IDX`] when it carries none -- a `proto method` seen
-    /// from its own `trait_mod:<is>` (`apply_method_is_traits_inner`).
-    // Cost: O(1).
-    pub(crate) fn method_sub_wrap_slot(data: &crate::value::SubData) -> Option<usize> {
-        match data.env.get("__mutsu_lookup_candidate_idx").map(Value::view) {
-            Some(ValueView::Int(idx)) => Some(idx as usize),
-            Some(_) => None,
-            None => Some(DISPATCHER_WRAP_IDX),
-        }
-    }
 
     /// Whether a call of the user-declared `method` on `receiver_class` with
     /// `args` would enter a `.wrap` chain — a dispatcher wrap or a wrap of the
@@ -364,6 +352,19 @@ impl Interpreter {
             .dispatcher_redispatch_callees
             .insert(method.to_string(), value.clone());
         Some(value)
+    }
+}
+
+/// The wrap slot a `.wrap`/`.unwrap` on a method Sub with
+/// `__mutsu_lookup_*` markers addresses: its candidate index, or
+/// [`DISPATCHER_WRAP_IDX`] when it carries none -- a `proto method` seen
+/// from its own `trait_mod:<is>` (`apply_method_is_traits_inner`).
+// Cost: O(1).
+pub(crate) fn method_sub_wrap_slot(data: &crate::value::SubData) -> Option<usize> {
+    match data.env.get("__mutsu_lookup_candidate_idx").map(Value::view) {
+        Some(ValueView::Int(idx)) => Some(idx as usize),
+        Some(_) => None,
+        None => Some(DISPATCHER_WRAP_IDX),
     }
 }
 

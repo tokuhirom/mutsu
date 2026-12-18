@@ -119,7 +119,11 @@ impl Interpreter {
             {
                 if let ValueView::Slip(items) = inner.view() {
                     spliced_slip = true;
-                    Self::extend_with_slip_items(&mut elems, &mut lazy_slots, &items);
+                    crate::vm::vm_helpers_lazy_adaptor_build::extend_with_slip_items(
+                        &mut elems,
+                        &mut lazy_slots,
+                        &items,
+                    );
                     continue;
                 }
                 let source_sym = source_name;
@@ -158,7 +162,11 @@ impl Interpreter {
                 let inner = val.deref_container();
                 if let ValueView::Slip(items) = inner.view() {
                     spliced_slip = true;
-                    Self::extend_with_slip_items(&mut elems, &mut lazy_slots, &items);
+                    crate::vm::vm_helpers_lazy_adaptor_build::extend_with_slip_items(
+                        &mut elems,
+                        &mut lazy_slots,
+                        &items,
+                    );
                     continue;
                 }
             }
@@ -195,7 +203,11 @@ impl Interpreter {
             match val.view() {
                 ValueView::Slip(items) => {
                     spliced_slip = true;
-                    Self::extend_with_slip_items(&mut elems, &mut lazy_slots, &items);
+                    crate::vm::vm_helpers_lazy_adaptor_build::extend_with_slip_items(
+                        &mut elems,
+                        &mut lazy_slots,
+                        &items,
+                    );
                 }
                 ValueView::Array(_, kind) if kind.is_itemized() => elems.push(val),
                 // An item-view Seq (`$s.item`, ADR-21448 D3) is one element too.
@@ -456,22 +468,6 @@ impl Interpreter {
         self.capture_var_cell_inner(code, name, inner, true, slot_hint)
     }
 
-    /// Like `capture_var_cell`, but when `box_type_objects` is set a plain type
-    /// object (an uninitialized `my $a` holds `Any`) is also boxed into a fresh
-    /// `ContainerRef` cell. This is required for List container aliasing: four
-    /// distinct uninitialized `my` scalars must be four distinct containers
-    /// (`$a, $b X!=:= $c, $d` is all-True), which only holds if each gets its own
-    /// cell rather than falling back to the shared `Any` type object.
-    /// A slot value that already IS a storage location: a shared cell, or the
-    /// deferred hash-entry token a `:=` bind to a not-yet-existent key leaves
-    /// behind (`$current := $current{$k}`). Capturing such a slot must hand out
-    /// that location itself rather than box it into a fresh cell — otherwise
-    /// an lvalue return of the variable (ADR-0059) writes the box, not the
-    /// entry.
-    fn is_lvalue_container_value(value: &Value) -> bool {
-        value.is_container_ref() || matches!(value.view(), ValueView::HashEntryRef { .. })
-    }
-
     pub(super) fn capture_var_cell_inner(
         &mut self,
         code: &CompiledCode,
@@ -566,7 +562,8 @@ impl Interpreter {
         // `{ Pair.new('k', $_) }.((1, 2))` holds the plain list, not a
         // `$(1, 2)` item. Boxing it into a cell would itemize it (#12518).
         if name == "_"
-            && (!Self::topic_holds_scalar(&inner) || matches!(inner.view(), ValueView::Seq(..)))
+            && (!crate::vm::vm_run_loop::topic_holds_scalar(&inner)
+                || matches!(inner.view(), ValueView::Seq(..)))
         {
             return (inner, false);
         }
@@ -601,7 +598,7 @@ impl Interpreter {
         if let Some(hint) = slot_hint
             && hint != u32::MAX
             && code.locals.get(hint as usize).map(String::as_str) == Some(name)
-            && Self::is_lvalue_container_value(&self.locals[hint as usize])
+            && is_lvalue_container_value(&self.locals[hint as usize])
         {
             return (self.locals[hint as usize].clone(), true);
         }
@@ -678,7 +675,7 @@ impl Interpreter {
             }
             return (inner, false);
         };
-        if Self::is_lvalue_container_value(&self.locals[idx]) {
+        if is_lvalue_container_value(&self.locals[idx]) {
             return (self.locals[idx].clone(), true);
         }
         // Only box a plain scalar container; genuine reference values are not
@@ -805,4 +802,20 @@ impl Interpreter {
         }
         self.stack.push(Value::capture(positional, named));
     }
+}
+
+/// Like `capture_var_cell`, but when `box_type_objects` is set a plain type
+/// object (an uninitialized `my $a` holds `Any`) is also boxed into a fresh
+/// `ContainerRef` cell. This is required for List container aliasing: four
+/// distinct uninitialized `my` scalars must be four distinct containers
+/// (`$a, $b X!=:= $c, $d` is all-True), which only holds if each gets its own
+/// cell rather than falling back to the shared `Any` type object.
+/// A slot value that already IS a storage location: a shared cell, or the
+/// deferred hash-entry token a `:=` bind to a not-yet-existent key leaves
+/// behind (`$current := $current{$k}`). Capturing such a slot must hand out
+/// that location itself rather than box it into a fresh cell — otherwise
+/// an lvalue return of the variable (ADR-0059) writes the box, not the
+/// entry.
+fn is_lvalue_container_value(value: &Value) -> bool {
+    value.is_container_ref() || matches!(value.view(), ValueView::HashEntryRef { .. })
 }

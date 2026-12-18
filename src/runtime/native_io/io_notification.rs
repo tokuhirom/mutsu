@@ -168,9 +168,9 @@ impl Interpreter {
         let watched = self.resolve_io_path_buf(attributes, &p);
         let display = match self.io_path_absolute(attributes, &[]) {
             Ok(abs) => abs.to_string_value(),
-            Err(_) => Self::stringify_path(&watched),
+            Err(_) => crate::runtime::io_env::stringify_path(&watched),
         };
-        Self::watch_path_supply(watched, display)
+        watch_path_supply(watched, display)
     }
 
     /// Type-object methods of `IO::Notification`: `watch-path(Str() $path)`.
@@ -205,7 +205,7 @@ impl Interpreter {
         }
         let p = path.to_string_value();
         let watched = self.resolve_path(&p);
-        Some(Self::watch_path_supply(watched, p))
+        Some(watch_path_supply(watched, p))
     }
 
     pub(crate) fn is_io_path_value(value: &Value) -> bool {
@@ -246,25 +246,6 @@ impl Interpreter {
         }
     }
 
-    /// Start a watcher over `watched` and return the live `Supply` its
-    /// changes are emitted on, reported under `display`.
-    fn watch_path_supply(watched: PathBuf, display: String) -> Result<Value, RuntimeError> {
-        use crate::runtime::native_methods as nm;
-        let supply_id = nm::next_supply_id();
-        let (tx, rx) = nm::supply_channel::supply_event_channel();
-        if let Ok(mut map) = nm::supply_channel_map_pub().lock() {
-            map.insert(supply_id, rx);
-        }
-        if let Err(e) = spawn_watcher(watched, display, WatchSink::Supply(tx)) {
-            nm::discard_supply_channel(supply_id);
-            return Err(e);
-        }
-        let mut attrs = HashMap::new();
-        attrs.insert("values".to_string(), Value::array(Vec::new()));
-        attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
-    }
 
     /// `nqp::watchfile`'s watcher (ADR-11502 §2.4.2): the same poller as
     /// `watch-path`, pushing `[schedulee, name, renamed, error]` onto the
@@ -275,6 +256,26 @@ impl Interpreter {
         let watched = self.resolve_path(path);
         spawn_watcher(watched, String::new(), WatchSink::Queue(sink))
     }
+}
+
+/// Start a watcher over `watched` and return the live `Supply` its
+/// changes are emitted on, reported under `display`.
+fn watch_path_supply(watched: PathBuf, display: String) -> Result<Value, RuntimeError> {
+    use crate::runtime::native_methods as nm;
+    let supply_id = nm::next_supply_id();
+    let (tx, rx) = nm::supply_channel::supply_event_channel();
+    if let Ok(mut map) = nm::supply_channel_map_pub().lock() {
+        map.insert(supply_id, rx);
+    }
+    if let Err(e) = spawn_watcher(watched, display, WatchSink::Supply(tx)) {
+        nm::discard_supply_channel(supply_id);
+        return Err(e);
+    }
+    let mut attrs = HashMap::new();
+    attrs.insert("values".to_string(), Value::array(Vec::new()));
+    attrs.insert("taps".to_string(), Value::array(Vec::new()));
+    attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
+    Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
 }
 
 /// Where a watcher reports: the `Supply` of `watch-path`, or the queue of an
@@ -316,7 +317,7 @@ impl WatchSink {
             WatchSink::Queue(sink) => sink.push(vec![
                 Value::package(Symbol::intern("BOOTStr")),
                 Value::package(Symbol::intern("BOOTInt")),
-                Interpreter::boot_str(MISSING_PATH_MESSAGE),
+                crate::runtime::boot_scalar::boot_str(MISSING_PATH_MESSAGE),
             ]),
         }
     }
@@ -332,8 +333,8 @@ impl WatchSink {
                 let name = if path.is_empty() { fallback.to_string() } else { path };
                 let renamed = matches!(kind, ChangeKind::Renamed) as i64;
                 sink.push(vec![
-                    Interpreter::boot_str(&name),
-                    Interpreter::boot_int(renamed),
+                    crate::runtime::boot_scalar::boot_str(&name),
+                    crate::runtime::boot_scalar::boot_int(renamed),
                     Value::package(Symbol::intern("BOOTStr")),
                 ]);
                 true

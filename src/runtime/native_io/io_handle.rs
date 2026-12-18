@@ -42,15 +42,6 @@ impl Interpreter {
         )))
     }
 
-    /// The attributes an `IO::Handle` row reads of its receiver: the handle id
-    /// and the options the handle was made with.
-    // Cost: O(a), a = attributes of the instance (one copy of the map).
-    pub(crate) fn io_handle_attrs(target: &Value) -> AttrMap {
-        match target.view() {
-            ValueView::Instance { attributes, .. } => AttrMap::clone(&attributes.as_map()),
-            _ => AttrMap::new(),
-        }
-    }
 
     /// The native methods of an `IO::Handle` instance whose class has no shape
     /// in the method table (a user subclass, `IO::Pipe`, a socket, reached by
@@ -79,5 +70,15 @@ impl Interpreter {
             "No native method '{}' on IO::Handle",
             method
         )))
+    }
+}
+
+/// The attributes an `IO::Handle` row reads of its receiver: the handle id
+/// and the options the handle was made with.
+// Cost: O(a), a = attributes of the instance (one copy of the map).
+pub(crate) fn io_handle_attrs(target: &Value) -> AttrMap {
+    match target.view() {
+        ValueView::Instance { attributes, .. } => AttrMap::clone(&attributes.as_map()),
+        _ => AttrMap::new(),
     }
 }

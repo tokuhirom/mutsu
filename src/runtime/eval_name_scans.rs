@@ -647,7 +647,7 @@ impl Interpreter {
                 entries.push((name, line, Vec::new()));
             }
         }
-        Err(Self::undeclared_routines_report(entries))
+        Err(crate::runtime::undeclared_routines::undeclared_routines_report(entries))
     }
 }
 

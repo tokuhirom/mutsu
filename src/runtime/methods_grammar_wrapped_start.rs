@@ -110,7 +110,7 @@ impl Interpreter {
             interp.call_sub_value(meth, vec![cursor])
         });
         CUSTOM_HOW_START.with(|slot| *slot.borrow_mut() = None);
-        Some(called.map(Self::failed_cursor_as_nil))
+        Some(called.map(crate::runtime::regex::regex_token_method::failed_cursor_as_nil))
     }
 
     /// Run the `.wrap` chain of `package_name`'s start rule for the
@@ -131,7 +131,7 @@ impl Interpreter {
             chain,
             Some(parse_call),
         )?;
-        Ok(Self::failed_cursor_as_nil(result))
+        Ok(crate::runtime::regex::regex_token_method::failed_cursor_as_nil(result))
     }
 
     /// The terminal of a wrapped start rule: the regular parse, with the wrap

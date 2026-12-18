@@ -87,7 +87,7 @@ impl Interpreter {
                                 Some(ValueView::Nil)
                             )
                     }
-                    _ => match Interpreter::nqp_elems_len_of(&target) {
+                    _ => match crate::runtime::nqp_ops_list::nqp_elems_len_of(&target) {
                         Some(len) => {
                             let len = len as i64;
                             let i = if idx < 0 { len + idx } else { idx };

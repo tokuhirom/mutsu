@@ -34,11 +34,11 @@ impl Interpreter {
         // whether it spreads a `|EXPR` (no decode, no slot-map refill); the map
         // is left empty as `decode_arg_sources_shared` leaves it for a site
         // without slotted sources.
-        if Self::stack_args_have_slip(code, arg_sources_idx) {
+        if crate::vm::vm_call_helpers::stack_args_have_slip(code, arg_sources_idx) {
             return Ok(false);
         }
         self.dispatch.call_arg_source_slots.clear();
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let start = self.stack.len() - arity;
         // The parser's synthetic callsite-line Pair, last when present, is
         // not an argument (`call_compiled_function_positional_light_at`).
@@ -50,7 +50,7 @@ impl Interpreter {
             .then(|| Self::callsite_line_of_view(&self.stack[end].view()))
             .flatten();
         let args = &self.stack[start..end];
-        let light = !args.iter().any(Self::arg_needs_general_call)
+        let light = !args.iter().any(arg_needs_general_call)
             && self.is_positional_light_call_eligible(cf, name, args.len(), args, Some(code))
             && !self.routine_is_wrapped(name);
         if !light {
@@ -72,19 +72,19 @@ impl Interpreter {
         self.stack.push(result);
         Ok(true)
     }
+}
 
-    /// Whether `arg` (a Pair, named or positional, or a Junction, possibly
-    /// behind a variable wrapper or a Scalar) sends the call to the general
-    /// entry. One `view()` of the unwrapped argument answers it; the Junction
-    /// case equals `extract_junction_from_arg(..).is_some()` without cloning
-    /// the eigenstates.
-    // Cost: O(1).
-    #[inline]
-    fn arg_needs_general_call(arg: &Value) -> bool {
-        match arg.unwrap_varref().view() {
-            ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Junction { .. } => true,
-            ValueView::Scalar(inner) => matches!(inner.view(), ValueView::Junction { .. }),
-            _ => false,
-        }
+/// Whether `arg` (a Pair, named or positional, or a Junction, possibly
+/// behind a variable wrapper or a Scalar) sends the call to the general
+/// entry. One `view()` of the unwrapped argument answers it; the Junction
+/// case equals `extract_junction_from_arg(..).is_some()` without cloning
+/// the eigenstates.
+// Cost: O(1).
+#[inline]
+fn arg_needs_general_call(arg: &Value) -> bool {
+    match arg.unwrap_varref().view() {
+        ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Junction { .. } => true,
+        ValueView::Scalar(inner) => matches!(inner.view(), ValueView::Junction { .. }),
+        _ => false,
     }
 }

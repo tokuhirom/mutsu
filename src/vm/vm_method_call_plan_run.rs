@@ -116,7 +116,7 @@ impl Interpreter {
             method_result,
         );
         if let Err(e) = &result
-            && Self::is_method_not_found_error(e)
+            && crate::vm::vm_call_helpers::is_method_not_found_error(e)
         {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "notfound");
         }
@@ -251,7 +251,8 @@ impl Interpreter {
                 MethodFastHints {
                     can_skip_merge: plan.can_skip_merge,
                     facts: plan.facts,
-                    skip_constraint_recheck: false,
+                    // A guarded plan's guard ran the winner's `where` clauses.
+                    skip_constraint_recheck: plan.where_guard.is_some(),
                 },
             )
         }

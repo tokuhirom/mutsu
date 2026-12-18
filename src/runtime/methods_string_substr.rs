@@ -88,7 +88,7 @@ impl Interpreter {
         let start = if let Some(pos) = positional.get(1) {
             match self.substr_resolve_position(pos, len as usize) {
                 Ok(v) => v,
-                Err(err) => return Ok(Self::runtime_error_to_failure(err)),
+                Err(err) => return Ok(crate::runtime::methods_string_index::runtime_error_to_failure(err)),
             }
         } else {
             0
@@ -154,7 +154,7 @@ impl Interpreter {
         // fails with X::OutOfRange rather than counting from the end.
         let start = start_raw;
         if start < 0 || start as usize > total_len {
-            return Ok(Self::substr_out_of_range_failure(
+            return Ok(substr_out_of_range_failure(
                 "Start argument to substr",
                 start,
                 &format!("0..{total_len}"),
@@ -172,7 +172,7 @@ impl Interpreter {
             let len_val = len_owned.descalarize();
             match len_val.view() {
                 ValueView::Int(i) if i < 0 => {
-                    return Ok(Self::substr_out_of_range_failure(
+                    return Ok(substr_out_of_range_failure(
                         "Number of characters argument to substr",
                         i,
                         "0..^Inf",
@@ -310,26 +310,27 @@ impl Interpreter {
         }
     }
 
-    /// A Failure wrapping rakudo's X::OutOfRange for a substr argument
-    /// (`what`) that is out of `range`, with its hint to index relative to
-    /// the end.
-    // Cost: O(1).
-    fn substr_out_of_range_failure(what: &str, got: i64, range: &str) -> Value {
-        let mut ex_attrs = std::collections::HashMap::new();
-        ex_attrs.insert("what".to_string(), Value::str(what.to_string()));
-        ex_attrs.insert("got".to_string(), Value::str(got.to_string()));
-        ex_attrs.insert("range".to_string(), Value::str(range.to_string()));
-        ex_attrs.insert(
-            "comment".to_string(),
-            Value::str(format!(
-                "use *-{} if you want to index relative to the end",
-                got.unsigned_abs()
-            )),
-        );
-        let exception = Value::make_instance(Symbol::intern("X::OutOfRange"), ex_attrs);
-        let mut failure_attrs = std::collections::HashMap::new();
-        failure_attrs.insert("exception".to_string(), exception);
-        failure_attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
-    }
+}
+
+/// A Failure wrapping rakudo's X::OutOfRange for a substr argument
+/// (`what`) that is out of `range`, with its hint to index relative to
+/// the end.
+// Cost: O(1).
+fn substr_out_of_range_failure(what: &str, got: i64, range: &str) -> Value {
+    let mut ex_attrs = std::collections::HashMap::new();
+    ex_attrs.insert("what".to_string(), Value::str(what.to_string()));
+    ex_attrs.insert("got".to_string(), Value::str(got.to_string()));
+    ex_attrs.insert("range".to_string(), Value::str(range.to_string()));
+    ex_attrs.insert(
+        "comment".to_string(),
+        Value::str(format!(
+            "use *-{} if you want to index relative to the end",
+            got.unsigned_abs()
+        )),
+    );
+    let exception = Value::make_instance(Symbol::intern("X::OutOfRange"), ex_attrs);
+    let mut failure_attrs = std::collections::HashMap::new();
+    failure_attrs.insert("exception".to_string(), exception);
+    failure_attrs.insert("handled".to_string(), Value::FALSE);
+    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
 }

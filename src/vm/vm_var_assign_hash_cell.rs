@@ -64,7 +64,7 @@ impl Interpreter {
         {
             return None;
         }
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let var_sym = code.const_sym(name_idx);
         // A plain `%` lexical: not a dynamic or twigilled name.
         let bytes = var_name.as_bytes();

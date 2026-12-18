@@ -70,7 +70,7 @@ impl Interpreter {
         let scheduler = attributes.get("scheduler").cloned().unwrap_or(Value::NIL);
         let real_cb = attributes.get("real_cb").cloned().unwrap_or(Value::NIL);
         let thunk_id = register_cue_thunk(kind, real_cb, args);
-        let thunk = Self::build_scheduled_cue_run_thunk(thunk_id);
+        let thunk = build_scheduled_cue_run_thunk(thunk_id);
         self.call_method_with_values(scheduler, "cue", vec![thunk])?;
         Ok(Value::NIL)
     }
@@ -97,56 +97,57 @@ impl Interpreter {
         Ok(Value::NIL)
     }
 
-    /// Build the zero-arg thunk `Value` handed to a `Scheduler.cue` call: a
-    /// synthesized `SubData` whose body is a single `MethodCall` on a literal
-    /// `__ScheduledTapPump` instance carrying only `cue_thunk_id` — the same
-    /// synthesized-callable idiom `cue_scheduler_interval` uses for
-    /// `__mutsu_interval_tick`. Empty env and no captures make invoking it
-    /// from whatever thread the scheduler chooses trivially safe.
-    fn build_scheduled_cue_run_thunk(thunk_id: u64) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("cue_thunk_id".to_string(), Value::int(thunk_id as i64));
-        let instance = Value::make_instance(Symbol::intern("__ScheduledTapPump"), attrs);
-        let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::MethodCall {
-            target: Box::new(crate::ast::Expr::Host(crate::ast::HostValue::new(instance))),
-            name: Symbol::intern("__mutsu_scheduled_run_cue"),
-            args: Vec::new(),
-            modifier: None,
-            quoted: false, sugar: false,
-        })];
-        Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
-            fixtures: None,
-            package: Symbol::intern("GLOBAL"),
-            name: Symbol::intern(""),
-            params: crate::value::empty_params(),
-            param_defs: crate::value::empty_param_defs(),
-            body: std::sync::Arc::new(body),
-            is_rw: false,
-            is_raw: false,
-            env: crate::runtime::Env::new(),
-            assumed_positional: Vec::new(),
-            assumed_named: ValueMap::default(),
-            id: crate::value::next_instance_id(),
-            is_direct_code: false,
-            empty_sig: false,
-            is_bare_block: true,
-            compiled_code: None,
-            compiled_fns: None,
-            compiled_routine: None,
-            is_decl_expr_thunk: false,
-            source_line: None,
-            source_file: None,
-            owned_captures: Vec::new(),
-            authoritative_captures: Vec::new(),
-            own_cell_captures: Vec::new(),
-            upvalues: Vec::new(),
-            captured_fatal_mode: false,
-            param_name_syms_cache: std::sync::OnceLock::new(),
-            source_file_sym_cache: std::sync::OnceLock::new(),
-            _state_scope_guard: None,
-            captured_readonly: None,
-            routine_cell: Default::default(),
-            routine_ctx: Default::default(),
-        }))
-    }
+}
+
+/// Build the zero-arg thunk `Value` handed to a `Scheduler.cue` call: a
+/// synthesized `SubData` whose body is a single `MethodCall` on a literal
+/// `__ScheduledTapPump` instance carrying only `cue_thunk_id` — the same
+/// synthesized-callable idiom `cue_scheduler_interval` uses for
+/// `__mutsu_interval_tick`. Empty env and no captures make invoking it
+/// from whatever thread the scheduler chooses trivially safe.
+fn build_scheduled_cue_run_thunk(thunk_id: u64) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("cue_thunk_id".to_string(), Value::int(thunk_id as i64));
+    let instance = Value::make_instance(Symbol::intern("__ScheduledTapPump"), attrs);
+    let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::MethodCall {
+        target: Box::new(crate::ast::Expr::Host(crate::ast::HostValue::new(instance))),
+        name: Symbol::intern("__mutsu_scheduled_run_cue"),
+        args: Vec::new(),
+        modifier: None,
+        quoted: false, sugar: false,
+    })];
+    Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
+        fixtures: None,
+        package: Symbol::intern("GLOBAL"),
+        name: Symbol::intern(""),
+        params: crate::value::empty_params(),
+        param_defs: crate::value::empty_param_defs(),
+        body: std::sync::Arc::new(body),
+        is_rw: false,
+        is_raw: false,
+        env: crate::runtime::Env::new(),
+        assumed_positional: Vec::new(),
+        assumed_named: ValueMap::default(),
+        id: crate::value::next_instance_id(),
+        is_direct_code: false,
+        empty_sig: false,
+        is_bare_block: true,
+        compiled_code: None,
+        compiled_fns: None,
+        compiled_routine: None,
+        is_decl_expr_thunk: false,
+        source_line: None,
+        source_file: None,
+        owned_captures: Vec::new(),
+        authoritative_captures: Vec::new(),
+        own_cell_captures: Vec::new(),
+        upvalues: Vec::new(),
+        captured_fatal_mode: false,
+        param_name_syms_cache: std::sync::OnceLock::new(),
+        source_file_sym_cache: std::sync::OnceLock::new(),
+        _state_scope_guard: None,
+        captured_readonly: None,
+        routine_cell: Default::default(),
+        routine_ctx: Default::default(),
+    }))
 }

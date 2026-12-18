@@ -152,7 +152,7 @@ impl Interpreter {
                     {
                         return Some(goal_end);
                     }
-                    Self::record_goal_failure(goal_text, inner_end);
+                    crate::runtime::regex::regex_resolve::record_goal_failure(goal_text, inner_end);
                 }
                 return None;
             }

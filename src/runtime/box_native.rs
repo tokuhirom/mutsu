@@ -67,7 +67,7 @@ impl Interpreter {
         value: Value,
     ) -> Option<Result<Value, RuntimeError>> {
         let ty = ty?;
-        if let Some(boxed) = Self::box_boot_scalar(ty, &value) {
+        if let Some(boxed) = crate::runtime::boot_scalar::box_boot_scalar(ty, &value) {
             return Some(Ok(boxed));
         }
         if let Some(boxed) = self.box_into_declared_storage(ty, &value) {
@@ -106,7 +106,7 @@ impl Interpreter {
         }
         let attr = self.types.box_target_attr_of_class(name.as_str())?;
         Some(self.nqp_create(ty.clone()).and_then(|object| {
-            Self::nqp_bindattr_value("bindattr", &object, &attr, value.clone())?;
+            crate::runtime::nqp_ops_builtin::nqp_bindattr_value("bindattr", &object, &attr, value.clone())?;
             Ok(object)
         }))
     }
@@ -135,7 +135,7 @@ impl Interpreter {
         // `ValueObjAt`).
         if crate::sym_in!(class, "ObjAt" | "ValueObjAt") {
             return matches!(value.view(), ValueView::Str(_))
-                .then(|| Self::build_native_objat_value(class, std::slice::from_ref(value)));
+                .then(|| crate::runtime::methods_object_native_ctors_misc::build_native_objat_value(class, std::slice::from_ref(value)));
         }
         let payload_key = match (
             self.types.native_scalar_backing_parent(class.as_str())?,
@@ -172,14 +172,14 @@ impl Interpreter {
     // Cost: O(1) for a value that is not an object; else O(m + r) like
     // `box_target_attr_name`, plus O(n) to decode a C string of n bytes.
     pub(crate) fn unbox_native_through(&mut self, obj: &Value) -> Option<Value> {
-        if let Some(inner) = Self::unbox_boot_scalar(obj) {
+        if let Some(inner) = crate::runtime::boot_scalar::unbox_boot_scalar(obj) {
             return Some(inner);
         }
         if !matches!(obj.view(), ValueView::Instance { .. } | ValueView::Mixin(..)) {
             return None;
         }
         self.unbox_declared_storage(obj)
-            .or_else(|| Self::scalar_subclass_payload(obj))
+            .or_else(|| scalar_subclass_payload(obj))
     }
 
     /// The `is box_target` attribute's value or the CStr string of `obj`.
@@ -196,19 +196,20 @@ impl Interpreter {
             return Some(text);
         }
         let attr = self.box_target_attr_name(obj)?;
-        Self::nqp_attr_value(obj, &attr)
+        crate::runtime::nqp_ops_builtin::nqp_attr_value(obj, &attr)
             .map(|v| crate::runtime::types::unwrap_varref_value(v).deref_container())
     }
 
-    /// The payload `box_into_scalar_subclass` (or the class's `.new`) put in
-    /// an instance of a user subclass of `Int`/`Num`/`Str`.
-    // Cost: O(1), at most four attribute-map probes.
-    fn scalar_subclass_payload(obj: &Value) -> Option<Value> {
-        let ValueView::Instance { attributes, .. } = obj.view() else {
-            return None;
-        };
-        numeric_payload_of(&attributes).or_else(|| attributes.as_map().get(STR_PAYLOAD).cloned())
-    }
+}
+
+/// The payload `box_into_scalar_subclass` (or the class's `.new`) put in
+/// an instance of a user subclass of `Int`/`Num`/`Str`.
+// Cost: O(1), at most four attribute-map probes.
+fn scalar_subclass_payload(obj: &Value) -> Option<Value> {
+    let ValueView::Instance { attributes, .. } = obj.view() else {
+        return None;
+    };
+    numeric_payload_of(&attributes).or_else(|| attributes.as_map().get(STR_PAYLOAD).cloned())
 }
 
 impl crate::runtime::type_state::TypeState {

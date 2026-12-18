@@ -49,130 +49,9 @@ fn env_hash_value() -> Value {
 }
 
 impl Interpreter {
-    /// Take any pending regex security error from the thread-local store.
-    pub(crate) fn take_pending_regex_error() -> Option<RuntimeError> {
-        // Delegate to the regex_parse module's thread-local error store
-        regex_parse::PENDING_REGEX_ERROR.with(|e| e.borrow_mut().take())
-    }
 
-    /// [`Self::take_pending_regex_error`], or else the error a grammar action
-    /// raised at its subrule's reduction. Only the grammar-parse entry points
-    /// read the latter: a match that went on afterwards runs more code (later
-    /// actions, `~~`) whose own cleanup must not discard it.
-    pub(crate) fn take_pending_regex_or_action_error() -> Option<RuntimeError> {
-        Self::take_pending_regex_error()
-            .or_else(|| regex_parse::PENDING_ACTION_ERROR.with(|e| e.borrow_mut().take()))
-    }
 
-    /// Build the built-in declaration registry: every built-in `ClassDef`,
-    /// the exception-class hierarchy, the composed-role seeds and the seeded
-    /// method table.
-    ///
-    /// The built-in declaration registry, built **once per process** and shared
-    /// by every top-level interpreter.
-    ///
-    /// [`Self::build_builtin_registry`] is the single most expensive thing
-    /// `Interpreter::new` does — ~70% of a construct-and-drop cycle's
-    /// instructions (#7572), split between building ~450 `ClassDef`s plus
-    /// their seeded method entries and then dropping them again. The result is
-    /// the same for every interpreter in the process, so it is built once and
-    /// handed out as a shared `Arc`.
-    ///
-    /// Safe because the registry is already copy-on-write: every mutation goes
-    /// through [`RegistryWriteGuard`], whose `deref_mut` calls `Arc::make_mut`,
-    /// so the first write an interpreter performs forks it a private copy. This
-    /// is exactly the mechanism `spawn_clone` has always used to share one
-    /// registry snapshot between threads — a shared process-wide template is
-    /// the same share, one level up.
-    ///
-    /// [`RegistryWriteGuard`]: crate::runtime::registry::RegistryWriteGuard
-    pub(super) fn shared_builtin_registry() -> Arc<Registry> {
-        static TEMPLATE: std::sync::OnceLock<Arc<Registry>> = std::sync::OnceLock::new();
-        Arc::clone(TEMPLATE.get_or_init(|| Arc::new(Self::build_builtin_registry())))
-    }
 
-    fn build_builtin_registry() -> Registry {
-        // Every built-in class is a row of the static class catalogue
-        // (`builtin_class_catalogue`, ADR-19206), materialized on its first
-        // lookup rather than built here; the registry's own class table starts
-        // empty over it. A built-in exception class's rakudo attributes are
-        // marked for declaration on first access when it is materialized
-        // (#18654, #18956), and a catalogue class answers its accessors from
-        // its attribute list (`Registry::accessor_is_public_sym`).
-        let mut registry = Registry::default();
-        registry.classes = crate::runtime::registry::ClassTable::with_builtin_catalogue(
-            Default::default(),
-        );
-        // The composed roles of the built-in value types (`Int does Real`,
-        // `Array does Positional`, ...) are static rows the composed-role
-        // registries answer on first lookup (`builtin_composed_role_seeds`).
-        // Built-in role definitions (`runtime_init_builtin_roles`).
-        registry.roles = super::runtime_init_builtin_roles::builtin_roles();
-        // ADR-0029: role-to-role composition among the 16 `X::` marker
-        // roles (`runtime_init_builtin_roles`), re-verified against real rakudo (2026-08-19,
-        // see exception-class-hierarchy-is-mostly-unregistered (#7545)
-        // R1) -- exactly three edges exist; the other thirteen compose
-        // nothing. (Slice 3 grew the marker-role list from the ADR's
-        // original 14 to 16 without re-running this measurement, which
-        // is how `X::Role::Attribute does X::RoleApplier` was missed.)
-        registry
-            .role_parents
-            .insert("X::Syntax".to_string(), vec!["X::Comp".to_string()]);
-        registry
-            .role_parents
-            .insert("X::IO".to_string(), vec!["X::OS".to_string()]);
-        registry.role_parents.insert(
-            "X::Role::Attribute".to_string(),
-            vec!["X::RoleApplier".to_string()],
-        );
-        // ADR-0029: the catalogue rows' `does` lists answer the composed-role
-        // registries that `.^roles`, `~~`, qualified `self.Role::meth`
-        // dispatch, and method-candidate collection read
-        // (`class_composed_roles` / `class_direct_composed_roles` /
-        // `class_does_only_roles`). Each row's entries are computed on first
-        // lookup (ADR-19206 slice 3, `registry_composed_role_table`), the
-        // flattened set walking `role_parents` as it stands here, frozen now.
-        // `X::TooLateForREPR` is the one row whose composed role is also its
-        // parent (a role-as-superclass pun that stays in its MRO), so its
-        // `does`-only set leaves `X::Comp` out.
-        super::registry_composed_role_table::freeze_builtin_role_parents(&registry.role_parents);
-        {
-            use super::registry_composed_role_table::ComposedRoleKind;
-            registry
-                .class_composed_roles
-                .add_builtin_catalogue(ComposedRoleKind::Flattened);
-            registry
-                .class_direct_composed_roles
-                .add_builtin_catalogue(ComposedRoleKind::Direct);
-            registry
-                .class_does_only_roles
-                .add_builtin_catalogue(ComposedRoleKind::DoesOnly);
-        }
-        // Only a class with attributes has accessor rows to add, and a fresh
-        // registry has none to clear, so attribute-less classes (most of the
-        // built-in `X::` tree) are skipped rather than interned for a no-op
-        // sync (#10961). So are the built-in exception classes, whose
-        // attributes are declared on first access (#18956):
-        // `Registry::accessor_is_public_sym` answers their accessors from the
-        // class. The rest are interned straight from the borrowed keys, with
-        // no `String` copy of each name.
-        debug_assert!(registry.owner_accessor_names.is_empty());
-        // The overlay only: walking the catalogue would materialize every
-        // built-in exception class, and theirs are deferred anyway.
-        let class_syms: Vec<Symbol> = registry
-            .classes
-            .iter_overlay()
-            .filter(|(_, class_def)| {
-                !class_def.attributes.is_deferred() && !class_def.attributes.is_empty()
-            })
-            .map(|(name, _)| Symbol::intern(name))
-            .collect();
-        for class_sym in class_syms {
-            registry.sync_accessor_entries(class_sym);
-        }
-        Self::seed_builtin_enum_types(&mut registry);
-        registry
-    }
 
     pub fn new() -> Self {
         crate::runtime::install_value_layer_compiler();
@@ -333,5 +212,130 @@ impl Interpreter {
         }
         interpreter
     }
+}
+
+/// Take any pending regex security error from the thread-local store.
+pub(crate) fn take_pending_regex_error() -> Option<RuntimeError> {
+    // Delegate to the regex_parse module's thread-local error store
+    regex_parse::PENDING_REGEX_ERROR.with(|e| e.borrow_mut().take())
+}
+
+/// [`take_pending_regex_error`], or else the error a grammar action
+/// raised at its subrule's reduction. Only the grammar-parse entry points
+/// read the latter: a match that went on afterwards runs more code (later
+/// actions, `~~`) whose own cleanup must not discard it.
+pub(crate) fn take_pending_regex_or_action_error() -> Option<RuntimeError> {
+    take_pending_regex_error()
+        .or_else(|| regex_parse::PENDING_ACTION_ERROR.with(|e| e.borrow_mut().take()))
+}
+
+/// Build the built-in declaration registry: every built-in `ClassDef`,
+/// the exception-class hierarchy, the composed-role seeds and the seeded
+/// method table.
+///
+/// The built-in declaration registry, built **once per process** and shared
+/// by every top-level interpreter.
+///
+/// [`build_builtin_registry`] is the single most expensive thing
+/// `Interpreter::new` does — ~70% of a construct-and-drop cycle's
+/// instructions (#7572), split between building ~450 `ClassDef`s plus
+/// their seeded method entries and then dropping them again. The result is
+/// the same for every interpreter in the process, so it is built once and
+/// handed out as a shared `Arc`.
+///
+/// Safe because the registry is already copy-on-write: every mutation goes
+/// through [`RegistryWriteGuard`], whose `deref_mut` calls `Arc::make_mut`,
+/// so the first write an interpreter performs forks it a private copy. This
+/// is exactly the mechanism `spawn_clone` has always used to share one
+/// registry snapshot between threads — a shared process-wide template is
+/// the same share, one level up.
+///
+/// [`RegistryWriteGuard`]: crate::runtime::registry::RegistryWriteGuard
+pub(super) fn shared_builtin_registry() -> Arc<Registry> {
+    static TEMPLATE: std::sync::OnceLock<Arc<Registry>> = std::sync::OnceLock::new();
+    Arc::clone(TEMPLATE.get_or_init(|| Arc::new(build_builtin_registry())))
+}
+
+fn build_builtin_registry() -> Registry {
+    // Every built-in class is a row of the static class catalogue
+    // (`builtin_class_catalogue`, ADR-19206), materialized on its first
+    // lookup rather than built here; the registry's own class table starts
+    // empty over it. A built-in exception class's rakudo attributes are
+    // marked for declaration on first access when it is materialized
+    // (#18654, #18956), and a catalogue class answers its accessors from
+    // its attribute list (`Registry::accessor_is_public_sym`).
+    let mut registry = Registry::default();
+    registry.classes = crate::runtime::registry::ClassTable::with_builtin_catalogue(
+        Default::default(),
+    );
+    // The composed roles of the built-in value types (`Int does Real`,
+    // `Array does Positional`, ...) are static rows the composed-role
+    // registries answer on first lookup (`builtin_composed_role_seeds`).
+    // Built-in role definitions (`runtime_init_builtin_roles`).
+    registry.roles = super::runtime_init_builtin_roles::builtin_roles();
+    // ADR-0029: role-to-role composition among the 16 `X::` marker
+    // roles (`runtime_init_builtin_roles`), re-verified against real rakudo (2026-08-19,
+    // see exception-class-hierarchy-is-mostly-unregistered (#7545)
+    // R1) -- exactly three edges exist; the other thirteen compose
+    // nothing. (Slice 3 grew the marker-role list from the ADR's
+    // original 14 to 16 without re-running this measurement, which
+    // is how `X::Role::Attribute does X::RoleApplier` was missed.)
+    registry
+        .role_parents
+        .insert("X::Syntax".to_string(), vec!["X::Comp".to_string()]);
+    registry
+        .role_parents
+        .insert("X::IO".to_string(), vec!["X::OS".to_string()]);
+    registry.role_parents.insert(
+        "X::Role::Attribute".to_string(),
+        vec!["X::RoleApplier".to_string()],
+    );
+    // ADR-0029: the catalogue rows' `does` lists answer the composed-role
+    // registries that `.^roles`, `~~`, qualified `self.Role::meth`
+    // dispatch, and method-candidate collection read
+    // (`class_composed_roles` / `class_direct_composed_roles` /
+    // `class_does_only_roles`). Each row's entries are computed on first
+    // lookup (ADR-19206 slice 3, `registry_composed_role_table`), the
+    // flattened set walking `role_parents` as it stands here, frozen now.
+    // `X::TooLateForREPR` is the one row whose composed role is also its
+    // parent (a role-as-superclass pun that stays in its MRO), so its
+    // `does`-only set leaves `X::Comp` out.
+    super::registry_composed_role_table::freeze_builtin_role_parents(&registry.role_parents);
+    {
+        use super::registry_composed_role_table::ComposedRoleKind;
+        registry
+            .class_composed_roles
+            .add_builtin_catalogue(ComposedRoleKind::Flattened);
+        registry
+            .class_direct_composed_roles
+            .add_builtin_catalogue(ComposedRoleKind::Direct);
+        registry
+            .class_does_only_roles
+            .add_builtin_catalogue(ComposedRoleKind::DoesOnly);
+    }
+    // Only a class with attributes has accessor rows to add, and a fresh
+    // registry has none to clear, so attribute-less classes (most of the
+    // built-in `X::` tree) are skipped rather than interned for a no-op
+    // sync (#10961). So are the built-in exception classes, whose
+    // attributes are declared on first access (#18956):
+    // `Registry::accessor_is_public_sym` answers their accessors from the
+    // class. The rest are interned straight from the borrowed keys, with
+    // no `String` copy of each name.
+    debug_assert!(registry.owner_accessor_names.is_empty());
+    // The overlay only: walking the catalogue would materialize every
+    // built-in exception class, and theirs are deferred anyway.
+    let class_syms: Vec<Symbol> = registry
+        .classes
+        .iter_overlay()
+        .filter(|(_, class_def)| {
+            !class_def.attributes.is_deferred() && !class_def.attributes.is_empty()
+        })
+        .map(|(name, _)| Symbol::intern(name))
+        .collect();
+    for class_sym in class_syms {
+        registry.sync_accessor_entries(class_sym);
+    }
+    crate::runtime::Interpreter::seed_builtin_enum_types(&mut registry);
+    registry
 }
 

@@ -21,7 +21,7 @@ impl Interpreter {
             return Ok(seq);
         }
         if let ValueView::Channel(ch) = target.view() {
-            return Self::channel_list_coercion(&ch, "Seq");
+            return crate::runtime::methods_promise::channel_list_coercion(&ch, "Seq");
         }
         Ok(match target.view() {
             ValueView::Seq(_) => target.clone(),
@@ -32,10 +32,10 @@ impl Interpreter {
                 attributes,
                 ..
             } if crate::value::supply_class::is_supply_class(class_name) => {
-                if Self::supply_lists_lazily(&attributes.as_map()) {
+                if crate::runtime::methods_supply_rows::supply_lists_lazily(&attributes.as_map()) {
                     return self.supply_lazy_values(&target, true);
                 }
-                if let Some(seq) = Self::supply_native_lazy_values(&attributes.as_map(), true) {
+                if let Some(seq) = crate::runtime::methods_supply_rows::supply_native_lazy_values(&attributes.as_map(), true) {
                     return Ok(seq);
                 }
                 let values =
@@ -101,21 +101,10 @@ impl Interpreter {
         let depth = crate::runtime::utils::shaped_array_shape(target)?.len();
         let default = self.typed_container_default(target);
         let mut out = Vec::new();
-        Self::flatten_shaped_dims(target, depth, &default, &mut out);
+        flatten_shaped_dims(target, depth, &default, &mut out);
         Some(out)
     }
 
-    fn flatten_shaped_dims(v: &Value, depth: usize, default: &Value, out: &mut Vec<Value>) {
-        match v.view() {
-            ValueView::Array(items, _) if depth > 0 => {
-                for it in items.iter() {
-                    Self::flatten_shaped_dims(it, depth - 1, default, out);
-                }
-            }
-            ValueView::Nil => out.push(default.clone()),
-            _ => out.push(v.clone()),
-        }
-    }
 
     /// Dispatch .List coercion method
     pub(crate) fn dispatch_list_coercion(&self, target: Value) -> Result<Value, RuntimeError> {
@@ -201,5 +190,17 @@ impl Interpreter {
             return Some(coerced);
         }
         None
+    }
+}
+
+fn flatten_shaped_dims(v: &Value, depth: usize, default: &Value, out: &mut Vec<Value>) {
+    match v.view() {
+        ValueView::Array(items, _) if depth > 0 => {
+            for it in items.iter() {
+                flatten_shaped_dims(it, depth - 1, default, out);
+            }
+        }
+        ValueView::Nil => out.push(default.clone()),
+        _ => out.push(v.clone()),
     }
 }

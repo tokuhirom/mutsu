@@ -123,7 +123,7 @@ impl super::MethodDef {
         self.syms.param_binds.get_or_init(|| {
             self.param_defs
                 .iter()
-                .map(crate::runtime::Interpreter::scalar_param_bind)
+                .map(crate::vm::vm_scalar_param_bind::scalar_param_bind)
                 .collect()
         })
     }

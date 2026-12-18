@@ -72,7 +72,7 @@ impl Interpreter {
                 ValueView::Instance { id, .. } => Some(id),
                 _ => None,
             };
-            let pod_entry = Interpreter::make_pod_declarator(&dc.doc, wherefore);
+            let pod_entry = crate::runtime::methods_introspect::make_pod_declarator(&dc.doc, wherefore);
             if let Some(object_id) = object_id {
                 self.declarator_docs
                     .why_object_cache

@@ -106,7 +106,10 @@ impl Interpreter {
             return None;
         };
         let kind = cell.readonly_kind()?;
-        Some(Self::readonly_binding_error(kind, &bound.deref_container()))
+        Some(crate::vm::vm_check_read_only::readonly_binding_error(
+            kind,
+            &bound.deref_container(),
+        ))
     }
 
     /// Rebind companion of [`Self::writeback_package_scope_var`]: a `:=` of the
@@ -137,7 +140,8 @@ impl Interpreter {
             return false;
         }
         let scalar = !name.starts_with(['@', '%', '&']);
-        let (container, decision) = Self::rebound_container(val.clone(), scalar, source_kind);
+        let (container, decision) =
+            crate::vm::vm_var_assign_set_local::rebound_container(val.clone(), scalar, source_kind);
         // A `:=` of an immutable value seated a readonly binding cell, whose
         // kind is the decision: recording the writable one over it let a
         // later assignment through (#22110).
@@ -272,7 +276,7 @@ impl Interpreter {
         name_idx: u32,
         store: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let sym = code.const_sym(name_idx);
         // The store resolves the name exactly as the read does
         // (`GetHashVar`/`GetArrayVar` ask `package_scope_lexical_in` before

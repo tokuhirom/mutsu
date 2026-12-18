@@ -337,7 +337,7 @@ impl Interpreter {
         // `:(G $:: |)` where rakudo answers `:(G $:: $x, *%_)` (#8318).
         let signature = match declared_params {
             Some(params) => crate::value::signature::make_signature_value(
-                Self::regex_routine_sig_info(owner, params),
+                crate::runtime::methods_regex_routine::regex_routine_sig_info(owner, params),
                 Some(self),
             ),
             None => crate::value::signature::native_signature_value(owner, self),
@@ -509,7 +509,7 @@ impl Interpreter {
         // `Routine.yada`: the body is a bare `...` (`method m { ... }`).
         attrs.insert(
             "yada".to_string(),
-            Value::truth(!is_dispatcher && Self::sub_body_is_yada_stub(&method_def.body)),
+            Value::truth(!is_dispatcher && crate::runtime::methods_instance_ops::sub_body_is_yada_stub(&method_def.body)),
         );
         // rakudo's `is raw` sets the same `rw` flag as `is rw`.
         let rw = method_def.is_rw || method_def.is_raw;
@@ -591,7 +591,7 @@ impl Interpreter {
             attrs.insert("package".to_string(), Value::package(Symbol::intern(owner)));
             attrs.insert(
                 "__mutsu_method_callable".to_string(),
-                Self::method_def_callable(owner, name, method_def),
+                crate::runtime::methods_classhow_lookup::method_def_callable(owner, name, method_def),
             );
         }
 
@@ -613,7 +613,7 @@ impl Interpreter {
         if let Some(owner) = owner_class
             && !has_explicit_invocant
         {
-            full_param_defs.push(Self::make_invocant_param(owner));
+            full_param_defs.push(crate::runtime::methods_classhow_lookup::make_invocant_param(owner));
         }
         full_param_defs.extend(method_def.param_defs.iter().cloned());
         // Cache the materialized Signature under a stable per-(owner, name,
@@ -992,7 +992,7 @@ impl Interpreter {
                 // invocation (see sub_multi_method_dispatcher_name).
                 if visible.len() > 1 || visible.iter().any(|d| d.is_multi) {
                     if let Some(def) = visible.first() {
-                        let mut full_param_defs = vec![Self::make_invocant_param(cn)];
+                        let mut full_param_defs = vec![crate::runtime::methods_classhow_lookup::make_invocant_param(cn)];
                         full_param_defs.extend(
                             def.param_defs
                                 .iter()
@@ -1065,7 +1065,7 @@ impl Interpreter {
                     } else {
                         let mut params = vec!["self".to_string()];
                         params.extend(def.params.iter().filter(|p| p.as_str() != "self").cloned());
-                        let mut param_defs = vec![Self::make_invocant_param(cn)];
+                        let mut param_defs = vec![crate::runtime::methods_classhow_lookup::make_invocant_param(cn)];
                         param_defs.extend(
                             def.param_defs
                                 .iter()
@@ -1264,7 +1264,7 @@ impl Interpreter {
         // For enum values, also check enum-specific methods (key, value, Int, Str, etc.)
         if results.is_empty()
             && matches!(target.view(), ValueView::Enum { .. })
-            && Self::enum_member_has_method(target, method_name)
+            && crate::runtime::methods_enum_dispatch::enum_member_has_method(target, method_name)
         {
             results.push(Value::routine_parts(
                 Symbol::intern(&class_name),

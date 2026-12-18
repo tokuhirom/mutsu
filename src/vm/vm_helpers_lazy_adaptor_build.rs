@@ -22,7 +22,7 @@ impl Interpreter {
             return None;
         }
         let operands = columns.iter().map(pull_operand_of).collect();
-        Some(Self::adaptor_pipe_value(
+        Some(adaptor_pipe_value(
             columns[0].clone(),
             Value::NIL,
             PipeAdaptor::Zip { operands, combine },
@@ -51,7 +51,7 @@ impl Interpreter {
             })
             .collect();
         let pos = vec![0; operands.len()];
-        Some(Self::adaptor_pipe_value(
+        Some(adaptor_pipe_value(
             columns[0].clone(),
             Value::NIL,
             PipeAdaptor::Cross {
@@ -70,7 +70,7 @@ impl Interpreter {
         let alive = vec![true; streams.len()];
         let first = streams.first().cloned().unwrap_or(Value::NIL);
         let operands = streams.into_iter().map(PullOperand::Source).collect();
-        Self::adaptor_pipe_value(
+        adaptor_pipe_value(
             first,
             Value::NIL,
             PipeAdaptor::Roundrobin {
@@ -105,25 +105,6 @@ impl Interpreter {
             ll.mark_lazy();
         }
         Value::lazy_list(crate::gc::Gc::new(ll))
-    }
-
-    /// Splice a Slip's items into a list literal under construction, noting
-    /// where a genuinely lazy list (one `|` kept whole rather than reifying)
-    /// lands so the literal can stay lazy.
-    // Cost: O(k), k = items in the Slip.
-    pub(super) fn extend_with_slip_items(
-        elems: &mut Vec<Value>,
-        lazy_slots: &mut Vec<usize>,
-        items: &[Value],
-    ) {
-        for item in items {
-            if let ValueView::LazyList(ll) = item.view()
-                && ll.renders_lazy_placeholder()
-            {
-                lazy_slots.push(elems.len());
-            }
-            elems.push(item.clone());
-        }
     }
 
     /// A list literal with slipped lazy lists (`(1, |[\*] 1..*)`,
@@ -165,12 +146,6 @@ impl Interpreter {
         }
     }
 
-    fn adaptor_pipe_value(source: Value, func: Value, adaptor: PipeAdaptor) -> Value {
-        Value::lazy_list(crate::gc::Gc::new(LazyList::new_adaptor_pipe(
-            source, func, adaptor,
-        )))
-    }
-
     /// `.skip` / `.skip($n)` streamed over an unbounded receiver: the stream
     /// of `Any.skip` (`method_table::lazy_stream`, #9159). `None` for an
     /// argument only the eager implementation understands.
@@ -184,7 +159,7 @@ impl Interpreter {
             },
             _ => return None,
         };
-        Some(Self::adaptor_pipe_value(
+        Some(adaptor_pipe_value(
             target.clone(),
             Value::NIL,
             PipeAdaptor::Skip { remaining },
@@ -194,8 +169,8 @@ impl Interpreter {
     /// `.rotor(...)` streamed: the stream of `Any.rotor`.
     // Cost: O(a), a = arguments.
     pub(crate) fn stream_rotor(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
-        let (specs, partial) = Self::lazy_rotor_specs(args)?;
-        Some(Self::adaptor_pipe_value(
+        let (specs, partial) = lazy_rotor_specs(args)?;
+        Some(adaptor_pipe_value(
             target.clone(),
             Value::NIL,
             PipeAdaptor::Chunk {
@@ -221,7 +196,7 @@ impl Interpreter {
         if n < 1 {
             return None;
         }
-        Some(Self::adaptor_pipe_value(
+        Some(adaptor_pipe_value(
             target.clone(),
             Value::NIL,
             PipeAdaptor::Chunk {
@@ -236,28 +211,19 @@ impl Interpreter {
     /// `.unique` streamed, with its `:as`/`:with` adverbs.
     // Cost: O(a), a = arguments.
     pub(crate) fn stream_unique(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
-        Some(Self::distinct_pipe(target, DistinctMode::Unique, args))
+        Some(distinct_pipe(target, DistinctMode::Unique, args))
     }
 
     /// `.repeated` streamed, with its `:as`/`:with` adverbs.
     // Cost: O(a), a = arguments.
     pub(crate) fn stream_repeated(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
-        Some(Self::distinct_pipe(target, DistinctMode::Repeated, args))
+        Some(distinct_pipe(target, DistinctMode::Repeated, args))
     }
 
     /// `.squish` streamed, with its `:as`/`:with` adverbs.
     // Cost: O(a), a = arguments.
     pub(crate) fn stream_squish(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
-        Some(Self::distinct_pipe(target, DistinctMode::Squish, args))
-    }
-
-    fn distinct_pipe(target: &Value, mode: DistinctMode, args: &[Value]) -> Value {
-        let (as_fn, with_fn) = crate::runtime::methods_collection_ops::distinct_adverbs(args);
-        Self::adaptor_pipe_value(
-            target.clone(),
-            Value::NIL,
-            PipeAdaptor::Distinct(Box::new(DistinctState::new(mode, as_fn, with_fn))),
-        )
+        Some(distinct_pipe(target, DistinctMode::Squish, args))
     }
 
     /// `.produce(&op)` streamed, for a left-associative infix of two
@@ -270,7 +236,7 @@ impl Interpreter {
         if !self.produce_streams(op) {
             return None;
         }
-        Some(Self::adaptor_pipe_value(
+        Some(adaptor_pipe_value(
             target.clone(),
             Value::NIL,
             PipeAdaptor::Produce {
@@ -290,44 +256,78 @@ impl Interpreter {
             LazyList::new_index_pipe(target.clone(), IndexTransform::Flat),
         )))
     }
+}
 
-    /// The `(count, gap)` cycle of a `.rotor` call a lazy stage can run: Int
-    /// counts and `count => gap` Pairs, with an optional `:partial`. `None`
-    /// for anything else (`*`, `Inf`, Range counts, a bad count), which the
-    /// eager implementation handles or reports.
-    fn lazy_rotor_specs(args: &[Value]) -> Option<(Vec<(usize, i64)>, bool)> {
-        let mut partial = false;
-        let mut raw: Vec<Value> = Vec::new();
-        for arg in args {
-            match arg.view() {
-                ValueView::Pair(k, v) if k == "partial" => partial = v.truthy(),
-                ValueView::Array(items, kind) if !kind.is_itemized() => {
-                    raw.extend(items.iter().cloned())
-                }
-                ValueView::Seq(items) => raw.extend(items.iter().cloned()),
-                _ => raw.push(arg.clone()),
-            }
+/// Splice a Slip's items into a list literal under construction, noting
+/// where a genuinely lazy list (one `|` kept whole rather than reifying)
+/// lands so the literal can stay lazy.
+// Cost: O(k), k = items in the Slip.
+pub(super) fn extend_with_slip_items(
+    elems: &mut Vec<Value>,
+    lazy_slots: &mut Vec<usize>,
+    items: &[Value],
+) {
+    for item in items {
+        if let ValueView::LazyList(ll) = item.view()
+            && ll.renders_lazy_placeholder()
+        {
+            lazy_slots.push(elems.len());
         }
-        let count_of = |v: &Value| match v.view() {
-            ValueView::Int(n) if n >= 0 => Some(n as usize),
-            _ => None,
-        };
-        let mut specs = Vec::with_capacity(raw.len());
-        for spec in &raw {
-            specs.push(match spec.view() {
-                ValueView::Int(_) => (count_of(spec)?, 0),
-                ValueView::ValuePair(k, v) => match v.view() {
-                    ValueView::Int(gap) => (count_of(k)?, gap),
-                    _ => return None,
-                },
-                _ => return None,
-            });
-        }
-        // A cycle that never advances would emit empty chunks forever; the
-        // eager implementation stops such a cycle, so leave it to that.
-        if specs.is_empty() || specs.iter().all(|&(c, g)| c as i64 + g <= 0) {
-            return None;
-        }
-        Some((specs, partial))
+        elems.push(item.clone());
     }
+}
+
+fn adaptor_pipe_value(source: Value, func: Value, adaptor: PipeAdaptor) -> Value {
+    Value::lazy_list(crate::gc::Gc::new(LazyList::new_adaptor_pipe(
+        source, func, adaptor,
+    )))
+}
+
+fn distinct_pipe(target: &Value, mode: DistinctMode, args: &[Value]) -> Value {
+    let (as_fn, with_fn) = crate::runtime::methods_collection_ops::distinct_adverbs(args);
+    adaptor_pipe_value(
+        target.clone(),
+        Value::NIL,
+        PipeAdaptor::Distinct(Box::new(DistinctState::new(mode, as_fn, with_fn))),
+    )
+}
+
+/// The `(count, gap)` cycle of a `.rotor` call a lazy stage can run: Int
+/// counts and `count => gap` Pairs, with an optional `:partial`. `None`
+/// for anything else (`*`, `Inf`, Range counts, a bad count), which the
+/// eager implementation handles or reports.
+fn lazy_rotor_specs(args: &[Value]) -> Option<(Vec<(usize, i64)>, bool)> {
+    let mut partial = false;
+    let mut raw: Vec<Value> = Vec::new();
+    for arg in args {
+        match arg.view() {
+            ValueView::Pair(k, v) if k == "partial" => partial = v.truthy(),
+            ValueView::Array(items, kind) if !kind.is_itemized() => {
+                raw.extend(items.iter().cloned())
+            }
+            ValueView::Seq(items) => raw.extend(items.iter().cloned()),
+            _ => raw.push(arg.clone()),
+        }
+    }
+    let count_of = |v: &Value| match v.view() {
+        ValueView::Int(n) if n >= 0 => Some(n as usize),
+        _ => None,
+    };
+    let mut specs = Vec::with_capacity(raw.len());
+    for spec in &raw {
+        specs.push(match spec.view() {
+            ValueView::Int(_) => (count_of(spec)?, 0),
+            ValueView::ValuePair(k, v) => match v.view() {
+                ValueView::Int(gap) => (count_of(k)?, gap),
+                _ => return None,
+            },
+            _ => return None,
+        });
+    }
+    // A cycle that never advances would emit empty chunks forever; the
+    // eager implementation stops such a cycle, so leave it to that.
+    if specs.is_empty() || specs.iter().all(|&(c, g)| c as i64 + g <= 0) {
+        return None;
+    }
+    Some((specs, partial))
 }

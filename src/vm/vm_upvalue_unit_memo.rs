@@ -124,7 +124,7 @@ impl Interpreter {
             return UnitReadProbe::Chain;
         }
         let addr = std::ptr::from_ref(code) as usize;
-        let i = Self::unit_read_memo_index(addr, name_idx);
+        let i = unit_read_memo_index(addr, name_idx);
         let e = &self.lexicals.unit_read_memo.0[i];
         if (e.inv != frame.invocation_id && e.inv != SITE_WIDE)
             || e.code != addr
@@ -135,7 +135,7 @@ impl Interpreter {
         if matches!(e.source, MemoSource::Chain) {
             return UnitReadProbe::Chain;
         }
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if e.generation != self.lexicals.trir_outer_cache_gen()
             || !self.lexsub_free_cache_guards_hold(name)
         {
@@ -157,7 +157,10 @@ impl Interpreter {
             }
             MemoSource::Chain => return UnitReadProbe::Chain,
         };
-        if Self::lex_free_servable(&val, crate::opcode::LexFreeKind::Scalar) {
+        if crate::vm::vm_lexsub_free_slot::lex_free_servable(
+            &val,
+            crate::opcode::LexFreeKind::Scalar,
+        ) {
             UnitReadProbe::Hit(val)
         } else {
             UnitReadProbe::Chain
@@ -177,7 +180,7 @@ impl Interpreter {
     ) -> Option<Value> {
         let frame = self.routine_stack().last()?;
         let inv = frame.invocation_id;
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let sym = code.const_sym(name_idx);
         if !self.lexsub_free_cache_guards_hold(name) {
             self.lexicals
@@ -186,7 +189,10 @@ impl Interpreter {
         }
         if let Some(env_val) = self.env_answered_read(name, sym) {
             let val = env_val.deref_clone();
-            let servable = Self::lex_free_servable(&val, crate::opcode::LexFreeKind::Scalar);
+            let servable = crate::vm::vm_lexsub_free_slot::lex_free_servable(
+                &val,
+                crate::opcode::LexFreeKind::Scalar,
+            );
             let source = if servable {
                 MemoSource::Env
             } else {
@@ -200,10 +206,9 @@ impl Interpreter {
             return servable.then_some(val);
         }
         let cell = self.unit_read_cell(name, sym);
-        let val = cell
-            .as_ref()
-            .map(Value::deref_clone)
-            .filter(|v| Self::lex_free_servable(v, crate::opcode::LexFreeKind::Scalar));
+        let val = cell.as_ref().map(Value::deref_clone).filter(|v| {
+            crate::vm::vm_lexsub_free_slot::lex_free_servable(v, crate::opcode::LexFreeKind::Scalar)
+        });
         let source = match cell {
             Some(cell) if val.is_some() => MemoSource::Cell(cell),
             _ => MemoSource::Chain,
@@ -307,13 +312,13 @@ impl Interpreter {
         self.unit_lexical_slot(name, Some(sym))
             .filter(Value::is_container_ref)
     }
+}
 
-    /// The memo entry a read site maps to.
-    // Cost: O(1).
-    #[inline]
-    fn unit_read_memo_index(addr: usize, name_idx: u32) -> usize {
-        ((addr >> 4) ^ (name_idx as usize).wrapping_mul(0x9E37)) & (UNIT_READ_MEMO_SIZE - 1)
-    }
+/// The memo entry a read site maps to.
+// Cost: O(1).
+#[inline]
+fn unit_read_memo_index(addr: usize, name_idx: u32) -> usize {
+    ((addr >> 4) ^ (name_idx as usize).wrapping_mul(0x9E37)) & (UNIT_READ_MEMO_SIZE - 1)
 }
 
 impl crate::runtime::lexical_state::LexicalState {

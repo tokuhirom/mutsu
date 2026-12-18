@@ -9,56 +9,9 @@ use crate::ast::Stmt;
 const EXPORTHOW_UNIT_ATTR: &str = "exporthow-unit";
 
 impl Interpreter {
-    /// The `(directive, declarator)` pairs the unit's top-level
-    /// `package EXPORTHOW` declares: `package DECLARE { constant pokemon =
-    /// ... }` gives `("DECLARE", "pokemon")`, and a member spelled
-    /// `DECLARE::pokemon` the same.
-    // Cost: O(m), m = members of the unit's `EXPORTHOW` packages.
-    pub(crate) fn collect_exporthow_declares(stmts: &[Stmt]) -> Vec<(String, String)> {
-        let mut out = Vec::new();
-        for stmt in stmts {
-            let Stmt::Package { name, body, .. } = stmt else {
-                continue;
-            };
-            if name.resolve() != "EXPORTHOW" {
-                continue;
-            }
-            for member in body {
-                match member {
-                    Stmt::Package {
-                        name: directive,
-                        body: inner,
-                        ..
-                    } => {
-                        for decl in inner {
-                            if let Some(declarator) = Self::declared_member_name(decl) {
-                                out.push((directive.resolve(), declarator));
-                            }
-                        }
-                    }
-                    other => {
-                        if let Some(full) = Self::declared_member_name(other)
-                            && let Some((directive, declarator)) =
-                                crate::qualified::split_first(crate::qualified::known_symbol(&full))
-                        {
-                            out.push((directive.to_string(), declarator.to_string()));
-                        }
-                    }
-                }
-            }
-        }
-        out
-    }
 
 
 
-    fn declared_member_name(stmt: &Stmt) -> Option<String> {
-        match stmt {
-            Stmt::VarDecl { name, .. } => Some(name.clone()),
-            Stmt::ClassDecl { name, .. } | Stmt::RoleDecl { name, .. } => Some(name.resolve()),
-            _ => None,
-        }
-    }
 
     /// The `EXPORTHOW` stash of the loaded unit `unit`: one `DECLARE` /
     /// `SUPERSEDE` package per directive it declares; `None` when the unit
@@ -95,6 +48,55 @@ impl Interpreter {
         Some(stash)
     }
 
+}
+
+/// The `(directive, declarator)` pairs the unit's top-level
+/// `package EXPORTHOW` declares: `package DECLARE { constant pokemon =
+/// ... }` gives `("DECLARE", "pokemon")`, and a member spelled
+/// `DECLARE::pokemon` the same.
+// Cost: O(m), m = members of the unit's `EXPORTHOW` packages.
+pub(crate) fn collect_exporthow_declares(stmts: &[Stmt]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for stmt in stmts {
+        let Stmt::Package { name, body, .. } = stmt else {
+            continue;
+        };
+        if name.resolve() != "EXPORTHOW" {
+            continue;
+        }
+        for member in body {
+            match member {
+                Stmt::Package {
+                    name: directive,
+                    body: inner,
+                    ..
+                } => {
+                    for decl in inner {
+                        if let Some(declarator) = declared_member_name(decl) {
+                            out.push((directive.resolve(), declarator));
+                        }
+                    }
+                }
+                other => {
+                    if let Some(full) = declared_member_name(other)
+                        && let Some((directive, declarator)) =
+                            crate::qualified::split_first(crate::qualified::known_symbol(&full))
+                    {
+                        out.push((directive.to_string(), declarator.to_string()));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn declared_member_name(stmt: &Stmt) -> Option<String> {
+    match stmt {
+        Stmt::VarDecl { name, .. } => Some(name.clone()),
+        Stmt::ClassDecl { name, .. } | Stmt::RoleDecl { name, .. } => Some(name.resolve()),
+        _ => None,
+    }
 }
 
 impl crate::runtime::module_state::ModuleState {

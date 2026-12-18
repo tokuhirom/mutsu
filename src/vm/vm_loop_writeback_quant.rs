@@ -49,91 +49,17 @@ impl Interpreter {
         // (#9488).
         if let ValueView::ContainerRef(cell) = source_val.view() {
             let inner = cell.load();
-            if let Some(updated) = Self::quanthash_with_weight(&inner, key, elem, value)? {
+            if let Some(updated) = quanthash_with_weight(&inner, key, elem, value)? {
                 cell.store(updated);
             }
             return Ok(());
         }
-        let Some(updated) = Self::quanthash_with_weight(&source_val, key, elem, value)? else {
+        let Some(updated) = quanthash_with_weight(&source_val, key, elem, value)? else {
             return Ok(());
         };
         self.set_env_with_main_alias(source, updated.clone());
         self.update_local_if_exists(code, source, &updated);
         Ok(())
-    }
-
-    /// The pure half of [`Self::quanthash_set_weight`]: given a MUTABLE
-    /// QuantHash `container`, return the container with `key`'s weight set from
-    /// `value` (Int for Bag, Real for Mix, truthiness for Set; a zero weight
-    /// removes the key). `elem` is the element OBJECT behind a `.WHICH` key,
-    /// recorded in `original_keys` on insert. `None` when `container` is not a
-    /// mutable QuantHash.
-    ///
-    /// Shared with the QuantHash-subclass delegation
-    /// (`vm_baggy_subclass_delegate.rs`), whose backing store is a plain
-    /// QuantHash value rather than a named variable.
-    pub(crate) fn quanthash_with_weight(
-        container: &Value,
-        key: String,
-        elem: Option<&Value>,
-        value: &Value,
-    ) -> Result<Option<Value>, RuntimeError> {
-        let record = |originals: &mut Option<ValueMap>, key: &str| {
-            if let Some(el) = elem {
-                crate::runtime::utils::record_quanthash_original(
-                    originals.get_or_insert_with(Default::default),
-                    key,
-                    el,
-                );
-            }
-        };
-        let forget = |originals: &mut Option<ValueMap>, key: &str| {
-            if let Some(ok) = originals.as_mut() {
-                ok.remove(key);
-            }
-        };
-        let updated = match Some(container.view()) {
-            Some(ValueView::Bag(bag, true)) => {
-                let count = Self::bag_assignment_count(value)?;
-                let mut b = (**bag).clone();
-                // A Bag holds positive integer counts: a weight of 0 *or below*
-                // removes the element (negative counts are not representable),
-                // unlike a Mix where a negative weight is retained.
-                if !num_traits::Signed::is_positive(&count) {
-                    b.counts.remove(&key);
-                    forget(&mut b.original_keys, &key);
-                } else {
-                    record(&mut b.original_keys, &key);
-                    b.counts.insert(key, count);
-                }
-                Value::bag_parts(crate::gc::Gc::new(b), true)
-            }
-            Some(ValueView::Mix(mix, true)) => {
-                let weight = Self::mix_assignment_weight(value)?;
-                let mut m = (**mix).clone();
-                if weight == 0.0 {
-                    m.remove(&key);
-                    forget(&mut m.original_keys, &key);
-                } else {
-                    record(&mut m.original_keys, &key);
-                    m.insert(key, weight);
-                }
-                Value::mix_parts(crate::gc::Gc::new(m), true)
-            }
-            Some(ValueView::Set(set, true)) => {
-                let mut s = (**set).clone();
-                if value.truthy() {
-                    record(&mut s.original_keys, &key);
-                    s.elements.insert(key);
-                } else {
-                    s.elements.remove(&key);
-                    forget(&mut s.original_keys, &key);
-                }
-                Value::set_parts(crate::gc::Gc::new(s), true)
-            }
-            _ => return Ok(None),
-        };
-        Ok(Some(updated))
     }
 
     /// Write the loop variable back to a mutable QuantHash weight during
@@ -253,10 +179,9 @@ impl Interpreter {
         }) else {
             return;
         };
-        if hash_items
-            .get(key)
-            .is_some_and(|existing| Self::loop_var_unchanged(&current, existing))
-        {
+        if hash_items.get(key).is_some_and(|existing| {
+            crate::vm::vm_loop_writeback::loop_var_unchanged(&current, existing)
+        }) {
             return;
         }
         let mut updated = hash_items.as_ref().clone();
@@ -528,7 +453,11 @@ impl Interpreter {
                 // A multi-dimensional shaped array iterates its leaves (#14248).
                 if kind == crate::value::ArrayKind::Shaped
                     && let Some(updated) =
-                        Self::shaped_leaf_writeback(source_val.as_ref(), idx, &current_val)
+                        crate::vm::vm_loop_writeback_shaped::shaped_leaf_writeback(
+                            source_val.as_ref(),
+                            idx,
+                            &current_val,
+                        )
                 {
                     if let Some(updated_value) = updated {
                         self.write_back_container_source(
@@ -547,7 +476,7 @@ impl Interpreter {
                 // Skip the O(n) rebuild when the rw variable is unchanged — a
                 // read-only `<->` loop (`for @big <-> $x { $s += $x }`) would
                 // otherwise be O(n^2). See `loop_var_unchanged`.
-                if Self::loop_var_unchanged(&current_val, &items[idx]) {
+                if crate::vm::vm_loop_writeback::loop_var_unchanged(&current_val, &items[idx]) {
                     return;
                 }
                 let mut updated = items.to_vec();
@@ -619,4 +548,78 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// The pure half of [`crate::runtime::Interpreter::quanthash_set_weight`]: given a MUTABLE
+/// QuantHash `container`, return the container with `key`'s weight set from
+/// `value` (Int for Bag, Real for Mix, truthiness for Set; a zero weight
+/// removes the key). `elem` is the element OBJECT behind a `.WHICH` key,
+/// recorded in `original_keys` on insert. `None` when `container` is not a
+/// mutable QuantHash.
+///
+/// Shared with the QuantHash-subclass delegation
+/// (`vm_baggy_subclass_delegate.rs`), whose backing store is a plain
+/// QuantHash value rather than a named variable.
+pub(crate) fn quanthash_with_weight(
+    container: &Value,
+    key: String,
+    elem: Option<&Value>,
+    value: &Value,
+) -> Result<Option<Value>, RuntimeError> {
+    let record = |originals: &mut Option<ValueMap>, key: &str| {
+        if let Some(el) = elem {
+            crate::runtime::utils::record_quanthash_original(
+                originals.get_or_insert_with(Default::default),
+                key,
+                el,
+            );
+        }
+    };
+    let forget = |originals: &mut Option<ValueMap>, key: &str| {
+        if let Some(ok) = originals.as_mut() {
+            ok.remove(key);
+        }
+    };
+    let updated = match Some(container.view()) {
+        Some(ValueView::Bag(bag, true)) => {
+            let count = crate::runtime::Interpreter::bag_assignment_count(value)?;
+            let mut b = (**bag).clone();
+            // A Bag holds positive integer counts: a weight of 0 *or below*
+            // removes the element (negative counts are not representable),
+            // unlike a Mix where a negative weight is retained.
+            if !num_traits::Signed::is_positive(&count) {
+                b.counts.remove(&key);
+                forget(&mut b.original_keys, &key);
+            } else {
+                record(&mut b.original_keys, &key);
+                b.counts.insert(key, count);
+            }
+            Value::bag_parts(crate::gc::Gc::new(b), true)
+        }
+        Some(ValueView::Mix(mix, true)) => {
+            let weight = crate::runtime::Interpreter::mix_assignment_weight(value)?;
+            let mut m = (**mix).clone();
+            if weight == 0.0 {
+                m.remove(&key);
+                forget(&mut m.original_keys, &key);
+            } else {
+                record(&mut m.original_keys, &key);
+                m.insert(key, weight);
+            }
+            Value::mix_parts(crate::gc::Gc::new(m), true)
+        }
+        Some(ValueView::Set(set, true)) => {
+            let mut s = (**set).clone();
+            if value.truthy() {
+                record(&mut s.original_keys, &key);
+                s.elements.insert(key);
+            } else {
+                s.elements.remove(&key);
+                forget(&mut s.original_keys, &key);
+            }
+            Value::set_parts(crate::gc::Gc::new(s), true)
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(updated))
 }

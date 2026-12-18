@@ -31,16 +31,16 @@ impl Interpreter {
     /// the in-effect constraint with the bound container's element type.
     // Cost: O(1).
     pub(crate) fn var_declared_type_constraint(&self, name: &str) -> Option<String> {
-        if !Self::env_type_constraint_seen() {
+        if !crate::runtime::runtime_var_meta::env_type_constraint_seen() {
             return None;
         }
         let name_sym = Symbol::intern(name);
-        if !Self::env_type_constraint_seen_for(name_sym) {
+        if !crate::runtime::runtime_var_meta::env_type_constraint_seen_for(name_sym) {
             return None;
         }
         let stored = self
             .env
-            .get_record_sym(Self::type_meta_key_for_sym(name_sym))?;
+            .get_record_sym(crate::runtime::runtime_var_meta::type_meta_key_for_sym(name_sym))?;
         match stored.view() {
             ValueView::Str(tc) => Some(tc.as_str().to_owned()),
             ValueView::Pair(declared, _) => (!declared.is_empty()).then(|| declared.clone()),
@@ -67,9 +67,9 @@ impl Interpreter {
             None => Value::NIL,
         };
         self.env.insert_sym(
-            Self::type_meta_key_for_sym(name_sym),
+            crate::runtime::runtime_var_meta::type_meta_key_for_sym(name_sym),
             Value::pair(declared.unwrap_or_default(), current),
         );
-        Self::mark_env_type_constraint_seen_for(name_sym);
+        crate::runtime::runtime_var_meta::mark_env_type_constraint_seen_for(name_sym);
     }
 }

@@ -195,7 +195,7 @@ impl Interpreter {
             && super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0
             && super::vm_jit::local_read_unspoiled()
             && !crate::env::return_rebound_possible()
-            && !Interpreter::atomic_var_seen_anywhere()
+            && !crate::runtime::runtime_var_meta::atomic_var_seen_anywhere()
             && !self.lexicals.atomic_var_seen()
             && !self.threads.shared_vars_dirty_any()
             && !self.dispatch.any_routine_wrapped()
@@ -264,7 +264,7 @@ impl Interpreter {
         if !args
             .iter()
             .zip(site.arg_keys.iter())
-            .all(|(arg, key)| direct_arg_keyed(arg, *key))
+            .all(|(arg, key)| super::vm_method_site_ic_kernel::direct_arg_keyed(arg, *key))
         {
             return None;
         }
@@ -381,26 +381,6 @@ pub(super) unsafe extern "C" fn call_method_arm(
     })
 }
 
-/// Whether the argument `arg` is one the entry's argument key `key` was
-/// recorded for, read on its tag alone: a plain object of exactly that
-/// class, or a plain `Int`, `Num` or `Str` (no container, no allomorph, no
-/// subclass instance) under its own type name, which is the key
-/// `multi_arg_type_keys` gives such a value. Anything else declines the
-/// direct path, and the site cache asks the full question.
-// Cost: O(1).
-#[inline]
-fn direct_arg_keyed(arg: &Value, key: Symbol) -> bool {
-    match arg.plain_instance_class() {
-        Some(class) => class == key,
-        None => match arg.view() {
-            ValueView::Int(_) => key == crate::sym!("Int"),
-            ValueView::Num(_) => key == crate::sym!("Num"),
-            ValueView::Str(_) => key == crate::sym!("Str"),
-            _ => false,
-        },
-    }
-}
-
 impl crate::runtime::type_state::TypeState {
     /// Whether `site`, an entry for a call of `method` with `arity`
     /// arguments, may take the direct path: its plan passes the kernel
@@ -412,6 +392,8 @@ impl crate::runtime::type_state::TypeState {
         let plan = &site.plan;
         plan.kernel.is_some()
             && plan.kernel_body.is_some()
+            // A guarded plan replays only past its guard.
+            && plan.where_guard.is_none()
             && plan.lean
             && !plan.private
             && !plan.container_params

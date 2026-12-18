@@ -208,10 +208,10 @@ impl Interpreter {
         }
         // A routine composes in place (ADR-11827): onto its current
         // composition, which the result then becomes.
-        let earlier = Self::routine_cell_of(&left).and_then(|cell| cell.get());
+        let earlier = crate::runtime::routine_identity::routine_cell_of(&left).and_then(|cell| cell.get());
         let left = Self::routine_current_view(&left).unwrap_or(left);
         let composed = self.eval_does_values(left, right)?;
-        Ok(Self::note_routine_composition(composed, earlier.as_ref()))
+        Ok(crate::runtime::routine_identity::note_routine_composition(composed, earlier.as_ref()))
     }
 
     /// The mutating form of `$obj does (RoleA, RoleB)`.
@@ -239,10 +239,10 @@ impl Interpreter {
         {
             return result;
         }
-        let earlier = Self::routine_cell_of(&left).and_then(|cell| cell.get());
+        let earlier = crate::runtime::routine_identity::routine_cell_of(&left).and_then(|cell| cell.get());
         let left = Self::routine_current_view(&left).unwrap_or(left);
         let composed = self.eval_does_values_list(left, roles)?;
-        Ok(Self::note_routine_composition(composed, earlier.as_ref()))
+        Ok(crate::runtime::routine_identity::note_routine_composition(composed, earlier.as_ref()))
     }
 
     pub(crate) fn eval_does_values(
@@ -256,10 +256,10 @@ impl Interpreter {
                 self.types.stamp_role_application_group(result, std::slice::from_ref(&role_name));
             // A type-object mixin declares a type; BUILD/TWEAK run only when
             // an instance is constructed from it.
-            if !Self::is_type_object_role_mixin(&result) {
+            if !is_type_object_role_mixin(&result) {
                 result = self.call_role_build_submethods(result, &role_name)?;
             }
-            if let Some(target_name) = Self::var_target_name_from_value(&left) {
+            if let Some(target_name) = var_target_name_from_value(&left) {
                 self.set_var_meta_value(&target_name, result.clone());
             }
             // Persist HOW mixin: if the left is a HOW meta-object, store the
@@ -290,41 +290,21 @@ impl Interpreter {
             }
         }
         let mut result = self.types.stamp_role_application_group(result, &composed_role_names);
-        if !Self::is_type_object_role_mixin(&result) {
+        if !is_type_object_role_mixin(&result) {
             for role_name in &composed_role_names {
                 result = self.call_role_build_submethods(result, role_name)?;
             }
         }
-        if let Some(target_name) = Self::var_target_name_from_value(&left) {
+        if let Some(target_name) = var_target_name_from_value(&left) {
             self.set_var_meta_value(&target_name, result.clone());
         }
         Ok(result)
     }
 
-    // Cost: O(1).
-    fn is_type_object_role_mixin(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Package(_)))
-    }
 
 
 
 
-    fn var_target_name_from_value(value: &Value) -> Option<String> {
-        match value.view() {
-            ValueView::Mixin(inner, _) => Self::var_target_name_from_value(inner),
-            ValueView::Instance { attributes, .. } => {
-                match attributes
-                    .as_map()
-                    .get("__mutsu_var_target")
-                    .map(|v| v.view())
-                {
-                    Some(ValueView::Str(name)) => Some(name.to_string()),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
-    }
 
     /// Check if a value is a HOW meta-object and return the target class name.
     pub(crate) fn how_target_from_value(value: &Value) -> Option<String> {
@@ -684,10 +664,10 @@ impl Interpreter {
                     // class registration -- Staticish's `my %bypass`), and
                     // every later call of a mixed-in method reads it empty.
                     let mut declared: HashSet<String> = HashSet::new();
-                    Self::collect_role_body_declared_names(&ops, &mut declared);
+                    crate::runtime::registration_class_augment::collect_role_body_declared_names(&ops, &mut declared);
                     for ancestor in self.types.role_ancestor_names(role_name) {
                         if let Some(parent) = self.types.registry().roles.get(&ancestor).cloned() {
-                            Self::collect_role_body_declared_names(
+                            crate::runtime::registration_class_augment::collect_role_body_declared_names(
                                 &parent.deferred_body,
                                 &mut declared,
                             );
@@ -950,7 +930,7 @@ impl Interpreter {
                             return Err(e);
                         }
                     };
-                    Self::coerce_attr_value_by_sigil(raw, *sigil)
+                    crate::runtime::methods_signature::coerce_attr_value_by_sigil(raw, *sigil)
                 } else {
                     // Default value based on sigil: @ -> [], % -> {}, $ -> the
                     // type object. An uninitialised scalar attribute is `Any`
@@ -1161,14 +1141,14 @@ impl Interpreter {
             // (ADR-19969) returns from that handler's routine instead, and
             // passes on (#20090).
             if let Err(e) = self.run_compiled_block_raw(cc, fns_ref)
-                && !Self::ends_role_submethod(&e)
+                && !ends_role_submethod(&e)
             {
                 self.end_scoped_fixtures(fixtures_mark);
                 self.restore_env_self(saved_self);
                 return Err(e);
             }
         } else if let Err(e) = self.eval_block_value(&def.body)
-            && !Self::ends_role_submethod(&e)
+            && !ends_role_submethod(&e)
         {
             self.end_scoped_fixtures(fixtures_mark);
             self.restore_env_self(saved_self);
@@ -1205,6 +1185,28 @@ impl Interpreter {
     }
 }
 
+// Cost: O(1).
+fn is_type_object_role_mixin(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Package(_)))
+}
+
+fn var_target_name_from_value(value: &Value) -> Option<String> {
+    match value.view() {
+        ValueView::Mixin(inner, _) => var_target_name_from_value(inner),
+        ValueView::Instance { attributes, .. } => {
+            match attributes
+                .as_map()
+                .get("__mutsu_var_target")
+                .map(|v| v.view())
+            {
+                Some(ValueView::Str(name)) => Some(name.to_string()),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// The private-attribute env key a compiled/interpreted body actually reads
 /// and writes for `$!attr`/`@!attr`/`%!attr`, keyed by the attribute's
 /// declared sigil. A scalar attribute's key has no sigil prefix (`"!attr"`);
@@ -1217,15 +1219,14 @@ fn attr_env_key(sigil: char, attr_name: &str) -> String {
     }
 }
 
-impl Interpreter {
-    /// Whether `err` is the role submethod's own `return`, which ends the
-    /// submethod: not a `return` an outer `CATCH` raised while handling an
-    /// exception thrown inside it, which belongs to that handler's routine
-    /// (`RuntimeError::is_outer_catch_return`).
-    // Cost: O(1).
-    fn ends_role_submethod(err: &RuntimeError) -> bool {
-        err.is_return() && !err.is_outer_catch_return()
-    }
+
+/// Whether `err` is the role submethod's own `return`, which ends the
+/// submethod: not a `return` an outer `CATCH` raised while handling an
+/// exception thrown inside it, which belongs to that handler's routine
+/// (`RuntimeError::is_outer_catch_return`).
+// Cost: O(1).
+fn ends_role_submethod(err: &RuntimeError) -> bool {
+    err.is_return() && !err.is_outer_catch_return()
 }
 
 impl crate::runtime::type_state::TypeState {

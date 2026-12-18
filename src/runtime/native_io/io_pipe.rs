@@ -231,7 +231,7 @@ impl Interpreter {
             };
             match method {
                 "slurp" | "slurp-rest" | "Str" | "gist" => {
-                    let has_bin = Self::named_bool(args, "bin");
+                    let has_bin = crate::runtime::call_helpers::named_bool(args, "bin");
                     let pipe_bin = matches!(
                         attributes.get("bin").map(Value::view),
                         Some(ValueView::Bool(true))
@@ -243,8 +243,8 @@ impl Interpreter {
                     return Ok(Value::str(content));
                 }
                 "lines" => {
-                    let content = Self::pipe_recode(finalize_and_get_content(), attributes);
-                    let lines = Self::pipe_split_lines(&content, &nl);
+                    let content = pipe_recode(finalize_and_get_content(), attributes);
+                    let lines = pipe_split_lines(&content, &nl);
                     // `IO::Handle.lines` is a Seq, on a pipe as on a file.
                     return Ok(Value::seq(lines));
                 }
@@ -353,8 +353,8 @@ impl Interpreter {
                         }
                         let rest = state.content[state.cursor..].to_string();
                         state.cursor = state.content.len();
-                        let rest = Self::pipe_recode(rest, attributes);
-                        let lines = Self::pipe_split_lines(&rest, &nl);
+                        let rest = pipe_recode(rest, attributes);
+                        let lines = pipe_split_lines(&rest, &nl);
                         return Ok(Value::seq(lines));
                     }
                     return Ok(Value::seq(vec![]));
@@ -371,7 +371,7 @@ impl Interpreter {
                 // end (so `$p.out.get; $p.out.slurp-rest` yields the remainder)
                 // and leave the pipe drained, like IO::Handle.
                 "slurp" | "slurp-rest" => {
-                    let close = Self::named_bool(args, "close");
+                    let close = crate::runtime::call_helpers::named_bool(args, "close");
                     let rest = {
                         let Ok(mut map) = super::builtins_system::io_pipe_state_map().lock() else {
                             return Ok(Value::str(String::new()));
@@ -386,7 +386,7 @@ impl Interpreter {
                         }
                         rest
                     };
-                    let has_bin = Self::named_bool(args, "bin");
+                    let has_bin = crate::runtime::call_helpers::named_bool(args, "bin");
                     let pipe_bin = matches!(
                         attributes.get("bin").map(Value::view),
                         Some(ValueView::Bool(true))
@@ -405,7 +405,7 @@ impl Interpreter {
             .unwrap_or_default();
         match method {
             "slurp" | "slurp-rest" | "Str" | "gist" => {
-                let has_bin = Self::named_bool(args, "bin");
+                let has_bin = crate::runtime::call_helpers::named_bool(args, "bin");
                 let pipe_bin = matches!(
                     attributes.get("bin").map(Value::view),
                     Some(ValueView::Bool(true))
@@ -469,33 +469,35 @@ impl Interpreter {
         }
     }
 
-    /// A text pipe's remaining content as its lines: split on `nl`, without
-    /// a trailing empty line, each line's CR dropped.
-    // Cost: O(n), n = content length.
-    fn pipe_split_lines(content: &str, nl: &str) -> Vec<Value> {
-        let trimmed = content.strip_suffix(nl).unwrap_or(content);
-        if trimmed.is_empty() {
-            return Vec::new();
-        }
-        trimmed
-            .split(nl)
-            .map(|s| Value::str(s.trim_end_matches('\r').to_string()))
-            .collect()
-    }
 
-    /// The captured text (read as UTF-8) in the pipe's `:enc`: a single-byte
-    /// encoding reads each byte of that UTF-8 as one character.
-    // Cost: O(n), n = content length; O(1) without a single-byte `:enc`.
-    fn pipe_recode(content: String, attributes: &AttrMap) -> String {
-        let Some(enc) = attributes.get("enc").map(|v| v.to_string_value()) else {
-            return content;
-        };
-        match enc.to_ascii_lowercase().as_str() {
-            "iso-8859-1" | "latin-1" | "latin1" | "iso_8859-1" => {
-                content.bytes().map(char::from).collect()
-            }
-            "ascii" => content.bytes().map(|b| char::from(b & 0x7f)).collect(),
-            _ => content,
+}
+
+/// A text pipe's remaining content as its lines: split on `nl`, without
+/// a trailing empty line, each line's CR dropped.
+// Cost: O(n), n = content length.
+fn pipe_split_lines(content: &str, nl: &str) -> Vec<Value> {
+    let trimmed = content.strip_suffix(nl).unwrap_or(content);
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    trimmed
+        .split(nl)
+        .map(|s| Value::str(s.trim_end_matches('\r').to_string()))
+        .collect()
+}
+
+/// The captured text (read as UTF-8) in the pipe's `:enc`: a single-byte
+/// encoding reads each byte of that UTF-8 as one character.
+// Cost: O(n), n = content length; O(1) without a single-byte `:enc`.
+fn pipe_recode(content: String, attributes: &AttrMap) -> String {
+    let Some(enc) = attributes.get("enc").map(|v| v.to_string_value()) else {
+        return content;
+    };
+    match enc.to_ascii_lowercase().as_str() {
+        "iso-8859-1" | "latin-1" | "latin1" | "iso_8859-1" => {
+            content.bytes().map(char::from).collect()
         }
+        "ascii" => content.bytes().map(|b| char::from(b & 0x7f)).collect(),
+        _ => content,
     }
 }

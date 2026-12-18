@@ -162,20 +162,6 @@ impl<'ast> Visit<'ast> for DefaultNameScan<'_> {
 }
 
 impl Interpreter {
-    /// Whether `args` carries a named argument for the named parameter `pd`
-    /// (by the key the fast binder matches it with).
-    // Cost: O(a), a = arguments.
-    pub(crate) fn named_param_supplied(pd: &ParamDef, args: &[Value]) -> bool {
-        let Some(key) = Self::named_param_fast_match_key(pd) else {
-            return false;
-        };
-        args.iter().any(|a| {
-            let a = a.unwrap_varref();
-            a.is_string_pair_value()
-                && matches!(a.view(), ValueView::Pair(k, _) if k.as_str() == key)
-        })
-    }
-
     /// Run the defaults the fast binder deferred (`deferred`, in parameter
     /// order) inside the method frame, and bind each result where the binder
     /// left a placeholder: every local slot planned for the parameter and the
@@ -225,4 +211,17 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Whether `args` carries a named argument for the named parameter `pd`
+/// (by the key the fast binder matches it with).
+// Cost: O(a), a = arguments.
+pub(crate) fn named_param_supplied(pd: &ParamDef, args: &[Value]) -> bool {
+    let Some(key) = crate::runtime::Interpreter::named_param_fast_match_key(pd) else {
+        return false;
+    };
+    args.iter().any(|a| {
+        let a = a.unwrap_varref();
+        a.is_string_pair_value() && matches!(a.view(), ValueView::Pair(k, _) if k.as_str() == key)
+    })
 }

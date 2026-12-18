@@ -136,7 +136,7 @@ impl Interpreter {
         // calls counts this call as a frame (`push_light_call_caller_frame`).
         let pushed_caller_frame = self.push_light_call_caller_frame(saved_locals_base.base());
         let caller_env = if self.env().overlay_is_shared_empty()
-            && !Self::light_body_needs_own_frame(cf)
+            && !crate::vm::vm_light_closure_frame::light_body_needs_own_frame(cf)
             && (!outer_is_unit
                 || (self.env().is_empty_unit_frame()
                     && cf.code.unit_hidden_lexicals.is_none()
@@ -393,7 +393,7 @@ impl Interpreter {
                         bind_value!(
                             ppb.slot,
                             true,
-                            Self::missing_optional_param_value(&cf.param_defs[i])
+                            crate::runtime::types::missing_optional_param_value(&cf.param_defs[i])
                         );
                     }
                     continue;
@@ -455,7 +455,7 @@ impl Interpreter {
                     bind_value!(npb.slot, npb.needs_env, fill.clone());
                     continue;
                 }
-                let seed = Self::missing_optional_param_value(&cf.param_defs[i]);
+                let seed = crate::runtime::types::missing_optional_param_value(&cf.param_defs[i]);
                 // A `:color(:$colour)` alias chain also declares its inner
                 // variable(s); when the param is unsupplied they must still be
                 // in scope (undefined), else the body's `$colour` read throws.

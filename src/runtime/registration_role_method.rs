@@ -33,7 +33,7 @@ impl Interpreter {
         let name = cx.name;
         // Validate that $!attr references in the method body are declared
         // in this role (same check as for class methods).
-        Self::validate_attr_declared_in_class(&cx.attr_ctx(), &decl.body)?;
+        crate::runtime::registration_class_attr::validate_attr_declared_in_class(&cx.attr_ctx(), &decl.body)?;
         // Validate that type constraints in method parameters are resolvable.
         // Undeclared types like A::C should throw X::Parameter::InvalidType.
         // A role nested in an enclosing package (e.g. `unit class A`)
@@ -236,7 +236,7 @@ impl Interpreter {
             }
             let evaluated = self.run_decl_expr(chunk);
             for (k, v) in saved {
-                Self::restore_env_entry(&mut self.env, &k, v);
+                crate::runtime::registration_class_compose_body::restore_env_entry(&mut self.env, &k, v);
             }
             evaluated?.to_string_value()
         } else {

@@ -45,7 +45,7 @@ impl Interpreter {
         // not send every other variable down the by-name route.
         if slot == u32::MAX
             || !crate::vm::vm_jit::local_read_unspoiled_by_any_name()
-            || Self::atomic_name_possible(source)
+            || crate::runtime::atomic_names::atomic_name_possible(source)
             || !self.lexicals.var_bindings.is_empty()
             || self.threads.shared_vars_dirty_any()
         {
@@ -83,7 +83,7 @@ impl Interpreter {
                     .env
                     .get_sym_in_caller_frame(crate::symbol::Symbol::intern(source))
                     .is_some_and(|mirror| mirror.same_binding(current)))
-            && !Self::caller_mirror_in_sync(frame, source, current)
+            && !caller_mirror_in_sync(frame, source, current)
         {
             return None;
         }
@@ -95,25 +95,6 @@ impl Interpreter {
         same.then_some(index)
     }
 
-    /// Whether the env mirror of the caller's local `source` is the caller's
-    /// own binding, in step with its slot `current`: the saved caller env
-    /// (the one every return path restores) binds the name in its innermost
-    /// tier, to the very value or cell the slot holds. Only then can the
-    /// promotion swap the mirror for the slot's cell in that one tier
-    /// ([`Self::caller_slot_promote`]); a mirror inherited from an enclosing
-    /// tier, or one out of step with its slot, keeps the by-name route.
-    // Cost: O(1).
-    fn caller_mirror_in_sync(
-        frame: &crate::vm::VmCallFrame,
-        source: &str,
-        current: &Value,
-    ) -> bool {
-        frame.saved_env.contains_key_own_tier(source)
-            && frame
-                .saved_env
-                .get(source)
-                .is_some_and(|mirror| mirror.same_binding(current))
-    }
 
     /// Whether [`Self::caller_slot_promote`] will bind `arg`'s source slot.
     // Cost: O(1).
@@ -254,7 +235,7 @@ impl Interpreter {
                 let mirror_in_sync = self
                     .call_frames
                     .last()
-                    .is_some_and(|frame| Self::caller_mirror_in_sync(frame, source, &current));
+                    .is_some_and(|frame| caller_mirror_in_sync(frame, source, &current));
                 let cell = current.into_container_ref();
                 // A cell minted for a caller variable that never had one tells
                 // an integer atomic that the variable was untyped (#12007).
@@ -318,4 +299,24 @@ impl Interpreter {
         *self.locals.absolute_slot_mut(index) = cell.clone();
         Some(cell)
     }
+}
+
+/// Whether the env mirror of the caller's local `source` is the caller's
+/// own binding, in step with its slot `current`: the saved caller env
+/// (the one every return path restores) binds the name in its innermost
+/// tier, to the very value or cell the slot holds. Only then can the
+/// promotion swap the mirror for the slot's cell in that one tier
+/// ([`crate::runtime::Interpreter::caller_slot_promote`]); a mirror inherited from an enclosing
+/// tier, or one out of step with its slot, keeps the by-name route.
+// Cost: O(1).
+fn caller_mirror_in_sync(
+    frame: &crate::vm::VmCallFrame,
+    source: &str,
+    current: &Value,
+) -> bool {
+    frame.saved_env.contains_key_own_tier(source)
+        && frame
+            .saved_env
+            .get(source)
+            .is_some_and(|mirror| mirror.same_binding(current))
 }

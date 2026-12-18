@@ -587,7 +587,7 @@ impl Interpreter {
                     // rather than a buf payload, and a `Uni` answers with its
                     // codepoints, so ask the shared accessor before falling
                     // back to the buf length.
-                    _ => Self::nqp_elems_len_of(&v)
+                    _ => crate::runtime::nqp_ops_list::nqp_elems_len_of(&v)
                         .or_else(|| match v.view() {
                             ValueView::Instance { attributes, .. } => {
                                 value_buf::buf_len(&attributes)
@@ -725,7 +725,7 @@ impl Interpreter {
                     if raw >= 0 {
                         raw as usize
                     } else {
-                        let len = Self::nqp_elems_len_of(&target).unwrap_or(0) as i64;
+                        let len = crate::runtime::nqp_ops_list::nqp_elems_len_of(&target).unwrap_or(0) as i64;
                         if len + raw < 0 {
                             return Some(Err(RuntimeError::new("MVMArray: Illegal splice offset")));
                         }
@@ -737,7 +737,7 @@ impl Interpreter {
                 // Uni) splices VALUES; only a Buf/Blob splices bytes. nqp code
                 // builds escaped text by splicing one native int list into
                 // another, which the byte path cannot express.
-                if let Some(r) = Self::nqp_splice_elems(op, &target, &source, offset, count) {
+                if let Some(r) = crate::runtime::nqp_ops_list::nqp_splice_elems(op, &target, &source, offset, count) {
                     return Some(r);
                 }
                 // Elements are spliced, re-encoded at the target's width when

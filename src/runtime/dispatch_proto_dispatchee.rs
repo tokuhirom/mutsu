@@ -35,35 +35,6 @@ impl Interpreter {
         Some(candidates)
     }
 
-    /// `add_dispatchee` on a dispatcher code value that captured its family:
-    /// the dispatcher itself grows (`routine_cell`), so every alias of it --
-    /// one bound into another unit's scope included -- dispatches to `other`.
-    // Cost: O(c), c = candidates of `other`.
-    pub(super) fn grow_captured_dispatcher(data: &crate::value::SubData, other: &Value) {
-        if data
-            .env
-            .get_sym(crate::symbol::well_known::multi_dispatch_candidates())
-            .is_none()
-        {
-            return;
-        }
-        let other = match other.view() {
-            ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Sub(_)) => {
-                inner.as_ref().clone()
-            }
-            _ => other.clone(),
-        };
-        if let ValueView::Sub(odata) = other.view() {
-            match Self::captured_dispatch_candidates(&odata) {
-                Some(candidates) => {
-                    for candidate in candidates {
-                        data.routine_cell.add_dispatchee(candidate);
-                    }
-                }
-                None => data.routine_cell.add_dispatchee(other.clone()),
-            }
-        }
-    }
 
     /// `&proto.add_dispatchee(&code)`: make `other` a candidate of the proto
     /// `package::name`.
@@ -126,7 +97,7 @@ impl Interpreter {
     /// Register the code value `code` as a candidate row of `proto_key`.
     // Cost: O(a + b), a = parameters of `code`, b = its body (one fingerprint hash).
     fn add_value_dispatchee(&mut self, proto_key: &str, proto_name: &str, code: &Value) {
-        let Some(mut def) = Self::dispatchee_function_def(code, proto_name) else {
+        let Some(mut def) = dispatchee_function_def(code, proto_name) else {
             return;
         };
         // The row extends the family from the unit that adds it. Left unset it
@@ -134,7 +105,7 @@ impl Interpreter {
         // hides from its own `sub EXPORT` and shows to every importer without
         // the family's other candidates.
         def.source_file = self.executing_source_file_for_module_load();
-        let key = Self::dispatchee_row_key(proto_key, &def);
+        let key = dispatchee_row_key(proto_key, &def);
         self.insert_multi_overload(&key, def);
     }
 
@@ -165,93 +136,13 @@ impl Interpreter {
             )));
         }
         for def in defs {
-            let key = Self::dispatchee_row_key(proto_key, &def);
+            let key = dispatchee_row_key(proto_key, &def);
             self.insert_multi_overload(&key, (*def).clone());
         }
         Ok(())
     }
 
-    /// The multi-candidate registry key `def` is filed under in `proto_key`:
-    /// `proto/arity` or, with any typed positional, `proto/arity:T1,T2`.
-    // Cost: O(a), a = parameters of `def`.
-    fn dispatchee_row_key(proto_key: &str, def: &FunctionDef) -> String {
-        let positional: Vec<_> = def
-            .param_defs
-            .iter()
-            .filter(|p| {
-                !p.named && (!p.slurpy || p.name == "_capture") && !p.is_capture_subsignature()
-            })
-            .collect();
-        let types: Vec<&str> = positional
-            .iter()
-            .map(|p| p.type_constraint.as_deref().unwrap_or("Any"))
-            .collect();
-        if types.iter().any(|t| *t != "Any") {
-            format!("{proto_key}/{}:{}", positional.len(), types.join(","))
-        } else {
-            format!("{proto_key}/{}", positional.len())
-        }
-    }
 
-    /// A candidate row for the code value `code` as a member of the family
-    /// `name`: its signature, with the value itself as
-    /// [`FunctionDef::dispatchee`] so running the row calls the value (and the
-    /// lexicals it closed over). `None` for a non-`Sub` value.
-    // Cost: O(a + b), a = parameters of `code`, b = its body (one fingerprint hash).
-    pub(super) fn dispatchee_function_def(code: &Value, name: &str) -> Option<FunctionDef> {
-        let ValueView::Sub(data) = code.view() else {
-            return None;
-        };
-        // Two closures cloned from one literal share params and body; the
-        // value's identity keeps them distinct candidates, as in Rakudo, where
-        // the multi-registration dedup would otherwise fold them into one.
-        let fingerprint = {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            crate::ast::function_body_fingerprint(&data.params, &data.param_defs, &data.body)
-                .hash(&mut hasher);
-            data.id.hash(&mut hasher);
-            hasher.finish()
-        };
-        let body_fp_cache = std::sync::OnceLock::new();
-        let _ = body_fp_cache.set(fingerprint);
-        Some(FunctionDef {
-            package: data.package,
-            name: Symbol::intern(name),
-            params: data.params.clone(),
-            param_defs: data.param_defs.clone(),
-            // Never run: the row runs `dispatchee`. Selection reads only the
-            // signature, and the fingerprint is seeded above.
-            body: Vec::new(),
-            is_test_assertion: false,
-            is_hidden_from_backtrace: false,
-            is_implementation_detail: false,
-            is_cached: false,
-            is_rw: data.is_rw,
-            is_raw: data.is_raw,
-            declarator: crate::ast::RoutineDeclarator::Sub,
-            empty_sig: false,
-            is_stub: false,
-            return_type: None,
-            is_default: data
-                .env
-                .get_sym(crate::symbol::wk::multi_is_default())
-                .is_some_and(Value::truthy),
-            deprecated_message: None,
-            op_prec: None,
-            source_file: None,
-            source_line: None,
-            decl_order: crate::runtime::resolution::next_decl_order(),
-            scope_depth: 0,
-            parse_order: None,
-            compiled: Default::default(),
-            dispatchee_host: crate::value::dispatchee_slot(code.clone()),
-            body_fp_cache,
-            captured_readonly_host: Default::default(),
-            body_facts_cache: std::sync::OnceLock::new(),
-            routine_host: Default::default(),
-        })
-    }
 
     /// The narrowest of a multi dispatcher's captured `candidates` for `args`,
     /// for a dispatcher whose family no name reaches from the caller (a
@@ -305,7 +196,7 @@ impl Interpreter {
                 _ => false,
             })
             .filter_map(|code| {
-                let mut def = Self::dispatchee_function_def(code, family)?;
+                let mut def = dispatchee_function_def(code, family)?;
                 // Its `where` clauses and defaults run in its declaring unit.
                 if let ValueView::Sub(data) = code.view() {
                     def.source_file = data.source_file.clone();
@@ -506,4 +397,116 @@ impl Interpreter {
             .and_then(|ctx| ctx.callable.as_ref())
             .is_some_and(|c| name.with_str(|n| !n.is_empty() && Self::is_family_dispatcher_of(c, n)))
     }
+}
+
+/// `add_dispatchee` on a dispatcher code value that captured its family:
+/// the dispatcher itself grows (`routine_cell`), so every alias of it --
+/// one bound into another unit's scope included -- dispatches to `other`.
+// Cost: O(c), c = candidates of `other`.
+pub(super) fn grow_captured_dispatcher(data: &crate::value::SubData, other: &Value) {
+    if data
+        .env
+        .get_sym(crate::symbol::well_known::multi_dispatch_candidates())
+        .is_none()
+    {
+        return;
+    }
+    let other = match other.view() {
+        ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Sub(_)) => {
+            inner.as_ref().clone()
+        }
+        _ => other.clone(),
+    };
+    if let ValueView::Sub(odata) = other.view() {
+        match crate::runtime::Interpreter::captured_dispatch_candidates(&odata) {
+            Some(candidates) => {
+                for candidate in candidates {
+                    data.routine_cell.add_dispatchee(candidate);
+                }
+            }
+            None => data.routine_cell.add_dispatchee(other.clone()),
+        }
+    }
+}
+
+/// The multi-candidate registry key `def` is filed under in `proto_key`:
+/// `proto/arity` or, with any typed positional, `proto/arity:T1,T2`.
+// Cost: O(a), a = parameters of `def`.
+fn dispatchee_row_key(proto_key: &str, def: &FunctionDef) -> String {
+    let positional: Vec<_> = def
+        .param_defs
+        .iter()
+        .filter(|p| {
+            !p.named && (!p.slurpy || p.name == "_capture") && !p.is_capture_subsignature()
+        })
+        .collect();
+    let types: Vec<&str> = positional
+        .iter()
+        .map(|p| p.type_constraint.as_deref().unwrap_or("Any"))
+        .collect();
+    if types.iter().any(|t| *t != "Any") {
+        format!("{proto_key}/{}:{}", positional.len(), types.join(","))
+    } else {
+        format!("{proto_key}/{}", positional.len())
+    }
+}
+
+/// A candidate row for the code value `code` as a member of the family
+/// `name`: its signature, with the value itself as
+/// [`FunctionDef::dispatchee`] so running the row calls the value (and the
+/// lexicals it closed over). `None` for a non-`Sub` value.
+// Cost: O(a + b), a = parameters of `code`, b = its body (one fingerprint hash).
+pub(super) fn dispatchee_function_def(code: &Value, name: &str) -> Option<FunctionDef> {
+    let ValueView::Sub(data) = code.view() else {
+        return None;
+    };
+    // Two closures cloned from one literal share params and body; the
+    // value's identity keeps them distinct candidates, as in Rakudo, where
+    // the multi-registration dedup would otherwise fold them into one.
+    let fingerprint = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        crate::ast::function_body_fingerprint(&data.params, &data.param_defs, &data.body)
+            .hash(&mut hasher);
+        data.id.hash(&mut hasher);
+        hasher.finish()
+    };
+    let body_fp_cache = std::sync::OnceLock::new();
+    let _ = body_fp_cache.set(fingerprint);
+    Some(FunctionDef {
+        package: data.package,
+        name: Symbol::intern(name),
+        params: data.params.clone(),
+        param_defs: data.param_defs.clone(),
+        // Never run: the row runs `dispatchee`. Selection reads only the
+        // signature, and the fingerprint is seeded above.
+        body: Vec::new(),
+        is_test_assertion: false,
+        is_hidden_from_backtrace: false,
+        is_implementation_detail: false,
+        is_cached: false,
+        is_rw: data.is_rw,
+        is_raw: data.is_raw,
+        declarator: crate::ast::RoutineDeclarator::Sub,
+        empty_sig: false,
+        is_stub: false,
+        return_type: None,
+        is_default: data
+            .env
+            .get_sym(crate::symbol::wk::multi_is_default())
+            .is_some_and(Value::truthy),
+        deprecated_message: None,
+        op_prec: None,
+        source_file: None,
+        source_line: None,
+        decl_order: crate::runtime::resolution::next_decl_order(),
+        scope_depth: 0,
+        parse_order: None,
+        compiled: Default::default(),
+        dispatchee_host: crate::value::dispatchee_slot(code.clone()),
+        body_fp_cache,
+        captured_readonly_host: Default::default(),
+        body_facts_cache: std::sync::OnceLock::new(),
+        routine_host: Default::default(),
+    })
 }

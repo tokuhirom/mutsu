@@ -62,7 +62,9 @@ impl Interpreter {
         };
         // The names this lane leaves to the full path are part of the site's
         // static verdict (`vm_method_site_static`).
-        if !Self::method_site_static_ok(code, ip) || self.retype_receiver_needed(code, name_idx) {
+        if !crate::vm::vm_method_site_static::method_site_static_ok(code, ip)
+            || self.retype_receiver_needed(code, name_idx)
+        {
             return None;
         }
         let base = self.stack.len().checked_sub(arity as usize + 1)?;
@@ -76,7 +78,9 @@ impl Interpreter {
     /// array receiver's type (`my int @a; (@a).sort`).
     // Cost: O(|name|).
     fn retype_receiver_needed(&self, code: &CompiledCode, name_idx: u32) -> bool {
-        crate::builtins::method_table::native_array_result::retypes(Self::const_str(code, name_idx))
+        crate::builtins::method_table::native_array_result::retypes(
+            crate::vm::vm_value_helpers::const_str(code, name_idx),
+        )
     }
 
     /// Complete the `CallMethod` at `code.ops[ip]` with the lane's answer:

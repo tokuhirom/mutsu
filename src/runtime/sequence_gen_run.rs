@@ -6,38 +6,7 @@ use super::*;
 use crate::value::seq_gen::{EndpointKind, SeqGen, SeqGenOutcome, SeqMode};
 
 impl Interpreter {
-    /// Whether a single string seed has more characters than its endpoint.
-    // Cost: O(w), w = characters in the seed and endpoint.
-    pub(super) fn sequence_longer_string_seed(seeds: &[Value], endpoint: Option<&Value>) -> bool {
-        seeds.len() == 1
-            && matches!(
-                (seeds[0].view(), endpoint.map(Value::view)),
-                (ValueView::Str(seed), Some(ValueView::Str(end)))
-                    if seed.chars().count() > end.chars().count()
-            )
-    }
 
-    /// Advance the rightmost unfinished character range, resetting ranges to its right.
-    // Cost: O(w), w = characters in the string.
-    fn string_product_next(last: &str, seed: &str, endpoint: &str) -> Option<String> {
-        let mut chars: Vec<char> = last.chars().collect();
-        let ranges: Vec<(char, char)> = seed.chars().zip(endpoint.chars()).collect();
-        for i in (0..ranges.len()).rev() {
-            let (start, end) = ranges[i];
-            if chars[i] == end {
-                chars[i] = start;
-                continue;
-            }
-            let delta = if start < end { 1 } else { -1 };
-            let mut code = chars[i] as i64 + delta;
-            while char::from_u32(code as u32).is_none() {
-                code += delta;
-            }
-            chars[i] = char::from_u32(code as u32)?;
-            return Some(chars.into_iter().collect());
-        }
-        None
-    }
 
     /// Append up to `max_gen` generation steps' terms to `result`, which
     /// holds every term so far (the generator and a closure endpoint read its
@@ -166,7 +135,7 @@ impl Interpreter {
                             else {
                                 break;
                             };
-                            let Some(next) = Self::string_product_next(&last, &seed, &end) else {
+                            let Some(next) = string_product_next(&last, &seed, &end) else {
                                 break;
                             };
                             Value::str(next)
@@ -444,4 +413,37 @@ impl Interpreter {
         outcome.ended = exited_early;
         Ok(outcome)
     }
+}
+
+/// Whether a single string seed has more characters than its endpoint.
+// Cost: O(w), w = characters in the seed and endpoint.
+pub(super) fn sequence_longer_string_seed(seeds: &[Value], endpoint: Option<&Value>) -> bool {
+    seeds.len() == 1
+        && matches!(
+            (seeds[0].view(), endpoint.map(Value::view)),
+            (ValueView::Str(seed), Some(ValueView::Str(end)))
+                if seed.chars().count() > end.chars().count()
+        )
+}
+
+/// Advance the rightmost unfinished character range, resetting ranges to its right.
+// Cost: O(w), w = characters in the string.
+fn string_product_next(last: &str, seed: &str, endpoint: &str) -> Option<String> {
+    let mut chars: Vec<char> = last.chars().collect();
+    let ranges: Vec<(char, char)> = seed.chars().zip(endpoint.chars()).collect();
+    for i in (0..ranges.len()).rev() {
+        let (start, end) = ranges[i];
+        if chars[i] == end {
+            chars[i] = start;
+            continue;
+        }
+        let delta = if start < end { 1 } else { -1 };
+        let mut code = chars[i] as i64 + delta;
+        while char::from_u32(code as u32).is_none() {
+            code += delta;
+        }
+        chars[i] = char::from_u32(code as u32)?;
+        return Some(chars.into_iter().collect());
+    }
+    None
 }

@@ -34,29 +34,14 @@ pub(crate) fn io_handle_user_method_declared() -> bool {
 }
 
 impl Interpreter {
-    /// Build a `Buf[uint8]` value from raw bytes (for a user `WRITE(Blob)` arg).
-    fn make_uint8_buf(bytes: Vec<u8>) -> Value {
-        crate::builtins::buf_write_num::make_buf_value("Buf", bytes)
-    }
-
     /// Call a user-subclassed `IO::Handle`'s `WRITE(Blob:D)` with `bytes`.
     fn call_user_io_write(
         &mut self,
         target: &Value,
         bytes: Vec<u8>,
     ) -> Result<Value, RuntimeError> {
-        let buf = Self::make_uint8_buf(bytes);
+        let buf = make_uint8_buf(bytes);
         self.try_compiled_method_or_interpret(target.clone(), "WRITE", vec![buf])
-    }
-
-    /// Call a user-subclassed `IO::Handle`'s `EOF` predicate.
-    /// The handle instance's id, which keys its pushback buffer
-    /// (`Interpreter::user_io_read_buffers`).
-    fn user_io_handle_id(target: &Value) -> Option<u64> {
-        match target.view() {
-            ValueView::Instance { id, .. } => Some(id),
-            _ => None,
-        }
     }
 
     /// `EOF` for the buffered reader: the user handle is only at end of input
@@ -65,7 +50,7 @@ impl Interpreter {
     /// everything over in one call), so consulting the user method alone would
     /// throw away the bytes it just gave us.
     fn call_user_io_eof(&mut self, target: &Value) -> Result<bool, RuntimeError> {
-        if Self::user_io_handle_id(target)
+        if user_io_handle_id(target)
             .and_then(|id| self.io.user_io_read_buffers.get(&id))
             .is_some_and(|buf| !buf.is_empty())
         {
@@ -87,7 +72,7 @@ impl Interpreter {
     /// `read_user_io_char` — which asks for one byte at a time — could not work
     /// against such a handle at all.
     fn call_user_io_read(&mut self, target: &Value, n: usize) -> Result<Vec<u8>, RuntimeError> {
-        let Some(id) = Self::user_io_handle_id(target) else {
+        let Some(id) = user_io_handle_id(target) else {
             let r = self.try_compiled_method_or_interpret(
                 target.clone(),
                 "READ",
@@ -137,31 +122,6 @@ impl Interpreter {
             out.extend(chunk);
         }
         Ok(out)
-    }
-
-    /// The line separators for a user handle: the instance's `nl-in` attribute
-    /// (a Str or list of Str set via `$fh.nl-in = ...`), defaulting to `["\n"]`.
-    fn user_io_line_separators(target: &Value) -> Vec<Vec<u8>> {
-        let raw = match target.view() {
-            ValueView::Instance { attributes, .. } => attributes.as_map().get("nl-in").cloned(),
-            _ => None,
-        };
-        let seps: Vec<Vec<u8>> = match raw.as_ref() {
-            Some(other) => match other.view() {
-                ValueView::Array(items, ..) => items
-                    .iter()
-                    .map(|v| v.to_string_value().into_bytes())
-                    .collect(),
-                ValueView::Str(s) => vec![s.as_bytes().to_vec()],
-                _ => vec![other.to_string_value().into_bytes()],
-            },
-            None => Vec::new(),
-        };
-        if seps.is_empty() {
-            vec![b"\n".to_vec()]
-        } else {
-            seps
-        }
     }
 
     /// Read one line from a user handle by consuming bytes via `READ(1)` until a
@@ -427,7 +387,7 @@ impl Interpreter {
                     return Some(crate::builtins::decode_utf8_handle_text(&bytes).map(Value::str));
                 }
                 "get" => {
-                    let seps = Self::user_io_line_separators(target);
+                    let seps = user_io_line_separators(target);
                     return Some(match self.read_user_io_line(target, &seps) {
                         Ok(Some(line)) => {
                             crate::builtins::decode_utf8_handle_text(&line).map(Value::str)
@@ -453,7 +413,7 @@ impl Interpreter {
                         Some(ValueView::Num(f)) if f >= 0.0 => f as usize,
                         _ => 0,
                     };
-                    return Some(self.call_user_io_read(target, n).map(Self::make_uint8_buf));
+                    return Some(self.call_user_io_read(target, n).map(make_uint8_buf));
                 }
                 "readchars" => {
                     let n = match args.first().map(Value::view) {
@@ -474,7 +434,7 @@ impl Interpreter {
                     )));
                 }
                 "lines" => {
-                    let seps = Self::user_io_line_separators(target);
+                    let seps = user_io_line_separators(target);
                     let mut out = Vec::new();
                     loop {
                         match self.read_user_io_line(target, &seps) {
@@ -512,5 +472,45 @@ impl Interpreter {
         }
 
         None
+    }
+}
+
+/// Build a `Buf[uint8]` value from raw bytes (for a user `WRITE(Blob)` arg).
+fn make_uint8_buf(bytes: Vec<u8>) -> Value {
+    crate::builtins::buf_write_num::make_buf_value("Buf", bytes)
+}
+
+/// Call a user-subclassed `IO::Handle`'s `EOF` predicate.
+/// The handle instance's id, which keys its pushback buffer
+/// (`Interpreter::user_io_read_buffers`).
+fn user_io_handle_id(target: &Value) -> Option<u64> {
+    match target.view() {
+        ValueView::Instance { id, .. } => Some(id),
+        _ => None,
+    }
+}
+
+/// The line separators for a user handle: the instance's `nl-in` attribute
+/// (a Str or list of Str set via `$fh.nl-in = ...`), defaulting to `["\n"]`.
+fn user_io_line_separators(target: &Value) -> Vec<Vec<u8>> {
+    let raw = match target.view() {
+        ValueView::Instance { attributes, .. } => attributes.as_map().get("nl-in").cloned(),
+        _ => None,
+    };
+    let seps: Vec<Vec<u8>> = match raw.as_ref() {
+        Some(other) => match other.view() {
+            ValueView::Array(items, ..) => items
+                .iter()
+                .map(|v| v.to_string_value().into_bytes())
+                .collect(),
+            ValueView::Str(s) => vec![s.as_bytes().to_vec()],
+            _ => vec![other.to_string_value().into_bytes()],
+        },
+        None => Vec::new(),
+    };
+    if seps.is_empty() {
+        vec![b"\n".to_vec()]
+    } else {
+        seps
     }
 }

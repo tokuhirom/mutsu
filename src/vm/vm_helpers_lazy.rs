@@ -920,59 +920,6 @@ impl Interpreter {
         Ok(target)
     }
 
-    pub(super) fn thread_right_first(
-        left: &crate::value::JunctionKind,
-        right: &crate::value::JunctionKind,
-    ) -> bool {
-        use crate::value::JunctionKind::{All, Any, None, One};
-        matches!(left, Any | One) && matches!(right, All | None)
-    }
-
-    pub(super) fn label_matches(error_label: &Option<String>, loop_label: &Option<String>) -> bool {
-        error_label.as_deref() == loop_label.as_deref() || error_label.is_none()
-    }
-
-    /// Whether a VM method lane reifies the lazy receiver `list` (`target`)
-    /// before it dispatches `method` natively on the elements: the one
-    /// decision both `CallMethod` and `CallMethodMut` read, so an expression
-    /// receiver and a variable receiver answer alike. The pulls ran first
-    /// (`lazy_receiver_pull`), so a refused count or a placeholder never
-    /// gets here.
-    ///
-    /// A `.map`/`.grep` on a pipe, an infinite spec or a gather appends a
-    /// lazy stage instead (`gather { … }.grep(…)[^3]` must not run the whole
-    /// body); a laziness-preserving coercion (`.List`, `.Array`, `.cache`, …)
-    /// keeps a pipe that must stay lazy unchanged, but an unmarked finite
-    /// pipe (over a `gather` or a finite source) reifies, or `.List` would
-    /// answer its unpulled cache. Which method is which is its role
-    /// (`method_table::lazy_role`); the forcing set is the lazy step's reify
-    /// table (`method_table::lazy_pull::reification`, ADR-13891 §3). On an
-    /// infinite pipe/sequence the caller throws X::Cannot::Lazy instead.
-    /// `skip`, `rotor`, `batch`, `unique`, `repeated`, `squish`, `flat` and
-    /// `produce` over an infinite list never get here: `lazy_stream` streams
-    /// them first (#9159).
-    // Cost: O(n), n = names in the reify table.
-    pub(super) fn lazy_lane_reification(
-        list: &crate::value::LazyList,
-        target: &Value,
-        method: &str,
-    ) -> Option<crate::builtins::method_table::lazy_pull::ReifyEnv> {
-        let policy = crate::builtins::method_table::lazy_pull::reification(method)?;
-        use crate::builtins::method_table::lazy_role::{LazyRole, lazy_role};
-        let role = lazy_role(target, method);
-        (list.needs_vm_lazy_dispatch()
-            // `sink` reifies in the lazy step, which also marks a sunk gather
-            // consumed (`reify_lazy_receiver`); this lane's force does not, so
-            // it leaves `sink` to the step.
-            && role != Some(LazyRole::Sink)
-            && !(role == Some(LazyRole::Join) && crate::builtins::is_join_lazy(target))
-            && !(role == Some(LazyRole::Stage) && list.map_grep_appends_stage())
-            && !((list.lazy_pipe.is_some() || list.is_infinite_spec())
-                && role == Some(LazyRole::Coercion)
-                && list.coercion_keeps_pipe_lazy()))
-        .then_some(policy)
-    }
-
     /// `.AT-POS($i)` / `.EXISTS-POS($i)` on a plain gather pull only the
     /// prefix the index needs, as `$g[$i]` does (the same bound,
     /// `seq_subscript_needed_count`), and cache the Seq; an index with no
@@ -996,7 +943,10 @@ impl Interpreter {
             return Ok(());
         };
         let body = Arc::clone(&body);
-        match args.first().and_then(Self::seq_subscript_needed_count) {
+        match args
+            .first()
+            .and_then(crate::vm::vm_var_index_ops::seq_subscript_needed_count)
+        {
             Some(needed) => self.reify_seq_body_prefix(&body, needed),
             None => self.reify_seq_body(&body).map(|_| ()),
         }
@@ -1151,16 +1101,6 @@ impl Interpreter {
         )
     }
 
-    /// The count a `.head` call reads (`seq_prefix::prefix_call`), for the
-    /// lazy lanes that force only that prefix of a lazy list.
-    // Cost: O(1).
-    pub(super) fn gather_head_bound(method: &str, args: &[Value]) -> Option<usize> {
-        match crate::builtins::method_table::seq_prefix::prefix_call(method, args)? {
-            crate::builtins::method_table::seq_prefix::PrefixCall::Head { n, .. } => Some(n),
-            _ => None,
-        }
-    }
-
     /// A gather body runs in the dynamic scope of whoever pulls it, not of
     /// whoever created it: the dynamic variables (`$*DB`) the pulling frame
     /// sees replace the captured ones in the body's env (#15112).
@@ -1239,30 +1179,6 @@ impl Interpreter {
             list.mark_exhausted();
         }
         r
-    }
-
-    /// The element-store itemization (ADR-0040) for the elements an `Array`'s
-    /// lazy tail hands it (`Interpreter::reify_array_to`).
-    ///
-    /// A real `Array` stores every element in a container, which is why
-    /// `my @a = 1, (2, 3); @a[1].raku` is `$(2, 3)`. A lazy source assigned to
-    /// an `@` variable (`my @a = lazy gather {...}`) reaches none of the
-    /// store-side hooks -- the elements first exist when the tail is pulled --
-    /// so the itemization happens there. The source itself hands out bare
-    /// values: the same `LazyList` backs a lazy `Seq`, whose elements stay
-    /// bare (`my $s = lazy gather {...}; $s[1].raku` is `(2, 3)`).
-    ///
-    /// Pre-scanned with `needs_element_itemization` so the overwhelmingly
-    /// common case -- a flat sequence of scalars -- keeps the vector it was
-    /// handed, with no rebuild (ADR-0040 §5.2).
-    pub(super) fn itemize_lazy_array_elements(items: Vec<Value>) -> Vec<Value> {
-        if !items.iter().any(Value::needs_element_itemization) {
-            return items;
-        }
-        items
-            .into_iter()
-            .map(Value::itemize_for_element_store)
-            .collect()
     }
 
     fn force_lazy_list_vm_inner(&mut self, list: &LazyList) -> Result<Vec<Value>, RuntimeError> {
@@ -1452,7 +1368,10 @@ impl Interpreter {
         let saved_gather_len = self.async_state.gather_items_len();
         self.async_state.push_gather_items(Vec::new());
         self.async_state.push_gather_take_limit(None);
-        Self::set_gather_running_collector(list, Some(saved_gather_len));
+        crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(
+            list,
+            Some(saved_gather_len),
+        );
 
         // Initialize locals for the compiled code
         self.locals.refill_slots(cc.locals.len());
@@ -1503,7 +1422,7 @@ impl Interpreter {
         // Collect gather items
         let items = self.async_state.pop_gather_items().unwrap_or_default();
         self.async_state.pop_gather_take_limit();
-        Self::set_gather_running_collector(list, None);
+        crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(list, None);
 
         // Clean up extra gather items if needed
         while self.async_state.gather_items_len() > saved_gather_len {
@@ -1606,42 +1525,6 @@ impl Interpreter {
         self.force_lazy_list_vm_window(list, 0, needed)
     }
 
-    /// Elements a single integer index `i` needs: `i + 1`, or none for a
-    /// negative index, which the subscript refuses ("Index out of range")
-    /// without reading any element.
-    // Cost: O(1).
-    fn index_leaf_needed(i: i64) -> usize {
-        usize::try_from(i).map_or(0, |i| i.saturating_add(1))
-    }
-
-    /// Number of leading elements a list-shaped subscript needs: largest
-    /// non-negative index + 1, looking through nested lists and finite
-    /// integer ranges. `None` when any leaf has no known finite bound.
-    // Cost: O(n), n = total leaves of the (nested) index list.
-    pub(super) fn index_list_needed(index: &Value) -> Option<usize> {
-        match index.view() {
-            ValueView::Int(i) => Some(Self::index_leaf_needed(i)),
-            // A positional subscript truncates a numeric index toward zero
-            // (`@a[1.5]` is `@a[1]`), so a Rat/FatRat/Num has the bound of its
-            // integer part. Treating it as unbounded would force an infinite
-            // lazy array whole (Math::Sequences' A002083 reads
-            // `@A002083[($n - 1) / 2 - 1]` inside its own generator, #20142).
-            ValueView::Rat(n, d) if d != 0 => n.checked_div(d).map(Self::index_leaf_needed),
-            ValueView::FatRat(n, d) if d != 0 => n.checked_div(d).map(Self::index_leaf_needed),
-            ValueView::Num(f) if f.is_finite() => Some(Self::index_leaf_needed(f.trunc() as i64)),
-            ValueView::Range(_, end) if end >= 0 => Some((end as usize).saturating_add(1)),
-            ValueView::RangeExcl(_, end) if end > 0 => Some(end as usize),
-            _ => {
-                let items = index.as_list_items()?;
-                let mut max = 0usize;
-                for item in items.iter() {
-                    max = max.max(Self::index_list_needed(item)?);
-                }
-                Some(max)
-            }
-        }
-    }
-
     /// Force a `LazyList` to produce enough elements to answer a single
     /// positional-style index read, computing the minimal bound from the
     /// index shape instead of forcing the whole (possibly infinite)
@@ -1722,9 +1605,9 @@ impl Interpreter {
                 // the largest index + 1, keeping the tail lazy so later pulls
                 // still see mid-iteration changes.
                 _ if index.as_list_items().is_some_and(|items| !items.is_empty())
-                    && Self::index_list_needed(index).is_some() =>
+                    && index_list_needed(index).is_some() =>
                 {
-                    let needed = Self::index_list_needed(index).unwrap_or(0);
+                    let needed = index_list_needed(index).unwrap_or(0);
                     self.force_lazy_list_vm_n(list, needed)
                 }
                 _ => self.force_lazy_list_vm(list),
@@ -1822,5 +1705,128 @@ impl Interpreter {
             self.coherence.pending_rw_writeback_sources = retained;
         }
         self.apply_pending_caller_var_writeback(code);
+    }
+}
+
+pub(super) fn thread_right_first(
+    left: &crate::value::JunctionKind,
+    right: &crate::value::JunctionKind,
+) -> bool {
+    use crate::value::JunctionKind::{All, Any, None, One};
+    matches!(left, Any | One) && matches!(right, All | None)
+}
+
+pub(super) fn label_matches(error_label: &Option<String>, loop_label: &Option<String>) -> bool {
+    error_label.as_deref() == loop_label.as_deref() || error_label.is_none()
+}
+
+/// Whether a VM method lane reifies the lazy receiver `list` (`target`)
+/// before it dispatches `method` natively on the elements: the one
+/// decision both `CallMethod` and `CallMethodMut` read, so an expression
+/// receiver and a variable receiver answer alike. The pulls ran first
+/// (`lazy_receiver_pull`), so a refused count or a placeholder never
+/// gets here.
+///
+/// A `.map`/`.grep` on a pipe, an infinite spec or a gather appends a
+/// lazy stage instead (`gather { … }.grep(…)[^3]` must not run the whole
+/// body); a laziness-preserving coercion (`.List`, `.Array`, `.cache`, …)
+/// keeps a pipe that must stay lazy unchanged, but an unmarked finite
+/// pipe (over a `gather` or a finite source) reifies, or `.List` would
+/// answer its unpulled cache. Which method is which is its role
+/// (`method_table::lazy_role`); the forcing set is the lazy step's reify
+/// table (`method_table::lazy_pull::reification`, ADR-13891 §3). On an
+/// infinite pipe/sequence the caller throws X::Cannot::Lazy instead.
+/// `skip`, `rotor`, `batch`, `unique`, `repeated`, `squish`, `flat` and
+/// `produce` over an infinite list never get here: `lazy_stream` streams
+/// them first (#9159).
+// Cost: O(n), n = names in the reify table.
+pub(super) fn lazy_lane_reification(
+    list: &crate::value::LazyList,
+    target: &Value,
+    method: &str,
+) -> Option<crate::builtins::method_table::lazy_pull::ReifyEnv> {
+    let policy = crate::builtins::method_table::lazy_pull::reification(method)?;
+    use crate::builtins::method_table::lazy_role::{LazyRole, lazy_role};
+    let role = lazy_role(target, method);
+    (list.needs_vm_lazy_dispatch()
+        // `sink` reifies in the lazy step, which also marks a sunk gather
+        // consumed (`reify_lazy_receiver`); this lane's force does not, so
+        // it leaves `sink` to the step.
+        && role != Some(LazyRole::Sink)
+        && !(role == Some(LazyRole::Join) && crate::builtins::is_join_lazy(target))
+        && !(role == Some(LazyRole::Stage) && list.map_grep_appends_stage())
+        && !((list.lazy_pipe.is_some() || list.is_infinite_spec())
+            && role == Some(LazyRole::Coercion)
+            && list.coercion_keeps_pipe_lazy()))
+    .then_some(policy)
+}
+
+/// The count a `.head` call reads (`seq_prefix::prefix_call`), for the
+/// lazy lanes that force only that prefix of a lazy list.
+// Cost: O(1).
+pub(super) fn gather_head_bound(method: &str, args: &[Value]) -> Option<usize> {
+    match crate::builtins::method_table::seq_prefix::prefix_call(method, args)? {
+        crate::builtins::method_table::seq_prefix::PrefixCall::Head { n, .. } => Some(n),
+        _ => None,
+    }
+}
+
+/// The element-store itemization (ADR-0040) for the elements an `Array`'s
+/// lazy tail hands it (`Interpreter::reify_array_to`).
+///
+/// A real `Array` stores every element in a container, which is why
+/// `my @a = 1, (2, 3); @a[1].raku` is `$(2, 3)`. A lazy source assigned to
+/// an `@` variable (`my @a = lazy gather {...}`) reaches none of the
+/// store-side hooks -- the elements first exist when the tail is pulled --
+/// so the itemization happens there. The source itself hands out bare
+/// values: the same `LazyList` backs a lazy `Seq`, whose elements stay
+/// bare (`my $s = lazy gather {...}; $s[1].raku` is `(2, 3)`).
+///
+/// Pre-scanned with `needs_element_itemization` so the overwhelmingly
+/// common case -- a flat sequence of scalars -- keeps the vector it was
+/// handed, with no rebuild (ADR-0040 §5.2).
+pub(super) fn itemize_lazy_array_elements(items: Vec<Value>) -> Vec<Value> {
+    if !items.iter().any(Value::needs_element_itemization) {
+        return items;
+    }
+    items
+        .into_iter()
+        .map(Value::itemize_for_element_store)
+        .collect()
+}
+
+/// Elements a single integer index `i` needs: `i + 1`, or none for a
+/// negative index, which the subscript refuses ("Index out of range")
+/// without reading any element.
+// Cost: O(1).
+fn index_leaf_needed(i: i64) -> usize {
+    usize::try_from(i).map_or(0, |i| i.saturating_add(1))
+}
+
+/// Number of leading elements a list-shaped subscript needs: largest
+/// non-negative index + 1, looking through nested lists and finite
+/// integer ranges. `None` when any leaf has no known finite bound.
+// Cost: O(n), n = total leaves of the (nested) index list.
+pub(super) fn index_list_needed(index: &Value) -> Option<usize> {
+    match index.view() {
+        ValueView::Int(i) => Some(index_leaf_needed(i)),
+        // A positional subscript truncates a numeric index toward zero
+        // (`@a[1.5]` is `@a[1]`), so a Rat/FatRat/Num has the bound of its
+        // integer part. Treating it as unbounded would force an infinite
+        // lazy array whole (Math::Sequences' A002083 reads
+        // `@A002083[($n - 1) / 2 - 1]` inside its own generator, #20142).
+        ValueView::Rat(n, d) if d != 0 => n.checked_div(d).map(index_leaf_needed),
+        ValueView::FatRat(n, d) if d != 0 => n.checked_div(d).map(index_leaf_needed),
+        ValueView::Num(f) if f.is_finite() => Some(index_leaf_needed(f.trunc() as i64)),
+        ValueView::Range(_, end) if end >= 0 => Some((end as usize).saturating_add(1)),
+        ValueView::RangeExcl(_, end) if end > 0 => Some(end as usize),
+        _ => {
+            let items = index.as_list_items()?;
+            let mut max = 0usize;
+            for item in items.iter() {
+                max = max.max(index_list_needed(item)?);
+            }
+            Some(max)
+        }
     }
 }

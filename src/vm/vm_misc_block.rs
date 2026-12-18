@@ -1,50 +1,6 @@
 use super::*;
 
 impl Interpreter {
-    pub(crate) fn is_exceptional_block_exit(err: &RuntimeError) -> bool {
-        if err.is_fail() {
-            return true;
-        }
-        if err.return_value.is_some() {
-            return false;
-        }
-        !(err.is_last()
-            || err.is_next()
-            || err.is_redo()
-            || err.is_goto()
-            || err.is_proceed()
-            || err.is_succeed()
-            || err.is_leave
-            || err.is_resume()
-            || err.is_react_done())
-    }
-
-    /// KEEP/UNDO (and LEAVE's success/failure queue split) are decided by the
-    /// trailing value's DEFINEDNESS, not its truthiness: `{ 0 }` / `{ False }`
-    /// / `{ "" }` / `{ () }` all still run KEEP in real Raku (they are
-    /// falsy-but-defined), while `{ Any }` / `{ Nil }` / a phaser-only block
-    /// with no value statement at all (implicit `Nil`) run UNDO. An
-    /// exceptional exit (an exception, `fail`, or an interrupted loop control
-    /// flow like `last`/`next`/`redo`, whose `return_value` is `None` and so
-    /// reads as undefined `Nil`) also runs UNDO. See
-    /// `todo/tickets/keep-undo-decided-by-value-truthiness-not-completion.md`.
-    pub(super) fn should_run_success_queue(
-        body_result: &Result<(), RuntimeError>,
-        current_value: Option<Value>,
-    ) -> bool {
-        match body_result {
-            // A block that yields its tail's container (`do { ...; $x }`)
-            // keeps it on the stack through these sections: its value decides.
-            Ok(()) => runtime::types::value_is_defined(
-                &current_value.map_or(Value::NIL, |v| v.deref_container()),
-            ),
-            Err(e) if !Self::is_exceptional_block_exit(e) => {
-                runtime::types::value_is_defined(&e.return_value.clone().unwrap_or(Value::NIL))
-            }
-            Err(_) => false,
-        }
-    }
-
     /// Execute the CheckPhaser opcode: pop TOS, throw X::Phaser::PrePost if falsy.
     /// `condition` is the phaser condition's source text (e.g. `0`) when known.
     pub(super) fn exec_check_phaser_op(
@@ -206,7 +162,7 @@ impl Interpreter {
         is_temp: bool,
         slot: Option<u32>,
     ) {
-        let name = Self::const_str(code, name_idx).to_string();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // A free scalar a package or compunit store owns (a module's `my
         // $x` read by its exported sub) lives in that store's cell, which is
         // what the sub's reads and writes reach (`outer_store_lexical_cell`,
@@ -278,57 +234,11 @@ impl Interpreter {
         // `@`/`%` container itself is snapshot as a fresh node. An element temp
         // saves just that element (`exec_let_save_elem_op`).
         let save_val = if name.starts_with(['@', '%']) {
-            Self::snapshot_container_for_temp(&old_val)
+            snapshot_container_for_temp(&old_val)
         } else {
             old_val
         };
         self.control.let_saves_push(name, save_val, is_temp, slot);
-    }
-
-    /// Snapshot an Array/Hash for `temp`/`let`: a fresh backing node holding
-    /// the container's element CONTAINERS as they are, and preserving its
-    /// embedded metadata (type parameters, defaults, shape, object-hash keys)
-    /// so a restored `my %h{Pair}` / `my @a is default(...)` keeps its identity.
-    /// Nested containers are shared, not copied (`temp @a; @a[0][0] = 99`
-    /// survives the restore in raku too).
-    ///
-    /// A bound element (`@a[0] := $x`) stays bound in the snapshot, while the
-    /// LIVE container is decontainerized in place: inside the scope `@a[0] = 5`
-    /// must not reach `$x`, and after it the restore puts the bound element
-    /// back, so `$x` and `@a[0]` are one container again -- both as in raku
-    /// (#9435).
-    fn snapshot_container_for_temp(val: &Value) -> Value {
-        fn decont(v: &mut Value) {
-            let inner = match v.view() {
-                ValueView::ContainerRef(arc) => match arc.lock() {
-                    Ok(guard) => guard.clone(),
-                    Err(poisoned) => poisoned.into_inner().clone(),
-                },
-                _ => return,
-            };
-            *v = inner;
-        }
-        match val.view() {
-            ValueView::Array(arc_vec, kind) => {
-                let snapshot =
-                    Value::array_with_kind(crate::gc::Gc::new((**arc_vec).clone()), kind);
-                // SAFETY: aliased in-place element edit of the live array (see
-                // `gc_contents_mut`); `decont` never re-enters the interpreter.
-                unsafe { crate::value::gc_contents_mut(&arc_vec) }
-                    .rewrite_items_raw(|_, item| decont(item));
-                snapshot
-            }
-            ValueView::Hash(arc_map) => {
-                let snapshot = Value::hash_with_data(crate::gc::Gc::new((**arc_map).clone()));
-                // SAFETY: as above, for the live hash's values.
-                unsafe { crate::value::gc_contents_mut(&arc_map) }
-                    .map
-                    .values_mut()
-                    .for_each(decont);
-                snapshot
-            }
-            _ => val.clone(),
-        }
     }
 
     pub(super) fn exec_let_block_op(
@@ -352,7 +262,7 @@ impl Interpreter {
                 } else {
                     self.env().get("_").cloned().unwrap_or(Value::NIL)
                 };
-                let success = Self::is_let_success(&result);
+                let success = crate::vm::vm_exec_dispatch::is_let_success(&result);
                 loan_env!(self, resolve_let_saves_on_success(mark, success));
                 // `let`/`temp` restore writes the saved value back into `env` only;
                 // the matching local slot still holds the in-block value. The restore
@@ -368,5 +278,94 @@ impl Interpreter {
         }
         *ip = end;
         Ok(())
+    }
+}
+
+pub(crate) fn is_exceptional_block_exit(err: &RuntimeError) -> bool {
+    if err.is_fail() {
+        return true;
+    }
+    if err.return_value.is_some() {
+        return false;
+    }
+    !(err.is_last()
+        || err.is_next()
+        || err.is_redo()
+        || err.is_goto()
+        || err.is_proceed()
+        || err.is_succeed()
+        || err.is_leave
+        || err.is_resume()
+        || err.is_react_done())
+}
+
+/// KEEP/UNDO (and LEAVE's success/failure queue split) are decided by the
+/// trailing value's DEFINEDNESS, not its truthiness: `{ 0 }` / `{ False }`
+/// / `{ "" }` / `{ () }` all still run KEEP in real Raku (they are
+/// falsy-but-defined), while `{ Any }` / `{ Nil }` / a phaser-only block
+/// with no value statement at all (implicit `Nil`) run UNDO. An
+/// exceptional exit (an exception, `fail`, or an interrupted loop control
+/// flow like `last`/`next`/`redo`, whose `return_value` is `None` and so
+/// reads as undefined `Nil`) also runs UNDO. See
+/// `todo/tickets/keep-undo-decided-by-value-truthiness-not-completion.md`.
+pub(super) fn should_run_success_queue(
+    body_result: &Result<(), RuntimeError>,
+    current_value: Option<Value>,
+) -> bool {
+    match body_result {
+        // A block that yields its tail's container (`do { ...; $x }`)
+        // keeps it on the stack through these sections: its value decides.
+        Ok(()) => runtime::types::value_is_defined(
+            &current_value.map_or(Value::NIL, |v| v.deref_container()),
+        ),
+        Err(e) if !is_exceptional_block_exit(e) => {
+            runtime::types::value_is_defined(&e.return_value.clone().unwrap_or(Value::NIL))
+        }
+        Err(_) => false,
+    }
+}
+
+/// Snapshot an Array/Hash for `temp`/`let`: a fresh backing node holding
+/// the container's element CONTAINERS as they are, and preserving its
+/// embedded metadata (type parameters, defaults, shape, object-hash keys)
+/// so a restored `my %h{Pair}` / `my @a is default(...)` keeps its identity.
+/// Nested containers are shared, not copied (`temp @a; @a[0][0] = 99`
+/// survives the restore in raku too).
+///
+/// A bound element (`@a[0] := $x`) stays bound in the snapshot, while the
+/// LIVE container is decontainerized in place: inside the scope `@a[0] = 5`
+/// must not reach `$x`, and after it the restore puts the bound element
+/// back, so `$x` and `@a[0]` are one container again -- both as in raku
+/// (#9435).
+fn snapshot_container_for_temp(val: &Value) -> Value {
+    fn decont(v: &mut Value) {
+        let inner = match v.view() {
+            ValueView::ContainerRef(arc) => match arc.lock() {
+                Ok(guard) => guard.clone(),
+                Err(poisoned) => poisoned.into_inner().clone(),
+            },
+            _ => return,
+        };
+        *v = inner;
+    }
+    match val.view() {
+        ValueView::Array(arc_vec, kind) => {
+            let snapshot = Value::array_with_kind(crate::gc::Gc::new((**arc_vec).clone()), kind);
+            // SAFETY: aliased in-place element edit of the live array (see
+            // `gc_contents_mut`); `decont` never re-enters the interpreter.
+            unsafe { crate::value::gc_contents_mut(&arc_vec) }
+                .rewrite_items_raw(|_, item| decont(item));
+            snapshot
+        }
+        ValueView::Hash(arc_map) => {
+            let snapshot = Value::hash_with_data(crate::gc::Gc::new((**arc_map).clone()));
+            // SAFETY: as above, for the live hash's values.
+            unsafe { crate::value::gc_contents_mut(&arc_map) }
+                .map
+                .values_mut()
+                .for_each(decont);
+            snapshot
+        }
+        _ => val.clone(),
     }
 }

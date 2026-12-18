@@ -20,46 +20,7 @@ use crate::value::ValueMap;
 use crate::value::{RuntimeError, Value, ValueView};
 
 impl Interpreter {
-    /// True for the six QuantHash type names this module constructs natively.
-    pub(crate) fn is_quanthash_ctor_type(base_class_name: &str) -> bool {
-        matches!(
-            base_class_name,
-            "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
-        )
-    }
 
-    /// Flatten `.new` positional args into the element list a QuantHash counts:
-    /// a lone QuantHash argument is a single opaque element, any other single
-    /// argument is iterated, and multiple arguments are each one element.
-    fn quanthash_flatten_items(args: &[Value]) -> Vec<Value> {
-        if args.len() == 1 {
-            let arg = &args[0];
-            if matches!(
-                arg.view(),
-                ValueView::Set(_, _) | ValueView::Bag(_, _) | ValueView::Mix(_, _)
-            ) {
-                vec![arg.clone()]
-            } else {
-                Self::value_to_list(arg)
-            }
-        } else {
-            // ADR-0054 S4: a `Slip` value always flattens into a slurpy
-            // positional list context, regardless of call-site `|` syntax --
-            // see the identical note in `builtin_map`/`builtin_grep`
-            // (`src/runtime/builtins_collection_mapgrep.rs`). `Bag.new`/
-            // `Set.new`/`Mix.new` (and any `does Baggy`/`does Setty` class
-            // without its own `new`, via `construct_baggy_instance`) bind
-            // their elements through this same multi-arg path, so an
-            // ordinary (non-`|`) Slip argument here (e.g.
-            // `Bag.new($existing.Slip, 4)`) must still flatten.
-            args.iter()
-                .flat_map(|a| match a.view() {
-                    ValueView::Slip(items) => items.iter().cloned().collect::<Vec<_>>(),
-                    _ => vec![a.clone()],
-                })
-                .collect()
-        }
-    }
 
     /// Apply a parameterized QuantHash's element type to its flattened element
     /// list. A coercion parameter (`Int()`, `Date()`) coerces each element,
@@ -140,7 +101,7 @@ impl Interpreter {
             Some((base, ta)) => (base, Some(ta)),
             None => (cn.clone(), None),
         };
-        if !Self::is_quanthash_ctor_type(&base) {
+        if !is_quanthash_ctor_type(&base) {
             return None;
         }
         Some(self.try_native_quanthash_construct(class_name, &base, &type_args, args.to_vec()))
@@ -151,7 +112,7 @@ impl Interpreter {
     /// name (so `MixHash[Int]` arrives as `MixHash`); `class_name` is the full
     /// resolved `Symbol` (used for the `declared_type` metadata of a parameterized
     /// variant). Must only be called for a QuantHash type (see
-    /// [`is_quanthash_ctor_type`](Self::is_quanthash_ctor_type)).
+    /// [`is_quanthash_ctor_type`]).
     pub(crate) fn try_native_quanthash_construct(
         &mut self,
         class_name: Symbol,
@@ -164,7 +125,7 @@ impl Interpreter {
         let type_args = type_args.clone();
         match base_class_name {
             "Set" | "SetHash" => {
-                let args = Self::strip_named_pair_args(args);
+                let args = crate::runtime::methods_object_native_ctors_io::strip_named_pair_args(args);
                 // Check for lazy inputs
                 for a in &args {
                     if Self::is_lazy_for_coerce(a) {
@@ -177,7 +138,7 @@ impl Interpreter {
                 // Multiple args: each is a single element.
                 // Flatten the elements, then apply the parameterized element
                 // type (coercion or nominal check) before counting.
-                let items = Self::quanthash_flatten_items(&args);
+                let items = quanthash_flatten_items(&args);
                 let items = self.apply_quanthash_element_param(&type_args, items)?;
                 let mut elems = HashSet::new();
                 let mut original_keys: ValueMap = ValueMap::default();
@@ -206,7 +167,7 @@ impl Interpreter {
                 Ok(result)
             }
             "Bag" | "BagHash" => {
-                let args = Self::strip_named_pair_args(args);
+                let args = crate::runtime::methods_object_native_ctors_io::strip_named_pair_args(args);
                 // Check for lazy inputs
                 for a in &args {
                     if Self::is_lazy_for_coerce(a) {
@@ -247,7 +208,7 @@ impl Interpreter {
                     return Err(RuntimeError::typed("X::Cannot::Lazy", attrs));
                 }
                 // Flatten the elements, then apply the parameterized element type.
-                let items = Self::quanthash_flatten_items(&args);
+                let items = quanthash_flatten_items(&args);
                 let items = self.apply_quanthash_element_param(&type_args, items)?;
                 let mut counts: HashMap<String, i64> = HashMap::new();
                 let mut original_keys: ValueMap = ValueMap::default();
@@ -278,7 +239,7 @@ impl Interpreter {
                 Ok(result)
             }
             "Mix" | "MixHash" => {
-                let args = Self::strip_named_pair_args(args);
+                let args = crate::runtime::methods_object_native_ctors_io::strip_named_pair_args(args);
                 // MixHash.new treats all positional arguments as elements
                 // to count. Pairs are NOT decomposed into key=>weight;
                 // they are stringified and treated as individual elements.
@@ -292,7 +253,7 @@ impl Interpreter {
                     }
                 }
                 // Flatten the elements, then apply the parameterized element type.
-                let items = Self::quanthash_flatten_items(&args);
+                let items = quanthash_flatten_items(&args);
                 let items = self.apply_quanthash_element_param(&type_args, items)?;
                 let mut weights: HashMap<String, f64> = HashMap::new();
                 let mut original_keys: ValueMap = ValueMap::default();
@@ -346,5 +307,46 @@ impl Interpreter {
                 "try_native_quanthash_construct called with non-QuantHash type {other:?}"
             ),
         }
+    }
+}
+
+/// True for the six QuantHash type names this module constructs natively.
+pub(crate) fn is_quanthash_ctor_type(base_class_name: &str) -> bool {
+    matches!(
+        base_class_name,
+        "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
+    )
+}
+
+/// Flatten `.new` positional args into the element list a QuantHash counts:
+/// a lone QuantHash argument is a single opaque element, any other single
+/// argument is iterated, and multiple arguments are each one element.
+fn quanthash_flatten_items(args: &[Value]) -> Vec<Value> {
+    if args.len() == 1 {
+        let arg = &args[0];
+        if matches!(
+            arg.view(),
+            ValueView::Set(_, _) | ValueView::Bag(_, _) | ValueView::Mix(_, _)
+        ) {
+            vec![arg.clone()]
+        } else {
+            crate::runtime::Interpreter::value_to_list(arg)
+        }
+    } else {
+        // ADR-0054 S4: a `Slip` value always flattens into a slurpy
+        // positional list context, regardless of call-site `|` syntax --
+        // see the identical note in `builtin_map`/`builtin_grep`
+        // (`src/runtime/builtins_collection_mapgrep.rs`). `Bag.new`/
+        // `Set.new`/`Mix.new` (and any `does Baggy`/`does Setty` class
+        // without its own `new`, via `construct_baggy_instance`) bind
+        // their elements through this same multi-arg path, so an
+        // ordinary (non-`|`) Slip argument here (e.g.
+        // `Bag.new($existing.Slip, 4)`) must still flatten.
+        args.iter()
+            .flat_map(|a| match a.view() {
+                ValueView::Slip(items) => items.iter().cloned().collect::<Vec<_>>(),
+                _ => vec![a.clone()],
+            })
+            .collect()
     }
 }

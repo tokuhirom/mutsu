@@ -39,7 +39,7 @@ impl Interpreter {
             plan.fingerprint
                 .is_some_and(crate::runtime::begin_replay::trait_deferral_listed)
         } else {
-            !plan.custom_traits.is_empty() && Self::native_trait_defers(plan)
+            !plan.custom_traits.is_empty() && native_trait_defers(plan)
         };
         if package == crate::symbol::wk::global_package()
             || plan.name_chunk.is_some()
@@ -200,44 +200,6 @@ impl Interpreter {
             self.invalidate_fn_resolution_for_keys([key]);
         }
         true
-    }
-
-    /// Whether a declaration's only trait is an `is native` that the module's
-    /// BEGIN log lists as confined to the declaration (ADR-18012 S2b), with an
-    /// argument that only reads a value: the registration, trait included,
-    /// then waits for the first lookup of the name, like a trait-less one.
-    // Cost: O(1) plus O(a), a = ops of the trait argument's chunk.
-    fn native_trait_defers(plan: &crate::opcode::CompiledSubDeclPlan) -> bool {
-        let [(trait_name, arg)] = &plan.custom_traits[..] else {
-            return false;
-        };
-        trait_name == "native"
-            && plan
-                .fingerprint
-                .is_some_and(crate::runtime::begin_replay::trait_deferral_listed)
-            && arg.as_ref().is_none_or(Self::trait_arg_only_reads)
-    }
-
-    /// Whether evaluating a trait argument only reads a value (a literal, a
-    /// `&name`): running it later observes and changes nothing more.
-    // Cost: O(a), a = ops of the argument's chunk.
-    fn trait_arg_only_reads(arg: &crate::opcode::DeclTraitArg) -> bool {
-        match arg {
-            crate::opcode::DeclTraitArg::Literal(_) => true,
-            crate::opcode::DeclTraitArg::Ast(expr) => {
-                matches!(&**expr, crate::ast::Expr::Literal(_))
-            }
-            // `LexImportCall` only prefixes a call, and this chunk has none.
-            crate::opcode::DeclTraitArg::Compiled(chunk) => chunk.code.ops.iter().all(|op| {
-                matches!(
-                    op,
-                    OpCode::GetCodeVar(_)
-                        | OpCode::LoadConst(_)
-                        | OpCode::SetTopic
-                        | OpCode::LexImportCall { .. }
-                )
-            }),
-        }
     }
 
     /// For a routine read by its sigiled name (`&name`, as `CALLERS::<&name>`
@@ -429,6 +391,44 @@ impl Interpreter {
         let mut registered = self.module.world.module_registered_functions.write_guard();
         let registered = crate::runtime::cow_table_mut(&mut registered);
         registered.extend(installed);
+    }
+}
+
+/// Whether a declaration's only trait is an `is native` that the module's
+/// BEGIN log lists as confined to the declaration (ADR-18012 S2b), with an
+/// argument that only reads a value: the registration, trait included,
+/// then waits for the first lookup of the name, like a trait-less one.
+// Cost: O(1) plus O(a), a = ops of the trait argument's chunk.
+fn native_trait_defers(plan: &crate::opcode::CompiledSubDeclPlan) -> bool {
+    let [(trait_name, arg)] = &plan.custom_traits[..] else {
+        return false;
+    };
+    trait_name == "native"
+        && plan
+            .fingerprint
+            .is_some_and(crate::runtime::begin_replay::trait_deferral_listed)
+        && arg.as_ref().is_none_or(trait_arg_only_reads)
+}
+
+/// Whether evaluating a trait argument only reads a value (a literal, a
+/// `&name`): running it later observes and changes nothing more.
+// Cost: O(a), a = ops of the argument's chunk.
+fn trait_arg_only_reads(arg: &crate::opcode::DeclTraitArg) -> bool {
+    match arg {
+        crate::opcode::DeclTraitArg::Literal(_) => true,
+        crate::opcode::DeclTraitArg::Ast(expr) => {
+            matches!(&**expr, crate::ast::Expr::Literal(_))
+        }
+        // `LexImportCall` only prefixes a call, and this chunk has none.
+        crate::opcode::DeclTraitArg::Compiled(chunk) => chunk.code.ops.iter().all(|op| {
+            matches!(
+                op,
+                OpCode::GetCodeVar(_)
+                    | OpCode::LoadConst(_)
+                    | OpCode::SetTopic
+                    | OpCode::LexImportCall { .. }
+            )
+        }),
     }
 }
 

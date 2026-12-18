@@ -461,7 +461,7 @@ impl Interpreter {
                 } else if let Some(counts) = mix_counts.clone() {
                     updated = Some(Value::mix_with_original_keys(counts, mix_originals.clone()));
                 } else if into_target.is_some() {
-                    updated = Some(Self::classify_finish_hash(
+                    updated = Some(classify_finish_hash(
                         buckets.clone(),
                         object_keys.clone(),
                         into_key_type
@@ -506,7 +506,7 @@ impl Interpreter {
         } else {
             into_key_type.or_else(|| (!object_keys.is_empty()).then(|| "Any".to_string()))
         };
-        Ok(Self::classify_finish_hash(buckets, object_keys, key_type))
+        Ok(classify_finish_hash(buckets, object_keys, key_type))
     }
 
     /// Call a classify/categorize mapper (the classifier or the `:as` mapper)
@@ -540,73 +540,75 @@ impl Interpreter {
         result
     }
 
-    /// Wrap classify's bucket map in a `Hash`, marking it an *object hash*
-    /// (typed keys) when any classifier key was non-`Str` (e.g. a Junction). An
-    /// object hash makes `$result{ $key }` a by-key lookup rather than junction
-    /// autothreading, and `.keys` yield the real key objects.
-    /// Itemize each bucket's value list so `%classified<key>` behaves as a
-    /// single (non-flattening) array — Raku stores each bucket as `$[...]`, so
-    /// `my @a = %c<k>` yields one element and `for %c<k> {}` runs once. Recurses
-    /// into nested categorize buckets (multi-level paths become nested hashes).
-    fn itemize_bucket_value(mut v: Value, object_hash: bool) -> Value {
-        if matches!(v.view(), ValueView::Array(..)) {
-            let (items, kind) = v.into_array().unwrap();
-            return Value::array_with_kind(items, kind.itemize());
-        }
-        v.with_hash_mut(|arc| {
-            {
-                let data = crate::gc::Gc::make_mut(arc);
-                let keys: Vec<String> = data.map.keys().cloned().collect();
-                for k in keys {
-                    if let Some(val) = data.map.remove(&k) {
-                        data.map
-                            .insert(k, Self::itemize_bucket_value(val, object_hash));
-                    }
-                }
-                // When the top-level result is an object hash (standalone
-                // classify/categorize, or `:into` an object hash), the nested
-                // multi-level buckets are `Mu`-keyed object hashes too, like
-                // raku. Classifying into a PLAIN hash keeps plain nested
-                // buckets.
-                if object_hash {
-                    data.key_type = Some("Mu".to_string());
-                }
-            }
-            if object_hash {
-                crate::runtime::utils::ensure_object_hash_which_keys(arc);
-            }
-        });
-        v
-    }
 
-    /// Finish a classify/categorize bucket map: itemize the bucket values,
-    /// then (when `key_type` is `Some`) mark the result an object hash and
-    /// re-key it by `.WHICH` from the recorded key objects. The standalone
-    /// `.classify`/`.categorize` pass `Some("Mu")` — raku returns the same
-    /// `Hash[Mu,Mu]` shape as a `:{...}` literal; the `:into` forms pass the
-    /// target's own key type so the target's identity is preserved.
-    fn classify_finish_hash(
-        buckets: ValueMap,
-        object_keys: ValueMap,
-        key_type: Option<String>,
-    ) -> Value {
-        let buckets: ValueMap = buckets
-            .into_iter()
-            .map(|(k, v)| (k, Self::itemize_bucket_value(v, key_type.is_some())))
-            .collect();
-        let mut hash = Value::hash(buckets);
-        hash.with_hash_mut(|arc| {
-            {
-                let data = crate::gc::Gc::make_mut(arc);
-                data.key_type = key_type.clone();
-                if !object_keys.is_empty() {
-                    data.original_keys = Some(object_keys.clone());
+}
+
+/// Wrap classify's bucket map in a `Hash`, marking it an *object hash*
+/// (typed keys) when any classifier key was non-`Str` (e.g. a Junction). An
+/// object hash makes `$result{ $key }` a by-key lookup rather than junction
+/// autothreading, and `.keys` yield the real key objects.
+/// Itemize each bucket's value list so `%classified<key>` behaves as a
+/// single (non-flattening) array — Raku stores each bucket as `$[...]`, so
+/// `my @a = %c<k>` yields one element and `for %c<k> {}` runs once. Recurses
+/// into nested categorize buckets (multi-level paths become nested hashes).
+fn itemize_bucket_value(mut v: Value, object_hash: bool) -> Value {
+    if matches!(v.view(), ValueView::Array(..)) {
+        let (items, kind) = v.into_array().unwrap();
+        return Value::array_with_kind(items, kind.itemize());
+    }
+    v.with_hash_mut(|arc| {
+        {
+            let data = crate::gc::Gc::make_mut(arc);
+            let keys: Vec<String> = data.map.keys().cloned().collect();
+            for k in keys {
+                if let Some(val) = data.map.remove(&k) {
+                    data.map
+                        .insert(k, itemize_bucket_value(val, object_hash));
                 }
             }
-            if arc.key_type.is_some() {
-                crate::runtime::utils::ensure_object_hash_which_keys(arc);
+            // When the top-level result is an object hash (standalone
+            // classify/categorize, or `:into` an object hash), the nested
+            // multi-level buckets are `Mu`-keyed object hashes too, like
+            // raku. Classifying into a PLAIN hash keeps plain nested
+            // buckets.
+            if object_hash {
+                data.key_type = Some("Mu".to_string());
             }
-        });
-        hash
-    }
+        }
+        if object_hash {
+            crate::runtime::utils::ensure_object_hash_which_keys(arc);
+        }
+    });
+    v
+}
+
+/// Finish a classify/categorize bucket map: itemize the bucket values,
+/// then (when `key_type` is `Some`) mark the result an object hash and
+/// re-key it by `.WHICH` from the recorded key objects. The standalone
+/// `.classify`/`.categorize` pass `Some("Mu")` — raku returns the same
+/// `Hash[Mu,Mu]` shape as a `:{...}` literal; the `:into` forms pass the
+/// target's own key type so the target's identity is preserved.
+fn classify_finish_hash(
+    buckets: ValueMap,
+    object_keys: ValueMap,
+    key_type: Option<String>,
+) -> Value {
+    let buckets: ValueMap = buckets
+        .into_iter()
+        .map(|(k, v)| (k, itemize_bucket_value(v, key_type.is_some())))
+        .collect();
+    let mut hash = Value::hash(buckets);
+    hash.with_hash_mut(|arc| {
+        {
+            let data = crate::gc::Gc::make_mut(arc);
+            data.key_type = key_type.clone();
+            if !object_keys.is_empty() {
+                data.original_keys = Some(object_keys.clone());
+            }
+        }
+        if arc.key_type.is_some() {
+            crate::runtime::utils::ensure_object_hash_which_keys(arc);
+        }
+    });
+    hash
 }

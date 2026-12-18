@@ -133,7 +133,7 @@ impl Interpreter {
                             "nqp::atposref_s: a Buf has no str elements",
                         )));
                     }
-                    let len = Interpreter::nqp_elems_len_of(&target).unwrap_or(0);
+                    let len = crate::runtime::nqp_ops_list::nqp_elems_len_of(&target).unwrap_or(0);
                     let idx = args.get(1).map(crate::runtime::to_int).unwrap_or(0);
                     return Some(
                         crate::runtime::nqp_backing::resolve_index(idx, len).map(|i| {

@@ -263,7 +263,7 @@ impl Interpreter {
                 None => attrs.insert(sym, stored),
             };
         }
-        Self::seed_fresh_attrs(plan, kernel, &mut attrs);
+        seed_fresh_attrs(plan, kernel, &mut attrs);
         let inv = Value::make_instance(class_name, attrs);
         if plan.has_tweak
             && let KernelArgs::Pairs(pairs) = args
@@ -304,29 +304,10 @@ impl Interpreter {
         for (&slot, value) in slots.iter().zip(values) {
             attrs.insert_at_slot(slot as usize, value.clone());
         }
-        Self::seed_fresh_attrs(plan, kernel, &mut attrs);
+        seed_fresh_attrs(plan, kernel, &mut attrs);
         Some(Value::make_instance(class_name, attrs))
     }
 
-    /// Give a new instance's attribute map its own empty container for every
-    /// `@`/`%` attribute no argument provides.
-    // Cost: O(f), f = such attributes.
-    fn seed_fresh_attrs(plan: &NativeCtorPlan, kernel: &CtorKernel, attrs: &mut AttrMap) {
-        for &(attr_idx, sym, sigil, slot) in kernel.fresh.iter() {
-            let mut empty = if sigil == '@' {
-                Value::real_array(Vec::new())
-            } else {
-                Value::hash(crate::value::ValueMap::default())
-            };
-            if let Some(name) = plan.attr_descriptor_names[attr_idx as usize].as_deref() {
-                empty.stamp_descriptor_name(name);
-            }
-            match slot {
-                Some(slot) => attrs.insert_seed_at_slot(slot as usize, empty),
-                None => attrs.insert_seed(sym, empty),
-            }
-        }
-    }
 
     /// What attribute `attr_idx` (declared with `sigil`; `check` asks the
     /// attribute's nominal type and definedness smiley) stores for argument
@@ -389,7 +370,7 @@ impl Interpreter {
         Some(if sigil == '$' {
             Self::itemize_attr_store_value('$', value)
         } else {
-            Self::coerce_provided_attr_value_by_sigil(value, sigil)
+            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, sigil)
         })
     }
 
@@ -457,4 +438,24 @@ impl Interpreter {
         built
     }
 
+}
+
+/// Give a new instance's attribute map its own empty container for every
+/// `@`/`%` attribute no argument provides.
+// Cost: O(f), f = such attributes.
+fn seed_fresh_attrs(plan: &NativeCtorPlan, kernel: &CtorKernel, attrs: &mut AttrMap) {
+    for &(attr_idx, sym, sigil, slot) in kernel.fresh.iter() {
+        let mut empty = if sigil == '@' {
+            Value::real_array(Vec::new())
+        } else {
+            Value::hash(crate::value::ValueMap::default())
+        };
+        if let Some(name) = plan.attr_descriptor_names[attr_idx as usize].as_deref() {
+            empty.stamp_descriptor_name(name);
+        }
+        match slot {
+            Some(slot) => attrs.insert_seed_at_slot(slot as usize, empty),
+            None => attrs.insert_seed(sym, empty),
+        }
+    }
 }

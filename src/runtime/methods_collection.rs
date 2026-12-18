@@ -48,7 +48,7 @@ impl Interpreter {
             ValueView::LazyList(ll) => ll.is_genuinely_lazy(),
             ValueView::Array(_, kind) if kind.is_lazy() => true,
             ValueView::GenericRange { start, end, .. } => {
-                Self::is_infinite_endpoint(start) || Self::is_infinite_endpoint(end)
+                is_infinite_endpoint(start) || is_infinite_endpoint(end)
             }
             ValueView::Range(_, end)
             | ValueView::RangeExcl(_, end)
@@ -115,68 +115,7 @@ impl Interpreter {
         }
     }
 
-    /// Build a lazy `map`/`grep` pipeline stage over `target` if `func` is
-    /// eligible for pull (no full-binding signature and no grep adverbs
-    /// handled by the caller). Returns `None` to fall back to the eager path.
-    ///
-    /// Cost: O(1) per call; the stage runs one callback per source chunk
-    /// pulled, so `(1..*).map(&f).head(k)` is O(k * arity).
-    pub(crate) fn make_lazy_pipe(target: Value, func: Value, is_grep: bool) -> Option<Value> {
-        // A multi-arity block (`-> $a, $b { }`) consumes a chunk of the source
-        // per call: a `map` pulls it through a `MultiMap` adaptor stage. A
-        // slurpy param (`*@a`) would consume the whole (possibly infinite)
-        // source, and a multi-arity `grep` has no chunked form here; both
-        // defer to the eager path (unchanged behaviour). Other signature
-        // features (types, defaults, where, ...) still bind one element per
-        // call in `eval_map_over_items`, so they stay eligible.
-        if let ValueView::Sub(data) = func.view() {
-            // `params` also lists the named parameters (`-> $n, :$k = 2`),
-            // which a `map` never feeds from the source.
-            let bound = if data.param_defs.is_empty() {
-                data.params.len()
-            } else {
-                data.param_defs
-                    .iter()
-                    .filter(|pd| !pd.named && !pd.is_invocant)
-                    .count()
-            };
-            let arity = bound.saturating_sub(data.assumed_positional.len());
-            let has_slurpy = data.param_defs.iter().any(|pd| pd.slurpy);
-            if has_slurpy || (arity > 1 && is_grep) {
-                return None;
-            }
-            if arity > 1 {
-                return Some(Value::lazy_list(crate::gc::Gc::new(
-                    crate::value::LazyList::new_adaptor_pipe(
-                        target,
-                        func.clone(),
-                        crate::value::PipeAdaptor::MultiMap {
-                            arity,
-                            required: data
-                                .param_defs
-                                .iter()
-                                .filter(|pd| pd.required && !pd.named && !pd.slurpy)
-                                .count()
-                                .max(1),
-                            pending: None,
-                        },
-                    ),
-                )));
-            }
-        }
-        Some(Value::lazy_list(crate::gc::Gc::new(
-            crate::value::LazyList::new_pipe(target, func, is_grep),
-        )))
-    }
 
-    fn is_infinite_endpoint(v: &Value) -> bool {
-        match v.view() {
-            ValueView::Num(n) => n.is_infinite(),
-            ValueView::Rat(_, d) | ValueView::FatRat(_, d) => d == 0,
-            ValueView::Whatever | ValueView::HyperWhatever => true,
-            _ => false,
-        }
-    }
 
     pub(crate) fn dispatch_to_bag_with_what(
         &mut self,
@@ -221,5 +160,68 @@ impl Interpreter {
     /// native path (`builtins::map_hash_coerce::to_hash`).
     pub(crate) fn dispatch_to_hash(&self, target: Value) -> Result<Value, RuntimeError> {
         crate::builtins::map_hash_coerce::to_hash(target, true)
+    }
+}
+
+/// Build a lazy `map`/`grep` pipeline stage over `target` if `func` is
+/// eligible for pull (no full-binding signature and no grep adverbs
+/// handled by the caller). Returns `None` to fall back to the eager path.
+///
+/// Cost: O(1) per call; the stage runs one callback per source chunk
+/// pulled, so `(1..*).map(&f).head(k)` is O(k * arity).
+pub(crate) fn make_lazy_pipe(target: Value, func: Value, is_grep: bool) -> Option<Value> {
+    // A multi-arity block (`-> $a, $b { }`) consumes a chunk of the source
+    // per call: a `map` pulls it through a `MultiMap` adaptor stage. A
+    // slurpy param (`*@a`) would consume the whole (possibly infinite)
+    // source, and a multi-arity `grep` has no chunked form here; both
+    // defer to the eager path (unchanged behaviour). Other signature
+    // features (types, defaults, where, ...) still bind one element per
+    // call in `eval_map_over_items`, so they stay eligible.
+    if let ValueView::Sub(data) = func.view() {
+        // `params` also lists the named parameters (`-> $n, :$k = 2`),
+        // which a `map` never feeds from the source.
+        let bound = if data.param_defs.is_empty() {
+            data.params.len()
+        } else {
+            data.param_defs
+                .iter()
+                .filter(|pd| !pd.named && !pd.is_invocant)
+                .count()
+        };
+        let arity = bound.saturating_sub(data.assumed_positional.len());
+        let has_slurpy = data.param_defs.iter().any(|pd| pd.slurpy);
+        if has_slurpy || (arity > 1 && is_grep) {
+            return None;
+        }
+        if arity > 1 {
+            return Some(Value::lazy_list(crate::gc::Gc::new(
+                crate::value::LazyList::new_adaptor_pipe(
+                    target,
+                    func.clone(),
+                    crate::value::PipeAdaptor::MultiMap {
+                        arity,
+                        required: data
+                            .param_defs
+                            .iter()
+                            .filter(|pd| pd.required && !pd.named && !pd.slurpy)
+                            .count()
+                            .max(1),
+                        pending: None,
+                    },
+                ),
+            )));
+        }
+    }
+    Some(Value::lazy_list(crate::gc::Gc::new(
+        crate::value::LazyList::new_pipe(target, func, is_grep),
+    )))
+}
+
+fn is_infinite_endpoint(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Num(n) => n.is_infinite(),
+        ValueView::Rat(_, d) | ValueView::FatRat(_, d) => d == 0,
+        ValueView::Whatever | ValueView::HyperWhatever => true,
+        _ => false,
     }
 }

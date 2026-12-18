@@ -61,7 +61,7 @@ impl Interpreter {
             if let Some((attrs, key)) = attr_cell {
                 let (current, swapped) = attrs.compare_and_swap(
                     key,
-                    |cur| Self::cas_retry_matches(cur, expected),
+                    |cur| crate::runtime::builtins_atomic::cas_retry_matches(cur, expected),
                     coerced.clone(),
                 );
                 // Keep the frame's env copy coherent for legacy env readers.
@@ -72,7 +72,7 @@ impl Interpreter {
             if let Some(cell) = scalar_cell {
                 let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
                 let current = guard.clone();
-                if Self::cas_retry_matches(&current, expected) {
+                if crate::runtime::builtins_atomic::cas_retry_matches(&current, expected) {
                     *guard = coerced;
                 }
                 return Ok(current);
@@ -82,13 +82,13 @@ impl Interpreter {
                 // ADR-0010: atomics are process-wide shared state -> the root lineage.
                 let atomic_root = self.threads.shared_vars.root_store();
                 let mut shared = atomic_root.own_map().write().unwrap();
-                if !Self::atomic_lane_is_live(&shared, &name, &value_key) {
+                if !atomic_lane_is_live(&shared, &name, &value_key) {
                     drop(shared);
                     value_key = self.atomic_value_key_for_name(&name);
                     continue;
                 }
                 let current = self.atomic_current_value(&shared, &name, &value_key);
-                if Self::cas_retry_matches(&current, expected) {
+                if crate::runtime::builtins_atomic::cas_retry_matches(&current, expected) {
                     shared.insert(value_key.clone(), coerced.clone());
                     did_swap = true;
                 }
@@ -334,7 +334,7 @@ impl Interpreter {
                 // the old head). Scalars keep the value comparison, since
                 // `cas_retry_matches` falls back to `==` for them.
                 let effective_new =
-                    if Self::cas_retry_matches(&new_val, &current) || new_val.is_nil() {
+                    if crate::runtime::builtins_atomic::cas_retry_matches(&new_val, &current) || new_val.is_nil() {
                         self.env.get_sym(name_sym).cloned().unwrap_or(new_val)
                     } else {
                         new_val
@@ -348,7 +348,7 @@ impl Interpreter {
                 let updated = if let Some((attrs, key)) = &attr_cell {
                     let (seen, swapped) = attrs.compare_and_swap(
                         key,
-                        |cur| Self::cas_retry_matches(&current, cur),
+                        |cur| crate::runtime::builtins_atomic::cas_retry_matches(&current, cur),
                         coerced.clone(),
                     );
                     if !swapped {
@@ -359,7 +359,7 @@ impl Interpreter {
                     // ADR-0010: atomics are process-wide shared state -> the root lineage.
                     let atomic_root = self.threads.shared_vars.root_store();
                     let mut shared = atomic_root.own_map().write().unwrap();
-                    if !Self::atomic_lane_is_live(&shared, &name, &value_key) {
+                    if !atomic_lane_is_live(&shared, &name, &value_key) {
                         // Retired mid-`cas`: the attempt fails and the next one
                         // reads the variable's current lane.
                         drop(shared);
@@ -367,7 +367,7 @@ impl Interpreter {
                         continue;
                     }
                     let seen = self.atomic_current_value(&shared, &name, &value_key);
-                    if Self::cas_retry_matches(&current, &seen) {
+                    if crate::runtime::builtins_atomic::cas_retry_matches(&current, &seen) {
                         shared.insert(value_key.clone(), coerced.clone());
                         true
                     } else {
@@ -390,21 +390,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether `value_key` is still the slot the root store maps `name` to.
-    /// Checked under the same write lock as the compare, so a lane that
-    /// `reset_atomic_var_key` retired after the caller resolved it is never
-    /// written (#9921).
-    // Cost: O(1) — one hash lookup.
-    fn atomic_lane_is_live(
-        shared: &rustc_hash::FxHashMap<String, Value>,
-        name: &str,
-        value_key: &str,
-    ) -> bool {
-        shared
-            .get(&Self::atomic_shared_name_key(name))
-            .and_then(Value::as_str)
-            == Some(value_key)
-    }
 
     /// CAS on an array element: `cas(@arr[idx], $expected, $new)`
     /// Args: [array_name_str, array, index, expected, new_val]
@@ -440,7 +425,7 @@ impl Interpreter {
         {
             let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
             current = guard.clone();
-            if Self::cas_retry_matches(&current, expected) {
+            if crate::runtime::builtins_atomic::cas_retry_matches(&current, expected) {
                 *guard = new_val;
                 did_swap = true;
             }
@@ -457,4 +442,20 @@ impl Interpreter {
         // shared key directly.
         Ok(current)
     }
+}
+
+/// Whether `value_key` is still the slot the root store maps `name` to.
+/// Checked under the same write lock as the compare, so a lane that
+/// `reset_atomic_var_key` retired after the caller resolved it is never
+/// written (#9921).
+// Cost: O(1) — one hash lookup.
+fn atomic_lane_is_live(
+    shared: &rustc_hash::FxHashMap<String, Value>,
+    name: &str,
+    value_key: &str,
+) -> bool {
+    shared
+        .get(&crate::runtime::builtins_atomic::atomic_shared_name_key(name))
+        .and_then(Value::as_str)
+        == Some(value_key)
 }

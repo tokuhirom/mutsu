@@ -41,7 +41,7 @@ impl Interpreter {
             _ => return,
         };
         // The first argument bound raw: a `BIND-POS` position is a value.
-        let first_raw = match Self::const_str(code, name_idx) {
+        let first_raw = match crate::vm::vm_value_helpers::const_str(code, name_idx) {
             "push" | "unshift" => 0,
             "BIND-POS" => 1,
             _ => return,
@@ -63,7 +63,7 @@ impl Interpreter {
             .enumerate()
             .skip(first_raw)
             .filter_map(|(i, entry)| {
-                let (name, slot) = Self::decode_arg_source_entry(entry)?;
+                let (name, slot) = crate::vm::vm_call_helpers::decode_arg_source_entry(entry)?;
                 Some((i, name, slot))
             })
             .collect();

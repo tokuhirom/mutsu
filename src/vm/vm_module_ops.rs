@@ -10,7 +10,7 @@ impl Interpreter {
         arg_count: u16,
         lexical_set_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
-        let module = Self::const_str(code, name_idx);
+        let module = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // Pop the `use`-argument values pushed by the compiler (in source
         // order) and stash them for the module's `sub EXPORT`. Cleared by
         // `use_module_with_tags` even when the load takes a native/early-return
@@ -129,8 +129,8 @@ impl Interpreter {
         module_idx: u32,
         name_idx: u32,
     ) {
-        let module = Self::const_str(code, module_idx);
-        let name = Self::const_str(code, name_idx);
+        let module = crate::vm::vm_value_helpers::const_str(code, module_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let value = self
             .exported_var_value(module, name)
             // An exported type the module declared outside any package.
@@ -214,7 +214,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // `import Foo` of a lexical `my module Foo` names that declaration,
         // stored under its own name (`Foo\0<decl_id>`, #17477).
-        let spelled = Self::const_str(code, name_idx);
+        let spelled = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let lexical = self.env().get(spelled).and_then(|v| match v.view() {
             ValueView::Package(pkg) if pkg.with_str(|p| p.contains('\u{0}')) => Some(pkg.resolve()),
             _ => None,
@@ -274,7 +274,7 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> Result<(), RuntimeError> {
-        let module = Self::const_str(code, name_idx);
+        let module = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // ADR-0019 Phase F box F5 cutover: see `exec_use_module_op`'s comment.
         let f5_gen_before = self.types.registry().method_generation;
         self.no_module(module)?;
@@ -304,7 +304,7 @@ impl Interpreter {
     /// so a module that cannot be found must not abort a program whose `use` may
     /// never run. The in-position `UseModule` still reports it if reached.
     pub(super) fn exec_preload_module_op(&mut self, code: &CompiledCode, name_idx: u32) {
-        let module = Self::const_str(code, name_idx).to_string();
+        let module = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // The load runs inside a preload scope, which contains the
         // `GLOBAL::`-prefixed routine and proto aliases mutsu's sub hoisting
         // installs while a module body loads. Those are lexical to whoever asked
@@ -328,7 +328,7 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> Result<(), RuntimeError> {
-        let module = Self::const_str(code, name_idx);
+        let module = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // ADR-0019 Phase F box F5 cutover: see `exec_use_module_op`'s comment.
         let f5_gen_before = self.types.registry().method_generation;
         self.need_module(module)?;
@@ -548,7 +548,7 @@ impl Interpreter {
         tags_idx: Option<u32>,
         scalar: bool,
     ) -> Result<(), RuntimeError> {
-        let name = Self::const_str(code, name_idx).to_string();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let tags = tags_idx
             .and_then(|idx| code.constants.get(idx as usize))
             .and_then(|v| match v.view() {
@@ -584,7 +584,10 @@ impl Interpreter {
             // is stored eagerly by the assignment itself (ADR-19760).
             && list.preserve_lazy_on_array_assign()
         {
-            let flagged = self.lazy_array_value(&list, Self::const_str(code, name_idx));
+            let flagged = self.lazy_array_value(
+                &list,
+                crate::vm::vm_value_helpers::const_str(code, name_idx),
+            );
             if let Some(slot) = self.stack.last_mut() {
                 *slot = flagged;
             }
@@ -602,7 +605,7 @@ impl Interpreter {
         if Self::export_stash_tag(&package).is_none() {
             return;
         }
-        let name = Self::const_str(code, name_idx).to_string();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let (sigil, bare) = match name.as_bytes().first() {
             Some(b'$' | b'&' | b'@' | b'%') => (&name[..1], &name[1..]),
             _ => ("", name.as_str()),

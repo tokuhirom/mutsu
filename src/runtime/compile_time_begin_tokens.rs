@@ -12,52 +12,7 @@ use crate::ast::Stmt;
 pub(super) struct BeginTokensSnapshot(Vec<(Symbol, Option<Vec<std::sync::Arc<FunctionDef>>>)>);
 
 impl Interpreter {
-    /// `begin` with the lexical `pragmas` of its scopes repeated at the head
-    /// of its body, then the scope tokens the loader can declare again (what
-    /// their patterns read of the scope, the closed analysis binds as the
-    /// body's own reads), each outermost scope first, so the innermost
-    /// declaration of a name is the one the run sees. The body's block
-    /// restores what a pragma switched on when it exits, as the prologue's
-    /// lifted block does. `None` when there is nothing to put ahead of the
-    /// body, or `begin` is not a statement-form phaser.
-    // Cost: O(t * p + n + g), t = `tokens`, p = the length of a pattern, n =
-    // the body's statements, g = `pragmas`.
-    pub(super) fn begin_with_scope_tokens(begin: &Stmt, pragmas: &[Stmt], tokens: &[(String, Stmt)]) -> Option<Stmt> {
-        let decls: Vec<Stmt> = pragmas
-            .iter()
-            .cloned()
-            .chain(
-                tokens
-                    .iter()
-                    .filter_map(|(_, decl)| crate::runtime::begin_prologue::closed_scope_token(decl)),
-            )
-            .collect();
-        if decls.is_empty() {
-            return None;
-        }
-        let mut begin = begin.clone();
-        let Stmt::Phaser { body, bare, .. } = &mut begin else {
-            return None;
-        };
-        // A pragma needs the block that restores it: a bare one's body gets
-        // its own (the caller keeps one that declares into its scope).
-        if !pragmas.is_empty() {
-            *bare = false;
-        }
-        body.splice(0..0, decls);
-        Some(begin)
-    }
 
-    /// The names of the scope tokens [`Self::begin_with_scope_tokens`]
-    /// declares again.
-    // Cost: O(t * p), as above.
-    pub(super) fn redeclared_scope_tokens(tokens: &[(String, Stmt)]) -> Vec<String> {
-        tokens
-            .iter()
-            .filter(|(_, decl)| crate::runtime::begin_prologue::closed_scope_token(decl).is_some())
-            .map(|(name, _)| name.clone())
-            .collect()
-    }
 
     /// The rule-table entries of the `token`s, `rule`s and `regex`es the
     /// statements of `body` declare in the current package, ahead of the run
@@ -78,6 +33,53 @@ impl Interpreter {
         (!entries.is_empty()).then_some(BeginTokensSnapshot(entries))
     }
 
+}
+
+/// `begin` with the lexical `pragmas` of its scopes repeated at the head
+/// of its body, then the scope tokens the loader can declare again (what
+/// their patterns read of the scope, the closed analysis binds as the
+/// body's own reads), each outermost scope first, so the innermost
+/// declaration of a name is the one the run sees. The body's block
+/// restores what a pragma switched on when it exits, as the prologue's
+/// lifted block does. `None` when there is nothing to put ahead of the
+/// body, or `begin` is not a statement-form phaser.
+// Cost: O(t * p + n + g), t = `tokens`, p = the length of a pattern, n =
+// the body's statements, g = `pragmas`.
+pub(super) fn begin_with_scope_tokens(begin: &Stmt, pragmas: &[Stmt], tokens: &[(String, Stmt)]) -> Option<Stmt> {
+    let decls: Vec<Stmt> = pragmas
+        .iter()
+        .cloned()
+        .chain(
+            tokens
+                .iter()
+                .filter_map(|(_, decl)| crate::runtime::begin_prologue::closed_scope_token(decl)),
+        )
+        .collect();
+    if decls.is_empty() {
+        return None;
+    }
+    let mut begin = begin.clone();
+    let Stmt::Phaser { body, bare, .. } = &mut begin else {
+        return None;
+    };
+    // A pragma needs the block that restores it: a bare one's body gets
+    // its own (the caller keeps one that declares into its scope).
+    if !pragmas.is_empty() {
+        *bare = false;
+    }
+    body.splice(0..0, decls);
+    Some(begin)
+}
+
+/// The names of the scope tokens [`begin_with_scope_tokens`]
+/// declares again.
+// Cost: O(t * p), as above.
+pub(super) fn redeclared_scope_tokens(tokens: &[(String, Stmt)]) -> Vec<String> {
+    tokens
+        .iter()
+        .filter(|(_, decl)| crate::runtime::begin_prologue::closed_scope_token(decl).is_some())
+        .map(|(name, _)| name.clone())
+        .collect()
 }
 
 impl crate::runtime::type_state::TypeState {

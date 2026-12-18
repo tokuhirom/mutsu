@@ -28,7 +28,7 @@ impl Interpreter {
             .declarator_docs
             .why_object_cache
             .values()
-            .find(|pod| Self::declarator_documents_attribute(pod, owner, name))
+            .find(|pod| declarator_documents_attribute(pod, owner, name))
             .cloned()?;
         if let ValueView::Instance { attributes, .. } = pod.view() {
             attributes.insert("WHEREFORE", target.clone());
@@ -39,27 +39,28 @@ impl Interpreter {
         Some(pod)
     }
 
-    fn declarator_documents_attribute(pod: &Value, owner: &str, name: &str) -> bool {
-        let ValueView::Instance { attributes, .. } = pod.view() else {
-            return false;
-        };
-        let Some(wherefore) = attributes.as_map().get("WHEREFORE").cloned() else {
-            return false;
-        };
-        let ValueView::Instance {
-            class_name,
-            attributes: attr,
-            ..
-        } = wherefore.view()
-        else {
-            return false;
-        };
-        if !crate::value::attribute_class::is_attribute_class(class_name) {
-            return false;
-        }
-        let attr = attr.as_map();
-        let str_of = |key: &str| attr.get(key).map(Value::to_string_value);
-        str_of("name").as_deref() == Some(name)
-            && str_of("__mutsu_attr_owner").as_deref() == Some(owner)
+}
+
+fn declarator_documents_attribute(pod: &Value, owner: &str, name: &str) -> bool {
+    let ValueView::Instance { attributes, .. } = pod.view() else {
+        return false;
+    };
+    let Some(wherefore) = attributes.as_map().get("WHEREFORE").cloned() else {
+        return false;
+    };
+    let ValueView::Instance {
+        class_name,
+        attributes: attr,
+        ..
+    } = wherefore.view()
+    else {
+        return false;
+    };
+    if !crate::value::attribute_class::is_attribute_class(class_name) {
+        return false;
     }
+    let attr = attr.as_map();
+    let str_of = |key: &str| attr.get(key).map(Value::to_string_value);
+    str_of("name").as_deref() == Some(name)
+        && str_of("__mutsu_attr_owner").as_deref() == Some(owner)
 }

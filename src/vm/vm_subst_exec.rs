@@ -52,7 +52,7 @@ impl Interpreter {
         start: u8,
         replacement_thunk: bool,
     ) -> Result<SubstOp, RuntimeError> {
-        let pattern = Self::const_str(code, pattern_idx).to_string();
+        let pattern = crate::vm::vm_value_helpers::const_str(code, pattern_idx).to_string();
         // The stack holds `[Code?, Nth?, X?, Start?]`: pop in reverse.
         let start_value = (start != 0).then(|| self.stack.pop().unwrap_or(Value::NIL));
         let x = x.then(|| self.stack.pop().unwrap_or(Value::NIL));
@@ -64,10 +64,13 @@ impl Interpreter {
             SubstReplPlan::Thunk(self.stack.pop().unwrap_or(Value::NIL))
         } else {
             self.caches
-                .subst_replacement_plan(Self::const_str(code, replacement_idx))?
+                .subst_replacement_plan(crate::vm::vm_value_helpers::const_str(
+                    code,
+                    replacement_idx,
+                ))?
         };
         let start_pos = match &start_value {
-            Some(v) => Self::subst_start_position(v)?,
+            Some(v) => subst_start_position(v)?,
             None => 0,
         };
         Ok(SubstOp {
@@ -188,7 +191,7 @@ impl Interpreter {
         }
 
         let out = match &op.plan {
-            SubstReplPlan::Static(repl) => Self::apply_substitutions(
+            SubstReplPlan::Static(repl) => crate::vm::vm_subst_apply::apply_substitutions(
                 &text,
                 &selected,
                 repl,
@@ -231,7 +234,7 @@ impl Interpreter {
                 .iter()
                 .enumerate()
                 .map(|(i, (s, e))| {
-                    Self::make_subst_match(
+                    crate::vm::vm_subst_apply::make_subst_match(
                         &target,
                         *s,
                         *e,
@@ -242,7 +245,12 @@ impl Interpreter {
             Value::array(matches).item()
         } else {
             let (s, e) = selected[0];
-            Self::make_subst_match(&target, s, e, caps.first().unwrap_or(&Default::default()))
+            crate::vm::vm_subst_apply::make_subst_match(
+                &target,
+                s,
+                e,
+                caps.first().unwrap_or(&Default::default()),
+            )
         };
         Ok(SubstOutcome {
             text: out,
@@ -481,7 +489,9 @@ impl Interpreter {
         };
         let topic_is_cell = topic_cell.is_some();
         match topic_cell {
-            Some(arc) => Self::cell_store_preserving_container_identity("_", &arc, &result),
+            Some(arc) => crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                "_", &arc, &result,
+            ),
             None => {
                 self.env_mut().insert("_".to_string(), result.clone());
             }
@@ -524,17 +534,15 @@ impl Interpreter {
     }
 }
 
-impl Interpreter {
-    /// The char position a substitution's `:c` / `:pos` argument `value`
-    /// names (#18892). A negative one names no position, so nothing matches
-    /// (`s:c(-1)/b/X/` leaves the subject alone, as in rakudo).
-    // Cost: O(1).
-    fn subst_start_position(value: &Value) -> Result<usize, RuntimeError> {
-        let n = value.to_f64();
-        Ok(if n.is_nan() || n < 0.0 {
-            usize::MAX
-        } else {
-            n as usize
-        })
-    }
+/// The char position a substitution's `:c` / `:pos` argument `value`
+/// names (#18892). A negative one names no position, so nothing matches
+/// (`s:c(-1)/b/X/` leaves the subject alone, as in rakudo).
+// Cost: O(1).
+fn subst_start_position(value: &Value) -> Result<usize, RuntimeError> {
+    let n = value.to_f64();
+    Ok(if n.is_nan() || n < 0.0 {
+        usize::MAX
+    } else {
+        n as usize
+    })
 }

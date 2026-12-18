@@ -94,15 +94,6 @@ impl Interpreter {
         best.unwrap_or(("Mu", UNRELATED_DISTANCE))
     }
 
-    /// The type constraint the winning user candidate dispatches its single
-    /// positional parameter on. `None` for an unconstrained parameter, which
-    /// raku reads as `Any`.
-    fn user_increment_constraint(def: &FunctionDef) -> Option<String> {
-        def.param_defs
-            .iter()
-            .find(|p| !p.named)
-            .and_then(|p| p.type_constraint.clone())
-    }
 
     /// Does the core candidate set out-rank the user candidate for this call?
     ///
@@ -189,9 +180,9 @@ impl Interpreter {
             // type — an unconstrained parameter included, since that is `Any` —
             // is strictly narrower and takes the call. Only a user candidate
             // that is itself constrained to `Mu` ties, and a tie goes to core.
-            return Self::user_increment_constraint(def)
+            return user_increment_constraint(def)
                 .as_deref()
-                .map(Self::constraint_base_name)
+                .map(crate::runtime::dispatch::constraint_base_name)
                 .is_some_and(|base| base == "Mu");
         }
         // A typed core candidate. Rank against the user's the way multi dispatch
@@ -248,7 +239,7 @@ impl Interpreter {
                 inner.clone(),
                 index.map(|i| i as usize),
             ),
-            None => (None, Self::element_location_value(arg), None),
+            None => (None, element_location_value(arg), None),
         };
         // An undefined operand starts from its type's zero (`my Num $n; $n++`
         // is `0e0`, `my Bool $b; $b++` is `False`), matching the core
@@ -279,33 +270,45 @@ impl Interpreter {
             self.coherence.pending_rw_writeback_sources.push(name);
         } else {
             // An element operand (`@a[0]++`) arrives as its location.
-            Self::store_element_location(arg, new.clone());
+            store_element_location(arg, new.clone());
         }
         Ok(if op.yields_old_value() { old } else { new })
     }
 
-    /// The value an element location (`IndexArgRef`'s `ContainerRef` cell,
-    /// or the deferred `HashEntryRef` of a missing key) holds; any other
-    /// value as it is.
-    // Cost: O(1), or O(k) for a deferred entry, k = path depth.
-    fn element_location_value(arg: &Value) -> Value {
-        match arg.view() {
-            ValueView::ContainerRef(_) => arg.deref_container(),
-            ValueView::HashEntryRef { .. } => arg.hash_entry_read(),
-            _ => arg.clone(),
-        }
-    }
 
-    /// Store `new` through the element location `arg`; a no-op for any other
-    /// value, which has no location to write.
-    // Cost: O(1), or O(k) for a deferred entry, k = path depth.
-    fn store_element_location(arg: &Value, new: Value) {
-        match arg.view() {
-            ValueView::ContainerRef(_) => {
-                arg.assign_into_container(new);
-            }
-            ValueView::HashEntryRef { .. } => arg.hash_entry_write(new),
-            _ => {}
+}
+
+/// The type constraint the winning user candidate dispatches its single
+/// positional parameter on. `None` for an unconstrained parameter, which
+/// raku reads as `Any`.
+fn user_increment_constraint(def: &FunctionDef) -> Option<String> {
+    def.param_defs
+        .iter()
+        .find(|p| !p.named)
+        .and_then(|p| p.type_constraint.clone())
+}
+
+/// The value an element location (`IndexArgRef`'s `ContainerRef` cell,
+/// or the deferred `HashEntryRef` of a missing key) holds; any other
+/// value as it is.
+// Cost: O(1), or O(k) for a deferred entry, k = path depth.
+fn element_location_value(arg: &Value) -> Value {
+    match arg.view() {
+        ValueView::ContainerRef(_) => arg.deref_container(),
+        ValueView::HashEntryRef { .. } => arg.hash_entry_read(),
+        _ => arg.clone(),
+    }
+}
+
+/// Store `new` through the element location `arg`; a no-op for any other
+/// value, which has no location to write.
+// Cost: O(1), or O(k) for a deferred entry, k = path depth.
+fn store_element_location(arg: &Value, new: Value) {
+    match arg.view() {
+        ValueView::ContainerRef(_) => {
+            arg.assign_into_container(new);
         }
+        ValueView::HashEntryRef { .. } => arg.hash_entry_write(new),
+        _ => {}
     }
 }

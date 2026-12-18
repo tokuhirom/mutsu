@@ -14,72 +14,13 @@ pub(crate) type Resolved = Result<Option<Arc<FunctionDef>>, RuntimeError>;
 pub(crate) type MethodResolved = Result<Option<(Symbol, MethodDef)>, RuntimeError>;
 
 impl Interpreter {
-    pub(crate) fn constraint_base_name(constraint: &str) -> &str {
-        // A `::` here is a package separator (`Foo::Base`), not the start of
-        // a smiley/adverb (`:D`, `:U`) — only a *lone* `:` ends the name.
-        // Treating every `:` as a stop byte truncated every namespaced
-        // constraint down to its first package segment (`Foo::Base` and
-        // `Foo::Derived` both became `"Foo"`), which made two candidates
-        // constrained by a namespaced base/derived pair compare as equally
-        // (un)specific and let the base class win multi dispatch.
-        let bytes = constraint.as_bytes();
-        let mut end = constraint.len();
-        let mut i = 0;
-        while i < bytes.len() {
-            match bytes[i] {
-                b'[' | b'(' => {
-                    end = i;
-                    break;
-                }
-                b':' if bytes.get(i + 1) == Some(&b':') => i += 2,
-                b':' => {
-                    end = i;
-                    break;
-                }
-                _ => i += 1,
-            }
-        }
-        &constraint[..end]
-    }
 
-    pub(super) fn dispatch_visible_params(def: &FunctionDef) -> Vec<&ParamDef> {
-        Self::dispatch_visible_params_from(&def.param_defs)
-    }
 
-    /// Compute the parameters that participate in multi dispatch from a slice
-    /// of parameter definitions.
-    ///
-    /// When a candidate's signature is a single capture parameter carrying a
-    /// subsignature (e.g. `multi sub foo(|c(Int $x))`), dispatch must rank and
-    /// tie-break on the subsignature's parameters, exactly as if they had been
-    /// written as a normal positional/named signature (`multi sub foo(Int $x)`).
-    /// Without flattening, every such candidate would look like a single
-    /// sigilless slurpy capture and all candidates would appear tied.
-    fn dispatch_visible_params_from(param_defs: &[ParamDef]) -> Vec<&ParamDef> {
-        let visible: Vec<&ParamDef> = param_defs.iter().filter(|p| p.multi_invocant).collect();
-        // Detect the "single capture with a subsignature" shape and descend
-        // into the subsignature for dispatch purposes.
-        if visible.len() == 1 {
-            let p = visible[0];
-            // A named capture `|c(...)` is a sigilless slurpy param; an anonymous
-            // capture `|(...)` is recorded as a `__subsig__` param.  Both carry
-            // the real dispatch parameters in their subsignature.
-            let is_capture_subsig = (p.slurpy && p.sigilless) || p.is_parens();
-            if is_capture_subsig
-                && p.type_constraint.is_none()
-                && p.literal_value.is_none()
-                && let Some(sub) = &p.sub_signature
-            {
-                return Self::dispatch_visible_params_from(sub);
-            }
-        }
-        visible
-    }
 
     /// Whether `def` is a bind-check candidate: tied with another, the one
     /// declared first that binds wins instead of the call being ambiguous.
     pub(super) fn candidate_uses_order_sensitive_dispatch(&self, def: &FunctionDef) -> bool {
-        self.types.params_use_order_sensitive_dispatch(Self::dispatch_visible_params(def))
+        self.types.params_use_order_sensitive_dispatch(dispatch_visible_params(def))
     }
 
 
@@ -129,7 +70,7 @@ impl Interpreter {
         positional_args: usize,
     ) -> Vec<DispatchShape> {
         let mut positional = 0usize;
-        Self::dispatch_visible_params(def)
+        dispatch_visible_params(def)
             .into_iter()
             // A slurpy hash (`*%m`) never takes a positional, so it does not
             // change the candidate's dispatch shape: `multi f(*%m)` and
@@ -158,7 +99,7 @@ impl Interpreter {
                     // ambiguous: `int`, `int8`, and `int32` all describe the
                     // same dispatch shape.
                     let shape = crate::runtime::native_types::native_family(
-                        Self::constraint_base_name(&shape),
+                        constraint_base_name(&shape),
                     )
                     .map(|family| format!("__native_{family}__"))
                     .unwrap_or(shape);
@@ -382,10 +323,10 @@ impl Interpreter {
         }
         // An argument-less literal rule renders the same way every time
         // (`token_render_memo`).
-        let static_source = Self::static_token_source(def, arg_values);
+        let static_source = crate::runtime::token_render_memo::static_token_source(def, arg_values);
         if let Some(rendered) = static_source
             .as_deref()
-            .and_then(Self::rendered_token_pattern)
+            .and_then(crate::runtime::token_render_memo::rendered_token_pattern)
         {
             return Ok(Some(rendered));
         }
@@ -536,10 +477,72 @@ impl Interpreter {
         self.env = restored_env;
         self.lexicals.exit_readonly_frame(saved_readonly);
         if let (Some(source), Ok(Some(pattern))) = (static_source, &rendered) {
-            Self::remember_rendered_token_pattern(source, pattern);
+            crate::runtime::token_render_memo::remember_rendered_token_pattern(source, pattern);
         }
         rendered
     }
+}
+
+pub(crate) fn constraint_base_name(constraint: &str) -> &str {
+    // A `::` here is a package separator (`Foo::Base`), not the start of
+    // a smiley/adverb (`:D`, `:U`) — only a *lone* `:` ends the name.
+    // Treating every `:` as a stop byte truncated every namespaced
+    // constraint down to its first package segment (`Foo::Base` and
+    // `Foo::Derived` both became `"Foo"`), which made two candidates
+    // constrained by a namespaced base/derived pair compare as equally
+    // (un)specific and let the base class win multi dispatch.
+    let bytes = constraint.as_bytes();
+    let mut end = constraint.len();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'[' | b'(' => {
+                end = i;
+                break;
+            }
+            b':' if bytes.get(i + 1) == Some(&b':') => i += 2,
+            b':' => {
+                end = i;
+                break;
+            }
+            _ => i += 1,
+        }
+    }
+    &constraint[..end]
+}
+
+pub(super) fn dispatch_visible_params(def: &FunctionDef) -> Vec<&ParamDef> {
+    dispatch_visible_params_from(&def.param_defs)
+}
+
+/// Compute the parameters that participate in multi dispatch from a slice
+/// of parameter definitions.
+///
+/// When a candidate's signature is a single capture parameter carrying a
+/// subsignature (e.g. `multi sub foo(|c(Int $x))`), dispatch must rank and
+/// tie-break on the subsignature's parameters, exactly as if they had been
+/// written as a normal positional/named signature (`multi sub foo(Int $x)`).
+/// Without flattening, every such candidate would look like a single
+/// sigilless slurpy capture and all candidates would appear tied.
+fn dispatch_visible_params_from(param_defs: &[ParamDef]) -> Vec<&ParamDef> {
+    let visible: Vec<&ParamDef> = param_defs.iter().filter(|p| p.multi_invocant).collect();
+    // Detect the "single capture with a subsignature" shape and descend
+    // into the subsignature for dispatch purposes.
+    if visible.len() == 1 {
+        let p = visible[0];
+        // A named capture `|c(...)` is a sigilless slurpy param; an anonymous
+        // capture `|(...)` is recorded as a `__subsig__` param.  Both carry
+        // the real dispatch parameters in their subsignature.
+        let is_capture_subsig = (p.slurpy && p.sigilless) || p.is_parens();
+        if is_capture_subsig
+            && p.type_constraint.is_none()
+            && p.literal_value.is_none()
+            && let Some(sub) = &p.sub_signature
+        {
+            return dispatch_visible_params_from(sub);
+        }
+    }
+    visible
 }
 
 impl crate::runtime::type_state::TypeState {
@@ -561,7 +564,7 @@ impl crate::runtime::type_state::TypeState {
                     && !crate::runtime::types::is_named_rename_sub_signature(p))
                 || p.type_constraint
                     .as_deref()
-                    .map(crate::runtime::Interpreter::constraint_base_name)
+                    .map(constraint_base_name)
                     .map(|base| self.registry().subsets.contains_key(base))
                     .unwrap_or(false)
         })

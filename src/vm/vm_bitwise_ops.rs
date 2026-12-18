@@ -18,14 +18,14 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(None);
         }
-        Self::throw_if_failure(&left)?;
-        Self::throw_if_failure(&right)?;
-        let left = if Self::value_needs_numeric_bridge(&left) {
+        crate::vm::vm_var_ops::throw_if_failure(&left)?;
+        crate::vm::vm_var_ops::throw_if_failure(&right)?;
+        let left = if crate::vm::vm_dispatch_helpers::value_needs_numeric_bridge(&left) {
             self.coerce_numeric_bridge_value(left)?
         } else {
             left
         };
-        let right = if Self::value_needs_numeric_bridge(&right) {
+        let right = if crate::vm::vm_dispatch_helpers::value_needs_numeric_bridge(&right) {
             self.coerce_numeric_bridge_value(right)?
         } else {
             right

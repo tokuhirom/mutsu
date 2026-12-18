@@ -159,19 +159,7 @@ impl Interpreter {
         Ok(delay.max(0.0))
     }
 
-    pub(super) fn supply_delay_seconds(attributes: &AttrMap) -> f64 {
-        attributes
-            .get("delay_seconds")
-            .map(Value::to_f64)
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .unwrap_or(0.0)
-    }
 
-    pub(super) fn sleep_for_supply_delay(delay_seconds: f64) {
-        if delay_seconds > 0.0 {
-            crate::thread_compat::sleep(Duration::from_secs_f64(delay_seconds));
-        }
-    }
 
     pub(super) fn resolve_supply_tail_count(
         &mut self,
@@ -246,43 +234,6 @@ impl Interpreter {
 
 
 
-    /// Dispatch a mutable native instance method against the receiver's **live**
-    /// attribute cell, committing only what the handler actually changed.
-    ///
-    /// Every mutable native method is a read-modify-write over the attribute map:
-    /// the handler takes the map by value and hands back the version it wants
-    /// stored. Committing that with `InstanceAttrs::commit_attrs` *replaces* the
-    /// map, so a write another thread landed between the read and the commit was
-    /// silently discarded — two threads on one `Proc::Async` lost `.start`'s
-    /// `started`/`pid` to a concurrent `.ready`, and the next `.kill` threw
-    /// `X::Proc::Async::MustBeStarted` (tokuhirom/mutsu#7923). Routing the commit
-    /// through [`crate::value::InstanceAttrs::commit_attrs_delta`] keeps the keys the handler
-    /// never touched, so the concurrent write survives.
-    ///
-    /// The commit is also the handler's *only* publish point unless it asks for
-    /// another: nothing it writes is visible to another thread until it returns.
-    /// A handler that wakes a thread mid-flight must therefore publish first,
-    /// through the [`AttrPublisher`] opened here — see
-    /// `docs/adr/0095-native-mut-publish-before-wake.md`.
-    ///
-    /// This is the **only** entry to the mutable native handlers: having one place
-    /// own the snapshot-dispatch-commit triple is what keeps the lost update from
-    /// being reintroduced at a fifth call site.
-    /// Whether the native `class_name.method` can block until another Raku
-    /// thread runs (`Thread.finish` joins it). Such a call must not hold the
-    /// receiver's attribute read lock: the other thread may write that very
-    /// object (`$*THREAD does R` inside a thread whose `.finish` the caller is
-    /// waiting on), and its write lock would wait on our read lock forever.
-    /// Callers pass a snapshot of the attributes instead.
-    ///
-    /// Keyed on the method alone: the joined thread may have reblessed the very
-    /// receiver (`$*THREAD does R` names it `Thread+{R}` before it seeds the
-    /// role's attributes), so a class-name test raced with that write and
-    /// deadlocked the join. A snapshot is only a copy for any other `finish`.
-    // Cost: O(1).
-    pub(crate) fn native_method_blocks_on_other_thread(_class_name: &str, method: &str) -> bool {
-        method == "finish"
-    }
 
     /// Run `method` on an instance through the native dispatcher of its class:
     /// the handler of the rows whose implementation is one (ADR-11276 §9.133).
@@ -425,7 +376,7 @@ impl Interpreter {
                 result
             }
             "ThreadPoolScheduler" | "CurrentThreadScheduler" => {
-                Interpreter::native_scheduler_mut(attributes, method, args, publish)
+                crate::runtime::native_methods::scheduler::native_scheduler_mut(attributes, method, args, publish)
             }
             _ => Err(RuntimeError::new(format!(
                 "No native mutable method '{}' on '{}'",
@@ -653,7 +604,7 @@ impl Interpreter {
                     Err(crate::runtime::did_you_mean::method_not_found(method, class_name))
                 })
             }
-            "Perl6::SysConfig" => Self::native_sys_config(method),
+            "Perl6::SysConfig" => crate::runtime::native_methods::compiler_config::native_sys_config(method),
             class @ ("Promise" | "Channel") => {
                 self.native_promise_channel_payload(attributes, class, method, args)
             }
@@ -725,6 +676,58 @@ impl Interpreter {
             }
         }
     }
+}
+
+pub(super) fn supply_delay_seconds(attributes: &AttrMap) -> f64 {
+    attributes
+        .get("delay_seconds")
+        .map(Value::to_f64)
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(0.0)
+}
+
+pub(super) fn sleep_for_supply_delay(delay_seconds: f64) {
+    if delay_seconds > 0.0 {
+        crate::thread_compat::sleep(Duration::from_secs_f64(delay_seconds));
+    }
+}
+
+/// Dispatch a mutable native instance method against the receiver's **live**
+/// attribute cell, committing only what the handler actually changed.
+///
+/// Every mutable native method is a read-modify-write over the attribute map:
+/// the handler takes the map by value and hands back the version it wants
+/// stored. Committing that with `InstanceAttrs::commit_attrs` *replaces* the
+/// map, so a write another thread landed between the read and the commit was
+/// silently discarded — two threads on one `Proc::Async` lost `.start`'s
+/// `started`/`pid` to a concurrent `.ready`, and the next `.kill` threw
+/// `X::Proc::Async::MustBeStarted` (tokuhirom/mutsu#7923). Routing the commit
+/// through [`crate::value::InstanceAttrs::commit_attrs_delta`] keeps the keys the handler
+/// never touched, so the concurrent write survives.
+///
+/// The commit is also the handler's *only* publish point unless it asks for
+/// another: nothing it writes is visible to another thread until it returns.
+/// A handler that wakes a thread mid-flight must therefore publish first,
+/// through the [`AttrPublisher`] opened here — see
+/// `docs/adr/0095-native-mut-publish-before-wake.md`.
+///
+/// This is the **only** entry to the mutable native handlers: having one place
+/// own the snapshot-dispatch-commit triple is what keeps the lost update from
+/// being reintroduced at a fifth call site.
+/// Whether the native `class_name.method` can block until another Raku
+/// thread runs (`Thread.finish` joins it). Such a call must not hold the
+/// receiver's attribute read lock: the other thread may write that very
+/// object (`$*THREAD does R` inside a thread whose `.finish` the caller is
+/// waiting on), and its write lock would wait on our read lock forever.
+/// Callers pass a snapshot of the attributes instead.
+///
+/// Keyed on the method alone: the joined thread may have reblessed the very
+/// receiver (`$*THREAD does R` names it `Thread+{R}` before it seeds the
+/// role's attributes), so a class-name test raced with that write and
+/// deadlocked the join. A snapshot is only a copy for any other `finish`.
+// Cost: O(1).
+pub(crate) fn native_method_blocks_on_other_thread(_class_name: &str, method: &str) -> bool {
+    method == "finish"
 }
 
 impl crate::runtime::io_state::IoState {

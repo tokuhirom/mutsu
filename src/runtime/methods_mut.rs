@@ -4,260 +4,12 @@ use crate::value::AttrMap;
 use crate::value::ValueMap;
 
 impl Interpreter {
-    fn apply_hash_assignment_entry(updated: &mut ValueMap, item: Value) -> bool {
-        let item = item.into_descalarized();
-        match item.view() {
-            ValueView::Pair(key, boxed) => {
-                updated.insert(key.clone(), boxed.clone());
-                true
-            }
-            ValueView::ValuePair(key, boxed) => {
-                updated.insert(key.to_string_value(), boxed.clone());
-                true
-            }
-            ValueView::Hash(map) => {
-                updated.extend(map.map.clone());
-                true
-            }
-            _ => false,
-        }
-    }
-
-    fn normalize_hash_like_assignment(existing_hash: ValueMap, value: Value) -> Value {
-        let normalized_value = value.into_descalarized();
-        match normalized_value.view() {
-            ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Hash(..) => {
-                let mut updated = existing_hash;
-                let _ = Self::apply_hash_assignment_entry(&mut updated, normalized_value.clone());
-                Value::hash(updated)
-            }
-            ValueView::Array(items, _) => {
-                let mut updated = existing_hash;
-                let mut iter = items.iter().cloned();
-                if let Some(first) = iter.next()
-                    && !Self::apply_hash_assignment_entry(&mut updated, first)
-                {
-                    // Preserve existing hash when comma assignment returns [<hash>, <pair>].
-                }
-                for item in iter {
-                    if !Self::apply_hash_assignment_entry(&mut updated, item) {
-                        return Value::array_with_kind(items.clone(), ArrayKind::List);
-                    }
-                }
-                Value::hash(updated)
-            }
-            ValueView::Seq(_) | ValueView::Slip(_) => {
-                let items = crate::runtime::utils::value_to_list(&normalized_value);
-                let mut updated = existing_hash;
-                let mut iter = items.iter().cloned();
-                if let Some(first) = iter.next()
-                    && !Self::apply_hash_assignment_entry(&mut updated, first)
-                {
-                    // Preserve existing hash when comma assignment returns [<hash>, <pair>].
-                }
-                for item in iter {
-                    if !Self::apply_hash_assignment_entry(&mut updated, item) {
-                        return Value::array_with_kind(
-                            crate::value::Value::array_arc(items.clone()),
-                            ArrayKind::List,
-                        );
-                    }
-                }
-                Value::hash(updated)
-            }
-            _ => normalized_value.clone(),
-        }
-    }
 
 
 
-    pub(crate) fn normalize_rw_accessor_assignment(
-        current: Option<Value>,
-        value: Value,
-        preserve_hash_entries: bool,
-        attr_sigil: char,
-    ) -> Value {
-        // A `$`-sigil accessor REBINDS on assignment: whatever the attribute
-        // currently holds (even a real Array/Hash object, e.g. from a
-        // `has $.x is rw = [...]` default, or an earlier `.x = [...]`
-        // store) is irrelevant to what `.x = newval` stores next. Only
-        // `@`/`%` sigils flow an assignment INTO the existing container,
-        // preserving its identity and `is default(...)` -- matching plain
-        // Raku container semantics (`my $x = [1,2,3]; $x = <a b>` rebinds
-        // `$x` outright; `my @a = 1,2,3; @a = <a b>` assigns into `@a`).
-        // Without this gate, a scalar attribute whose CURRENT value merely
-        // happens to be an Array/Hash silently coerced every later
-        // assignment (including a `.=` coercion's own result) back into
-        // that shape -- `has $.x is rw; .x = [...]; .x .= Hash` produced an
-        // Array of the Hash's pairs instead of the Hash itself (#9005).
-        if !matches!(attr_sigil, '@' | '%') {
-            return value;
-        }
-        let force_hash_context = attr_sigil == '%';
-        let current = current.map(Value::into_descalarized);
-        if force_hash_context && !preserve_hash_entries {
-            let value = value.into_descalarized();
-            let source = value.clone();
-            let result = match value.view() {
-                ValueView::Hash(_) => value,
-                ValueView::Array(items, _)
-                    if items.iter().any(|item| {
-                        !matches!(
-                            item.descalarize().view(),
-                            ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Hash(..)
-                        )
-                    }) =>
-                {
-                    // Hash.STORE list-contextualizes a flat alternating list as
-                    // key/value pairs. Build it directly so a Nil value remains
-                    // Nil until the target container's default-decay step below.
-                    let mut map = ValueMap::default();
-                    let mut iter = items.iter().cloned();
-                    while let Some(key) = iter.next() {
-                        let val = iter.next().unwrap_or(Value::NIL);
-                        map.insert(key.into_descalarized().to_string_value(), val);
-                    }
-                    Value::hash(map)
-                }
-                _ => Self::normalize_hash_like_assignment(ValueMap::default(), value),
-            };
-            // An object-hash attribute keeps the assigned key objects.
-            let result = match current.as_ref().map(Value::view) {
-                Some(ValueView::Hash(h)) if h.key_type.is_some() => {
-                    let key_type = h.key_type.clone().unwrap_or_default();
-                    super::object_hash_assign::retag_assigned_object_hash(
-                        result, &source, &key_type,
-                    )
-                }
-                _ => result,
-            };
-            return Self::carry_container_default(current.as_ref(), result);
-        }
-        match current.as_ref().map(Value::view) {
-            Some(ValueView::Hash(_)) if !preserve_hash_entries => {
-                let value = value.into_descalarized();
-                let result = if matches!(value.view(), ValueView::Hash(_)) {
-                    value
-                } else {
-                    Self::normalize_hash_like_assignment(ValueMap::default(), value)
-                };
-                Self::carry_container_default(current.as_ref(), result)
-            }
-            Some(ValueView::Hash(existing_hash)) => {
-                // The existing container's `is default(...)` is carried onto
-                // the result by `carry_container_default` below, so a
-                // whole-hash rw-accessor writeback (`$o.h<k> = v`, which
-                // round-trips the whole hash) does not strip the element
-                // default.
-                // Carry the object-hash `original_keys` from BOTH
-                // sides of the merge: the store keys are `.WHICH` strings, and
-                // losing the key objects would make the later re-tag treat
-                // them as raw Str keys and double-encode them.
-                let mut merged_orig = existing_hash.original_keys.clone().unwrap_or_default();
-                if let ValueView::Hash(new_hash) = value.descalarize().view()
-                    && let Some(ref new_orig) = new_hash.original_keys
-                {
-                    merged_orig.extend(new_orig.clone());
-                }
-                let mut result = Self::carry_container_default(
-                    current.as_ref(),
-                    Self::normalize_hash_like_assignment(existing_hash.map.clone(), value),
-                );
-                if !merged_orig.is_empty() {
-                    result.with_hash_mut(|arc| {
-                        if arc.original_keys.is_none() {
-                            crate::gc::Gc::make_mut(arc).original_keys = Some(merged_orig);
-                        }
-                    });
-                }
-                result
-            }
-            Some(ValueView::Array(existing_items, _)) => {
-                let result = match existing_items.default.as_deref() {
-                    // `@attr = Nil` is a one-element *list* assignment whose
-                    // single `Nil` element resets to the owning container's
-                    // own default (raku: `[42]`). `coerce_to_array` is
-                    // deliberately type-blind and hardcodes `Any` for a `Nil`
-                    // RHS, which is only correct when no default is declared.
-                    Some(def) if value.is_nil() => Value::real_array(vec![def.clone()]),
-                    _ => match value.view() {
-                        ValueView::Seq(items) => Value::real_array(
-                            items
-                                .iter()
-                                .cloned()
-                                .map(Value::itemize_for_element_store)
-                                .collect(),
-                        ),
-                        ValueView::Slip(items) => Value::real_array(
-                            items
-                                .iter()
-                                .cloned()
-                                .map(Value::itemize_for_element_store)
-                                .collect(),
-                        ),
-                        _ => crate::runtime::utils::coerce_to_array(value),
-                    },
-                };
-                Self::carry_container_default(current.as_ref(), result)
-            }
-            _ => value,
-        }
-    }
 
-    /// Raku's `=` assigns *into* an existing `Array`/`Hash` container, so the
-    /// container's own `is default(...)` survives a whole-container
-    /// assignment through an rw accessor (`$o.a = <x y>; $o.a[10]` still
-    /// yields the default). `coerce_to_array` /
-    /// `normalize_hash_like_assignment` build a fresh container out of the
-    /// RHS alone and cannot know about the old one, so re-attach the
-    /// outgoing container's embedded default here. Only fills a hole: an RHS
-    /// that carries its own `is default(...)` keeps it.
-    fn carry_container_default(current: Option<&Value>, mut result: Value) -> Value {
-        let existing_default = match current.map(Value::view) {
-            Some(ValueView::Array(items, _)) => items.default.clone(),
-            Some(ValueView::Hash(items)) => items.default.clone(),
-            _ => None,
-        };
-        let Some(def) = existing_default else {
-            return result;
-        };
-        let tagged = result
-            .with_array_mut(|items, _kind| {
-                let data = crate::gc::Gc::make_mut(items);
-                if data.default.is_none() {
-                    data.default = Some(def.clone());
-                }
-            })
-            .is_some();
-        if !tagged {
-            result.with_hash_mut(|items| {
-                let data = crate::gc::Gc::make_mut(items);
-                if data.default.is_none() {
-                    data.default = Some(def.clone());
-                }
-            });
-        }
-        result
-    }
 
-    /// ADR-0040 slice 1: this used to STRIP an incoming Scalar wrapper /
-    /// itemized-Array kind on the way into push/unshift, because mutsu did
-    /// not itemize at the store and any incoming itemization was thus a
-    /// leftover to discard. Under the store-side model that is exactly
-    /// backwards: an aggregate handed to push/unshift as a single element
-    /// (the one-arg rule) must become the STORED element's itemization, so
-    /// this now itemizes instead of stripping — the one counter-current the
-    /// ADR names (§2 part 3).
-    fn normalize_push_unshift_arg(arg: Value) -> Value {
-        // `push`/`unshift` COPY: raku stores the pushed value, never the
-        // container it was read out of. Only a *bind* aliases. The argument can
-        // be a first-class element cell whenever it came from a read that does
-        // not decontainerize — a method return, most visibly `.value` on a Pair
-        // that carries an element container (ADR-0036) — and storing that cell
-        // would make every later write to the source rewrite the pushed
-        // element. Pinned by `t/pairs-element-container.t`.
-        arg.into_deref().itemize_for_element_store()
-    }
+
 
     pub(crate) fn normalize_push_unshift_args(args: Vec<Value>) -> Vec<Value> {
         args.into_iter()
@@ -265,36 +17,15 @@ impl Interpreter {
                 ValueView::Slip(items) => items
                     .iter()
                     .cloned()
-                    .map(Self::normalize_push_unshift_arg)
+                    .map(normalize_push_unshift_arg)
                     .collect::<Vec<_>>(),
-                _ => vec![Self::normalize_push_unshift_arg(arg)],
+                _ => vec![normalize_push_unshift_arg(arg)],
             })
             .collect()
     }
 
-    pub(crate) fn normalize_incdec_source_for_mut(value: Value) -> Value {
-        match value.view() {
-            ValueView::Nil => Value::int(0),
-            ValueView::Package(name) => match name.resolve().as_str() {
-                "Num" | "num" => Value::num(0.0),
-                "Rat" => crate::value::make_rat(0, 1),
-                "Complex" => Value::complex(0.0, 0.0),
-                _ => Value::int(0),
-            },
-            _ => value,
-        }
-    }
 
-    /// `.=succ`'s new value -- the same routine as `.succ` and `++`
-    /// (`builtins::value_succ`, ADR-0118).
-    pub(crate) fn increment_mut_target_value(value: &Value) -> Value {
-        crate::builtins::value_succ(value).unwrap_or_else(|| Value::int(1))
-    }
 
-    /// `.=pred`'s new value -- the same routine as `.pred` and `--`.
-    pub(crate) fn decrement_mut_target_value(value: &Value) -> Value {
-        crate::builtins::value_pred(value).unwrap_or_else(|| Value::int(-1))
-    }
 
     pub(crate) fn value_to_non_negative_i64(value: &Value) -> Option<i64> {
         match value.view() {
@@ -558,43 +289,321 @@ impl Interpreter {
         for cell in cells {
             cell.edit_wrappers(|chain| {
                 for (_handle_id, wrapper) in chain.iter_mut() {
-                    Self::update_mixin_in_sub(old_mixins, new_mixin, wrapper);
+                    update_mixin_in_sub(old_mixins, new_mixin, wrapper);
                 }
             });
         }
         self.dispatch.write_wraps(|wraps| {
             for wrapper in wraps.handle_routines.values_mut() {
-                Self::update_mixin_in_sub(old_mixins, new_mixin, wrapper);
+                update_mixin_in_sub(old_mixins, new_mixin, wrapper);
             }
         });
     }
 
-    fn update_mixin_in_sub(
-        old_mixins: &crate::gc::Gc<crate::value::MixinOverrides>,
-        new_mixin: &Value,
-        sub_val: &mut Value,
-    ) {
-        sub_val.with_sub_mut(|data_arc| {
-            let closure_keys: Vec<Symbol> = data_arc
-                .env
-                .iter()
-                .filter_map(|(sym, val)| match val.view() {
-                    ValueView::Mixin(_, existing_mixins)
-                        if crate::gc::Gc::ptr_eq(existing_mixins, old_mixins) =>
-                    {
-                        Some(*sym)
-                    }
-                    _ => None,
-                })
-                .collect();
-            if !closure_keys.is_empty() {
-                let data_mut = crate::gc::Gc::make_mut(data_arc);
-                for key in closure_keys {
-                    data_mut.env.insert_sym(key, new_mixin.clone());
+}
+
+fn apply_hash_assignment_entry(updated: &mut ValueMap, item: Value) -> bool {
+    let item = item.into_descalarized();
+    match item.view() {
+        ValueView::Pair(key, boxed) => {
+            updated.insert(key.clone(), boxed.clone());
+            true
+        }
+        ValueView::ValuePair(key, boxed) => {
+            updated.insert(key.to_string_value(), boxed.clone());
+            true
+        }
+        ValueView::Hash(map) => {
+            updated.extend(map.map.clone());
+            true
+        }
+        _ => false,
+    }
+}
+
+fn normalize_hash_like_assignment(existing_hash: ValueMap, value: Value) -> Value {
+    let normalized_value = value.into_descalarized();
+    match normalized_value.view() {
+        ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Hash(..) => {
+            let mut updated = existing_hash;
+            let _ = apply_hash_assignment_entry(&mut updated, normalized_value.clone());
+            Value::hash(updated)
+        }
+        ValueView::Array(items, _) => {
+            let mut updated = existing_hash;
+            let mut iter = items.iter().cloned();
+            if let Some(first) = iter.next()
+                && !apply_hash_assignment_entry(&mut updated, first)
+            {
+                // Preserve existing hash when comma assignment returns [<hash>, <pair>].
+            }
+            for item in iter {
+                if !apply_hash_assignment_entry(&mut updated, item) {
+                    return Value::array_with_kind(items.clone(), ArrayKind::List);
                 }
+            }
+            Value::hash(updated)
+        }
+        ValueView::Seq(_) | ValueView::Slip(_) => {
+            let items = crate::runtime::utils::value_to_list(&normalized_value);
+            let mut updated = existing_hash;
+            let mut iter = items.iter().cloned();
+            if let Some(first) = iter.next()
+                && !apply_hash_assignment_entry(&mut updated, first)
+            {
+                // Preserve existing hash when comma assignment returns [<hash>, <pair>].
+            }
+            for item in iter {
+                if !apply_hash_assignment_entry(&mut updated, item) {
+                    return Value::array_with_kind(
+                        crate::value::Value::array_arc(items.clone()),
+                        ArrayKind::List,
+                    );
+                }
+            }
+            Value::hash(updated)
+        }
+        _ => normalized_value.clone(),
+    }
+}
+
+pub(crate) fn normalize_rw_accessor_assignment(
+    current: Option<Value>,
+    value: Value,
+    preserve_hash_entries: bool,
+    attr_sigil: char,
+) -> Value {
+    // A `$`-sigil accessor REBINDS on assignment: whatever the attribute
+    // currently holds (even a real Array/Hash object, e.g. from a
+    // `has $.x is rw = [...]` default, or an earlier `.x = [...]`
+    // store) is irrelevant to what `.x = newval` stores next. Only
+    // `@`/`%` sigils flow an assignment INTO the existing container,
+    // preserving its identity and `is default(...)` -- matching plain
+    // Raku container semantics (`my $x = [1,2,3]; $x = <a b>` rebinds
+    // `$x` outright; `my @a = 1,2,3; @a = <a b>` assigns into `@a`).
+    // Without this gate, a scalar attribute whose CURRENT value merely
+    // happens to be an Array/Hash silently coerced every later
+    // assignment (including a `.=` coercion's own result) back into
+    // that shape -- `has $.x is rw; .x = [...]; .x .= Hash` produced an
+    // Array of the Hash's pairs instead of the Hash itself (#9005).
+    if !matches!(attr_sigil, '@' | '%') {
+        return value;
+    }
+    let force_hash_context = attr_sigil == '%';
+    let current = current.map(Value::into_descalarized);
+    if force_hash_context && !preserve_hash_entries {
+        let value = value.into_descalarized();
+        let source = value.clone();
+        let result = match value.view() {
+            ValueView::Hash(_) => value,
+            ValueView::Array(items, _)
+                if items.iter().any(|item| {
+                    !matches!(
+                        item.descalarize().view(),
+                        ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Hash(..)
+                    )
+                }) =>
+            {
+                // Hash.STORE list-contextualizes a flat alternating list as
+                // key/value pairs. Build it directly so a Nil value remains
+                // Nil until the target container's default-decay step below.
+                let mut map = ValueMap::default();
+                let mut iter = items.iter().cloned();
+                while let Some(key) = iter.next() {
+                    let val = iter.next().unwrap_or(Value::NIL);
+                    map.insert(key.into_descalarized().to_string_value(), val);
+                }
+                Value::hash(map)
+            }
+            _ => normalize_hash_like_assignment(ValueMap::default(), value),
+        };
+        // An object-hash attribute keeps the assigned key objects.
+        let result = match current.as_ref().map(Value::view) {
+            Some(ValueView::Hash(h)) if h.key_type.is_some() => {
+                let key_type = h.key_type.clone().unwrap_or_default();
+                super::object_hash_assign::retag_assigned_object_hash(
+                    result, &source, &key_type,
+                )
+            }
+            _ => result,
+        };
+        return carry_container_default(current.as_ref(), result);
+    }
+    match current.as_ref().map(Value::view) {
+        Some(ValueView::Hash(_)) if !preserve_hash_entries => {
+            let value = value.into_descalarized();
+            let result = if matches!(value.view(), ValueView::Hash(_)) {
+                value
+            } else {
+                normalize_hash_like_assignment(ValueMap::default(), value)
+            };
+            carry_container_default(current.as_ref(), result)
+        }
+        Some(ValueView::Hash(existing_hash)) => {
+            // The existing container's `is default(...)` is carried onto
+            // the result by `carry_container_default` below, so a
+            // whole-hash rw-accessor writeback (`$o.h<k> = v`, which
+            // round-trips the whole hash) does not strip the element
+            // default.
+            // Carry the object-hash `original_keys` from BOTH
+            // sides of the merge: the store keys are `.WHICH` strings, and
+            // losing the key objects would make the later re-tag treat
+            // them as raw Str keys and double-encode them.
+            let mut merged_orig = existing_hash.original_keys.clone().unwrap_or_default();
+            if let ValueView::Hash(new_hash) = value.descalarize().view()
+                && let Some(ref new_orig) = new_hash.original_keys
+            {
+                merged_orig.extend(new_orig.clone());
+            }
+            let mut result = carry_container_default(
+                current.as_ref(),
+                normalize_hash_like_assignment(existing_hash.map.clone(), value),
+            );
+            if !merged_orig.is_empty() {
+                result.with_hash_mut(|arc| {
+                    if arc.original_keys.is_none() {
+                        crate::gc::Gc::make_mut(arc).original_keys = Some(merged_orig);
+                    }
+                });
+            }
+            result
+        }
+        Some(ValueView::Array(existing_items, _)) => {
+            let result = match existing_items.default.as_deref() {
+                // `@attr = Nil` is a one-element *list* assignment whose
+                // single `Nil` element resets to the owning container's
+                // own default (raku: `[42]`). `coerce_to_array` is
+                // deliberately type-blind and hardcodes `Any` for a `Nil`
+                // RHS, which is only correct when no default is declared.
+                Some(def) if value.is_nil() => Value::real_array(vec![def.clone()]),
+                _ => match value.view() {
+                    ValueView::Seq(items) => Value::real_array(
+                        items
+                            .iter()
+                            .cloned()
+                            .map(Value::itemize_for_element_store)
+                            .collect(),
+                    ),
+                    ValueView::Slip(items) => Value::real_array(
+                        items
+                            .iter()
+                            .cloned()
+                            .map(Value::itemize_for_element_store)
+                            .collect(),
+                    ),
+                    _ => crate::runtime::utils::coerce_to_array(value),
+                },
+            };
+            carry_container_default(current.as_ref(), result)
+        }
+        _ => value,
+    }
+}
+
+/// Raku's `=` assigns *into* an existing `Array`/`Hash` container, so the
+/// container's own `is default(...)` survives a whole-container
+/// assignment through an rw accessor (`$o.a = <x y>; $o.a[10]` still
+/// yields the default). `coerce_to_array` /
+/// `normalize_hash_like_assignment` build a fresh container out of the
+/// RHS alone and cannot know about the old one, so re-attach the
+/// outgoing container's embedded default here. Only fills a hole: an RHS
+/// that carries its own `is default(...)` keeps it.
+fn carry_container_default(current: Option<&Value>, mut result: Value) -> Value {
+    let existing_default = match current.map(Value::view) {
+        Some(ValueView::Array(items, _)) => items.default.clone(),
+        Some(ValueView::Hash(items)) => items.default.clone(),
+        _ => None,
+    };
+    let Some(def) = existing_default else {
+        return result;
+    };
+    let tagged = result
+        .with_array_mut(|items, _kind| {
+            let data = crate::gc::Gc::make_mut(items);
+            if data.default.is_none() {
+                data.default = Some(def.clone());
+            }
+        })
+        .is_some();
+    if !tagged {
+        result.with_hash_mut(|items| {
+            let data = crate::gc::Gc::make_mut(items);
+            if data.default.is_none() {
+                data.default = Some(def.clone());
             }
         });
     }
+    result
+}
+
+/// ADR-0040 slice 1: this used to STRIP an incoming Scalar wrapper /
+/// itemized-Array kind on the way into push/unshift, because mutsu did
+/// not itemize at the store and any incoming itemization was thus a
+/// leftover to discard. Under the store-side model that is exactly
+/// backwards: an aggregate handed to push/unshift as a single element
+/// (the one-arg rule) must become the STORED element's itemization, so
+/// this now itemizes instead of stripping — the one counter-current the
+/// ADR names (§2 part 3).
+fn normalize_push_unshift_arg(arg: Value) -> Value {
+    // `push`/`unshift` COPY: raku stores the pushed value, never the
+    // container it was read out of. Only a *bind* aliases. The argument can
+    // be a first-class element cell whenever it came from a read that does
+    // not decontainerize — a method return, most visibly `.value` on a Pair
+    // that carries an element container (ADR-0036) — and storing that cell
+    // would make every later write to the source rewrite the pushed
+    // element. Pinned by `t/pairs-element-container.t`.
+    arg.into_deref().itemize_for_element_store()
+}
+
+pub(crate) fn normalize_incdec_source_for_mut(value: Value) -> Value {
+    match value.view() {
+        ValueView::Nil => Value::int(0),
+        ValueView::Package(name) => match name.resolve().as_str() {
+            "Num" | "num" => Value::num(0.0),
+            "Rat" => crate::value::make_rat(0, 1),
+            "Complex" => Value::complex(0.0, 0.0),
+            _ => Value::int(0),
+        },
+        _ => value,
+    }
+}
+
+/// `.=succ`'s new value -- the same routine as `.succ` and `++`
+/// (`builtins::value_succ`, ADR-0118).
+pub(crate) fn increment_mut_target_value(value: &Value) -> Value {
+    crate::builtins::value_succ(value).unwrap_or_else(|| Value::int(1))
+}
+
+/// `.=pred`'s new value -- the same routine as `.pred` and `--`.
+pub(crate) fn decrement_mut_target_value(value: &Value) -> Value {
+    crate::builtins::value_pred(value).unwrap_or_else(|| Value::int(-1))
+}
+
+fn update_mixin_in_sub(
+    old_mixins: &crate::gc::Gc<crate::value::MixinOverrides>,
+    new_mixin: &Value,
+    sub_val: &mut Value,
+) {
+    sub_val.with_sub_mut(|data_arc| {
+        let closure_keys: Vec<Symbol> = data_arc
+            .env
+            .iter()
+            .filter_map(|(sym, val)| match val.view() {
+                ValueView::Mixin(_, existing_mixins)
+                    if crate::gc::Gc::ptr_eq(existing_mixins, old_mixins) =>
+                {
+                    Some(*sym)
+                }
+                _ => None,
+            })
+            .collect();
+        if !closure_keys.is_empty() {
+            let data_mut = crate::gc::Gc::make_mut(data_arc);
+            for key in closure_keys {
+                data_mut.env.insert_sym(key, new_mixin.clone());
+            }
+        }
+    });
 }
 
 impl crate::runtime::type_state::TypeState {

@@ -59,7 +59,7 @@ impl Interpreter {
             if let Some(caps) = caps {
                 // The captures as a code block at this point sees them
                 // (numbered captures settled).
-                for (key, value) in Self::regex_capture_env_entries(&caps.inline_capture_view()) {
+                for (key, value) in crate::runtime::regex::regex_resolve::regex_capture_env_entries(&caps.inline_capture_view()) {
                     saved.push((key.clone(), self.env.get(&key).cloned()));
                     self.env.insert(key, value);
                 }

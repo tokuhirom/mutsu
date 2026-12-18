@@ -176,11 +176,11 @@ impl Interpreter {
             .is_some_and(|v| matches!(v.view(), ValueView::Junction { .. }));
         let ref_text = match &val {
             Some(v) if is_regex => std::borrow::Cow::Owned(
-                Self::regex_alternation_sources(v, false).swap_remove(0),
+                crate::runtime::regex::regex_code_interp::regex_alternation_sources(v, false).swap_remove(0),
             ),
             Some(v) if is_junction => {
                 let mut text = String::new();
-                Self::push_value_as_regex_pattern(v, &mut text);
+                crate::runtime::regex_parse_modifier::push_value_as_regex_pattern(v, &mut text);
                 std::borrow::Cow::Owned(text)
             }
             Some(v) => match v.view() {
@@ -221,7 +221,7 @@ impl Interpreter {
             if is_regex || is_junction {
                 source.push_str(&ref_text);
             } else {
-                source.push_str(&Self::escape_regex_scalar_literal(&ref_text));
+                source.push_str(&crate::runtime::regex_parse_modifier::escape_regex_scalar_literal(&ref_text));
             }
             return match self.parse_regex(&source) {
                 Some(parsed) if is_regex => VarInterpTarget::Pattern(match closure_scope {

@@ -142,7 +142,9 @@ fn get_local_tier_b_eligible(code: &CompiledCode, idx: usize) -> bool {
 /// interpreter's `GetLocal` arm asks `atomic_name_possible`.
 // Cost: O(m), m = name bytes, once per compiled read.
 fn get_local_atomic_probe(code: &CompiledCode, idx: usize) -> (usize, u64) {
-    Interpreter::atomic_name_probe(code.locals.get(idx).map_or("", |name| name.as_str()))
+    crate::runtime::atomic_names::atomic_name_probe(
+        code.locals.get(idx).map_or("", |name| name.as_str()),
+    )
 }
 
 /// Helper-call signatures used by the emitted code, imported once per

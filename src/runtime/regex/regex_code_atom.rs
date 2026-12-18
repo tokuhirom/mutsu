@@ -202,7 +202,7 @@ impl Interpreter {
                 .iter()
                 .filter_map(|stmt| match stmt {
                     Stmt::VarDecl { name, .. } if crate::env::is_dynamic_var_name(name) => Some(
-                        Self::grammar_dynvar_env_keys(name)
+                        crate::runtime::methods_grammar::grammar_dynvar_env_keys(name)
                             .into_iter()
                             .next()
                             .unwrap_or_else(|| name.clone()),
@@ -238,7 +238,7 @@ impl Interpreter {
                         .eval_block_value(&[Stmt::Expr(expr.clone())])
                         .unwrap_or(Value::NIL);
                     let value = crate::runtime::utils::shape_value_for_sigiled_target(name, &value);
-                    for key in Self::grammar_dynvar_env_keys(name) {
+                    for key in crate::runtime::methods_grammar::grammar_dynvar_env_keys(name) {
                         self.env.insert(key, value.clone());
                     }
                 }
@@ -263,7 +263,7 @@ impl Interpreter {
             // plain `{ … }` code block sees it. Install those
             // bindings around both evaluation paths below (they are
             // restored just before this function returns).
-            let capture_env = Self::regex_capture_bindings(current_caps, chars, pos);
+            let capture_env = crate::runtime::regex::regex_eval::regex_capture_bindings(current_caps, chars, pos);
             let mut capture_saved: Vec<(String, Option<Value>)> = Vec::new();
             for (k, v) in &capture_env {
                 capture_saved.push((k.clone(), self.env.get(k).cloned()));

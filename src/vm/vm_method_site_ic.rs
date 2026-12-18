@@ -412,7 +412,7 @@ impl Interpreter {
             } => (
                 arity,
                 arg_sources_idx,
-                Self::const_str(code, target_name_idx),
+                crate::vm::vm_value_helpers::const_str(code, target_name_idx),
             ),
             // A `CallMethod` receiver is a value, not a variable: no name to
             // arm a raw invocant from, as on its own dispatch tail.
@@ -465,6 +465,12 @@ impl Interpreter {
         } else if !arg_keys.is_empty() {
             return None;
         }
+        // A `where` multi's plans hold under guards; none: the full path.
+        let Some(plan) = Self::pick_method_call_plan(plan, &args) else {
+            self.stack.extend(args);
+            return None;
+        };
+        let plan = &plan;
         self.sync_source_line(code, ip);
         let Some(target) = self.stack.pop() else {
             self.stack.extend(args);

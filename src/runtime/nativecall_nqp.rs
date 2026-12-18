@@ -156,7 +156,7 @@ impl Interpreter {
         // A NativeCall-REPR object unboxes to a non-zero integer once it is
         // built (`return if nqp::unbox_i($!call)` in `Native!setup`).
         if matches!(target.view(), ValueView::Instance { .. }) {
-            Self::nqp_bindattr_value("bindattr_i", &target, "__mutsu_int_value", Value::int(1))?;
+            crate::runtime::nqp_ops_builtin::nqp_bindattr_value("bindattr_i", &target, "__mutsu_int_value", Value::int(1))?;
         }
         Ok(Value::int(0))
     }

@@ -8,21 +8,19 @@ use super::*;
 use crate::runtime::slang_activation::{SlangRoleKind, SlangRuleOverride};
 use crate::value::ValueView;
 
-impl Interpreter {
-    /// The roles recorded on a `Mutsu::Slang::Grammar`/`Actions` handle.
-    /// A handle that never went through `.^mixin` (Slangify passes the plain
-    /// `slang_grammar('MAIN')` result when the module gave no grammar) has an
-    /// empty list; any non-handle value contributes nothing.
-    pub(super) fn slang_handle_roles(handle: &Value) -> Vec<Value> {
-        if let ValueView::Instance { attributes, .. } = handle.view()
-            && let Some(roles) = attributes.as_map().get("roles")
-            && let ValueView::Array(items, ..) = roles.view()
-        {
-            return items.iter().cloned().collect();
-        }
-        Vec::new()
-    }
 
+/// The roles recorded on a `Mutsu::Slang::Grammar`/`Actions` handle.
+/// A handle that never went through `.^mixin` (Slangify passes the plain
+/// `slang_grammar('MAIN')` result when the module gave no grammar) has an
+/// empty list; any non-handle value contributes nothing.
+pub(super) fn slang_handle_roles(handle: &Value) -> Vec<Value> {
+    if let ValueView::Instance { attributes, .. } = handle.view()
+        && let Some(roles) = attributes.as_map().get("roles")
+        && let ValueView::Array(items, ..) = roles.view()
+    {
+        return items.iter().cloned().collect();
+    }
+    Vec::new()
 }
 
 /// The `localized => canonical` pairs of a `my constant %mapping = "a", "b",

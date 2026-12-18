@@ -43,61 +43,18 @@ impl Interpreter {
         PENDING_REGEX_GOAL_FAILURE.with(|slot| slot.borrow_mut().take())
     }
 
-    pub(super) fn record_goal_failure(goal: &str, pos: usize) {
-        PENDING_REGEX_GOAL_FAILURE.with(|slot| {
-            let mut slot = slot.borrow_mut();
-            let replace = slot
-                .as_ref()
-                .map(|(_, best_pos)| pos >= *best_pos)
-                .unwrap_or(true);
-            if replace {
-                *slot = Some((goal.to_string(), pos));
-            }
-        });
-    }
 
-    pub(super) fn regex_escape_literal(text: &str) -> String {
-        let mut out = String::new();
-        for ch in text.chars() {
-            if ch.is_ascii_alphanumeric() || ch == '_' {
-                out.push(ch);
-            } else if ch.is_whitespace() {
-                // `\ ` is the unspace form, not an escaped literal — see
-                // `escape_regex_scalar_literal`.
-                out.push_str(&format!("\\x[{:02X}]", ch as u32));
-            } else {
-                out.push('\\');
-                out.push(ch);
-            }
-        }
-        out
-    }
 
-    pub(in crate::runtime) fn extract_sym_adverb(name: &str) -> Option<String> {
-        // Try «» delimiters first (handles values containing '>')
-        let french_marker = ":sym\u{ab}";
-        if let Some(start_idx) = name.find(french_marker) {
-            let start = start_idx + french_marker.len();
-            let rest = &name[start..];
-            let end = rest.find('\u{bb}')?;
-            return Some(rest[..end].to_string());
-        }
-        let marker = ":sym<";
-        let start = name.find(marker)? + marker.len();
-        let rest = &name[start..];
-        let end = rest.find('>')?;
-        Some(rest[..end].to_string())
-    }
 
     /// Proto-candidate identity of a token key for dedup: the adverb value of
-    /// both the `:sym<int>` form (via [`Self::extract_sym_adverb`]) and its
+    /// both the `:sym<int>` form (via [`crate::runtime::regex::regex_resolve::extract_sym_adverb`]) and its
     /// `:<int>` / `:«int»` shorthand. The shorthand differs only in that it does
     /// NOT bind a `<sym>` literal (so `instantiate_token_pattern` — which stays
     /// on `extract_sym_adverb` — leaves the shorthand body untouched), but its
     /// candidates must still get a distinct identity or the dedup walk collapses
     /// `element:<int>` and `element:<word>` into one (YAMLish `Schema::JSON`).
     pub(in crate::runtime) fn extract_variant_ident(name: &str) -> Option<String> {
-        if let Some(v) = Self::extract_sym_adverb(name) {
+        if let Some(v) = extract_sym_adverb(name) {
             return Some(v);
         }
         let french = ":\u{ab}";
@@ -186,10 +143,10 @@ impl Interpreter {
     ) -> String {
         let bound = crate::runtime::lexical_tokens::bind_lexical_subrule_refs(def, pattern);
         let pattern = bound.as_deref().unwrap_or(pattern);
-        let Some(sym) = Self::extract_sym_adverb(&def.name.resolve()) else {
+        let Some(sym) = extract_sym_adverb(&def.name.resolve()) else {
             return pattern.to_string();
         };
-        let escaped = Self::regex_escape_literal(&sym);
+        let escaped = regex_escape_literal(&sym);
         // `<sym>` is a *named capture* of the literal in Rakudo
         // (`QAST::Regex(:rxtype<subcapture>, :name<sym>, literal)`), not a bare
         // literal splice: the match must expose `$<sym>`. Unlike a written
@@ -202,85 +159,10 @@ impl Interpreter {
         // capture. Wrapping in a group also makes `<sym>+` quantify the whole
         // symbol rather than only its last character.
         // `<.sym>` is the non-capturing form, so it keeps litlen credit too.
-        Self::replace_sym_assertions(pattern, &escaped)
+        replace_sym_assertions(pattern, &escaped)
     }
 
-    /// Replace the `<sym>` / `<.sym>` / `<alias=.sym>` assertions in
-    /// `pattern`, skipping an occurrence that is preceded by `$` — that is the
-    /// *name* half of a `$<sym>=[...]` named capture, not an assertion.
-    /// Skipping it keeps this substitution idempotent (its own `<sym>` capture
-    /// output survives a second pass unharmed) and lets a hand-written
-    /// `$<sym>=[...]` through, as Rakudo does.
-    ///
-    /// `<alias=.sym>` calls the candidate's `sym` under another name
-    /// (`<option=.sym>`, #20763): it captures the literal as `$<alias>`.
-    // Cost: O(p * a), p = pattern bytes, a = assertions replaced.
-    fn replace_sym_assertions(pattern: &str, escaped: &str) -> String {
-        let mut out = String::with_capacity(pattern.len());
-        let mut rest = pattern;
-        while let Some((idx, tag_len, form)) = Self::next_sym_assertion(rest) {
-            out.push_str(&rest[..idx]);
-            match form {
-                _ if rest[..idx].ends_with('$') => out.push_str(&rest[idx..idx + tag_len]),
-                SymAssertion::Dotted => {
-                    out.push('[');
-                    out.push_str(escaped);
-                    out.push(']');
-                }
-                SymAssertion::Capture => {
-                    out.push_str("$<sym");
-                    out.push(crate::runtime::regex_parse_core::SYM_LITERAL_CAPTURE_MARK);
-                    out.push_str(">=[");
-                    out.push_str(escaped);
-                    out.push(']');
-                }
-                SymAssertion::Aliased(alias) => {
-                    out.push_str("$<");
-                    out.push_str(alias);
-                    out.push_str(">=[");
-                    out.push_str(escaped);
-                    out.push(']');
-                }
-            }
-            rest = &rest[idx + tag_len..];
-        }
-        out.push_str(rest);
-        out
-    }
 
-    /// The first `<sym>`, `<.sym>` or `<alias=.sym>` in `text`: its byte
-    /// offset, its length and which form it is.
-    // Cost: O(t), t = bytes of `text`.
-    fn next_sym_assertion(text: &str) -> Option<(usize, usize, SymAssertion<'_>)> {
-        let plain = text.find("<sym>").map(|i| (i, "<sym>".len(), SymAssertion::Capture));
-        let dotted = text
-            .find("<.sym>")
-            .map(|i| (i, "<.sym>".len(), SymAssertion::Dotted));
-        let mut aliased = None;
-        let mut from = 0;
-        while let Some(rel) = text[from..].find("=.sym>") {
-            let eq = from + rel;
-            let head = &text[..eq];
-            let alias_start = head
-                .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
-                .map_or(0, |i| i + 1);
-            let alias = &head[alias_start..];
-            if alias_start > 0
-                && head[..alias_start].ends_with('<')
-                && alias.starts_with(|c: char| c.is_alphabetic() || c == '_')
-            {
-                let start = alias_start - 1;
-                aliased = Some((
-                    start,
-                    eq + "=.sym>".len() - start,
-                    SymAssertion::Aliased(alias),
-                ));
-                break;
-            }
-            from = eq + 1;
-        }
-        [plain, dotted, aliased].into_iter().flatten().min_by_key(|(i, _, _)| *i)
-    }
 
     pub(crate) fn token_pattern_from_def(def: &FunctionDef) -> Option<String> {
         let expr = match def.body.last() {
@@ -525,15 +407,10 @@ impl Interpreter {
         out
     }
 
-    /// The parsed shape of a named atom, shared with the structural parser.
-    // Cost: O(n) on the first spelling, n = atom text length; O(1) expected on a hit.
-    pub(crate) fn parse_named_regex_lookup_spec(name: &str) -> std::sync::Arc<NamedRegexLookupSpec> {
-        crate::regex_named_lookup::parse_named_regex_lookup_spec(name)
-    }
 
     pub(super) fn make_regex_eval_env(&self, caps: &RegexCaptures) -> Env {
         let mut env = self.env.clone();
-        for (key, value) in Self::regex_capture_env_entries(caps) {
+        for (key, value) in regex_capture_env_entries(caps) {
             env.insert(key, value);
         }
         // In-regex `:my`/`:let` lexicals, so an expression evaluated mid-match —
@@ -546,42 +423,6 @@ impl Interpreter {
         env
     }
 
-    /// The name-keyed view of the captures made so far that code run
-    /// mid-match reads: each positional capture's text under its index
-    /// (`$0`), the list of them under `/`, and each named capture's text (or
-    /// texts) under `<name>` (`$<name>`).
-    // Cost: O(c + t), c = captures, t = their total text length.
-    pub(super) fn regex_capture_env_entries(caps: &RegexCaptures) -> Vec<(String, Value)> {
-        // Mid-match capture texts derive from the engine-scope subject
-        // (ADR-0016 P4); the live accumulator's own `target` is unset.
-        let live_target = super::regex_helpers::current_match_target();
-        let slot_text = |from: usize, to: usize| -> String {
-            live_target
-                .as_ref()
-                .map(|t| t.span_str(from, to))
-                .unwrap_or_default()
-        };
-        let mut entries = Vec::with_capacity(caps.positional.len() + caps.named.len() + 1);
-        for (i, slot) in caps.positional.iter().enumerate() {
-            entries.push((i.to_string(), Value::str(slot_text(slot.from, slot.to))));
-        }
-        let match_list: Vec<Value> = caps
-            .positional
-            .iter()
-            .map(|s| Value::str(slot_text(s.from, s.to)))
-            .collect();
-        entries.push(("/".to_string(), Value::array(match_list)));
-        for (k, v) in &caps.named {
-            let mut texts: Vec<String> = v.nodes.iter().map(|n| slot_text(n.from, n.to)).collect();
-            let value = if texts.len() == 1 {
-                Value::str(texts.pop().unwrap_or_default())
-            } else {
-                Value::array(texts.into_iter().map(Value::str).collect())
-            };
-            entries.push((format!("<{}>", k), value));
-        }
-        entries
-    }
 
     /// Evaluate a list of regex argument expressions, flattening any Slip
     /// values produced by the `|` prefix. Returns `None` if any argument
@@ -607,39 +448,6 @@ impl Interpreter {
         Some(out)
     }
 
-    /// The value of `stmts` when it is a single constant expression, `None`
-    /// otherwise.
-    ///
-    /// `parse_regex_code_cached` wraps the source in `(...)`, so a literal
-    /// argument arrives as `[SetLine(n), Expr(Grouped(Literal(v)))]`. The
-    /// compiler turns exactly that shape into one `LoadConst` (`Grouped` is a
-    /// transparent wrapper), so returning `v` here is what running it would
-    /// produce — with no env, no package and no interpreter to build.
-    ///
-    /// Deliberately narrow: only the scalar value kinds a literal token can
-    /// produce. The one `Expr::Literal` the compiler does *not* treat as a
-    /// constant is a code-bearing regex, which loads as a closure over its
-    /// enclosing scope ([`crate::opcode::OpCode::LoadRegexClosure`]); keeping
-    /// the list positive means a new `Value` kind has to be admitted here
-    /// explicitly rather than inherited by accident.
-    pub(super) fn constant_stmt_value(stmts: &[crate::ast::Stmt]) -> Option<Value> {
-        let mut found: Option<Value> = None;
-        for stmt in stmts {
-            match stmt {
-                crate::ast::Stmt::SetLine(..) => {}
-                crate::ast::Stmt::Expr(expr) if found.is_none() => {
-                    let mut inner = expr;
-                    while let crate::ast::Expr::Grouped(g) = inner {
-                        inner = g;
-                    }
-                    found = Some(inner.constant_value()?);
-                }
-                _ => return None,
-            }
-        }
-        let v = found?;
-        Self::is_plain_scalar_value(&v).then_some(v)
-    }
 
     pub(in crate::runtime) fn eval_regex_expr_value(
         &mut self,
@@ -647,7 +455,7 @@ impl Interpreter {
         caps: &RegexCaptures,
     ) -> Option<Value> {
         let trimmed = expr_src.trim();
-        if let Some(name) = Self::bare_scalar_var_name(trimmed) {
+        if let Some(name) = crate::runtime::regex::regex_arg_list_simple::bare_scalar_var_name(trimmed) {
             // Read the two candidate keys directly instead of materializing the
             // whole evaluation env (`make_regex_eval_env`) for them: `name` is
             // an identifier, so it collides with none of the capture keys that
@@ -675,7 +483,7 @@ impl Interpreter {
         // ~107k instructions per call, and a YAMLish parse takes this path 811
         // times for arguments that are all literals
         // ([#7576](https://github.com/tokuhirom/mutsu/issues/7576)).
-        if let Some(v) = Self::constant_stmt_value(&stmts) {
+        if let Some(v) = constant_stmt_value(&stmts) {
             return Some(v);
         }
         // Anything else runs arbitrary Raku against the caller's env and the
@@ -710,7 +518,7 @@ impl Interpreter {
             let updated: Vec<(String, Value)> = free_var_writes
                 .iter()
                 .filter_map(|n| {
-                    let bare = Self::strip_regex_pkg_prefix(&pkg, n);
+                    let bare = crate::runtime::regex::regex_eval::strip_regex_pkg_prefix(&pkg, n);
                     interp.env.get(bare).map(|v| (bare.to_string(), v.clone()))
                 })
                 .collect();
@@ -739,6 +547,206 @@ impl Interpreter {
             }
         }
     }
+}
+
+pub(super) fn record_goal_failure(goal: &str, pos: usize) {
+    PENDING_REGEX_GOAL_FAILURE.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let replace = slot
+            .as_ref()
+            .map(|(_, best_pos)| pos >= *best_pos)
+            .unwrap_or(true);
+        if replace {
+            *slot = Some((goal.to_string(), pos));
+        }
+    });
+}
+
+pub(super) fn regex_escape_literal(text: &str) -> String {
+    let mut out = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+        } else if ch.is_whitespace() {
+            // `\ ` is the unspace form, not an escaped literal — see
+            // `escape_regex_scalar_literal`.
+            out.push_str(&format!("\\x[{:02X}]", ch as u32));
+        } else {
+            out.push('\\');
+            out.push(ch);
+        }
+    }
+    out
+}
+
+pub(in crate::runtime) fn extract_sym_adverb(name: &str) -> Option<String> {
+    // Try «» delimiters first (handles values containing '>')
+    let french_marker = ":sym\u{ab}";
+    if let Some(start_idx) = name.find(french_marker) {
+        let start = start_idx + french_marker.len();
+        let rest = &name[start..];
+        let end = rest.find('\u{bb}')?;
+        return Some(rest[..end].to_string());
+    }
+    let marker = ":sym<";
+    let start = name.find(marker)? + marker.len();
+    let rest = &name[start..];
+    let end = rest.find('>')?;
+    Some(rest[..end].to_string())
+}
+
+/// Replace the `<sym>` / `<.sym>` / `<alias=.sym>` assertions in
+/// `pattern`, skipping an occurrence that is preceded by `$` — that is the
+/// *name* half of a `$<sym>=[...]` named capture, not an assertion.
+/// Skipping it keeps this substitution idempotent (its own `<sym>` capture
+/// output survives a second pass unharmed) and lets a hand-written
+/// `$<sym>=[...]` through, as Rakudo does.
+///
+/// `<alias=.sym>` calls the candidate's `sym` under another name
+/// (`<option=.sym>`, #20763): it captures the literal as `$<alias>`.
+// Cost: O(p * a), p = pattern bytes, a = assertions replaced.
+fn replace_sym_assertions(pattern: &str, escaped: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    let mut rest = pattern;
+    while let Some((idx, tag_len, form)) = next_sym_assertion(rest) {
+        out.push_str(&rest[..idx]);
+        match form {
+            _ if rest[..idx].ends_with('$') => out.push_str(&rest[idx..idx + tag_len]),
+            SymAssertion::Dotted => {
+                out.push('[');
+                out.push_str(escaped);
+                out.push(']');
+            }
+            SymAssertion::Capture => {
+                out.push_str("$<sym");
+                out.push(crate::runtime::regex_parse_core::SYM_LITERAL_CAPTURE_MARK);
+                out.push_str(">=[");
+                out.push_str(escaped);
+                out.push(']');
+            }
+            SymAssertion::Aliased(alias) => {
+                out.push_str("$<");
+                out.push_str(alias);
+                out.push_str(">=[");
+                out.push_str(escaped);
+                out.push(']');
+            }
+        }
+        rest = &rest[idx + tag_len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The first `<sym>`, `<.sym>` or `<alias=.sym>` in `text`: its byte
+/// offset, its length and which form it is.
+// Cost: O(t), t = bytes of `text`.
+fn next_sym_assertion(text: &str) -> Option<(usize, usize, SymAssertion<'_>)> {
+    let plain = text.find("<sym>").map(|i| (i, "<sym>".len(), SymAssertion::Capture));
+    let dotted = text
+        .find("<.sym>")
+        .map(|i| (i, "<.sym>".len(), SymAssertion::Dotted));
+    let mut aliased = None;
+    let mut from = 0;
+    while let Some(rel) = text[from..].find("=.sym>") {
+        let eq = from + rel;
+        let head = &text[..eq];
+        let alias_start = head
+            .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
+            .map_or(0, |i| i + 1);
+        let alias = &head[alias_start..];
+        if alias_start > 0
+            && head[..alias_start].ends_with('<')
+            && alias.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        {
+            let start = alias_start - 1;
+            aliased = Some((
+                start,
+                eq + "=.sym>".len() - start,
+                SymAssertion::Aliased(alias),
+            ));
+            break;
+        }
+        from = eq + 1;
+    }
+    [plain, dotted, aliased].into_iter().flatten().min_by_key(|(i, _, _)| *i)
+}
+
+/// The parsed shape of a named atom, shared with the structural parser.
+// Cost: O(n) on the first spelling, n = atom text length; O(1) expected on a hit.
+pub(crate) fn parse_named_regex_lookup_spec(name: &str) -> std::sync::Arc<NamedRegexLookupSpec> {
+    crate::regex_named_lookup::parse_named_regex_lookup_spec(name)
+}
+
+/// The name-keyed view of the captures made so far that code run
+/// mid-match reads: each positional capture's text under its index
+/// (`$0`), the list of them under `/`, and each named capture's text (or
+/// texts) under `<name>` (`$<name>`).
+// Cost: O(c + t), c = captures, t = their total text length.
+pub(super) fn regex_capture_env_entries(caps: &RegexCaptures) -> Vec<(String, Value)> {
+    // Mid-match capture texts derive from the engine-scope subject
+    // (ADR-0016 P4); the live accumulator's own `target` is unset.
+    let live_target = super::regex_helpers::current_match_target();
+    let slot_text = |from: usize, to: usize| -> String {
+        live_target
+            .as_ref()
+            .map(|t| t.span_str(from, to))
+            .unwrap_or_default()
+    };
+    let mut entries = Vec::with_capacity(caps.positional.len() + caps.named.len() + 1);
+    for (i, slot) in caps.positional.iter().enumerate() {
+        entries.push((i.to_string(), Value::str(slot_text(slot.from, slot.to))));
+    }
+    let match_list: Vec<Value> = caps
+        .positional
+        .iter()
+        .map(|s| Value::str(slot_text(s.from, s.to)))
+        .collect();
+    entries.push(("/".to_string(), Value::array(match_list)));
+    for (k, v) in &caps.named {
+        let mut texts: Vec<String> = v.nodes.iter().map(|n| slot_text(n.from, n.to)).collect();
+        let value = if texts.len() == 1 {
+            Value::str(texts.pop().unwrap_or_default())
+        } else {
+            Value::array(texts.into_iter().map(Value::str).collect())
+        };
+        entries.push((format!("<{}>", k), value));
+    }
+    entries
+}
+
+/// The value of `stmts` when it is a single constant expression, `None`
+/// otherwise.
+///
+/// `parse_regex_code_cached` wraps the source in `(...)`, so a literal
+/// argument arrives as `[SetLine(n), Expr(Grouped(Literal(v)))]`. The
+/// compiler turns exactly that shape into one `LoadConst` (`Grouped` is a
+/// transparent wrapper), so returning `v` here is what running it would
+/// produce — with no env, no package and no interpreter to build.
+///
+/// Deliberately narrow: only the scalar value kinds a literal token can
+/// produce. The one `Expr::Literal` the compiler does *not* treat as a
+/// constant is a code-bearing regex, which loads as a closure over its
+/// enclosing scope ([`crate::opcode::OpCode::LoadRegexClosure`]); keeping
+/// the list positive means a new `Value` kind has to be admitted here
+/// explicitly rather than inherited by accident.
+pub(super) fn constant_stmt_value(stmts: &[crate::ast::Stmt]) -> Option<Value> {
+    let mut found: Option<Value> = None;
+    for stmt in stmts {
+        match stmt {
+            crate::ast::Stmt::SetLine(..) => {}
+            crate::ast::Stmt::Expr(expr) if found.is_none() => {
+                let mut inner = expr;
+                while let crate::ast::Expr::Grouped(g) = inner {
+                    inner = g;
+                }
+                found = Some(inner.constant_value()?);
+            }
+            _ => return None,
+        }
+    }
+    let v = found?;
+    crate::runtime::regex::regex_arg_list_simple::is_plain_scalar_value(&v).then_some(v)
 }
 
 /// The spelling of a `sym` assertion in a proto candidate's body.

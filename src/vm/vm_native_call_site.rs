@@ -83,12 +83,14 @@ impl Interpreter {
         let args: Vec<Value> = self.stack[start..]
             .iter()
             .cloned()
-            .map(Self::unwrap_var_ref_arg)
+            .map(crate::vm::vm_call_helpers::unwrap_var_ref_arg)
             .collect();
         if args.iter().any(|arg| {
             let junction = match arg.view() {
-                ValueView::Pair(_, value) => Self::unwrap_junction_value(value).is_some(),
-                _ => Self::unwrap_junction_value(arg).is_some(),
+                ValueView::Pair(_, value) => {
+                    crate::vm::vm_call_autothread::unwrap_junction_value(value).is_some()
+                }
+                _ => crate::vm::vm_call_autothread::unwrap_junction_value(arg).is_some(),
             };
             junction || arg.is_proxy_value()
         }) {
@@ -115,7 +117,7 @@ impl Interpreter {
         // A builtin with no arm of its own in `try_native_function` (see
         // `ROUTE_PLAIN`), called with defined plain scalars: every arm there
         // declines for such arguments, so the routine itself answers.
-        let plain = if route == ROUTE_PLAIN && args.iter().all(Self::is_plain_scalar_arg) {
+        let plain = if route == ROUTE_PLAIN && args.iter().all(is_plain_scalar_arg) {
             crate::builtins::native_function(name_sym, &args)
         } else {
             None
@@ -127,10 +129,14 @@ impl Interpreter {
             None => {
                 // The builtin declined these arguments: go on down the
                 // ladder, as the general path does after the native arm.
-                let name = Self::const_str(code, name_idx);
+                let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
                 let decoded = self.decode_arg_sources(code, arg_sources_idx);
-                let (args, arg_sources) =
-                    Self::spread_call_args_by_syntax(code, args, arg_sources_idx, decoded);
+                let (args, arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
+                    code,
+                    args,
+                    arg_sources_idx,
+                    decoded,
+                );
                 self.dispatch_func_call_inner(
                     code,
                     name,
@@ -193,7 +199,7 @@ impl Interpreter {
         {
             return;
         }
-        let route = if Self::native_name_has_own_arm(name) {
+        let route = if native_name_has_own_arm(name) {
             ROUTE_NATIVE
         } else {
             ROUTE_PLAIN
@@ -201,34 +207,34 @@ impl Interpreter {
         code.native_call_sites
             .remember(code.constants.len(), name_idx as usize, generation, route);
     }
+}
 
-    /// Whether `try_native_function` has an arm for `name` that may answer
-    /// even for defined plain scalar arguments (`zip`'s streaming, the
-    /// free-function `floor`/`ceiling` of a literal, the `Map` coercer, the
-    /// attribute trait). Every other arm there keys on an argument that is a
-    /// Seq, a LazyList, a shaped array, an Instance or a type object.
-    // Cost: O(1), a constant-table match.
-    fn native_name_has_own_arm(name: &str) -> bool {
-        matches!(
-            name,
-            "zip" | "floor" | "ceiling" | "ceil" | "Map" | "trait_mod:<is>"
-        )
-    }
+/// Whether `try_native_function` has an arm for `name` that may answer
+/// even for defined plain scalar arguments (`zip`'s streaming, the
+/// free-function `floor`/`ceiling` of a literal, the `Map` coercer, the
+/// attribute trait). Every other arm there keys on an argument that is a
+/// Seq, a LazyList, a shaped array, an Instance or a type object.
+// Cost: O(1), a constant-table match.
+fn native_name_has_own_arm(name: &str) -> bool {
+    matches!(
+        name,
+        "zip" | "floor" | "ceiling" | "ceil" | "Map" | "trait_mod:<is>"
+    )
+}
 
-    /// Whether `arg` is a defined plain scalar: an Int, a Num, a Str, a Bool
-    /// or a Rat, which no special arm of `try_native_function` acts on.
-    // Cost: O(1).
-    fn is_plain_scalar_arg(arg: &Value) -> bool {
-        matches!(
-            arg.view(),
-            ValueView::Int(_)
-                | ValueView::BigInt(_)
-                | ValueView::Num(_)
-                | ValueView::Str(_)
-                | ValueView::Bool(_)
-                | ValueView::Rat(..)
-        )
-    }
+/// Whether `arg` is a defined plain scalar: an Int, a Num, a Str, a Bool
+/// or a Rat, which no special arm of `try_native_function` acts on.
+// Cost: O(1).
+fn is_plain_scalar_arg(arg: &Value) -> bool {
+    matches!(
+        arg.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+    )
 }
 
 /// A site's remembered route: the unshadowed `make` builtin

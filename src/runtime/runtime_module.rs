@@ -117,19 +117,6 @@ impl Interpreter {
     }
 
 
-    /// The innermost open import scope, when it belongs to `importer`'s
-    /// compunit. Only the importing compunit's own scope owns an import: a
-    /// module loaded while the importer's block is open imports its own `use`s
-    /// for itself, and recording them on the block's scope would hand them to
-    /// the block's pad and let the block shadow the module's private copy of
-    /// a routine (`Cro::Iri`'s `decode-percents`).
-    // Cost: O(1).
-    pub(super) fn importing_scope_mut(
-        stack: &mut [crate::runtime::ImportScopeSnapshot],
-        importer: Symbol,
-    ) -> Option<&mut crate::runtime::ImportScopeSnapshot> {
-        stack.last_mut().filter(|top| top.unit == importer)
-    }
 
     /// Record the unit-level facts of an imported `env` name (`key`): the
     /// `&name` the lexical import capture sees and the unit's import table
@@ -141,7 +128,7 @@ impl Interpreter {
 
     /// The import layer an import running now binds into: the innermost open
     /// import scope's, when it belongs to the importing compunit. Only that
-    /// compunit's own scope owns an import (see [`Self::importing_scope_mut`]).
+    /// compunit's own scope owns an import (see [`crate::runtime::runtime_module::importing_scope_mut`]).
     // Cost: O(1).
     fn importing_layer(&self) -> Option<u32> {
         let unit = self.executing_unit_sym_for_module_load();
@@ -195,7 +182,7 @@ impl Interpreter {
         self.note_lexical_import_routine(package, name);
         let alias = Symbol::intern(crate::qualified::qualified_text(package, name).as_str());
         let importer = self.executing_unit_sym_for_module_load();
-        if let Some(top) = Self::importing_scope_mut(&mut self.module.import_scope_stack, importer)
+        if let Some(top) = importing_scope_mut(&mut self.module.import_scope_stack, importer)
         {
             top.own_routine_imports.insert(alias);
         }
@@ -293,7 +280,7 @@ impl Interpreter {
     pub(crate) fn log_import_write(&mut self, write: crate::runtime::ImportWrite) {
         let importer = self.executing_unit_sym_for_module_load();
         if let Some(scope) =
-            Self::importing_scope_mut(&mut self.module.import_scope_stack, importer)
+            importing_scope_mut(&mut self.module.import_scope_stack, importer)
         {
             scope.import_writes.push(write);
         }
@@ -423,18 +410,6 @@ impl Interpreter {
         }
     }
 
-    /// The ordinary export tags a `use` of a module with a `sub EXPORT` hook
-    /// still imports. The hook receives the positional `use` arguments, but a
-    /// colonpair tag (`use M :u`) keeps selecting the module's `is export(:u)`
-    /// symbols -- and an undeclared one is still `X::Import::NoSuchTag` -- as
-    /// in rakudo (#9389). `:ALL` requests the whole surface.
-    // Cost: O(t), t = tags.
-    fn export_hook_ordinary_tags(tags: &[String]) -> Vec<String> {
-        if tags.iter().any(|tag| tag.eq_ignore_ascii_case("all")) {
-            return vec!["ALL".to_string()];
-        }
-        tags.to_vec()
-    }
 
     pub fn use_module(&mut self, module: &str) -> Result<(), RuntimeError> {
         self.use_module_with_tags(module, &[])
@@ -645,7 +620,7 @@ impl Interpreter {
             // DBDish::Pg::Native;` must see `PGconn` bare even though
             // `DBDish::Pg::ErrorHandling` loaded it first.
             let alias_tags = if self.module.module_export_defs.contains_key(module) {
-                Self::export_hook_ordinary_tags(tags)
+                export_hook_ordinary_tags(tags)
             } else {
                 tags.to_vec()
             };
@@ -656,7 +631,7 @@ impl Interpreter {
             // is combined with the ordinary `is export` declarations the
             // colonpair tags select (see `export_hook_ordinary_tags`).
             if self.module.module_export_defs.contains_key(module) {
-                let ordinary_tags = Self::export_hook_ordinary_tags(tags);
+                let ordinary_tags = export_hook_ordinary_tags(tags);
                 return match self.import_module(module, &ordinary_tags) {
                     Ok(()) => Ok(()),
                     Err(err) if err.message.starts_with("No exports found for module:") => Ok(()),
@@ -1239,7 +1214,7 @@ impl Interpreter {
                 .extend(package_globals);
             }
             let import_tags = if self.module.module_export_defs.contains_key(module) {
-                Self::export_hook_ordinary_tags(tags)
+                export_hook_ordinary_tags(tags)
             } else {
                 tags.to_vec()
             };
@@ -1277,6 +1252,33 @@ impl Interpreter {
         }
         result
     }
+}
+
+/// The innermost open import scope, when it belongs to `importer`'s
+/// compunit. Only the importing compunit's own scope owns an import: a
+/// module loaded while the importer's block is open imports its own `use`s
+/// for itself, and recording them on the block's scope would hand them to
+/// the block's pad and let the block shadow the module's private copy of
+/// a routine (`Cro::Iri`'s `decode-percents`).
+// Cost: O(1).
+pub(super) fn importing_scope_mut(
+    stack: &mut [crate::runtime::ImportScopeSnapshot],
+    importer: Symbol,
+) -> Option<&mut crate::runtime::ImportScopeSnapshot> {
+    stack.last_mut().filter(|top| top.unit == importer)
+}
+
+/// The ordinary export tags a `use` of a module with a `sub EXPORT` hook
+/// still imports. The hook receives the positional `use` arguments, but a
+/// colonpair tag (`use M :u`) keeps selecting the module's `is export(:u)`
+/// symbols -- and an undeclared one is still `X::Import::NoSuchTag` -- as
+/// in rakudo (#9389). `:ALL` requests the whole surface.
+// Cost: O(t), t = tags.
+fn export_hook_ordinary_tags(tags: &[String]) -> Vec<String> {
+    if tags.iter().any(|tag| tag.eq_ignore_ascii_case("all")) {
+        return vec!["ALL".to_string()];
+    }
+    tags.to_vec()
 }
 
 impl crate::runtime::module_state::ModuleState {

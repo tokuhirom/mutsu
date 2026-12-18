@@ -27,18 +27,21 @@ impl Interpreter {
             return self
                 .str_cmp_values_core(
                     kind,
-                    Self::unwrap_operand_value(call_args[0].clone()),
-                    Self::unwrap_operand_value(call_args[1].clone()),
+                    crate::vm::vm_infix_fallback::unwrap_operand_value(call_args[0].clone()),
+                    crate::vm::vm_infix_fallback::unwrap_operand_value(call_args[1].clone()),
                 )
                 .map(Some);
         }
         // `~` likewise, folded through its one implementation (`infix_concat`
         // threads a Junction operand and coerces with `.Stringy`).
         if name == "~" && call_args.len() >= 2 {
-            let mut acc =
-                self.fetch_proxy_for_store(Self::unwrap_operand_value(call_args[0].clone()))?;
+            let mut acc = self.fetch_proxy_for_store(
+                crate::vm::vm_infix_fallback::unwrap_operand_value(call_args[0].clone()),
+            )?;
             for rhs in &call_args[1..] {
-                let rhs = self.fetch_proxy_for_store(Self::unwrap_operand_value(rhs.clone()))?;
+                let rhs = self.fetch_proxy_for_store(
+                    crate::vm::vm_infix_fallback::unwrap_operand_value(rhs.clone()),
+                )?;
                 acc = self.infix_concat(acc, rhs)?;
             }
             return Ok(Some(acc));
@@ -56,10 +59,12 @@ impl Interpreter {
                 _ => None,
             };
             if let Some(compare) = compare {
-                let left =
-                    self.fetch_proxy_for_store(Self::unwrap_operand_value(call_args[0].clone()))?;
-                let right =
-                    self.fetch_proxy_for_store(Self::unwrap_operand_value(call_args[1].clone()))?;
+                let left = self.fetch_proxy_for_store(
+                    crate::vm::vm_infix_fallback::unwrap_operand_value(call_args[0].clone()),
+                )?;
+                let right = self.fetch_proxy_for_store(
+                    crate::vm::vm_infix_fallback::unwrap_operand_value(call_args[1].clone()),
+                )?;
                 return compare(self, left, right).map(Some);
             }
         }

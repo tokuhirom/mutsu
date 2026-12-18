@@ -23,7 +23,7 @@ impl Interpreter {
     pub(crate) fn inet_write(&mut self, attributes: &AttrMap, args: &[Value]) -> Result<Value, RuntimeError> {
         let id = inet_handle(attributes)?;
         let buf_data = if let Some(arg) = args.first() {
-            Self::extract_bytes(arg)
+            crate::runtime::native_methods::socket_helpers::extract_bytes(arg)
                 .ok_or_else(|| RuntimeError::new("write expects a Buf argument"))?
         } else {
             return Err(RuntimeError::new("write expects a Buf argument"));

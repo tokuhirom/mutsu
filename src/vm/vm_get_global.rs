@@ -17,7 +17,7 @@ impl Interpreter {
         name_idx: u32,
         ip: &mut usize,
     ) -> Result<(), RuntimeError> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // `GetGlobalDeferred` hands a pending `HashEntryRef` bind token
         // over whole; every other value reads exactly like `GetGlobal`.
         if matches!(code.ops[*ip], OpCode::GetGlobalDeferred(_))
@@ -78,7 +78,9 @@ impl Interpreter {
         // read path otherwise, which is the overwhelmingly common case.
         // The interpreter's own flag stays the first half: a thread cloned
         // before the atomic was registered reads its own variable directly.
-        if self.lexicals.atomic_var_seen() && Self::atomic_name_possible(name) {
+        if self.lexicals.atomic_var_seen()
+            && crate::runtime::atomic_names::atomic_name_possible(name)
+        {
             let atomic_name = name.strip_prefix('$').unwrap_or(name);
             let atomic_name_key = MetaNs::AtomicName.owned_key_for_str(atomic_name);
             let is_atomic_int = loan_env!(self, var_type_constraint(name)).as_deref()
@@ -273,7 +275,8 @@ impl Interpreter {
     #[inline]
     pub(super) fn topic_read_shortcut(&self, code: &CompiledCode) -> Option<Value> {
         if self.rw_return_context
-            || (self.lexicals.atomic_var_seen() && Self::atomic_name_possible("_"))
+            || (self.lexicals.atomic_var_seen()
+                && crate::runtime::atomic_names::atomic_name_possible("_"))
             || self.threads.sigilless_attrs_active
             || !self.lexicals.escaping_our_lexical_names.is_empty()
         {

@@ -16,9 +16,6 @@ pub(super) enum QuitOutcome {
 }
 
 impl Interpreter {
-    pub(super) fn supply_has_active_callback(callback: &Value) -> bool {
-        !callback.is_nil()
-    }
 
     /// Invoke a done callback. If the callback is a WheneverDoneGroup marker,
     /// decrement the group counter and only call the real done callback when
@@ -48,7 +45,7 @@ impl Interpreter {
             }
             return Ok(false);
         }
-        if Self::forget_supply_child_tap_on_done(&done_cb) {
+        if crate::runtime::native_methods::state_supply_child_taps::forget_supply_child_tap_on_done(&done_cb) {
             return Ok(false);
         }
         // A done chain bundles several done callbacks (e.g. a whenever's LAST
@@ -128,7 +125,7 @@ impl Interpreter {
             // phasers and its block's done-group marker as one done chain,
             // which only `invoke_done_callback` knows how to run (#18472).
             if let Some(down) = attrs.get("done_cb")
-                && Self::supply_has_active_callback(down)
+                && supply_has_active_callback(down)
             {
                 if down.as_sub().is_some() {
                     let _ = self.call_sub_value(down.clone(), vec![]);
@@ -165,7 +162,7 @@ impl Interpreter {
                 }
             }
             if let Some(done_cb) = attrs.get("done_cb")
-                && Self::supply_has_active_callback(done_cb)
+                && supply_has_active_callback(done_cb)
             {
                 self.call_sub_value(done_cb.clone(), vec![])?;
             }
@@ -185,7 +182,7 @@ impl Interpreter {
         // them here exactly the way `call_supply_tap` handles the whenever
         // body's own `done`.
         let (emitter, stamped) = Self::whenever_tap_emitter(&done_cb);
-        let emitter_sid = emitter.as_ref().and_then(Self::emitter_supplier_id_of);
+        let emitter_sid = emitter.as_ref().and_then(crate::runtime::supply_promise::emitter_supplier_id_of);
         let done_before = emitter_sid.map(supplier_done_call_count);
         if let Some(ref e) = emitter {
             self.async_state.active_supply_emitters.push(e.clone());
@@ -289,94 +286,8 @@ impl Interpreter {
         }
     }
 
-    /// Deliver a failure raised by *producer* code running on a detached
-    /// act loop (`native_methods::act_loop`) to the enclosing supply's `quit =>`
-    /// handlers (issue #8185).
-    ///
-    /// `err` is a `die` from a `supply { }` block's `whenever` body, or a Rust
-    /// panic the act loop's `guard_worker_panic` boundary has already converted
-    /// into a catchable `X::AdHoc` ("Internal error: ..."). Either way raku
-    /// treats it as that supply quitting, so it belongs on the downstream tap's
-    /// quit handler rather than on the process-killing unhandled-exception
-    /// path the act loop otherwise takes.
-    ///
-    /// `supplier_id` is the enclosing supply block's emitter; the handlers are
-    /// reached through the serialize-group link for the same reason
-    /// `invoke_supply_done_callback_for_supplier` does it
-    /// (ADR-0031 Decision A) — a whenever-subscribed source's downstream
-    /// handler lives on that emitter, not on the source's own supplier.
-    ///
-    /// Returns `Ok(false)` when no handler is registered, leaving the caller to
-    /// report the failure loudly exactly as before, and `Err` when a handler
-    /// itself failed — that error takes the same loud path, so a broken quit
-    /// handler cannot make a supply failure disappear either. A control signal
-    /// from a handler (`done`/`last`, which a quit handler commonly ends with)
-    /// counts as delivered. On success the emitter is also marked quit so the
-    /// supply's other sinks and pending promises see the terminal state instead
-    /// of waiting on a producer that is gone.
-    pub(in crate::runtime) fn deliver_act_loop_producer_quit(
-        interp: &mut Interpreter,
-        supplier_id: u64,
-        err: &RuntimeError,
-    ) -> Result<bool, RuntimeError> {
-        let quit_cbs = take_supplier_quit_callbacks_via_group(supplier_id);
-        if quit_cbs.is_empty() {
-            return Ok(false);
-        }
-        let reason = err
-            .exception
-            .as_deref()
-            .cloned()
-            .unwrap_or_else(|| Value::str(err.message.to_string()));
-        let mut handler_err = None;
-        for qcb in quit_cbs {
-            match interp.call_supply_quit_handler(qcb, reason.clone()) {
-                Ok(()) => {}
-                Err(e)
-                    if e.is_react_done()
-                        || e.is_last()
-                        || e.is_supply_body_done()
-                        || e.is_next() => {}
-                Err(e) => {
-                    handler_err.get_or_insert(e);
-                }
-            }
-        }
-        crate::runtime::native_methods::supplier_quit(supplier_id, reason);
-        match handler_err {
-            Some(e) => Err(e),
-            None => Ok(true),
-        }
-    }
 
-    /// Marker registered on the emitter's done so that a supply terminating via
-    /// `done` fires every whenever source's on-close callbacks plus the
-    /// downstream done handler.
-    pub(super) fn make_on_demand_complete_marker(
-        done_cb: Option<Value>,
-        close_supplier_id: u64,
-        upstream_taps: Vec<Value>,
-    ) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert(
-            "close_supplier_id".to_string(),
-            Value::int(close_supplier_id as i64),
-        );
-        if let Some(cb) = done_cb {
-            attrs.insert("done_cb".to_string(), cb);
-        }
-        if !upstream_taps.is_empty() {
-            attrs.insert("upstream_taps".to_string(), Value::array(upstream_taps));
-        }
-        Value::make_instance(Symbol::intern("__SupplyOnDemandComplete"), attrs)
-    }
 
-    pub(super) fn make_shared_supply_done_marker(supplier_id: u64, done_cb: Value) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("supplier_id".to_string(), Value::int(supplier_id as i64));
-        attrs.insert("done_cb".to_string(), done_cb);
-        Value::make_instance(Symbol::intern("__SupplySharedDone"), attrs)
-    }
 
     /// Env key through which a whenever body learns the done group of its
     /// enclosing supply block, so a nested `whenever` registered at dispatch
@@ -396,107 +307,12 @@ impl Interpreter {
     /// enclosing block.
     pub(crate) const WHENEVER_EMITTER_ENV_KEY: &'static str = "__mutsu_whenever_emitter";
 
-    /// Return a copy of `sub` whose captured env additionally binds `key` to
-    /// `val` (CoW — the original sub and its env are untouched). Non-Sub values
-    /// pass through unchanged.
-    pub(super) fn sub_with_env_key(sub: &Value, key: &str, val: Value) -> Value {
-        if let Some(data) = sub.as_sub() {
-            let mut new_data = data.clone();
-            new_data.env.insert(key.to_string(), val);
-            Value::from_sub_data(new_data)
-        } else {
-            sub.clone()
-        }
-    }
 
-    /// A copy of `sub` whose `source_file` records the file its body was
-    /// WRITTEN in, when it does not already carry one.
-    ///
-    /// A code object built at runtime from an AST body (`Value::make_sub*`)
-    /// records no source file, so compunit-scoped resolution
-    /// (`Interpreter::executing_unit_sym`, and through it
-    /// `unit_private_routine` and `prelude_visible_here`) could not tell which
-    /// compunit it belongs to and fell back to whoever dispatched it. For a
-    /// `whenever` callback that is the emitting scope, which is arbitrary and
-    /// usually the main script — so a `supply`/`whenever` body written in a
-    /// module could not reach the module's own private routines. The bodies in
-    /// question are lexically inside the code that is running when they are
-    /// built, so `executing_source_file()` at that moment is the answer.
-    pub(crate) fn sub_with_source_file(sub: Value, file: Option<&str>) -> Value {
-        let Some(file) = file else { return sub };
-        match sub.as_sub() {
-            Some(data) if data.source_file.is_none() => {
-                let mut new_data = data.clone();
-                new_data.source_file = Some(file.to_string());
-                // `source_file_sym` memoizes the interned path, and the clone
-                // carried the original's (necessarily `None`, per the guard
-                // above) memo with it. Re-arm it so the new file is what the
-                // call path records. Same discipline as
-                // `CompiledFunction::stamp_source_file`.
-                new_data.source_file_sym_cache = std::sync::OnceLock::new();
-                Value::from_sub_data(new_data)
-            }
-            _ => sub,
-        }
-    }
 
-    /// Bundle several done callbacks into one value for the single `done =>`
-    /// slot of a chained inner tap. `invoke_done_callback` fires each in order.
-    pub(super) fn make_supply_done_chain(callbacks: Vec<Value>) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("callbacks".to_string(), Value::array(callbacks));
-        Value::make_instance(Symbol::intern("__SupplyDoneChain"), attrs)
-    }
 
-    /// Wrap the real outer tap callback with a Supply's `do_callbacks` chain,
-    /// so a `.do($cb)` derived from an on-demand source still runs `$cb` for
-    /// values delivered *asynchronously* through a nested `whenever` — not
-    /// just ones the body `emit`s synchronously (those already go through the
-    /// `do_cbs` loop directly). `call_supply_tap` unwraps this marker before
-    /// invoking the callback.
-    pub(super) fn make_supply_do_wrapped_tap(do_callbacks: Vec<Value>, real_tap: Value) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("do_callbacks".to_string(), Value::array(do_callbacks));
-        attrs.insert("real_tap".to_string(), real_tap);
-        Value::make_instance(Symbol::intern("__SupplyDoWrappedTap"), attrs)
-    }
 
-    /// Register `tap_cb` as `emitter_supplier_id`'s outer subscriber, wrapping
-    /// it with `attrs`'s `do_callbacks` first when present (see
-    /// `make_supply_do_wrapped_tap`).
-    pub(super) fn register_outer_tap_with_do_callbacks(
-        attrs: &AttrMap,
-        emitter_supplier_id: u64,
-        tap_cb: &Value,
-        delay_seconds: f64,
-    ) {
-        let registered = match attrs.get("do_callbacks").map(Value::view) {
-            Some(ValueView::Array(cbs, ..)) if !cbs.is_empty() => {
-                Self::make_supply_do_wrapped_tap(cbs.to_vec(), tap_cb.clone())
-            }
-            _ => tap_cb.clone(),
-        };
-        register_supplier_tap(emitter_supplier_id, registered, delay_seconds);
-    }
 
-    /// Marker registered as a done callback so the emitter's CLOSE-phaser
-    /// callbacks fire when the supply terminates normally.
-    pub(super) fn make_supply_close_marker(close_supplier_id: u64) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert(
-            "close_supplier_id".to_string(),
-            Value::int(close_supplier_id as i64),
-        );
-        Value::make_instance(Symbol::intern("__SupplyCloseMarker"), attrs)
-    }
 
-    /// Create a WheneverDoneGroup marker Value for registering as a done
-    /// callback on inner suppliers.
-    pub(super) fn make_whenever_done_group_marker(group_id: u64) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("group_id".to_string(), Value::int(group_id as i64));
-        Value::make_instance(Symbol::intern("__WheneverDoneGroup"), attrs)
-    }
 
     pub(crate) fn runtime_error_from_supply_reason(reason: Value) -> RuntimeError {
         let message = reason.to_string_value();
@@ -505,17 +321,6 @@ impl Interpreter {
         err
     }
 
-    pub(super) fn supply_is_terminated(attributes: &AttrMap) -> bool {
-        supplier_id_from_attrs(attributes)
-            .map(|supplier_id| {
-                let (_, done, quit_reason) = supplier_status(supplier_id);
-                done || quit_reason.is_some()
-            })
-            .unwrap_or_else(|| {
-                attributes.get("done").map(Value::truthy).unwrap_or(false)
-                    || attributes.contains_key("quit_reason")
-            })
-    }
 
     /// Run a single `whenever` QUIT phaser body with `reason` bound as `$_`,
     /// reporting how it handled the exception:
@@ -552,4 +357,211 @@ impl Interpreter {
             Err(_) => QuitOutcome::Unhandled,
         }
     }
+}
+
+pub(super) fn supply_has_active_callback(callback: &Value) -> bool {
+    !callback.is_nil()
+}
+
+/// Deliver a failure raised by *producer* code running on a detached
+/// act loop (`native_methods::act_loop`) to the enclosing supply's `quit =>`
+/// handlers (issue #8185).
+///
+/// `err` is a `die` from a `supply { }` block's `whenever` body, or a Rust
+/// panic the act loop's `guard_worker_panic` boundary has already converted
+/// into a catchable `X::AdHoc` ("Internal error: ..."). Either way raku
+/// treats it as that supply quitting, so it belongs on the downstream tap's
+/// quit handler rather than on the process-killing unhandled-exception
+/// path the act loop otherwise takes.
+///
+/// `supplier_id` is the enclosing supply block's emitter; the handlers are
+/// reached through the serialize-group link for the same reason
+/// `invoke_supply_done_callback_for_supplier` does it
+/// (ADR-0031 Decision A) — a whenever-subscribed source's downstream
+/// handler lives on that emitter, not on the source's own supplier.
+///
+/// Returns `Ok(false)` when no handler is registered, leaving the caller to
+/// report the failure loudly exactly as before, and `Err` when a handler
+/// itself failed — that error takes the same loud path, so a broken quit
+/// handler cannot make a supply failure disappear either. A control signal
+/// from a handler (`done`/`last`, which a quit handler commonly ends with)
+/// counts as delivered. On success the emitter is also marked quit so the
+/// supply's other sinks and pending promises see the terminal state instead
+/// of waiting on a producer that is gone.
+pub(in crate::runtime) fn deliver_act_loop_producer_quit(
+    interp: &mut Interpreter,
+    supplier_id: u64,
+    err: &RuntimeError,
+) -> Result<bool, RuntimeError> {
+    let quit_cbs = take_supplier_quit_callbacks_via_group(supplier_id);
+    if quit_cbs.is_empty() {
+        return Ok(false);
+    }
+    let reason = err
+        .exception
+        .as_deref()
+        .cloned()
+        .unwrap_or_else(|| Value::str(err.message.to_string()));
+    let mut handler_err = None;
+    for qcb in quit_cbs {
+        match interp.call_supply_quit_handler(qcb, reason.clone()) {
+            Ok(()) => {}
+            Err(e)
+                if e.is_react_done()
+                    || e.is_last()
+                    || e.is_supply_body_done()
+                    || e.is_next() => {}
+            Err(e) => {
+                handler_err.get_or_insert(e);
+            }
+        }
+    }
+    crate::runtime::native_methods::supplier_quit(supplier_id, reason);
+    match handler_err {
+        Some(e) => Err(e),
+        None => Ok(true),
+    }
+}
+
+/// Marker registered on the emitter's done so that a supply terminating via
+/// `done` fires every whenever source's on-close callbacks plus the
+/// downstream done handler.
+pub(super) fn make_on_demand_complete_marker(
+    done_cb: Option<Value>,
+    close_supplier_id: u64,
+    upstream_taps: Vec<Value>,
+) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert(
+        "close_supplier_id".to_string(),
+        Value::int(close_supplier_id as i64),
+    );
+    if let Some(cb) = done_cb {
+        attrs.insert("done_cb".to_string(), cb);
+    }
+    if !upstream_taps.is_empty() {
+        attrs.insert("upstream_taps".to_string(), Value::array(upstream_taps));
+    }
+    Value::make_instance(Symbol::intern("__SupplyOnDemandComplete"), attrs)
+}
+
+pub(super) fn make_shared_supply_done_marker(supplier_id: u64, done_cb: Value) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("supplier_id".to_string(), Value::int(supplier_id as i64));
+    attrs.insert("done_cb".to_string(), done_cb);
+    Value::make_instance(Symbol::intern("__SupplySharedDone"), attrs)
+}
+
+/// Return a copy of `sub` whose captured env additionally binds `key` to
+/// `val` (CoW — the original sub and its env are untouched). Non-Sub values
+/// pass through unchanged.
+pub(super) fn sub_with_env_key(sub: &Value, key: &str, val: Value) -> Value {
+    if let Some(data) = sub.as_sub() {
+        let mut new_data = data.clone();
+        new_data.env.insert(key.to_string(), val);
+        Value::from_sub_data(new_data)
+    } else {
+        sub.clone()
+    }
+}
+
+/// A copy of `sub` whose `source_file` records the file its body was
+/// WRITTEN in, when it does not already carry one.
+///
+/// A code object built at runtime from an AST body (`Value::make_sub*`)
+/// records no source file, so compunit-scoped resolution
+/// (`Interpreter::executing_unit_sym`, and through it
+/// `unit_private_routine` and `prelude_visible_here`) could not tell which
+/// compunit it belongs to and fell back to whoever dispatched it. For a
+/// `whenever` callback that is the emitting scope, which is arbitrary and
+/// usually the main script — so a `supply`/`whenever` body written in a
+/// module could not reach the module's own private routines. The bodies in
+/// question are lexically inside the code that is running when they are
+/// built, so `executing_source_file()` at that moment is the answer.
+pub(crate) fn sub_with_source_file(sub: Value, file: Option<&str>) -> Value {
+    let Some(file) = file else { return sub };
+    match sub.as_sub() {
+        Some(data) if data.source_file.is_none() => {
+            let mut new_data = data.clone();
+            new_data.source_file = Some(file.to_string());
+            // `source_file_sym` memoizes the interned path, and the clone
+            // carried the original's (necessarily `None`, per the guard
+            // above) memo with it. Re-arm it so the new file is what the
+            // call path records. Same discipline as
+            // `CompiledFunction::stamp_source_file`.
+            new_data.source_file_sym_cache = std::sync::OnceLock::new();
+            Value::from_sub_data(new_data)
+        }
+        _ => sub,
+    }
+}
+
+/// Bundle several done callbacks into one value for the single `done =>`
+/// slot of a chained inner tap. `invoke_done_callback` fires each in order.
+pub(super) fn make_supply_done_chain(callbacks: Vec<Value>) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("callbacks".to_string(), Value::array(callbacks));
+    Value::make_instance(Symbol::intern("__SupplyDoneChain"), attrs)
+}
+
+/// Wrap the real outer tap callback with a Supply's `do_callbacks` chain,
+/// so a `.do($cb)` derived from an on-demand source still runs `$cb` for
+/// values delivered *asynchronously* through a nested `whenever` — not
+/// just ones the body `emit`s synchronously (those already go through the
+/// `do_cbs` loop directly). `call_supply_tap` unwraps this marker before
+/// invoking the callback.
+pub(super) fn make_supply_do_wrapped_tap(do_callbacks: Vec<Value>, real_tap: Value) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("do_callbacks".to_string(), Value::array(do_callbacks));
+    attrs.insert("real_tap".to_string(), real_tap);
+    Value::make_instance(Symbol::intern("__SupplyDoWrappedTap"), attrs)
+}
+
+/// Register `tap_cb` as `emitter_supplier_id`'s outer subscriber, wrapping
+/// it with `attrs`'s `do_callbacks` first when present (see
+/// `make_supply_do_wrapped_tap`).
+pub(super) fn register_outer_tap_with_do_callbacks(
+    attrs: &AttrMap,
+    emitter_supplier_id: u64,
+    tap_cb: &Value,
+    delay_seconds: f64,
+) {
+    let registered = match attrs.get("do_callbacks").map(Value::view) {
+        Some(ValueView::Array(cbs, ..)) if !cbs.is_empty() => {
+            make_supply_do_wrapped_tap(cbs.to_vec(), tap_cb.clone())
+        }
+        _ => tap_cb.clone(),
+    };
+    register_supplier_tap(emitter_supplier_id, registered, delay_seconds);
+}
+
+/// Marker registered as a done callback so the emitter's CLOSE-phaser
+/// callbacks fire when the supply terminates normally.
+pub(super) fn make_supply_close_marker(close_supplier_id: u64) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert(
+        "close_supplier_id".to_string(),
+        Value::int(close_supplier_id as i64),
+    );
+    Value::make_instance(Symbol::intern("__SupplyCloseMarker"), attrs)
+}
+
+/// Create a WheneverDoneGroup marker Value for registering as a done
+/// callback on inner suppliers.
+pub(super) fn make_whenever_done_group_marker(group_id: u64) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("group_id".to_string(), Value::int(group_id as i64));
+    Value::make_instance(Symbol::intern("__WheneverDoneGroup"), attrs)
+}
+
+pub(super) fn supply_is_terminated(attributes: &AttrMap) -> bool {
+    supplier_id_from_attrs(attributes)
+        .map(|supplier_id| {
+            let (_, done, quit_reason) = supplier_status(supplier_id);
+            done || quit_reason.is_some()
+        })
+        .unwrap_or_else(|| {
+            attributes.get("done").map(Value::truthy).unwrap_or(false)
+                || attributes.contains_key("quit_reason")
+        })
 }

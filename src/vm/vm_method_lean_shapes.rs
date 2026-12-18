@@ -35,8 +35,14 @@ pub(super) fn plain_class_name(tc: &str) -> bool {
 
 /// A parameter the lean binder binds: the plain invocant, the implicit
 /// `*%_`, or an untyped, trait-less, required positional `$` scalar.
+///
+/// With `where_trusted`, a `where` clause is admitted too:
+/// a guarded plan's guard decides it before every replay
+/// (`vm_method_call_plan_where`), as the multi dispatch does before the full
+/// binder trusts it. A regex match keeps the full binder: its `$/` is the
+/// body's.
 // Cost: O(1).
-pub(super) fn lean_param_ok(pd: &crate::ast::ParamDef) -> bool {
+pub(super) fn lean_param_ok_where(pd: &crate::ast::ParamDef, where_trusted: bool) -> bool {
     if pd.is_invocant {
         return pd.implicit_invocant
             && pd.type_constraint.is_none()
@@ -77,7 +83,7 @@ pub(super) fn lean_param_ok(pd: &crate::ast::ParamDef) -> bool {
         && pd.sub_signature.is_none()
         && pd.outer_sub_signature.is_none()
         && pd.code_signature.is_none()
-        && pd.where_constraint.is_none()
+        && (pd.where_constraint.is_none() || (where_trusted && !pd.where_is_regex_match()))
         && pd.shape_constraints.is_none()
         && pd.traits.is_empty()
         && pd.trait_args.is_empty()
@@ -108,4 +114,48 @@ pub(crate) fn lean_attributive_named_ok(pd: &crate::ast::ParamDef) -> bool {
         && !pd.double_slurpy
         && !pd.sigilless
         && !pd.is_invocant
+}
+
+/// An optional, trait-less, non-attributive named scalar parameter
+/// (`:$x`, `Bool :$x = True`) a planned method call's lean frame binds
+/// through the fast binders' shared named arm (`bind_named_param_fast`).
+/// Untyped and default-less, or with a precomputed plan
+/// (`MethodDef::named_fast`) whose constant default (if any) is already
+/// checked; a computed default keeps the general binder, which runs it.
+// Cost: O(1) after the def's named plans are built.
+pub(super) fn lean_plain_named_ok(
+    def: &crate::runtime::MethodDef,
+    idx: usize,
+    pd: &crate::ast::ParamDef,
+) -> bool {
+    pd.named
+        && !pd.is_invocant
+        && !pd.name.is_empty()
+        && !pd
+            .name
+            .starts_with(['@', '%', '&', '!', '.', '^', ':', '$'])
+        && crate::value::attr_twigil_base(&pd.name).is_none()
+        && Interpreter::named_param_fast_match_key(pd) == Some(pd.name.as_str())
+        && !pd.required
+        && !pd.declares_self_lexical()
+        && !pd.slurpy
+        && !pd.double_slurpy
+        && !pd.sigilless
+        && !pd.onearg
+        && !pd.does_target
+        && !pd.block_param
+        && !pd.is_type_only()
+        && pd.type_capture.is_none()
+        && pd.literal_value.is_none()
+        && pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none()
+        && pd.code_signature.is_none()
+        && pd.where_constraint.is_none()
+        && pd.shape_constraints.is_none()
+        && pd.traits.is_empty()
+        && pd.trait_args.is_empty()
+        && match def.named_fast(idx) {
+            Some(plan) => pd.default.is_none() || plan.fill.is_some(),
+            None => pd.default.is_none() && pd.type_constraint.is_none(),
+        }
 }

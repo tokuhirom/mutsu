@@ -71,9 +71,9 @@ impl Interpreter {
         // definite return value (`--> Nil`, `--> 42`), #18990.
         if let Some(spec) = return_type
             && self.is_definite_return_spec(spec)
-            && Self::body_contains_non_nil_return(body)
+            && crate::runtime::registration::body_contains_non_nil_return(body)
         {
-            return Err(Self::malformed_return_value_compile_error(spec));
+            return Err(crate::runtime::registration::malformed_return_value_compile_error(spec));
         }
         if !traits.iter().any(|(t, _)| !is_parser_marker(t)) {
             return Ok(());
@@ -260,7 +260,7 @@ impl Interpreter {
             names.push(String::new());
             names.extend_from_slice(params);
             let mut defs = Vec::with_capacity(param_defs.len() + 1);
-            defs.push(Self::make_invocant_param(pkg));
+            defs.push(crate::runtime::methods_classhow_lookup::make_invocant_param(pkg));
             defs.extend_from_slice(param_defs);
             (names, defs)
         };

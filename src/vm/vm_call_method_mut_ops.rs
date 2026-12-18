@@ -62,30 +62,6 @@ impl Interpreter {
         })
     }
 
-    /// The invocant of a `.&sub(...)` call is always bound positionally to the
-    /// sub's first parameter, even when it is a literal colonpair (`:42foo.&f`).
-    /// A bare `Pair` in an argument list is otherwise splatted into a
-    /// named argument, so containerize a Pair invocant into a positional
-    /// `ValuePair` (the same conversion `OpCode::ContainerizePair` performs).
-    fn invocant_as_positional(target: Value) -> Value {
-        match target.view() {
-            ValueView::Pair(k, v) => Value::value_pair(Value::str(k.clone()), v.clone()),
-            _ => target,
-        }
-    }
-
-    /// Derive the method name for an indirect call `$obj.$name`. A **type
-    /// object** used as the name specifier (`$string.$type` with `$type = Int`)
-    /// dispatches the method named by its short name (`.Int`), so use that name
-    /// rather than the type object's gist (`(Int)`). Any other value falls back
-    /// to its string form (mutsu treats a plain `Str` as a method name).
-    pub(super) fn dynamic_method_name(name_val: &Value) -> String {
-        match name_val.view() {
-            ValueView::Package(name) => name.resolve(),
-            _ => name_val.to_string_value(),
-        }
-    }
-
     /// Take the run-time method name out of a dynamic call's operands
     /// (`[.., target, name, args...]` becomes `[.., target, args...]`) and
     /// decide how it dispatches. `None` means the name is a Callable to invoke
@@ -116,7 +92,7 @@ impl Interpreter {
         Ok(if is_callable {
             Err(name_val)
         } else {
-            Ok(Self::dynamic_method_name(&name_val))
+            Ok(dynamic_method_name(&name_val))
         })
     }
 
@@ -135,16 +111,20 @@ impl Interpreter {
         let start = self.stack.len() - arity;
         let raw_args: Vec<Value> = self.stack.drain(start..).collect();
         // ADR-0054 S3: spread only the `|EXPR` positions.
-        let (args, _arg_sources) =
-            Self::spread_call_args_by_syntax(code, raw_args, arg_sources_idx, None);
+        let (args, _arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
+            code,
+            raw_args,
+            arg_sources_idx,
+            None,
+        );
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in dynamic method call target")
         })?;
         let mut call_args = Vec::with_capacity(args.len() + 1);
-        call_args.push(Self::invocant_as_positional(target));
+        call_args.push(invocant_as_positional(target));
         call_args.extend(args);
         let result = self.vm_call_on_value(callable, call_args, None)?;
-        match modifier_idx.map(|idx| Self::const_str(code, idx)) {
+        match modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)) {
             Some("+") | Some("*") => self.stack.push(Value::array(vec![result])),
             _ => self.stack.push(result),
         }
@@ -268,7 +248,7 @@ impl Interpreter {
         {
             self.pun_memoized_parametric_receiver(receiver_idx, name.sym);
             self.current_routine_receiver(receiver_idx);
-        } else if Self::is_meta_modifier(code, modifier_idx)
+        } else if crate::vm::vm_call_method_ops::is_meta_modifier(code, modifier_idx)
             && let Some(receiver_idx) = self.stack.len().checked_sub(arity as usize + 1)
         {
             self.current_aggregate_receiver(receiver_idx);
@@ -277,13 +257,14 @@ impl Interpreter {
         if let Some(target_idx) = self.stack.len().checked_sub(arity as usize + 1)
             && crate::runtime::boot_collection::is_boot_collection_invocant(&self.stack[target_idx])
         {
-            let method = Self::rewrite_method_name_cow(
+            let method = crate::vm::vm_call_helpers::rewrite_method_name_cow(
                 name.raw,
-                modifier_idx.map(|idx| Self::const_str(code, idx)),
+                modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)),
             );
-            if let Some(result) =
-                Interpreter::vm_collection_method(&self.stack[target_idx], &method)
-            {
+            if let Some(result) = crate::runtime::boot_collection::vm_collection_method(
+                &self.stack[target_idx],
+                &method,
+            ) {
                 self.stack.truncate(target_idx);
                 self.stack.push(result?);
                 return Ok(());
@@ -332,7 +313,9 @@ impl Interpreter {
         // not-found error is what `FALLBACK` means. `is_nil` is strictly `Nil`,
         // so an uninitialised `Any` receiver still errors as before.
         let result = match result {
-            Err(e) if receiver_is_nil && Self::is_method_not_found_error(&e) => {
+            Err(e)
+                if receiver_is_nil && crate::vm::vm_call_helpers::is_method_not_found_error(&e) =>
+            {
                 self.stack.push(Value::NIL);
                 Ok(())
             }
@@ -353,54 +336,6 @@ impl Interpreter {
         // the native constructor.
         self.caches.ctor_lane_candidate = None;
         result
-    }
-
-    /// Method names a branch between the top of `exec_call_method_mut_op_impl`
-    /// and its env-pure gate inspects by name for receivers of every kind (or
-    /// whose receiver test is not obviously closed to a plain scalar), so the
-    /// early scalar lane leaves them to the full path. Over-listing only costs
-    /// a missed shortcut.
-    // Cost: O(1).
-    pub(super) fn scalar_early_lane_skips(method: &str) -> bool {
-        matches!(
-            method,
-            "raku"
-                | "gist"
-                | "say"
-                | "note"
-                | "put"
-                | "print"
-                | "VAR"
-                | "WHAT"
-                | "^name"
-                | "substr-rw"
-                | "subbuf-rw"
-                | "BIND-KEY"
-                | "value"
-                | "ACCEPTS"
-                | "combinations"
-                | "int-bounds"
-                | "message"
-                | "freeze"
-                | "so"
-                | "not"
-                | "Bool"
-                | "pairs"
-                | "antipairs"
-                | "kv"
-                | "cache"
-                | "List"
-                | "list"
-                | "values"
-                | "skip"
-                | "rotor"
-                | "batch"
-                | "unique"
-                | "repeated"
-                | "squish"
-                | "produce"
-                | "flat"
-        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -462,7 +397,7 @@ impl Interpreter {
             arity,
             modifier_idx,
             quoted,
-            Self::const_str(code, target_name_idx),
+            crate::vm::vm_value_helpers::const_str(code, target_name_idx),
         ) {
             self.stack.push(result);
             return Ok(());
@@ -473,7 +408,10 @@ impl Interpreter {
             arity,
             modifier_idx,
             quoted,
-            Some(Self::const_str(code, target_name_idx)),
+            Some(crate::vm::vm_value_helpers::const_str(
+                code,
+                target_name_idx,
+            )),
         ) {
             self.stack.push(result?);
             return Ok(());
@@ -552,10 +490,10 @@ impl Interpreter {
             && arg_sources_idx.is_none()
             && !self.accessor_ref().get()
             && !self.types.registry().method_name_ever_wrapped(name.raw)
-            && !Self::scalar_early_lane_skips(name.raw)
+            && !scalar_early_lane_skips(name.raw)
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && let Some(target) = self.stack.last()
-            && Self::is_pure_scalar_receiver(target)
+            && crate::vm::vm_call_method_mut_prenative::is_pure_scalar_receiver(target)
         {
             let target = target.clone();
             if let Some(result) = self.try_env_pure_scalar_native_dispatch(
@@ -620,7 +558,7 @@ impl Interpreter {
         // A class's own `method new(*%_)` (`vm_user_new_lane`).
         if let Some(result) = self.try_user_new_early_lane(
             code,
-            Self::const_str(code, target_name_idx),
+            crate::vm::vm_value_helpers::const_str(code, target_name_idx),
             name.sym,
             arity as usize,
             modifier_idx.is_none() && !quoted,
@@ -645,7 +583,7 @@ impl Interpreter {
             && !instance_front_missed
             && let Some(result) = self.try_plain_method_early_lane(
                 code,
-                Self::const_str(code, target_name_idx),
+                crate::vm::vm_value_helpers::const_str(code, target_name_idx),
                 name.raw,
                 name.sym,
                 arity as usize,
@@ -662,8 +600,8 @@ impl Interpreter {
         crate::alloc_scope_end!(_sc_cmm_dec);
         crate::alloc_scope_named!(_sc_cmm_names, "cmm:names");
         let method_raw = name.raw;
-        let target_name: &str = Self::const_str(code, target_name_idx);
-        let modifier = modifier_idx.map(|idx| Self::const_str(code, idx));
+        let target_name: &str = crate::vm::vm_value_helpers::const_str(code, target_name_idx);
+        let modifier = modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx));
         // `rewrite_method_name` allocated a fresh `String` for the method name on
         // EVERY method call, even the overwhelmingly common no-modifier case where
         // the name is already a `&str` in the constant pool. The `_cow` variant
@@ -674,7 +612,7 @@ impl Interpreter {
         // The unrewritten name comes from the per-chunk constant-symbol table;
         // a `.!`/`.^` spelling is remembered per name, so no call pays a
         // `format!` or a re-intern.
-        let method_sym = Self::modified_method_sym(modifier, name.sym);
+        let method_sym = crate::vm::vm_call_helpers::modified_method_sym(modifier, name.sym);
         let method: &str = if modifier.is_some() {
             method_sym.as_str()
         } else {
@@ -695,13 +633,13 @@ impl Interpreter {
         // ADR-0054 S3: spread only the positions the caller wrote as `|EXPR`
         // -- decided by call-site syntax, not by a value merely evaluating to
         // a Slip (`.method(@a.Slip)` stays one argument).
-        let (args, arg_sources) = Self::spread_call_args_by_syntax_shared(
+        let (args, arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax_shared(
             code,
             raw_args,
             arg_sources_idx,
             decoded_sources,
         );
-        let args = Self::hllize_call_args(args);
+        let args = crate::vm::vm_call_helpers::hllize_call_args(args);
         // The callee reads the same names this op keeps using below: share
         // one allocation rather than cloning the vector and every name in it.
         self.dispatch
@@ -755,7 +693,7 @@ impl Interpreter {
         let target = if !vm_receiver_classify::reflects_container(method)
             && matches!(target.view(), ValueView::HashEntryRef { .. })
         {
-            Self::hash_entry_invocant(method, &target)
+            crate::vm::vm_call_method_ops::hash_entry_invocant(method, &target)
         } else {
             target
         };
@@ -798,7 +736,7 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
-        Self::metarole_render_failure(method, &target)?;
+        crate::vm::vm_render_guards::metarole_render_failure(method, &target)?;
         if super::vm_render_guards::renders_itemized_raku(method, &target) {
             let rendered = self
                 .raku_repr_with_dispatch(&target)
@@ -913,7 +851,8 @@ impl Interpreter {
         let target = if matches!(target.view(), ValueView::Instance { .. }) {
             target
         } else {
-            if let Some(n) = Self::unread_seq_elems(&target, method, &args) {
+            if let Some(n) = crate::vm::vm_seq_count_only::unread_seq_elems(&target, method, &args)
+            {
                 self.stack.push(n);
                 return Ok(());
             }
@@ -979,7 +918,7 @@ impl Interpreter {
         }
         // Receiver classification (ADR-21132 D5): a `.VAR` view keeps its
         // cell for a mutator; an itemized `Range` reads as the `Range`.
-        let target = Self::classify_mut_call_receiver(method, target);
+        let target = crate::vm::vm_receiver_classify::classify_mut_call_receiver(method, target);
         // ADR-0040 §9.2: a renderer resolves its receiver's `Proxy` elements
         // first — the third entry that needs this guard, alongside the
         // `CallMethod` opcode and `call_method_with_values_inner`. A method call
@@ -1002,7 +941,7 @@ impl Interpreter {
         // A Junction argument's autothreading is decided by the receiver's
         // candidates: a Proxy receiver is FETCHed first, as on `CallMethod`.
         let target = if args.iter().any(Value::is_junction_value)
-            && Self::proxy_receiver_fetches(&target, method)
+            && crate::vm::vm_call_method_ops::proxy_receiver_fetches(&target, method)
         {
             self.auto_fetch_proxy(&target)?
         } else {
@@ -1054,12 +993,15 @@ impl Interpreter {
         // nomination and never install the user-new lane once the plan memo
         // answers every later call (#21617).
         self.refresh_method_caches_for_generation();
-        self.caches.ctor_lane_candidate =
-            Self::ctor_lane_key(&target, &args, modifier, quoted, want_ref, method_sym)
-                .or_else(|| {
-                    Self::bless_lane_key(&target, &args, modifier, quoted, want_ref, method_sym)
-                })
-                .map(|class_sym| (class_sym, method_sym));
+        self.caches.ctor_lane_candidate = crate::vm::vm_ctor_lane::ctor_lane_key(
+            &target, &args, modifier, quoted, want_ref, method_sym,
+        )
+        .or_else(|| {
+            crate::vm::vm_bless_lane::bless_lane_key(
+                &target, &args, modifier, quoted, want_ref, method_sym,
+            )
+        })
+        .map(|class_sym| (class_sym, method_sym));
         if let Some((class_sym, lane_method)) = self.caches.ctor_lane_candidate
             && lane_method == crate::symbol::wk::new_method()
             && let Some(result) = self.try_ctor_lane(class_sym, &args)
@@ -1081,6 +1023,8 @@ impl Interpreter {
                 if let Some(plan) = &plan {
                     self.note_late_gate_site_plan(&lane_key, &target, args.len(), want_ref, plan);
                 }
+                // A `where` multi's plans hold under guards.
+                let plan = self.pick_or_rearm_method_call_plan(plan, &lane_key, &args);
                 // Hand the key's buffer back: the next call's key reuses it.
                 let mut arg_keys = lane_key.2;
                 arg_keys.clear();
@@ -1125,7 +1069,7 @@ impl Interpreter {
         // itself (ADR-19760 §6).
         if let ValueView::LazyList(ll) = target.view()
             && let Some(answer) = self.lazy_receiver_pull(
-                Self::lazy_step_receiver(&receiver, &target),
+                crate::vm::vm_array_lazy_tail::lazy_step_receiver(&receiver, &target),
                 &ll,
                 method,
                 &args,
@@ -1144,12 +1088,13 @@ impl Interpreter {
             return Ok(());
         }
         let target = if let ValueView::LazyList(ll) = target.view()
-            && let Some(env_policy) = Self::lazy_lane_reification(&ll, &target, method)
+            && let Some(env_policy) =
+                crate::vm::vm_helpers_lazy::lazy_lane_reification(&ll, &target, method)
         {
             let saved_env = self.env().clone();
             // `.head(n)` only needs the first `n` elements: pull them lazily so
             // an infinite gather does not hang.
-            let items = match Self::gather_head_bound(method, &args) {
+            let items = match crate::vm::vm_helpers_lazy::gather_head_bound(method, &args) {
                 Some(n) => self.force_lazy_list_vm_n(&ll, n)?,
                 // A strict force of an infinite list (lazy pipeline / infinite
                 // sequence / closure spec) cannot terminate: raise
@@ -1338,7 +1283,7 @@ impl Interpreter {
                 );
                 match self.call_method_all_with_fallback(&target, method, &args, skip_native) {
                     Ok(vals) => self.stack.push(Value::array(vals)),
-                    Err(e) if Self::is_method_not_found_error(&e) => {
+                    Err(e) if crate::vm::vm_call_helpers::is_method_not_found_error(&e) => {
                         self.stack.push(Value::array(vec![]))
                     }
                     Err(e) => return Err(e),
@@ -1348,7 +1293,7 @@ impl Interpreter {
                 // The class an argument-less `.?` miss is recorded for
                 // (`vm_maybe_call_miss_lane`).
                 let miss_class = (modifier == Some("?") && args.is_empty())
-                    .then(|| Self::maybe_miss_class(&target))
+                    .then(|| crate::vm::vm_maybe_call_miss_lane::maybe_miss_class(&target))
                     .flatten();
                 // A receiver-mutating built-in method answered from its row
                 // (ADR-11276 §9.23): `BagHash.add`/`remove`, the QuantHash
@@ -1385,7 +1330,9 @@ impl Interpreter {
                 // an advancing pull must not pay the general method path.
                 if modifier.is_none()
                     && !skip_native
-                    && Self::native_iterator_row_available(&target, method_sym, &args)
+                    && crate::vm::vm_native_dispatch::native_iterator_row_available(
+                        &target, method_sym, &args,
+                    )
                     && let Some(result) = self.try_native_method(&target, method_sym, &args)
                 {
                     crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "native");
@@ -1593,7 +1540,7 @@ impl Interpreter {
                         // a whitelist of methods that return fresh values (never an
                         // rw view into, nor a mutation of, the source), so the
                         // by-value `&storage` borrow is correct for the instance.
-                        if Self::is_array_storage_native_safe(method)
+                        if is_array_storage_native_safe(method)
                             && let Some(r) = self.try_native_method(&storage, method_sym, &args)
                         {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
@@ -1787,7 +1734,7 @@ impl Interpreter {
                     },
                     _ => {
                         if let Err(e) = &call_result
-                            && Self::is_method_not_found_error(e)
+                            && crate::vm::vm_call_helpers::is_method_not_found_error(e)
                         {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "callmethodmut",
@@ -1839,36 +1786,6 @@ impl Interpreter {
         let mut bytes = name.bytes();
         matches!(bytes.next(), Some(b'@') | Some(b'%'))
             && matches!(bytes.next(), Some(c) if c.is_ascii_alphabetic() || c == b'_')
-    }
-
-    /// Non-mutating, non-rw-view list methods that are safe to dispatch on an
-    /// `is Array` instance's backing storage via `try_native_method` (which
-    /// borrows the storage immutably and returns a fresh value). Excludes:
-    /// `map`/`first`/`minmax` (handled by their own helpers above), `grep` (its
-    /// result shares rw element cells with the source — `for @s.grep { $_++ }`
-    /// must write back), and the mutating methods (`splice`/`ASSIGN-POS`/
-    /// `DELETE-POS`/`BIND-POS`), which must update the instance via the fallback.
-    fn is_array_storage_native_safe(method: &str) -> bool {
-        matches!(
-            method,
-            "sort"
-                | "reverse"
-                | "rotate"
-                | "unique"
-                | "squish"
-                | "flat"
-                | "join"
-                | "elems"
-                | "end"
-                | "List"
-                | "Array"
-                | "Seq"
-                | "Slip"
-                | "AT-POS"
-                | "EXISTS-POS"
-                | "head"
-                | "tail"
-        )
     }
 
     /// The simple array mutators (`push`/`pop`/`shift`/`unshift`/`append`/`prepend`,
@@ -1930,4 +1847,106 @@ impl Interpreter {
         }
         updated_instance
     }
+}
+
+/// The invocant of a `.&sub(...)` call is always bound positionally to the
+/// sub's first parameter, even when it is a literal colonpair (`:42foo.&f`).
+/// A bare `Pair` in an argument list is otherwise splatted into a
+/// named argument, so containerize a Pair invocant into a positional
+/// `ValuePair` (the same conversion `OpCode::ContainerizePair` performs).
+fn invocant_as_positional(target: Value) -> Value {
+    match target.view() {
+        ValueView::Pair(k, v) => Value::value_pair(Value::str(k.clone()), v.clone()),
+        _ => target,
+    }
+}
+
+/// Derive the method name for an indirect call `$obj.$name`. A **type
+/// object** used as the name specifier (`$string.$type` with `$type = Int`)
+/// dispatches the method named by its short name (`.Int`), so use that name
+/// rather than the type object's gist (`(Int)`). Any other value falls back
+/// to its string form (mutsu treats a plain `Str` as a method name).
+pub(super) fn dynamic_method_name(name_val: &Value) -> String {
+    match name_val.view() {
+        ValueView::Package(name) => name.resolve(),
+        _ => name_val.to_string_value(),
+    }
+}
+
+/// Method names a branch between the top of `exec_call_method_mut_op_impl`
+/// and its env-pure gate inspects by name for receivers of every kind (or
+/// whose receiver test is not obviously closed to a plain scalar), so the
+/// early scalar lane leaves them to the full path. Over-listing only costs
+/// a missed shortcut.
+// Cost: O(1).
+pub(super) fn scalar_early_lane_skips(method: &str) -> bool {
+    matches!(
+        method,
+        "raku"
+            | "gist"
+            | "say"
+            | "note"
+            | "put"
+            | "print"
+            | "VAR"
+            | "WHAT"
+            | "^name"
+            | "substr-rw"
+            | "subbuf-rw"
+            | "BIND-KEY"
+            | "value"
+            | "ACCEPTS"
+            | "combinations"
+            | "int-bounds"
+            | "message"
+            | "freeze"
+            | "so"
+            | "not"
+            | "Bool"
+            | "pairs"
+            | "antipairs"
+            | "kv"
+            | "cache"
+            | "List"
+            | "list"
+            | "values"
+            | "skip"
+            | "rotor"
+            | "batch"
+            | "unique"
+            | "repeated"
+            | "squish"
+            | "produce"
+            | "flat"
+    )
+}
+
+/// Non-mutating, non-rw-view list methods that are safe to dispatch on an
+/// `is Array` instance's backing storage via `try_native_method` (which
+/// borrows the storage immutably and returns a fresh value). Excludes:
+/// `map`/`first`/`minmax` (handled by their own helpers above), `grep` (its
+/// result shares rw element cells with the source — `for @s.grep { $_++ }`
+/// must write back), and the mutating methods (`splice`/`ASSIGN-POS`/
+/// `DELETE-POS`/`BIND-POS`), which must update the instance via the fallback.
+fn is_array_storage_native_safe(method: &str) -> bool {
+    matches!(
+        method,
+        "sort"
+            | "reverse"
+            | "rotate"
+            | "unique"
+            | "squish"
+            | "flat"
+            | "join"
+            | "elems"
+            | "end"
+            | "List"
+            | "Array"
+            | "Seq"
+            | "Slip"
+            | "AT-POS"
+            | "EXISTS-POS"
+            | "head"
+            | "tail"
+    )
 }

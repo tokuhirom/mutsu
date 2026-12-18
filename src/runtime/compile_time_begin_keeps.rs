@@ -4,7 +4,6 @@
 //! (stores `&name`, hands it on, or makes a closure that calls it) stays in
 //! the prologue.
 
-use super::*;
 use crate::ast::{Expr, Stmt};
 
 /// The `Routine` methods whose result is a plain value that holds no routine
@@ -68,109 +67,108 @@ fn plain_value_read(expr: &Expr) -> bool {
     }
 }
 
-impl Interpreter {
-    /// Whether `body`, a nested `BEGIN`'s, could keep one of `subs`, routines
-    /// of its scopes it installs for its run only, past the run: it takes
-    /// `&name` as a value, or makes a closure that calls one (#20166). A call
-    /// through the code object (`&name(...)`) and a read-only method chain
-    /// that ends in a plain value (`&name.candidates.elems`) outside a
-    /// closure keep nothing, as a plain call does not.
-    ///
-    /// A statement `&name.method(...)` for a `(name, method)` of
-    /// `changeable` keeps nothing either: the routine has a static
-    /// prototype, which takes the change after the run (ADR-20879 R1). A
-    /// `wrap` handle names the chain by the routine's name and the handle's
-    /// id, which the run's routine carries; `add_dispatchee` returns the
-    /// routine, which the statement drops.
-    // Cost: O(n), n = size of `body`.
-    pub(super) fn keeps_scope_routine(
-        body: &[Stmt],
-        subs: &[String],
-        changeable: &[(String, &str)],
-    ) -> bool {
-        struct Keeps<'a> {
-            subs: &'a [String],
-            changeable: &'a [(String, &'a str)],
-            closures: usize,
-            found: bool,
-            /// The next expression visited is the callee of `&name(...)`,
-            /// which the walk visits first.
-            callee: bool,
-        }
-        impl Keeps<'_> {
-            fn named(&self, name: &str) -> bool {
-                self.subs.iter().any(|sub| sub == name)
-            }
-        }
-        impl<'ast> crate::ast_visit::Visit<'ast> for Keeps<'_> {
-            fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-                // `&name.wrap(...)` / `&name.add_dispatchee(...)` as a
-                // statement: only its arguments can keep anything.
-                if self.closures == 0
-                    && let Stmt::Expr(Expr::MethodCall { target, name, args, modifier: None, .. }) = stmt
-                    && let Expr::CodeVar(routine) = target.as_ref()
-                    && self
-                        .changeable
-                        .iter()
-                        .any(|(known, method)| known == routine && name.with_str(|n| n == *method))
-                {
-                    for arg in args {
-                        self.visit_expr(arg);
-                    }
-                    return;
-                }
-                let closure = matches!(stmt, Stmt::SubDecl { .. });
-                self.closures += usize::from(closure);
-                if !self.found {
-                    crate::ast_visit::walk_stmt(self, stmt);
-                }
-                self.closures -= usize::from(closure);
-            }
-            fn visit_expr(&mut self, expr: &'ast Expr) {
-                let callee = std::mem::take(&mut self.callee);
-                match expr {
-                    Expr::CodeVar(_) if callee => {}
-                    Expr::CodeVar(name) if self.named(name) => self.found = true,
-                    Expr::Call { name, .. } if self.closures > 0 && self.named(&name.resolve()) => {
-                        self.found = true;
-                    }
-                    // `&name(...)` outside a closure: the call's result, as
-                    // `name(...)`.
-                    Expr::CallOn { target, .. }
-                        if self.closures == 0 && matches!(target.as_ref(), Expr::CodeVar(_)) =>
-                    {
-                        self.callee = true;
-                    }
-                    // A plain value read off `&name`: the chain has no
-                    // arguments, so nothing else is in it.
-                    _ if self.closures == 0 && plain_value_read(expr) => return,
-                    _ => {}
-                }
-                let closure = matches!(
-                    expr,
-                    Expr::Block(_)
-                        | Expr::AnonSub { .. }
-                        | Expr::AnonSubParams { .. }
-                        | Expr::Lambda { .. }
-                        | Expr::WhateverCurry(..)
-                );
-                self.closures += usize::from(closure);
-                if !self.found {
-                    crate::ast_visit::walk_expr(self, expr);
-                }
-                self.closures -= usize::from(closure);
-            }
-        }
-        let mut keeps = Keeps {
-            subs,
-            changeable,
-            closures: 0,
-            found: false,
-            callee: false,
-        };
-        for stmt in body {
-            crate::ast_visit::Visit::visit_stmt(&mut keeps, stmt);
-        }
-        keeps.found
+
+/// Whether `body`, a nested `BEGIN`'s, could keep one of `subs`, routines
+/// of its scopes it installs for its run only, past the run: it takes
+/// `&name` as a value, or makes a closure that calls one (#20166). A call
+/// through the code object (`&name(...)`) and a read-only method chain
+/// that ends in a plain value (`&name.candidates.elems`) outside a
+/// closure keep nothing, as a plain call does not.
+///
+/// A statement `&name.method(...)` for a `(name, method)` of
+/// `changeable` keeps nothing either: the routine has a static
+/// prototype, which takes the change after the run (ADR-20879 R1). A
+/// `wrap` handle names the chain by the routine's name and the handle's
+/// id, which the run's routine carries; `add_dispatchee` returns the
+/// routine, which the statement drops.
+// Cost: O(n), n = size of `body`.
+pub(super) fn keeps_scope_routine(
+    body: &[Stmt],
+    subs: &[String],
+    changeable: &[(String, &str)],
+) -> bool {
+    struct Keeps<'a> {
+        subs: &'a [String],
+        changeable: &'a [(String, &'a str)],
+        closures: usize,
+        found: bool,
+        /// The next expression visited is the callee of `&name(...)`,
+        /// which the walk visits first.
+        callee: bool,
     }
+    impl Keeps<'_> {
+        fn named(&self, name: &str) -> bool {
+            self.subs.iter().any(|sub| sub == name)
+        }
+    }
+    impl<'ast> crate::ast_visit::Visit<'ast> for Keeps<'_> {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            // `&name.wrap(...)` / `&name.add_dispatchee(...)` as a
+            // statement: only its arguments can keep anything.
+            if self.closures == 0
+                && let Stmt::Expr(Expr::MethodCall { target, name, args, modifier: None, .. }) = stmt
+                && let Expr::CodeVar(routine) = target.as_ref()
+                && self
+                    .changeable
+                    .iter()
+                    .any(|(known, method)| known == routine && name.with_str(|n| n == *method))
+            {
+                for arg in args {
+                    self.visit_expr(arg);
+                }
+                return;
+            }
+            let closure = matches!(stmt, Stmt::SubDecl { .. });
+            self.closures += usize::from(closure);
+            if !self.found {
+                crate::ast_visit::walk_stmt(self, stmt);
+            }
+            self.closures -= usize::from(closure);
+        }
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            let callee = std::mem::take(&mut self.callee);
+            match expr {
+                Expr::CodeVar(_) if callee => {}
+                Expr::CodeVar(name) if self.named(name) => self.found = true,
+                Expr::Call { name, .. } if self.closures > 0 && self.named(&name.resolve()) => {
+                    self.found = true;
+                }
+                // `&name(...)` outside a closure: the call's result, as
+                // `name(...)`.
+                Expr::CallOn { target, .. }
+                    if self.closures == 0 && matches!(target.as_ref(), Expr::CodeVar(_)) =>
+                {
+                    self.callee = true;
+                }
+                // A plain value read off `&name`: the chain has no
+                // arguments, so nothing else is in it.
+                _ if self.closures == 0 && plain_value_read(expr) => return,
+                _ => {}
+            }
+            let closure = matches!(
+                expr,
+                Expr::Block(_)
+                    | Expr::AnonSub { .. }
+                    | Expr::AnonSubParams { .. }
+                    | Expr::Lambda { .. }
+                    | Expr::WhateverCurry(..)
+            );
+            self.closures += usize::from(closure);
+            if !self.found {
+                crate::ast_visit::walk_expr(self, expr);
+            }
+            self.closures -= usize::from(closure);
+        }
+    }
+    let mut keeps = Keeps {
+        subs,
+        changeable,
+        closures: 0,
+        found: false,
+        callee: false,
+    };
+    for stmt in body {
+        crate::ast_visit::Visit::visit_stmt(&mut keeps, stmt);
+    }
+    keeps.found
 }

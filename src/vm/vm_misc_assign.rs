@@ -304,7 +304,9 @@ impl Interpreter {
                     let new_val = crate::runtime::utils::coerce_to_array(val.clone());
                     if let ValueView::Array(new_gc, kind) = new_val.view() {
                         if !crate::gc::Gc::ptr_eq(&old_gc, &new_gc) {
-                            Self::array_inplace_reassign(&old_gc, &new_gc, kind);
+                            crate::vm::vm_var_assign_ops::array_inplace_reassign(
+                                &old_gc, &new_gc, kind,
+                            );
                         }
                         true
                     } else {
@@ -315,7 +317,7 @@ impl Interpreter {
                     let new_val = crate::runtime::utils::coerce_to_hash(val.clone());
                     if let ValueView::Hash(new_gc) = new_val.view() {
                         if !crate::gc::Gc::ptr_eq(&old_gc, &new_gc) {
-                            Self::hash_inplace_reassign(&old_gc, &new_gc);
+                            crate::vm::vm_var_assign_ops::hash_inplace_reassign(&old_gc, &new_gc);
                         }
                         true
                     } else {
@@ -385,7 +387,9 @@ impl Interpreter {
             let is_mix = current
                 .as_ref()
                 .and_then(|v| self.element_constraint_for(&name, v))
-                .and_then(|s| Self::quant_hash_trait_from_constraint(s.as_str()))
+                .and_then(|s| {
+                    crate::vm::vm_var_assign_ops::quant_hash_trait_from_constraint(s.as_str())
+                })
                 == Some("Mix");
             if is_mix && current.is_some_and(|current| !current.is_nil()) {
                 return Err(RuntimeError::assignment_ro(None));
@@ -578,7 +582,8 @@ impl Interpreter {
                 if shape.len() == 1 && !assigned_has_own_shape {
                     let items = runtime::value_to_list(&assigned);
                     let item_count = items.len();
-                    let mut shaped_items: Vec<Value> = Self::shaped_assign_items(items, shape[0])?;
+                    let mut shaped_items: Vec<Value> =
+                        crate::vm::vm_var_assign_ops::shaped_assign_items(items, shape[0])?;
                     if item_count < shape[0] {
                         shaped_items.resize(shape[0], Value::NIL);
                     }
@@ -639,7 +644,10 @@ impl Interpreter {
             }
             assigned
         } else {
-            Self::itemize_scalar_store(&name, Self::normalize_scalar_assignment_value(raw_val))
+            Self::itemize_scalar_store(
+                &name,
+                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_val),
+            )
         };
         val = self.apply_attr_container_element_type(&name, val, false)?;
         if val.is_nil()
@@ -648,7 +656,10 @@ impl Interpreter {
             val = def.clone();
         } else if val.is_nil()
             && !name.starts_with(['@', '%', '&'])
-            && let Some(def) = self.env().get(&name).and_then(Self::container_cell_default)
+            && let Some(def) = self
+                .env()
+                .get(&name)
+                .and_then(crate::vm::vm_helpers::container_cell_default)
         {
             // An alias of another container: its default, carried on the cell,
             // is what the Nil decays to (#9831).
@@ -879,7 +890,7 @@ impl Interpreter {
         }
         // Circular hash reference fixup
         if name.starts_with('%') {
-            Self::fixup_circular_hash_refs(&mut val, &old_hash_arc);
+            crate::vm::vm_var_assign_ops::fixup_circular_hash_refs(&mut val, &old_hash_arc);
             // Also update the Dup'd copy on the stack (if any) so that the
             // expression result also has the circular reference.
             if let Some(old_ptr) = old_hash_arc
@@ -900,7 +911,7 @@ impl Interpreter {
         }
         // Circular array reference fixup
         if name.starts_with('@') {
-            Self::fixup_circular_array_refs(&mut val, &old_array_arc);
+            crate::vm::vm_var_assign_ops::fixup_circular_array_refs(&mut val, &old_array_arc);
             if let Some(old_ptr) = old_array_arc
                 && let Some(stack_top) = self.stack.last_mut()
                 && let ValueView::Array(stack_arc, _) = stack_top.view()
@@ -927,25 +938,29 @@ impl Interpreter {
             && !crate::gc::Gc::ptr_eq(old_gc, &new_gc)
         {
             let new_gc = new_gc.clone();
-            val = Self::hash_inplace_reassign(old_gc, &new_gc);
+            val = crate::vm::vm_var_assign_ops::hash_inplace_reassign(old_gc, &new_gc);
         } else if let Some(old_gc) = &inplace_old_array
             && let ValueView::Array(new_gc, kind) = val.view()
             && !crate::gc::Gc::ptr_eq(old_gc, &new_gc)
         {
             let (new_gc, kind) = (new_gc.clone(), kind);
-            val = Self::array_inplace_reassign(old_gc, &new_gc, kind);
+            val = crate::vm::vm_var_assign_ops::array_inplace_reassign(old_gc, &new_gc, kind);
         } else if let Some(cell) = &inplace_container_cell {
             // A celled `@`/`%` aggregate (`(state @foo) = @bar`): store through
             // the cell with the inner container's identity preserved (contents
             // copied — `=` copy semantics — so a later `@foo[0]++` cannot reach
             // the RHS source array), and keep the CELL installed in env/locals.
-            Self::cell_store_preserving_container_identity(&name, cell, &val);
+            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                &name, cell, &val,
+            );
             let cell_val = Value::container_ref(cell.clone());
             self.update_local_if_exists(code, &name, &cell_val);
             self.set_env_with_main_alias(&name, cell_val);
             self.sync_anon_state_value(&name, &val);
             self.stack
-                .push(Self::itemize_scalar_assign_result(&name, val));
+                .push(crate::vm::vm_run_loop::itemize_scalar_assign_result(
+                    &name, val,
+                ));
             return Ok(());
         } else if inplace_old_array.is_none()
             && inplace_old_hash.is_none()
@@ -959,7 +974,7 @@ impl Interpreter {
             // (`$!io and @ch = @!ahead`) adopted the RHS backing `Gc`, so a
             // later `@ch.append` leaked into the attribute (Text::CSV
             // `@!ahead` corruption after a skip_empty_rows recursion).
-            val = Self::detach_shared_container(val);
+            val = crate::vm::vm_var_assign_ops::detach_shared_container(val);
         }
         self.update_local_if_exists(code, &name, &val);
         // NB: when `name` is a file-scope `my` of the running routine's own
@@ -1034,7 +1049,9 @@ impl Interpreter {
         // the local-var path). Covers package-qualified / global scalars
         // (`@z = ($Foo::c = 3, 4)` -> `((3,4),)`). `@`/`%`/`&` keep their value.
         self.stack
-            .push(Self::itemize_scalar_assign_result(&name, val));
+            .push(crate::vm::vm_run_loop::itemize_scalar_assign_result(
+                &name, val,
+            ));
         Ok(())
     }
 
@@ -1080,25 +1097,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// `named_arg`: the VarRef is the value of a named argument, which the
-    /// next op (`MakeNamedArg`) captures as the variable's cell, so the
-    /// declared type no binder will read is left unresolved.
-    /// Whether `slot` is a readonly multi-parameter `for` loop parameter's
-    /// hidden slot (`__mutsu_for_mparam_N`) holding a plain value.
-    // Cost: O(1).
-    fn readonly_for_param_slot_value(code: &CompiledCode, slot: u32, locals: &[Value]) -> bool {
-        code.binding_descs
-            .get(slot as usize)
-            .is_some_and(|d| d.flags.readonly_loop_param())
-            && code
-                .locals
-                .get(slot as usize)
-                .is_some_and(|n| n.starts_with("__mutsu_for_mparam_"))
-            && locals
-                .get(slot as usize)
-                .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
-    }
-
     pub(super) fn exec_wrap_var_ref_op(
         &mut self,
         code: &CompiledCode,
@@ -1126,7 +1124,7 @@ impl Interpreter {
         // to its hidden slot: the value is what a callee or a Pair receives.
         // Capturing a cell for it would put the hidden name in the env while
         // the loop body keeps reading the slot (ADR-0097 §15).
-        if Self::readonly_for_param_slot_value(code, slot, &self.locals) {
+        if readonly_for_param_slot_value(code, slot, &self.locals) {
             return;
         }
         let sym = code.const_sym(name_idx);
@@ -1512,4 +1510,23 @@ impl Interpreter {
         *self.stack.last_mut().unwrap() = int_val;
         Ok(())
     }
+}
+
+/// `named_arg`: the VarRef is the value of a named argument, which the
+/// next op (`MakeNamedArg`) captures as the variable's cell, so the
+/// declared type no binder will read is left unresolved.
+/// Whether `slot` is a readonly multi-parameter `for` loop parameter's
+/// hidden slot (`__mutsu_for_mparam_N`) holding a plain value.
+// Cost: O(1).
+fn readonly_for_param_slot_value(code: &CompiledCode, slot: u32, locals: &[Value]) -> bool {
+    code.binding_descs
+        .get(slot as usize)
+        .is_some_and(|d| d.flags.readonly_loop_param())
+        && code
+            .locals
+            .get(slot as usize)
+            .is_some_and(|n| n.starts_with("__mutsu_for_mparam_"))
+        && locals
+            .get(slot as usize)
+            .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
 }

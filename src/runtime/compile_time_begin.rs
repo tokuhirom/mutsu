@@ -150,11 +150,11 @@ impl Interpreter {
         // TODO: keep both forms for those too.
         if replay_unsafe
             && ((!unit.wants_value && !unit.both_forms)
-                || (Self::begin_declares_one_var(begin)
-                    && Self::begin_declared_vars(begin, true).is_empty())
+                || (crate::runtime::compile_time_begin_pad::begin_declares_one_var(begin)
+                    && crate::runtime::compile_time_begin_pad::begin_declared_vars(begin, true).is_empty())
                 || (unit.nested
-                    && !Self::begin_declares_one_var(begin)
-                    && !Self::begin_declared_vars(begin, true).is_empty()))
+                    && !crate::runtime::compile_time_begin_pad::begin_declares_one_var(begin)
+                    && !crate::runtime::compile_time_begin_pad::begin_declared_vars(begin, true).is_empty()))
         {
             return not_taken("a module's replay-unsafe BEGIN declares or gives a value");
         }
@@ -173,7 +173,7 @@ impl Interpreter {
         // So are the lexical pragmas of those scopes (`use fatal`), which
         // apply to the body as they apply to the rest of their scope.
         let token_begin = program_nested
-            .then(|| Self::begin_with_scope_tokens(begin, unit.scope_pragmas, unit.scope_tokens))
+            .then(|| crate::runtime::compile_time_begin_tokens::begin_with_scope_tokens(begin, unit.scope_pragmas, unit.scope_tokens))
             .flatten();
         // One the pragmas cannot be repeated ahead of: an expression-form
         // `BEGIN`, or a bare one that declares into its scope, whose
@@ -186,7 +186,7 @@ impl Interpreter {
             return not_taken("a pragma of its scope cannot be repeated ahead of it");
         }
         let redeclared_tokens = if token_begin.is_some() {
-            Self::redeclared_scope_tokens(unit.scope_tokens)
+            crate::runtime::compile_time_begin_tokens::redeclared_scope_tokens(unit.scope_tokens)
         } else {
             Vec::new()
         };
@@ -203,10 +203,10 @@ impl Interpreter {
         // the variable is new there, so it starts plain and reaches nothing
         // of the scopes around it (ADR-20414). A `Str.AST` unit's nested one
         // waits.
-        let declares = if nested && (!program_nested || unit.wants_value || !Self::begin_declares_one_var(begin)) {
+        let declares = if nested && (!program_nested || unit.wants_value || !crate::runtime::compile_time_begin_pad::begin_declares_one_var(begin)) {
             Vec::new()
         } else {
-            Self::begin_declared_vars(begin, is_unit_own_parse())
+            crate::runtime::compile_time_begin_pad::begin_declared_vars(begin, is_unit_own_parse())
         };
         // A `Str.AST` unit lowers its declaration through RakuAST, whose
         // shape the code element's alias does not reach: such a `BEGIN`
@@ -221,10 +221,10 @@ impl Interpreter {
         let declared_type = if declares.is_empty() {
             None
         } else {
-            Self::begin_declared_type(begin)
+            crate::runtime::compile_time_begin_pad::begin_declared_type(begin)
         };
         // The names the run assigns them under (a code element's alias).
-        let declares_run: Vec<String> = declares.iter().map(|name| Self::declared_run_name(name)).collect();
+        let declares_run: Vec<String> = declares.iter().map(|name| crate::runtime::compile_time_begin_pad::declared_run_name(name)).collect();
         // A nested one reaches the plain `my` variables of the scopes around
         // it, by the parser's table (ADR-18342 amendment 1): a parse-time
         // copy, whose value its ran mark replays as a `BEGIN` where it stood,
@@ -294,7 +294,7 @@ impl Interpreter {
         // own. (One the unit declares at its top level is checked below,
         // against the parser's state.)
         let caller_var = |name: &str| {
-            (!nested || (scope_var(name).is_none() && Self::ordinary_var_name(name)))
+            (!nested || (scope_var(name).is_none() && crate::runtime::compile_time_begin_pad::ordinary_var_name(name)))
                 && (self.env.get(name).is_some() || self.caller_local_slot(name).is_some())
         };
         // A routine, package or term a scope around a program's nested one
@@ -414,7 +414,7 @@ impl Interpreter {
                 && (is_unit_own_parse() || is_eval_parse() || is_ast_unit_parse())
                 && parsing_packages.is_empty()
                 && !unit.inner_names.iter().any(|inner| inner == name)
-                && Self::is_no_strict_auto_name(name)
+                && crate::runtime::pragma_strict::is_no_strict_auto_name(name)
         };
         // `$Pkg::x` of a plain `our $x` of a package the unit finished ahead
         // of the `BEGIN` (ADR-20414 B1): the package's stash entry, which the
@@ -547,7 +547,7 @@ impl Interpreter {
         let suspended = crate::parser::unit_state::suspend();
         let compose_lowered = match compose {
             Some((decl, _, _)) => match crate::rakuast::frontend::finish_composed_unit(
-                vec![Self::static_body_decl(decl)],
+                vec![crate::runtime::compile_time_sub::static_body_decl(decl)],
                 &compose_operators,
             ) {
                 Ok(lowered) => Some(lowered),
@@ -559,7 +559,7 @@ impl Interpreter {
         // is (`parse_compilation_unit_of`); the phaser alone needs nothing of
         // the rest of the unit to lower, since a closed body names none of it.
         let lowered = crate::rakuast::frontend::finish_unit(vec![token_begin.as_ref().unwrap_or(begin).clone()])
-            .map(|lowered| Self::begin_declaration_as_assignment(lowered, &declares));
+            .map(|lowered| crate::runtime::compile_time_begin_pad::begin_declaration_as_assignment(lowered, &declares));
         let closed = match lowered.as_deref() {
             Ok([Stmt::Phaser { body, bare, .. }]) => {
                 crate::runtime::begin_prologue::begin_body_core_names(body, *bare, &reach)
@@ -719,9 +719,9 @@ impl Interpreter {
                 if !scope_routines.contains(&name) {
                     scope_routines.push(name.clone());
                 }
-                Self::analyze_parse_time_sub(decl, &scope_sub_var, &body_sub, &routine_type)
+                crate::runtime::compile_time_sub::analyze_parse_time_sub(decl, &scope_sub_var, &body_sub, &routine_type)
             } else {
-                Self::analyze_parse_time_sub(decl, &sub_unit_var, &unit_sub, &routine_type)
+                crate::runtime::compile_time_sub::analyze_parse_time_sub(decl, &sub_unit_var, &unit_sub, &routine_type)
             };
             let Some((lowered, reached)) = analyzed
             else {
@@ -910,10 +910,10 @@ impl Interpreter {
                                     ))],
                                 ),
                                 _ if !name.starts_with(['@', '%']) => {
-                                    Self::param_begin_time_value(type_constraint.as_deref())
+                                    crate::runtime::compile_time_begin_pad::param_begin_time_value(type_constraint.as_deref())
                                 }
                                 Some(ty) => self.typed_begin_start(name, ty),
-                                None => Self::parse_time_var_start(name),
+                                None => crate::runtime::compile_time_begin_pad::parse_time_var_start(name),
                             })
                         }
                         _ => None,
@@ -931,13 +931,13 @@ impl Interpreter {
                     || ast_unit
                     || declares_run.contains(name)
                 {
-                    left.unwrap_or_else(|| Self::parse_time_var_start(name))
+                    left.unwrap_or_else(|| crate::runtime::compile_time_begin_pad::parse_time_var_start(name))
                 } else {
                     // The program's unit pad (ADR-20166 §2.1): the variable's
                     // own container, which the unit adopts when it runs (the
                     // parser's replay binds it), so what a closure made here
                     // captures is the variable the program writes.
-                    left.unwrap_or_else(|| Self::unit_pad_container(name))
+                    left.unwrap_or_else(|| crate::runtime::compile_time_begin_pad::unit_pad_container(name))
                 };
                 // An `our` scalar's container is its stash entry too, which
                 // the run reaches as `$GLOBAL::x` (ADR-20414 B1).
@@ -986,7 +986,7 @@ impl Interpreter {
                 // (`$_.VAR.name` in a `will begin`), as the run's does. An
                 // array's or a hash's is the aggregate's descriptor (#20883).
                 crate::value::name_container_cell(&start, name);
-                Self::name_pad_aggregate(&start, name);
+                crate::runtime::compile_time_begin_pad::name_pad_aggregate(&start, name);
                 (name.clone(), self.env.insert(name.clone(), start))
             })
             .collect();
@@ -1045,7 +1045,7 @@ impl Interpreter {
             .collect();
         if !scope_routines.is_empty()
             && let Stmt::Phaser { body, .. } = begin
-            && Self::keeps_scope_routine(body, &scope_routines, &changeable)
+            && crate::runtime::compile_time_begin_keeps::keeps_scope_routine(body, &scope_routines, &changeable)
         {
             drop(suspended);
             return not_taken("it keeps a routine of its scope past its run");
@@ -1151,7 +1151,7 @@ impl Interpreter {
         // The program's top-level one also has its own `$_`, in its static
         // state: a fresh container (ADR-20414).
         if !nested && is_unit_own_parse() {
-            self.env.insert("_".to_string(), Self::unit_pad_container("_"));
+            self.env.insert("_".to_string(), crate::runtime::compile_time_begin_pad::unit_pad_container("_"));
         }
         // The unit's `require` stubs are lexicals of its pad: bound for the
         // run where no package of that name resolves, taken away after it.
@@ -1224,7 +1224,7 @@ impl Interpreter {
             .iter()
             .map(|(name, key)| {
                 let entry = self.get_our_var(key).unwrap_or_else(|| {
-                    let entry = Self::unit_pad_container(name);
+                    let entry = crate::runtime::compile_time_begin_pad::unit_pad_container(name);
                     crate::value::name_container_cell(&entry, name);
                     self.set_our_var(key.clone(), entry.clone());
                     entry

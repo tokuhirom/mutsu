@@ -25,7 +25,7 @@ impl Interpreter {
                 (&right, &left)
             };
             self.stack
-                .push(Value::truth(Self::element_matches_value(element, other)));
+                .push(Value::truth(element_matches_value(element, other)));
             return;
         }
         // Bit 4: an operand is a call that may hand back a container (a Block
@@ -36,14 +36,13 @@ impl Interpreter {
             && (matches!(left.view(), ValueView::ContainerRef(_))
                 || matches!(right.view(), ValueView::ContainerRef(_)))
         {
-            let result = Self::containers_same_slot(&left, &right)
-                || Self::containers_same_slot(&right, &left);
+            let result = containers_same_slot(&left, &right) || containers_same_slot(&right, &left);
             self.stack.push(Value::truth(result));
             return;
         }
         let flags = flags & 3;
         let any_fresh = flags != 0;
-        let result = if any_fresh && Self::is_value_non_reference(&left, &right) {
+        let result = if any_fresh && is_value_non_reference(&left, &right) {
             // A fresh container (e.g. from `[$x][0]`) holding a non-reference
             // value can never be the same container as any other expression.
             false
@@ -51,78 +50,6 @@ impl Interpreter {
             crate::runtime::utils::values_same_object(&left, &right)
         };
         self.stack.push(Value::truth(result));
-    }
-
-    /// Compare an indexed operand with an already evaluated value. A deferred
-    /// path or a live Scalar has identity of its own. A cell standing for a
-    /// bound value contributes that value's identity instead.
-    // Cost: O(p) to follow a deferred path of p steps, plus value identity.
-    fn element_matches_value(element: &Value, other: &Value) -> bool {
-        let deferred = matches!(element.view(), ValueView::HashEntryRef { .. });
-        let bound = if deferred {
-            element
-                .hash_entry_locate()
-                .and_then(|slot| slot.peek())
-                .and_then(|value| Self::bound_value_of_element(&value))
-        } else {
-            Self::bound_value_of_element(element)
-        };
-        let other_has_container = matches!(
-            other.view(),
-            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } | ValueView::Scalar(_)
-        );
-        if let Some(value) = bound {
-            return !other_has_container
-                && crate::runtime::utils::values_same_object(&value, other);
-        }
-        if deferred && !other_has_container {
-            return false;
-        }
-        if deferred || element.is_container_ref() || other_has_container {
-            return Self::containers_same_slot(element, other);
-        }
-        crate::runtime::utils::values_same_object(element, other)
-    }
-
-    /// Returns `true` when **both** values are simple, non-reference
-    /// types where stack copies can never carry container identity
-    /// (Int, Str, Bool, Nil, Rat, …).
-    ///
-    /// Note: `Package` is NOT included because type objects are singletons —
-    /// two variables holding the same Package should be considered `=:=`.
-    /// The sole exception is the `Any` type object: it is the seed of every
-    /// uninitialized untyped scalar (PLAN 8.5 step 3), so a fresh container
-    /// holding it must not compare identical to another Any-holding read —
-    /// exactly how the old Nil seed behaved on this path.
-    /// `Nil` IS included: two *variable/element reads* both yielding Nil are
-    /// distinct containers (uninitialized scalars store Nil pre-PLAN-8.5-step-3),
-    /// so they must not compare identical. The `X =:= Nil` literal form is
-    /// compiled with `flags == 0` instead (see `compile_binary`'s `=:=` arm),
-    /// which routes to object identity, where Nil is Nil.
-    fn is_value_non_reference(left: &Value, right: &Value) -> bool {
-        fn is_non_ref(v: &Value) -> bool {
-            if v.is_any_type_object() {
-                return true;
-            }
-            matches!(
-                v.view(),
-                ValueView::Int(_)
-                    | ValueView::BigInt(_)
-                    | ValueView::Num(_)
-                    | ValueView::Str(_)
-                    | ValueView::Bool(_)
-                    | ValueView::Nil
-                    | ValueView::Rat(..)
-                    | ValueView::FatRat(..)
-                    | ValueView::BigRat(..)
-                    | ValueView::Complex(..)
-                    | ValueView::Whatever
-                    | ValueView::HyperWhatever
-                    | ValueView::Enum { .. }
-                    | ValueView::Version { .. }
-            )
-        }
-        is_non_ref(left) && is_non_ref(right)
     }
 
     /// Container identity (`=:=`) when both operands are named variables.
@@ -138,8 +65,8 @@ impl Interpreter {
     ) {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let left_name = Self::const_str(code, left_name_idx);
-        let right_name = Self::const_str(code, right_name_idx);
+        let left_name = crate::vm::vm_value_helpers::const_str(code, left_name_idx);
+        let right_name = crate::vm::vm_value_helpers::const_str(code, right_name_idx);
 
         // Both names hold the SAME shared cell in their own local slots (two
         // light-bound `is rw` or sigilless parameters given one variable):
@@ -299,7 +226,7 @@ impl Interpreter {
     pub(super) fn exec_container_eq_deconted_op(&mut self, code: &CompiledCode, name_idx: u32) {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let denotes_container = if crate::runtime::term_names::term_spelling(name).is_some() {
             self.sigilless_denotes_scalar_container(code, name)
         } else {
@@ -439,8 +366,8 @@ impl Interpreter {
     ) {
         let _right = self.stack.pop().unwrap();
         let _left = self.stack.pop().unwrap();
-        let left_source = Self::const_str(code, left_name_idx);
-        let right_source = Self::const_str(code, right_name_idx);
+        let left_source = crate::vm::vm_value_helpers::const_str(code, left_name_idx);
+        let right_source = crate::vm::vm_value_helpers::const_str(code, right_name_idx);
 
         // Same cell `Arc` at both slots → same container.
         let left_elem = self.raw_element_at_encoded(left_source);
@@ -464,8 +391,7 @@ impl Interpreter {
     pub(super) fn exec_container_eq_raw_op(&mut self) {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let result =
-            Self::containers_same_slot(&left, &right) || Self::containers_same_slot(&right, &left);
+        let result = containers_same_slot(&left, &right) || containers_same_slot(&right, &left);
         self.stack.push(Value::truth(result));
     }
 
@@ -503,59 +429,8 @@ impl Interpreter {
                 || (a.hash_entry_locate().is_some() && b.hash_entry_locate().is_some())
         };
         let result = shares_container(&left, &right)
-            && (Self::containers_same_slot(&left, &right)
-                || Self::containers_same_slot(&right, &left));
+            && (containers_same_slot(&left, &right) || containers_same_slot(&right, &left));
         self.stack.push(Value::truth(result));
-    }
-
-    /// Check if two raw container values (HashEntryRef)
-    /// point to the same hash slot.
-    fn containers_same_slot(a: &Value, b: &Value) -> bool {
-        // Phase 2 element container: a `ContainerRef` cell has container identity
-        // by its `Arc<Mutex>`. Two cells are the same container only if the same
-        // Arc; a cell is never the same container as a non-cell value. (Must be
-        // checked here, not in `values_identical`, which `===` uses to compare
-        // *values* and therefore must read through a cell.)
-        match (a.view(), b.view()) {
-            (ValueView::ContainerRef(x), ValueView::ContainerRef(y)) => {
-                return crate::gc::Gc::ptr_eq(&x, &y);
-            }
-            (ValueView::ContainerRef(cell), _) | (_, ValueView::ContainerRef(cell)) => {
-                // A `:=`-bound hash element is promoted to a `ContainerRef` cell
-                // (Phase 2 Stage 1). The OTHER side may still be a HashEntryRef
-                // deferred token pointing at that *same* element (e.g. a
-                // deferred bind `my $b := %h<a><b>` whose element was later
-                // promoted when re-evaluated). They are the same container iff
-                // the element currently stored at that slot IS this cell.
-                let other = if matches!(a.view(), ValueView::ContainerRef(_)) {
-                    b
-                } else {
-                    a
-                };
-                if let Some(elem) = other.hash_entry_locate().and_then(|t| t.peek())
-                    && let ValueView::ContainerRef(elem_cell) = elem.view()
-                {
-                    return crate::gc::Gc::ptr_eq(&cell, &elem_cell);
-                }
-                return false;
-            }
-            _ => {}
-        }
-        // Locate the terminal slot each side denotes and compare slot identity.
-        let a_ref = a.hash_entry_locate();
-        let b_ref = b.hash_entry_locate();
-        if let (Some(a_slot), Some(b_slot)) = (a_ref, b_ref) {
-            a_slot.same_slot(&b_slot)
-        } else if a.is_any_type_object() && b.is_any_type_object() {
-            // Two raw container reads that both hold the Any type object (the
-            // uninitialized-scalar seed, PLAN 8.5 step 3) are distinct
-            // containers — `[$foo][0] =:= $foo` with an uninit `$foo` is
-            // False (S02-types/array_ref.t 45), matching the old Nil seed.
-            false
-        } else {
-            // Both are the same value identity (for non-hash-ref cases)
-            crate::runtime::utils::values_same_object(a, b)
-        }
     }
 
     /// For an encoded source like "@b\0idx\01" (or "%h\0idx\0k"), look up the
@@ -574,5 +449,126 @@ impl Interpreter {
             Some(ValueView::Hash(hash)) => hash.get(idx_str).cloned(),
             _ => None,
         }
+    }
+}
+
+/// Compare an indexed operand with an already evaluated value. A deferred
+/// path or a live Scalar has identity of its own. A cell standing for a
+/// bound value contributes that value's identity instead.
+// Cost: O(p) to follow a deferred path of p steps, plus value identity.
+fn element_matches_value(element: &Value, other: &Value) -> bool {
+    let deferred = matches!(element.view(), ValueView::HashEntryRef { .. });
+    let bound = if deferred {
+        element
+            .hash_entry_locate()
+            .and_then(|slot| slot.peek())
+            .and_then(|value| crate::runtime::Interpreter::bound_value_of_element(&value))
+    } else {
+        crate::runtime::Interpreter::bound_value_of_element(element)
+    };
+    let other_has_container = matches!(
+        other.view(),
+        ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } | ValueView::Scalar(_)
+    );
+    if let Some(value) = bound {
+        return !other_has_container && crate::runtime::utils::values_same_object(&value, other);
+    }
+    if deferred && !other_has_container {
+        return false;
+    }
+    if deferred || element.is_container_ref() || other_has_container {
+        return containers_same_slot(element, other);
+    }
+    crate::runtime::utils::values_same_object(element, other)
+}
+
+/// Returns `true` when **both** values are simple, non-reference
+/// types where stack copies can never carry container identity
+/// (Int, Str, Bool, Nil, Rat, …).
+///
+/// Note: `Package` is NOT included because type objects are singletons —
+/// two variables holding the same Package should be considered `=:=`.
+/// The sole exception is the `Any` type object: it is the seed of every
+/// uninitialized untyped scalar (PLAN 8.5 step 3), so a fresh container
+/// holding it must not compare identical to another Any-holding read —
+/// exactly how the old Nil seed behaved on this path.
+/// `Nil` IS included: two *variable/element reads* both yielding Nil are
+/// distinct containers (uninitialized scalars store Nil pre-PLAN-8.5-step-3),
+/// so they must not compare identical. The `X =:= Nil` literal form is
+/// compiled with `flags == 0` instead (see `compile_binary`'s `=:=` arm),
+/// which routes to object identity, where Nil is Nil.
+fn is_value_non_reference(left: &Value, right: &Value) -> bool {
+    fn is_non_ref(v: &Value) -> bool {
+        if v.is_any_type_object() {
+            return true;
+        }
+        matches!(
+            v.view(),
+            ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Num(_)
+                | ValueView::Str(_)
+                | ValueView::Bool(_)
+                | ValueView::Nil
+                | ValueView::Rat(..)
+                | ValueView::FatRat(..)
+                | ValueView::BigRat(..)
+                | ValueView::Complex(..)
+                | ValueView::Whatever
+                | ValueView::HyperWhatever
+                | ValueView::Enum { .. }
+                | ValueView::Version { .. }
+        )
+    }
+    is_non_ref(left) && is_non_ref(right)
+}
+
+/// Check if two raw container values (HashEntryRef)
+/// point to the same hash slot.
+fn containers_same_slot(a: &Value, b: &Value) -> bool {
+    // Phase 2 element container: a `ContainerRef` cell has container identity
+    // by its `Arc<Mutex>`. Two cells are the same container only if the same
+    // Arc; a cell is never the same container as a non-cell value. (Must be
+    // checked here, not in `values_identical`, which `===` uses to compare
+    // *values* and therefore must read through a cell.)
+    match (a.view(), b.view()) {
+        (ValueView::ContainerRef(x), ValueView::ContainerRef(y)) => {
+            return crate::gc::Gc::ptr_eq(&x, &y);
+        }
+        (ValueView::ContainerRef(cell), _) | (_, ValueView::ContainerRef(cell)) => {
+            // A `:=`-bound hash element is promoted to a `ContainerRef` cell
+            // (Phase 2 Stage 1). The OTHER side may still be a HashEntryRef
+            // deferred token pointing at that *same* element (e.g. a
+            // deferred bind `my $b := %h<a><b>` whose element was later
+            // promoted when re-evaluated). They are the same container iff
+            // the element currently stored at that slot IS this cell.
+            let other = if matches!(a.view(), ValueView::ContainerRef(_)) {
+                b
+            } else {
+                a
+            };
+            if let Some(elem) = other.hash_entry_locate().and_then(|t| t.peek())
+                && let ValueView::ContainerRef(elem_cell) = elem.view()
+            {
+                return crate::gc::Gc::ptr_eq(&cell, &elem_cell);
+            }
+            return false;
+        }
+        _ => {}
+    }
+    // Locate the terminal slot each side denotes and compare slot identity.
+    let a_ref = a.hash_entry_locate();
+    let b_ref = b.hash_entry_locate();
+    if let (Some(a_slot), Some(b_slot)) = (a_ref, b_ref) {
+        a_slot.same_slot(&b_slot)
+    } else if a.is_any_type_object() && b.is_any_type_object() {
+        // Two raw container reads that both hold the Any type object (the
+        // uninitialized-scalar seed, PLAN 8.5 step 3) are distinct
+        // containers — `[$foo][0] =:= $foo` with an uninit `$foo` is
+        // False (S02-types/array_ref.t 45), matching the old Nil seed.
+        false
+    } else {
+        // Both are the same value identity (for non-hash-ref cases)
+        crate::runtime::utils::values_same_object(a, b)
     }
 }

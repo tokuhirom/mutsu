@@ -66,152 +66,151 @@ fn entry_callables(entry: &Value) -> Vec<Value> {
     }
 }
 
-impl Interpreter {
-    /// `nqp::getattr($code, Block, '$!phasers')`: the table bound on a mixin,
-    /// or one built from the block's phaser statements; `None` when `obj` is
-    /// not a block.
-    // Cost: O(s), s = the block's top-level statements.
-    pub(crate) fn block_phaser_table(obj: &Value) -> Option<Value> {
-        if let ValueView::Mixin(_, mixins) = obj.view()
-            && let Some(bound) = mixins.attributes().as_map().get(table_key())
-        {
-            return Some(bound.clone());
+
+/// `nqp::getattr($code, Block, '$!phasers')`: the table bound on a mixin,
+/// or one built from the block's phaser statements; `None` when `obj` is
+/// not a block.
+// Cost: O(s), s = the block's top-level statements.
+pub(crate) fn block_phaser_table(obj: &Value) -> Option<Value> {
+    if let ValueView::Mixin(_, mixins) = obj.view()
+        && let Some(bound) = mixins.attributes().as_map().get(table_key())
+    {
+        return Some(bound.clone());
+    }
+    let inner = crate::runtime::Interpreter::unwrap_callable_mixin(obj.clone());
+    let ValueView::Sub(data) = inner.view() else {
+        return None;
+    };
+    let mut table = crate::value::ValueMap::default();
+    for name in TABLE_PHASERS {
+        let blocks = crate::runtime::Interpreter::block_phasers(&data, name);
+        if !blocks.is_empty() {
+            table.insert(name.to_string(), Value::array(blocks));
         }
-        let inner = Self::unwrap_callable_mixin(obj.clone());
-        let ValueView::Sub(data) = inner.view() else {
-            return None;
-        };
-        let mut table = crate::value::ValueMap::default();
-        for name in TABLE_PHASERS {
-            let blocks = Self::block_phasers(&data, name);
-            if !blocks.is_empty() {
-                table.insert(name.to_string(), Value::array(blocks));
-            }
-        }
-        Some(if table.is_empty() {
-            Value::NIL
-        } else {
-            Value::vm_hash(table)
+    }
+    Some(if table.is_empty() {
+        Value::NIL
+    } else {
+        Value::vm_hash(table)
+    })
+}
+
+/// `nqp::bindattr($code, Block, '$!phasers', $table)` on a code object
+/// with a role mixed in: the table is kept on the mixin. `false` when
+/// `obj` is not such a mixin.
+// Cost: O(1).
+pub(crate) fn bind_block_phaser_table(obj: &Value, table: Value) -> bool {
+    let ValueView::Mixin(inner, mixins) = obj.view() else {
+        return false;
+    };
+    if !matches!(inner.view(), ValueView::Sub(_)) {
+        return false;
+    }
+    mixins.attributes().bind_attr_replace(table_key(), table);
+    true
+}
+
+/// The block a `.map` / `.grep` iterates for the mixin `obj` over `data`:
+/// `data` itself, or, when a phaser table is bound on the mixin, a copy
+/// whose `FIRST` / `NEXT` / `LAST` phasers are the table's. A table entry
+/// that is one of the block's own phasers keeps that statement in place
+/// (it shares the block's lexical scope); any other entry runs as a call
+/// of the callable.
+// Cost: O(s + t), s = the block's top-level statements, t = table entries.
+pub(crate) fn block_with_bound_phasers(obj: &Value, data: &SubData) -> Option<Value> {
+    let ValueView::Mixin(_, mixins) = obj.view() else {
+        return None;
+    };
+    let table = mixins.attributes().as_map().get(table_key()).cloned()?;
+    let entries: Vec<(PhaserKind, Vec<Value>)> = LOOP_PHASERS
+        .iter()
+        .map(|(name, kind)| {
+            let callables = match table.view() {
+                ValueView::Hash(map) => map.get(*name).map(entry_callables),
+                _ => None,
+            };
+            (kind.clone(), callables.unwrap_or_default())
         })
-    }
-
-    /// `nqp::bindattr($code, Block, '$!phasers', $table)` on a code object
-    /// with a role mixed in: the table is kept on the mixin. `false` when
-    /// `obj` is not such a mixin.
-    // Cost: O(1).
-    pub(crate) fn bind_block_phaser_table(obj: &Value, table: Value) -> bool {
-        let ValueView::Mixin(inner, mixins) = obj.view() else {
-            return false;
-        };
-        if !matches!(inner.view(), ValueView::Sub(_)) {
-            return false;
-        }
-        mixins.attributes().bind_attr_replace(table_key(), table);
-        true
-    }
-
-    /// The block a `.map` / `.grep` iterates for the mixin `obj` over `data`:
-    /// `data` itself, or, when a phaser table is bound on the mixin, a copy
-    /// whose `FIRST` / `NEXT` / `LAST` phasers are the table's. A table entry
-    /// that is one of the block's own phasers keeps that statement in place
-    /// (it shares the block's lexical scope); any other entry runs as a call
-    /// of the callable.
-    // Cost: O(s + t), s = the block's top-level statements, t = table entries.
-    pub(crate) fn block_with_bound_phasers(obj: &Value, data: &SubData) -> Option<Value> {
-        let ValueView::Mixin(_, mixins) = obj.view() else {
-            return None;
-        };
-        let table = mixins.attributes().as_map().get(table_key()).cloned()?;
-        let entries: Vec<(PhaserKind, Vec<Value>)> = LOOP_PHASERS
-            .iter()
-            .map(|(name, kind)| {
-                let callables = match table.view() {
-                    ValueView::Hash(map) => map.get(*name).map(entry_callables),
+        .collect();
+    let mut pending: Vec<(PhaserKind, Value, Option<u64>)> = entries
+        .into_iter()
+        .flat_map(|(kind, callables)| {
+            callables.into_iter().map(move |c| {
+                let own = match c.view() {
+                    ValueView::Sub(sub) => Some(body_hash(&sub.body)),
                     _ => None,
                 };
-                (kind.clone(), callables.unwrap_or_default())
+                (kind.clone(), c, own)
             })
-            .collect();
-        let mut pending: Vec<(PhaserKind, Value, Option<u64>)> = entries
-            .into_iter()
-            .flat_map(|(kind, callables)| {
-                callables.into_iter().map(move |c| {
-                    let own = match c.view() {
-                        ValueView::Sub(sub) => Some(body_hash(&sub.body)),
-                        _ => None,
-                    };
-                    (kind.clone(), c, own)
-                })
-            })
-            .collect();
-        let mut changed = false;
-        let mut body: Vec<Stmt> = Vec::with_capacity(data.body.len() + pending.len());
-        for stmt in data.body.iter() {
-            if let Stmt::Phaser {
-                kind,
-                body: phaser_body,
-                ..
-            } = stmt
-                && LOOP_PHASERS.iter().any(|(_, k)| k == kind)
+        })
+        .collect();
+    let mut changed = false;
+    let mut body: Vec<Stmt> = Vec::with_capacity(data.body.len() + pending.len());
+    for stmt in data.body.iter() {
+        if let Stmt::Phaser {
+            kind,
+            body: phaser_body,
+            ..
+        } = stmt
+            && LOOP_PHASERS.iter().any(|(_, k)| k == kind)
+        {
+            let hash = body_hash(phaser_body);
+            if let Some(at) = pending
+                .iter()
+                .position(|(k, _, own)| k == kind && *own == Some(hash))
             {
-                let hash = body_hash(phaser_body);
-                if let Some(at) = pending
-                    .iter()
-                    .position(|(k, _, own)| k == kind && *own == Some(hash))
-                {
-                    pending.remove(at);
-                    body.push(stmt.clone());
-                } else {
-                    changed = true;
-                }
-                continue;
+                pending.remove(at);
+                body.push(stmt.clone());
+            } else {
+                changed = true;
             }
-            body.push(stmt.clone());
+            continue;
         }
-        // The table is the block's own phasers: iterate the block itself, with
-        // the code it was compiled to in its own scope.
-        if !changed && pending.is_empty() {
-            return None;
-        }
-        // Ahead of the body: a block's value is its last statement's, and a
-        // phaser runs when its kind says, wherever it is written.
-        //
-        // Each callable is bound in the copy's closure env under a name no
-        // Raku identifier can spell, and the phaser calls it by that name: the
-        // compiled body is then the same for every batch (ParaSeq binds a
-        // fresh wrapper closure per batch), and nothing hashes or embeds the
-        // callable itself (a wrapper reaches the table it sits in).
-        let mut added: Vec<Stmt> = Vec::with_capacity(pending.len());
-        let mut bound: Vec<(String, Value)> = Vec::with_capacity(pending.len());
-        for (n, (kind, callable, _)) in pending.into_iter().enumerate() {
-            let name = format!("phaser table {n}");
-            bound.push((name.clone(), callable));
-            added.push(Stmt::Phaser {
-                spans: None,
-                kind,
-                body: vec![Stmt::Expr(Expr::CallOn {
-                    target: Box::new(Expr::Var(name)),
-                    args: Vec::new(),
-                })],
-                condition: None,
-                end_index: None,
-                bare: false,
-                scope: 0,
-            });
-        }
-        added.extend(body);
-        let body = added;
-        let mut copy = data.clone();
-        for (name, callable) in bound {
-            copy.env.insert(name, callable);
-        }
-        let key = format!("phaser-table:{:x}", body_hash(&body));
-        copy.body = std::sync::Arc::new(body);
-        copy.compiled_routine = None;
-        let (code, fns) =
-            crate::runtime::synthesized_closure_code(&key, &copy.params, &copy.param_defs, &copy.body);
-        copy.compiled_code = Some(code);
-        copy.compiled_fns = Some(fns);
-        Some(Value::sub_value(crate::gc::Gc::new(copy)))
+        body.push(stmt.clone());
     }
+    // The table is the block's own phasers: iterate the block itself, with
+    // the code it was compiled to in its own scope.
+    if !changed && pending.is_empty() {
+        return None;
+    }
+    // Ahead of the body: a block's value is its last statement's, and a
+    // phaser runs when its kind says, wherever it is written.
+    //
+    // Each callable is bound in the copy's closure env under a name no
+    // Raku identifier can spell, and the phaser calls it by that name: the
+    // compiled body is then the same for every batch (ParaSeq binds a
+    // fresh wrapper closure per batch), and nothing hashes or embeds the
+    // callable itself (a wrapper reaches the table it sits in).
+    let mut added: Vec<Stmt> = Vec::with_capacity(pending.len());
+    let mut bound: Vec<(String, Value)> = Vec::with_capacity(pending.len());
+    for (n, (kind, callable, _)) in pending.into_iter().enumerate() {
+        let name = format!("phaser table {n}");
+        bound.push((name.clone(), callable));
+        added.push(Stmt::Phaser {
+            spans: None,
+            kind,
+            body: vec![Stmt::Expr(Expr::CallOn {
+                target: Box::new(Expr::Var(name)),
+                args: Vec::new(),
+            })],
+            condition: None,
+            end_index: None,
+            bare: false,
+            scope: 0,
+        });
+    }
+    added.extend(body);
+    let body = added;
+    let mut copy = data.clone();
+    for (name, callable) in bound {
+        copy.env.insert(name, callable);
+    }
+    let key = format!("phaser-table:{:x}", body_hash(&body));
+    copy.body = std::sync::Arc::new(body);
+    copy.compiled_routine = None;
+    let (code, fns) =
+        crate::runtime::synthesized_closure_code(&key, &copy.params, &copy.param_defs, &copy.body);
+    copy.compiled_code = Some(code);
+    copy.compiled_fns = Some(fns);
+    Some(Value::sub_value(crate::gc::Gc::new(copy)))
 }

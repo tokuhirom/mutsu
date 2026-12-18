@@ -2,26 +2,6 @@ use super::builtins_system::*;
 use super::*;
 
 impl Interpreter {
-    #[cfg(all(unix, feature = "native"))]
-    fn make_merged_output_pipe()
-    -> Result<(std::process::Stdio, std::process::Stdio, std::fs::File), RuntimeError> {
-        use std::os::fd::{FromRawFd, OwnedFd};
-
-        let fds = super::cloexec_pipe::cloexec_pipe()
-            .map_err(|err| RuntimeError::new(format!("Cannot create :merge pipe: {err}")))?;
-        // SAFETY: both fds were just created and are owned by nobody else;
-        // ownership moves to the Rust types below.
-        let reader = unsafe { std::fs::File::from_raw_fd(fds[0]) };
-        let writer = unsafe { OwnedFd::from_raw_fd(fds[1]) };
-        let stderr_writer = writer
-            .try_clone()
-            .map_err(|err| RuntimeError::new(format!("Cannot duplicate :merge pipe: {err}")))?;
-        Ok((
-            std::process::Stdio::from(writer),
-            std::process::Stdio::from(stderr_writer),
-            reader,
-        ))
-    }
 
     /// `run`'s object arguments as their `.Str` (rakudo stringifies every
     /// argument): an `IO::Path` with a role mixed in (`$p does R`, Temp::Path's
@@ -52,46 +32,14 @@ impl Interpreter {
     /// and its captured pipes.
     pub(super) fn builtin_run(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         let proc = self.run_proc(args)?;
-        let opts = Self::extract_proc_options(args, 0);
-        Ok(Self::tag_proc_nl(proc, opts.nl, opts.enc))
+        let opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 0);
+        Ok(tag_proc_nl(proc, opts.nl, opts.enc))
     }
 
-    /// Record `:nl` and `:enc` on a Proc and on the `out`/`err` pipes it
-    /// already holds: a pipe's `lines`/`get` split on the separator and
-    /// decode with the encoding (Shell::Capture's `:nl('#')`,
-    /// `:enc('ISO-8859-1')`). A live Proc's pipes are made later from the
-    /// Proc, which passes both on.
-    // Cost: O(1).
-    fn tag_proc_nl(proc: Value, nl: Option<String>, enc: Option<String>) -> Value {
-        let tags: Vec<(&str, String)> = [("nl", nl), ("enc", enc)]
-            .into_iter()
-            .filter_map(|(k, v)| v.map(|v| (k, v)))
-            .collect();
-        if tags.is_empty() {
-            return proc;
-        }
-        if let ValueView::Instance { attributes, .. } = proc.view() {
-            let pipes: Vec<Value> = {
-                let map = attributes.as_map();
-                ["out", "err"].iter().filter_map(|s| map.get(*s).cloned()).collect()
-            };
-            for pipe in pipes {
-                if let ValueView::Instance { attributes: pa, .. } = pipe.view() {
-                    for (k, v) in &tags {
-                        pa.insert(k.to_string(), Value::str(v.clone()));
-                    }
-                }
-            }
-            for (k, v) in tags {
-                attributes.insert(k.to_string(), Value::str(v));
-            }
-        }
-        proc
-    }
 
     fn run_proc(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         if args.is_empty() {
-            return Ok(Self::make_proc_instance(
+            return Ok(crate::runtime::builtins_system_proc::make_proc_instance(
                 -1,
                 0,
                 0,
@@ -145,7 +93,7 @@ impl Interpreter {
             }
         }
 
-        let mut opts = Self::extract_proc_options(args, 0);
+        let mut opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 0);
         // Rakudo's :merge captures the combined stdout/stderr stream in .out
         // for run() when no explicit :out(False) disables capture. Keep this
         // separate from capture_err: a merged Proc exposes the data through
@@ -155,7 +103,7 @@ impl Interpreter {
         }
 
         if positional.is_empty() {
-            return Ok(Self::make_proc_instance(
+            return Ok(crate::runtime::builtins_system_proc::make_proc_instance(
                 -1,
                 0,
                 0,
@@ -225,7 +173,7 @@ impl Interpreter {
         } else if merge_to_capture {
             #[cfg(all(unix, feature = "native"))]
             {
-                let (stdout, stderr, reader) = Self::make_merged_output_pipe()?;
+                let (stdout, stderr, reader) = make_merged_output_pipe()?;
                 merged_output_reader = Some(reader);
                 cmd.stdout(stdout);
                 cmd.stderr(stderr);
@@ -386,7 +334,7 @@ impl Interpreter {
                 match super::builtins_system_proc_wait::wait_child(&mut child)? {
                     Ok(status) => {
                         let (exitcode, signal) = super::builtins_system::exit_status_parts(&status);
-                        Ok(Self::make_proc_instance_bin(
+                        Ok(crate::runtime::builtins_system_proc::make_proc_instance_bin(
                             exitcode,
                             signal,
                             pid,
@@ -396,7 +344,7 @@ impl Interpreter {
                             opts.bin,
                         ))
                     }
-                    Err(_) => Ok(Self::make_proc_instance_bin(
+                    Err(_) => Ok(crate::runtime::builtins_system_proc::make_proc_instance_bin(
                         -1,
                         0,
                         pid,
@@ -413,7 +361,7 @@ impl Interpreter {
                 // that stringifies ambiguously. Retry with current_exe.
                 if first_arg_io_path || program == "$*EXECUTABLE" {
                     let fallback = Some(
-                        Self::resolved_current_executable_path()
+                        crate::runtime::io::resolved_current_executable_path()
                             .to_string_lossy()
                             .to_string(),
                     );
@@ -457,7 +405,7 @@ impl Interpreter {
                                 Ok(status) => {
                                     let (exitcode, signal) =
                                         super::builtins_system::exit_status_parts(&status);
-                                    Ok(Self::make_proc_instance(
+                                    Ok(crate::runtime::builtins_system_proc::make_proc_instance(
                                         exitcode,
                                         signal,
                                         pid,
@@ -466,7 +414,7 @@ impl Interpreter {
                                         captured_out,
                                     ))
                                 }
-                                Err(_) => Ok(Self::make_proc_instance(
+                                Err(_) => Ok(crate::runtime::builtins_system_proc::make_proc_instance(
                                     -1,
                                     0,
                                     pid,
@@ -478,7 +426,7 @@ impl Interpreter {
                         }
                     }
                 }
-                let mut proc = Self::make_proc_instance(
+                let mut proc = crate::runtime::builtins_system_proc::make_proc_instance(
                     -1,
                     0,
                     0,
@@ -486,26 +434,18 @@ impl Interpreter {
                     opts.capture_err.then(String::new),
                     opts.capture_out.then(String::new),
                 );
-                Self::attach_proc_os_error(&mut proc, &os_error);
+                attach_proc_os_error(&mut proc, &os_error);
                 Ok(proc)
             }
         }
     }
 
-    /// Record the OS-level spawn error on a failed Proc so that
-    /// `X::Proc::Unsuccessful.message` can report it (e.g. command-not-found
-    /// produces "exit code: -1, ... OS error = No such file or directory").
-    fn attach_proc_os_error(proc: &mut Value, os_error: &str) {
-        if let ValueView::Instance { attributes, .. } = proc.view() {
-            attributes.insert("os-error".to_string(), Value::str(os_error.to_string()));
-        }
-    }
 
 
     pub(super) fn builtin_shell(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         let proc = self.shell_proc(args)?;
-        let opts = Self::extract_proc_options(args, 1);
-        Ok(Self::tag_proc_nl(proc, opts.nl, opts.enc))
+        let opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 1);
+        Ok(tag_proc_nl(proc, opts.nl, opts.enc))
     }
 
     fn shell_proc(&self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -514,7 +454,7 @@ impl Interpreter {
             .map(|v| v.to_string_value())
             .unwrap_or_default();
         if command_str.is_empty() {
-            return Ok(Self::make_proc_instance(
+            return Ok(crate::runtime::builtins_system_proc::make_proc_instance(
                 -1,
                 0,
                 0,
@@ -524,7 +464,7 @@ impl Interpreter {
             ));
         }
 
-        let mut opts = Self::extract_proc_options(args, 1);
+        let mut opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 1);
         // As for `run`: `:merge` captures the combined stream in `.out`.
         if opts.merge && !opts.out_explicit {
             opts.capture_out = true;
@@ -538,6 +478,69 @@ impl Interpreter {
         };
         let command_val = Value::array(vec![Value::str(command_str)]);
         self.spawn_proc(&argv, command_val, opts, false)
+    }
+}
+
+#[cfg(all(unix, feature = "native"))]
+fn make_merged_output_pipe()
+-> Result<(std::process::Stdio, std::process::Stdio, std::fs::File), RuntimeError> {
+    use std::os::fd::{FromRawFd, OwnedFd};
+
+    let fds = super::cloexec_pipe::cloexec_pipe()
+        .map_err(|err| RuntimeError::new(format!("Cannot create :merge pipe: {err}")))?;
+    // SAFETY: both fds were just created and are owned by nobody else;
+    // ownership moves to the Rust types below.
+    let reader = unsafe { std::fs::File::from_raw_fd(fds[0]) };
+    let writer = unsafe { OwnedFd::from_raw_fd(fds[1]) };
+    let stderr_writer = writer
+        .try_clone()
+        .map_err(|err| RuntimeError::new(format!("Cannot duplicate :merge pipe: {err}")))?;
+    Ok((
+        std::process::Stdio::from(writer),
+        std::process::Stdio::from(stderr_writer),
+        reader,
+    ))
+}
+
+/// Record `:nl` and `:enc` on a Proc and on the `out`/`err` pipes it
+/// already holds: a pipe's `lines`/`get` split on the separator and
+/// decode with the encoding (Shell::Capture's `:nl('#')`,
+/// `:enc('ISO-8859-1')`). A live Proc's pipes are made later from the
+/// Proc, which passes both on.
+// Cost: O(1).
+fn tag_proc_nl(proc: Value, nl: Option<String>, enc: Option<String>) -> Value {
+    let tags: Vec<(&str, String)> = [("nl", nl), ("enc", enc)]
+        .into_iter()
+        .filter_map(|(k, v)| v.map(|v| (k, v)))
+        .collect();
+    if tags.is_empty() {
+        return proc;
+    }
+    if let ValueView::Instance { attributes, .. } = proc.view() {
+        let pipes: Vec<Value> = {
+            let map = attributes.as_map();
+            ["out", "err"].iter().filter_map(|s| map.get(*s).cloned()).collect()
+        };
+        for pipe in pipes {
+            if let ValueView::Instance { attributes: pa, .. } = pipe.view() {
+                for (k, v) in &tags {
+                    pa.insert(k.to_string(), Value::str(v.clone()));
+                }
+            }
+        }
+        for (k, v) in tags {
+            attributes.insert(k.to_string(), Value::str(v));
+        }
+    }
+    proc
+}
+
+/// Record the OS-level spawn error on a failed Proc so that
+/// `X::Proc::Unsuccessful.message` can report it (e.g. command-not-found
+/// produces "exit code: -1, ... OS error = No such file or directory").
+fn attach_proc_os_error(proc: &mut Value, os_error: &str) {
+    if let ValueView::Instance { attributes, .. } = proc.view() {
+        attributes.insert("os-error".to_string(), Value::str(os_error.to_string()));
     }
 }
 

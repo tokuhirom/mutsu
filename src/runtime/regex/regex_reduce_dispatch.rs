@@ -47,7 +47,7 @@ impl Interpreter {
         };
         // A node with no action method of its own stays for the walk, which
         // still has to descend into any child that was not reduced here.
-        let class = Self::actions_class_sym(&actions);
+        let class = crate::runtime::methods_grammar_action_walk::actions_class_sym(&actions);
         let action_target = self.node_action_method(class, rule, cap.sym);
         if action_target.0.is_none() {
             self.regex_state.current_grammar_actions = Some(actions);

@@ -197,7 +197,7 @@ impl Interpreter {
         if self
             .env
             .get(&format!("&{name}"))
-            .and_then(Self::routine_cell_of)
+            .and_then(crate::runtime::routine_identity::routine_cell_of)
             .is_some_and(|cell| cell.has_wrappers())
         {
             return;
@@ -245,11 +245,11 @@ impl Interpreter {
         };
         let composed = Value::mixin_with_state(fresh.clone(), (**mixins).clone());
         if let Some(def) = self.types.routines().functions.get(&fq)
-            && Self::routine_cell_of(&fresh).is_none_or(|cell| !cell.same(def.routine_cell()))
+            && crate::runtime::routine_identity::routine_cell_of(&fresh).is_none_or(|cell| !cell.same(def.routine_cell()))
         {
-            Self::store_composition(def.routine_cell(), composed.clone(), None);
+            crate::runtime::routine_identity::store_composition(def.routine_cell(), composed.clone(), None);
         }
-        let composed = Self::note_routine_composition(composed, None);
+        let composed = crate::runtime::routine_identity::note_routine_composition(composed, None);
         self.env.insert(code_var_key, composed);
         true
     }

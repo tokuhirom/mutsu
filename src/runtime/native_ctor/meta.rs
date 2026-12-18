@@ -33,7 +33,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
             // Shared single implementation with the VM's native fast path.
-            Ok(Self::build_native_proxy_value(&args))
+            Ok(crate::runtime::methods_object_native_ctors_misc::build_native_proxy_value(&args))
     }
 
     /// `Parameter`.

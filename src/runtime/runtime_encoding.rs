@@ -1,92 +1,7 @@
 use super::*;
 
 impl Interpreter {
-    /// The built-in encoding table, built **once per process** and handed out
-    /// as a shared `Arc`.
-    ///
-    /// Building it allocates ~30 `String`s, and `Interpreter::new` ran it on
-    /// every construction — including the 1,609 regex/grammar scratch
-    /// interpreters one YAMLish parse builds. Sharing is safe because
-    /// `encoding_registry` is already copy-on-write: `register_encoding` goes
-    /// through `cow_table_mut`, so the first interpreter to add a user encoding
-    /// forks itself a private copy. Same mechanism as
-    /// `Interpreter::shared_builtin_registry`.
-    pub(crate) fn shared_builtin_encodings() -> std::sync::Arc<Vec<EncodingEntry>> {
-        static TEMPLATE: std::sync::OnceLock<std::sync::Arc<Vec<EncodingEntry>>> =
-            std::sync::OnceLock::new();
-        std::sync::Arc::clone(
-            TEMPLATE.get_or_init(|| std::sync::Arc::new(Self::builtin_encodings())),
-        )
-    }
 
-    pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
-        vec![
-            EncodingEntry {
-                name: "utf8".to_string(),
-                alternative_names: vec!["utf-8".to_string()],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "utf8-c8".to_string(),
-                alternative_names: vec!["utf-8-c8".to_string()],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "ascii".to_string(),
-                alternative_names: Vec::new(),
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "iso-8859-1".to_string(),
-                alternative_names: vec![
-                    "latin-1".to_string(),
-                    "latin1".to_string(),
-                    "iso88591".to_string(),
-                    "iso-88591".to_string(),
-                    "iso_8859_1".to_string(),
-                ],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "utf16".to_string(),
-                alternative_names: vec!["utf-16".to_string()],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "utf16le".to_string(),
-                alternative_names: vec![
-                    "utf-16le".to_string(),
-                    "utf16-le".to_string(),
-                    "utf-16-le".to_string(),
-                ],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "utf16be".to_string(),
-                alternative_names: vec![
-                    "utf-16be".to_string(),
-                    "utf16-be".to_string(),
-                    "utf-16-be".to_string(),
-                ],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "windows-932".to_string(),
-                alternative_names: vec!["windows932".to_string()],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "windows-1251".to_string(),
-                alternative_names: vec!["windows1251".to_string()],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "windows-1252".to_string(),
-                alternative_names: vec!["windows1252".to_string()],
-                user_type: None,
-            },
-        ]
-    }
 
 
 
@@ -630,6 +545,93 @@ impl Interpreter {
         }
         self.chain_repo_before_default_head(&path);
     }
+}
+
+/// The built-in encoding table, built **once per process** and handed out
+/// as a shared `Arc`.
+///
+/// Building it allocates ~30 `String`s, and `Interpreter::new` ran it on
+/// every construction — including the 1,609 regex/grammar scratch
+/// interpreters one YAMLish parse builds. Sharing is safe because
+/// `encoding_registry` is already copy-on-write: `register_encoding` goes
+/// through `cow_table_mut`, so the first interpreter to add a user encoding
+/// forks itself a private copy. Same mechanism as
+/// `Interpreter::shared_builtin_registry`.
+pub(crate) fn shared_builtin_encodings() -> std::sync::Arc<Vec<EncodingEntry>> {
+    static TEMPLATE: std::sync::OnceLock<std::sync::Arc<Vec<EncodingEntry>>> =
+        std::sync::OnceLock::new();
+    std::sync::Arc::clone(
+        TEMPLATE.get_or_init(|| std::sync::Arc::new(builtin_encodings())),
+    )
+}
+
+pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
+    vec![
+        EncodingEntry {
+            name: "utf8".to_string(),
+            alternative_names: vec!["utf-8".to_string()],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "utf8-c8".to_string(),
+            alternative_names: vec!["utf-8-c8".to_string()],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "ascii".to_string(),
+            alternative_names: Vec::new(),
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "iso-8859-1".to_string(),
+            alternative_names: vec![
+                "latin-1".to_string(),
+                "latin1".to_string(),
+                "iso88591".to_string(),
+                "iso-88591".to_string(),
+                "iso_8859_1".to_string(),
+            ],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "utf16".to_string(),
+            alternative_names: vec!["utf-16".to_string()],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "utf16le".to_string(),
+            alternative_names: vec![
+                "utf-16le".to_string(),
+                "utf16-le".to_string(),
+                "utf-16-le".to_string(),
+            ],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "utf16be".to_string(),
+            alternative_names: vec![
+                "utf-16be".to_string(),
+                "utf16-be".to_string(),
+                "utf-16-be".to_string(),
+            ],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "windows-932".to_string(),
+            alternative_names: vec!["windows932".to_string()],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "windows-1251".to_string(),
+            alternative_names: vec!["windows1251".to_string()],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "windows-1252".to_string(),
+            alternative_names: vec!["windows1252".to_string()],
+            user_type: None,
+        },
+    ]
 }
 
 impl crate::runtime::io_state::IoState {

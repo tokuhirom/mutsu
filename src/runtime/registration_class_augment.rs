@@ -227,7 +227,7 @@ impl Interpreter {
                                             pkg_name: name,
                                             pkg_kind: "class",
                                         };
-                                        let err = Self::undeclared_attr_error(&ctx, attr_name, "!");
+                                        let err = crate::runtime::registration_class_attr::undeclared_attr_error(&ctx, attr_name, "!");
                                         self.set_current_package(saved_package);
                                         return Err(err);
                                     }
@@ -417,7 +417,7 @@ impl Interpreter {
                             is_raw: decl.is_raw,
                             declarator: crate::ast::RoutineDeclarator::Method,
                             empty_sig: false,
-                            is_stub: Self::is_stub_routine_body(&decl.body),
+                            is_stub: crate::runtime::registration::is_stub_routine_body(&decl.body),
                             return_type: None,
                             is_default: decl.is_default_candidate,
                             deprecated_message: None,
@@ -457,7 +457,7 @@ impl Interpreter {
                             is_raw: decl.is_raw,
                             declarator: crate::ast::RoutineDeclarator::Method,
                             empty_sig: false,
-                            is_stub: Self::is_stub_routine_body(&decl.body),
+                            is_stub: crate::runtime::registration::is_stub_routine_body(&decl.body),
                             return_type: None,
                             is_default: decl.is_default_candidate,
                             deprecated_message: None,
@@ -921,7 +921,7 @@ impl Interpreter {
         if type_args.is_empty() && !from_defaults {
             return Ok(None);
         }
-        let (role_spelling, pun_name) = Self::parametric_role_pun_name(base_name, type_args);
+        let (role_spelling, pun_name) = parametric_role_pun_name(base_name, type_args);
         let pun_name = if from_defaults {
             format!("{base_name}\u{0}default{}", &pun_name[base_name.len()..])
         } else {
@@ -1041,67 +1041,7 @@ impl Interpreter {
         Ok(Some(pun_name))
     }
 
-    /// Whether a curried role argument's spelling in a pun class name already
-    /// identifies it: a type object, a nested curried role, a named argument,
-    /// or a value type whose text is its value. Anything else (a Block, an
-    /// object instance, a container) needs its `.WHICH` to stay distinct.
-    /// The name of the class a parameterised role `base_name[type_args]` puns
-    /// to, and its user-facing spelling. The class is cached under the name, so
-    /// the name must tell apart every pair of argument lists that bind the role
-    /// differently. The spelling does so for type objects and plain values
-    /// (`R[Int]`, `R[3]`, `R[More]`), but not for a value whose text is not its
-    /// identity: every Block renders the same, so `R[{ 1 }].new` and a later
-    /// `R[{ 2 }].new` shared one class and the second silently ran the first
-    /// block (MergeOrderedSeqs' `:before{...}` comparators). Such an argument
-    /// adds its `.WHICH` after a `\u{0}`, the storage-name mangling
-    /// `user_facing_type_name` already strips, so `.^name` is unchanged.
-    ///
-    /// The role body's lexicals are persisted under this name, so a role
-    /// method's dispatch must look them up under the same name (#11528).
-    // Cost: O(a), a = total length of the arguments' spellings.
-    pub(crate) fn parametric_role_pun_name(
-        base_name: &str,
-        type_args: &[Value],
-    ) -> (String, String) {
-        let role_spelling = format!(
-            "{}[{}]",
-            base_name,
-            type_args
-                .iter()
-                .map(super::registration_class::type_value_name)
-                .collect::<Vec<_>>()
-                .join(",")
-        );
-        let identity_suffix: Vec<String> = type_args
-            .iter()
-            .filter(|arg| !Self::pun_arg_spelling_is_identity(arg))
-            .map(crate::runtime::utils::value_which_key)
-            .collect();
-        let pun_name = if identity_suffix.is_empty() {
-            role_spelling.clone()
-        } else {
-            format!("{role_spelling}\u{0}{}", identity_suffix.join(","))
-        };
-        (role_spelling, pun_name)
-    }
 
-    fn pun_arg_spelling_is_identity(arg: &Value) -> bool {
-        matches!(
-            arg.view(),
-            ValueView::Package(_)
-                | ValueView::ParametricRole { .. }
-                | ValueView::Pair(..)
-                | ValueView::ValuePair(..)
-                | ValueView::Int(_)
-                | ValueView::BigInt(_)
-                | ValueView::Num(_)
-                | ValueView::Str(_)
-                | ValueView::Bool(_)
-                | ValueView::Enum { .. }
-                | ValueView::Rat(..)
-                | ValueView::Nil
-        )
-    }
 
     pub(crate) fn ensure_role_punned_to_class(
         &mut self,
@@ -1418,10 +1358,10 @@ impl Interpreter {
         // own `method new`, discarded on return) and every method of the role
         // loses its own body scope.
         let mut declared: HashSet<String> = HashSet::new();
-        Self::collect_role_body_declared_names(&role_def.deferred_body, &mut declared);
+        collect_role_body_declared_names(&role_def.deferred_body, &mut declared);
         for ancestor in self.types.role_ancestor_names(role_name) {
             if let Some(parent) = self.types.registry().roles.get(&ancestor).cloned() {
-                Self::collect_role_body_declared_names(&parent.deferred_body, &mut declared);
+                collect_role_body_declared_names(&parent.deferred_body, &mut declared);
             }
         }
         let saved_constants = self.save_role_body_constant_bindings(&role_def.deferred_body);
@@ -1437,36 +1377,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Names a role body declares as its own lexicals, for
-    /// [`Interpreter::persist_role_body_lexicals`].
-    ///
-    /// `DeferredBodyOp::declared_vars` covers plain `my $x` only. A body-scoped
-    /// TYPE (`my class KV does Iterator { ... }`, as `Hash::Agnostic` declares
-    /// for its `.kv` iterator) is a `ClassDecl`/`RoleDecl` op, so it is absent
-    /// there — and a type object that is not recognized as declared is dropped
-    /// by the package-value filter, on the assumption that it belongs to the
-    /// surrounding compunit. That left a punned role's `.kv` reporting
-    /// `Undeclared name: KV`. Only a LEXICAL declaration counts: an `our class`
-    /// is a package symbol, already reachable by its qualified name.
-    pub(crate) fn collect_role_body_declared_names(
-        ops: &[crate::opcode::DeferredBodyOp],
-        out: &mut HashSet<String>,
-    ) {
-        for op in ops {
-            out.extend(op.declared_vars.iter().map(|s| s.as_str().to_string()));
-            match &op.raw {
-                Stmt::ClassDecl {
-                    name,
-                    is_lexical: true,
-                    ..
-                }
-                | Stmt::RoleDecl { name, .. } => {
-                    out.insert(name.as_str().to_string());
-                }
-                _ => {}
-            }
-        }
-    }
 
     /// Composing a role composes the roles it composes, so their bodies run
     /// too — nearest first, the order Rakudo runs them in.
@@ -1517,7 +1427,7 @@ impl Interpreter {
             // the composing type's statics like the direct role's do; the
             // next role body run must not overwrite them in the env.
             let mut declared: HashSet<String> = HashSet::new();
-            Self::collect_role_body_declared_names(&ops, &mut declared);
+            collect_role_body_declared_names(&ops, &mut declared);
             self.persist_role_body_lexicals(regex_owner, &declared);
             self.restore_role_body_constant_bindings(saved_constants);
         }
@@ -1574,7 +1484,7 @@ impl Interpreter {
             return Err(error);
         }
         let mut declared: HashSet<String> = HashSet::new();
-        Self::collect_role_body_declared_names(&sibling.role_def.deferred_body, &mut declared);
+        collect_role_body_declared_names(&sibling.role_def.deferred_body, &mut declared);
         self.persist_role_body_lexicals(owner, &declared);
         self.restore_role_body_constant_bindings(saved_constants);
         Ok(())
@@ -1827,6 +1737,99 @@ impl Interpreter {
         self.leave_source_file(saved_file);
         self.apply_nested_method_captures(type_owner, regex_owner);
         Ok(())
+    }
+}
+
+/// Whether a curried role argument's spelling in a pun class name already
+/// identifies it: a type object, a nested curried role, a named argument,
+/// or a value type whose text is its value. Anything else (a Block, an
+/// object instance, a container) needs its `.WHICH` to stay distinct.
+/// The name of the class a parameterised role `base_name[type_args]` puns
+/// to, and its user-facing spelling. The class is cached under the name, so
+/// the name must tell apart every pair of argument lists that bind the role
+/// differently. The spelling does so for type objects and plain values
+/// (`R[Int]`, `R[3]`, `R[More]`), but not for a value whose text is not its
+/// identity: every Block renders the same, so `R[{ 1 }].new` and a later
+/// `R[{ 2 }].new` shared one class and the second silently ran the first
+/// block (MergeOrderedSeqs' `:before{...}` comparators). Such an argument
+/// adds its `.WHICH` after a `\u{0}`, the storage-name mangling
+/// `user_facing_type_name` already strips, so `.^name` is unchanged.
+///
+/// The role body's lexicals are persisted under this name, so a role
+/// method's dispatch must look them up under the same name (#11528).
+// Cost: O(a), a = total length of the arguments' spellings.
+pub(crate) fn parametric_role_pun_name(
+    base_name: &str,
+    type_args: &[Value],
+) -> (String, String) {
+    let role_spelling = format!(
+        "{}[{}]",
+        base_name,
+        type_args
+            .iter()
+            .map(super::registration_class::type_value_name)
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let identity_suffix: Vec<String> = type_args
+        .iter()
+        .filter(|arg| !pun_arg_spelling_is_identity(arg))
+        .map(crate::runtime::utils::value_which_key)
+        .collect();
+    let pun_name = if identity_suffix.is_empty() {
+        role_spelling.clone()
+    } else {
+        format!("{role_spelling}\u{0}{}", identity_suffix.join(","))
+    };
+    (role_spelling, pun_name)
+}
+
+fn pun_arg_spelling_is_identity(arg: &Value) -> bool {
+    matches!(
+        arg.view(),
+        ValueView::Package(_)
+            | ValueView::ParametricRole { .. }
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Enum { .. }
+            | ValueView::Rat(..)
+            | ValueView::Nil
+    )
+}
+
+/// Names a role body declares as its own lexicals, for
+/// [`Interpreter::persist_role_body_lexicals`].
+///
+/// `DeferredBodyOp::declared_vars` covers plain `my $x` only. A body-scoped
+/// TYPE (`my class KV does Iterator { ... }`, as `Hash::Agnostic` declares
+/// for its `.kv` iterator) is a `ClassDecl`/`RoleDecl` op, so it is absent
+/// there — and a type object that is not recognized as declared is dropped
+/// by the package-value filter, on the assumption that it belongs to the
+/// surrounding compunit. That left a punned role's `.kv` reporting
+/// `Undeclared name: KV`. Only a LEXICAL declaration counts: an `our class`
+/// is a package symbol, already reachable by its qualified name.
+pub(crate) fn collect_role_body_declared_names(
+    ops: &[crate::opcode::DeferredBodyOp],
+    out: &mut HashSet<String>,
+) {
+    for op in ops {
+        out.extend(op.declared_vars.iter().map(|s| s.as_str().to_string()));
+        match &op.raw {
+            Stmt::ClassDecl {
+                name,
+                is_lexical: true,
+                ..
+            }
+            | Stmt::RoleDecl { name, .. } => {
+                out.insert(name.as_str().to_string());
+            }
+            _ => {}
+        }
     }
 }
 

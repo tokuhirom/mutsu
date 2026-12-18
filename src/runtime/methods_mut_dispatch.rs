@@ -116,11 +116,11 @@ impl Interpreter {
             );
             self.check_readonly_for_increment(target_var)?;
             let current = self.env.get(target_var).cloned().unwrap_or(target);
-            let current = Self::normalize_incdec_source_for_mut(current);
+            let current = crate::runtime::methods_mut::normalize_incdec_source_for_mut(current);
             let updated = if method == "postfix:<++>" {
-                Self::increment_mut_target_value(&current)
+                crate::runtime::methods_mut::increment_mut_target_value(&current)
             } else {
-                Self::decrement_mut_target_value(&current)
+                crate::runtime::methods_mut::decrement_mut_target_value(&current)
             };
             self.env.insert(target_var.to_string(), updated);
             return Ok(current);
@@ -595,7 +595,7 @@ impl Interpreter {
             // setter below would treat `$mo.name(1)` as `name = 1` and return the
             // argument. Route it to the ClassHOW dispatcher (which mirrors the
             // non-mut `dispatch_instance_and_fallback` classhow path).
-            if Self::is_classhow_method(method)
+            if crate::runtime::methods_native_bypass::is_classhow_method(method)
                 && (Self::is_metamodel_how(&class_name)
                     || self.is_metamodel_how_class(&class_name.resolve()))
             {
@@ -775,7 +775,7 @@ impl Interpreter {
                     Err(err) => {
                         if err.message.starts_with("No native mutable method") {
                             let cls = class_name.resolve();
-                            if Self::native_method_blocks_on_other_thread(&cls, method) {
+                            if crate::runtime::native_methods::native_method_blocks_on_other_thread(&cls, method) {
                                 let snapshot = attributes.to_map();
                                 return self
                                     .call_native_instance_method(&cls, &snapshot, method, args);

@@ -29,7 +29,7 @@ impl Interpreter {
             }
             // Shared with the VM's native fast path.
             let args = self.fetch_proxy_ctor_args(&args)?;
-            Self::build_native_date(&args)
+            crate::runtime::methods_object_native_ctors_temporal::build_native_date(&args)
     }
 
     /// `DateTime`.
@@ -44,7 +44,7 @@ impl Interpreter {
             }
             // Shared with the VM's native fast path.
             let args = self.fetch_proxy_ctor_args(&args)?;
-            Self::build_native_datetime(&args)
+            crate::runtime::methods_object_native_ctors_temporal::build_native_datetime(&args)
     }
 
     /// `IO::Socket::INET`.
@@ -70,6 +70,6 @@ impl Interpreter {
             // path (`try_native_builtin_construct`). Pure data assembly:
             // arg parsing + process-global supply ids + empty Supply
             // attributes. The process is only spawned later by `.start`.
-            Self::build_native_proc_async_value(*class_name, &args)
+            crate::runtime::methods_object_native_ctors_io::build_native_proc_async_value(*class_name, &args)
     }
 }

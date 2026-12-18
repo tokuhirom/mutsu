@@ -7,14 +7,6 @@ use num_traits::{Signed, ToPrimitive, Zero};
 use crate::core_ext::LazyListLazyPipeCtorsExt;
 
 impl Interpreter {
-    pub(crate) fn repeat_error(class_name: &str, message: String) -> RuntimeError {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(Symbol::intern(class_name), attrs);
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(ex));
-        err
-    }
 
     pub(crate) fn parse_repeat_count(value: &Value) -> Result<Option<i64>, RuntimeError> {
         // The count of `"ab" x $obj.rw-accessor` arrives as the accessor's
@@ -37,7 +29,7 @@ impl Interpreter {
             ValueView::BigInt(n) => Ok(Some(n.to_i64().unwrap_or(i64::MAX))),
             ValueView::Num(f) => {
                 if f.is_nan() {
-                    return Err(Self::repeat_error(
+                    return Err(repeat_error(
                         "X::Numeric::CannotConvert",
                         "Cannot convert NaN to Int".to_string(),
                     ));
@@ -46,7 +38,7 @@ impl Interpreter {
                     if f.is_sign_positive() {
                         return Ok(None);
                     }
-                    return Err(Self::repeat_error(
+                    return Err(repeat_error(
                         "X::Numeric::CannotConvert",
                         "Cannot convert -Inf to Int".to_string(),
                     ));
@@ -63,7 +55,7 @@ impl Interpreter {
                     } else {
                         "Cannot convert NaN to Int"
                     };
-                    return Err(Self::repeat_error(
+                    return Err(repeat_error(
                         "X::Numeric::CannotConvert",
                         msg.to_string(),
                     ));
@@ -80,7 +72,7 @@ impl Interpreter {
                     } else {
                         "Cannot convert NaN to Int"
                     };
-                    return Err(Self::repeat_error(
+                    return Err(repeat_error(
                         "X::Numeric::CannotConvert",
                         msg.to_string(),
                     ));
@@ -97,7 +89,7 @@ impl Interpreter {
                     } else {
                         "Cannot convert NaN to Int"
                     };
-                    return Err(Self::repeat_error(
+                    return Err(repeat_error(
                         "X::Numeric::CannotConvert",
                         msg.to_string(),
                     ));
@@ -106,7 +98,7 @@ impl Interpreter {
             }
             ValueView::Str(s) => {
                 let parsed = s.trim().parse::<f64>().map_err(|_| {
-                    Self::repeat_error(
+                    repeat_error(
                         "X::Str::Numeric",
                         format!("Cannot convert string '{}' to a number", *s),
                     )
@@ -185,26 +177,10 @@ impl Interpreter {
                 }
                 Ok(Value::seq(items))
             }
-            _ => Ok(Self::repeat_lazy_value(left, right, count)),
+            _ => Ok(repeat_lazy_value(left, right, count)),
         }
     }
 
-    /// The lazy result of `LHS xx COUNT` for a count above the eager limit
-    /// (`count` is the parsed count, `None` for `*`/`Inf`).
-    // Cost: O(1).
-    pub(crate) fn repeat_lazy_value(left: &Value, right: &Value, count: Option<i64>) -> Value {
-        let mut ll = crate::value::LazyList::new_adaptor_pipe(
-            Value::NIL,
-            left.clone(),
-            crate::value::PipeAdaptor::Repeat {
-                remaining: count.map(|n| n as u64),
-            },
-        );
-        // `(42 xx *).is-lazy` is True and `.elems` reports the logical
-        // count; nothing else in the value records it.
-        ll.elems_count = Some(Self::repeat_logical_count(right));
-        Value::lazy_list(crate::gc::Gc::new(ll))
-    }
 
     /// Append one repetition of an `xx` LHS to `out`: a Slip LHS contributes
     /// its elements (an empty one a single `Nil`), and so does a callable LHS
@@ -232,24 +208,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// The logical element count of `LHS xx right` when the result is lazy
-    /// (`right` exceeded the eager limit or is infinite). `*`/`∞`/`Inf` map to
-    /// `Inf`; a finite count keeps its exact (possibly big) integer value.
-    pub(crate) fn repeat_logical_count(right: &Value) -> Value {
-        match right.view() {
-            ValueView::Whatever | ValueView::HyperWhatever => Value::num(f64::INFINITY),
-            ValueView::Num(n) if n.is_infinite() => Value::num(n),
-            ValueView::Int(_) | ValueView::BigInt(_) => right.clone(),
-            _ => {
-                let f = right.to_f64();
-                if f.is_infinite() {
-                    Value::num(f)
-                } else {
-                    Value::int(f as i64)
-                }
-            }
-        }
-    }
 
     pub(crate) fn repeat_lhs_once(&mut self, left: &Value) -> Result<Value, RuntimeError> {
         match left.view() {
@@ -326,7 +284,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         if args.is_empty() {
             if op == "xx" {
-                return Err(Self::repeat_error(
+                return Err(repeat_error(
                     "Exception",
                     "xx with no args throws".to_string(),
                 ));
@@ -376,5 +334,50 @@ impl Interpreter {
             }
         }
         Ok(acc)
+    }
+}
+
+pub(crate) fn repeat_error(class_name: &str, message: String) -> RuntimeError {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let ex = Value::make_instance(Symbol::intern(class_name), attrs);
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+/// The lazy result of `LHS xx COUNT` for a count above the eager limit
+/// (`count` is the parsed count, `None` for `*`/`Inf`).
+// Cost: O(1).
+pub(crate) fn repeat_lazy_value(left: &Value, right: &Value, count: Option<i64>) -> Value {
+    let mut ll = crate::value::LazyList::new_adaptor_pipe(
+        Value::NIL,
+        left.clone(),
+        crate::value::PipeAdaptor::Repeat {
+            remaining: count.map(|n| n as u64),
+        },
+    );
+    // `(42 xx *).is-lazy` is True and `.elems` reports the logical
+    // count; nothing else in the value records it.
+    ll.elems_count = Some(repeat_logical_count(right));
+    Value::lazy_list(crate::gc::Gc::new(ll))
+}
+
+/// The logical element count of `LHS xx right` when the result is lazy
+/// (`right` exceeded the eager limit or is infinite). `*`/`∞`/`Inf` map to
+/// `Inf`; a finite count keeps its exact (possibly big) integer value.
+pub(crate) fn repeat_logical_count(right: &Value) -> Value {
+    match right.view() {
+        ValueView::Whatever | ValueView::HyperWhatever => Value::num(f64::INFINITY),
+        ValueView::Num(n) if n.is_infinite() => Value::num(n),
+        ValueView::Int(_) | ValueView::BigInt(_) => right.clone(),
+        _ => {
+            let f = right.to_f64();
+            if f.is_infinite() {
+                Value::num(f)
+            } else {
+                Value::int(f as i64)
+            }
+        }
     }
 }

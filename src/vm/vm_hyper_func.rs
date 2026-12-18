@@ -18,20 +18,20 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
-        let left_itemized = Self::is_itemized_operand(&left);
-        let right_itemized = Self::is_itemized_operand(&right);
+        let left_itemized = crate::vm::vm_hyper_ops::is_itemized_operand(&left);
+        let right_itemized = crate::vm::vm_hyper_ops::is_itemized_operand(&right);
         // Hyper descends through Scalar containers (see deitemize_hyper_operand).
-        let right = Self::deitemize_hyper_operand(&right);
-        let left = Self::deitemize_hyper_operand(&left);
-        let name = Self::const_str(code, name_idx).to_string();
+        let right = crate::vm::vm_hyper_ops::deitemize_hyper_operand(&right);
+        let left = crate::vm::vm_hyper_ops::deitemize_hyper_operand(&left);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // QuantHash (Set/Bag/Mix) operands: reuse the plain-Hash hyper logic by
         // projecting each to a `key => weight` Hash, then convert the result
         // (and any write-back value) back to the donor operand's QuantHash
         // type (`hyper_quanthash_result`).
-        let quant_result = Self::hyper_quanthash_result(&left, &right);
+        let quant_result = crate::vm::vm_hyper_quanthash::hyper_quanthash_result(&left, &right);
         let (left, right) = (
-            Self::quanthash_to_hash(&left)?,
-            Self::quanthash_to_hash(&right)?,
+            crate::vm::vm_hyper_quanthash::quanthash_to_hash(&left)?,
+            crate::vm::vm_hyper_quanthash::quanthash_to_hash(&right)?,
         );
         // Resolve a concrete code-ref value when `name` refers to a lexical
         // `&name` variable (e.g. the `&op`/`&metaop` loop variables in
@@ -85,12 +85,16 @@ impl Interpreter {
             if let Some((kind, mutable)) = quant_result {
                 let pushed: Vec<Value> = self.stack.split_off(stack_before);
                 for v in pushed {
-                    self.stack.push(Self::hash_to_quanthash(v, kind, mutable));
+                    self.stack
+                        .push(crate::vm::vm_hyper_quanthash::hash_to_quanthash(
+                            v, kind, mutable,
+                        ));
                 }
             }
             return Ok(());
         }
-        let both_scalar = !Self::is_listy(&left) && !Self::is_listy(&right);
+        let both_scalar =
+            !crate::vm::vm_hyper_ops::is_listy(&left) && !crate::vm::vm_hyper_ops::is_listy(&right);
         let left_list = Interpreter::value_to_list(&left);
         let right_list = Interpreter::value_to_list(&right);
         let left_len = left_list.len();
@@ -148,7 +152,7 @@ impl Interpreter {
         // back and dies, just like `3 += 1` would. (A sigilless user sub that
         // does not actually assign — e.g. `cst` — must NOT die here; it dies
         // naturally only if its body assigns to the read-only bound value.)
-        if !writeback && Self::is_assign_metaop_ref(func_value.as_ref()) {
+        if !writeback && is_assign_metaop_ref(func_value.as_ref()) {
             return Err(RuntimeError::new(
                 "Cannot modify an immutable value".to_string(),
             ));
@@ -209,7 +213,8 @@ impl Interpreter {
         // value.
         // The result inherits the itemization of the structure-donating operand
         // (matching exec_hyper_op).
-        let itemize_result = left_itemized || (!Self::is_listy(&left) && right_itemized);
+        let itemize_result =
+            left_itemized || (!crate::vm::vm_hyper_ops::is_listy(&left) && right_itemized);
         let finish = |v: Value| -> Value {
             if itemize_result {
                 Self::itemize_value(v)
@@ -270,7 +275,7 @@ impl Interpreter {
         // (e.g. `3 <<[&metaop]>> %a`, where the scalar would be the mutated
         // element) cannot write back and therefore dies.
         if !(writeback && matches!(left.view(), ValueView::Hash(..)))
-            && Self::is_assign_metaop_ref(func_value)
+            && is_assign_metaop_ref(func_value)
         {
             return Err(RuntimeError::new(
                 "Cannot modify an immutable value".to_string(),
@@ -411,30 +416,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// True when the resolved code-ref is a built-in assignment meta-operator
-    /// (`&[+=]`, `&[~=]`, ...) — a `Routine` named `infix:<op=>`. Such a
-    /// routine unconditionally mutates its first argument, so applying it to a
-    /// non-lvalue is a hard error.
-    fn is_assign_metaop_ref(func_value: Option<&Value>) -> bool {
-        let Some(ValueView::Routine { name, .. }) = func_value.map(Value::view) else {
-            return false;
-        };
-        let Some(inner) = name
-            .resolve()
-            .strip_prefix("infix:<")
-            .and_then(|s| s.strip_suffix('>'))
-            .map(str::to_string)
-        else {
-            return false;
-        };
-        inner.ends_with('=')
-            && inner.len() > 1
-            && !matches!(
-                inner.as_str(),
-                "==" | "!=" | "<=" | ">=" | "===" | "!==" | "=:=" | "!=:=" | "<=>"
-            )
-    }
-
     /// Dispatch a single per-element call of a hyper function-op. Lexical
     /// code-refs (`func_value`) go through the Interpreter closure dispatch; named subs
     /// go through the compiled-first path.
@@ -511,4 +492,28 @@ impl Interpreter {
         }
         false
     }
+}
+
+/// True when the resolved code-ref is a built-in assignment meta-operator
+/// (`&[+=]`, `&[~=]`, ...) — a `Routine` named `infix:<op=>`. Such a
+/// routine unconditionally mutates its first argument, so applying it to a
+/// non-lvalue is a hard error.
+fn is_assign_metaop_ref(func_value: Option<&Value>) -> bool {
+    let Some(ValueView::Routine { name, .. }) = func_value.map(Value::view) else {
+        return false;
+    };
+    let Some(inner) = name
+        .resolve()
+        .strip_prefix("infix:<")
+        .and_then(|s| s.strip_suffix('>'))
+        .map(str::to_string)
+    else {
+        return false;
+    };
+    inner.ends_with('=')
+        && inner.len() > 1
+        && !matches!(
+            inner.as_str(),
+            "==" | "!=" | "<=" | ">=" | "===" | "!==" | "=:=" | "!=:=" | "<=>"
+        )
 }

@@ -2,41 +2,6 @@ use super::*;
 use crate::core_ext::LazyListLazyPipeCtorsExt;
 
 impl Interpreter {
-    /// Whether the receiver has a built-in Iterator protocol row at this
-    /// arity. Both method opcodes use this to enter the common native dispatch
-    /// before their slower general paths.
-    // Cost: O(o + a), o = Iterator owners (at most two), a = arguments.
-    pub(super) fn native_iterator_row_available(
-        target: &Value,
-        method: crate::symbol::Symbol,
-        args: &[Value],
-    ) -> bool {
-        if !matches!(
-            target.receiver_shape(),
-            Some(
-                crate::value::DispatchShape::Iterator
-                    | crate::value::DispatchShape::PredictiveIterator
-            )
-        ) {
-            return false;
-        }
-        let Some(owners) = crate::builtins::method_table::opaque_owners_of(target) else {
-            return false;
-        };
-        let arity = args
-            .iter()
-            .filter(|arg| !arg.is_string_pair_value())
-            .count();
-        owners.iter().any(|owner| {
-            crate::builtins::method_table::owner_row(
-                crate::symbol::Symbol::intern(owner),
-                method,
-                arity,
-            )
-            .is_some()
-        })
-    }
-
     /// Dispatch a pure native method, then settle any resumable warning it
     /// raised *at the raise site*.
     ///
@@ -430,7 +395,11 @@ impl Interpreter {
                 Err(e) => return Some(Err(e)),
             }
         }
-        if let Some(result) = Self::try_native_floor_ceiling(name_sym, args, literal_native_args) {
+        if let Some(result) = crate::vm::vm_native_floor_ceiling::try_native_floor_ceiling(
+            name_sym,
+            args,
+            literal_native_args,
+        ) {
             return Some(result);
         }
         // The sub forms of `Cool`'s string methods are the method on their
@@ -662,4 +631,38 @@ impl Interpreter {
         }
         crate::builtins::native_function(name_sym, args)
     }
+}
+
+/// Whether the receiver has a built-in Iterator protocol row at this
+/// arity. Both method opcodes use this to enter the common native dispatch
+/// before their slower general paths.
+// Cost: O(o + a), o = Iterator owners (at most two), a = arguments.
+pub(super) fn native_iterator_row_available(
+    target: &Value,
+    method: crate::symbol::Symbol,
+    args: &[Value],
+) -> bool {
+    if !matches!(
+        target.receiver_shape(),
+        Some(
+            crate::value::DispatchShape::Iterator | crate::value::DispatchShape::PredictiveIterator
+        )
+    ) {
+        return false;
+    }
+    let Some(owners) = crate::builtins::method_table::opaque_owners_of(target) else {
+        return false;
+    };
+    let arity = args
+        .iter()
+        .filter(|arg| !arg.is_string_pair_value())
+        .count();
+    owners.iter().any(|owner| {
+        crate::builtins::method_table::owner_row(
+            crate::symbol::Symbol::intern(owner),
+            method,
+            arity,
+        )
+        .is_some()
+    })
 }

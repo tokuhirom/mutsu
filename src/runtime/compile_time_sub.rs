@@ -41,7 +41,7 @@ impl Interpreter {
             return true;
         }
         let no_reach = |_: &str| false;
-        let Some((lowered, closed)) = Self::analyze_parse_time_sub(decl, &no_reach, &no_reach, &no_reach)
+        let Some((lowered, closed)) = analyze_parse_time_sub(decl, &no_reach, &no_reach, &no_reach)
         else {
             return false;
         };
@@ -69,7 +69,7 @@ impl Interpreter {
             return None;
         };
         let no_reach = |_: &str| false;
-        let (mut lowered, closed) = Self::analyze_parse_time_sub(decl, &no_reach, &no_reach, &no_reach)?;
+        let (mut lowered, closed) = analyze_parse_time_sub(decl, &no_reach, &no_reach, &no_reach)?;
         if !closed.unit_vars.is_empty() || !closed.unit_subs.is_empty() {
             return None;
         }
@@ -92,39 +92,6 @@ impl Interpreter {
             .filter(|value| matches!(value.view(), ValueView::Sub(_)))
     }
 
-    /// Lower `decl`, a `sub` declaration of the unit's top level, and analyse
-    /// what its body reaches (`closed_routine_names`): the unit variables
-    /// `unit_var` and the unit routines `unit_sub` answer for are allowed
-    /// (ADR-20166 slice 4), and so are the types and enum values `unit_type`
-    /// answers for, which the parse made (ADR-20414). `None` for a routine a
-    /// parse-time install does not
-    /// take, or one naming a core name the unit itself provides.
-    // Cost: O(n), n = size of the declaration.
-    pub(crate) fn analyze_parse_time_sub(
-        decl: &Stmt,
-        unit_var: &dyn Fn(&str) -> bool,
-        unit_sub: &dyn Fn(&str) -> bool,
-        unit_type: &dyn Fn(&str) -> bool,
-    ) -> Option<(Vec<Stmt>, crate::runtime::begin_prologue::ClosedBegin)> {
-        // The lowering and the install are not part of the unit's parse: a
-        // parse they trigger must not see or disturb the unit's parser state.
-        let suspended = crate::parser::unit_state::suspend();
-        let lowered = crate::rakuast::frontend::finish_unit(vec![decl.clone()]);
-        let closed = match lowered.as_deref() {
-            Ok([sub @ (Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. })]) => {
-                closed_routine_names(sub, unit_var, unit_sub, unit_type)
-            }
-            _ => None,
-        };
-        drop(suspended);
-        let (Ok(lowered), Some(closed)) = (lowered, closed) else {
-            return None;
-        };
-        if closed.core.iter().any(|name| crate::parser::unit_provides_name(name)) {
-            return None;
-        }
-        Some((lowered, closed))
-    }
 
     /// Compile and register `lowered`, the lowering of `decl`, as the
     /// program's mainline registers it (see the module docs). Whether it was
@@ -285,35 +252,6 @@ impl Interpreter {
         drop(self.hide_parse_time_imports());
     }
 
-    /// Declare and compose `decl`, a package declaration of the program, a
-    /// module or an `EVAL` the parser just closed whose body ran a declarator slang action in process
-    /// (ADR-19959 slice 2). It registers as the unit's own declaration would,
-    /// and the unit's `RegisterDecl` for it adopts the composed package
-    /// (`parse_composed_packages`). With `declarative`, `decl` ran no action
-    /// and is a purely declarative package of the program's top level
-    /// (#20243), which only the program's own parse composes. Whether it was
-    /// composed.
-    // Cost: the compilation and registration of the declaration.
-    /// `decl`, a declarative class the parse composes, with each `my`
-    /// variable of its body reduced to its static half: the compose declares
-    /// the variable in the package's static store, and its initializer runs
-    /// when the unit reaches the declaration, which re-enters the body
-    /// (ADR-19959 §2.2). A parse-time `BEGIN` sees the static value, as on
-    /// rakudo (`class C { my $c = 10 }` holds `Any` at `BEGIN` time).
-    // Cost: O(b), b = the body's top-level statements.
-    pub(super) fn static_body_decl(decl: &Stmt) -> Stmt {
-        let mut decl = decl.clone();
-        if let Stmt::ClassDecl { body, .. } = &mut decl {
-            for stmt in body.iter_mut() {
-                if matches!(stmt, Stmt::VarDecl { .. })
-                    && let Some((static_half, _)) = crate::runtime::phasers::split_var_decl(stmt)
-                {
-                    *stmt = static_half;
-                }
-            }
-        }
-        decl
-    }
 
     pub(crate) fn compose_parse_time_package(
         &mut self,
@@ -406,8 +344,8 @@ impl Interpreter {
         // The plain `our sub`s of a package body, installed in its stash by
         // the compose (ADR-20414 B1): each must be closed, so its parse-time
         // routine is the one the unit's run would make.
-        let package_subs = Self::package_our_sub_names(decl);
-        if !package_subs.is_empty() && !Self::package_subs_closed(decl) {
+        let package_subs = package_our_sub_names(decl);
+        if !package_subs.is_empty() && !package_subs_closed(decl) {
             return false;
         }
         let saved_package = package.map(|package| {
@@ -442,7 +380,7 @@ impl Interpreter {
         // body calls).
         let mut program: Vec<Stmt> = uses.to_vec();
         program.push(if declarative {
-            Self::static_body_decl(decl)
+            static_body_decl(decl)
         } else {
             decl.clone()
         });
@@ -552,41 +490,7 @@ impl Interpreter {
         true
     }
 
-    /// The names of the plain `our sub`s of `decl`'s body, when it is a
-    /// `package` or `module` (see `composes_at_parse`).
-    // Cost: O(b), b = the statements of the declaration's body.
-    fn package_our_sub_names(decl: &Stmt) -> Vec<String> {
-        let Stmt::Package { body, .. } = decl else {
-            return Vec::new();
-        };
-        body.iter()
-            .filter_map(|stmt| match stmt {
-                Stmt::SubDecl {
-                    name,
-                    scope: crate::ast::SubScope::Our,
-                    ..
-                } => Some(name.resolve().to_string()),
-                _ => None,
-            })
-            .collect()
-    }
 
-    /// Whether every `sub` of `decl`'s body is closed: it reaches nothing of
-    /// the unit but core names, as a parse-time install of a top-level `sub`
-    /// requires (`install_parse_time_sub`).
-    // Cost: O(n), n = size of the declaration.
-    fn package_subs_closed(decl: &Stmt) -> bool {
-        let Stmt::Package { body, .. } = decl else {
-            return false;
-        };
-        let no_reach = |_: &str| false;
-        body.iter()
-            .filter(|stmt| matches!(stmt, Stmt::SubDecl { .. }))
-            .all(|sub| {
-                Self::analyze_parse_time_sub(sub, &no_reach, &no_reach, &no_reach)
-                    .is_some_and(|(_, closed)| closed.unit_vars.is_empty() && closed.unit_subs.is_empty())
-            })
-    }
 
     /// The routine `&name` resolves to at this point of the program's parse:
     /// one the unit installed at parse time, or one an earlier parse-time
@@ -602,6 +506,106 @@ impl Interpreter {
         }
         Some(self.resolve_code_var(name)).filter(|value| matches!(value.view(), ValueView::Sub(_)))
     }
+}
+
+/// Lower `decl`, a `sub` declaration of the unit's top level, and analyse
+/// what its body reaches (`closed_routine_names`): the unit variables
+/// `unit_var` and the unit routines `unit_sub` answer for are allowed
+/// (ADR-20166 slice 4), and so are the types and enum values `unit_type`
+/// answers for, which the parse made (ADR-20414). `None` for a routine a
+/// parse-time install does not
+/// take, or one naming a core name the unit itself provides.
+// Cost: O(n), n = size of the declaration.
+pub(crate) fn analyze_parse_time_sub(
+    decl: &Stmt,
+    unit_var: &dyn Fn(&str) -> bool,
+    unit_sub: &dyn Fn(&str) -> bool,
+    unit_type: &dyn Fn(&str) -> bool,
+) -> Option<(Vec<Stmt>, crate::runtime::begin_prologue::ClosedBegin)> {
+    // The lowering and the install are not part of the unit's parse: a
+    // parse they trigger must not see or disturb the unit's parser state.
+    let suspended = crate::parser::unit_state::suspend();
+    let lowered = crate::rakuast::frontend::finish_unit(vec![decl.clone()]);
+    let closed = match lowered.as_deref() {
+        Ok([sub @ (Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. })]) => {
+            closed_routine_names(sub, unit_var, unit_sub, unit_type)
+        }
+        _ => None,
+    };
+    drop(suspended);
+    let (Ok(lowered), Some(closed)) = (lowered, closed) else {
+        return None;
+    };
+    if closed.core.iter().any(|name| crate::parser::unit_provides_name(name)) {
+        return None;
+    }
+    Some((lowered, closed))
+}
+
+/// Declare and compose `decl`, a package declaration of the program, a
+/// module or an `EVAL` the parser just closed whose body ran a declarator slang action in process
+/// (ADR-19959 slice 2). It registers as the unit's own declaration would,
+/// and the unit's `RegisterDecl` for it adopts the composed package
+/// (`parse_composed_packages`). With `declarative`, `decl` ran no action
+/// and is a purely declarative package of the program's top level
+/// (#20243), which only the program's own parse composes. Whether it was
+/// composed.
+// Cost: the compilation and registration of the declaration.
+/// `decl`, a declarative class the parse composes, with each `my`
+/// variable of its body reduced to its static half: the compose declares
+/// the variable in the package's static store, and its initializer runs
+/// when the unit reaches the declaration, which re-enters the body
+/// (ADR-19959 §2.2). A parse-time `BEGIN` sees the static value, as on
+/// rakudo (`class C { my $c = 10 }` holds `Any` at `BEGIN` time).
+// Cost: O(b), b = the body's top-level statements.
+pub(super) fn static_body_decl(decl: &Stmt) -> Stmt {
+    let mut decl = decl.clone();
+    if let Stmt::ClassDecl { body, .. } = &mut decl {
+        for stmt in body.iter_mut() {
+            if matches!(stmt, Stmt::VarDecl { .. })
+                && let Some((static_half, _)) = crate::runtime::phasers::split_var_decl(stmt)
+            {
+                *stmt = static_half;
+            }
+        }
+    }
+    decl
+}
+
+/// The names of the plain `our sub`s of `decl`'s body, when it is a
+/// `package` or `module` (see `composes_at_parse`).
+// Cost: O(b), b = the statements of the declaration's body.
+fn package_our_sub_names(decl: &Stmt) -> Vec<String> {
+    let Stmt::Package { body, .. } = decl else {
+        return Vec::new();
+    };
+    body.iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::SubDecl {
+                name,
+                scope: crate::ast::SubScope::Our,
+                ..
+            } => Some(name.resolve().to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether every `sub` of `decl`'s body is closed: it reaches nothing of
+/// the unit but core names, as a parse-time install of a top-level `sub`
+/// requires (`install_parse_time_sub`).
+// Cost: O(n), n = size of the declaration.
+fn package_subs_closed(decl: &Stmt) -> bool {
+    let Stmt::Package { body, .. } = decl else {
+        return false;
+    };
+    let no_reach = |_: &str| false;
+    body.iter()
+        .filter(|stmt| matches!(stmt, Stmt::SubDecl { .. }))
+        .all(|sub| {
+            analyze_parse_time_sub(sub, &no_reach, &no_reach, &no_reach)
+                .is_some_and(|(_, closed)| closed.unit_vars.is_empty() && closed.unit_subs.is_empty())
+        })
 }
 
 /// The core names the routine `sub` reaches, when its body reaches nothing
@@ -665,7 +669,7 @@ fn closed_routine_names(
             !crate::compile_time_loader::is_parse_stamp_trait(name)
                 && name != crate::op_prec::PREC_TRAIT
         })
-        || Interpreter::is_stub_routine_body(body)
+        || crate::runtime::registration::is_stub_routine_body(body)
     {
         return None;
     }

@@ -49,20 +49,10 @@ impl Interpreter {
         self.fetch_proxy_for_store(value)
     }
 
-    /// Whether a container-mutator argument carries a `Proxy` that the store
-    /// will land in an element container — the argument itself, or the value
-    /// half of a `Pair` (`%h.push(k => $p)` stores that value in `%h<k>`).
-    pub(crate) fn arg_carries_store_proxy(arg: &Value) -> bool {
-        match arg.view() {
-            ValueView::Proxy { .. } => true,
-            ValueView::Pair(_, v) | ValueView::ValuePair(_, v) => v.is_proxy_value(),
-            _ => false,
-        }
-    }
 
     /// [`Self::fetch_proxy_for_store`] for a container-mutator argument,
     /// reaching through a `Pair` to its value half — see
-    /// [`Self::arg_carries_store_proxy`].
+    /// [`crate::runtime::proxy_store::arg_carries_store_proxy`].
     pub(crate) fn fetch_proxy_in_store_arg(&mut self, arg: Value) -> Result<Value, RuntimeError> {
         match arg.view() {
             ValueView::Pair(k, v) if v.is_proxy_value() => {
@@ -89,7 +79,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Vec<Value>, RuntimeError> {
         if !matches!(method, "push" | "unshift" | "append" | "prepend" | "splice")
-            || !args.iter().any(Self::arg_carries_store_proxy)
+            || !args.iter().any(arg_carries_store_proxy)
         {
             return Ok(args);
         }
@@ -112,7 +102,7 @@ impl Interpreter {
     ) -> Result<Vec<Value>, RuntimeError> {
         let mut fetched = Vec::with_capacity(args.len());
         for arg in args {
-            fetched.push(if Self::arg_carries_store_proxy(arg) {
+            fetched.push(if arg_carries_store_proxy(arg) {
                 self.fetch_proxy_in_store_arg(arg.clone())?
             } else {
                 arg.clone()
@@ -180,5 +170,16 @@ impl Interpreter {
             _ => {}
         }
         Ok(value)
+    }
+}
+
+/// Whether a container-mutator argument carries a `Proxy` that the store
+/// will land in an element container — the argument itself, or the value
+/// half of a `Pair` (`%h.push(k => $p)` stores that value in `%h<k>`).
+pub(crate) fn arg_carries_store_proxy(arg: &Value) -> bool {
+    match arg.view() {
+        ValueView::Proxy { .. } => true,
+        ValueView::Pair(_, v) | ValueView::ValuePair(_, v) => v.is_proxy_value(),
+        _ => false,
     }
 }

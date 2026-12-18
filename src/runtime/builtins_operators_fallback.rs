@@ -468,7 +468,7 @@ impl Interpreter {
             // wrapper's `callsame`/native delegate reach that table without
             // recursing.
             if let Some(sub_val) = self.wrapped_sub_for_call(name)
-                && !self.dispatch.is_wrap_dispatching(Self::wrapped_sub_value_id(&sub_val))
+                && !self.dispatch.is_wrap_dispatching(crate::runtime::accessors_state::wrapped_sub_value_id(&sub_val))
             {
                 return self.call_sub_value(sub_val, args.to_vec());
             }
@@ -613,7 +613,7 @@ impl Interpreter {
         }
         // Check wrap chain for named function calls
         if let Some(sub_val) = self.wrapped_sub_for_call(name)
-            && !self.dispatch.is_wrap_dispatching(Self::wrapped_sub_value_id(&sub_val))
+            && !self.dispatch.is_wrap_dispatching(crate::runtime::accessors_state::wrapped_sub_value_id(&sub_val))
         {
             return self.call_sub_value(sub_val, args.to_vec());
         }

@@ -29,7 +29,7 @@ impl Interpreter {
         }
         let (excl_min, excl_max) = (adverb("excludes-min"), adverb("excludes-max"));
         if !excl_min && !excl_max {
-            return Ok(Self::make_inclusive_range_value(
+            return Ok(crate::runtime::builtins_collection_minmax::make_inclusive_range_value(
                 positional[0].clone(),
                 positional[1].clone(),
             ));
@@ -281,7 +281,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut result = instance;
         for (role_name, args) in Self::mixin_role_applications(mixins) {
-            if Self::already_composed(&result, &role_name) {
+            if already_composed(&result, &role_name) {
                 continue;
             }
             // The instance is the fresh `Base` this construction made, so the
@@ -315,7 +315,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut result = instance;
         for (role_name, args) in Self::mixin_role_applications(mixins) {
-            if Self::already_composed(&result, &role_name) {
+            if already_composed(&result, &role_name) {
                 continue;
             }
             let is_param = args.is_some();
@@ -326,14 +326,6 @@ impl Interpreter {
         Ok(result)
     }
 
-    /// Whether the freshly constructed `instance` already carries `role` (a
-    /// role pun's instance is built doing it): constructing the type is not a
-    /// second application, which would layer the role again (#20004).
-    // Cost: O(1).
-    fn already_composed(instance: &Value, role: &str) -> bool {
-        matches!(instance.view(), ValueView::Mixin(_, overrides)
-            if overrides.contains_key(&crate::meta_ns::MetaNs::Role.owned_key_for_str(role)))
-    }
 
     /// The roles a mixin carries, as `(role name, type arguments)`, in a
     /// deterministic (sorted) order. Composed role names are recorded as
@@ -645,7 +637,7 @@ impl Interpreter {
                     });
                 let built = self.call_sub_value(build, vec![early, attr_type])?;
                 self.reify_list_attr_value(&built, *sigil)?;
-                Self::coerce_attr_value_by_sigil(built, *sigil)
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(built, *sigil)
             } else if !is_deferred
                 && let Some(lit_val) = default.as_ref().and_then(|a| a.literal())
             {
@@ -653,7 +645,7 @@ impl Interpreter {
                 // defaults like Int(0)) don't need interpretation. A `Nil`
                 // initializer (`has $.n = Nil`) resets the Scalar to its
                 // default, as `.new` does.
-                let val = Self::coerce_attr_value_by_sigil(lit_val.into_owned(), *sigil);
+                let val = crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), *sigil);
                 if *sigil == '$' && val.is_nil() {
                     self.attr_store_nil_default(cn_resolved, attr_name, '$', val)
                 } else {
@@ -666,7 +658,7 @@ impl Interpreter {
                 // The parser's synthesized type-object default (`has Str $.x`)
                 // already evaluated for this class: the same memo `.new`'s
                 // native constructor reads (`NativeCtorPlan::seed_defaults`).
-                Self::coerce_attr_value_by_sigil(seed.clone(), *sigil)
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(seed.clone(), *sigil)
             } else if !is_deferred && let Some(arg) = default {
                 // Bind `self`/`?CLASS`/the already-set attributes and switch
                 // to the class package for class-scoped sub lookups — the
@@ -706,7 +698,7 @@ impl Interpreter {
                 {
                     let _ = cell.set(val.clone());
                 }
-                let val = Self::coerce_attr_value_by_sigil(val, *sigil);
+                let val = crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, *sigil);
                 if *sigil == '$' && val.is_nil() {
                     self.attr_store_nil_default(cn_resolved, attr_name, '$', val)
                 } else {
@@ -788,7 +780,7 @@ impl Interpreter {
             if seeds || is_deferred {
                 attributes.insert_seed(attr_sym, val);
             } else if plan.attr_binds[i] {
-                Self::bind_constructor_attribute(&mut attributes, attr_sym, attr_name, val);
+                crate::runtime::constructor_binding::bind_constructor_attribute(&mut attributes, attr_sym, attr_name, val);
             } else {
                 attributes.insert(attr_sym, val);
             }
@@ -831,7 +823,7 @@ impl Interpreter {
                                     value.deref_container(),
                                 )?;
                             }
-                            Self::bind_constructor_attribute(
+                            crate::runtime::constructor_binding::bind_constructor_attribute(
                                 &mut attributes, plan.attr_syms[i], key, value.clone(),
                             );
                             deferred_defaults.retain(|d| d.name.as_str() != &**key);
@@ -861,7 +853,7 @@ impl Interpreter {
                             // `self.bless(|%args)` is used by a custom `new`.
                             self.coerce_value_to_is_type(type_name, sigil, value.clone())?
                         } else {
-                            Self::coerce_provided_attr_value_by_sigil(value.clone(), sigil)
+                            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value.clone(), sigil)
                         };
                         let coerced = match plan.attr_constraints[i].as_ref() {
                             Some(tc)
@@ -1523,6 +1515,15 @@ impl Interpreter {
         }
         Some(Ok(dt))
     }
+}
+
+/// Whether the freshly constructed `instance` already carries `role` (a
+/// role pun's instance is built doing it): constructing the type is not a
+/// second application, which would layer the role again (#20004).
+// Cost: O(1).
+fn already_composed(instance: &Value, role: &str) -> bool {
+    matches!(instance.view(), ValueView::Mixin(_, overrides)
+        if overrides.contains_key(&crate::meta_ns::MetaNs::Role.owned_key_for_str(role)))
 }
 
 impl crate::runtime::type_state::TypeState {

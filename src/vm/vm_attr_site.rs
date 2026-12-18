@@ -70,28 +70,28 @@ impl Interpreter {
         self.types.record_build_attr_write(&attributes, key);
         Ok(())
     }
+}
 
-    /// Remember, for the access at local slot `idx` of `code`, that the general
-    /// resolution picked storage key `key` in `map` -- when `map` is laid out
-    /// and that choice is one the cache may replay.
-    // Cost: O(1).
-    pub(super) fn fill_attr_site(
-        code: &CompiledCode,
-        idx: usize,
-        map: &crate::value::AttrMap,
-        key: crate::symbol::Symbol,
-        bare: crate::symbol::Symbol,
-        is_private: bool,
-    ) {
-        if map.has_undeclared() {
-            return;
-        }
-        let Some(layout) = map.layout() else {
-            return;
-        };
-        if let Some(slot) = layout.site_cacheable_slot(key, bare, is_private) {
-            code.attr_sites
-                .fill(code.attr_site_words(), idx, layout.id(), slot);
-        }
+/// Remember, for the access at local slot `idx` of `code`, that the general
+/// resolution picked storage key `key` in `map` -- when `map` is laid out
+/// and that choice is one the cache may replay.
+// Cost: O(1).
+pub(super) fn fill_attr_site(
+    code: &CompiledCode,
+    idx: usize,
+    map: &crate::value::AttrMap,
+    key: crate::symbol::Symbol,
+    bare: crate::symbol::Symbol,
+    is_private: bool,
+) {
+    if map.has_undeclared() {
+        return;
+    }
+    let Some(layout) = map.layout() else {
+        return;
+    };
+    if let Some(slot) = layout.site_cacheable_slot(key, bare, is_private) {
+        code.attr_sites
+            .fill(code.attr_site_words(), idx, layout.id(), slot);
     }
 }

@@ -451,15 +451,16 @@ impl Interpreter {
         )
     }
 
-    /// Subset of [`Self::infix_uses_numeric_bridge`] for which a non-numeric string
-    /// operand is an X::Str::Numeric Failure rather than a silent 0-coercion:
-    /// the arithmetic operators. The generic comparators left in the bridge
-    /// (`cmp`, `before`/`after`, `min`/`max`) compare strings as strings; the
-    /// numeric comparisons (`==`, `<`, ...) never reach this bridge and carry
-    /// the same check in their operator bodies (`num_eq_values` etc.).
-    pub(super) fn infix_is_strictly_numeric(op: &str) -> bool {
-        matches!(op, "+" | "-" | "*" | "/" | "%" | "**")
-    }
+}
+
+/// Subset of [`crate::runtime::Interpreter::infix_uses_numeric_bridge`] for which a non-numeric string
+/// operand is an X::Str::Numeric Failure rather than a silent 0-coercion:
+/// the arithmetic operators. The generic comparators left in the bridge
+/// (`cmp`, `before`/`after`, `min`/`max`) compare strings as strings; the
+/// numeric comparisons (`==`, `<`, ...) never reach this bridge and carry
+/// the same check in their operator bodies (`num_eq_values` etc.).
+pub(super) fn infix_is_strictly_numeric(op: &str) -> bool {
+    matches!(op, "+" | "-" | "*" | "/" | "%" | "**")
 }
 
 /// Parse a hyper meta-operator name into `(inner_op, dwim_left, dwim_right)`.

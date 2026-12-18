@@ -82,9 +82,9 @@ pub(crate) fn guard_worker_panic<T>(
     IN_VM_PANIC_BOUNDARY.with(|f| f.set(prev));
     match caught {
         Ok(r) => r,
-        Err(payload) => Err(Interpreter::vm_panic_error(panic_payload_message(
-            payload.as_ref(),
-        ))),
+        Err(payload) => Err(crate::vm::vm_run_loop::vm_panic_error(
+            panic_payload_message(payload.as_ref()),
+        )),
     }
 }
 
@@ -550,6 +550,7 @@ pub(crate) mod vm_method_body_run;
 pub(crate) mod vm_method_call_attrs;
 pub(crate) mod vm_method_call_plan;
 mod vm_method_call_plan_run;
+pub(crate) mod vm_method_call_plan_where;
 pub(crate) mod vm_method_container_params;
 pub(crate) mod vm_method_default_prologue;
 pub(crate) mod vm_method_dispatch;

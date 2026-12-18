@@ -120,9 +120,9 @@ impl Interpreter {
             _ => idx.clone(),
         };
         let slot = match container.view() {
-            ValueView::Array(items, _) if positional => {
-                items.get(Self::index_to_usize(&idx)?).cloned()
-            }
+            ValueView::Array(items, _) if positional => items
+                .get(crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)?)
+                .cloned(),
             ValueView::Hash(map) if !positional => {
                 let key = if map.key_type.is_some() {
                     crate::runtime::utils::value_which_key(&idx)

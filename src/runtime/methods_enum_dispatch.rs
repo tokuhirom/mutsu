@@ -67,33 +67,34 @@ impl Interpreter {
         crate::builtins::method_table::any_enum_views::invoke(self, target, method, args)
     }
 
-    /// Whether an enum member has `method` for `.^can`: a row of its shape's
-    /// roles, its base type's row, or one of the views of the enumeration.
-    // Cost: a few set probes.
-    pub(crate) fn enum_member_has_method(target: &Value, method: &str) -> bool {
-        let method = Symbol::intern(method);
-        let ValueView::Enum { value, .. } = target.view() else {
-            return false;
-        };
-        let owners = target.receiver_shape().and_then(|shape| shape.opaque_owners());
-        owners
-            .into_iter()
-            .flatten()
-            .chain(match value {
-                EnumValue::Int(_) => ["Int", "Cool"].as_slice(),
-                EnumValue::Str(_) => ["Str", "Cool"].as_slice(),
-                EnumValue::Generic(_) => [].as_slice(),
-            })
-            .any(|owner| {
-                (0..4).any(|arity| {
-                    crate::builtins::method_table::owner_row(Symbol::intern(owner), method, arity)
-                        .is_some()
-                })
-            })
-            || crate::builtins::method_table::any_enum_views::declares(method.as_str())
-    }
 
 
+}
+
+/// Whether an enum member has `method` for `.^can`: a row of its shape's
+/// roles, its base type's row, or one of the views of the enumeration.
+// Cost: a few set probes.
+pub(crate) fn enum_member_has_method(target: &Value, method: &str) -> bool {
+    let method = Symbol::intern(method);
+    let ValueView::Enum { value, .. } = target.view() else {
+        return false;
+    };
+    let owners = target.receiver_shape().and_then(|shape| shape.opaque_owners());
+    owners
+        .into_iter()
+        .flatten()
+        .chain(match value {
+            EnumValue::Int(_) => ["Int", "Cool"].as_slice(),
+            EnumValue::Str(_) => ["Str", "Cool"].as_slice(),
+            EnumValue::Generic(_) => [].as_slice(),
+        })
+        .any(|owner| {
+            (0..4).any(|arity| {
+                crate::builtins::method_table::owner_row(Symbol::intern(owner), method, arity)
+                    .is_some()
+            })
+        })
+        || crate::builtins::method_table::any_enum_views::declares(method.as_str())
 }
 
 impl crate::runtime::type_state::TypeState {

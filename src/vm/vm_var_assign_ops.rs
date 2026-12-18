@@ -2,7 +2,7 @@ use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
-/// The tag of the `Pair` [`Interpreter::bind_index_marker`] builds. Only the
+/// The tag of the `Pair` [`crate::vm::vm_var_assign_ops::bind_index_marker`] builds. Only the
 /// marker helpers below may name it.
 pub(super) const BIND_INDEX_MARKER: &str = "__mutsu_bind_index_value";
 
@@ -68,7 +68,7 @@ impl Interpreter {
         if new_len > items.len() {
             items
                 .try_reserve(new_len - items.len())
-                .map_err(|_| Self::autoviv_alloc_error(new_len))?;
+                .map_err(|_| autoviv_alloc_error(new_len))?;
             items.resize(new_len, fill);
         }
         Ok(())
@@ -85,31 +85,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         items
             .try_grow_with(new_len, fill)
-            .map_err(|_| Self::autoviv_alloc_error(new_len))
-    }
-
-    fn autoviv_alloc_error(new_len: usize) -> RuntimeError {
-        RuntimeError::new(format!(
-            "Cannot autovivify array to {new_len} elements: memory allocation failed"
-        ))
-    }
-
-    /// The items a whole-array assignment gives a one-dimensional shaped array
-    /// of `len` slots: rakudo refuses more items than slots, naming the first
-    /// index past the end, instead of dropping the extras.
-    // Cost: O(1) (a length comparison); the items are moved, not copied.
-    pub(crate) fn shaped_assign_items(
-        items: Vec<Value>,
-        len: usize,
-    ) -> Result<Vec<Value>, RuntimeError> {
-        if items.len() > len {
-            return Err(RuntimeError::new(format!(
-                "Index {} for dimension 1 out of range (must be 0..{})",
-                len,
-                len.saturating_sub(1)
-            )));
-        }
-        Ok(items)
+            .map_err(|_| autoviv_alloc_error(new_len))
     }
 
     /// A whole-array assignment to a fixed-dimension array that
@@ -163,7 +139,7 @@ impl Interpreter {
         let current = current.deref_container();
         let items = crate::runtime::value_to_list(assigned);
         let item_count = items.len();
-        let mut shaped_items = Self::shaped_assign_items(items, shape[0])?;
+        let mut shaped_items = shaped_assign_items(items, shape[0])?;
         if item_count < shape[0] {
             let default = self.typed_container_default(&current);
             Self::autoviv_resize(&mut shaped_items, shape[0], default)?;
@@ -212,11 +188,11 @@ impl Interpreter {
         // of the Mixin continue to observe the write.
         if let ValueView::Array(old_gc, kind) = inner.view() {
             let mut updated = Value::array_with_kind(old_gc.clone(), kind);
-            if Self::assign_mixin_container_slot(&mut updated, idx, val, range_slice)? {
+            if assign_mixin_container_slot(&mut updated, idx, val, range_slice)? {
                 if let ValueView::Array(new_gc, _) = updated.view()
                     && !crate::gc::Gc::ptr_eq(&old_gc, &new_gc)
                 {
-                    Self::array_inplace_reassign(&old_gc, &new_gc, kind);
+                    array_inplace_reassign(&old_gc, &new_gc, kind);
                 }
                 return Ok(Some(target.clone()));
             }
@@ -383,7 +359,7 @@ impl Interpreter {
             };
             let effective_idx = delegate_key.as_ref().unwrap_or(idx);
             if let Some(attr_value) = updated_mixins.get_mut(&attr_key)
-                && Self::assign_mixin_container_slot(attr_value, effective_idx, val, range_slice)?
+                && assign_mixin_container_slot(attr_value, effective_idx, val, range_slice)?
             {
                 // An object-hash delegate also records the original key object, so
                 // `.keys` answers the type object rather than its `.WHICH` string.
@@ -406,7 +382,7 @@ impl Interpreter {
                 if !key.starts_with("__mutsu_attr__") {
                     continue;
                 }
-                if Self::assign_mixin_container_slot(attr_value, idx, val, range_slice)? {
+                if assign_mixin_container_slot(attr_value, idx, val, range_slice)? {
                     assigned_key = Some(key.clone());
                     break;
                 }
@@ -433,101 +409,8 @@ impl Interpreter {
         Ok(Some(Value::mixin_parts(inner, mixins)))
     }
 
-    pub(crate) fn assign_mixin_container_slot(
-        attr_value: &mut Value,
-        idx: &Value,
-        val: &Value,
-        range_slice: &Option<(Vec<usize>, Vec<Value>)>,
-    ) -> Result<bool, RuntimeError> {
-        match attr_value.view() {
-            ValueView::Array(items, kind) if !matches!(idx.view(), ValueView::Str(_)) => {
-                let mut updated = (**items).clone();
-                if let Some((slice_indices, vals)) = range_slice {
-                    if let Some(max_idx) = slice_indices.last().copied()
-                        && max_idx >= updated.len()
-                    {
-                        Self::autoviv_grow(
-                            &mut updated,
-                            max_idx + 1,
-                            Value::package(crate::symbol::wk::any()),
-                        )?;
-                    }
-                    for (offset, i) in slice_indices.iter().enumerate() {
-                        updated
-                            .replace_elem_raw(*i, vals.get(offset).cloned().unwrap_or(Value::NIL));
-                    }
-                } else if let Some(i) = Self::index_to_usize(idx) {
-                    Self::autoviv_grow(
-                        &mut updated,
-                        i + 1,
-                        Value::package(crate::symbol::wk::any()),
-                    )?;
-                    updated.replace_elem_raw(i, val.clone());
-                } else {
-                    return Ok(false);
-                }
-                *attr_value = Value::array_with_kind(crate::gc::Gc::new(updated), kind);
-                Ok(true)
-            }
-            ValueView::Hash(hash) if matches!(idx.view(), ValueView::Str(_)) => {
-                let mut updated = (**hash).clone();
-                updated.insert(idx.to_string_value(), val.clone());
-                *attr_value = Value::hash_with_data(Value::hash_arc(updated));
-                Ok(true)
-            }
-            ValueView::Nil if !matches!(idx.view(), ValueView::Str(_)) => {
-                let mut updated = Vec::new();
-                if let Some((slice_indices, vals)) = range_slice {
-                    if let Some(max_idx) = slice_indices.last().copied() {
-                        Self::autoviv_resize(
-                            &mut updated,
-                            max_idx + 1,
-                            Value::package(crate::symbol::wk::any()),
-                        )?;
-                    }
-                    for (offset, i) in slice_indices.iter().enumerate() {
-                        updated[*i] = vals.get(offset).cloned().unwrap_or(Value::NIL);
-                    }
-                } else if let Some(i) = Self::index_to_usize(idx) {
-                    Self::autoviv_resize(
-                        &mut updated,
-                        i + 1,
-                        Value::package(crate::symbol::wk::any()),
-                    )?;
-                    updated[i] = val.clone();
-                } else {
-                    return Ok(false);
-                }
-                *attr_value = Value::real_array(updated);
-                Ok(true)
-            }
-            ValueView::Nil if matches!(idx.view(), ValueView::Str(_)) => {
-                let mut updated = ValueMap::default();
-                updated.insert(idx.to_string_value(), val.clone());
-                *attr_value = Value::hash_with_data(Value::hash_arc(updated));
-                Ok(true)
-            }
-            _ => Ok(false),
-        }
-    }
-
-    /// The marker an indexed `:=` hands the index-assign ops
-    /// ([`OpCode::IndexBindValue`]): the bound value and the names of its
-    /// source variables, tagged so [`Self::unwrap_bind_index_value`] can tell
-    /// it from an ordinary value.
-    // Cost: O(1).
-    pub(crate) fn bind_index_marker(value: Value, sources: Value) -> Value {
-        Value::pair(
-            BIND_INDEX_MARKER.to_string(),
-            Value::array_with_kind(
-                crate::gc::Gc::new(crate::value::ArrayData::new(vec![value, sources])),
-                crate::value::ArrayKind::List,
-            ),
-        )
-    }
-
     /// Whether `val` is the marker a `:=` to an index carries (see
-    /// [`Self::bind_index_marker`]).
+    /// [`crate::vm::vm_var_assign_ops::bind_index_marker`]).
     // Cost: O(1).
     pub(crate) fn is_bind_index_value(val: &Value) -> bool {
         match val.view() {
@@ -537,61 +420,17 @@ impl Interpreter {
         }
     }
 
-    /// Split a [`Self::bind_index_marker`] into the bound value and the name of
-    /// each source variable (`None` for a source that is not a plain
-    /// variable); a value that is no marker comes back as `Err(val)`.
-    // Cost: O(s), s = number of sources.
-    pub(crate) fn split_bind_index_marker(
-        val: Value,
-    ) -> Result<(Value, Vec<Option<String>>), Value> {
-        let payload = match val.view() {
-            ValueView::Pair(name, payload) if name == BIND_INDEX_MARKER => payload,
-            ValueView::ValuePair(name, payload) if name.as_str() == Some(BIND_INDEX_MARKER) => {
-                payload
-            }
-            _ => return Err(val),
-        };
-        let ValueView::Array(items, ..) = payload.view() else {
-            return Ok((payload.clone(), Vec::new()));
-        };
-        let value = items.first().cloned().unwrap_or(Value::NIL);
-        let sources = match items.get(1).map(Value::view) {
-            Some(ValueView::Array(srcs, ..)) => srcs
-                .iter()
-                .map(|src| match src.view() {
-                    ValueView::Str(s) if !s.is_empty() => Some(s.to_string()),
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        Ok((value, sources))
-    }
-
-    /// Unwrap a [`Self::bind_index_marker`] to `(value, first_source)`.
+    /// Unwrap a [`crate::vm::vm_var_assign_ops::bind_index_marker`] to `(value, first_source)`.
     /// `value` is the RHS value being bound; `first_source` is the name of the
     /// single source variable when the bind is the common `LHS := $scalar`
     /// shape. Returns `(val, None)` for a plain (non-bind) value, so callers can
     /// treat the non-bind path unchanged.
     // Cost: O(s), s = number of sources.
     pub(crate) fn unwrap_bind_index_value(val: Value) -> (Value, Option<String>) {
-        match Self::split_bind_index_marker(val) {
+        match split_bind_index_marker(val) {
             Ok((value, sources)) => (value, sources.into_iter().next().flatten()),
             Err(val) => (val, None),
         }
-    }
-
-    pub(crate) fn varref_target(value: &Value) -> Option<(String, Option<usize>)> {
-        let (name, _, index) = value.as_varref()?;
-        Some((name.resolve(), index.map(|i| i as usize)))
-    }
-
-    pub(crate) fn make_varref_value(
-        name: String,
-        value: Value,
-        source_index: Option<usize>,
-    ) -> Value {
-        Value::varref(Symbol::intern(&name), value, source_index.map(|i| i as u32))
     }
 
     pub(crate) fn assign_varref_target(
@@ -737,244 +576,6 @@ impl Interpreter {
         idx
     }
 
-    pub(super) fn quant_hash_trait_from_constraint(constraint: &str) -> Option<&'static str> {
-        let base = constraint
-            .split_once('[')
-            .map(|(head, _)| head)
-            .unwrap_or(constraint);
-        match base {
-            "Mix" => Some("Mix"),
-            "MixHash" => Some("MixHash"),
-            "Bag" => Some("Bag"),
-            "BagHash" => Some("BagHash"),
-            _ => None,
-        }
-    }
-
-    /// After assigning to a hash variable, check if any values in the new hash
-    /// reference the old hash Arc (captured on the RHS before assignment).
-    /// If so, replace them with the new hash's Arc to create a true circular
-    /// reference, matching Raku's container semantics for `%h = :b(%h)`.
-    pub(super) fn fixup_circular_hash_refs(new_val: &mut Value, old_ptr: &Option<usize>) {
-        let Some(old_ptr) = old_ptr else { return };
-        new_val.with_hash_mut(|new_arc| {
-            // Check if any values in the hash reference the old Arc.
-            let has_old_ref = new_arc.values().any(|v| {
-                if let ValueView::Hash(inner_arc) = v.view() {
-                    crate::gc::Gc::as_ptr(&inner_arc) as usize == *old_ptr
-                } else {
-                    false
-                }
-            });
-            if !has_old_ref {
-                return;
-            }
-            // Build a new map where old-hash references are replaced with
-            // a placeholder, then wrap it in an Arc and fix up the placeholder.
-            let mut new_map = ValueMap::default();
-            let mut circular_keys = Vec::new();
-            for (k, v) in new_arc.iter() {
-                if let ValueView::Hash(inner_arc) = v.view()
-                    && crate::gc::Gc::as_ptr(&inner_arc) as usize == *old_ptr
-                {
-                    circular_keys.push(k.clone());
-                    // Placeholder - will be replaced below
-                    new_map.insert(k.clone(), Value::NIL);
-                    continue;
-                }
-                new_map.insert(k.clone(), v.clone());
-            }
-            // Create the new Arc with the map
-            let result_arc = Value::hash_arc(new_map);
-            // Now fix up the circular references: set the placeholder values
-            // to point to the result_arc itself.
-            // SAFETY: result_arc was just created here; building a
-            // self-referential cycle requires the in-place write (a freshly
-            // created Arc cannot be made cyclic via `get_mut`). See
-            // `gc_contents_mut`; no borrow into the map is live across the write.
-            // Inventory bucket (a) — provably-unique (docs/gc-contents-mut-inventory.md).
-            debug_assert_eq!(
-                result_arc.strong_count(),
-                1,
-                "fixup_circular_hash: aliased &mut requires a uniquely-owned freshly-created node"
-            );
-            let data = unsafe { crate::value::gc_contents_mut(&result_arc) };
-            for key in &circular_keys {
-                data.map
-                    .insert(key.clone(), Value::hash_with_data(result_arc.clone()));
-            }
-            *new_arc = result_arc;
-        });
-    }
-
-    /// Check if a value contains a reference to the given array Arc pointer,
-    /// either directly or nested inside hash values.
-    /// `seen_hashes` tracks hash Arc pointers already visited to avoid infinite
-    /// recursion on self-referencing hashes.
-    pub(crate) fn value_contains_array_ref(
-        v: &Value,
-        old_ptr: usize,
-        seen_hashes: &mut Vec<usize>,
-    ) -> bool {
-        match v.view() {
-            ValueView::Array(inner_arc, _) => crate::gc::Gc::as_ptr(&inner_arc) as usize == old_ptr,
-            ValueView::Hash(map) => {
-                let hash_ptr = crate::gc::Gc::as_ptr(&map) as usize;
-                if seen_hashes.contains(&hash_ptr) {
-                    return false;
-                }
-                seen_hashes.push(hash_ptr);
-                let result = map
-                    .values()
-                    .any(|hv| Self::value_contains_array_ref(hv, old_ptr, seen_hashes));
-                seen_hashes.pop();
-                result
-            }
-            _ => false,
-        }
-    }
-
-    /// Replace old array Arc references with the new array Arc, recursively
-    /// traversing into hash values. Preserves hash self-references when
-    /// cloning hash maps.
-    /// `seen_hashes` tracks hash Arc pointers already visited to avoid infinite
-    /// recursion on self-referencing hashes.
-    pub(crate) fn replace_array_refs_in_value(
-        v: &mut Value,
-        old_ptr: usize,
-        new_array: &crate::gc::Gc<crate::value::ArrayData>,
-        kind: ArrayKind,
-        seen_hashes: &mut Vec<usize>,
-    ) {
-        // A leaf or a lazy Match (an action's `$/` sits in the env this runs
-        // over) holds no array: skip it on its tag, since `view()` would
-        // materialize the Match (#12917).
-        if v.is_scalar_leaf() || v.is_lazy_match_value() {
-            return;
-        }
-        if matches!(
-            v.view(),
-            ValueView::Array(inner_arc, _) if crate::gc::Gc::as_ptr(&inner_arc) as usize == old_ptr
-        ) {
-            *v = Value::array_with_kind(new_array.clone(), kind);
-            return;
-        }
-        v.with_hash_mut(|map| {
-            let hash_ptr = crate::gc::Gc::as_ptr(map) as usize;
-            if seen_hashes.contains(&hash_ptr) {
-                return;
-            }
-            seen_hashes.push(hash_ptr);
-            // Check if any values in this hash contain the old array ref
-            let needs_fixup = map
-                .values()
-                .any(|hv| Self::value_contains_array_ref(hv, old_ptr, &mut seen_hashes.clone()));
-            if needs_fixup {
-                // Clone the map, but track self-referencing hash keys so we
-                // can preserve the circular hash structure in the new Arc.
-                let mut new_map = ValueMap::default();
-                let mut self_ref_keys = Vec::new();
-                for (k, hv) in map.iter() {
-                    if let ValueView::Hash(inner_arc) = hv.view()
-                        && crate::gc::Gc::as_ptr(&inner_arc) as usize == hash_ptr
-                    {
-                        self_ref_keys.push(k.clone());
-                        new_map.insert(k.clone(), Value::NIL);
-                    } else {
-                        new_map.insert(k.clone(), hv.clone());
-                    }
-                }
-                let new_hash_arc = Value::hash_arc(new_map);
-                let new_hash_ptr = crate::gc::Gc::as_ptr(&new_hash_arc) as usize;
-                // Mark the new hash as seen so recursive calls don't
-                // re-enter it via self-referencing values.
-                seen_hashes.push(new_hash_ptr);
-                // SAFETY: new_hash_arc was just created here; the
-                // self-reference insert and the in-place recursive fixup must
-                // alias it. See `gc_contents_mut`.
-                // Inventory bucket (a) — provably-unique (docs/gc-contents-mut-inventory.md).
-                debug_assert_eq!(
-                    new_hash_arc.strong_count(),
-                    1,
-                    "replace_array_refs_in_value: aliased &mut requires a uniquely-owned freshly-created node"
-                );
-                let data = unsafe { crate::value::gc_contents_mut(&new_hash_arc) };
-                for key in &self_ref_keys {
-                    data.map
-                        .insert(key.clone(), Value::hash_with_data(new_hash_arc.clone()));
-                }
-                for hv in data.map.values_mut() {
-                    Self::replace_array_refs_in_value(hv, old_ptr, new_array, kind, seen_hashes);
-                }
-                seen_hashes.pop();
-                *map = new_hash_arc;
-            }
-            seen_hashes.pop();
-        });
-    }
-
-    /// Fix up circular references in array assignment.
-    /// When `@a = 42, @a`, the RHS contains a reference to the old array.
-    /// Replace that reference with the new array to create a circular structure.
-    /// Also handles cross-type cycles like `@b = %h, @b` where `%h` contains `@b`.
-    pub(super) fn fixup_circular_array_refs(new_val: &mut Value, old_ptr: &Option<usize>) {
-        let Some(old_ptr) = old_ptr else { return };
-        new_val.with_array_mut(|new_arc, kind| {
-            let mut seen_hashes = Vec::new();
-            let has_old_ref = new_arc
-                .iter()
-                .any(|v| Self::value_contains_array_ref(v, *old_ptr, &mut seen_hashes));
-            if !has_old_ref {
-                return;
-            }
-            // Build a new items list, replacing old-array references with Nil placeholders
-            let mut new_items: Vec<Value> = Vec::with_capacity(new_arc.len());
-            let mut circular_indices = Vec::new();
-            let mut hash_fixup_indices = Vec::new();
-            for (i, v) in new_arc.iter().enumerate() {
-                if let ValueView::Array(inner_arc, _) = v.view()
-                    && crate::gc::Gc::as_ptr(&inner_arc) as usize == *old_ptr
-                {
-                    circular_indices.push(i);
-                    new_items.push(Value::NIL); // placeholder
-                } else if matches!(v.view(), ValueView::Hash(_)) {
-                    let mut seen = Vec::new();
-                    if Self::value_contains_array_ref(v, *old_ptr, &mut seen) {
-                        hash_fixup_indices.push(i);
-                    }
-                    new_items.push(v.clone());
-                } else {
-                    new_items.push(v.clone());
-                }
-            }
-            let result_arc = crate::value::Value::array_arc(new_items);
-            // SAFETY: result_arc was just created here; building a
-            // self-referential cycle and the in-place recursive fixup must alias
-            // it. See `gc_contents_mut`.
-            // Inventory bucket (a) — provably-unique (docs/gc-contents-mut-inventory.md).
-            debug_assert_eq!(
-                result_arc.strong_count(),
-                1,
-                "fixup_circular_array_refs: aliased &mut requires a uniquely-owned freshly-created node"
-            );
-            let data = unsafe { crate::value::gc_contents_mut(&result_arc) };
-            for idx in &circular_indices {
-                data.replace_elem_raw(*idx, Value::array_with_kind(result_arc.clone(), *kind));
-            }
-            for idx in &hash_fixup_indices {
-                let mut seen = Vec::new();
-                Self::replace_array_refs_in_value(
-                    data.elem_slot_raw(*idx).expect("element index in range"),
-                    *old_ptr,
-                    &result_arc,
-                    *kind,
-                    &mut seen,
-                );
-            }
-            *new_arc = result_arc;
-        });
-    }
-
     /// Store a REBUILT container back under `var_name` while preserving the
     /// binding's container identity.
     ///
@@ -1030,12 +631,12 @@ impl Interpreter {
             (ValueView::Array(old_gc, _), ValueView::Array(new_gc, kind))
                 if !crate::gc::Gc::ptr_eq(old_gc, new_gc) =>
             {
-                Some(Self::array_inplace_reassign(old_gc, new_gc, *kind))
+                Some(array_inplace_reassign(old_gc, new_gc, *kind))
             }
             (ValueView::Hash(old_gc), ValueView::Hash(new_gc))
                 if !crate::gc::Gc::ptr_eq(old_gc, new_gc) =>
             {
-                Some(Self::hash_inplace_reassign(old_gc, new_gc))
+                Some(hash_inplace_reassign(old_gc, new_gc))
             }
             // ADR-0039 slice 2: the QuantHash kinds, for the same reason
             // and by the same rule. `classify(..., :into(my %b :=
@@ -1044,55 +645,19 @@ impl Interpreter {
             // binding's own slot kept the empty original
             // (`roast/S32-list/classify.t` 25-27).
             (ValueView::Set(old_gc, _), ValueView::Set(new_gc, m)) => {
-                Self::quanthash_inplace_reassign(old_gc, new_gc, |gc| Value::set_parts(gc, *m))
+                quanthash_inplace_reassign(old_gc, new_gc, |gc| Value::set_parts(gc, *m))
             }
             (ValueView::Bag(old_gc, _), ValueView::Bag(new_gc, m)) => {
-                Self::quanthash_inplace_reassign(old_gc, new_gc, |gc| Value::bag_parts(gc, *m))
+                quanthash_inplace_reassign(old_gc, new_gc, |gc| Value::bag_parts(gc, *m))
             }
             (ValueView::Mix(old_gc, _), ValueView::Mix(new_gc, m)) => {
-                Self::quanthash_inplace_reassign(old_gc, new_gc, |gc| Value::mix_parts(gc, *m))
+                quanthash_inplace_reassign(old_gc, new_gc, |gc| Value::mix_parts(gc, *m))
             }
             _ => None,
         }
     }
 
-    /// Copy a rebuilt QuantHash's data into the original backing node, so every
-    /// holder of that node (a local slot, a by-value capture, a `:=` alias) sees
-    /// the rebuild. `None` when the two are already the same node, which leaves
-    /// the caller's env entry untouched. ADR-0039 slice 2.
-    fn quanthash_inplace_reassign<T: crate::gc::Trace + Clone + 'static>(
-        old_gc: &crate::gc::Gc<T>,
-        new_gc: &crate::gc::Gc<T>,
-        rebuild: impl FnOnce(crate::gc::Gc<T>) -> Value,
-    ) -> Option<Value> {
-        if crate::gc::Gc::ptr_eq(old_gc, new_gc) {
-            return None;
-        }
-        let data = (**new_gc).clone();
-        // SAFETY: single audited aliased in-place container write
-        // (`value::aliased_mut`); `data` is a fresh clone and no borrow into
-        // `old_gc`'s contents is live across the write.
-        unsafe {
-            *crate::value::gc_contents_mut(old_gc) = data;
-        }
-        Some(rebuild(old_gc.clone()))
-    }
-
-    /// Container identity (§3, splice.t): copy `new_gc`'s array contents into the
-    /// original backing `old_gc` in place — preserving the pointer identity every
-    /// by-value holder of `old_gc` shares (an `@a` captured into a list `(0, @a)` /
-    /// a `\param`) — and redirect any self-reference that (after circular-ref
-    /// fixup) pointed at the about-to-be-dropped `new_gc` back to `old_gc`. Returns
-    /// the `Array` value that should be stored in the slot (backed by `old_gc`).
-    pub(crate) fn array_inplace_reassign(
-        old_gc: &crate::gc::Gc<crate::value::ArrayData>,
-        new_gc: &crate::gc::Gc<crate::value::ArrayData>,
-        kind: ArrayKind,
-    ) -> Value {
-        Self::array_inplace_reassign_inner(old_gc, new_gc, kind, false)
-    }
-
-    /// [`Interpreter::array_inplace_reassign`] for a caller whose `new_gc` is an
+    /// [`crate::vm::vm_var_assign_ops::array_inplace_reassign`] for a caller whose `new_gc` is an
     /// ELEMENT-level rebuild rather than a whole rebuilt container: the
     /// declared container metadata (`my CSV::Field @f`'s element type, an `is
     /// default(...)`, a shape) lives on `old_gc` and the rebuild does not carry
@@ -1103,175 +668,7 @@ impl Interpreter {
         new_gc: &crate::gc::Gc<crate::value::ArrayData>,
         kind: ArrayKind,
     ) -> Value {
-        Self::array_inplace_reassign_inner(old_gc, new_gc, kind, true)
-    }
-
-    fn array_inplace_reassign_inner(
-        old_gc: &crate::gc::Gc<crate::value::ArrayData>,
-        new_gc: &crate::gc::Gc<crate::value::ArrayData>,
-        kind: ArrayKind,
-        inherit_meta: bool,
-    ) -> Value {
-        let new_ptr = crate::gc::Gc::as_ptr(new_gc) as usize;
-        let mut new_data = (**new_gc).clone();
-        if inherit_meta {
-            new_data.value_type = new_data.value_type.or_else(|| old_gc.value_type.clone());
-            new_data.key_type = new_data.key_type.or_else(|| old_gc.key_type.clone());
-            new_data.declared_type = new_data
-                .declared_type
-                .or_else(|| old_gc.declared_type.clone());
-            new_data.default = new_data.default.or_else(|| old_gc.default.clone());
-            new_data.shape = new_data.shape.or_else(|| old_gc.shape.clone());
-            new_data.initialized = new_data.initialized.or_else(|| old_gc.initialized.clone());
-        } else {
-            // A whole-container `@a = RHS` is a list assignment (#10360): the
-            // container keeps its own `is default(...)`, and every element of
-            // the new contents is a present one -- iterating the RHS yields a
-            // hole as its default (or `Any`), never as an absence.
-            new_data.settle_for_list_assignment(kind);
-            new_data.default = old_gc.default.clone();
-            // The descriptor belongs to the destination container, not to the
-            // source whose node was cloned: `@e = @a; @e.name` is `@e`.
-            new_data.descriptor_name = old_gc.descriptor_name.clone();
-            // So does its element type: new contents that carry none (shaped
-            // for a slot whose code declares no type, such as a parameter
-            // bound to a `my Int @a`) leave the container's own.
-            Self::keep_container_type(
-                &mut new_data.value_type,
-                &mut new_data.declared_type,
-                &old_gc.value_type,
-                &old_gc.declared_type,
-            );
-        }
-        let mut seen = Vec::new();
-        new_data.rewrite_items_raw(|_, item| {
-            Self::replace_array_refs_in_value(item, new_ptr, old_gc, kind, &mut seen);
-        });
-        // The refill is the same object: it keeps the container's identity,
-        // and the roles `does` composed onto it (ADR-20967), which the fresh
-        // contents do not carry (#21619).
-        new_data.which_id.inherit(&old_gc.which_id);
-        new_data.composition = old_gc.composition.copy_for_clone();
-        // SAFETY: single audited aliased in-place write; `new_data` is a fresh
-        // clone and no borrow into `old_gc`'s contents is live across the write.
-        unsafe {
-            *crate::value::gc_contents_mut(old_gc) = new_data;
-        }
-        Value::array_with_kind(old_gc.clone(), kind)
-    }
-
-    /// Ensure a `@`/`%`-var value-assignment owns a DISTINCT container, matching
-    /// Raku `=` copy semantics (`my @b = @a` yields `@b !=:= @a`). If the
-    /// array/hash's backing `Gc` is *shared* with another holder, return a fresh-
-    /// `Gc` shallow copy (elements/values stay shared references — only the outer
-    /// container is duplicated). A singly-owned `Gc` is already exclusive and
-    /// returned unchanged; non-container values pass through. Without this, mutsu's
-    /// historical copy-on-write masking (a shared `Gc` that only *appears*
-    /// independent because the next mutation reallocated) breaks once whole-
-    /// container reassignment writes in place (§3): the in-place write would reach
-    /// the aliased source. Thin wrapper over [`Value::detach_shared_container`]
-    /// (also used by `is copy` parameter binding).
-    pub(super) fn detach_shared_container(val: Value) -> Value {
-        val.detach_shared_container()
-    }
-
-    /// Store a whole-container reassignment through a `ContainerRef` cell while
-    /// PRESERVING the inner container's identity: when the cell currently holds
-    /// an Array/Hash and the new value is the same container kind, copy the new
-    /// contents into the EXISTING backing `Gc` (via `*_inplace_reassign`) instead
-    /// of swapping the cell to a fresh pointer. A boxed captured `@a`/`%h`
-    /// (escape analysis promotes captured+mutated outer containers to cells)
-    /// whole-reassigned from a nested frame otherwise orphans every by-value
-    /// holder of the old backing `Gc` (e.g. `%h` captured into a list). Non
-    /// matching shapes fall back to a plain store.
-    ///
-    /// Skips the in-place path (falling through to a plain store) when `name`
-    /// is one of the anonymous container slots (`@__ANON_ARRAY__`,
-    /// `%__ANON_HASH__`) that every bare `my @ = ...`/`my % = ...` expression
-    /// declaration shares: each such declaration is a DISTINCT logical
-    /// variable that merely reuses the slot NAME, so preserving the cell's
-    /// old backing `Gc` would incorrectly alias two unrelated declarations —
-    /// exactly the exclusion the sibling in-place-reassign call sites already
-    /// apply (`vm_var_assign_set_local.rs`'s `is_anon_container`,
-    /// `vm_exec_dispatch.rs`'s `SetGlobal` handler, `vm_misc_assign.rs`'s
-    /// array/hash guards). This cell-store path was the one exclusion missed
-    /// — reachable whenever an anonymous container's declaration is captured
-    /// into a `ContainerRef` cell (escape analysis promotes a
-    /// captured-and-mutated outer container to a cell), which silently
-    /// aliased two sibling `my @ = (^N).map(&callback)` results decoded in
-    /// separate recursive calls (`CBOR::Simple`'s `decode-array` on a nested
-    /// indefinite-length array).
-    pub(super) fn cell_store_preserving_container_identity(
-        name: &str,
-        arc: &crate::gc::Gc<crate::value::ContainerCell>,
-        val: &Value,
-    ) {
-        // Only an `@`/`%` variable IS its container. A scalar that holds one
-        // (`$e = @a`) is rebound by its next assignment, never written into:
-        // `$e = [9]` from a routine must leave `@a` alone (#16888, EEL 0.3's
-        // fork copier restoring `$alias = %state`).
-        let plain_store = crate::runtime::utils::has_anon_marker(name)
-            || !(name.starts_with('@') || name.starts_with('%'));
-        // A deferred element token only reaches a by-name store as a `:=` rebind
-        // (`$*p := $*p<k>`; a plain `=` reads it through first), so it replaces
-        // the cell's contents. Storing *through* a cell that still holds the
-        // previous token would materialize that earlier key instead of extending
-        // the walk.
-        if matches!(val.view(), ValueView::HashEntryRef { .. }) {
-            *arc.lock().unwrap() = val.clone();
-            return;
-        }
-        // A `:=`-rebindable `@`/`%` (some routine binds it) holds its container
-        // behind a binding cell: the container to fill in place is the one at
-        // the end of that chain, not the binding (#17585).
-        let value_cell = if plain_store {
-            arc.clone()
-        } else {
-            Self::value_cell_of(arc)
-        };
-        // The in-place reassign below overwrites the cell's node with
-        // `gc_contents_mut`, which frees the node's old buffer. A reader of
-        // that node holds the node's ADR-0068 stripe, not the cell's mutex, so
-        // the write must hold the cell's and the node's stripes as every other
-        // in-place container writer does; under the mutex alone a concurrent
-        // `@a[$i]` read indexed the freed buffer (#18651). Taken before the
-        // mutex, in the order every stripe-and-mutex holder uses.
-        let _structure = if plain_store {
-            None
-        } else {
-            crate::value::container_lock::ContainerStructGuard::acquire_for_celled(&value_cell)
-        };
-        let mut inner = value_cell.lock().unwrap();
-        let replacement = match (inner.view(), val.view()) {
-            (ValueView::Hash(old_gc), ValueView::Hash(new_gc))
-                if !plain_store
-                    && !crate::gc::Gc::ptr_eq(&old_gc, &new_gc)
-                    // A `Map` is immutable: overwriting its published node in
-                    // place frees the table under a lock-free reader on
-                    // another thread (and changes every alias of the Map), so
-                    // the cell just takes the new value (#17149).
-                    && old_gc.declared_type.as_deref() != Some("Map") =>
-            {
-                Some(Self::hash_inplace_reassign(&old_gc, &new_gc))
-            }
-            (ValueView::Array(old_gc, _), ValueView::Array(new_gc, kind))
-                if !plain_store && !crate::gc::Gc::ptr_eq(&old_gc, &new_gc) =>
-            {
-                Some(Self::array_inplace_reassign(&old_gc, &new_gc, kind))
-            }
-            _ => None,
-        };
-        match replacement {
-            Some(v) => *inner = v,
-            None => {
-                drop(inner);
-                // A cell holding a `HashEntryRef` deferred token (a boxed
-                // `\target` bound to a missing hash key) materializes on first
-                // write: `store_through_cell` installs the cell at the token's
-                // path before storing, so the hash and the binding stay aliased.
-                Value::store_through_cell(arc, val);
-            }
-        }
+        array_inplace_reassign_inner(old_gc, new_gc, kind, true)
     }
 
     /// Splice a freshly-minted/reused `:=` bind `container` into every
@@ -1413,7 +810,11 @@ impl Interpreter {
     ) -> bool {
         // An attribute slot's source is this frame's invocant's attribute,
         // never a caller's binding (`bind_source_is_attr_slot`).
-        if Self::bind_source_is_attr_slot(code, bind_source_slot, resolved_source) {
+        if crate::vm::vm_local_cell_adoption::bind_source_is_attr_slot(
+            code,
+            bind_source_slot,
+            resolved_source,
+        ) {
             return true;
         }
         if source_name == resolved_source
@@ -1426,91 +827,685 @@ impl Interpreter {
             && self.env().contains_key_own_tier(resolved_source)
     }
 
-    /// The `Hash` analogue of [`Self::array_inplace_reassign`]. Redirects any
-    /// self-referencing hash value that pointed at `new_gc` back to `old_gc`.
-    /// A whole-container assignment's new contents take the destination's
-    /// element type and declared type when they carry none themselves.
-    // Cost: O(1).
-    fn keep_container_type<T: Clone, D: Clone>(
-        value_type: &mut Option<T>,
-        declared_type: &mut Option<D>,
-        old_value_type: &Option<T>,
-        old_declared_type: &Option<D>,
-    ) {
-        if value_type.is_none() {
-            *value_type = old_value_type.clone();
-        }
-        if declared_type.is_none() {
-            *declared_type = old_declared_type.clone();
-        }
-    }
-
-    pub(crate) fn hash_inplace_reassign(
-        old_gc: &crate::gc::Gc<crate::value::HashData>,
-        new_gc: &crate::gc::Gc<crate::value::HashData>,
-    ) -> Value {
-        Self::hash_inplace_reassign_inner(old_gc, new_gc, false)
-    }
-
     /// The `Hash` twin of
     /// [`Interpreter::array_inplace_reassign_inheriting_meta`].
     pub(crate) fn hash_inplace_reassign_inheriting_meta(
         old_gc: &crate::gc::Gc<crate::value::HashData>,
         new_gc: &crate::gc::Gc<crate::value::HashData>,
     ) -> Value {
-        Self::hash_inplace_reassign_inner(old_gc, new_gc, true)
+        hash_inplace_reassign_inner(old_gc, new_gc, true)
     }
+}
 
-    fn hash_inplace_reassign_inner(
-        old_gc: &crate::gc::Gc<crate::value::HashData>,
-        new_gc: &crate::gc::Gc<crate::value::HashData>,
-        inherit_meta: bool,
-    ) -> Value {
-        let new_ptr = crate::gc::Gc::as_ptr(new_gc) as usize;
-        let mut new_data = (**new_gc).clone();
-        if inherit_meta {
-            new_data.value_type = new_data.value_type.or_else(|| old_gc.value_type.clone());
-            new_data.key_type = new_data.key_type.or_else(|| old_gc.key_type.clone());
-            new_data.declared_type = new_data
-                .declared_type
-                .or_else(|| old_gc.declared_type.clone());
-            new_data.default = new_data.default.or_else(|| old_gc.default.clone());
-            new_data.descriptor_name = new_data
-                .descriptor_name
-                .or_else(|| old_gc.descriptor_name.clone());
-        } else {
-            // As for arrays: the destination keeps its own descriptor, and
-            // its key/value type when the new contents carry none (an object
-            // hash `%h{Any}` bound to a parameter, ADR-12529 slice 55).
-            new_data.descriptor_name = old_gc.descriptor_name.clone();
-            if new_data.key_type.is_none() {
-                new_data.key_type = old_gc.key_type.clone();
+fn autoviv_alloc_error(new_len: usize) -> RuntimeError {
+    RuntimeError::new(format!(
+        "Cannot autovivify array to {new_len} elements: memory allocation failed"
+    ))
+}
+
+/// The items a whole-array assignment gives a one-dimensional shaped array
+/// of `len` slots: rakudo refuses more items than slots, naming the first
+/// index past the end, instead of dropping the extras.
+// Cost: O(1) (a length comparison); the items are moved, not copied.
+pub(crate) fn shaped_assign_items(
+    items: Vec<Value>,
+    len: usize,
+) -> Result<Vec<Value>, RuntimeError> {
+    if items.len() > len {
+        return Err(RuntimeError::new(format!(
+            "Index {} for dimension 1 out of range (must be 0..{})",
+            len,
+            len.saturating_sub(1)
+        )));
+    }
+    Ok(items)
+}
+
+pub(crate) fn assign_mixin_container_slot(
+    attr_value: &mut Value,
+    idx: &Value,
+    val: &Value,
+    range_slice: &Option<(Vec<usize>, Vec<Value>)>,
+) -> Result<bool, RuntimeError> {
+    match attr_value.view() {
+        ValueView::Array(items, kind) if !matches!(idx.view(), ValueView::Str(_)) => {
+            let mut updated = (**items).clone();
+            if let Some((slice_indices, vals)) = range_slice {
+                if let Some(max_idx) = slice_indices.last().copied()
+                    && max_idx >= updated.len()
+                {
+                    crate::runtime::Interpreter::autoviv_grow(
+                        &mut updated,
+                        max_idx + 1,
+                        Value::package(crate::symbol::wk::any()),
+                    )?;
+                }
+                for (offset, i) in slice_indices.iter().enumerate() {
+                    updated.replace_elem_raw(*i, vals.get(offset).cloned().unwrap_or(Value::NIL));
+                }
+            } else if let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(idx) {
+                crate::runtime::Interpreter::autoviv_grow(
+                    &mut updated,
+                    i + 1,
+                    Value::package(crate::symbol::wk::any()),
+                )?;
+                updated.replace_elem_raw(i, val.clone());
+            } else {
+                return Ok(false);
             }
-            Self::keep_container_type(
-                &mut new_data.value_type,
-                &mut new_data.declared_type,
-                &old_gc.value_type,
-                &old_gc.declared_type,
+            *attr_value = Value::array_with_kind(crate::gc::Gc::new(updated), kind);
+            Ok(true)
+        }
+        ValueView::Hash(hash) if matches!(idx.view(), ValueView::Str(_)) => {
+            let mut updated = (**hash).clone();
+            updated.insert(idx.to_string_value(), val.clone());
+            *attr_value = Value::hash_with_data(Value::hash_arc(updated));
+            Ok(true)
+        }
+        ValueView::Nil if !matches!(idx.view(), ValueView::Str(_)) => {
+            let mut updated = Vec::new();
+            if let Some((slice_indices, vals)) = range_slice {
+                if let Some(max_idx) = slice_indices.last().copied() {
+                    crate::runtime::Interpreter::autoviv_resize(
+                        &mut updated,
+                        max_idx + 1,
+                        Value::package(crate::symbol::wk::any()),
+                    )?;
+                }
+                for (offset, i) in slice_indices.iter().enumerate() {
+                    updated[*i] = vals.get(offset).cloned().unwrap_or(Value::NIL);
+                }
+            } else if let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(idx) {
+                crate::runtime::Interpreter::autoviv_resize(
+                    &mut updated,
+                    i + 1,
+                    Value::package(crate::symbol::wk::any()),
+                )?;
+                updated[i] = val.clone();
+            } else {
+                return Ok(false);
+            }
+            *attr_value = Value::real_array(updated);
+            Ok(true)
+        }
+        ValueView::Nil if matches!(idx.view(), ValueView::Str(_)) => {
+            let mut updated = ValueMap::default();
+            updated.insert(idx.to_string_value(), val.clone());
+            *attr_value = Value::hash_with_data(Value::hash_arc(updated));
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
+/// The marker an indexed `:=` hands the index-assign ops
+/// ([`OpCode::IndexBindValue`]): the bound value and the names of its
+/// source variables, tagged so [`crate::runtime::Interpreter::unwrap_bind_index_value`] can tell
+/// it from an ordinary value.
+// Cost: O(1).
+pub(crate) fn bind_index_marker(value: Value, sources: Value) -> Value {
+    Value::pair(
+        BIND_INDEX_MARKER.to_string(),
+        Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(vec![value, sources])),
+            crate::value::ArrayKind::List,
+        ),
+    )
+}
+
+/// Split a [`bind_index_marker`] into the bound value and the name of
+/// each source variable (`None` for a source that is not a plain
+/// variable); a value that is no marker comes back as `Err(val)`.
+// Cost: O(s), s = number of sources.
+pub(crate) fn split_bind_index_marker(val: Value) -> Result<(Value, Vec<Option<String>>), Value> {
+    let payload = match val.view() {
+        ValueView::Pair(name, payload) if name == BIND_INDEX_MARKER => payload,
+        ValueView::ValuePair(name, payload) if name.as_str() == Some(BIND_INDEX_MARKER) => payload,
+        _ => return Err(val),
+    };
+    let ValueView::Array(items, ..) = payload.view() else {
+        return Ok((payload.clone(), Vec::new()));
+    };
+    let value = items.first().cloned().unwrap_or(Value::NIL);
+    let sources = match items.get(1).map(Value::view) {
+        Some(ValueView::Array(srcs, ..)) => srcs
+            .iter()
+            .map(|src| match src.view() {
+                ValueView::Str(s) if !s.is_empty() => Some(s.to_string()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    Ok((value, sources))
+}
+
+pub(crate) fn varref_target(value: &Value) -> Option<(String, Option<usize>)> {
+    let (name, _, index) = value.as_varref()?;
+    Some((name.resolve(), index.map(|i| i as usize)))
+}
+
+pub(crate) fn make_varref_value(name: String, value: Value, source_index: Option<usize>) -> Value {
+    Value::varref(Symbol::intern(&name), value, source_index.map(|i| i as u32))
+}
+
+pub(super) fn quant_hash_trait_from_constraint(constraint: &str) -> Option<&'static str> {
+    let base = constraint
+        .split_once('[')
+        .map(|(head, _)| head)
+        .unwrap_or(constraint);
+    match base {
+        "Mix" => Some("Mix"),
+        "MixHash" => Some("MixHash"),
+        "Bag" => Some("Bag"),
+        "BagHash" => Some("BagHash"),
+        _ => None,
+    }
+}
+
+/// After assigning to a hash variable, check if any values in the new hash
+/// reference the old hash Arc (captured on the RHS before assignment).
+/// If so, replace them with the new hash's Arc to create a true circular
+/// reference, matching Raku's container semantics for `%h = :b(%h)`.
+pub(super) fn fixup_circular_hash_refs(new_val: &mut Value, old_ptr: &Option<usize>) {
+    let Some(old_ptr) = old_ptr else { return };
+    new_val.with_hash_mut(|new_arc| {
+        // Check if any values in the hash reference the old Arc.
+        let has_old_ref = new_arc.values().any(|v| {
+            if let ValueView::Hash(inner_arc) = v.view() {
+                crate::gc::Gc::as_ptr(&inner_arc) as usize == *old_ptr
+            } else {
+                false
+            }
+        });
+        if !has_old_ref {
+            return;
+        }
+        // Build a new map where old-hash references are replaced with
+        // a placeholder, then wrap it in an Arc and fix up the placeholder.
+        let mut new_map = ValueMap::default();
+        let mut circular_keys = Vec::new();
+        for (k, v) in new_arc.iter() {
+            if let ValueView::Hash(inner_arc) = v.view()
+                && crate::gc::Gc::as_ptr(&inner_arc) as usize == *old_ptr
+            {
+                circular_keys.push(k.clone());
+                // Placeholder - will be replaced below
+                new_map.insert(k.clone(), Value::NIL);
+                continue;
+            }
+            new_map.insert(k.clone(), v.clone());
+        }
+        // Create the new Arc with the map
+        let result_arc = Value::hash_arc(new_map);
+        // Now fix up the circular references: set the placeholder values
+        // to point to the result_arc itself.
+        // SAFETY: result_arc was just created here; building a
+        // self-referential cycle requires the in-place write (a freshly
+        // created Arc cannot be made cyclic via `get_mut`). See
+        // `gc_contents_mut`; no borrow into the map is live across the write.
+        // Inventory bucket (a) — provably-unique (docs/gc-contents-mut-inventory.md).
+        debug_assert_eq!(
+            result_arc.strong_count(),
+            1,
+            "fixup_circular_hash: aliased &mut requires a uniquely-owned freshly-created node"
+        );
+        let data = unsafe { crate::value::gc_contents_mut(&result_arc) };
+        for key in &circular_keys {
+            data.map
+                .insert(key.clone(), Value::hash_with_data(result_arc.clone()));
+        }
+        *new_arc = result_arc;
+    });
+}
+
+/// Check if a value contains a reference to the given array Arc pointer,
+/// either directly or nested inside hash values.
+/// `seen_hashes` tracks hash Arc pointers already visited to avoid infinite
+/// recursion on self-referencing hashes.
+pub(crate) fn value_contains_array_ref(
+    v: &Value,
+    old_ptr: usize,
+    seen_hashes: &mut Vec<usize>,
+) -> bool {
+    match v.view() {
+        ValueView::Array(inner_arc, _) => crate::gc::Gc::as_ptr(&inner_arc) as usize == old_ptr,
+        ValueView::Hash(map) => {
+            let hash_ptr = crate::gc::Gc::as_ptr(&map) as usize;
+            if seen_hashes.contains(&hash_ptr) {
+                return false;
+            }
+            seen_hashes.push(hash_ptr);
+            let result = map
+                .values()
+                .any(|hv| value_contains_array_ref(hv, old_ptr, seen_hashes));
+            seen_hashes.pop();
+            result
+        }
+        _ => false,
+    }
+}
+
+/// Replace old array Arc references with the new array Arc, recursively
+/// traversing into hash values. Preserves hash self-references when
+/// cloning hash maps.
+/// `seen_hashes` tracks hash Arc pointers already visited to avoid infinite
+/// recursion on self-referencing hashes.
+pub(crate) fn replace_array_refs_in_value(
+    v: &mut Value,
+    old_ptr: usize,
+    new_array: &crate::gc::Gc<crate::value::ArrayData>,
+    kind: ArrayKind,
+    seen_hashes: &mut Vec<usize>,
+) {
+    // A leaf or a lazy Match (an action's `$/` sits in the env this runs
+    // over) holds no array: skip it on its tag, since `view()` would
+    // materialize the Match (#12917).
+    if v.is_scalar_leaf() || v.is_lazy_match_value() {
+        return;
+    }
+    if matches!(
+        v.view(),
+        ValueView::Array(inner_arc, _) if crate::gc::Gc::as_ptr(&inner_arc) as usize == old_ptr
+    ) {
+        *v = Value::array_with_kind(new_array.clone(), kind);
+        return;
+    }
+    v.with_hash_mut(|map| {
+        let hash_ptr = crate::gc::Gc::as_ptr(map) as usize;
+        if seen_hashes.contains(&hash_ptr) {
+            return;
+        }
+        seen_hashes.push(hash_ptr);
+        // Check if any values in this hash contain the old array ref
+        let needs_fixup = map
+            .values()
+            .any(|hv| value_contains_array_ref(hv, old_ptr, &mut seen_hashes.clone()));
+        if needs_fixup {
+            // Clone the map, but track self-referencing hash keys so we
+            // can preserve the circular hash structure in the new Arc.
+            let mut new_map = ValueMap::default();
+            let mut self_ref_keys = Vec::new();
+            for (k, hv) in map.iter() {
+                if let ValueView::Hash(inner_arc) = hv.view()
+                    && crate::gc::Gc::as_ptr(&inner_arc) as usize == hash_ptr
+                {
+                    self_ref_keys.push(k.clone());
+                    new_map.insert(k.clone(), Value::NIL);
+                } else {
+                    new_map.insert(k.clone(), hv.clone());
+                }
+            }
+            let new_hash_arc = Value::hash_arc(new_map);
+            let new_hash_ptr = crate::gc::Gc::as_ptr(&new_hash_arc) as usize;
+            // Mark the new hash as seen so recursive calls don't
+            // re-enter it via self-referencing values.
+            seen_hashes.push(new_hash_ptr);
+            // SAFETY: new_hash_arc was just created here; the
+            // self-reference insert and the in-place recursive fixup must
+            // alias it. See `gc_contents_mut`.
+            // Inventory bucket (a) — provably-unique (docs/gc-contents-mut-inventory.md).
+            debug_assert_eq!(
+                new_hash_arc.strong_count(),
+                1,
+                "replace_array_refs_in_value: aliased &mut requires a uniquely-owned freshly-created node"
+            );
+            let data = unsafe { crate::value::gc_contents_mut(&new_hash_arc) };
+            for key in &self_ref_keys {
+                data.map
+                    .insert(key.clone(), Value::hash_with_data(new_hash_arc.clone()));
+            }
+            for hv in data.map.values_mut() {
+                replace_array_refs_in_value(hv, old_ptr, new_array, kind, seen_hashes);
+            }
+            seen_hashes.pop();
+            *map = new_hash_arc;
+        }
+        seen_hashes.pop();
+    });
+}
+
+/// Fix up circular references in array assignment.
+/// When `@a = 42, @a`, the RHS contains a reference to the old array.
+/// Replace that reference with the new array to create a circular structure.
+/// Also handles cross-type cycles like `@b = %h, @b` where `%h` contains `@b`.
+pub(super) fn fixup_circular_array_refs(new_val: &mut Value, old_ptr: &Option<usize>) {
+    let Some(old_ptr) = old_ptr else { return };
+    new_val.with_array_mut(|new_arc, kind| {
+        let mut seen_hashes = Vec::new();
+        let has_old_ref = new_arc
+            .iter()
+            .any(|v| value_contains_array_ref(v, *old_ptr, &mut seen_hashes));
+        if !has_old_ref {
+            return;
+        }
+        // Build a new items list, replacing old-array references with Nil placeholders
+        let mut new_items: Vec<Value> = Vec::with_capacity(new_arc.len());
+        let mut circular_indices = Vec::new();
+        let mut hash_fixup_indices = Vec::new();
+        for (i, v) in new_arc.iter().enumerate() {
+            if let ValueView::Array(inner_arc, _) = v.view()
+                && crate::gc::Gc::as_ptr(&inner_arc) as usize == *old_ptr
+            {
+                circular_indices.push(i);
+                new_items.push(Value::NIL); // placeholder
+            } else if matches!(v.view(), ValueView::Hash(_)) {
+                let mut seen = Vec::new();
+                if value_contains_array_ref(v, *old_ptr, &mut seen) {
+                    hash_fixup_indices.push(i);
+                }
+                new_items.push(v.clone());
+            } else {
+                new_items.push(v.clone());
+            }
+        }
+        let result_arc = crate::value::Value::array_arc(new_items);
+        // SAFETY: result_arc was just created here; building a
+        // self-referential cycle and the in-place recursive fixup must alias
+        // it. See `gc_contents_mut`.
+        // Inventory bucket (a) — provably-unique (docs/gc-contents-mut-inventory.md).
+        debug_assert_eq!(
+            result_arc.strong_count(),
+            1,
+            "fixup_circular_array_refs: aliased &mut requires a uniquely-owned freshly-created node"
+        );
+        let data = unsafe { crate::value::gc_contents_mut(&result_arc) };
+        for idx in &circular_indices {
+            data.replace_elem_raw(*idx, Value::array_with_kind(result_arc.clone(), *kind));
+        }
+        for idx in &hash_fixup_indices {
+            let mut seen = Vec::new();
+            replace_array_refs_in_value(
+                data.elem_slot_raw(*idx).expect("element index in range"),
+                *old_ptr,
+                &result_arc,
+                *kind,
+                &mut seen,
             );
         }
-        for v in new_data.map.values_mut() {
-            if let ValueView::Hash(inner) = v.view()
-                && crate::gc::Gc::as_ptr(&inner) as usize == new_ptr
-            {
-                *v = Value::hash_with_data(old_gc.clone());
-            }
-        }
-        // The refill is the same object: it keeps the container's identity,
-        // and the roles `does` composed onto it (ADR-20967), which the fresh
-        // contents do not carry (#21619).
-        new_data.which_id.inherit(&old_gc.which_id);
-        new_data.composition = old_gc.composition.copy_for_clone();
-        // SAFETY: as above — single audited aliased in-place write.
-        unsafe {
-            *crate::value::gc_contents_mut(old_gc) = new_data;
-        }
-        Value::hash_with_data(old_gc.clone())
+        *new_arc = result_arc;
+    });
+}
+
+/// Copy a rebuilt QuantHash's data into the original backing node, so every
+/// holder of that node (a local slot, a by-value capture, a `:=` alias) sees
+/// the rebuild. `None` when the two are already the same node, which leaves
+/// the caller's env entry untouched. ADR-0039 slice 2.
+fn quanthash_inplace_reassign<T: crate::gc::Trace + Clone + 'static>(
+    old_gc: &crate::gc::Gc<T>,
+    new_gc: &crate::gc::Gc<T>,
+    rebuild: impl FnOnce(crate::gc::Gc<T>) -> Value,
+) -> Option<Value> {
+    if crate::gc::Gc::ptr_eq(old_gc, new_gc) {
+        return None;
     }
+    let data = (**new_gc).clone();
+    // SAFETY: single audited aliased in-place container write
+    // (`value::aliased_mut`); `data` is a fresh clone and no borrow into
+    // `old_gc`'s contents is live across the write.
+    unsafe {
+        *crate::value::gc_contents_mut(old_gc) = data;
+    }
+    Some(rebuild(old_gc.clone()))
+}
+
+/// Container identity (§3, splice.t): copy `new_gc`'s array contents into the
+/// original backing `old_gc` in place — preserving the pointer identity every
+/// by-value holder of `old_gc` shares (an `@a` captured into a list `(0, @a)` /
+/// a `\param`) — and redirect any self-reference that (after circular-ref
+/// fixup) pointed at the about-to-be-dropped `new_gc` back to `old_gc`. Returns
+/// the `Array` value that should be stored in the slot (backed by `old_gc`).
+pub(crate) fn array_inplace_reassign(
+    old_gc: &crate::gc::Gc<crate::value::ArrayData>,
+    new_gc: &crate::gc::Gc<crate::value::ArrayData>,
+    kind: ArrayKind,
+) -> Value {
+    array_inplace_reassign_inner(old_gc, new_gc, kind, false)
+}
+
+fn array_inplace_reassign_inner(
+    old_gc: &crate::gc::Gc<crate::value::ArrayData>,
+    new_gc: &crate::gc::Gc<crate::value::ArrayData>,
+    kind: ArrayKind,
+    inherit_meta: bool,
+) -> Value {
+    let new_ptr = crate::gc::Gc::as_ptr(new_gc) as usize;
+    let mut new_data = (**new_gc).clone();
+    if inherit_meta {
+        new_data.value_type = new_data.value_type.or_else(|| old_gc.value_type.clone());
+        new_data.key_type = new_data.key_type.or_else(|| old_gc.key_type.clone());
+        new_data.declared_type = new_data
+            .declared_type
+            .or_else(|| old_gc.declared_type.clone());
+        new_data.default = new_data.default.or_else(|| old_gc.default.clone());
+        new_data.shape = new_data.shape.or_else(|| old_gc.shape.clone());
+        new_data.initialized = new_data.initialized.or_else(|| old_gc.initialized.clone());
+    } else {
+        // A whole-container `@a = RHS` is a list assignment (#10360): the
+        // container keeps its own `is default(...)`, and every element of
+        // the new contents is a present one -- iterating the RHS yields a
+        // hole as its default (or `Any`), never as an absence.
+        new_data.settle_for_list_assignment(kind);
+        new_data.default = old_gc.default.clone();
+        // The descriptor belongs to the destination container, not to the
+        // source whose node was cloned: `@e = @a; @e.name` is `@e`.
+        new_data.descriptor_name = old_gc.descriptor_name.clone();
+        // So does its element type: new contents that carry none (shaped
+        // for a slot whose code declares no type, such as a parameter
+        // bound to a `my Int @a`) leave the container's own.
+        keep_container_type(
+            &mut new_data.value_type,
+            &mut new_data.declared_type,
+            &old_gc.value_type,
+            &old_gc.declared_type,
+        );
+    }
+    let mut seen = Vec::new();
+    new_data.rewrite_items_raw(|_, item| {
+        replace_array_refs_in_value(item, new_ptr, old_gc, kind, &mut seen);
+    });
+    // The refill is the same object: it keeps the container's identity,
+    // and the roles `does` composed onto it (ADR-20967), which the fresh
+    // contents do not carry (#21619).
+    new_data.which_id.inherit(&old_gc.which_id);
+    new_data.composition = old_gc.composition.copy_for_clone();
+    // SAFETY: single audited aliased in-place write; `new_data` is a fresh
+    // clone and no borrow into `old_gc`'s contents is live across the write.
+    unsafe {
+        *crate::value::gc_contents_mut(old_gc) = new_data;
+    }
+    Value::array_with_kind(old_gc.clone(), kind)
+}
+
+/// Ensure a `@`/`%`-var value-assignment owns a DISTINCT container, matching
+/// Raku `=` copy semantics (`my @b = @a` yields `@b !=:= @a`). If the
+/// array/hash's backing `Gc` is *shared* with another holder, return a fresh-
+/// `Gc` shallow copy (elements/values stay shared references — only the outer
+/// container is duplicated). A singly-owned `Gc` is already exclusive and
+/// returned unchanged; non-container values pass through. Without this, mutsu's
+/// historical copy-on-write masking (a shared `Gc` that only *appears*
+/// independent because the next mutation reallocated) breaks once whole-
+/// container reassignment writes in place (§3): the in-place write would reach
+/// the aliased source. Thin wrapper over [`Value::detach_shared_container`]
+/// (also used by `is copy` parameter binding).
+pub(super) fn detach_shared_container(val: Value) -> Value {
+    val.detach_shared_container()
+}
+
+/// Store a whole-container reassignment through a `ContainerRef` cell while
+/// PRESERVING the inner container's identity: when the cell currently holds
+/// an Array/Hash and the new value is the same container kind, copy the new
+/// contents into the EXISTING backing `Gc` (via `*_inplace_reassign`) instead
+/// of swapping the cell to a fresh pointer. A boxed captured `@a`/`%h`
+/// (escape analysis promotes captured+mutated outer containers to cells)
+/// whole-reassigned from a nested frame otherwise orphans every by-value
+/// holder of the old backing `Gc` (e.g. `%h` captured into a list). Non
+/// matching shapes fall back to a plain store.
+///
+/// Skips the in-place path (falling through to a plain store) when `name`
+/// is one of the anonymous container slots (`@__ANON_ARRAY__`,
+/// `%__ANON_HASH__`) that every bare `my @ = ...`/`my % = ...` expression
+/// declaration shares: each such declaration is a DISTINCT logical
+/// variable that merely reuses the slot NAME, so preserving the cell's
+/// old backing `Gc` would incorrectly alias two unrelated declarations —
+/// exactly the exclusion the sibling in-place-reassign call sites already
+/// apply (`vm_var_assign_set_local.rs`'s `is_anon_container`,
+/// `vm_exec_dispatch.rs`'s `SetGlobal` handler, `vm_misc_assign.rs`'s
+/// array/hash guards). This cell-store path was the one exclusion missed
+/// — reachable whenever an anonymous container's declaration is captured
+/// into a `ContainerRef` cell (escape analysis promotes a
+/// captured-and-mutated outer container to a cell), which silently
+/// aliased two sibling `my @ = (^N).map(&callback)` results decoded in
+/// separate recursive calls (`CBOR::Simple`'s `decode-array` on a nested
+/// indefinite-length array).
+pub(super) fn cell_store_preserving_container_identity(
+    name: &str,
+    arc: &crate::gc::Gc<crate::value::ContainerCell>,
+    val: &Value,
+) {
+    // Only an `@`/`%` variable IS its container. A scalar that holds one
+    // (`$e = @a`) is rebound by its next assignment, never written into:
+    // `$e = [9]` from a routine must leave `@a` alone (#16888, EEL 0.3's
+    // fork copier restoring `$alias = %state`).
+    let plain_store = crate::runtime::utils::has_anon_marker(name)
+        || !(name.starts_with('@') || name.starts_with('%'));
+    // A deferred element token only reaches a by-name store as a `:=` rebind
+    // (`$*p := $*p<k>`; a plain `=` reads it through first), so it replaces
+    // the cell's contents. Storing *through* a cell that still holds the
+    // previous token would materialize that earlier key instead of extending
+    // the walk.
+    if matches!(val.view(), ValueView::HashEntryRef { .. }) {
+        *arc.lock().unwrap() = val.clone();
+        return;
+    }
+    // A `:=`-rebindable `@`/`%` (some routine binds it) holds its container
+    // behind a binding cell: the container to fill in place is the one at
+    // the end of that chain, not the binding (#17585).
+    let value_cell = if plain_store {
+        arc.clone()
+    } else {
+        crate::runtime::Interpreter::value_cell_of(arc)
+    };
+    // The in-place reassign below overwrites the cell's node with
+    // `gc_contents_mut`, which frees the node's old buffer. A reader of
+    // that node holds the node's ADR-0068 stripe, not the cell's mutex, so
+    // the write must hold the cell's and the node's stripes as every other
+    // in-place container writer does; under the mutex alone a concurrent
+    // `@a[$i]` read indexed the freed buffer (#18651). Taken before the
+    // mutex, in the order every stripe-and-mutex holder uses.
+    let _structure = if plain_store {
+        None
+    } else {
+        crate::value::container_lock::ContainerStructGuard::acquire_for_celled(&value_cell)
+    };
+    let mut inner = value_cell.lock().unwrap();
+    let replacement = match (inner.view(), val.view()) {
+        (ValueView::Hash(old_gc), ValueView::Hash(new_gc))
+            if !plain_store
+                && !crate::gc::Gc::ptr_eq(&old_gc, &new_gc)
+                // A `Map` is immutable: overwriting its published node in
+                // place frees the table under a lock-free reader on
+                // another thread (and changes every alias of the Map), so
+                // the cell just takes the new value (#17149).
+                && old_gc.declared_type.as_deref() != Some("Map") =>
+        {
+            Some(hash_inplace_reassign(&old_gc, &new_gc))
+        }
+        (ValueView::Array(old_gc, _), ValueView::Array(new_gc, kind))
+            if !plain_store && !crate::gc::Gc::ptr_eq(&old_gc, &new_gc) =>
+        {
+            Some(array_inplace_reassign(&old_gc, &new_gc, kind))
+        }
+        _ => None,
+    };
+    match replacement {
+        Some(v) => *inner = v,
+        None => {
+            drop(inner);
+            // A cell holding a `HashEntryRef` deferred token (a boxed
+            // `\target` bound to a missing hash key) materializes on first
+            // write: `store_through_cell` installs the cell at the token's
+            // path before storing, so the hash and the binding stay aliased.
+            Value::store_through_cell(arc, val);
+        }
+    }
+}
+
+/// The `Hash` analogue of [`array_inplace_reassign`]. Redirects any
+/// self-referencing hash value that pointed at `new_gc` back to `old_gc`.
+/// A whole-container assignment's new contents take the destination's
+/// element type and declared type when they carry none themselves.
+// Cost: O(1).
+fn keep_container_type<T: Clone, D: Clone>(
+    value_type: &mut Option<T>,
+    declared_type: &mut Option<D>,
+    old_value_type: &Option<T>,
+    old_declared_type: &Option<D>,
+) {
+    if value_type.is_none() {
+        *value_type = old_value_type.clone();
+    }
+    if declared_type.is_none() {
+        *declared_type = old_declared_type.clone();
+    }
+}
+
+pub(crate) fn hash_inplace_reassign(
+    old_gc: &crate::gc::Gc<crate::value::HashData>,
+    new_gc: &crate::gc::Gc<crate::value::HashData>,
+) -> Value {
+    hash_inplace_reassign_inner(old_gc, new_gc, false)
+}
+
+fn hash_inplace_reassign_inner(
+    old_gc: &crate::gc::Gc<crate::value::HashData>,
+    new_gc: &crate::gc::Gc<crate::value::HashData>,
+    inherit_meta: bool,
+) -> Value {
+    let new_ptr = crate::gc::Gc::as_ptr(new_gc) as usize;
+    let mut new_data = (**new_gc).clone();
+    if inherit_meta {
+        new_data.value_type = new_data.value_type.or_else(|| old_gc.value_type.clone());
+        new_data.key_type = new_data.key_type.or_else(|| old_gc.key_type.clone());
+        new_data.declared_type = new_data
+            .declared_type
+            .or_else(|| old_gc.declared_type.clone());
+        new_data.default = new_data.default.or_else(|| old_gc.default.clone());
+        new_data.descriptor_name = new_data
+            .descriptor_name
+            .or_else(|| old_gc.descriptor_name.clone());
+    } else {
+        // As for arrays: the destination keeps its own descriptor, and
+        // its key/value type when the new contents carry none (an object
+        // hash `%h{Any}` bound to a parameter, ADR-12529 slice 55).
+        new_data.descriptor_name = old_gc.descriptor_name.clone();
+        if new_data.key_type.is_none() {
+            new_data.key_type = old_gc.key_type.clone();
+        }
+        keep_container_type(
+            &mut new_data.value_type,
+            &mut new_data.declared_type,
+            &old_gc.value_type,
+            &old_gc.declared_type,
+        );
+    }
+    for v in new_data.map.values_mut() {
+        if let ValueView::Hash(inner) = v.view()
+            && crate::gc::Gc::as_ptr(&inner) as usize == new_ptr
+        {
+            *v = Value::hash_with_data(old_gc.clone());
+        }
+    }
+    // The refill is the same object: it keeps the container's identity,
+    // and the roles `does` composed onto it (ADR-20967), which the fresh
+    // contents do not carry (#21619).
+    new_data.which_id.inherit(&old_gc.which_id);
+    new_data.composition = old_gc.composition.copy_for_clone();
+    // SAFETY: as above — single audited aliased in-place write.
+    unsafe {
+        *crate::value::gc_contents_mut(old_gc) = new_data;
+    }
+    Value::hash_with_data(old_gc.clone())
 }
 
 impl crate::runtime::type_state::TypeState {

@@ -82,7 +82,7 @@ impl Interpreter {
         // passes both (`$request.host` is "localhost:8080" and `$request.port`
         // is 8080), which used to be resolved as "localhost:8080:8080".
         if !host.is_empty() {
-            let (parsed_host, parsed_port) = Self::split_host_port_literal(&host);
+            let (parsed_host, parsed_port) = crate::runtime::methods_collection_ops::tail_rotate::split_host_port_literal(&host);
             if let Some(p) = parsed_port {
                 host = parsed_host;
                 if port == 0 {
@@ -91,7 +91,7 @@ impl Interpreter {
             }
         }
         if !localhost.is_empty() {
-            let (parsed_host, parsed_port) = Self::split_host_port_literal(&localhost);
+            let (parsed_host, parsed_port) = crate::runtime::methods_collection_ops::tail_rotate::split_host_port_literal(&localhost);
             if let Some(p) = parsed_port {
                 localhost = parsed_host;
                 if localport == 0 {

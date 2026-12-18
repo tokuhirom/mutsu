@@ -16,18 +16,6 @@ const JUNCTION_ANSWERS_ITSELF: [&str; 24] = [
 ];
 
 impl Interpreter {
-    pub(super) fn promise_combinator_error(combinator: &str) -> RuntimeError {
-        let message = format!(
-            "Can only use {} to combine defined Promise objects",
-            combinator
-        );
-        let mut attrs = HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::Promise::Combinator"), attrs);
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(ex));
-        err
-    }
 
     // Cost: O(a + p), a = argument count and p = promise elements in list arguments.
     pub(super) fn collect_promise_combinator_inputs(
@@ -59,11 +47,11 @@ impl Interpreter {
                     for item in items.iter() {
                         match promise_of(&item.deref_container()) {
                             Some(promise) => promises.push(promise),
-                            None => return Err(Self::promise_combinator_error(combinator)),
+                            None => return Err(promise_combinator_error(combinator)),
                         }
                     }
                 }
-                None => return Err(Self::promise_combinator_error(combinator)),
+                None => return Err(promise_combinator_error(combinator)),
             }
         }
         Ok(promises)
@@ -138,35 +126,7 @@ impl Interpreter {
         })
     }
 
-    pub(super) fn should_autothread_method(method: &str) -> bool {
-        !matches!(
-            method,
-            "Bool"
-                | "so"
-                | "WHAT"
-                | "WHICH"
-                | "^name"
-                | "gist"
-                | "Str"
-                | "defined"
-                | "THREAD"
-                | "raku"
-                | "first"
-                | "grep"
-                | "say"
-                | "note"
-                | "sink"
-                | "not"
-        )
-    }
 
-    /// An iterator pulled on demand from a lazy source with no known logical
-    /// count cannot predict how many elements it has left. Rakudo's iterators
-    /// over such sources (`IntRangeUnending`, `SuccFromInf`, a `gather`) have no
-    /// `count-only` / `bool-only`, so neither does this one.
-    pub(super) fn iterator_is_unpredictive_lazy(attributes: &AttrMap) -> bool {
-        attributes.contains_key("lazy_source") && !attributes.contains_key("known_count")
-    }
 
     pub(crate) fn iterator_count_only_from_attrs(
         &mut self,
@@ -177,7 +137,7 @@ impl Interpreter {
         if let Some(count) = attributes.get("known_count") {
             return Ok(Some(count.clone()));
         }
-        if Self::iterator_is_unpredictive_lazy(attributes) {
+        if iterator_is_unpredictive_lazy(attributes) {
             return Err(crate::runtime::did_you_mean::method_not_found(
                 "count-only",
                 "Iterator",
@@ -527,4 +487,47 @@ impl Interpreter {
     // now consult the TypeId classifier's catalog-backed chain instead — see
     // `Interpreter::dispatch_owner_chain`/`dispatch_mro` and
     // `todo/deep/adr0019-e1-typeid-receiver-owner.md`.
+}
+
+pub(super) fn promise_combinator_error(combinator: &str) -> RuntimeError {
+    let message = format!(
+        "Can only use {} to combine defined Promise objects",
+        combinator
+    );
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let ex = Value::make_instance(Symbol::intern("X::Promise::Combinator"), attrs);
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+pub(super) fn should_autothread_method(method: &str) -> bool {
+    !matches!(
+        method,
+        "Bool"
+            | "so"
+            | "WHAT"
+            | "WHICH"
+            | "^name"
+            | "gist"
+            | "Str"
+            | "defined"
+            | "THREAD"
+            | "raku"
+            | "first"
+            | "grep"
+            | "say"
+            | "note"
+            | "sink"
+            | "not"
+    )
+}
+
+/// An iterator pulled on demand from a lazy source with no known logical
+/// count cannot predict how many elements it has left. Rakudo's iterators
+/// over such sources (`IntRangeUnending`, `SuccFromInf`, a `gather`) have no
+/// `count-only` / `bool-only`, so neither does this one.
+pub(super) fn iterator_is_unpredictive_lazy(attributes: &AttrMap) -> bool {
+    attributes.contains_key("lazy_source") && !attributes.contains_key("known_count")
 }

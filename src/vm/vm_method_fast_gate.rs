@@ -104,7 +104,8 @@ impl Interpreter {
         // stores in place, so binding the caller's container itself already
         // propagates every one of those mutations, and the fast binder does
         // that (`method_aggregate_args_light`).
-        let light_aggregates = Self::method_aggregate_args_light(method_def, args);
+        let light_aggregates =
+            crate::vm::vm_light_aggregate_params::method_aggregate_args_light(method_def, args);
         let has_aliasable_container_params = !light_aggregates
             && method_def.param_defs.iter().any(|pd| {
                 !pd.is_invocant
@@ -166,12 +167,13 @@ impl Interpreter {
                 });
             let has_invocant_constraint = method_def.param_defs.iter().any(|pd| {
                 pd.is_invocant && (pd.type_constraint.is_some() || pd.type_capture.is_some())
-            }) && !Self::fast_invocant_constraints_trivial(
-                method_def,
-                base,
-                owner_class,
-                role_blind,
-            );
+            })
+                && !crate::vm::vm_method_dispatch::fast_invocant_constraints_trivial(
+                    method_def,
+                    base,
+                    owner_class,
+                    role_blind,
+                );
             // A `::T` type capture has to be BOUND before the body runs, and the
             // fast path has no binder step that does it. It used to be kept out
             // by accident: the capture lived in `type_constraint`, so either
@@ -221,15 +223,19 @@ impl Interpreter {
                 }
                 // An omitted parameter whose default the default prologue
                 // evaluates (`vm_method_default_prologue`).
-                if method_def.default_prologue(idx) && !Self::named_param_supplied(pd, args) {
+                if method_def.default_prologue(idx)
+                    && !crate::vm::vm_method_default_prologue::named_param_supplied(pd, args)
+                {
                     return true;
                 }
                 // A supplied `:$x is raw` was classified with the container
                 // parameters above (`container_light`).
-                if Self::method_named_container_param_ok(pd) && container_light {
+                if crate::vm::vm_method_container_params::method_named_container_param_ok(pd)
+                    && container_light
+                {
                     return true;
                 }
-                Self::named_param_fast_eligible(
+                crate::vm::vm_call_eligibility::named_param_fast_eligible(
                     pd,
                     args,
                     base_is_instance,
@@ -280,7 +286,7 @@ impl Interpreter {
                 // An explicit plain `*%h` is filled by the fast binder; its
                 // arguments are vetted per call below
                 // (`vm_method_named_slurpy`).
-                if Self::method_named_slurpy_light(pd) {
+                if crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd) {
                     return false;
                 }
                 // Named params are vetted by `named_params_fast_ok` above.
@@ -367,7 +373,7 @@ impl Interpreter {
                 && !has_complex_params
                 && !needs_default_eval
                 && !has_arg_mismatch
-                && !Self::method_binds_seq_into_array_param(method_def, args)
+                && !crate::vm::vm_call_eligibility::method_binds_seq_into_array_param(method_def, args)
                 && self.method_named_slurpy_args_light(method_def, args)
                 // A `Proxy` without a subclass cell has no attribute store to
                 // read; a subclass instance's lives in the same kind of cell

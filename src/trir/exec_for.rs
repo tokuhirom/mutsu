@@ -32,7 +32,7 @@ impl Interpreter {
         let mut iterable = self.opop();
         if via_list {
             let receiver = super::entry::deref_cell(iterable.unwrap_varref());
-            iterable = match Self::gather_list_of(&receiver) {
+            iterable = match gather_list_of(&receiver) {
                 Some(list) => list,
                 None => {
                     // A call out of TRIR, as `MethodGen` is.
@@ -44,7 +44,7 @@ impl Interpreter {
                     v
                 }
             };
-        } else if let Some(list) = Self::gather_list_of(&iterable) {
+        } else if let Some(list) = gather_list_of(&iterable) {
             // `for $gather` claims the Seq, as the bytecode loop does.
             if let crate::value::ValueView::Seq(body) = iterable.view() {
                 body.claim_single_use_once()?;
@@ -62,7 +62,7 @@ impl Interpreter {
             if itemized || iterable.is_container_ref() || iterable.as_varref().is_some() {
                 (Value::array(vec![iterable]), 0)
             } else if matches!(iterable.view(), crate::value::ValueView::LazyList(_))
-                || (Self::for_source_reads_in_place(&iterable) && !Self::has_lazy_tail(&iterable))
+                || (Self::for_source_reads_in_place(&iterable) && !has_lazy_tail(&iterable))
             {
                 (iterable, 0)
             } else {
@@ -76,17 +76,6 @@ impl Interpreter {
         self.trir.ol[frame.obase as usize + iter as usize] = source;
         self.trir.nl[frame.nbase as usize + pos as usize] = start;
         Ok(Some(()))
-    }
-
-    /// The lazy list behind a gather `Seq` (ADR-11678 §2.4), or `None`.
-    // Cost: O(1).
-    fn gather_list_of(v: &Value) -> Option<Value> {
-        match v.view() {
-            crate::value::ValueView::Seq(body) => body
-                .gather_source()
-                .filter(|l| matches!(l.view(), crate::value::ValueView::LazyList(_))),
-            _ => None,
-        }
     }
 
     /// Bind the loop's next element to `topic`, answering `false` once the
@@ -155,11 +144,22 @@ impl Interpreter {
         self.trir.ol[obase + topic as usize] = item;
         Ok(Some(true))
     }
+}
 
-    /// Whether `v` is an `Array` with a lazy tail still to pull (ADR-19760).
-    // Cost: O(1).
-    fn has_lazy_tail(v: &Value) -> bool {
-        v.with_array_inplace(|data, _| data.lazy_tail.as_deref().is_some_and(|t| !t.done))
-            .unwrap_or(false)
+/// The lazy list behind a gather `Seq` (ADR-11678 §2.4), or `None`.
+// Cost: O(1).
+fn gather_list_of(v: &Value) -> Option<Value> {
+    match v.view() {
+        crate::value::ValueView::Seq(body) => body
+            .gather_source()
+            .filter(|l| matches!(l.view(), crate::value::ValueView::LazyList(_))),
+        _ => None,
     }
+}
+
+/// Whether `v` is an `Array` with a lazy tail still to pull (ADR-19760).
+// Cost: O(1).
+fn has_lazy_tail(v: &Value) -> bool {
+    v.with_array_inplace(|data, _| data.lazy_tail.as_deref().is_some_and(|t| !t.done))
+        .unwrap_or(false)
 }

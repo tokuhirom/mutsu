@@ -198,21 +198,6 @@ impl Interpreter {
         same.then(|| (*inner).clone())
     }
 
-    /// `.clone` of a view of a composed aggregate: the aggregate's own
-    /// `.clone`, which carries the node's composition (ADR-20967 §3.1).
-    /// Rakudo's `Array.clone`/`Hash.clone` takes no attribute twiddles, so
-    /// none are applied. `None` for any other receiver.
-    // Cost: O(n), n = elements copied.
-    pub(crate) fn clone_composed_aggregate(target: &Value) -> Option<Value> {
-        let ValueView::Mixin(..) = target.view() else {
-            return None;
-        };
-        let (inner, _) = crate::value::peel_mixins(target);
-        if AggregateNode::of(&inner)?.layers().is_empty() {
-            return None;
-        }
-        crate::builtins::method_table::collection_clone::container_clone(&inner)
-    }
 
     /// `left but ...` when `left` holds an Array or Hash node: rakudo's
     /// `left.clone.does(...)`. The copy is a fresh node (the original keeps
@@ -230,4 +215,20 @@ impl Interpreter {
         let copy = crate::builtins::method_table::collection_clone::container_clone(&inner)?;
         self.does_on_aggregate(&copy, compose)
     }
+}
+
+/// `.clone` of a view of a composed aggregate: the aggregate's own
+/// `.clone`, which carries the node's composition (ADR-20967 §3.1).
+/// Rakudo's `Array.clone`/`Hash.clone` takes no attribute twiddles, so
+/// none are applied. `None` for any other receiver.
+// Cost: O(n), n = elements copied.
+pub(crate) fn clone_composed_aggregate(target: &Value) -> Option<Value> {
+    let ValueView::Mixin(..) = target.view() else {
+        return None;
+    };
+    let (inner, _) = crate::value::peel_mixins(target);
+    if AggregateNode::of(&inner)?.layers().is_empty() {
+        return None;
+    }
+    crate::builtins::method_table::collection_clone::container_clone(&inner)
 }

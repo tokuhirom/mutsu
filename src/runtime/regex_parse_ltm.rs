@@ -212,7 +212,7 @@ impl Interpreter {
             // That cache holds only parses that read no ambient state, so a
             // text whose pre-pass read nothing may skip the pre-pass next time.
             if !consulted {
-                Self::pure_dynamic_parse_store(package, pattern, tok_gen, &cached);
+                pure_dynamic_parse_store(package, pattern, tok_gen, &cached);
             }
             return Some(cached);
         }
@@ -228,7 +228,7 @@ impl Interpreter {
             crate::vm::vm_stats::record_regex_parse_cache(true);
             if let Some(reads) = reads {
                 let source = pattern.to_owned();
-                Self::value_keyed_store_reads(KeyedBy::Source, package, source, tok_gen, &reads, &cached);
+                crate::runtime::regex_value_keyed_parse::value_keyed_store_reads(KeyedBy::Source, package, source, tok_gen, &reads, &cached);
             }
             return Some(cached);
         }
@@ -250,12 +250,12 @@ impl Interpreter {
             if let Some(ref p) = parsed {
                 if !consulted {
                     let source = pattern.to_owned();
-                    Self::value_keyed_parse_store(KeyedBy::Source, package, source, tok_gen, &reads, p);
+                    crate::runtime::regex_value_keyed_parse::value_keyed_parse_store(KeyedBy::Source, package, source, tok_gen, &reads, p);
                 }
-                Self::value_keyed_parse_store(KeyedBy::Interpolated, package, interpolated, tok_gen, &reads, p);
+                crate::runtime::regex_value_keyed_parse::value_keyed_parse_store(KeyedBy::Interpolated, package, interpolated, tok_gen, &reads, p);
             }
         } else if !consulted && let Some(ref p) = parsed {
-            Self::pure_dynamic_parse_store(package, pattern, tok_gen, p);
+            pure_dynamic_parse_store(package, pattern, tok_gen, p);
         } else if let Some(ref p) = parsed {
             crate::runtime::regex_parse::REGEX_INTERPOLATED_PARSE_CACHE.with(|c| {
                 let mut cache = c.borrow_mut();
@@ -269,24 +269,6 @@ impl Interpreter {
         parsed
     }
 
-    /// Record the parse of a dynamic `pattern` whose interpolation pre-pass
-    /// read nothing (`REGEX_PURE_DYNAMIC_PARSE_CACHE`).
-    // Cost: O(n), n = the pattern's length (one hash and one copy).
-    fn pure_dynamic_parse_store(
-        package: crate::symbol::Symbol,
-        pattern: &str,
-        tok_gen: u64,
-        parsed: &std::sync::Arc<RegexPattern>,
-    ) {
-        crate::runtime::regex_parse::REGEX_PURE_DYNAMIC_PARSE_CACHE.with(|c| {
-            let mut cache = c.borrow_mut();
-            let bucket = cache.entry(package).or_default();
-            if bucket.len() >= crate::runtime::regex_parse::INTERPOLATED_PARSE_CACHE_MAX {
-                bucket.clear();
-            }
-            bucket.insert(pattern.to_owned(), (tok_gen, std::sync::Arc::clone(parsed)));
-        });
-    }
 
     /// Parse a regex value while retaining parser-produced source provenance.
     /// Values with a supported source tree use it directly, including the
@@ -432,6 +414,25 @@ impl Interpreter {
         facts.store_plan(pkg, tok_gen, std::sync::Arc::clone(&parsed));
         Some(parsed)
     }
+}
+
+/// Record the parse of a dynamic `pattern` whose interpolation pre-pass
+/// read nothing (`REGEX_PURE_DYNAMIC_PARSE_CACHE`).
+// Cost: O(n), n = the pattern's length (one hash and one copy).
+fn pure_dynamic_parse_store(
+    package: crate::symbol::Symbol,
+    pattern: &str,
+    tok_gen: u64,
+    parsed: &std::sync::Arc<RegexPattern>,
+) {
+    crate::runtime::regex_parse::REGEX_PURE_DYNAMIC_PARSE_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        let bucket = cache.entry(package).or_default();
+        if bucket.len() >= crate::runtime::regex_parse::INTERPOLATED_PARSE_CACHE_MAX {
+            bucket.clear();
+        }
+        bucket.insert(pattern.to_owned(), (tok_gen, std::sync::Arc::clone(parsed)));
+    });
 }
 
 #[cfg(test)]

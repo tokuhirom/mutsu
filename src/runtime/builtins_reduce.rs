@@ -52,7 +52,7 @@ impl Interpreter {
                 _ => OpAssoc::Left,
             };
         }
-        Self::op_associativity(callable)
+        op_associativity(callable)
     }
 
     /// Cost: O(e) callable calls, e = elements (every running value is kept, so
@@ -247,7 +247,7 @@ impl Interpreter {
         let arity = self.reduce_callable_arity(&callable);
         let step = arity.saturating_sub(1).max(1);
         let assoc = self.callable_reduce_assoc(&callable);
-        let is_thunky = Self::is_thunky_reduce_op(&callable);
+        let is_thunky = is_thunky_reduce_op(&callable);
 
         match assoc {
             OpAssoc::Right => {
@@ -380,17 +380,6 @@ impl Interpreter {
         }
     }
 
-    fn is_thunky_reduce_op(callable: &Value) -> bool {
-        let name = match callable.view() {
-            ValueView::Routine { name, .. } => name.resolve(),
-            ValueView::Sub(data) => data.name.resolve(),
-            _ => return false,
-        };
-        matches!(
-            name.as_str(),
-            "infix:<&&>" | "infix:<||>" | "infix:<and>" | "infix:<or>"
-        )
-    }
 
     fn dethunk(&mut self, val: Value) -> Result<Value, RuntimeError> {
         match val.view() {
@@ -453,7 +442,7 @@ impl Interpreter {
                 };
             }
         }
-        Self::op_associativity(callable)
+        op_associativity(callable)
     }
 
     pub(super) fn builtin_produce(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -589,12 +578,12 @@ impl Interpreter {
         if elements.len() <= 1 {
             return Ok(elements.into_iter().next().unwrap_or(Value::NIL));
         }
-        if elements.len() > 2 && Self::combiner_needs_multi_arg(combiner) {
+        if elements.len() > 2 && combiner_needs_multi_arg(combiner) {
             // Pass all elements at once for operators with special
             // multi-arg semantics (e.g. set symmetric difference).
             return self.call_sub_value(combiner.clone(), elements);
         }
-        match Self::op_associativity(combiner) {
+        match op_associativity(combiner) {
             OpAssoc::Right => {
                 // Right-associative: fold from right
                 let mut rev = elements.into_iter().rev();
@@ -649,47 +638,61 @@ impl Interpreter {
         self.reduce_call_step(callable, vec![acc, elem])
     }
 
-    /// Check if a combiner operator needs all elements passed at once
-    /// (multi-arg semantics) rather than pairwise folding. This is true
-    /// for set operators like (^)/⊖ where multi-arg behavior differs
-    /// from left-fold.
-    fn combiner_needs_multi_arg(func: &Value) -> bool {
-        let name_str = match func.view() {
-            ValueView::Routine { name, .. } => name.resolve(),
-            _ => return false,
-        };
-        let op = name_str
-            .strip_prefix("infix:<")
-            .and_then(|s: &str| s.strip_suffix('>'))
-            .unwrap_or(&name_str);
-        matches!(
-            op,
-            "(^)" | "⊖" | "(-)" | "∖" | "(|)" | "∪" | "(&)" | "∩" | "(.)" | "⊍" | "(+)" | "⊎"
-        )
-    }
 
-    /// Determine the associativity of an operator from its name.
-    pub(super) fn op_associativity(func: &Value) -> OpAssoc {
-        let name_str = match func.view() {
-            ValueView::Routine { name, .. } => name.resolve(),
-            _ => return OpAssoc::Left,
-        };
-        // Extract the operator from "infix:<op>"
-        let op = name_str
-            .strip_prefix("infix:<")
-            .and_then(|s: &str| s.strip_suffix('>'))
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| name_str.clone());
-        match op.as_str() {
-            "**" => OpAssoc::Right,
-            // NOTE: `x`/`xx` (list/string repeat) are LEFT-associative in Raku
-            // (`raku -e 'say [x] "a", 2, 3'` == "aaaaaa", i.e. `("a" x 2) x 3`),
-            // unlike `=`/`:=`/`=>` which genuinely right-associate. They fall
-            // through to the `_ => OpAssoc::Left` default below.
-            "=" | ":=" | "=>" => OpAssoc::Right,
-            "eqv" | "===" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "eq" | "ne" | "lt" | "gt"
-            | "le" | "ge" | "~~" | "=~=" | "=:=" | "!=:=" => OpAssoc::Chain,
-            _ => OpAssoc::Left,
-        }
+}
+
+fn is_thunky_reduce_op(callable: &Value) -> bool {
+    let name = match callable.view() {
+        ValueView::Routine { name, .. } => name.resolve(),
+        ValueView::Sub(data) => data.name.resolve(),
+        _ => return false,
+    };
+    matches!(
+        name.as_str(),
+        "infix:<&&>" | "infix:<||>" | "infix:<and>" | "infix:<or>"
+    )
+}
+
+/// Check if a combiner operator needs all elements passed at once
+/// (multi-arg semantics) rather than pairwise folding. This is true
+/// for set operators like (^)/⊖ where multi-arg behavior differs
+/// from left-fold.
+fn combiner_needs_multi_arg(func: &Value) -> bool {
+    let name_str = match func.view() {
+        ValueView::Routine { name, .. } => name.resolve(),
+        _ => return false,
+    };
+    let op = name_str
+        .strip_prefix("infix:<")
+        .and_then(|s: &str| s.strip_suffix('>'))
+        .unwrap_or(&name_str);
+    matches!(
+        op,
+        "(^)" | "⊖" | "(-)" | "∖" | "(|)" | "∪" | "(&)" | "∩" | "(.)" | "⊍" | "(+)" | "⊎"
+    )
+}
+
+/// Determine the associativity of an operator from its name.
+pub(super) fn op_associativity(func: &Value) -> OpAssoc {
+    let name_str = match func.view() {
+        ValueView::Routine { name, .. } => name.resolve(),
+        _ => return OpAssoc::Left,
+    };
+    // Extract the operator from "infix:<op>"
+    let op = name_str
+        .strip_prefix("infix:<")
+        .and_then(|s: &str| s.strip_suffix('>'))
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| name_str.clone());
+    match op.as_str() {
+        "**" => OpAssoc::Right,
+        // NOTE: `x`/`xx` (list/string repeat) are LEFT-associative in Raku
+        // (`raku -e 'say [x] "a", 2, 3'` == "aaaaaa", i.e. `("a" x 2) x 3`),
+        // unlike `=`/`:=`/`=>` which genuinely right-associate. They fall
+        // through to the `_ => OpAssoc::Left` default below.
+        "=" | ":=" | "=>" => OpAssoc::Right,
+        "eqv" | "===" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "eq" | "ne" | "lt" | "gt"
+        | "le" | "ge" | "~~" | "=~=" | "=:=" | "!=:=" => OpAssoc::Chain,
+        _ => OpAssoc::Left,
     }
 }

@@ -375,7 +375,7 @@ mod tests {
     /// marked for declaration on first access.
     #[test]
     fn every_row_builds_what_register_x_built() {
-        let registry = crate::runtime::Interpreter::shared_builtin_registry();
+        let registry = crate::runtime::runtime_init::shared_builtin_registry();
         for index in 0..X_LEN {
             let class_def = build(index);
             if parent(index) == "Any" {
@@ -419,7 +419,7 @@ mod tests {
     /// is empty), and is visible in the built registry under that name.
     #[test]
     fn every_core_row_builds_and_is_visible() {
-        let registry = crate::runtime::Interpreter::shared_builtin_registry();
+        let registry = crate::runtime::runtime_init::shared_builtin_registry();
         for index in X_LEN..LEN {
             let class_def = materialize(index);
             if let Some(first) = class_def.mro.first() {

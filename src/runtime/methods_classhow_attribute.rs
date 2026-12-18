@@ -13,12 +13,12 @@ impl Interpreter {
         // RakuAST classes live in the native model registry, not the ordinary
         // class registry. Their fields still participate in Attribute
         // introspection so callers can walk the model uniformly.
-        if let Some(attributes) = Self::collect_rakuast_attribute_objects(class_name, local_only) {
+        if let Some(attributes) = crate::runtime::rakuast_attributes::collect_rakuast_attribute_objects(class_name, local_only) {
             return attributes;
         }
         // For Attribute itself, return BOOTSTRAPATTR instances for its well-known attributes
         if class_name == "Attribute" && !self.types.registry().classes.contains_key("Attribute") {
-            return Self::make_bootstrapattr_list();
+            return crate::runtime::attribute_identity::make_bootstrapattr_list();
         }
         // Built-in types have no registry entry; serve their modelled
         // attributes (e.g. Rat's $!numerator/$!denominator). They are declared
@@ -30,7 +30,7 @@ impl Interpreter {
                 return builtin
                     .iter()
                     .map(|(name, type_name)| {
-                        Self::make_builtin_attribute_object(name, type_name, class_name)
+                        crate::runtime::attribute_identity::make_builtin_attribute_object(name, type_name, class_name)
                     })
                     .collect();
             }
@@ -71,16 +71,6 @@ impl Interpreter {
         }
     }
 
-    /// Map an attribute's `is required` state to the value `.required` reports:
-    /// `Mu` (not required), `1` (bare `is required`), or the reason string
-    /// (`is required("reason")`).
-    fn required_meta_value(is_required: &Option<Option<String>>) -> Value {
-        match is_required {
-            None => Value::package(Symbol::intern("Mu")),
-            Some(None) => Value::int(1),
-            Some(Some(reason)) => Value::str(reason.clone()),
-        }
-    }
 
     /// The storage name a lexical (`my class P`) type is registered under,
     /// when `name` is that type's short name bound in the current scope:
@@ -305,7 +295,7 @@ impl Interpreter {
         // for `is required("reason")` (rakudo).
         meta.insert(
             "required".to_string(),
-            Self::required_meta_value(is_required),
+            required_meta_value(is_required),
         );
         // A seeded default (the parser's type-object seed for `has Int $.id`)
         // is not a user-written initializer: `.build` stays `Mu` for it, as
@@ -558,19 +548,7 @@ impl Interpreter {
         self.mixin_has_hook(value, "compose")
     }
 
-    /// Whether `value` is an instance of a mixin class (`Class+{R}`): a HOW of
-    /// a user class that `does R` reblessed rather than wrapped.
-    // Cost: O(len of the class name).
-    pub(crate) fn is_how_mixin_instance(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.as_str().contains("+{"))
-    }
 
-    /// Whether `value` is a HOW with a role mixed in: a `Mixin` wrapper, or the
-    /// instance of a mixin class.
-    // Cost: O(len of the class name).
-    pub(crate) fn is_how_with_role_mixed_in(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Mixin(..)) || Self::is_how_mixin_instance(value)
-    }
 
     /// Whether `value` is a HOW with a role mixed in that defines a public
     /// method called `method_name`.
@@ -592,7 +570,7 @@ impl Interpreter {
             // superseding `class`): the mixin type composed the role's methods.
             ValueView::Instance { class_name, .. }
                 if crate::value::attribute_class::is_composed_meta_object(value)
-                    || Self::is_how_mixin_instance(value) =>
+                    || is_how_mixin_instance(value) =>
             {
                 self.types.registry()
                     .user_method_overloads(class_name.as_str(), method_name)
@@ -901,4 +879,29 @@ impl Interpreter {
             .map(|obj| AttrCoreTraitEffects::read(obj, is_public))
             .unwrap_or_default())
     }
+}
+
+/// Map an attribute's `is required` state to the value `.required` reports:
+/// `Mu` (not required), `1` (bare `is required`), or the reason string
+/// (`is required("reason")`).
+fn required_meta_value(is_required: &Option<Option<String>>) -> Value {
+    match is_required {
+        None => Value::package(Symbol::intern("Mu")),
+        Some(None) => Value::int(1),
+        Some(Some(reason)) => Value::str(reason.clone()),
+    }
+}
+
+/// Whether `value` is an instance of a mixin class (`Class+{R}`): a HOW of
+/// a user class that `does R` reblessed rather than wrapped.
+// Cost: O(len of the class name).
+pub(crate) fn is_how_mixin_instance(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.as_str().contains("+{"))
+}
+
+/// Whether `value` is a HOW with a role mixed in: a `Mixin` wrapper, or the
+/// instance of a mixin class.
+// Cost: O(len of the class name).
+pub(crate) fn is_how_with_role_mixed_in(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Mixin(..)) || is_how_mixin_instance(value)
 }

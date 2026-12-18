@@ -25,11 +25,11 @@ impl Interpreter {
         // A broken promise's bare reason (`$p.break('nope')`) arrives as the
         // payload itself; rakudo dies with it as an `X::AdHoc`.
         let ex = match inner.exception.as_deref() {
-            Some(ex) if Self::is_exception_object(ex) => ex.clone(),
+            Some(ex) if crate::runtime::promise_errors::is_exception_object(ex) => ex.clone(),
             Some(payload) => Self::as_exception_value(payload.clone()),
             None => Self::as_exception_value(Value::str(inner.message.to_string())),
         };
-        let ex = Self::with_error_backtrace(ex, &inner);
+        let ex = with_error_backtrace(ex, &inner);
         let role = Value::package(Symbol::intern(
             crate::runtime::wrapper_role_gist::REACT_DIED_ROLE,
         ));
@@ -63,30 +63,6 @@ impl Interpreter {
         err
     }
 
-    /// `ex` with the backtrace `err` carries, unless the exception instance
-    /// already has one of its own.
-    fn with_error_backtrace(ex: Value, err: &RuntimeError) -> Value {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = ex.view()
-        else {
-            return ex;
-        };
-        if attributes.contains_key("backtrace") {
-            return ex;
-        }
-        let Some(text) = err.backtrace().filter(|t| !t.is_empty()) else {
-            return ex;
-        };
-        let mut attrs = attributes.as_map().clone();
-        attrs.insert(
-            "backtrace".to_string(),
-            Self::backtrace_value_from_string_with_runtime(text, true),
-        );
-        Value::make_instance(class_name, attrs)
-    }
 
     /// Rethrow a `react` block's death as `X::React::Died` unless the
     /// exception already carries the role (a nested react).
@@ -190,7 +166,7 @@ impl Interpreter {
                 callback.clone(),
                 items
                     .get(2)
-                    .and_then(Self::react_value_array_items)
+                    .and_then(react_value_array_items)
                     .unwrap_or_default(),
             );
             let root_attrs = staged
@@ -202,8 +178,8 @@ impl Interpreter {
                 attributes.as_map().get("is_lines").map(Value::view),
                 Some(ValueView::Bool(true))
             );
-            let head_limit = Self::extract_supply_head_limit(&(attributes).as_map())
-                .or_else(|| Self::extract_supply_head_limit(&root_attrs));
+            let head_limit = extract_supply_head_limit(&(attributes).as_map())
+                .or_else(|| extract_supply_head_limit(&root_attrs));
             if let Some(sid) = supply_id
                 && let Some(rx) = take_supply_channel(sid)
             {
@@ -214,16 +190,16 @@ impl Interpreter {
                 let last_cbs = staged_lasts.unwrap_or_else(|| {
                     items
                         .get(2)
-                        .and_then(Self::react_value_array_items)
+                        .and_then(react_value_array_items)
                         .unwrap_or_default()
                 });
                 let quit_cbs = items
                     .get(3)
-                    .and_then(Self::react_value_array_items)
+                    .and_then(react_value_array_items)
                     .unwrap_or_default();
                 return Some(ReactSubscription {
                     receiver: Some(rx),
-                    close_callbacks: Self::extract_supply_on_close_cbs(&(attributes).as_map()),
+                    close_callbacks: extract_supply_on_close_cbs(&(attributes).as_map()),
                     last_callbacks: last_cbs,
                     quit_callbacks: quit_cbs,
                     is_lines,
@@ -241,15 +217,15 @@ impl Interpreter {
             {
                 let last_cbs = items
                     .get(2)
-                    .and_then(Self::react_value_array_items)
+                    .and_then(react_value_array_items)
                     .unwrap_or_default();
                 let quit_cbs = items
                     .get(3)
-                    .and_then(Self::react_value_array_items)
+                    .and_then(react_value_array_items)
                     .unwrap_or_default();
                 return Some(ReactSubscription {
                     channel: Some(ch.clone()),
-                    close_callbacks: Self::extract_supply_on_close_cbs(&(attributes).as_map()),
+                    close_callbacks: extract_supply_on_close_cbs(&(attributes).as_map()),
                     last_callbacks: last_cbs,
                     quit_callbacks: quit_cbs,
                     is_lines,
@@ -262,15 +238,15 @@ impl Interpreter {
             {
                 let last_cbs = items
                     .get(2)
-                    .and_then(Self::react_value_array_items)
+                    .and_then(react_value_array_items)
                     .unwrap_or_default();
                 let quit_cbs = items
                     .get(3)
-                    .and_then(Self::react_value_array_items)
+                    .and_then(react_value_array_items)
                     .unwrap_or_default();
                 return Some(ReactSubscription {
                     supplier_id: Some(sid as u64),
-                    close_callbacks: Self::extract_supply_on_close_cbs(&(attributes).as_map()),
+                    close_callbacks: extract_supply_on_close_cbs(&(attributes).as_map()),
                     last_callbacks: last_cbs,
                     quit_callbacks: quit_cbs,
                     is_lines,
@@ -285,31 +261,8 @@ impl Interpreter {
     // Helpers that duplicate subtest.rs private helpers (to avoid
     // visibility issues).
 
-    fn extract_supply_head_limit(attributes: &AttrMap) -> Option<usize> {
-        if let Some(ValueView::Int(n)) = attributes.get("head_limit").map(Value::view) {
-            Some(n as usize)
-        } else {
-            None
-        }
-    }
 
-    fn extract_supply_on_close_cbs(attributes: &AttrMap) -> Vec<Value> {
-        if let Some(ValueView::Array(callbacks, ..)) =
-            attributes.get("on_close_callbacks").map(Value::view)
-        {
-            callbacks.to_vec()
-        } else {
-            Vec::new()
-        }
-    }
 
-    fn react_value_array_items(value: &Value) -> Option<Vec<Value>> {
-        if let ValueView::Array(items, ..) = value.view() {
-            Some(items.to_vec())
-        } else {
-            None
-        }
-    }
 
     fn resolve_supply_channel_id_for_react(&self, attributes: &AttrMap) -> Option<u64> {
         if let Some(ValueView::Int(parent_id)) = attributes.get("parent_supply_id").map(Value::view)
@@ -319,6 +272,57 @@ impl Interpreter {
         if let Some(ValueView::Int(id)) = attributes.get("supply_id").map(Value::view) {
             return Some(id as u64);
         }
+        None
+    }
+}
+
+/// `ex` with the backtrace `err` carries, unless the exception instance
+/// already has one of its own.
+fn with_error_backtrace(ex: Value, err: &RuntimeError) -> Value {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = ex.view()
+    else {
+        return ex;
+    };
+    if attributes.contains_key("backtrace") {
+        return ex;
+    }
+    let Some(text) = err.backtrace().filter(|t| !t.is_empty()) else {
+        return ex;
+    };
+    let mut attrs = attributes.as_map().clone();
+    attrs.insert(
+        "backtrace".to_string(),
+        crate::runtime::Interpreter::backtrace_value_from_string_with_runtime(text, true),
+    );
+    Value::make_instance(class_name, attrs)
+}
+
+fn extract_supply_head_limit(attributes: &AttrMap) -> Option<usize> {
+    if let Some(ValueView::Int(n)) = attributes.get("head_limit").map(Value::view) {
+        Some(n as usize)
+    } else {
+        None
+    }
+}
+
+fn extract_supply_on_close_cbs(attributes: &AttrMap) -> Vec<Value> {
+    if let Some(ValueView::Array(callbacks, ..)) =
+        attributes.get("on_close_callbacks").map(Value::view)
+    {
+        callbacks.to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
+fn react_value_array_items(value: &Value) -> Option<Vec<Value>> {
+    if let ValueView::Array(items, ..) = value.view() {
+        Some(items.to_vec())
+    } else {
         None
     }
 }

@@ -31,29 +31,29 @@ impl Interpreter {
         // The declaration reads back the record it writes: that is the slot's
         // own path, not an escape (ADR-21148 §2.0).
         #[cfg(debug_assertions)]
-        let _decl = Self::debug_type_decl_scope();
+        let _decl = crate::vm::vm_slot_type_constraint::debug_type_decl_scope();
         // Both operands are constant-pool `&str`s owned by `code`, which is not
         // borrowed from `self` — so they need no copy. Taking one anyway cost
         // two heap allocations (and two frees) on EVERY execution of a typed
         // declaration; this op was the single largest identified allocation
         // site on a `JSON::Fast.from-json` parse at 172,747 allocations per 100
         // records (#8830).
-        let name: &str = Self::const_str(code, name_idx);
+        let name: &str = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // The name's symbol comes from the chunk's constant-pool table instead
         // of a `Symbol::intern` per use (this op interned it twice).
         let name_sym = code.const_sym(name_idx);
-        let raw_constraint: &str = Self::const_str(code, tc_idx);
+        let raw_constraint: &str = crate::vm::vm_value_helpers::const_str(code, tc_idx);
         if scoped
             && !hoisted
             && let Some((slot, seed)) =
                 self.baked_native_decl_seed(code, *ip, name_idx, tc_idx, raw_constraint)
         {
-            Self::mark_env_type_constraint_seen_for(name_sym);
+            crate::runtime::runtime_var_meta::mark_env_type_constraint_seen_for(name_sym);
             self.locals[slot] = seed;
             *ip += 1;
             return Ok(());
         }
-        let type_key = Interpreter::type_meta_key_for_sym(name_sym);
+        let type_key = crate::runtime::runtime_var_meta::type_meta_key_for_sym(name_sym);
         // A slot whose constraint is baked into the code writes no
         // name-keyed record: its readers answer from the bake, and every
         // escape point seeds the cell it makes from the slot (ADR-21148
@@ -175,7 +175,7 @@ impl Interpreter {
         if baked_decl_slot.is_some() {
             // The latch the typed-store gates ask stays set for the name, as
             // a record write would have set it.
-            Self::mark_env_type_constraint_seen_for(name_sym);
+            crate::runtime::runtime_var_meta::mark_env_type_constraint_seen_for(name_sym);
         } else if scoped {
             let plain_meta =
                 (plain_builtin || plain_user).then(|| code.constants[tc_idx as usize].clone());

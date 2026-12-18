@@ -49,33 +49,7 @@ const DEPARSE_NYI: &str = r#"
 static INJECTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl Interpreter {
-    /// Prepend the deparser to a program (or module) that mentions `DEPARSE`
-    /// or `RakuAST::Deparse`; the class is global, so the first unit to ask
-    /// declares it and every later one finds it. A program that never deparses
-    /// pays one substring search.
-    // Cost: O(n), n = source bytes (one substring search when absent); O(d)
-    // to parse the deparser the first time it is wanted, d = its source size.
-    pub(super) fn inject_deparse_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-        if !(source.contains("DEPARSE") || source.contains("RakuAST::Deparse"))
-            || source.contains(DEPARSE_CLASS_HEAD)
-            || INJECTED.load(std::sync::atomic::Ordering::Acquire)
-        {
-            return;
-        }
-        Self::prepend_deparse_prelude(stmts);
-    }
 
-    /// [`Self::inject_deparse_prelude`] for an `EVAL`'d unit, whose text may
-    /// be absent (`EVAL($ast)`): the unit mentions the deparser when it calls
-    /// `.DEPARSE` or names `RakuAST::Deparse`.
-    // Cost: O(n), n = size of the unit's AST; O(d) to parse the deparser the
-    // first time it is wanted, d = its source size.
-    pub(super) fn inject_deparse_prelude_for_unit(stmts: &mut Vec<Stmt>) {
-        if INJECTED.load(std::sync::atomic::Ordering::Acquire) || !mentions_deparse(stmts) {
-            return;
-        }
-        Self::prepend_deparse_prelude(stmts);
-    }
 
     /// `$node.DEPARSE(|@roles)`: the node and the roles handed to the
     /// deparser routine, declared on first use. The deparser is declared per
@@ -128,23 +102,52 @@ impl Interpreter {
         Ok(())
     }
 
-    fn prepend_deparse_prelude(stmts: &mut Vec<Stmt>) {
-        let Some(class) = DEPARSE_CLASS
-            .contains(DEPARSE_CLASS_HEAD)
-            .then(|| DEPARSE_CLASS.replacen(DEPARSE_CLASS_HEAD, "class GLOBAL::RakuAST::Deparse {", 1))
-        else {
-            return;
-        };
-        let program = format!("{{\n{DEPARSE_NYI}\n{class}\n}}\n{DEPARSE_ENTRY}");
-        let Ok((prelude, _)) = crate::runtime::prelude_source::parse_prelude_source(&program)
-        else {
-            return;
-        };
-        INJECTED.store(true, std::sync::atomic::Ordering::Release);
-        let mut combined = prelude;
-        combined.append(stmts);
-        *stmts = combined;
+}
+
+/// Prepend the deparser to a program (or module) that mentions `DEPARSE`
+/// or `RakuAST::Deparse`; the class is global, so the first unit to ask
+/// declares it and every later one finds it. A program that never deparses
+/// pays one substring search.
+// Cost: O(n), n = source bytes (one substring search when absent); O(d)
+// to parse the deparser the first time it is wanted, d = its source size.
+pub(super) fn inject_deparse_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
+    if !(source.contains("DEPARSE") || source.contains("RakuAST::Deparse"))
+        || source.contains(DEPARSE_CLASS_HEAD)
+        || INJECTED.load(std::sync::atomic::Ordering::Acquire)
+    {
+        return;
     }
+    prepend_deparse_prelude(stmts);
+}
+
+/// [`inject_deparse_prelude`] for an `EVAL`'d unit, whose text may
+/// be absent (`EVAL($ast)`): the unit mentions the deparser when it calls
+/// `.DEPARSE` or names `RakuAST::Deparse`.
+// Cost: O(n), n = size of the unit's AST; O(d) to parse the deparser the
+// first time it is wanted, d = its source size.
+pub(super) fn inject_deparse_prelude_for_unit(stmts: &mut Vec<Stmt>) {
+    if INJECTED.load(std::sync::atomic::Ordering::Acquire) || !mentions_deparse(stmts) {
+        return;
+    }
+    prepend_deparse_prelude(stmts);
+}
+
+fn prepend_deparse_prelude(stmts: &mut Vec<Stmt>) {
+    let Some(class) = DEPARSE_CLASS
+        .contains(DEPARSE_CLASS_HEAD)
+        .then(|| DEPARSE_CLASS.replacen(DEPARSE_CLASS_HEAD, "class GLOBAL::RakuAST::Deparse {", 1))
+    else {
+        return;
+    };
+    let program = format!("{{\n{DEPARSE_NYI}\n{class}\n}}\n{DEPARSE_ENTRY}");
+    let Ok((prelude, _)) = crate::runtime::prelude_source::parse_prelude_source(&program)
+    else {
+        return;
+    };
+    INJECTED.store(true, std::sync::atomic::Ordering::Release);
+    let mut combined = prelude;
+    combined.append(stmts);
+    *stmts = combined;
 }
 
 /// Whether a unit calls `.DEPARSE` or names `RakuAST::Deparse`.

@@ -152,17 +152,6 @@ impl Interpreter {
         Value::make_instance(Symbol::intern("CompUnit::Repository::FileSystem"), attrs)
     }
 
-    /// Whether the bundle holds the Rakudo-Core distribution: its `lib/`, as
-    /// the bundled search paths would list it, and its `META6.json`. Asked at
-    /// start-up, so it stats the two paths instead of scanning the bundle or
-    /// building [`Self::bundled_core_distribution`].
-    // Cost: O(1), a few `stat`s.
-    pub(super) fn has_bundled_core_distribution() -> bool {
-        crate::bundle_paths::bundle_base().is_some_and(|base| {
-            let root = base.join(CORE_DIST_DIR);
-            root.join("lib").is_dir() && root.join("META6.json").is_file()
-        })
-    }
 
     /// Whether `prefix` is the prefix of the `core` Installation repository.
     pub(crate) fn is_core_repo_prefix(&self, prefix: &str) -> bool {
@@ -269,4 +258,16 @@ impl Interpreter {
         })?;
         Some(self.bundled_repo_link(lib, Value::NIL))
     }
+}
+
+/// Whether the bundle holds the Rakudo-Core distribution: its `lib/`, as
+/// the bundled search paths would list it, and its `META6.json`. Asked at
+/// start-up, so it stats the two paths instead of scanning the bundle or
+/// building [`crate::runtime::Interpreter::bundled_core_distribution`].
+// Cost: O(1), a few `stat`s.
+pub(super) fn has_bundled_core_distribution() -> bool {
+    crate::bundle_paths::bundle_base().is_some_and(|base| {
+        let root = base.join(CORE_DIST_DIR);
+        root.join("lib").is_dir() && root.join("META6.json").is_file()
+    })
 }

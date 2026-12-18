@@ -383,7 +383,7 @@ impl Interpreter {
     fn pun_source_role(&self, obj: &Value) -> Option<String> {
         match obj.view() {
             ValueView::Instance { class_name, .. } => {
-                if let Some(role) = Self::plain_role_pun_source(class_name.as_str()) {
+                if let Some(role) = crate::runtime::role_plain_pun::plain_role_pun_source(class_name.as_str()) {
                     return self.types.registry().roles.contains_key(role).then(|| role.to_string());
                 }
                 let name = class_name.resolve();
@@ -398,7 +398,7 @@ impl Interpreter {
             // the same.
             ValueView::Package(name) => {
                 let name = name.as_str();
-                let role = Self::plain_role_pun_source(name).unwrap_or(name);
+                let role = crate::runtime::role_plain_pun::plain_role_pun_source(name).unwrap_or(name);
                 self.types.registry().roles.contains_key(role).then(|| role.to_string())
             }
             ValueView::Mixin(_, overrides) => overrides.keys().find_map(|key| {

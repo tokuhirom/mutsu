@@ -67,7 +67,7 @@ impl Interpreter {
         if !multi_mutator_threads_live() {
             return false;
         }
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // A plain `@name` only: an attribute or dynamic twigil resolves
         // elsewhere, and a `$`-sigil target itemizes differently.
         if !name.starts_with('@')

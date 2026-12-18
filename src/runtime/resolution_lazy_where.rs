@@ -40,12 +40,6 @@ pub(super) struct CallShape<'a> {
 }
 
 impl Interpreter {
-    /// Whether matching `def` evaluates a `where` clause of its own
-    /// parameters (the invocant's included).
-    // Cost: O(p), p = parameters.
-    pub(super) fn method_def_has_where(def: &MethodDef) -> bool {
-        def.param_defs.iter().any(|p| p.where_constraint.is_some())
-    }
 
 
     /// Whether `args` match `def`'s signature with its `where` clauses left
@@ -162,6 +156,13 @@ impl Interpreter {
             call.invocant,
         )
     }
+}
+
+/// Whether matching `def` evaluates a `where` clause of its own
+/// parameters (the invocant's included).
+// Cost: O(p), p = parameters.
+pub(super) fn method_def_has_where(def: &MethodDef) -> bool {
+    def.param_defs.iter().any(|p| p.where_constraint.is_some())
 }
 
 impl crate::runtime::resolution_caches::ResolutionCaches {

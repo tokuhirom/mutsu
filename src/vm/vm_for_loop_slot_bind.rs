@@ -92,7 +92,7 @@ impl Interpreter {
             item
         };
         if let Some(source) = bind.container_binding
-            && Self::binding_carries_element_cell(&item)
+            && crate::vm::vm_for_loop_body::binding_carries_element_cell(&item)
             && let ValueView::ContainerRef(cell) = item.view()
         {
             crate::value::retag_element_owner(&cell, source);
@@ -104,7 +104,7 @@ impl Interpreter {
             self.lexicals
                 .mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
         }
-        Self::set_quanthash_bind_params(&mut self.topic_state, bind.quanthash_params);
+        set_quanthash_bind_params(&mut self.topic_state, bind.quanthash_params);
         Ok(item)
     }
 
@@ -171,19 +171,19 @@ impl Interpreter {
         }
         Ok(())
     }
+}
 
-    /// Set the `%`-parameter names a bind preserves a QuantHash for, without
-    /// reallocating when both the old and the new list are empty (the common
-    /// case, every iteration of a loop with no `%` parameter).
-    // Cost: O(k), k = `%` parameters (0 in the common case).
-    #[inline(always)]
-    pub(super) fn set_quanthash_bind_params(
-        state: &mut crate::runtime::topic_state::TopicState,
-        quanthash_params: &[String],
-    ) {
-        if !(quanthash_params.is_empty() && state.quanthash_bind_params.is_empty()) {
-            state.quanthash_bind_params = quanthash_params.to_vec();
-        }
+/// Set the `%`-parameter names a bind preserves a QuantHash for, without
+/// reallocating when both the old and the new list are empty (the common
+/// case, every iteration of a loop with no `%` parameter).
+// Cost: O(k), k = `%` parameters (0 in the common case).
+#[inline(always)]
+pub(super) fn set_quanthash_bind_params(
+    state: &mut crate::runtime::topic_state::TopicState,
+    quanthash_params: &[String],
+) {
+    if !(quanthash_params.is_empty() && state.quanthash_bind_params.is_empty()) {
+        state.quanthash_bind_params = quanthash_params.to_vec();
     }
 }
 

@@ -21,7 +21,7 @@ impl Interpreter {
     /// subset type object -- `nominal_type_object_name_for_constraint`.)
     // Cost: O(d), d = depth of the subset refinement chain (registry lookups).
     pub(crate) fn omitted_optional_param_value(&self, pd: &ParamDef) -> Value {
-        let value = Self::missing_optional_param_value(pd);
+        let value = crate::runtime::types::missing_optional_param_value(pd);
         if pd.name.starts_with(['@', '%', '&']) {
             return value;
         }
@@ -54,7 +54,7 @@ impl Interpreter {
                     None => break,
                 }
             };
-            name = Self::optional_type_object_name(&refinee);
+            name = crate::runtime::types::optional_type_object_name(&refinee);
             changed = true;
         }
         // A lexical class or role (`my class TOC::Calc`) is registered under

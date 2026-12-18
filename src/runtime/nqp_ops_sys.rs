@@ -29,7 +29,7 @@ impl Interpreter {
             // nqp::execname(): the path of the running interpreter binary
             // (`$*EXECUTABLE`).
             // Cost: O(p), p = length of the path (cached).
-            "execname" => Ok(Value::str_from(Self::cached_executable_path_string())),
+            "execname" => Ok(Value::str_from(crate::runtime::io_env::cached_executable_path_string())),
             // nqp::exit($code): end the process with `$code`. Unlike Raku's
             // `exit`, MoarVM's op neither calls `&*EXIT` nor runs END phasers
             // (measured against rakudo); buffered output is still flushed.

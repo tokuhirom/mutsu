@@ -83,7 +83,7 @@ impl Interpreter {
             } = args[0].view()
                 && crate::runtime::slang_activation::is_slang_handle_class(class_name.as_str())
             {
-                return Ok(Self::slang_handle_mixin(
+                return Ok(crate::runtime::slang_activation::slang_handle_mixin(
                     &class_name.resolve(),
                     &attributes.as_map(),
                     &args[1..],
@@ -99,7 +99,7 @@ impl Interpreter {
             if let ValueView::Package(sym) = args[0].view()
                 && crate::runtime::slang_activation::is_slang_handle_class(sym.as_str())
             {
-                return Ok(Self::slang_handle_mixin(
+                return Ok(crate::runtime::slang_activation::slang_handle_mixin(
                     crate::runtime::slang_activation::GRAMMAR_HANDLE_CLASS,
                     &crate::value::AttrMap::default(),
                     &args[1..],

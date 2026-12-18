@@ -23,7 +23,7 @@ impl Interpreter {
         let _ = (target, name, package, &args, is_regex);
         // A token clone that closed over its scope keeps a chain of its own
         // (`token_wrap_package`).
-        let token_package = is_regex.then(|| Self::token_wrap_package(target, package));
+        let token_package = is_regex.then(|| crate::runtime::regex::regex_token_method::token_wrap_package(target, package));
         let package = token_package.as_deref().unwrap_or(package);
         if matches!(op, CodeOp::Wrap | CodeOp::Unwrap | CodeOp::IsWrapped) {
             if is_regex && op == CodeOp::IsWrapped {
@@ -112,7 +112,7 @@ impl Interpreter {
                 data.env.get("__mutsu_lookup_class").map(Value::view)
                 && let Some(ValueView::Str(meth)) =
                     data.env.get("__mutsu_lookup_method").map(Value::view)
-                && let Some(idx) = Self::method_sub_wrap_slot(data)
+                && let Some(idx) = crate::runtime::dispatcher_wrap::method_sub_wrap_slot(data)
             {
                 self.types.registry()
                     .method_object_wrap_chain(Some(&data.routine_cell), &cls, &meth, idx)
@@ -135,7 +135,7 @@ impl Interpreter {
             if let Some(ValueView::Str(cls)) = data.env.get("__mutsu_lookup_class").map(Value::view)
                 && let Some(ValueView::Str(meth)) =
                     data.env.get("__mutsu_lookup_method").map(Value::view)
-                && let Some(idx) = Self::method_sub_wrap_slot(data)
+                && let Some(idx) = crate::runtime::dispatcher_wrap::method_sub_wrap_slot(data)
             {
                 let (cls, meth) = (cls.to_string(), meth.to_string());
                 self.types.registry_mut()
@@ -174,7 +174,7 @@ impl Interpreter {
             if let Some(ValueView::Str(cls)) = data.env.get("__mutsu_lookup_class").map(Value::view)
                 && let Some(ValueView::Str(meth)) =
                     data.env.get("__mutsu_lookup_method").map(Value::view)
-                && let Some(idx) = Self::method_sub_wrap_slot(data)
+                && let Some(idx) = crate::runtime::dispatcher_wrap::method_sub_wrap_slot(data)
             {
                 let (cls, meth) = (cls.to_string(), meth.to_string());
                 if args.is_empty() {

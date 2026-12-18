@@ -26,49 +26,6 @@ use super::*;
 use crate::opcode::DeclReset;
 
 impl Interpreter {
-    /// The local slots of the scalar `my` declarations in `code.ops[start..end]`
-    /// to release at each iteration end, or `None` when no `DESTROY` exists or
-    /// the body declares none.
-    // Cost: O(1) without a DESTROY anywhere (one atomic load); otherwise O(b),
-    // b = the body's opcodes, once per loop entry.
-    #[inline]
-    pub(super) fn loop_body_release_slots(
-        code: &CompiledCode,
-        start: usize,
-        end: usize,
-    ) -> Option<Box<[u32]>> {
-        if !crate::value::any_destroy_method_declared() {
-            return None;
-        }
-        Self::collect_loop_body_release_slots(code, start, end)
-    }
-
-    /// The scan half of [`Self::loop_body_release_slots`], out of line so the
-    /// latch test is all a loop entry inlines.
-    // Cost: O(b), b = the body's opcodes.
-    #[cold]
-    #[inline(never)]
-    fn collect_loop_body_release_slots(
-        code: &CompiledCode,
-        start: usize,
-        end: usize,
-    ) -> Option<Box<[u32]>> {
-        let ops = code.ops.get(start..end.min(code.ops.len()))?;
-        let slots: Vec<u32> = ops
-            .iter()
-            .filter_map(|op| match op {
-                OpCode::SetVarDynamic {
-                    dynamic: false,
-                    local_slot: Some(slot),
-                    reset: DeclReset::Fresh | DeclReset::SeedIfUnbound | DeclReset::Shadow,
-                    ..
-                } => Some(*slot),
-                _ => None,
-            })
-            .collect();
-        (!slots.is_empty()).then(|| slots.into_boxed_slice())
-    }
-
     /// An iteration ended: drop each body slot's reference to its value, as
     /// the iteration's block exit would (see the module docs). The next
     /// iteration's declaration re-initializes the slot either way.
@@ -90,4 +47,47 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// The local slots of the scalar `my` declarations in `code.ops[start..end]`
+/// to release at each iteration end, or `None` when no `DESTROY` exists or
+/// the body declares none.
+// Cost: O(1) without a DESTROY anywhere (one atomic load); otherwise O(b),
+// b = the body's opcodes, once per loop entry.
+#[inline]
+pub(super) fn loop_body_release_slots(
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+) -> Option<Box<[u32]>> {
+    if !crate::value::any_destroy_method_declared() {
+        return None;
+    }
+    collect_loop_body_release_slots(code, start, end)
+}
+
+/// The scan half of [`loop_body_release_slots`], out of line so the
+/// latch test is all a loop entry inlines.
+// Cost: O(b), b = the body's opcodes.
+#[cold]
+#[inline(never)]
+fn collect_loop_body_release_slots(
+    code: &CompiledCode,
+    start: usize,
+    end: usize,
+) -> Option<Box<[u32]>> {
+    let ops = code.ops.get(start..end.min(code.ops.len()))?;
+    let slots: Vec<u32> = ops
+        .iter()
+        .filter_map(|op| match op {
+            OpCode::SetVarDynamic {
+                dynamic: false,
+                local_slot: Some(slot),
+                reset: DeclReset::Fresh | DeclReset::SeedIfUnbound | DeclReset::Shadow,
+                ..
+            } => Some(*slot),
+            _ => None,
+        })
+        .collect();
+    (!slots.is_empty()).then(|| slots.into_boxed_slice())
 }

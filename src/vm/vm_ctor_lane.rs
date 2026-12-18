@@ -160,35 +160,6 @@ impl Interpreter {
         Some(self.materialize_exception_message_in_result(result))
     }
 
-    /// The class this dispatch is eligible to replay or install, or `None`
-    /// when the call shape is outside the lane.
-    ///
-    /// Cheap and allocation-free: it runs on every `CallMethodMut`, including
-    /// the ones that will miss.
-    // Cost: O(a), a = number of arguments (the shape check), and O(1) for any
-    // method other than `new`.
-    pub(super) fn ctor_lane_key(
-        target: &Value,
-        args: &[Value],
-        modifier: Option<&str>,
-        quoted: bool,
-        want_ref: bool,
-        method_sym: crate::symbol::Symbol,
-    ) -> Option<crate::symbol::Symbol> {
-        if method_sym != crate::symbol::wk::new_method() || modifier.is_some() || quoted || want_ref
-        {
-            return None;
-        }
-        let ValueView::Package(class_sym) = target.view() else {
-            return None;
-        };
-        let named_only = args.iter().all(|a| {
-            a.is_string_pair_value()
-                && matches!(a.view(), ValueView::Pair(_, v) if !v.is_junction_value())
-        });
-        named_only.then_some(class_sym)
-    }
-
     /// Answer a lane hit: the native default constructor, run exactly as the
     /// full chain's tail runs it. `None` on a miss, or when the constructor
     /// declines, so the caller walks the whole chain.
@@ -258,19 +229,6 @@ impl Interpreter {
         .then_some(installed)
     }
 
-    /// Whether no value is one the Pair-free lane leaves to the general path
-    /// (a variable reference, a value that needs HLL-izing for a binding, a
-    /// Junction).
-    // Cost: O(a), a = values.
-    #[inline]
-    fn ctor_kv_values_plain(values: &[Value]) -> bool {
-        !values.iter().any(|v| {
-            // A built-in scalar (from the tag alone) is none of these.
-            !v.is_builtin_scalar()
-                && (v.is_varref() || v.needs_hllize_for_binding() || v.is_junction_value())
-        })
-    }
-
     /// Answer `Class.new(name => value, ...)` from a call site that passes
     /// its named arguments without building Pairs (`keys[i] => values[i]`),
     /// for a class the lane holds (see the module doc) whose construction the
@@ -320,7 +278,7 @@ impl Interpreter {
                 // registry or set a folded latch; if one did, the memo is
                 // simply never hit.
                 let direct = kernel.direct_slots(&plan, &order, keys.len());
-                let lazy_ok = Self::ctor_plan_runs_no_user_code(&plan)
+                let lazy_ok = crate::vm::vm_lazy_named_args::ctor_plan_runs_no_user_code(&plan)
                     && !self.types.buildplan_replaced_in_mro(class_sym);
                 let memo = std::sync::Arc::new(crate::runtime::CtorKvSiteMemo {
                     direct,
@@ -353,7 +311,7 @@ impl Interpreter {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "ctor-lane-kv");
             return Some(Ok(inv));
         }
-        if !Self::ctor_kv_values_plain(values) {
+        if !ctor_kv_values_plain(values) {
             return None;
         }
         self.caches.ctor_lane_candidate = None;
@@ -412,6 +370,47 @@ impl Interpreter {
         }
         self.caches.ctor_lane.insert(class_sym, plan);
     }
+}
+
+/// The class this dispatch is eligible to replay or install, or `None`
+/// when the call shape is outside the lane.
+///
+/// Cheap and allocation-free: it runs on every `CallMethodMut`, including
+/// the ones that will miss.
+// Cost: O(a), a = number of arguments (the shape check), and O(1) for any
+// method other than `new`.
+pub(super) fn ctor_lane_key(
+    target: &Value,
+    args: &[Value],
+    modifier: Option<&str>,
+    quoted: bool,
+    want_ref: bool,
+    method_sym: crate::symbol::Symbol,
+) -> Option<crate::symbol::Symbol> {
+    if method_sym != crate::symbol::wk::new_method() || modifier.is_some() || quoted || want_ref {
+        return None;
+    }
+    let ValueView::Package(class_sym) = target.view() else {
+        return None;
+    };
+    let named_only = args.iter().all(|a| {
+        a.is_string_pair_value()
+            && matches!(a.view(), ValueView::Pair(_, v) if !v.is_junction_value())
+    });
+    named_only.then_some(class_sym)
+}
+
+/// Whether no value is one the Pair-free lane leaves to the general path
+/// (a variable reference, a value that needs HLL-izing for a binding, a
+/// Junction).
+// Cost: O(a), a = values.
+#[inline]
+fn ctor_kv_values_plain(values: &[Value]) -> bool {
+    !values.iter().any(|v| {
+        // A built-in scalar (from the tag alone) is none of these.
+        !v.is_builtin_scalar()
+            && (v.is_varref() || v.needs_hllize_for_binding() || v.is_junction_value())
+    })
 }
 
 impl crate::runtime::resolution_caches::ResolutionCaches {

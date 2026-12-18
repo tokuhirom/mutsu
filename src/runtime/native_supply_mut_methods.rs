@@ -15,7 +15,7 @@ impl Interpreter {
         args: Vec<Value>,
         publish: &mut crate::runtime::native_methods::AttrPublisher<'_>,
     ) -> Result<(Value, AttrMap), RuntimeError> {
-        if Self::has_tap_hook(&attrs, method, &args) {
+        if crate::runtime::supply_tap_hook::has_tap_hook(&attrs, method, &args) {
             return self.supply_tap_with_hook(attrs, method, &args, publish);
         }
         self.native_supply_mut_unhooked(attrs, method, args, publish)
@@ -52,7 +52,7 @@ impl Interpreter {
                 }
                 if let Some(ValueView::Array(taps, ..)) = attrs.get("taps").map(Value::view) {
                     for tap in taps.iter().cloned().collect::<Vec<_>>() {
-                        if Self::supply_has_active_callback(&tap) {
+                        if crate::runtime::native_supply_methods::supply_has_active_callback(&tap) {
                             let _ = self.call_supply_callback(tap, vec![value.clone()]);
                         }
                     }
@@ -70,12 +70,12 @@ impl Interpreter {
                         &[("handle", Value::str_from("merge"))],
                     ));
                 }
-                let mut tap_cb = Self::positional_value(&args, 0)
+                let mut tap_cb = crate::runtime::call_helpers::positional_value(&args, 0)
                     .cloned()
                     .unwrap_or(Value::NIL);
-                let mut done_cb = Self::named_value(&args, "done");
-                let mut quit_cb = Self::named_value(&args, "quit");
-                let mut delay_seconds = Self::supply_delay_seconds(&attrs);
+                let mut done_cb = crate::runtime::call_helpers::named_value(&args, "done");
+                let mut quit_cb = crate::runtime::call_helpers::named_value(&args, "quit");
+                let mut delay_seconds = crate::runtime::native_methods::supply_delay_seconds(&attrs);
                 let shared_on_demand = attrs.contains_key("shared_on_demand");
                 // A shared on-demand supply runs its block on the first tap
                 // only; claiming the start-up here (keyed on the shared
@@ -147,7 +147,7 @@ impl Interpreter {
                     // all, is the one case that still carries `head_limit`/
                     // `is_lines`/`is_words` -- handled entirely below, by the
                     // channel-tap branch that reads `attrs` directly.)
-                    if Self::supply_has_active_callback(&tap_cb)
+                    if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb)
                         && attrs.contains_key("preserving")
                         && !shared_on_demand
                     {
@@ -160,11 +160,11 @@ impl Interpreter {
                             delay_seconds,
                         )?;
                         preserved_replayed = true;
-                    } else if Self::supply_has_active_callback(&tap_cb)
+                    } else if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb)
                         && (!shared_on_demand || shared_started)
                     {
                         register_supplier_tap(supplier_id as u64, tap_cb.clone(), delay_seconds);
-                    } else if Self::supply_has_active_callback(&tap_cb) && shared_on_demand {
+                    } else if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) && shared_on_demand {
                         register_supplier_tap(supplier_id as u64, tap_cb.clone(), delay_seconds);
                         outer_tap_registered = true;
                     }
@@ -247,7 +247,7 @@ impl Interpreter {
                 };
                 if let Some(ValueView::Int(sid)) = tap_supply_id.as_ref().map(Value::view) {
                     let sid = sid as u64;
-                    if Self::supply_has_active_callback(&tap_cb) {
+                    if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) {
                         let lines_chomp = proc_lines
                             .then(|| attrs.get("line_chomp").map(Value::truthy).unwrap_or(true));
                         register_supply_tap_with_lines(sid, tap_cb.clone(), lines_chomp);
@@ -295,7 +295,7 @@ impl Interpreter {
                     crate::runtime::builtins_system_async::rearm_signal_supply(&attrs);
                 }
                 if !is_proc_output
-                    && let Some(sid) = Self::resolve_tap_channel_supply_id(&attrs)
+                    && let Some(sid) = resolve_tap_channel_supply_id(&attrs)
                     && let Some(rx) = take_supply_channel(sid)
                 {
                     let thread_interp = self.fork_for_callback();
@@ -348,11 +348,11 @@ impl Interpreter {
                     return Ok((tap_instance, attrs));
                 }
                 if !is_proc_output
-                    && let Some(sid) = Self::resolve_tap_channel_supply_id(&attrs)
+                    && let Some(sid) = resolve_tap_channel_supply_id(&attrs)
                     && let Some(collected) = get_supply_collected_output(sid)
                     && !collected.is_empty()
                 {
-                    if Self::supply_has_active_callback(&tap_cb) {
+                    if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) {
                         let is_lines = matches!(
                             attrs.get("is_lines").map(Value::view),
                             Some(ValueView::Bool(true))
@@ -462,10 +462,10 @@ impl Interpreter {
                     // A derived stage's consumer is wired before its producer
                     // starts the source (`supply_derived_prewire`, #19854).
                     let prewired = !is_block_body
-                        && Self::derived_consumer_prewires(shared_on_demand, &tap_cb);
+                        && crate::runtime::supply_derived_prewire::derived_consumer_prewires(shared_on_demand, &tap_cb);
                     if prewired {
                         outer_tap_registered = true;
-                        upstream_taps.extend(Self::prewire_derived_consumer(
+                        upstream_taps.extend(crate::runtime::supply_derived_prewire::prewire_derived_consumer(
                             &attrs,
                             emitter_supplier_id,
                             &tap_cb,
@@ -476,16 +476,16 @@ impl Interpreter {
                     // Stream the body's plain emits to this tap as they happen
                     // (#11434). A shared block's first tap only starts it for
                     // every joined consumer, so it keeps collecting.
-                    let do_cbs = Self::supply_do_callbacks(&attrs);
+                    let do_cbs = supply_do_callbacks(&attrs);
                     let stream = (!shared_on_demand
                         && !prewired
-                        && (Self::supply_has_active_callback(&tap_cb) || !do_cbs.is_empty()))
+                        && (crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) || !do_cbs.is_empty()))
                     .then(|| {
                         TapStream::new(
                             tap_cb.clone(),
                             do_cbs,
                             delay_seconds,
-                            Self::supply_throttle_limit(&attrs),
+                            supply_throttle_limit(&attrs),
                         )
                     });
                     let (callback_result, emitted, body_ran_done, stream) = self
@@ -592,7 +592,7 @@ impl Interpreter {
                         // that started it has no `done =>` of its own (a
                         // `whenever` or react consumer starts it with none).
                         let group_done = if shared_on_demand {
-                            Some(Self::make_shared_supply_done_marker(
+                            Some(crate::runtime::native_supply_methods::make_shared_supply_done_marker(
                                 emitter_supplier_id,
                                 done_cb.clone().unwrap_or(Value::NIL),
                             ))
@@ -604,15 +604,15 @@ impl Interpreter {
                         // CLOSE phasers run, after the downstream `done`, as
                         // in rakudo (#12880). The group therefore exists even for a tap
                         // with no `done =>`.
-                        let close_marker = Self::make_supply_close_marker(emitter_supplier_id);
+                        let close_marker = crate::runtime::native_supply_methods::make_supply_close_marker(emitter_supplier_id);
                         let group_done = match group_done {
-                            Some(done) => Self::make_supply_done_chain(vec![done, close_marker]),
+                            Some(done) => crate::runtime::native_supply_methods::make_supply_done_chain(vec![done, close_marker]),
                             None => close_marker,
                         };
                         let group_id =
                             create_whenever_done_group(whenever_supplier_count, group_done);
                         done_group_id = Some(group_id);
-                        done_group_marker = Some(Self::make_whenever_done_group_marker(group_id));
+                        done_group_marker = Some(crate::runtime::native_supply_methods::make_whenever_done_group_marker(group_id));
                     }
 
                     let mut plain_values = Vec::new();
@@ -657,7 +657,7 @@ impl Interpreter {
                             // also completes (Cro::Connector.establish's
                             // `whenever $connection { whenever ...transformer }`).
                             if let Some(gid) = done_group_id {
-                                body_cb = Self::sub_with_env_key(
+                                body_cb = crate::runtime::native_supply_methods::sub_with_env_key(
                                     &body_cb,
                                     Self::WHENEVER_DONE_GROUP_ENV_KEY,
                                     Value::int(gid as i64),
@@ -744,9 +744,9 @@ impl Interpreter {
                                 // forwards values to the outer tap subscriber.
                                 // Only register once even with multiple whenevers.
                                 if !outer_tap_registered
-                                    && Self::supply_has_active_callback(&tap_cb)
+                                    && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb)
                                 {
-                                    Self::register_outer_tap_with_do_callbacks(
+                                    crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
                                         &attrs,
                                         emitter_supplier_id,
                                         &tap_cb,
@@ -905,7 +905,7 @@ impl Interpreter {
                                     crate::runtime::builtins_system_async::rearm_signal_supply(
                                         &inner_attrs.as_map(),
                                     );
-                                    Self::resolve_tap_channel_supply_id(&inner_attrs.as_map())
+                                    resolve_tap_channel_supply_id(&inner_attrs.as_map())
                                 }
                                 && let Some(rx) = take_supply_channel(chan_sid)
                             {
@@ -918,9 +918,9 @@ impl Interpreter {
                                 // emitter supplier's registered taps, which is how
                                 // emitted values reach `tap_cb` from that thread.
                                 if !outer_tap_registered
-                                    && Self::supply_has_active_callback(&tap_cb)
+                                    && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb)
                                 {
-                                    Self::register_outer_tap_with_do_callbacks(
+                                    crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
                                         &attrs,
                                         emitter_supplier_id,
                                         &tap_cb,
@@ -951,14 +951,14 @@ impl Interpreter {
                                 // fire, exactly as the supplier-backed and chained
                                 // on-demand sources do.
                                 let mut done_chain: Vec<Value> =
-                                    Self::value_array_items(&arr[2]).unwrap_or_default();
+                                    crate::runtime::react_whenever::value_array_items(&arr[2]).unwrap_or_default();
                                 if let Some(ref marker) = done_group_marker {
                                     done_chain.push(marker.clone());
                                 }
                                 let chain_done_cb = match done_chain.len() {
                                     0 => None,
                                     1 => done_chain.pop(),
-                                    _ => Some(Self::make_supply_done_chain(done_chain)),
+                                    _ => Some(crate::runtime::native_supply_methods::make_supply_done_chain(done_chain)),
                                 };
                                 let driver = self.fork_for_callback();
                                 let body_cb = body_cb.clone();
@@ -1012,9 +1012,9 @@ impl Interpreter {
                                 // Register the outer tap on the emitter FIRST so
                                 // the body's `$emitter.emit` dispatches live.
                                 if !outer_tap_registered
-                                    && Self::supply_has_active_callback(&tap_cb)
+                                    && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb)
                                 {
-                                    Self::register_outer_tap_with_do_callbacks(
+                                    crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
                                         &attrs,
                                         emitter_supplier_id,
                                         &tap_cb,
@@ -1028,8 +1028,8 @@ impl Interpreter {
                                         ]));
                                     }
                                 }
-                                let last_cbs = Self::value_array_items(&arr[2]).unwrap_or_default();
-                                let quit_cbs = Self::value_array_items(&arr[3]).unwrap_or_default();
+                                let last_cbs = crate::runtime::react_whenever::value_array_items(&arr[2]).unwrap_or_default();
+                                let quit_cbs = crate::runtime::react_whenever::value_array_items(&arr[3]).unwrap_or_default();
                                 let mut tap_args = vec![body_cb.clone()];
                                 // The inner tap's done fires this whenever's LAST
                                 // phasers AND decrements the enclosing supply's
@@ -1049,7 +1049,7 @@ impl Interpreter {
                                     )),
                                     _ => tap_args.push(Value::pair(
                                         "done".to_string(),
-                                        Self::make_supply_done_chain(done_chain),
+                                        crate::runtime::native_supply_methods::make_supply_done_chain(done_chain),
                                     )),
                                 }
                                 // The inner tap's quit is registered
@@ -1121,8 +1121,8 @@ impl Interpreter {
                                 // outer tap on the emitter, the emissions were
                                 // dispatched live during the replay, so the
                                 // captured copies are discarded.
-                                let last_cbs = Self::value_array_items(&arr[2]).unwrap_or_default();
-                                let quit_cbs = Self::value_array_items(&arr[3]).unwrap_or_default();
+                                let last_cbs = crate::runtime::react_whenever::value_array_items(&arr[2]).unwrap_or_default();
+                                let quit_cbs = crate::runtime::react_whenever::value_array_items(&arr[3]).unwrap_or_default();
                                 // ADR-0031 Decision B (Slice 2): materialize
                                 // this cold, static inner source via
                                 // `supply_get_values` instead of the retired
@@ -1219,7 +1219,7 @@ impl Interpreter {
                     // Only whenever-backed supplies need this completion path;
                     // a cold supply's done callback is handled below as usual.
                     if whenever_supplier_count > 0 {
-                        let complete_marker = Self::make_on_demand_complete_marker(
+                        let complete_marker = crate::runtime::native_supply_methods::make_on_demand_complete_marker(
                             done_cb.clone(),
                             emitter_supplier_id,
                             upstream_taps.clone(),
@@ -1245,7 +1245,7 @@ impl Interpreter {
                         && emitter_quit.is_none()
                         && on_demand_quit.is_none()
                     {
-                        if !outer_tap_registered && Self::supply_has_active_callback(&tap_cb) {
+                        if !outer_tap_registered && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) {
                             // The producer returned before emitting (a derive
                             // shim), so another thread may already have emitted
                             // while no tap listened. Deliver that history to the
@@ -1255,8 +1255,8 @@ impl Interpreter {
                             // value lands either in the history delivered here
                             // or in the registered tap, never in neither, and
                             // never live before an older one (#17167).
-                            let replay_do_cbs = Self::supply_do_callbacks(&attrs);
-                            let replay_throttle = Self::supply_throttle_limit(&attrs);
+                            let replay_do_cbs = supply_do_callbacks(&attrs);
+                            let replay_throttle = supply_throttle_limit(&attrs);
                             let mut replayed = streamed;
                             let mut registered = false;
                             loop {
@@ -1264,7 +1264,7 @@ impl Interpreter {
                                     let _gate = emit_gate();
                                     let (history, _, _) = supplier_snapshot(emitter_supplier_id);
                                     if history.len() <= replayed {
-                                        Self::register_outer_tap_with_do_callbacks(
+                                        crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
                                             &attrs,
                                             emitter_supplier_id,
                                             &tap_cb,
@@ -1347,9 +1347,9 @@ impl Interpreter {
                                 }
                                 self.async_state.pending_tap_closes.push((p, own_close_cbs));
                                 if !outer_tap_registered
-                                    && Self::supply_has_active_callback(&tap_cb)
+                                    && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb)
                                 {
-                                    Self::register_outer_tap_with_do_callbacks(
+                                    crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
                                         &attrs,
                                         emitter_supplier_id,
                                         &tap_cb,
@@ -1367,10 +1367,10 @@ impl Interpreter {
                             }
                             register_supplier_done_callback(
                                 emitter_supplier_id,
-                                Self::make_supply_close_marker(emitter_supplier_id),
+                                crate::runtime::native_supply_methods::make_supply_close_marker(emitter_supplier_id),
                             );
-                            if !outer_tap_registered && Self::supply_has_active_callback(&tap_cb) {
-                                Self::register_outer_tap_with_do_callbacks(
+                            if !outer_tap_registered && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) {
+                                crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
                                     &attrs,
                                     emitter_supplier_id,
                                     &tap_cb,
@@ -1383,7 +1383,7 @@ impl Interpreter {
                 } else if shared_on_demand {
                     Vec::new()
                 } else if has_unique {
-                    if Self::supply_has_active_callback(&tap_cb) {
+                    if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) {
                         let pushed = attrs
                             .get_mut("taps")
                             .and_then(|v| {
@@ -1454,7 +1454,7 @@ impl Interpreter {
                         Vec::new()
                     }
                 } else {
-                    if Self::supply_has_active_callback(&tap_cb) {
+                    if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) {
                         let pushed = attrs
                             .get_mut("taps")
                             .and_then(|v| {
@@ -1481,7 +1481,7 @@ impl Interpreter {
                         // still reach this tap — and only the *un-replayed* part
                         // of it, so a second tap gets nothing.
                         if attrs.contains_key("preserving") {
-                            if Self::supply_has_active_callback(&tap_cb) && !preserved_replayed {
+                            if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) && !preserved_replayed {
                                 supplier_take_preserved_backlog(supplier_id as u64)
                             } else {
                                 Vec::new()
@@ -1511,8 +1511,8 @@ impl Interpreter {
 
                 // Call do_callbacks and tap callback for each value
                 if !tap_stopped {
-                    let do_cbs = Self::supply_do_callbacks(&attrs);
-                    let throttle_limit = Self::supply_throttle_limit(&attrs);
+                    let do_cbs = supply_do_callbacks(&attrs);
+                    let throttle_limit = supply_throttle_limit(&attrs);
                     for (idx, v) in values.iter().enumerate() {
                         match self.deliver_tap_value(
                             &tap_cb,
@@ -1696,8 +1696,8 @@ impl Interpreter {
                 ))
             }
             "repeated" => {
-                let as_fn = Self::named_value(&args, "as");
-                let with_fn = Self::named_value(&args, "with");
+                let as_fn = crate::runtime::call_helpers::named_value(&args, "as");
+                let with_fn = crate::runtime::call_helpers::named_value(&args, "with");
                 let values = match attrs.get("values").map(Value::view) {
                     Some(ValueView::Array(items, ..)) => items.to_vec(),
                     _ => Vec::new(),
@@ -1745,27 +1745,6 @@ impl Interpreter {
         }
     }
 
-    /// Resolve the `supply_id` whose channel should be drained for `attrs`.
-    /// A `.lines`/`.words`/etc. derived Supply (`native_supply_dispatch.rs`'s
-    /// `"lines"` arm) carries a fresh `supply_id` of its own but no channel —
-    /// its values still arrive on the *source* Supply's channel, referenced
-    /// via `parent_supply_id`. Channel lookups must follow that link or a
-    /// direct `.tap()` on a channel-backed `.lines` Supply silently drains
-    /// nothing (see
-    /// `todo/tickets/supply-lines-drops-channel-backed-supplies.md`).
-    ///
-    /// Duplicates `vm::Interpreter::resolve_supply_channel_id` /
-    /// `react_died::resolve_supply_channel_id_for_react` (module-private, so
-    /// not reachable from here) rather than widening their visibility.
-    fn resolve_tap_channel_supply_id(attrs: &AttrMap) -> Option<u64> {
-        if let Some(ValueView::Int(parent_id)) = attrs.get("parent_supply_id").map(Value::view) {
-            return Some(parent_id as u64);
-        }
-        if let Some(ValueView::Int(id)) = attrs.get("supply_id").map(Value::view) {
-            return Some(id as u64);
-        }
-        None
-    }
 
     /// ADR-0028 Slice 2: classify `attrs`'s `"scheduler"` (if any, and not a
     /// `"scheduler_interval"` tick wiring — see the chokepoint comment) and
@@ -1809,11 +1788,11 @@ impl Interpreter {
                     let real_done = done_cb.clone();
                     let real_quit = quit_cb.clone();
                     let real_delay = delay_seconds;
-                    if Self::supply_has_active_callback(&tap_cb) {
-                        tap_cb = Self::build_scheduled_pump_shim(pump_id, "emit");
+                    if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) {
+                        tap_cb = build_scheduled_pump_shim(pump_id, "emit");
                     }
-                    done_cb = Some(Self::build_scheduled_pump_shim(pump_id, "done"));
-                    quit_cb = Some(Self::build_scheduled_pump_shim(pump_id, "quit"));
+                    done_cb = Some(build_scheduled_pump_shim(pump_id, "done"));
+                    quit_cb = Some(build_scheduled_pump_shim(pump_id, "quit"));
                     // The tap's own `:delay` moves into the drain loop, which
                     // is where a per-event sleep belongs now — sleeping on
                     // the emitting thread is exactly the deadlock class this
@@ -1844,15 +1823,15 @@ impl Interpreter {
                 // its own `.cue` is the contract, honored per-event rather
                 // than bypassed with a hardcoded pool submit.
                 _ => {
-                    if Self::supply_has_active_callback(&tap_cb) {
-                        tap_cb = Self::build_scheduled_cue_shim(
+                    if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) {
+                        tap_cb = build_scheduled_cue_shim(
                             scheduler.clone(),
                             tap_cb.clone(),
                             "emit",
                         );
                     }
                     if let Some(real_done) = done_cb.take() {
-                        done_cb = Some(Self::build_scheduled_cue_shim(
+                        done_cb = Some(build_scheduled_cue_shim(
                             scheduler.clone(),
                             real_done,
                             "done",
@@ -1860,7 +1839,7 @@ impl Interpreter {
                     }
                     if let Some(real_quit) = quit_cb.take() {
                         quit_cb =
-                            Some(Self::build_scheduled_cue_shim(scheduler, real_quit, "quit"));
+                            Some(build_scheduled_cue_shim(scheduler, real_quit, "quit"));
                     }
                 }
             }
@@ -1935,71 +1914,99 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Build the `ThreadPoolScheduler` fork's emit/done/quit shim (ADR-0028
-    /// §2): a synthesized `SubData` that calls `__mutsu_scheduled_{emit,done,
-    /// quit}` on a literal `__ScheduledTapPump` instance carrying `pump_id`.
-    /// Substituted for the real callback at registration time; invoking it
-    /// just forwards into the pump channel and returns, so the emitting
-    /// thread is never blocked on the real callback's body.
-    pub(in crate::runtime) fn build_scheduled_pump_shim(pump_id: u64, kind: &str) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("pump_id".to_string(), Value::int(pump_id as i64));
-        let instance = Value::make_instance(Symbol::intern("__ScheduledTapPump"), attrs);
-        Self::build_scheduled_shim_sub(instance, Self::scheduled_shim_method_name(kind))
-    }
 
-    /// Build the any-other-Scheduler fork's emit/done/quit shim (ADR-0028
-    /// §3): a synthesized `SubData` that calls `__mutsu_scheduled_{emit,done,
-    /// quit}` on a literal `__ScheduledTapPump` instance carrying the target
-    /// `scheduler` and the real callback. Invoking it stashes the call and
-    /// hands the scheduler a thunk for its own `.cue` to run whenever it
-    /// likes — delivery timing and ordering are then the scheduler's
-    /// contract, exactly like `Supply.interval`'s scheduler wiring.
-    pub(in crate::runtime) fn build_scheduled_cue_shim(scheduler: Value, real_cb: Value, kind: &str) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("scheduler".to_string(), scheduler);
-        attrs.insert("real_cb".to_string(), real_cb);
-        let instance = Value::make_instance(Symbol::intern("__ScheduledTapPump"), attrs);
-        Self::build_scheduled_shim_sub(instance, Self::scheduled_shim_method_name(kind))
-    }
 
-    fn scheduled_shim_method_name(kind: &str) -> &'static str {
-        match kind {
-            "emit" => "__mutsu_scheduled_emit",
-            "done" => "__mutsu_scheduled_done",
-            "quit" => "__mutsu_scheduled_quit",
-            other => unreachable!("unknown scheduled-tap shim kind {other:?}"),
-        }
-    }
 
-    /// A zero-or-one-param synthesized callable whose body is a single
-    /// `MethodCall` on `instance` — the same idiom as `cue_scheduler_interval`.
-    /// `"done"` shims take no parameter (Raku's `done()` is zero-arg); the
-    /// `"emit"`/`"quit"` shims take one (the emitted value / quit exception)
-    /// and forward it verbatim, so a single template covers both.
-    fn build_scheduled_shim_sub(instance: Value, method_name: &'static str) -> Value {
-        crate::runtime::native_methods::native_method_shim(
-            instance,
-            method_name,
-            method_name != "__mutsu_scheduled_done",
-        )
-    }
 
-    /// A Supply's `.do` callbacks, run on each value before the tap.
-    // Cost: O(d), d = number of `do` callbacks.
-    pub(super) fn supply_do_callbacks(attrs: &AttrMap) -> Vec<Value> {
-        match attrs.get("do_callbacks").map(Value::view) {
-            Some(ValueView::Array(a, ..)) => a.to_vec(),
-            _ => Vec::new(),
-        }
-    }
 
-    /// A Supply's `.throttle` limit: values delivered per delay period.
-    // Cost: O(1).
-    pub(super) fn supply_throttle_limit(attrs: &AttrMap) -> Option<usize> {
-        match attrs.get("throttle_limit").map(Value::view) {
-            Some(ValueView::Int(n)) => Some(n as usize),
-            _ => None,
-        }
+}
+
+/// Resolve the `supply_id` whose channel should be drained for `attrs`.
+/// A `.lines`/`.words`/etc. derived Supply (`native_supply_dispatch.rs`'s
+/// `"lines"` arm) carries a fresh `supply_id` of its own but no channel —
+/// its values still arrive on the *source* Supply's channel, referenced
+/// via `parent_supply_id`. Channel lookups must follow that link or a
+/// direct `.tap()` on a channel-backed `.lines` Supply silently drains
+/// nothing (see
+/// `todo/tickets/supply-lines-drops-channel-backed-supplies.md`).
+///
+/// Duplicates `vm::Interpreter::resolve_supply_channel_id` /
+/// `react_died::resolve_supply_channel_id_for_react` (module-private, so
+/// not reachable from here) rather than widening their visibility.
+fn resolve_tap_channel_supply_id(attrs: &AttrMap) -> Option<u64> {
+    if let Some(ValueView::Int(parent_id)) = attrs.get("parent_supply_id").map(Value::view) {
+        return Some(parent_id as u64);
+    }
+    if let Some(ValueView::Int(id)) = attrs.get("supply_id").map(Value::view) {
+        return Some(id as u64);
+    }
+    None
+}
+
+/// Build the `ThreadPoolScheduler` fork's emit/done/quit shim (ADR-0028
+/// §2): a synthesized `SubData` that calls `__mutsu_scheduled_{emit,done,
+/// quit}` on a literal `__ScheduledTapPump` instance carrying `pump_id`.
+/// Substituted for the real callback at registration time; invoking it
+/// just forwards into the pump channel and returns, so the emitting
+/// thread is never blocked on the real callback's body.
+pub(in crate::runtime) fn build_scheduled_pump_shim(pump_id: u64, kind: &str) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("pump_id".to_string(), Value::int(pump_id as i64));
+    let instance = Value::make_instance(Symbol::intern("__ScheduledTapPump"), attrs);
+    build_scheduled_shim_sub(instance, scheduled_shim_method_name(kind))
+}
+
+/// Build the any-other-Scheduler fork's emit/done/quit shim (ADR-0028
+/// §3): a synthesized `SubData` that calls `__mutsu_scheduled_{emit,done,
+/// quit}` on a literal `__ScheduledTapPump` instance carrying the target
+/// `scheduler` and the real callback. Invoking it stashes the call and
+/// hands the scheduler a thunk for its own `.cue` to run whenever it
+/// likes — delivery timing and ordering are then the scheduler's
+/// contract, exactly like `Supply.interval`'s scheduler wiring.
+pub(in crate::runtime) fn build_scheduled_cue_shim(scheduler: Value, real_cb: Value, kind: &str) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("scheduler".to_string(), scheduler);
+    attrs.insert("real_cb".to_string(), real_cb);
+    let instance = Value::make_instance(Symbol::intern("__ScheduledTapPump"), attrs);
+    build_scheduled_shim_sub(instance, scheduled_shim_method_name(kind))
+}
+
+fn scheduled_shim_method_name(kind: &str) -> &'static str {
+    match kind {
+        "emit" => "__mutsu_scheduled_emit",
+        "done" => "__mutsu_scheduled_done",
+        "quit" => "__mutsu_scheduled_quit",
+        other => unreachable!("unknown scheduled-tap shim kind {other:?}"),
+    }
+}
+
+/// A zero-or-one-param synthesized callable whose body is a single
+/// `MethodCall` on `instance` — the same idiom as `cue_scheduler_interval`.
+/// `"done"` shims take no parameter (Raku's `done()` is zero-arg); the
+/// `"emit"`/`"quit"` shims take one (the emitted value / quit exception)
+/// and forward it verbatim, so a single template covers both.
+fn build_scheduled_shim_sub(instance: Value, method_name: &'static str) -> Value {
+    crate::runtime::native_methods::native_method_shim(
+        instance,
+        method_name,
+        method_name != "__mutsu_scheduled_done",
+    )
+}
+
+/// A Supply's `.do` callbacks, run on each value before the tap.
+// Cost: O(d), d = number of `do` callbacks.
+pub(super) fn supply_do_callbacks(attrs: &AttrMap) -> Vec<Value> {
+    match attrs.get("do_callbacks").map(Value::view) {
+        Some(ValueView::Array(a, ..)) => a.to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+/// A Supply's `.throttle` limit: values delivered per delay period.
+// Cost: O(1).
+pub(super) fn supply_throttle_limit(attrs: &AttrMap) -> Option<usize> {
+    match attrs.get("throttle_limit").map(Value::view) {
+        Some(ValueView::Int(n)) => Some(n as usize),
+        _ => None,
     }
 }

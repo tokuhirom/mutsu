@@ -8,100 +8,7 @@ use crate::symbol::Symbol;
 use crate::meta_ns::CORE_ROUTINE_KEY;
 
 impl Interpreter {
-    /// Compile a single method/submethod body to bytecode in place if it is not
-    /// already compiled. Shared by the bulk registration pass and the on-demand
-    /// compile in `run_resolved_method_compiled_or_treewalk`. An empty body is
-    /// compiled too (to a trivial body returning Nil/self) so that empty `BUILD`/
-    /// `TWEAK`/`method foo {}` stubs no longer fall through to the tree-walk
-    /// `forward_resolved_delegation` — leaving only delegation forwarders there.
-    ///
-    /// Seeds the compiler's distribution context so `$?DISTRIBUTION` inside the
-    /// method body resolves to the owning module's distribution (rather than Nil).
-    /// The caller resolves the dist via `resolve_package_distribution` before
-    /// taking the `&mut` registry borrow.
-    pub(crate) fn compile_method_def_in_place_with_dist(
-        def: &mut super::MethodDef,
-        package_name: &str,
-        distribution: Option<Value>,
-    ) {
-        // A delegation forwarder (`handles`) has a synthesized/empty body and must
-        // keep its delegation routing — compiling its empty body would make paths
-        // that check `compiled_code.is_some()` run the empty body (returning Nil)
-        // instead of forwarding.
-        if def.compiled_code.is_some() || def.delegation.is_some() {
-            return;
-        }
-        crate::vm::vm_stats::record_method_body_runtime_compile();
-        let mut compiler = crate::compiler::Compiler::new();
-        let method_package = def
-            .original_role
-            .as_deref()
-            .or(def.role_origin.as_deref())
-            .unwrap_or(package_name);
-        compiler.set_current_package(method_package.to_string());
-        compiler.seed_lexical_import_chain(def.lexical_import_chain.iter().rev().copied().collect());
-        if let Some((lexical_type_name, _)) = method_package.split_once('\u{0}') {
-            compiler.seed_lexical_type_name(lexical_type_name);
-        }
-        compiler.current_distribution = distribution;
-        // A method always carries an implicit `*%_` / `*@_` slurpy, so `%_` / `@_`
-        // are valid lexicals throughout the body (including a nested signature-less
-        // `do {}` block). Mark the method context so the do-block placeholder check
-        // permits them.
-        compiler.lexically_in_method = true;
-        let mut method_params = vec![
-            "self".to_string(),
-            "__ANON_STATE#".to_string(),
-            "?CLASS".to_string(),
-            "?ROLE".to_string(),
-        ];
-        method_params.extend(def.params.iter().cloned());
-        // A method added at run time (`^add_multi_method` with a closure) reads the
-        // sigilless parameters (`\type`) of the routine that created it from its
-        // captured env; a closure nested in its body has to capture them by name
-        // rather than compile the bare reference as a bareword.
-        if let Some(captured) = &def.capture_env() {
-            let sigilless: Vec<String> = captured
-                .iter()
-                .filter_map(|(sym, _)| sym.with_str(|k| k.strip_prefix('\\').map(str::to_string)))
-                .collect();
-            compiler.seed_enclosing_sigilless(&sigilless);
-        }
-        let mut cc = compiler.compile_routine_closure_body(
-            &method_params,
-            &def.param_defs,
-            &def.body,
-            // The rw tail is the container the routine hands back, and that is
-            // declared by `is rw` OR `is raw` (ADR-0067 slice 2) — mirroring
-            // the main-pass `compile_method_body` call and the `sub` path.
-            def.is_rw || def.is_raw,
-        );
-        cc.compute_may_capture_outer_vars();
-        cc.compute_needs_env_sync();
-        def.compiled_code = Some(std::sync::Arc::new(cc));
-        // Carry forward any CompiledFunction produced while compiling the body
-        // (e.g. a `sub` declared inside the method) so dispatch can resolve its
-        // routine key at call time instead of seeing an empty functions table.
-        if !compiler.compiled_functions_ref().is_empty() {
-            def.compiled_fns = Some(std::sync::Arc::new(compiler.take_compiled_functions()));
-        }
-    }
 
-    fn compile_methods_for_map(
-        methods: &mut HashMap<String, Vec<super::MethodDef>>,
-        package_name: &str,
-        distribution: Option<Value>,
-    ) {
-        for overloads in methods.values_mut() {
-            for def in overloads.iter_mut() {
-                Self::compile_method_def_in_place_with_dist(
-                    def,
-                    package_name,
-                    distribution.clone(),
-                );
-            }
-        }
-    }
 
 
     /// Compile method bodies for a given class using the bytecode compiler.
@@ -109,7 +16,7 @@ impl Interpreter {
         let dist = self.module.resolve_package_distribution(class_name);
         self.types.registry_mut()
             .map_user_methods_in_place(Symbol::intern(class_name), |def| {
-                Self::compile_method_def_in_place_with_dist(def, class_name, dist.clone());
+                compile_method_def_in_place_with_dist(def, class_name, dist.clone());
             });
     }
 
@@ -117,7 +24,7 @@ impl Interpreter {
     pub(crate) fn compile_role_methods(&mut self, role_name: &str) {
         let dist = self.module.resolve_package_distribution(role_name);
         if let Some(role_def) = self.types.registry_mut().roles.get_mut(role_name) {
-            Self::compile_methods_for_map(&mut role_def.methods, role_name, dist);
+            compile_methods_for_map(&mut role_def.methods, role_name, dist);
         }
     }
 
@@ -360,21 +267,6 @@ impl Interpreter {
         Value::sub_value(crate::gc::Gc::new(next))
     }
 
-    /// Mark `dispatcher` as the whole family a block-scoped `use` bound
-    /// ([`crate::symbol::wk::multi_dispatch_lexical_family`]): `.candidates`
-    /// then lists its captured candidates only (#19950).
-    // Cost: O(e), e = entries of the dispatcher's env (one copy).
-    pub(crate) fn with_lexical_family_marker(dispatcher: Value) -> Value {
-        let ValueView::Sub(data) = dispatcher.view() else {
-            return dispatcher;
-        };
-        let mut next: crate::value::SubData = (**data).clone();
-        next.env.insert_sym(
-            crate::symbol::wk::multi_dispatch_lexical_family(),
-            Value::TRUE,
-        );
-        Value::sub_value(crate::gc::Gc::new(next))
-    }
 
     /// `dispatcher` (a [`Self::sub_value_from_multi_candidates`] value over
     /// user candidates of the built-in operator `name`, `infix:<+>`) falling
@@ -401,7 +293,7 @@ impl Interpreter {
         // dispatcher declares (#13792). A call never binds these: it goes to
         // the captured candidates (`call_captured_candidates`).
         let arity = match next.env.get("__mutsu_multi_dispatch_name").map(Value::view) {
-            Some(ValueView::Str(name)) => Self::inferred_operator_arity(name.as_str()),
+            Some(ValueView::Str(name)) => crate::runtime::accessors::inferred_operator_arity(name.as_str()),
             _ => None,
         };
         if let Some(arity) = arity {
@@ -417,20 +309,6 @@ impl Interpreter {
         Value::sub_value(crate::gc::Gc::new(next))
     }
 
-    /// `dispatcher` marked as the family of a user `proto sub infix:<op>`,
-    /// which shadows the built-in operator (`multi_dispatch_proto_shadows_core`).
-    // Cost: O(e), e = the dispatcher's captured env.
-    pub(crate) fn with_proto_shadowing_core(dispatcher: Value) -> Value {
-        let ValueView::Sub(data) = dispatcher.view() else {
-            return dispatcher;
-        };
-        let mut next: crate::value::SubData = (**data).clone();
-        next.env.insert_sym(
-            crate::symbol::wk::multi_dispatch_proto_shadows_core(),
-            Value::TRUE,
-        );
-        Value::sub_value(crate::gc::Gc::new(next))
-    }
 
     pub(crate) fn sub_value_from_multi_candidates(
         &self,
@@ -548,7 +426,7 @@ impl Interpreter {
         // `multi pretty-json(Cool:D)` calling the imported `to-json` it also
         // exports over): `callable_declared_in_unit_of` needs a `source_file`.
         let unit_file = candidates.first().and_then(|c| c.source_file.as_deref());
-        self.with_captured_fixtures(Self::sub_with_source_file(dispatcher, unit_file))
+        self.with_captured_fixtures(crate::runtime::native_supply_methods::sub_with_source_file(dispatcher, unit_file))
     }
 
     /// `value`, a `Sub` built here from a declaration, as that declaration's
@@ -760,11 +638,11 @@ impl Interpreter {
         // unlike the lexical/core pseudo-packages (CORE, SETTING, MY, OUTER, ...).
         // A builtin name qualified through them is undefined (roast pseudo-6c:
         // `!defined(&GLOBAL::say)`), so suppress the builtin fast-paths below.
-        let core_visible = !has_packages || !Self::innermost_pseudo_is_package_only(name);
+        let core_visible = !has_packages || !innermost_pseudo_is_package_only(name);
         // An operator is looked up under its bare categorical name: the scope was
         // already selected by the pseudo-package prefix, which is how
         // `&CALLER::LEXICAL::("infix:<+>")` reaches the built-in operator.
-        let normalized_name = Self::normalize_categorical_operator_name(bare_name);
+        let normalized_name = crate::runtime::accessors::normalize_categorical_operator_name(bare_name);
         // `postcircumfix:<...>` joins the list for the same reason the other
         // three are here: the term must denote the *operator*, which for a name
         // carrying user proto/multi candidates is the by-name routine reference
@@ -781,7 +659,7 @@ impl Interpreter {
         {
             // `&CORE::infix:<op>` names the core operator, whatever the program
             // declared under the same name.
-            if matches!(Self::leading_pseudo_packages(name).1, Some("CORE" | "SETTING"))
+            if matches!(leading_pseudo_packages(name).1, Some("CORE" | "SETTING"))
                 && self.user_declares_routine(&normalized_name)
             {
                 return self.core_routine_sub(&normalized_name);
@@ -868,7 +746,7 @@ impl Interpreter {
         if has_packages
             && core_visible
             && Self::is_builtin_function(lookup_name)
-            && matches!(Self::leading_pseudo_packages(name).1, Some("CORE" | "SETTING"))
+            && matches!(leading_pseudo_packages(name).1, Some("CORE" | "SETTING"))
             && let Some(bound) = self.core_stash_routine(lookup_name)
         {
             return bound;
@@ -876,7 +754,7 @@ impl Interpreter {
         if has_packages
             && core_visible
             && Self::is_builtin_function(lookup_name)
-            && matches!(Self::leading_pseudo_packages(name).1, Some("CORE" | "SETTING"))
+            && matches!(leading_pseudo_packages(name).1, Some("CORE" | "SETTING"))
             && self.user_declares_routine(lookup_name)
         {
             return self.core_routine_sub(lookup_name);
@@ -1159,14 +1037,14 @@ impl Interpreter {
             // `&WHAT`), once compiled: its `Sub` (ADR-20164).
             sub
         } else if core_visible
-            && (Self::is_mop_macro_function(lookup_name)
+            && (crate::runtime::builtins::is_mop_macro_function(lookup_name)
                 || crate::runtime::setting_subs::setting_sub_source(lookup_name).is_some())
         {
             // `&VAR`, and a setting routine (`&WHAT`, `&DEFINITE`) not yet
             // compiled: a by-name handle, whose call runs the compiled `Sub`
             // (`builtins.rs`, ADR-20164).
             Value::routine_parts(Symbol::intern("GLOBAL"), Symbol::intern(lookup_name), false)
-        } else if bare_name.starts_with('*') && Self::is_dynamic_core_routine(lookup_name) {
+        } else if bare_name.starts_with('*') && is_dynamic_core_routine(lookup_name) {
             // Core routines reachable as dynamic code vars (`&*chdir`) that
             // are resolved at call time and not listed in
             // is_builtin_function. Any other `&*name` that nothing bound is
@@ -1181,53 +1059,182 @@ impl Interpreter {
         }
     }
 
-    /// The core routines Rakudo binds in the PROCESS stash as `&*name`.
-    // Cost: O(1), a fixed-size name table.
-    fn is_dynamic_core_routine(name: &str) -> bool {
-        matches!(name, "chdir" | "ARGS-TO-CAPTURE" | "GENERATE-USAGE" | "EXIT")
-    }
 
-    /// True when the innermost (last) stripped pseudo-package prefix is a
-    /// package namespace (GLOBAL/OUR) rather than a lexical/core scope. Such
-    /// namespaces do not contain CORE symbols, so a builtin name qualified
-    /// through them is undefined (roast pseudo-6c: `!defined(&GLOBAL::say)`).
-    /// `GLOBAL::CORE::not` still sees CORE because CORE is the innermost prefix.
-    fn innermost_pseudo_is_package_only(name: &str) -> bool {
-        matches!(
-            Self::leading_pseudo_packages(name).1,
-            Some("GLOBAL" | "OUR")
-        )
-    }
 
-    /// The run of pseudo-package qualifiers (`SETTING::`, `OUTER::`,
-    /// `CALLER::`, ...) `name` opens with: the byte length of that prefix,
-    /// `::` separators included, and the innermost pseudo-package in it. Only
-    /// a segment followed by `::` is a qualifier, so the last segment never is.
-    // Cost: O(s), s = `::` segments of `name` (the split is memoized per symbol).
-    fn leading_pseudo_packages(name: &str) -> (usize, Option<&'static str>) {
-        const PSEUDO: [&str; 12] = [
-            "SETTING", "CALLER", "CALLERS", "OUTER", "OUTERS", "CORE", "GLOBAL", "LEXICAL", "MY",
-            "OUR", "DYNAMIC", "UNIT",
-        ];
-        let segments = crate::qualified::segments(crate::qualified::known_symbol(name));
-        let mut len = 0;
-        let mut last = None;
-        for segment in &segments[..segments.len().saturating_sub(1)] {
-            let segment = segment.as_str();
-            if !PSEUDO.contains(&segment) {
-                break;
-            }
-            len += segment.len() + 2;
-            last = Some(segment);
-        }
-        (len, last)
-    }
 
     /// Strip pseudo-package prefixes (SETTING::, OUTER::, CALLER::, CORE::, etc.)
     /// from a qualified name and return the final bare function name.
     pub(crate) fn strip_pseudo_packages(name: &str) -> &str {
-        &name[Self::leading_pseudo_packages(name).0..]
+        &name[leading_pseudo_packages(name).0..]
     }
+}
+
+/// Compile a single method/submethod body to bytecode in place if it is not
+/// already compiled. Shared by the bulk registration pass and the on-demand
+/// compile in `run_resolved_method_compiled_or_treewalk`. An empty body is
+/// compiled too (to a trivial body returning Nil/self) so that empty `BUILD`/
+/// `TWEAK`/`method foo {}` stubs no longer fall through to the tree-walk
+/// `forward_resolved_delegation` — leaving only delegation forwarders there.
+///
+/// Seeds the compiler's distribution context so `$?DISTRIBUTION` inside the
+/// method body resolves to the owning module's distribution (rather than Nil).
+/// The caller resolves the dist via `resolve_package_distribution` before
+/// taking the `&mut` registry borrow.
+pub(crate) fn compile_method_def_in_place_with_dist(
+    def: &mut super::MethodDef,
+    package_name: &str,
+    distribution: Option<Value>,
+) {
+    // A delegation forwarder (`handles`) has a synthesized/empty body and must
+    // keep its delegation routing — compiling its empty body would make paths
+    // that check `compiled_code.is_some()` run the empty body (returning Nil)
+    // instead of forwarding.
+    if def.compiled_code.is_some() || def.delegation.is_some() {
+        return;
+    }
+    crate::vm::vm_stats::record_method_body_runtime_compile();
+    let mut compiler = crate::compiler::Compiler::new();
+    let method_package = def
+        .original_role
+        .as_deref()
+        .or(def.role_origin.as_deref())
+        .unwrap_or(package_name);
+    compiler.set_current_package(method_package.to_string());
+    compiler.seed_lexical_import_chain(def.lexical_import_chain.iter().rev().copied().collect());
+    if let Some((lexical_type_name, _)) = method_package.split_once('\u{0}') {
+        compiler.seed_lexical_type_name(lexical_type_name);
+    }
+    compiler.current_distribution = distribution;
+    // A method always carries an implicit `*%_` / `*@_` slurpy, so `%_` / `@_`
+    // are valid lexicals throughout the body (including a nested signature-less
+    // `do {}` block). Mark the method context so the do-block placeholder check
+    // permits them.
+    compiler.lexically_in_method = true;
+    let mut method_params = vec![
+        "self".to_string(),
+        "__ANON_STATE#".to_string(),
+        "?CLASS".to_string(),
+        "?ROLE".to_string(),
+    ];
+    method_params.extend(def.params.iter().cloned());
+    // A method added at run time (`^add_multi_method` with a closure) reads the
+    // sigilless parameters (`\type`) of the routine that created it from its
+    // captured env; a closure nested in its body has to capture them by name
+    // rather than compile the bare reference as a bareword.
+    if let Some(captured) = &def.capture_env() {
+        let sigilless: Vec<String> = captured
+            .iter()
+            .filter_map(|(sym, _)| sym.with_str(|k| k.strip_prefix('\\').map(str::to_string)))
+            .collect();
+        compiler.seed_enclosing_sigilless(&sigilless);
+    }
+    let mut cc = compiler.compile_routine_closure_body(
+        &method_params,
+        &def.param_defs,
+        &def.body,
+        // The rw tail is the container the routine hands back, and that is
+        // declared by `is rw` OR `is raw` (ADR-0067 slice 2) — mirroring
+        // the main-pass `compile_method_body` call and the `sub` path.
+        def.is_rw || def.is_raw,
+    );
+    cc.compute_may_capture_outer_vars();
+    cc.compute_needs_env_sync();
+    def.compiled_code = Some(std::sync::Arc::new(cc));
+    // Carry forward any CompiledFunction produced while compiling the body
+    // (e.g. a `sub` declared inside the method) so dispatch can resolve its
+    // routine key at call time instead of seeing an empty functions table.
+    if !compiler.compiled_functions_ref().is_empty() {
+        def.compiled_fns = Some(std::sync::Arc::new(compiler.take_compiled_functions()));
+    }
+}
+
+fn compile_methods_for_map(
+    methods: &mut HashMap<String, Vec<super::MethodDef>>,
+    package_name: &str,
+    distribution: Option<Value>,
+) {
+    for overloads in methods.values_mut() {
+        for def in overloads.iter_mut() {
+            compile_method_def_in_place_with_dist(
+                def,
+                package_name,
+                distribution.clone(),
+            );
+        }
+    }
+}
+
+/// Mark `dispatcher` as the whole family a block-scoped `use` bound
+/// ([`crate::symbol::wk::multi_dispatch_lexical_family`]): `.candidates`
+/// then lists its captured candidates only (#19950).
+// Cost: O(e), e = entries of the dispatcher's env (one copy).
+pub(crate) fn with_lexical_family_marker(dispatcher: Value) -> Value {
+    let ValueView::Sub(data) = dispatcher.view() else {
+        return dispatcher;
+    };
+    let mut next: crate::value::SubData = (**data).clone();
+    next.env.insert_sym(
+        crate::symbol::wk::multi_dispatch_lexical_family(),
+        Value::TRUE,
+    );
+    Value::sub_value(crate::gc::Gc::new(next))
+}
+
+/// `dispatcher` marked as the family of a user `proto sub infix:<op>`,
+/// which shadows the built-in operator (`multi_dispatch_proto_shadows_core`).
+// Cost: O(e), e = the dispatcher's captured env.
+pub(crate) fn with_proto_shadowing_core(dispatcher: Value) -> Value {
+    let ValueView::Sub(data) = dispatcher.view() else {
+        return dispatcher;
+    };
+    let mut next: crate::value::SubData = (**data).clone();
+    next.env.insert_sym(
+        crate::symbol::wk::multi_dispatch_proto_shadows_core(),
+        Value::TRUE,
+    );
+    Value::sub_value(crate::gc::Gc::new(next))
+}
+
+/// The core routines Rakudo binds in the PROCESS stash as `&*name`.
+// Cost: O(1), a fixed-size name table.
+fn is_dynamic_core_routine(name: &str) -> bool {
+    matches!(name, "chdir" | "ARGS-TO-CAPTURE" | "GENERATE-USAGE" | "EXIT")
+}
+
+/// True when the innermost (last) stripped pseudo-package prefix is a
+/// package namespace (GLOBAL/OUR) rather than a lexical/core scope. Such
+/// namespaces do not contain CORE symbols, so a builtin name qualified
+/// through them is undefined (roast pseudo-6c: `!defined(&GLOBAL::say)`).
+/// `GLOBAL::CORE::not` still sees CORE because CORE is the innermost prefix.
+fn innermost_pseudo_is_package_only(name: &str) -> bool {
+    matches!(
+        leading_pseudo_packages(name).1,
+        Some("GLOBAL" | "OUR")
+    )
+}
+
+/// The run of pseudo-package qualifiers (`SETTING::`, `OUTER::`,
+/// `CALLER::`, ...) `name` opens with: the byte length of that prefix,
+/// `::` separators included, and the innermost pseudo-package in it. Only
+/// a segment followed by `::` is a qualifier, so the last segment never is.
+// Cost: O(s), s = `::` segments of `name` (the split is memoized per symbol).
+fn leading_pseudo_packages(name: &str) -> (usize, Option<&'static str>) {
+    const PSEUDO: [&str; 12] = [
+        "SETTING", "CALLER", "CALLERS", "OUTER", "OUTERS", "CORE", "GLOBAL", "LEXICAL", "MY",
+        "OUR", "DYNAMIC", "UNIT",
+    ];
+    let segments = crate::qualified::segments(crate::qualified::known_symbol(name));
+    let mut len = 0;
+    let mut last = None;
+    for segment in &segments[..segments.len().saturating_sub(1)] {
+        let segment = segment.as_str();
+        if !PSEUDO.contains(&segment) {
+            break;
+        }
+        len += segment.len() + 2;
+        last = Some(segment);
+    }
+    (len, last)
 }
 
 impl Interpreter {

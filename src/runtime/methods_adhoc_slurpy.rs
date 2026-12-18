@@ -30,7 +30,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // rakudo replaces a `Failure` argument with the exception it carries,
         // so the message names the underlying error rather than "Failure".
-        let items: Vec<Value> = args.iter().map(Self::adhoc_slurpy_unwrap_failure).collect();
+        let items: Vec<Value> = args.iter().map(adhoc_slurpy_unwrap_failure).collect();
         // `join` stringifies each element through its `Str` method, so an
         // exception contributes its message (#18984).
         let mut message = String::new();
@@ -47,18 +47,19 @@ impl Interpreter {
         Ok(Value::make_instance(Symbol::intern("X::AdHoc"), attrs))
     }
 
-    /// A `Failure` argument contributes its wrapped exception, not itself.
-    fn adhoc_slurpy_unwrap_failure(v: &Value) -> Value {
-        if let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = v.view()
-            && crate::value::failure_class::is_failure_class(class_name)
-            && let Some(ex) = attributes.as_map().get("exception")
-        {
-            return ex.clone();
-        }
-        v.clone()
+}
+
+/// A `Failure` argument contributes its wrapped exception, not itself.
+fn adhoc_slurpy_unwrap_failure(v: &Value) -> Value {
+    if let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = v.view()
+        && crate::value::failure_class::is_failure_class(class_name)
+        && let Some(ex) = attributes.as_map().get("exception")
+    {
+        return ex.clone();
     }
+    v.clone()
 }

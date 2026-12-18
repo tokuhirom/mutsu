@@ -296,7 +296,7 @@ impl Interpreter {
             is_raw: false,
             declarator: crate::ast::RoutineDeclarator::Sub,
             empty_sig: false,
-            is_stub: Self::is_stub_routine_body(body),
+            is_stub: crate::runtime::registration::is_stub_routine_body(body),
             return_type: None,
             is_default: false,
             deprecated_message: None,

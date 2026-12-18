@@ -210,7 +210,7 @@ impl Interpreter {
             .get(1)
             .map(|v| v.to_string_value())
             .unwrap_or_else(|| cwd.clone());
-        Ok(Value::str(Self::io_spec_make_absolute(
+        Ok(Value::str(crate::runtime::io_spec_rel2abs::io_spec_make_absolute(
             &path_str, &base, &cwd, is_win32, is_cygwin,
         )))
     }

@@ -2,106 +2,8 @@ use super::*;
 use crate::value::ValueMap;
 
 impl Interpreter {
-    fn integral_bigint(value: &Value) -> Option<num_bigint::BigInt> {
-        match value.view() {
-            ValueView::Int(i) => Some(num_bigint::BigInt::from(i)),
-            ValueView::BigInt(i) => Some((**i).clone()),
-            ValueView::Num(n)
-                if n.fract() == 0.0
-                    && n.is_finite()
-                    && n >= i64::MIN as f64
-                    && n <= i64::MAX as f64 =>
-            {
-                Some(num_bigint::BigInt::from(n as i64))
-            }
-            ValueView::Rat(n, d) if d != 0 && n % d == 0 => Some(num_bigint::BigInt::from(n / d)),
-            _ => None,
-        }
-    }
-
     pub(crate) fn is_failure_value(value: &Value) -> bool {
         crate::value::failure_class::is_failure_value(value)
-    }
-
-    fn range_contains(range: &Value, needle: &Value) -> bool {
-        match range.view() {
-            ValueView::Range(start, end) => {
-                if let Some(v) = Self::integral_bigint(needle) {
-                    let min = num_bigint::BigInt::from(start);
-                    let max = num_bigint::BigInt::from(end);
-                    v >= min && v <= max
-                } else {
-                    false
-                }
-            }
-            ValueView::RangeExcl(start, end) => {
-                if let Some(v) = Self::integral_bigint(needle) {
-                    let min = num_bigint::BigInt::from(start);
-                    let max = num_bigint::BigInt::from(end);
-                    v >= min && v < max
-                } else {
-                    false
-                }
-            }
-            ValueView::RangeExclStart(start, end) => {
-                if let Some(v) = Self::integral_bigint(needle) {
-                    let min = num_bigint::BigInt::from(start);
-                    let max = num_bigint::BigInt::from(end);
-                    v > min && v <= max
-                } else {
-                    false
-                }
-            }
-            ValueView::RangeExclBoth(start, end) => {
-                if let Some(v) = Self::integral_bigint(needle) {
-                    let min = num_bigint::BigInt::from(start);
-                    let max = num_bigint::BigInt::from(end);
-                    v > min && v < max
-                } else {
-                    false
-                }
-            }
-            ValueView::GenericRange {
-                start,
-                end,
-                excl_start,
-                excl_end,
-            } => {
-                if matches!(start.view(), ValueView::Str(_))
-                    || matches!(end.view(), ValueView::Str(_))
-                {
-                    let v = needle.to_string_value();
-                    let min = start.to_string_value();
-                    let max = end.to_string_value();
-                    let min_ok = if excl_start { v > min } else { v >= min };
-                    let max_ok = if excl_end { v < max } else { v <= max };
-                    min_ok && max_ok
-                } else if matches!(
-                    (start.view(), end.view()),
-                    (
-                        ValueView::Int(_) | ValueView::BigInt(_),
-                        ValueView::Int(_) | ValueView::BigInt(_)
-                    )
-                ) {
-                    let Some(v) = Self::integral_bigint(needle) else {
-                        return false;
-                    };
-                    let min = start.to_bigint();
-                    let max = end.to_bigint();
-                    let min_ok = if excl_start { v > min } else { v >= min };
-                    let max_ok = if excl_end { v < max } else { v <= max };
-                    min_ok && max_ok
-                } else {
-                    let v = needle.to_f64();
-                    let min = start.to_f64();
-                    let max = end.to_f64();
-                    let min_ok = if excl_start { v > min } else { v >= min };
-                    let max_ok = if excl_end { v < max } else { v <= max };
-                    min_ok && max_ok
-                }
-            }
-            _ => false,
-        }
     }
 
     fn hash_contains(&mut self, hash: &ValueMap, needle: &Value, whole: &Value) -> bool {
@@ -186,7 +88,7 @@ impl Interpreter {
                 // So `42 ∈ < 42 >` is False (Int vs the IntStr allomorph) and
                 // `"1" ∈ (1,)` is False (Str vs Int) — matching Rakudo.
                 .any(|item| crate::runtime::utils::values_identical(item, needle)),
-            _ if container.is_range() => Self::range_contains(&container, needle),
+            _ if container.is_range() => range_contains(&container, needle),
             // A non-Iterable, non-QuantHash RHS (a bare Str/Int/Num/...) still
             // coerces to a Set via `.Set` -- but as a Set of exactly that one
             // value, not of its characters/digits. `Any` (an undefined type
@@ -195,52 +97,6 @@ impl Interpreter {
             _ if container.is_any_type_object() => false,
             _ => crate::runtime::utils::values_identical(&container, needle),
         }
-    }
-
-    fn quant_hash_weights(value: &Value) -> HashMap<String, f64> {
-        let coerced = runtime::coerce_value_to_quanthash(value);
-        match coerced.view() {
-            ValueView::Set(items, _) => items.iter().map(|k| (k.clone(), 1.0)).collect(),
-            ValueView::Bag(items, _) => items
-                .iter()
-                .map(|(k, v)| (k.clone(), crate::runtime::utils::bigint_to_f64_sat(v)))
-                .collect(),
-            ValueView::Mix(items, _) => {
-                items.iter().map(|(k, v)| (k.clone(), v.to_f64())).collect()
-            }
-            _ => HashMap::new(),
-        }
-    }
-
-    pub(super) fn quant_hash_subset(left: &Value, right: &Value) -> bool {
-        let left_map = Self::quant_hash_weights(left);
-        let right_map = Self::quant_hash_weights(right);
-        let keys: std::collections::HashSet<String> =
-            left_map.keys().chain(right_map.keys()).cloned().collect();
-        keys.into_iter().all(|key| {
-            let lv = left_map.get(&key).copied().unwrap_or(0.0);
-            let rv = right_map.get(&key).copied().unwrap_or(0.0);
-            lv <= rv
-        })
-    }
-
-    pub(super) fn quant_hash_strict_subset(left: &Value, right: &Value) -> bool {
-        let left_map = Self::quant_hash_weights(left);
-        let right_map = Self::quant_hash_weights(right);
-        let keys: std::collections::HashSet<String> =
-            left_map.keys().chain(right_map.keys()).cloned().collect();
-        let mut strictly_less = false;
-        for key in keys {
-            let lv = left_map.get(&key).copied().unwrap_or(0.0);
-            let rv = right_map.get(&key).copied().unwrap_or(0.0);
-            if lv > rv {
-                return false;
-            }
-            if lv < rv {
-                strictly_less = true;
-            }
-        }
-        strictly_less
     }
 
     pub(crate) fn eval_set_elem_values(
@@ -370,4 +226,145 @@ impl Interpreter {
         self.stack.push(runtime::set_op_values(op, &left, &right)?);
         Ok(())
     }
+}
+
+fn integral_bigint(value: &Value) -> Option<num_bigint::BigInt> {
+    match value.view() {
+        ValueView::Int(i) => Some(num_bigint::BigInt::from(i)),
+        ValueView::BigInt(i) => Some((**i).clone()),
+        ValueView::Num(n)
+            if n.fract() == 0.0
+                && n.is_finite()
+                && n >= i64::MIN as f64
+                && n <= i64::MAX as f64 =>
+        {
+            Some(num_bigint::BigInt::from(n as i64))
+        }
+        ValueView::Rat(n, d) if d != 0 && n % d == 0 => Some(num_bigint::BigInt::from(n / d)),
+        _ => None,
+    }
+}
+
+fn range_contains(range: &Value, needle: &Value) -> bool {
+    match range.view() {
+        ValueView::Range(start, end) => {
+            if let Some(v) = integral_bigint(needle) {
+                let min = num_bigint::BigInt::from(start);
+                let max = num_bigint::BigInt::from(end);
+                v >= min && v <= max
+            } else {
+                false
+            }
+        }
+        ValueView::RangeExcl(start, end) => {
+            if let Some(v) = integral_bigint(needle) {
+                let min = num_bigint::BigInt::from(start);
+                let max = num_bigint::BigInt::from(end);
+                v >= min && v < max
+            } else {
+                false
+            }
+        }
+        ValueView::RangeExclStart(start, end) => {
+            if let Some(v) = integral_bigint(needle) {
+                let min = num_bigint::BigInt::from(start);
+                let max = num_bigint::BigInt::from(end);
+                v > min && v <= max
+            } else {
+                false
+            }
+        }
+        ValueView::RangeExclBoth(start, end) => {
+            if let Some(v) = integral_bigint(needle) {
+                let min = num_bigint::BigInt::from(start);
+                let max = num_bigint::BigInt::from(end);
+                v > min && v < max
+            } else {
+                false
+            }
+        }
+        ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } => {
+            if matches!(start.view(), ValueView::Str(_)) || matches!(end.view(), ValueView::Str(_))
+            {
+                let v = needle.to_string_value();
+                let min = start.to_string_value();
+                let max = end.to_string_value();
+                let min_ok = if excl_start { v > min } else { v >= min };
+                let max_ok = if excl_end { v < max } else { v <= max };
+                min_ok && max_ok
+            } else if matches!(
+                (start.view(), end.view()),
+                (
+                    ValueView::Int(_) | ValueView::BigInt(_),
+                    ValueView::Int(_) | ValueView::BigInt(_)
+                )
+            ) {
+                let Some(v) = integral_bigint(needle) else {
+                    return false;
+                };
+                let min = start.to_bigint();
+                let max = end.to_bigint();
+                let min_ok = if excl_start { v > min } else { v >= min };
+                let max_ok = if excl_end { v < max } else { v <= max };
+                min_ok && max_ok
+            } else {
+                let v = needle.to_f64();
+                let min = start.to_f64();
+                let max = end.to_f64();
+                let min_ok = if excl_start { v > min } else { v >= min };
+                let max_ok = if excl_end { v < max } else { v <= max };
+                min_ok && max_ok
+            }
+        }
+        _ => false,
+    }
+}
+
+fn quant_hash_weights(value: &Value) -> HashMap<String, f64> {
+    let coerced = runtime::coerce_value_to_quanthash(value);
+    match coerced.view() {
+        ValueView::Set(items, _) => items.iter().map(|k| (k.clone(), 1.0)).collect(),
+        ValueView::Bag(items, _) => items
+            .iter()
+            .map(|(k, v)| (k.clone(), crate::runtime::utils::bigint_to_f64_sat(v)))
+            .collect(),
+        ValueView::Mix(items, _) => items.iter().map(|(k, v)| (k.clone(), v.to_f64())).collect(),
+        _ => HashMap::new(),
+    }
+}
+
+pub(super) fn quant_hash_subset(left: &Value, right: &Value) -> bool {
+    let left_map = quant_hash_weights(left);
+    let right_map = quant_hash_weights(right);
+    let keys: std::collections::HashSet<String> =
+        left_map.keys().chain(right_map.keys()).cloned().collect();
+    keys.into_iter().all(|key| {
+        let lv = left_map.get(&key).copied().unwrap_or(0.0);
+        let rv = right_map.get(&key).copied().unwrap_or(0.0);
+        lv <= rv
+    })
+}
+
+pub(super) fn quant_hash_strict_subset(left: &Value, right: &Value) -> bool {
+    let left_map = quant_hash_weights(left);
+    let right_map = quant_hash_weights(right);
+    let keys: std::collections::HashSet<String> =
+        left_map.keys().chain(right_map.keys()).cloned().collect();
+    let mut strictly_less = false;
+    for key in keys {
+        let lv = left_map.get(&key).copied().unwrap_or(0.0);
+        let rv = right_map.get(&key).copied().unwrap_or(0.0);
+        if lv > rv {
+            return false;
+        }
+        if lv < rv {
+            strictly_less = true;
+        }
+    }
+    strictly_less
 }

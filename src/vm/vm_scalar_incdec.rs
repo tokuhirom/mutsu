@@ -71,7 +71,7 @@ impl Interpreter {
         }
         self.exec_scalar_incdec_named(
             code,
-            Self::const_str(code, name_idx),
+            crate::vm::vm_value_helpers::const_str(code, name_idx),
             code.const_sym(name_idx),
             slot,
             k,
@@ -196,7 +196,7 @@ impl Interpreter {
         }) else {
             return Ok(false);
         };
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if code.locals.get(slot).is_none_or(|local| local != name)
             || !self.locals[slot].is_plain_scalar_store_slot()
             || !self.set_local_scalar_fast_metadata_clear_except_type(code, slot)
@@ -214,7 +214,7 @@ impl Interpreter {
         // otherwise send every `++$i` of a `my int $i` down the full path.
         // `my uint $i` likewise keeps a non-negative `Int` (a step below zero
         // wraps, so it takes the full path).
-        if Self::slot_type_constraint_possible(code, slot)
+        if crate::vm::vm_var_assign_set_local::slot_type_constraint_possible(code, slot)
             && !match code.declared_constraint(slot) {
                 crate::binding_desc::DeclaredConstraint::NativeInt => true,
                 crate::binding_desc::DeclaredConstraint::NativeUint => new >= 0,

@@ -37,7 +37,7 @@ impl Interpreter {
         // Record the lanes per class, for `inject_class_body_statics` to put
         // back on method entry, and restore them like the scalar's.
         if bare.starts_with(['@', '%']) {
-            let key = Self::type_meta_key_for_sym(sym);
+            let key = crate::runtime::runtime_var_meta::type_meta_key_for_sym(sym);
             if let Some(ValueView::Str(tc)) = self.env().get_sym(key).map(Value::view) {
                 let tc = tc.as_str().to_owned();
                 self.lexicals.class_body_static_types.write(|t| {
@@ -65,7 +65,10 @@ impl Interpreter {
                     .insert(bare.to_string(), constraint);
             });
         }
-        self.restore_static_meta_lane(Self::type_meta_key_for_sym(sym), saved_env);
+        self.restore_static_meta_lane(
+            crate::runtime::runtime_var_meta::type_meta_key_for_sym(sym),
+            saved_env,
+        );
     }
 
     /// Put the env metadata lane `key` back to what `saved_env`, the scope

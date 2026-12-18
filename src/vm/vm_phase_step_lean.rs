@@ -130,7 +130,9 @@ impl Interpreter {
         def: &crate::runtime::MethodDef,
         pargs: &PhaseStepArgs<'_>,
     ) -> bool {
-        if pargs.cell_has_alias || Self::method_binds_seq_into_array_param(def, pargs.args) {
+        if pargs.cell_has_alias
+            || crate::vm::vm_call_eligibility::method_binds_seq_into_array_param(def, pargs.args)
+        {
             return false;
         }
         *pargs

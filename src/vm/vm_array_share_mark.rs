@@ -27,7 +27,8 @@ impl Interpreter {
             return;
         }
         self.array_share_context().set(true);
-        self.array_share_source()
-            .set(Some(Self::const_str(code, name_idx).to_string()));
+        self.array_share_source().set(Some(
+            crate::vm::vm_value_helpers::const_str(code, name_idx).to_string(),
+        ));
     }
 }

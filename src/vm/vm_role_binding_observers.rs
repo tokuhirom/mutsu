@@ -11,7 +11,7 @@
 //! out of the exit merge -- ~3.4k instructions of a ~15k role method call
 //! (#17331).
 //!
-//! [`Interpreter::role_bindings_unobservable`] answers, per call, whether the
+//! [`crate::vm::vm_role_binding_observers::role_bindings_unobservable`] answers, per call, whether the
 //! install can be skipped: every binding name is absent from the method body's
 //! name tokens (its string and package constants, split into identifier runs)
 //! and from its signature's type names, and nothing can reach the bindings by
@@ -170,35 +170,32 @@ impl crate::runtime::MethodDef {
     }
 }
 
-impl Interpreter {
-    /// Whether a call of `method_def` (body `cc`) can observe none of the
-    /// composition bindings named by `syms`, so installing them may be skipped
-    /// (see the module docs).
-    // Cost: O(b), b = the bindings (one hash probe each per token set).
-    pub(super) fn role_bindings_unobservable<'a>(
-        method_def: &crate::runtime::MethodDef,
-        cc: &CompiledCode,
-        syms: impl IntoIterator<Item = &'a Symbol>,
-    ) -> bool {
-        if method_def.has_capture()
-            || crate::opcode::non_eval_reflective_possible()
-            || crate::opcode::caller_frame_read_possible()
-        {
-            return false;
-        }
-        let (Some(body), Some(signature)) =
-            (cc.body_name_tokens(), method_def.signature_name_tokens())
-        else {
-            return false;
-        };
-        // A sigilless role parameter (`role R[\t]`) is bound under its term
-        // key (`\t`, ADR-12441), while the body names it by its spelling
-        // (`t`, a `GetBareWord` constant) (#18058).
-        let seen = |sym: Symbol| body.contains(&sym) || signature.contains(&sym);
-        syms.into_iter().all(|sym| {
-            !seen(*sym)
-                && crate::term_names::term_spelling(sym.as_str())
-                    .is_none_or(|spelling| !seen(Symbol::intern(spelling)))
-        })
+/// Whether a call of `method_def` (body `cc`) can observe none of the
+/// composition bindings named by `syms`, so installing them may be skipped
+/// (see the module docs).
+// Cost: O(b), b = the bindings (one hash probe each per token set).
+pub(super) fn role_bindings_unobservable<'a>(
+    method_def: &crate::runtime::MethodDef,
+    cc: &CompiledCode,
+    syms: impl IntoIterator<Item = &'a Symbol>,
+) -> bool {
+    if method_def.has_capture()
+        || crate::opcode::non_eval_reflective_possible()
+        || crate::opcode::caller_frame_read_possible()
+    {
+        return false;
     }
+    let (Some(body), Some(signature)) = (cc.body_name_tokens(), method_def.signature_name_tokens())
+    else {
+        return false;
+    };
+    // A sigilless role parameter (`role R[\t]`) is bound under its term
+    // key (`\t`, ADR-12441), while the body names it by its spelling
+    // (`t`, a `GetBareWord` constant) (#18058).
+    let seen = |sym: Symbol| body.contains(&sym) || signature.contains(&sym);
+    syms.into_iter().all(|sym| {
+        !seen(*sym)
+            && crate::term_names::term_spelling(sym.as_str())
+                .is_none_or(|spelling| !seen(Symbol::intern(spelling)))
+    })
 }

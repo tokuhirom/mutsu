@@ -18,8 +18,9 @@ impl Interpreter {
         }
         right_vals.reverse();
         let left_val = self.stack.pop().unwrap_or(Value::NIL);
-        let name = Self::const_str(code, name_idx).to_string();
-        let modifier = modifier_idx.map(|idx| Self::const_str(code, idx).to_string());
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
+        let modifier =
+            modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx).to_string());
         let result = {
             let mut call_args = vec![left_val.clone()];
             call_args.extend(right_vals.clone());
@@ -44,7 +45,7 @@ impl Interpreter {
                 let call_args = if matches!(callable.view(), ValueView::Routine { .. }) {
                     call_args
                         .into_iter()
-                        .map(Self::unwrap_var_ref_value)
+                        .map(crate::vm::vm_call_helpers::unwrap_var_ref_value)
                         .collect()
                 } else {
                     call_args
@@ -83,8 +84,10 @@ impl Interpreter {
             } else if call_args.len() == 2 {
                 let right_val = right_vals.first().cloned().unwrap_or(Value::NIL);
                 let (left_plain, right_plain) = (
-                    Self::unwrap_var_ref_value(left_val.clone()).into_descalarized(),
-                    Self::unwrap_var_ref_value(right_val.clone()).into_descalarized(),
+                    crate::vm::vm_call_helpers::unwrap_var_ref_value(left_val.clone())
+                        .into_descalarized(),
+                    crate::vm::vm_call_helpers::unwrap_var_ref_value(right_val.clone())
+                        .into_descalarized(),
                 );
                 // A user `infix:<op>` that names no Junction parameter still
                 // autothreads a Junction operand, one leaf at a time, so
@@ -101,7 +104,7 @@ impl Interpreter {
                     // whole, so `$x ne any(@r)` is "equal to none of them",
                     // not a Junction of `ne`s that is true for any second
                     // element (#17513: Red's table-removal loop never shrank).
-                    if let Some(positive) = Self::negated_comparison_base(&name) {
+                    if let Some(positive) = negated_comparison_base(&name) {
                         let threaded = self.thread_user_infix_junction(
                             positive,
                             modifier.as_deref(),
@@ -140,8 +143,10 @@ impl Interpreter {
                     // parameter is declared `is rw` (French's
                     // `&infix:<plus_égal>`), and that still needs the
                     // `WrapVarRef` tag to bind the caller's container.
-                    let left_plain = Self::unwrap_var_ref_value(left_val.clone());
-                    let right_plain = Self::unwrap_var_ref_value(right_val.clone());
+                    let left_plain =
+                        crate::vm::vm_call_helpers::unwrap_var_ref_value(left_val.clone());
+                    let right_plain =
+                        crate::vm::vm_call_helpers::unwrap_var_ref_value(right_val.clone());
                     if let Some(result) =
                         self.core_unicode_arith_alias_infix(&name, &left_plain, &right_plain)?
                     {
@@ -213,8 +218,15 @@ impl Interpreter {
         }
         let infix_name = format!("infix:<{name}>");
         let mut args = Vec::with_capacity(right.len() + 1);
-        args.push(Self::unwrap_var_ref_value(left.clone()));
-        args.extend(right.iter().cloned().map(Self::unwrap_var_ref_value));
+        args.push(crate::vm::vm_call_helpers::unwrap_var_ref_value(
+            left.clone(),
+        ));
+        args.extend(
+            right
+                .iter()
+                .cloned()
+                .map(crate::vm::vm_call_helpers::unwrap_var_ref_value),
+        );
         let returns_container = loan_env!(self, resolve_function_with_types(&infix_name, &args))
             .ok()
             .flatten()
@@ -255,21 +267,6 @@ impl Interpreter {
         };
         (matches!(left.view(), ValueView::Junction { .. }) && takes(0))
             || (matches!(right.view(), ValueView::Junction { .. }) && takes(1))
-    }
-
-    /// Autothread a Junction operand through a user `infix:<op>`, one eigenstate
-    /// at a time, re-entering the ordinary two-operand path for each leaf.
-    // Cost: O(k * c), k = eigenstates, c = cost of one leaf call.
-    /// The positive comparison a negated comparison operator negates:
-    /// `ne` is `not eq`, `!=` is `not ==`, as rakudo defines them over
-    /// whole (un-threaded) operands. `None` for every other operator.
-    // Cost: O(1).
-    fn negated_comparison_base(name: &str) -> Option<&'static str> {
-        match name {
-            "ne" => Some("eq"),
-            "!=" | "!==" => Some("=="),
-            _ => None,
-        }
     }
 
     fn thread_user_infix_junction(
@@ -532,5 +529,20 @@ impl Interpreter {
             crate::builtins::arith_div(l, r)?
         };
         Ok(Some(result))
+    }
+}
+
+/// Autothread a Junction operand through a user `infix:<op>`, one eigenstate
+/// at a time, re-entering the ordinary two-operand path for each leaf.
+// Cost: O(k * c), k = eigenstates, c = cost of one leaf call.
+/// The positive comparison a negated comparison operator negates:
+/// `ne` is `not eq`, `!=` is `not ==`, as rakudo defines them over
+/// whole (un-threaded) operands. `None` for every other operator.
+// Cost: O(1).
+fn negated_comparison_base(name: &str) -> Option<&'static str> {
+    match name {
+        "ne" => Some("eq"),
+        "!=" | "!==" => Some("=="),
+        _ => None,
     }
 }

@@ -563,7 +563,7 @@ impl Interpreter {
         self.io.surfaced_parse_warnings.clear();
         // `MUTSU_GC_COLLECT_NOW=1` (§9.2): one collect right at program start.
         crate::gc::startup_collect_if_requested();
-        let preprocessed = Self::maybe_preprocess_roast_directives(input);
+        let preprocessed = crate::runtime::run_roast_preprocess::maybe_preprocess_roast_directives(input);
         if !self.env.contains_key("*PROGRAM") {
             self.env
                 .insert("*PROGRAM".to_string(), Value::str(String::new()));
@@ -602,7 +602,7 @@ impl Interpreter {
         // rather than canonicalizing also matches rakudo exactly, which does not
         // resolve symlinks or fold `.`/`..`; it costs no syscall, and it keeps
         // the two spellings derivable from each other.
-        let source_file = if Self::is_pseudo_unit_name(&file_name) {
+        let source_file = if crate::runtime::builtins_eval_misc::is_pseudo_unit_name(&file_name) {
             // `-e`, `<repl>`, `<unknown>`: not a path, so there is nothing to
             // resolve it against. rakudo reports `-e` for `$?FILE` too.
             file_name.clone()
@@ -684,7 +684,7 @@ impl Interpreter {
         // Gated on the PROSE-FREE view of the source: a module named only in a
         // comment or a Pod block must not switch a prelude on (GH #7611).
         let code = crate::runtime::source_code_text::CodeText::from_source(&preprocessed);
-        Self::inject_unit_preludes(&code, &mut stmts);
+        crate::runtime::run_prelude::inject_unit_preludes(&code, &mut stmts);
         // Install EVERY END phaser this compunit declares — top-level, inside
         // a block, inside a sub or a method — before the VM runs a single
         // statement, in source order. That is what rakudo does (it installs at
@@ -718,7 +718,7 @@ impl Interpreter {
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees
         // them (it only looks at the top-level statements).
-        let stmts = Self::lift_will_exit_phasers(stmts);
+        let stmts = crate::runtime::resolution_call_sub::lift_will_exit_phasers(stmts);
         let (pre_ph, enter_ph, success_ph, failure_ph, post_ph, body_main) =
             self.split_block_phasers(&stmts);
         // A top-level END is dropped from the body outright: it is installed
@@ -762,7 +762,7 @@ impl Interpreter {
                     }
                 })
                 .collect();
-            let our_decls = Self::take_bare_our_decls(&mut body_main);
+            let our_decls = crate::runtime::resolution_call_sub::take_bare_our_decls(&mut body_main);
             body_main.splice(0..0, our_decls.into_iter().chain(enter_stmts));
         }
         // Re-insert top-level PRE/POST phasers the same way (rather than
@@ -1005,7 +1005,7 @@ impl Interpreter {
             && body_main.iter().any(|s| {
                 matches!(s, Stmt::SubDecl { name, multi: false, .. } if *name == crate::sym!("MAIN"))
             });
-        let success_queue = Self::should_run_success_queue_vm(&body_result, self.env.get("_"));
+        let success_queue = should_run_success_queue_vm(&body_result, self.env.get("_"));
         let queue_result = if defer_exit_phasers || superseded {
             Ok(())
         } else if success_queue {
@@ -1053,7 +1053,7 @@ impl Interpreter {
         // container-wrapped tail (`my $x = @a.pop`, a bare `$x`) does NOT trip,
         // matching Raku, so only fresh-rvalue tail forms are checked.
         if !tail_sunk_by_code
-            && Self::tail_stmt_sinks_fresh_rvalue(&body_main)
+            && tail_stmt_sinks_fresh_rvalue(&body_main)
             && let Some(v) = last_value.as_ref()
             && let Some(err) = self.failure_to_runtime_error_if_unhandled(v)
         {
@@ -1067,7 +1067,7 @@ impl Interpreter {
         // SinkPop/Pop LazyList arms). Restricted to safely-finite sources — a
         // finite-bottomed map/grep pipe or a plain (non-`lazy`) gather
         // coroutine; a `.cache` view or a genuinely-lazy list stays undrained.
-        if !tail_sunk_by_code && Self::tail_stmt_sinks_fresh_rvalue(&body_main) {
+        if !tail_sunk_by_code && tail_stmt_sinks_fresh_rvalue(&body_main) {
             let drain = last_value.as_ref().and_then(|v| match v.view() {
                 crate::value::ValueView::LazyList(ll)
                     if !ll.is_cached_no_sink()
@@ -1145,66 +1145,8 @@ impl Interpreter {
         Ok(self.io.output_sink().output.clone())
     }
 
-    /// Whether the mainline's final statement yields a fresh rvalue whose value
-    /// is sunk in sink context (Raku sinks the program's tail expression). Used
-    /// to decide whether an unhandled Failure produced as the last statement
-    /// throws.
-    ///
-    /// Deliberately restricted to **method calls** (`@a.pop`, `Failure.new`,
-    /// `"x".Int`) and bare **`EVAL`** — the forms whose value is a decontainerized
-    /// fresh rvalue. Bare *sub* calls (`is $x, $y`, a user `f()`) are excluded:
-    /// mutsu's soft-Failure modeling of a routine's return diverges from Raku
-    /// (e.g. `is $failure.WHAT, Failure` yields a Bool in Raku but leaves an
-    /// unhandled Failure as the statement value here), so tripping them would
-    /// throw where Raku does not. A bare variable or an assignment keeps the
-    /// value container-wrapped and never auto-sinks either.
-    fn tail_stmt_sinks_fresh_rvalue(stmts: &[Stmt]) -> bool {
-        // Trailing `SetLine` markers are not statements. A trailing
-        // `Stmt::Phaser` is also not the program's real tail statement: a
-        // top-level `POST { ... }` is repositioned to the very end of
-        // `body_main` regardless of its original textual position (see
-        // `run()`'s PRE/POST re-splicing), so it must not shadow the actual
-        // last value-producing statement that precedes it.
-        crate::ast::last_value_stmt(stmts, crate::ast::TailSkip::MarkersAndPhasers)
-            .is_some_and(Self::stmt_tail_is_fresh_rvalue)
-    }
 
-    fn stmt_tail_is_fresh_rvalue(stmt: &Stmt) -> bool {
-        match stmt {
-            // Bare `EVAL "..."` parses as a `Stmt::Call`; other bare sub calls
-            // are excluded (see the doc comment). `chdir` and `indir` are
-            // builtins whose Failure result is sunk by a bare statement in
-            // Raku, so a failed navigation must report its exception while
-            // still remaining a Failure in value position.
-            Stmt::Call { name, .. } => {
-                matches!(name.resolve().as_str(), "EVAL" | "EVALFILE")
-            }
-            // A `(while ...)` / `(loop ...)` expression tail is a fresh lazy
-            // Seq (never a Failure), included so the tail-sink drain above
-            // runs its side effects.
-            Stmt::While { .. } | Stmt::Loop { .. } => true,
-            Stmt::Expr(e) => Self::expr_is_fresh_rvalue(e),
-            // A bare block's value is its own last statement's value.
-            Stmt::Block(body) | crate::ast::sequence!(body) => {
-                Self::tail_stmt_sinks_fresh_rvalue(body)
-            }
-            _ => false,
-        }
-    }
 
-    fn expr_is_fresh_rvalue(expr: &crate::ast::Expr) -> bool {
-        use crate::ast::Expr;
-        match expr {
-            Expr::Call { name, .. } => matches!(name.resolve().as_str(), "chdir" | "indir"),
-            Expr::MethodCall { .. }
-            | Expr::DynamicMethodCall { .. }
-            | Expr::HyperMethodCall { .. } => true,
-            // `do { ... }` carries the value of its last statement.
-            Expr::DoStmt(inner) => Self::stmt_tail_is_fresh_rvalue(inner),
-            Expr::DoBlock { body, .. } => Self::tail_stmt_sinks_fresh_rvalue(body),
-            _ => false,
-        }
-    }
 
     pub(super) fn run_block(&mut self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
         self.run_block_with(stmts, None, None, false)
@@ -1302,7 +1244,7 @@ impl Interpreter {
             self.split_block_phasers(stmts);
         // Run PRE phasers (before ENTER)
         for pre in &pre_ph {
-            let (body, condition) = Self::phaser_body_and_condition(pre);
+            let (body, condition) = crate::runtime::resolution_call_sub::phaser_body_and_condition(pre);
             let result = self.eval_block_value(&[Stmt::Block(body.to_vec())])?;
             if !result.truthy() {
                 return Err(crate::runtime::phaser_prepost_error(true, condition));
@@ -1310,7 +1252,7 @@ impl Interpreter {
         }
         let mut body_main = body_main;
         if !enter_ph.is_empty() {
-            let our_decls = Self::take_bare_our_decls(body_main.to_mut());
+            let our_decls = crate::runtime::resolution_call_sub::take_bare_our_decls(body_main.to_mut());
             self.run_block_raw(&our_decls)?;
         }
         self.run_block_raw(&enter_ph)?;
@@ -1332,7 +1274,7 @@ impl Interpreter {
             }
             _ => self.run_block_raw(&body_main),
         };
-        let queue_res = if Self::should_run_success_queue_raw(&body_result, self.env.get("_")) {
+        let queue_res = if should_run_success_queue_raw(&body_result, self.env.get("_")) {
             self.run_block_raw(&success_ph)
         } else {
             self.run_block_raw(&failure_ph)
@@ -1371,7 +1313,7 @@ impl Interpreter {
     /// is checked; if falsy, an X::Phaser::PrePost error is returned immediately.
     fn run_post_phasers(&mut self, post_ph: &[Stmt]) -> Result<(), RuntimeError> {
         for post in post_ph {
-            let (body, condition) = Self::phaser_body_and_condition(post);
+            let (body, condition) = crate::runtime::resolution_call_sub::phaser_body_and_condition(post);
             let result = self.eval_block_value(&[Stmt::Block(body.to_vec())])?;
             if !result.truthy() {
                 return Err(crate::runtime::phaser_prepost_error(false, condition));
@@ -1812,7 +1754,7 @@ impl Interpreter {
                     self.control.halted = false;
                 }
                 if let Err(err) = body_result {
-                    if Self::is_exceptional_block_exit(&err) {
+                    if crate::vm::vm_misc_block::is_exceptional_block_exit(&err) {
                         end_errors.push(err);
                     } else {
                         self.io.restore_warn_suppression(warn_mark);
@@ -1842,44 +1784,107 @@ impl Interpreter {
         mainline_leave
     }
 
-    /// See the VM-side twin, `Interpreter::should_run_success_queue`
-    /// (`src/vm/vm_misc_block.rs`), for the KEEP/UNDO rule this implements:
-    /// the trailing value's definedness, not its truthiness.
-    fn should_run_success_queue_raw(
-        body_result: &Result<(), RuntimeError>,
-        current_topic: Option<&Value>,
-    ) -> bool {
-        match body_result {
-            Ok(()) => crate::runtime::types::value_is_defined(
-                &current_topic.cloned().unwrap_or(Value::NIL),
-            ),
-            Err(e) if !Self::is_exceptional_block_exit(e) => {
-                crate::runtime::types::value_is_defined(
-                    &e.return_value.clone().unwrap_or(Value::NIL),
-                )
-            }
-            Err(_) => false,
-        }
-    }
 
-    /// See `should_run_success_queue_raw`.
-    fn should_run_success_queue_vm(
-        body_result: &Result<Option<Value>, RuntimeError>,
-        current_topic: Option<&Value>,
-    ) -> bool {
-        match body_result {
-            Ok(value) => crate::runtime::types::value_is_defined(
-                &value
-                    .clone()
-                    .or_else(|| current_topic.cloned())
-                    .unwrap_or(Value::NIL),
-            ),
-            Err(e) if !Self::is_exceptional_block_exit(e) => {
-                crate::runtime::types::value_is_defined(
-                    &e.return_value.clone().unwrap_or(Value::NIL),
-                )
-            }
-            Err(_) => false,
+}
+
+/// Whether the mainline's final statement yields a fresh rvalue whose value
+/// is sunk in sink context (Raku sinks the program's tail expression). Used
+/// to decide whether an unhandled Failure produced as the last statement
+/// throws.
+///
+/// Deliberately restricted to **method calls** (`@a.pop`, `Failure.new`,
+/// `"x".Int`) and bare **`EVAL`** — the forms whose value is a decontainerized
+/// fresh rvalue. Bare *sub* calls (`is $x, $y`, a user `f()`) are excluded:
+/// mutsu's soft-Failure modeling of a routine's return diverges from Raku
+/// (e.g. `is $failure.WHAT, Failure` yields a Bool in Raku but leaves an
+/// unhandled Failure as the statement value here), so tripping them would
+/// throw where Raku does not. A bare variable or an assignment keeps the
+/// value container-wrapped and never auto-sinks either.
+fn tail_stmt_sinks_fresh_rvalue(stmts: &[Stmt]) -> bool {
+    // Trailing `SetLine` markers are not statements. A trailing
+    // `Stmt::Phaser` is also not the program's real tail statement: a
+    // top-level `POST { ... }` is repositioned to the very end of
+    // `body_main` regardless of its original textual position (see
+    // `run()`'s PRE/POST re-splicing), so it must not shadow the actual
+    // last value-producing statement that precedes it.
+    crate::ast::last_value_stmt(stmts, crate::ast::TailSkip::MarkersAndPhasers)
+        .is_some_and(stmt_tail_is_fresh_rvalue)
+}
+
+fn stmt_tail_is_fresh_rvalue(stmt: &Stmt) -> bool {
+    match stmt {
+        // Bare `EVAL "..."` parses as a `Stmt::Call`; other bare sub calls
+        // are excluded (see the doc comment). `chdir` and `indir` are
+        // builtins whose Failure result is sunk by a bare statement in
+        // Raku, so a failed navigation must report its exception while
+        // still remaining a Failure in value position.
+        Stmt::Call { name, .. } => {
+            matches!(name.resolve().as_str(), "EVAL" | "EVALFILE")
         }
+        // A `(while ...)` / `(loop ...)` expression tail is a fresh lazy
+        // Seq (never a Failure), included so the tail-sink drain above
+        // runs its side effects.
+        Stmt::While { .. } | Stmt::Loop { .. } => true,
+        Stmt::Expr(e) => expr_is_fresh_rvalue(e),
+        // A bare block's value is its own last statement's value.
+        Stmt::Block(body) | crate::ast::sequence!(body) => {
+            tail_stmt_sinks_fresh_rvalue(body)
+        }
+        _ => false,
+    }
+}
+
+fn expr_is_fresh_rvalue(expr: &crate::ast::Expr) -> bool {
+    use crate::ast::Expr;
+    match expr {
+        Expr::Call { name, .. } => matches!(name.resolve().as_str(), "chdir" | "indir"),
+        Expr::MethodCall { .. }
+        | Expr::DynamicMethodCall { .. }
+        | Expr::HyperMethodCall { .. } => true,
+        // `do { ... }` carries the value of its last statement.
+        Expr::DoStmt(inner) => stmt_tail_is_fresh_rvalue(inner),
+        Expr::DoBlock { body, .. } => tail_stmt_sinks_fresh_rvalue(body),
+        _ => false,
+    }
+}
+
+/// See the VM-side twin, `Interpreter::should_run_success_queue`
+/// (`src/vm/vm_misc_block.rs`), for the KEEP/UNDO rule this implements:
+/// the trailing value's definedness, not its truthiness.
+fn should_run_success_queue_raw(
+    body_result: &Result<(), RuntimeError>,
+    current_topic: Option<&Value>,
+) -> bool {
+    match body_result {
+        Ok(()) => crate::runtime::types::value_is_defined(
+            &current_topic.cloned().unwrap_or(Value::NIL),
+        ),
+        Err(e) if !crate::vm::vm_misc_block::is_exceptional_block_exit(e) => {
+            crate::runtime::types::value_is_defined(
+                &e.return_value.clone().unwrap_or(Value::NIL),
+            )
+        }
+        Err(_) => false,
+    }
+}
+
+/// See `should_run_success_queue_raw`.
+fn should_run_success_queue_vm(
+    body_result: &Result<Option<Value>, RuntimeError>,
+    current_topic: Option<&Value>,
+) -> bool {
+    match body_result {
+        Ok(value) => crate::runtime::types::value_is_defined(
+            &value
+                .clone()
+                .or_else(|| current_topic.cloned())
+                .unwrap_or(Value::NIL),
+        ),
+        Err(e) if !crate::vm::vm_misc_block::is_exceptional_block_exit(e) => {
+            crate::runtime::types::value_is_defined(
+                &e.return_value.clone().unwrap_or(Value::NIL),
+            )
+        }
+        Err(_) => false,
     }
 }

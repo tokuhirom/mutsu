@@ -275,7 +275,7 @@ impl Interpreter {
             }
         }
         let Some(declarations) = self.lexicals.lexsub_code_captures.get(&code) else {
-            return Self::unlinked_alias_cells(alias_cells);
+            return unlinked_alias_cells(alias_cells);
         };
         // Identical bodies may share a `CompiledCode` even when they were
         // declared in different scopes (#13890). The hidden alias, minted at
@@ -312,7 +312,7 @@ impl Interpreter {
                 return None;
             }
             let Some(decl) = declarations.iter().rev().find(|decl| decl.owner == owner) else {
-                return Self::unlinked_alias_cells(alias_cells);
+                return unlinked_alias_cells(alias_cells);
             };
             (decl, Vec::new())
         };
@@ -368,19 +368,6 @@ impl Interpreter {
         Some(LexSubCallCells { cells, outer })
     }
 
-    /// The by-name alias cells alone, when no declaration of the body is
-    /// known: no static link.
-    // Cost: O(v), v = the cells.
-    fn unlinked_alias_cells(alias_cells: Vec<(Symbol, Symbol, Value)>) -> Option<LexSubCallCells> {
-        (!alias_cells.is_empty()).then(|| LexSubCallCells {
-            cells: alias_cells
-                .into_iter()
-                .map(|(var, _, cell)| (var, cell))
-                .collect(),
-            outer: None,
-        })
-    }
-
     /// The binding selected at call entry for a compiled free-variable read.
     // Cost: O(v), v = free variables of the running sub.
     pub(super) fn lexsub_call_cell(&self, var: Symbol) -> Option<&Value> {
@@ -393,4 +380,17 @@ impl Interpreter {
             .find(|(name, _)| *name == var)
             .map(|(_, cell)| cell)
     }
+}
+
+/// The by-name alias cells alone, when no declaration of the body is
+/// known: no static link.
+// Cost: O(v), v = the cells.
+fn unlinked_alias_cells(alias_cells: Vec<(Symbol, Symbol, Value)>) -> Option<LexSubCallCells> {
+    (!alias_cells.is_empty()).then(|| LexSubCallCells {
+        cells: alias_cells
+            .into_iter()
+            .map(|(var, _, cell)| (var, cell))
+            .collect(),
+        outer: None,
+    })
 }

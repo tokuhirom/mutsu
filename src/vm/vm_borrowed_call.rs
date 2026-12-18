@@ -274,7 +274,7 @@ impl Interpreter {
                 || code
                     .locals
                     .get(idx)
-                    .is_some_and(|name| !Self::atomic_name_possible(name)))
+                    .is_some_and(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
     }
 
     /// Whether `GetLocal(idx)` in `code` would push exactly a clone of the

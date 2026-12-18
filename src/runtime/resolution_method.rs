@@ -443,7 +443,7 @@ impl Interpreter {
                     if !any_multi && first_visible_non_multi.is_none() {
                         first_visible_non_multi = Some(def.clone());
                     }
-                    let lazy_where = def.is_multi && Self::method_def_has_where(def);
+                    let lazy_where = def.is_multi && crate::runtime::resolution_lazy_where::method_def_has_where(def);
                     let args_match = if lazy_where {
                         self.method_args_match_nominal(
                         &super::resolution_lazy_where::CallShape {
@@ -524,17 +524,9 @@ impl Interpreter {
         let owner = super::multi_type_walk::WalkOwner {
             package: def.lexical_package,
         };
-        self.params_type_distance_profile(args, &Self::method_rank_params(def), owner)
+        self.params_type_distance_profile(args, &crate::runtime::resolution_method_rank::method_rank_params(def), owner)
     }
 
-    pub(crate) fn constraint_base_for_distance(constraint: &str) -> &str {
-        let s = if constraint.ends_with(":D") || constraint.ends_with(":U") {
-            &constraint[..constraint.len() - 2]
-        } else {
-            constraint
-        };
-        s.split('(').next().unwrap_or(s)
-    }
 
 
     pub(crate) fn resolve_all_methods_with_owner(
@@ -638,7 +630,7 @@ impl Interpreter {
                         && owner_is_unpunned_role(owner.as_str())
                         && class_owned
                             .iter()
-                            .any(|cm| Self::method_signatures_match(def, cm)))
+                            .any(|cm| crate::runtime::registration::method_signatures_match(def, cm)))
             })
             .map(|(owner, _)| *owner)
             .collect();
@@ -720,6 +712,15 @@ impl Interpreter {
         self.drop_flattened_role_duplicates(&mut matches);
         Ok((matches, any_failed))
     }
+}
+
+pub(crate) fn constraint_base_for_distance(constraint: &str) -> &str {
+    let s = if constraint.ends_with(":D") || constraint.ends_with(":U") {
+        &constraint[..constraint.len() - 2]
+    } else {
+        constraint
+    };
+    s.split('(').next().unwrap_or(s)
 }
 
 impl crate::runtime::type_state::TypeState {

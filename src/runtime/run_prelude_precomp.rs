@@ -1,4 +1,3 @@
-use super::*;
 use crate::ast::Stmt;
 use crate::runtime::source_code_text::CodeText;
 
@@ -109,32 +108,31 @@ const PRECOMP_API_TYPES: &[&str] = &[
     "CompUnit::PrecompilationRepository::Default",
 ];
 
-impl Interpreter {
-    /// Prepend [`PRECOMP_API_PRELUDE`] to a program (or module) that names
-    /// the precompilation API. Skipped when it declares its own.
-    // Cost: O(n * t), n = source bytes, t = the 7 prelude types (substring
-    // searches; one search when the unit names no precompilation type).
-    pub(super) fn inject_precomp_api_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-        if !source.contains("CompUnit::Precompilation")
-            || PRECOMP_API_TYPES.iter().any(|name| {
-                source.contains_name(&format!("class {name}"))
-                    || source.contains_name(&format!("role {name}"))
-            })
-        {
-            return;
-        }
-        use std::sync::OnceLock;
-        static PRECOMP_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
-        let prelude = PRECOMP_STMTS.get_or_init(|| {
-            crate::runtime::prelude_source::parse_prelude_source(PRECOMP_API_PRELUDE)
-                .map(|(s, _)| s)
-                .unwrap_or_default()
-        });
-        if prelude.is_empty() {
-            return;
-        }
-        let mut combined = prelude.clone();
-        combined.append(stmts);
-        *stmts = combined;
+
+/// Prepend [`PRECOMP_API_PRELUDE`] to a program (or module) that names
+/// the precompilation API. Skipped when it declares its own.
+// Cost: O(n * t), n = source bytes, t = the 7 prelude types (substring
+// searches; one search when the unit names no precompilation type).
+pub(super) fn inject_precomp_api_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
+    if !source.contains("CompUnit::Precompilation")
+        || PRECOMP_API_TYPES.iter().any(|name| {
+            source.contains_name(&format!("class {name}"))
+                || source.contains_name(&format!("role {name}"))
+        })
+    {
+        return;
     }
+    use std::sync::OnceLock;
+    static PRECOMP_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+    let prelude = PRECOMP_STMTS.get_or_init(|| {
+        crate::runtime::prelude_source::parse_prelude_source(PRECOMP_API_PRELUDE)
+            .map(|(s, _)| s)
+            .unwrap_or_default()
+    });
+    if prelude.is_empty() {
+        return;
+    }
+    let mut combined = prelude.clone();
+    combined.append(stmts);
+    *stmts = combined;
 }

@@ -56,7 +56,7 @@ impl Interpreter {
             });
         }
         if target.hash_is_itemized() {
-            let method = Self::const_str(code, name_idx);
+            let method = crate::vm::vm_value_helpers::const_str(code, name_idx);
             if method != "VAR" && !receiver_step::observes_container(method) {
                 let plain = target.clone().with_hash_itemized(false);
                 return Some(SiteReceiver {

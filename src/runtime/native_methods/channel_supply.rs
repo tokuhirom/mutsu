@@ -162,14 +162,14 @@ impl Interpreter {
         );
         let notifier = match (delivery, pump) {
             (ChannelTapDelivery::Cue(scheduler), _) => {
-                Self::build_scheduled_cue_shim(scheduler, poll, "emit")
+                crate::runtime::native_supply_mut_methods::build_scheduled_cue_shim(scheduler, poll, "emit")
             }
             (ChannelTapDelivery::Pool, Some((id, rx))) => {
                 // The tap's serialized drain worker (ADR-0028's `ActLoop`):
                 // one poll per notification, on a forked interpreter, so the
                 // callback and every stage before it run off the sender.
                 super::ActLoop::new(self.fork_for_callback(), poll).start(rx, None);
-                Self::build_scheduled_pump_shim(id, "emit")
+                crate::runtime::native_supply_mut_methods::build_scheduled_pump_shim(id, "emit")
             }
             // `CurrentThreadScheduler`: polled inline by the notifying thread.
             _ => poll,

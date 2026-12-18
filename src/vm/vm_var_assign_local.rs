@@ -150,7 +150,7 @@ impl Interpreter {
             } else {
                 Self::itemize_scalar_store(
                     name,
-                    Self::normalize_scalar_assignment_value(raw.clone()),
+                    crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw.clone()),
                 )
             };
             if self.materialize_bound_slot_to_cell(code, idx, val.clone())? {
@@ -183,7 +183,9 @@ impl Interpreter {
         // replacing the slot, bounded by the slice's own (fixed) arity —
         // extra RHS values are discarded, matching raku's bound-slice
         // semantics.
-        if name.starts_with('@') && Self::is_bound_array_slice_holder(&self.locals[idx]) {
+        if name.starts_with('@')
+            && crate::vm::vm_var_assign_set_local::is_bound_array_slice_holder(&self.locals[idx])
+        {
             let holder = self.locals[idx].clone();
             let stored = self.store_through_bound_slice(&holder, &raw_val)?;
             self.stack.push(stored);
@@ -211,7 +213,7 @@ impl Interpreter {
                 // `(@d = @a)` on an already-declared local, in value position:
                 // the third store that needs the one decomposition rule.
                 decomposed
-            } else if Self::is_destructure_staging_temp(name) {
+            } else if crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name) {
                 runtime::utils::coerce_to_staging_array(raw_val)
             } else {
                 runtime::coerce_to_array(raw_val)
@@ -225,7 +227,8 @@ impl Interpreter {
             // ADR-0040 slice 2: see the SetLocal sibling — covers the arms
             // that bypass `coerce_to_array` (here, the reified-LazyList
             // gather).
-            assigned = Self::itemize_elements_for_var_assign(name, assigned);
+            assigned =
+                crate::vm::vm_var_assign_nil_decay::itemize_elements_for_var_assign(name, assigned);
             // The Proxy half of the same boundary — see the SetLocal sibling.
             assigned = self.fetch_proxy_container_elements(assigned)?;
             let class_name = match self.locals[idx].view() {
@@ -280,7 +283,8 @@ impl Interpreter {
                 let lhs_current = self.locals[idx].deref_container();
                 let items = runtime::value_to_list(&assigned);
                 let item_count = items.len();
-                let mut shaped_items: Vec<Value> = Self::shaped_assign_items(items, shape[0])?;
+                let mut shaped_items: Vec<Value> =
+                    crate::vm::vm_var_assign_ops::shaped_assign_items(items, shape[0])?;
                 if item_count < shape[0] {
                     // Pad with the element type's default (native arrays: int->0,
                     // num->0e0, str->""), not Nil, so clearing a shaped num array
@@ -299,7 +303,10 @@ impl Interpreter {
             }
             assigned
         } else {
-            Self::itemize_scalar_store(name, Self::normalize_scalar_assignment_value(raw_val))
+            Self::itemize_scalar_store(
+                name,
+                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_val),
+            )
         };
         if val.is_nil()
             && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)
@@ -320,7 +327,7 @@ impl Interpreter {
                 && self
                     .self_attr_bound_cell_constraint(name)
                     .is_some_and(|tc| self.is_definite_constraint(&tc)))
-            && let Some(def) = Self::container_cell_default(&self.locals[idx])
+            && let Some(def) = crate::vm::vm_helpers::container_cell_default(&self.locals[idx])
         {
             // An alias of another container: its default, carried on the cell,
             // is what the Nil decays to (#9831).
@@ -475,7 +482,9 @@ impl Interpreter {
                 self.array_container_writethrough_value(decl, &name, val, &old)?
             };
             let written = self.coerce_container_cell_store(&arc, written)?;
-            Self::cell_store_preserving_container_identity(&name, &arc, &written);
+            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                &name, &arc, &written,
+            );
             self.flush_local_to_env(code, idx);
             self.stack.push(written);
             return Ok(());
@@ -496,7 +505,9 @@ impl Interpreter {
                         None
                     } else {
                         let (old_gc, new_gc) = (old_gc.clone(), new_gc.clone());
-                        Some(Self::array_inplace_reassign(&old_gc, &new_gc, kind))
+                        Some(crate::vm::vm_var_assign_ops::array_inplace_reassign(
+                            &old_gc, &new_gc, kind,
+                        ))
                     }
                 }
                 (ValueView::Hash(old_gc), ValueView::Hash(new_gc)) => {
@@ -504,10 +515,14 @@ impl Interpreter {
                         None
                     } else {
                         let (old_gc, new_gc) = (old_gc.clone(), new_gc.clone());
-                        Some(Self::hash_inplace_reassign(&old_gc, &new_gc))
+                        Some(crate::vm::vm_var_assign_ops::hash_inplace_reassign(
+                            &old_gc, &new_gc,
+                        ))
                     }
                 }
-                _ => Some(Self::detach_shared_container(val.clone())),
+                _ => Some(crate::vm::vm_var_assign_ops::detach_shared_container(
+                    val.clone(),
+                )),
             };
             if let Some(v) = replacement {
                 val = v;
@@ -548,7 +563,9 @@ impl Interpreter {
             self.env_mut().insert(format!(".{}", attr), val.clone());
         }
         self.stack
-            .push(Self::itemize_scalar_assign_result(name, val));
+            .push(crate::vm::vm_run_loop::itemize_scalar_assign_result(
+                name, val,
+            ));
         Ok(())
     }
 
@@ -697,76 +714,9 @@ impl Interpreter {
 
         let mut result = Vec::new();
         let path: Vec<String> = Vec::new();
-        Self::hyperslice_recurse(&hash, &path, adverb, &mut result);
+        hyperslice_recurse(&hash, &path, adverb, &mut result);
         self.stack.push(Value::array(result));
         Ok(())
-    }
-
-    pub(crate) fn hyperslice_recurse(
-        hash: &ValueMap,
-        path: &[String],
-        adverb: crate::ast::HyperSliceAdverb,
-        result: &mut Vec<Value>,
-    ) {
-        use crate::ast::HyperSliceAdverb;
-
-        for (key, value) in hash.iter() {
-            let mut cur_path: Vec<String> = path.to_vec();
-            cur_path.push(key.clone());
-
-            match adverb {
-                HyperSliceAdverb::Kv => {
-                    if let ValueView::Hash(inner) = value.view() {
-                        Self::hyperslice_recurse(&inner, &cur_path, adverb, result);
-                    } else {
-                        result.push(Value::str(key.clone()));
-                        result.push(value.clone());
-                    }
-                }
-                HyperSliceAdverb::K => {
-                    if let ValueView::Hash(inner) = value.view() {
-                        Self::hyperslice_recurse(&inner, &cur_path, adverb, result);
-                    } else {
-                        result.push(Value::str(key.clone()));
-                    }
-                }
-                HyperSliceAdverb::V => {
-                    if let ValueView::Hash(inner) = value.view() {
-                        Self::hyperslice_recurse(&inner, &cur_path, adverb, result);
-                    } else {
-                        result.push(value.clone());
-                    }
-                }
-                HyperSliceAdverb::Tree => {
-                    // Tree mode: yield key-value pairs for all entries,
-                    // including sub-hashes (as their original Hash value)
-                    result.push(Value::str(key.clone()));
-                    result.push(value.clone());
-                    if let ValueView::Hash(inner) = value.view() {
-                        Self::hyperslice_recurse(&inner, &cur_path, adverb, result);
-                    }
-                }
-                HyperSliceAdverb::DeepK => {
-                    if let ValueView::Hash(inner) = value.view() {
-                        Self::hyperslice_recurse(&inner, &cur_path, adverb, result);
-                    } else {
-                        let key_array: Vec<Value> =
-                            cur_path.iter().map(|s| Value::str(s.clone())).collect();
-                        result.push(Value::array(key_array));
-                    }
-                }
-                HyperSliceAdverb::DeepKv => {
-                    if let ValueView::Hash(inner) = value.view() {
-                        Self::hyperslice_recurse(&inner, &cur_path, adverb, result);
-                    } else {
-                        let key_array: Vec<Value> =
-                            cur_path.iter().map(|s| Value::str(s.clone())).collect();
-                        result.push(Value::array(key_array));
-                        result.push(value.clone());
-                    }
-                }
-            }
-        }
     }
 
     /// Wrap an integer value to fit within a native integer type's range.
@@ -925,11 +875,11 @@ impl Interpreter {
         // neither tied nor mixed: the probes below (two by-name env walks)
         // could find nothing. Same fast-out as `maybe_tied_store_reassign_named`.
         if !checked_sigilless
-            && Self::is_array_hash_attr_twigil(name)
-            && Self::is_plain_aggregate(&self.locals[idx])
+            && crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(name)
+            && is_plain_aggregate(&self.locals[idx])
             && self
                 .read_self_attr_cell(name)
-                .is_some_and(|v| Self::is_plain_aggregate(&v))
+                .is_some_and(|v| is_plain_aggregate(&v))
         {
             return Ok(None);
         }
@@ -955,7 +905,9 @@ impl Interpreter {
         // `env`, not `self.locals[idx]`. Resolve the instance from either place and
         // remember where it came from so the bound result is written back there.
         let (raw, from_local) = match self.locals[idx].clone() {
-            v if Self::is_tie_bindable(&v) || Self::array_quanthash_type(&name, &v).is_some() => {
+            v if is_tie_bindable(&v)
+                || crate::vm::vm_var_bind_container::array_quanthash_type(&name, &v).is_some() =>
+            {
                 (v, true)
             }
             _ => match self.tied_candidate_outside_slot(&name) {
@@ -967,7 +919,7 @@ impl Interpreter {
         // `tied_instance_type_name`); dispatch on the instance, publish through
         // the cell.
         let instance = raw.deref_container();
-        if Self::array_quanthash_type(&name, &instance).is_none()
+        if crate::vm::vm_var_bind_container::array_quanthash_type(&name, &instance).is_none()
             && !self.instance_is_tied(&instance)
         {
             return Ok(None);
@@ -999,12 +951,15 @@ impl Interpreter {
     /// assignment made it disappear.
     fn tied_candidate_outside_slot(&mut self, name: &str) -> Option<Value> {
         if let Some(v) = self.get_env_with_main_alias(name)
-            && (Self::is_tie_bindable(&v) || Self::array_quanthash_type(name, &v).is_some())
+            && (is_tie_bindable(&v)
+                || crate::vm::vm_var_bind_container::array_quanthash_type(name, &v).is_some())
         {
             return Some(v);
         }
-        self.read_self_attr_cell(name)
-            .filter(|v| Self::is_tie_bindable(v) || Self::array_quanthash_type(name, v).is_some())
+        self.read_self_attr_cell(name).filter(|v| {
+            is_tie_bindable(v)
+                || crate::vm::vm_var_bind_container::array_quanthash_type(name, v).is_some()
+        })
     }
 
     /// The `env`-named twin of `maybe_tied_store_reassign`: `%h = ...` where the
@@ -1025,12 +980,12 @@ impl Interpreter {
         // Hash/Array there is neither tied nor mixed, which is all the probes
         // below could find, so they (two by-name env walks) are skipped.
         if !checked_sigilless
-            && Self::is_array_hash_attr_twigil(name)
+            && crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(name)
             && match attr_site {
                 Some(at) => self.global_attr_site_cell(at, name),
                 None => self.read_self_attr_cell(name),
             }
-            .is_some_and(|v| Self::is_plain_aggregate(&v))
+            .is_some_and(|v| is_plain_aggregate(&v))
         {
             return Ok(None);
         }
@@ -1048,7 +1003,7 @@ impl Interpreter {
             return Ok(None);
         };
         let instance = raw.deref_container();
-        if Self::array_quanthash_type(name, &instance).is_none()
+        if crate::vm::vm_var_bind_container::array_quanthash_type(name, &instance).is_none()
             && !self.instance_is_tied(&instance)
         {
             return Ok(None);
@@ -1151,24 +1106,6 @@ impl Interpreter {
         through_cell
     }
 
-    /// Whether `val` (read through a capture cell) is a plain Hash or Array,
-    /// with no class or role mixed in.
-    // Cost: O(1).
-    fn is_plain_aggregate(val: &Value) -> bool {
-        // A node `does` composed roles onto is mixed, not plain (#21224).
-        val.with_deref(|v| match v.view() {
-            ValueView::Hash(node) => !node.composition.is_composed(),
-            ValueView::Array(node, _) => !node.composition.is_composed(),
-            _ => false,
-        })
-    }
-
-    /// Whether `val` is a value a tie can be bound to: an instance, or the
-    /// `Mixin` a punned role is represented as.
-    pub(super) fn is_tie_bindable(val: &Value) -> bool {
-        Self::tied_instance_type_name(val).is_some()
-    }
-
     /// Whether the sigilless name `name` is bound to an object that is its own
     /// container through a user `STORE` (`my \foo = FixedInt.new`). Rakudo's
     /// assignment falls back to `.STORE` on a non-`Scalar` target, so such a
@@ -1243,7 +1180,9 @@ impl Interpreter {
     /// the bound instance (the STORE result if it is itself an instance, else the
     /// original instance).
     fn tied_store_dispatch(&mut self, name: &str, instance: Value) -> Result<Value, RuntimeError> {
-        if let Some(error) = Self::immutable_associative_assignment(name, &instance) {
+        if let Some(error) =
+            crate::vm::vm_check_read_only::immutable_associative_assignment(name, &instance)
+        {
             return Err(error);
         }
         let rhs = self.stack.pop().unwrap_or(Value::NIL);
@@ -1257,33 +1196,118 @@ impl Interpreter {
         // an aggregate becomes a single list (STORE's slurpy `*@values` flattens
         // it; separate args would bind Pairs as *named*), while a plain scalar
         // stays a scalar so a typed single-positional `STORE(Str $x)` binds it.
-        let list_arg = Self::associative_store_arg(&rhs);
+        let list_arg = associative_store_arg(&rhs);
         let stored =
             self.try_compiled_method_or_interpret(instance.clone(), "STORE", vec![list_arg])?;
-        Ok(if Self::is_tie_bindable(&stored) {
+        Ok(if is_tie_bindable(&stored) {
             stored
         } else {
             instance
         })
     }
+}
 
-    /// Shape an RHS value into the single positional argument `STORE` expects: a
-    /// Hash becomes the list of its pairs, a list-like aggregate the list of its
-    /// items, and anything else passes through UNWRAPPED. The last case is what
-    /// raku does — `@a = 'z'` calls `STORE('z')`, not `STORE(('z',))` — and
-    /// wrapping it broke every typed single-positional signature
-    /// (`method STORE(Str $chain)` saw a List and failed its type check).
-    fn associative_store_arg(rhs: &Value) -> Value {
-        match rhs.view() {
-            ValueView::Hash(h) => Value::array(
-                h.iter()
-                    .map(|(k, v)| Value::pair(k.clone(), v.clone()))
-                    .collect(),
-            ),
-            ValueView::Array(a, _) => Value::array(a.iter().cloned().collect()),
-            ValueView::Seq(s) => Value::array(s.iter().cloned().collect()),
-            ValueView::Slip(s) => Value::array(s.iter().cloned().collect()),
-            _ => rhs.clone(),
+pub(crate) fn hyperslice_recurse(
+    hash: &ValueMap,
+    path: &[String],
+    adverb: crate::ast::HyperSliceAdverb,
+    result: &mut Vec<Value>,
+) {
+    use crate::ast::HyperSliceAdverb;
+
+    for (key, value) in hash.iter() {
+        let mut cur_path: Vec<String> = path.to_vec();
+        cur_path.push(key.clone());
+
+        match adverb {
+            HyperSliceAdverb::Kv => {
+                if let ValueView::Hash(inner) = value.view() {
+                    hyperslice_recurse(&inner, &cur_path, adverb, result);
+                } else {
+                    result.push(Value::str(key.clone()));
+                    result.push(value.clone());
+                }
+            }
+            HyperSliceAdverb::K => {
+                if let ValueView::Hash(inner) = value.view() {
+                    hyperslice_recurse(&inner, &cur_path, adverb, result);
+                } else {
+                    result.push(Value::str(key.clone()));
+                }
+            }
+            HyperSliceAdverb::V => {
+                if let ValueView::Hash(inner) = value.view() {
+                    hyperslice_recurse(&inner, &cur_path, adverb, result);
+                } else {
+                    result.push(value.clone());
+                }
+            }
+            HyperSliceAdverb::Tree => {
+                // Tree mode: yield key-value pairs for all entries,
+                // including sub-hashes (as their original Hash value)
+                result.push(Value::str(key.clone()));
+                result.push(value.clone());
+                if let ValueView::Hash(inner) = value.view() {
+                    hyperslice_recurse(&inner, &cur_path, adverb, result);
+                }
+            }
+            HyperSliceAdverb::DeepK => {
+                if let ValueView::Hash(inner) = value.view() {
+                    hyperslice_recurse(&inner, &cur_path, adverb, result);
+                } else {
+                    let key_array: Vec<Value> =
+                        cur_path.iter().map(|s| Value::str(s.clone())).collect();
+                    result.push(Value::array(key_array));
+                }
+            }
+            HyperSliceAdverb::DeepKv => {
+                if let ValueView::Hash(inner) = value.view() {
+                    hyperslice_recurse(&inner, &cur_path, adverb, result);
+                } else {
+                    let key_array: Vec<Value> =
+                        cur_path.iter().map(|s| Value::str(s.clone())).collect();
+                    result.push(Value::array(key_array));
+                    result.push(value.clone());
+                }
+            }
         }
+    }
+}
+
+/// Whether `val` (read through a capture cell) is a plain Hash or Array,
+/// with no class or role mixed in.
+// Cost: O(1).
+fn is_plain_aggregate(val: &Value) -> bool {
+    // A node `does` composed roles onto is mixed, not plain (#21224).
+    val.with_deref(|v| match v.view() {
+        ValueView::Hash(node) => !node.composition.is_composed(),
+        ValueView::Array(node, _) => !node.composition.is_composed(),
+        _ => false,
+    })
+}
+
+/// Whether `val` is a value a tie can be bound to: an instance, or the
+/// `Mixin` a punned role is represented as.
+pub(super) fn is_tie_bindable(val: &Value) -> bool {
+    crate::runtime::Interpreter::tied_instance_type_name(val).is_some()
+}
+
+/// Shape an RHS value into the single positional argument `STORE` expects: a
+/// Hash becomes the list of its pairs, a list-like aggregate the list of its
+/// items, and anything else passes through UNWRAPPED. The last case is what
+/// raku does — `@a = 'z'` calls `STORE('z')`, not `STORE(('z',))` — and
+/// wrapping it broke every typed single-positional signature
+/// (`method STORE(Str $chain)` saw a List and failed its type check).
+fn associative_store_arg(rhs: &Value) -> Value {
+    match rhs.view() {
+        ValueView::Hash(h) => Value::array(
+            h.iter()
+                .map(|(k, v)| Value::pair(k.clone(), v.clone()))
+                .collect(),
+        ),
+        ValueView::Array(a, _) => Value::array(a.iter().cloned().collect()),
+        ValueView::Seq(s) => Value::array(s.iter().cloned().collect()),
+        ValueView::Slip(s) => Value::array(s.iter().cloned().collect()),
+        _ => rhs.clone(),
     }
 }

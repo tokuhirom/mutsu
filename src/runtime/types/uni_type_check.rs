@@ -56,7 +56,7 @@ impl Interpreter {
                 || (crate::runtime::utils::is_known_type_constraint(constraint)
                     && crate::builtin_types::catalog::builtin_type_info(constraint).is_some())
         );
-        !Self::any_type_capture_seen()
+        !crate::runtime::types::any_type_capture_seen()
             && (core
                 || (crate::runtime::utils::is_known_type_constraint(constraint)
                     && crate::builtin_types::catalog::builtin_type_info(constraint).is_some()))

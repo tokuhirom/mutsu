@@ -28,7 +28,7 @@ impl Interpreter {
             // A built-in routine is a proto of its candidates in Rakudo.
             ValueView::Routine { name, package, .. } => Some(Value::truth(
                 self.routine_name_is_multi(&package.resolve(), &name.resolve())
-                    || Self::is_core_routine_handle(&name.resolve()),
+                    || is_core_routine_handle(&name.resolve()),
             )),
             ValueView::Sub(data) => Some(Value::truth(
                 Self::sub_multi_method_dispatcher_name(&data).is_some()
@@ -39,11 +39,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether `name` (a `Routine` handle's) names a built-in routine.
-    // Cost: O(1).
-    fn is_core_routine_handle(name: &str) -> bool {
-        Self::is_builtin_function(name) || Self::is_core_code_ref_function(name)
-    }
 
     /// `Routine.derive_dispatcher` (`$proto.clone.derive_dispatcher`,
     /// CompUnit::Util's `push-lexical-multi`): a dispatcher of its own that
@@ -62,7 +57,7 @@ impl Interpreter {
                 if self.routine_name_is_multi(&package, &name) {
                     let qualified = crate::qualified::qualified_text(&package, &name);
                     self.resolve_code_var(qualified.as_str())
-                } else if Self::is_core_routine_handle(&name) {
+                } else if is_core_routine_handle(&name) {
                     let dispatcher = self.sub_value_from_multi_candidates(&name, Vec::new());
                     return Some(Ok(Self::with_builtin_operator_fallback(dispatcher)));
                 } else {
@@ -215,4 +210,10 @@ impl Interpreter {
             _ => None,
         }
     }
+}
+
+/// Whether `name` (a `Routine` handle's) names a built-in routine.
+// Cost: O(1).
+fn is_core_routine_handle(name: &str) -> bool {
+    crate::runtime::Interpreter::is_builtin_function(name) || crate::runtime::Interpreter::is_core_code_ref_function(name)
 }

@@ -72,7 +72,7 @@ impl Interpreter {
             invocant,
         } = call;
         let from = start_pos.or(continue_pos).unwrap_or(0) as i64;
-        let cursor = Interpreter::make_cursor_value(package_name, text, from, from, false);
+        let cursor = crate::runtime::regex::regex_cursor::make_cursor_value(package_name, text, from, from, false);
         // The method runs on the built invocant: its attributes carry the
         // grammar's defaults and whatever BUILD/TWEAK set.
         if let (

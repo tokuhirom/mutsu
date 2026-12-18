@@ -154,13 +154,7 @@ impl Interpreter {
         Ok(self.atomic_target_arg(target))
     }
 
-    pub(super) fn atomic_shared_value_key(id: u64) -> String {
-        MetaNs::AtomicValue.key_for_id(id)
-    }
 
-    pub(super) fn atomic_shared_name_key(name: &str) -> String {
-        MetaNs::AtomicName.owned_key_for_str(name)
-    }
 
     pub(super) fn atomic_assign_coerced_value(
         &mut self,
@@ -204,29 +198,6 @@ impl Interpreter {
         Ok(value)
     }
 
-    /// Read-modify-write an atomic scalar that lives in a shared `ContainerRef`
-    /// cell, returning `(old, new)`.
-    ///
-    /// The cell IS the atomic primitive: its mutex serializes the RMW, and every
-    /// alias of the binding — a sibling closure, a spawned thread's clone — holds
-    /// the same cell, so no `shared_vars` side channel is involved. Crucially,
-    /// the cell also gives the atomic **binding identity**: the legacy lane is
-    /// keyed by the variable's bare NAME in a process-global store, so an
-    /// unrelated `my $i` anywhere else in the program reset the counter (see
-    /// `reset_atomic_var_key_decl`). A cell cannot collide.
-    fn atomic_cell_update(
-        cell: &crate::gc::Gc<crate::value::ContainerCell>,
-        f: impl FnOnce(Value) -> Result<Value, RuntimeError>,
-    ) -> Result<(Value, Value), RuntimeError> {
-        let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
-        let current = match guard.view() {
-            ValueView::Nil | ValueView::Package(_) => Value::int(0),
-            _ => guard.clone(),
-        };
-        let next = f(current.clone())?;
-        *guard = next.clone();
-        Ok((current, next))
-    }
 
 
     /// Resolve (creating if needed) the `__mutsu_atomic_value::N` slot that backs
@@ -243,7 +214,7 @@ impl Interpreter {
     ///    See [`published_atomic_seed`](crate::runtime::thread_sharing::ThreadSharing::published_atomic_seed).
     pub(super) fn atomic_value_key_for_name(&mut self, name: &str) -> String {
         self.mark_atomic_var_seen(name);
-        let name_key = Self::atomic_shared_name_key(name);
+        let name_key = atomic_shared_name_key(name);
         // ADR-0010: atomics are process-wide shared state -> the root lineage.
         let atomic_root = self.threads.shared_vars.root_store();
         // Fast path: the mapping already exists. A read lock keeps a plain read
@@ -271,7 +242,7 @@ impl Interpreter {
                 existing.to_string()
             } else {
                 let id = ATOMIC_VAR_KEY_COUNTER.fetch_add(1, Ordering::Relaxed);
-                let value_key = Self::atomic_shared_value_key(id);
+                let value_key = atomic_shared_value_key(id);
                 shared.insert(name_key.clone(), Value::str(value_key.clone()));
                 if let Some(seed) = seed {
                     shared.insert(value_key.clone(), seed);
@@ -304,16 +275,6 @@ impl Interpreter {
         current
     }
 
-    pub(super) fn cas_retry_matches(expected_seen: &Value, latest_seen: &Value) -> bool {
-        match (expected_seen.view(), latest_seen.view()) {
-            (ValueView::Instance { id: a, .. }, ValueView::Instance { id: b, .. }) => a == b,
-            (ValueView::Array(a, ..), ValueView::Array(b, ..)) => crate::gc::Gc::ptr_eq(&a, &b),
-            (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
-            (ValueView::Seq(a), ValueView::Seq(b)) => std::sync::Arc::ptr_eq(&a, &b),
-            (ValueView::Slip(a), ValueView::Slip(b)) => a.same_storage(&b),
-            _ => expected_seen == latest_seen,
-        }
-    }
 
     pub(crate) fn builtin_atomic_fetch_var(
         &mut self,
@@ -424,7 +385,7 @@ impl Interpreter {
             return Ok(next);
         }
         if let Some(cell) = self.atomic_scalar_cell(&name, slot) {
-            let (_, next) = Self::atomic_cell_update(&cell, |cur| {
+            let (_, next) = atomic_cell_update(&cell, |cur| {
                 crate::builtins::arith_add(cur, delta.clone())
             })?;
             return Ok(next);
@@ -471,7 +432,7 @@ impl Interpreter {
             return Ok(old);
         }
         if let Some(cell) = self.atomic_scalar_cell(&name, slot) {
-            let (old, _) = Self::atomic_cell_update(&cell, |cur| {
+            let (old, _) = atomic_cell_update(&cell, |cur| {
                 crate::builtins::arith_add(cur, delta.clone())
             })?;
             return Ok(old);
@@ -527,7 +488,7 @@ impl Interpreter {
             return if return_old { Ok(current) } else { Ok(next) };
         }
         if let Some(cell) = self.atomic_scalar_cell(&name, slot) {
-            let (current, next) = Self::atomic_cell_update(&cell, |cur| {
+            let (current, next) = atomic_cell_update(&cell, |cur| {
                 crate::builtins::arith_add(cur, Value::int(delta))
             })?;
             return if return_old { Ok(current) } else { Ok(next) };
@@ -574,6 +535,49 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         self.builtin_atomic_update_unit(args, -1, false)
+    }
+}
+
+pub(super) fn atomic_shared_value_key(id: u64) -> String {
+    MetaNs::AtomicValue.key_for_id(id)
+}
+
+pub(super) fn atomic_shared_name_key(name: &str) -> String {
+    MetaNs::AtomicName.owned_key_for_str(name)
+}
+
+/// Read-modify-write an atomic scalar that lives in a shared `ContainerRef`
+/// cell, returning `(old, new)`.
+///
+/// The cell IS the atomic primitive: its mutex serializes the RMW, and every
+/// alias of the binding — a sibling closure, a spawned thread's clone — holds
+/// the same cell, so no `shared_vars` side channel is involved. Crucially,
+/// the cell also gives the atomic **binding identity**: the legacy lane is
+/// keyed by the variable's bare NAME in a process-global store, so an
+/// unrelated `my $i` anywhere else in the program reset the counter (see
+/// `reset_atomic_var_key_decl`). A cell cannot collide.
+fn atomic_cell_update(
+    cell: &crate::gc::Gc<crate::value::ContainerCell>,
+    f: impl FnOnce(Value) -> Result<Value, RuntimeError>,
+) -> Result<(Value, Value), RuntimeError> {
+    let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+    let current = match guard.view() {
+        ValueView::Nil | ValueView::Package(_) => Value::int(0),
+        _ => guard.clone(),
+    };
+    let next = f(current.clone())?;
+    *guard = next.clone();
+    Ok((current, next))
+}
+
+pub(super) fn cas_retry_matches(expected_seen: &Value, latest_seen: &Value) -> bool {
+    match (expected_seen.view(), latest_seen.view()) {
+        (ValueView::Instance { id: a, .. }, ValueView::Instance { id: b, .. }) => a == b,
+        (ValueView::Array(a, ..), ValueView::Array(b, ..)) => crate::gc::Gc::ptr_eq(&a, &b),
+        (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
+        (ValueView::Seq(a), ValueView::Seq(b)) => std::sync::Arc::ptr_eq(&a, &b),
+        (ValueView::Slip(a), ValueView::Slip(b)) => a.same_storage(&b),
+        _ => expected_seen == latest_seen,
     }
 }
 

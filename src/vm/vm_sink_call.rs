@@ -48,7 +48,7 @@ impl Interpreter {
         // but R; $r`): rakudo does not sink a `Scalar` holding an `Iterable`
         // that a routine hands back, where a fresh one it `return`s is sunk
         // (#16522).
-        if Self::value_is_itemized_aggregate(&value) {
+        if value_is_itemized_aggregate(&value) {
             return false;
         }
         let name = code.constants[name_idx as usize].to_string_value();
@@ -82,52 +82,49 @@ impl Interpreter {
                     }
                 }
                 crate::runtime::lexical_imports::LexicalImport::Routine(def) => {
-                    Self::sinks_declared_result(&def)
+                    sinks_declared_result(&def)
                 }
             };
         }
         if let Some(def) = self.resolve_function(&name) {
-            return Self::sinks_declared_result(&def);
+            return sinks_declared_result(&def);
         }
         // A multi: the candidate that ran is not known here, so the result is
         // sunk when every candidate hands back a fresh value. A mixed set (one
         // `is rw` candidate) stays unsunk, the conservative answer.
         let candidates = self.resolve_all_multi_candidates(&name);
-        !candidates.is_empty()
-            && candidates
-                .iter()
-                .all(|def| Self::sinks_declared_result(def))
+        !candidates.is_empty() && candidates.iter().all(|def| sinks_declared_result(def))
     }
+}
 
-    /// Whether `value`, or the aggregate a mixin wraps, is an Array/List/Hash
-    /// carrying the item mark a `$` container gives it.
-    // Cost: O(m), m = nesting depth of mixins.
-    fn value_is_itemized_aggregate(value: &crate::value::Value) -> bool {
-        match value.view() {
-            ValueView::Mixin(inner, _) => Self::value_is_itemized_aggregate(inner),
-            ValueView::Array(_, kind) => kind.is_itemized(),
-            ValueView::Hash(_) => value.hash_is_itemized(),
-            // An Array/List/Hash subclass instance records the item mark as
-            // renderer metadata (`itemize_scalar_store_value`).
-            ValueView::Instance { attributes, .. } => attributes
-                .contains_key(crate::builtins::methods_0arg::raku_repr::RAKU_SCALAR_ITEMIZED_KEY),
-            _ => false,
-        }
+/// Whether `value`, or the aggregate a mixin wraps, is an Array/List/Hash
+/// carrying the item mark a `$` container gives it.
+// Cost: O(m), m = nesting depth of mixins.
+fn value_is_itemized_aggregate(value: &crate::value::Value) -> bool {
+    match value.view() {
+        ValueView::Mixin(inner, _) => value_is_itemized_aggregate(inner),
+        ValueView::Array(_, kind) => kind.is_itemized(),
+        ValueView::Hash(_) => value.hash_is_itemized(),
+        // An Array/List/Hash subclass instance records the item mark as
+        // renderer metadata (`itemize_scalar_store_value`).
+        ValueView::Instance { attributes, .. } => attributes
+            .contains_key(crate::builtins::methods_0arg::raku_repr::RAKU_SCALAR_ITEMIZED_KEY),
+        _ => false,
     }
+}
 
-    /// Whether a call of `def` hands its caller a fresh value (not a
-    /// container) that gets sunk.
-    // Cost: O(1) after the routine's body facts are computed once.
-    fn sinks_declared_result(def: &crate::ast::FunctionDef) -> bool {
-        !def.is_rw && {
-            let facts = Self::routine_body_facts(def);
-            !facts.uses_return_rw
-                && if def.is_raw {
-                    facts.result_is_fresh_call
-                } else {
-                    facts.result_is_decontainerized
-                }
-        }
+/// Whether a call of `def` hands its caller a fresh value (not a
+/// container) that gets sunk.
+// Cost: O(1) after the routine's body facts are computed once.
+fn sinks_declared_result(def: &crate::ast::FunctionDef) -> bool {
+    !def.is_rw && {
+        let facts = crate::runtime::Interpreter::routine_body_facts(def);
+        !facts.uses_return_rw
+            && if def.is_raw {
+                facts.result_is_fresh_call
+            } else {
+                facts.result_is_decontainerized
+            }
     }
 }
 
@@ -150,19 +147,10 @@ impl Interpreter {
             None => true,
             Some(name_idx) => {
                 self.module.lexical_fatal_mode
-                    || (!Self::sunk_require_is_quiet(code, name_idx)
+                    || (!sunk_require_is_quiet(code, name_idx)
                         && !self.sunk_call_result_is_block_container(code, name_idx))
             }
         }
-    }
-
-    /// Whether the sunk call is a `require` statement, whose `Failure` (a
-    /// computed `require ::($n)` of a module that declares no `$n`) stays
-    /// quiet in sink context as rakudo's does: only using the value, or a
-    /// `try` (`use fatal`), throws `No such symbol` (#22572).
-    // Cost: O(1), one constant read.
-    fn sunk_require_is_quiet(code: &CompiledCode, name_idx: u32) -> bool {
-        code.constants[name_idx as usize].to_string_value() == "require"
     }
 
     /// Whether a sunk statement call to the code variable `&name` hands back
@@ -190,4 +178,13 @@ impl Interpreter {
             && crate::runtime::utils::value_type_name(&callable) == "Block"
             && crate::ast::result_decont::block_result_is_container(&data.body)
     }
+}
+
+/// Whether the sunk call is a `require` statement, whose `Failure` (a
+/// computed `require ::($n)` of a module that declares no `$n`) stays
+/// quiet in sink context as rakudo's does: only using the value, or a
+/// `try` (`use fatal`), throws `No such symbol` (#22572).
+// Cost: O(1), one constant read.
+fn sunk_require_is_quiet(code: &CompiledCode, name_idx: u32) -> bool {
+    code.constants[name_idx as usize].to_string_value() == "require"
 }

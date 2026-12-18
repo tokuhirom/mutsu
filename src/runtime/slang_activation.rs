@@ -313,7 +313,7 @@ impl Interpreter {
             None => depth <= 1,
         };
         if !registers {
-            for role in Self::slang_handle_roles(grammar) {
+            for role in crate::runtime::slang_role_members::slang_handle_roles(grammar) {
                 for over in self.types.slang_role_rule_names(&role, SlangRoleKind::Grammar)? {
                     if let Some(keyword) = declarator_keyword(&over.name)
                         && delegates_to_package_def(over.body.as_deref())
@@ -349,7 +349,7 @@ impl Interpreter {
         ];
         for (handle, kind) in halves {
             let Some(handle) = handle else { continue };
-            for role in Self::slang_handle_roles(handle) {
+            for role in crate::runtime::slang_role_members::slang_handle_roles(handle) {
                 match kind {
                     SlangRoleKind::Grammar => self.regex_state.slang_grammar_roles.push(role.clone()),
                     SlangRoleKind::Actions => self.regex_state.slang_action_roles.push(role.clone()),
@@ -425,27 +425,26 @@ impl Interpreter {
     }
 }
 
-impl Interpreter {
-    /// `.^mixin(Role)` on a `Mutsu::Slang::*` handle: record the composition,
-    /// returning a new handle carrying the accumulated role set (ADR-0026
-    /// §2.2). Purely a recording — the role is never actually composed.
-    pub(crate) fn slang_handle_mixin(
-        class_name: &str,
-        attributes: &AttrMap,
-        extra_roles: &[Value],
-    ) -> Value {
-        let kind = attributes
-            .get("kind")
-            .map(Value::to_string_value)
-            .unwrap_or_else(|| "MAIN".to_string());
-        let mut roles: Vec<Value> = attributes
-            .get("roles")
-            .map(|r| match r.view() {
-                ValueView::Array(items, ..) => items.iter().cloned().collect(),
-                _ => Vec::new(),
-            })
-            .unwrap_or_default();
-        roles.extend(extra_roles.iter().cloned());
-        handle_instance(class_name, &kind, roles)
-    }
+
+/// `.^mixin(Role)` on a `Mutsu::Slang::*` handle: record the composition,
+/// returning a new handle carrying the accumulated role set (ADR-0026
+/// §2.2). Purely a recording — the role is never actually composed.
+pub(crate) fn slang_handle_mixin(
+    class_name: &str,
+    attributes: &AttrMap,
+    extra_roles: &[Value],
+) -> Value {
+    let kind = attributes
+        .get("kind")
+        .map(Value::to_string_value)
+        .unwrap_or_else(|| "MAIN".to_string());
+    let mut roles: Vec<Value> = attributes
+        .get("roles")
+        .map(|r| match r.view() {
+            ValueView::Array(items, ..) => items.iter().cloned().collect(),
+            _ => Vec::new(),
+        })
+        .unwrap_or_default();
+    roles.extend(extra_roles.iter().cloned());
+    handle_instance(class_name, &kind, roles)
 }

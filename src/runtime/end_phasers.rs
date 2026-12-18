@@ -134,25 +134,6 @@ impl Interpreter {
         }
     }
 
-    /// The value an unassigned lexical container of this sigil reads as: `Any`
-    /// for a `$` (and for a routine parameter that was never bound), an empty
-    /// `Array` for an `@`, an empty `Hash` for a `%`.
-    ///
-    /// rakudo answers `VMNull` for an uncalled routine's parameter — a raw NQP
-    /// null that explodes on any method call (`.defined` throws
-    /// `X::Method::NotFound ... for invocant of type 'VMNull'`). That is an
-    /// implementation artifact of its binder, not a Raku value; mutsu
-    /// deliberately answers `Any` there instead, which agrees with rakudo on
-    /// every *defined* question (`.defined` is `False` either way).
-    fn unassigned_lexical_value(name: &str) -> crate::value::Value {
-        match name.chars().next() {
-            Some('@') => crate::value::Value::real_array(Vec::new()),
-            Some('%') => crate::value::Value::hash(ValueMap::default()),
-            // Scalars are stored under their BARE name (no `$`), the same
-            // convention `Stmt::VarDecl::name` uses — see `push_lexical`.
-            _ => crate::value::Value::package(crate::symbol::wk::any()),
-        }
-    }
 
     /// Capture the current lexical scope into the pre-installed phaser slot
     /// for `end_index`, if there is one. Returns false when there is not (a
@@ -290,6 +271,26 @@ impl Interpreter {
 
 
 
+}
+
+/// The value an unassigned lexical container of this sigil reads as: `Any`
+/// for a `$` (and for a routine parameter that was never bound), an empty
+/// `Array` for an `@`, an empty `Hash` for a `%`.
+///
+/// rakudo answers `VMNull` for an uncalled routine's parameter — a raw NQP
+/// null that explodes on any method call (`.defined` throws
+/// `X::Method::NotFound ... for invocant of type 'VMNull'`). That is an
+/// implementation artifact of its binder, not a Raku value; mutsu
+/// deliberately answers `Any` there instead, which agrees with rakudo on
+/// every *defined* question (`.defined` is `False` either way).
+fn unassigned_lexical_value(name: &str) -> crate::value::Value {
+    match name.chars().next() {
+        Some('@') => crate::value::Value::real_array(Vec::new()),
+        Some('%') => crate::value::Value::hash(ValueMap::default()),
+        // Scalars are stored under their BARE name (no `$`), the same
+        // convention `Stmt::VarDecl::name` uses — see `push_lexical`.
+        _ => crate::value::Value::package(crate::symbol::wk::any()),
+    }
 }
 
 impl crate::runtime::control_state::ControlState {

@@ -99,7 +99,7 @@ fn user_new_shape_ok(def: &crate::runtime::MethodDef) -> bool {
                     && !crate::runtime::raw_invocant::param_is_raw_invocant(pd);
             }
             (pd.slurpy && pd.name == "%_" && pd.type_constraint.is_none())
-                || Interpreter::method_named_slurpy_light(pd)
+                || crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd)
         })
 }
 
@@ -212,7 +212,8 @@ impl Interpreter {
         let ValueView::Package(class_sym) = self.stack[target_idx].view() else {
             return None;
         };
-        let scan = Self::ctor_early_args_scan(&self.stack[target_idx + 1..], true)?;
+        let scan =
+            crate::vm::vm_ctor_arg_scan::ctor_early_args_scan(&self.stack[target_idx + 1..], true)?;
         let plan = self.user_new_lane_hit(class_sym)?;
         // The `Any` reading's rare type lookup (a type object or an object
         // argument), which needs `&mut self`.

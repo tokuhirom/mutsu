@@ -14,7 +14,7 @@ impl Interpreter {
         // A `submethod BUILD`/`TWEAK` run by the mixin can mutate a captured-outer
         // caller lexical (`my $n=0; role R { submethod TWEAK { $n++ } }; $x does
         // R`); see exec_does_op for why no whole-frame sync/snapshot is needed.
-        let attr_trait = Self::attribute_trait_target(&left);
+        let attr_trait = crate::vm::vm_mixin_does_ops::attribute_trait_target(&left);
         let composition_left = attr_trait
             .as_ref()
             .and_then(|key| {
@@ -36,7 +36,7 @@ impl Interpreter {
         }
         // BUILD submethods may have modified closure variables.
         self.apply_pending_caller_var_writeback(code);
-        let name = Self::const_str(code, name_idx).to_string();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // `Apple does R` on an ENUM KEY mutates the key's own binding, which lives
         // in the enum-key namespace, not under the plain `env` key (#7914 — that
         // key belongs to `$Apple`). Only a bareword target can name an enum key;
@@ -76,7 +76,7 @@ impl Interpreter {
         // `%!h does R` / `@!a does R` mixes the role into the attribute's own
         // container, which lives in `self`'s attribute cell, not in `env`
         // (#16014): publish it there so a later `%!h = ...` sees the role.
-        if Self::is_array_hash_attr_twigil(&name) {
+        if crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(&name) {
             self.write_self_attr_cell(&name, stored.clone());
         }
         self.set_env_with_main_alias(&name, stored.clone());

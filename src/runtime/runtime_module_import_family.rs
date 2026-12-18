@@ -284,7 +284,7 @@ impl Interpreter {
             plain_operator_bound = true;
         }
         if !plain_operator_bound
-            && (!name.contains(":<") || Self::lexically_bindable_operator(name))
+            && (!name.contains(":<") || crate::runtime::lexical_imports::lexically_bindable_operator(name))
             && (!imported_proto || bodied_proto)
             && !exported_method_candidates
             && let [(key, def)] = function_entries.as_slice()
@@ -326,7 +326,7 @@ impl Interpreter {
             // (`is assoc<list>`) infix reads.
             ((!is_operator && !name.contains(":<"))
                 || crate::lexical_builtin_op::binds_lexically(name)
-                || (Self::lexically_bindable_operator(name)
+                || (crate::runtime::lexical_imports::lexically_bindable_operator(name)
                     && self.import_runs_in_open_block()))
                 && !exported_method_candidates
                 && self.bind_family_lexically(name, &function_entries, proto_def.as_deref())

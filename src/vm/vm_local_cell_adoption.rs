@@ -80,42 +80,6 @@ impl Interpreter {
         }
     }
 
-    /// The slot a `:=` source named `name` lives in. The compiler's own
-    /// resolution (`varref_slot`, `u32::MAX` meaning "not a local here") wins
-    /// whenever it names a slot called `name`: under shadow slots two slots
-    /// share a name, and the by-name fallback (the last such slot) can be a
-    /// sibling block's dead variable rather than the visible one, which left
-    /// the visible slot without the cell its env entry names.
-    // Cost: O(1) with a compiler slot, else O(l), l = the chunk's locals.
-    pub(super) fn bind_source_local_slot(
-        code: &CompiledCode,
-        compiled_slot: Option<u32>,
-        name: &str,
-    ) -> Option<usize> {
-        compiled_slot
-            .map(|s| s as usize)
-            .filter(|&s| code.locals.get(s).is_some_and(|n| n == name))
-            .or_else(|| code.locals.iter().rposition(|n| n == name))
-    }
-
-    /// Whether the bind source `name` is a private aggregate attribute
-    /// (`@!x` / `%!x`) this frame addresses through its attribute slot
-    /// (ADR-18356 D2). Such a source's container is `self`'s attribute, which
-    /// the source read has just refreshed into the slot: it is never found by
-    /// name in the env chain. A callee's env is a scoped child of its
-    /// caller's, so a by-name probe there answers the CALLER's binding of the
-    /// same spelling -- another invocant's attribute when the caller is a
-    /// method of the same class that bound it (`my @p := @!p` in both).
-    // Cost: O(l), l = the chunk's locals (the by-name slot fallback).
-    pub(super) fn bind_source_is_attr_slot(
-        code: &CompiledCode,
-        compiled_slot: Option<u32>,
-        name: &str,
-    ) -> bool {
-        Self::bind_source_local_slot(code, compiled_slot, name)
-            .is_some_and(|idx| code.is_private_aggregate_attr_slot(idx))
-    }
-
     /// Restore the env/slot invariant for slot `idx` after a by-name write
     /// stored a plain value into it: if this frame's overlay still holds a
     /// container for the slot's symbol, the slot takes that container. This
@@ -159,4 +123,40 @@ impl Interpreter {
             _ => None,
         }
     }
+}
+
+/// The slot a `:=` source named `name` lives in. The compiler's own
+/// resolution (`varref_slot`, `u32::MAX` meaning "not a local here") wins
+/// whenever it names a slot called `name`: under shadow slots two slots
+/// share a name, and the by-name fallback (the last such slot) can be a
+/// sibling block's dead variable rather than the visible one, which left
+/// the visible slot without the cell its env entry names.
+// Cost: O(1) with a compiler slot, else O(l), l = the chunk's locals.
+pub(super) fn bind_source_local_slot(
+    code: &CompiledCode,
+    compiled_slot: Option<u32>,
+    name: &str,
+) -> Option<usize> {
+    compiled_slot
+        .map(|s| s as usize)
+        .filter(|&s| code.locals.get(s).is_some_and(|n| n == name))
+        .or_else(|| code.locals.iter().rposition(|n| n == name))
+}
+
+/// Whether the bind source `name` is a private aggregate attribute
+/// (`@!x` / `%!x`) this frame addresses through its attribute slot
+/// (ADR-18356 D2). Such a source's container is `self`'s attribute, which
+/// the source read has just refreshed into the slot: it is never found by
+/// name in the env chain. A callee's env is a scoped child of its
+/// caller's, so a by-name probe there answers the CALLER's binding of the
+/// same spelling -- another invocant's attribute when the caller is a
+/// method of the same class that bound it (`my @p := @!p` in both).
+// Cost: O(l), l = the chunk's locals (the by-name slot fallback).
+pub(super) fn bind_source_is_attr_slot(
+    code: &CompiledCode,
+    compiled_slot: Option<u32>,
+    name: &str,
+) -> bool {
+    bind_source_local_slot(code, compiled_slot, name)
+        .is_some_and(|idx| code.is_private_aggregate_attr_slot(idx))
 }

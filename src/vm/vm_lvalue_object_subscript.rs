@@ -19,7 +19,7 @@
 //!
 //! The *shape of the returned value* is the discriminator, not a declaration
 //! probe: an accessor that is not rw-capable is compiled without an rw tail and
-//! returns a plain value, so [`Interpreter::lvalue_object_step_container`]
+//! returns a plain value, so [`crate::vm::vm_lvalue_object_subscript::lvalue_object_step_container`]
 //! answers `None` and every caller keeps its previous behaviour.
 
 use super::*;
@@ -88,68 +88,9 @@ impl Interpreter {
             {
                 return Ok(Some(fetched));
             }
-            return Ok(Self::lvalue_object_step_container(
-                &fetched,
-                next_positional,
-            ));
+            return Ok(lvalue_object_step_container(&fetched, next_positional));
         }
-        Ok(Self::lvalue_object_step_container(
-            &returned,
-            next_positional,
-        ))
-    }
-
-    /// The Array/Hash a deeper subscript must walk, given the value an object's
-    /// `AT-KEY`/`AT-POS` returned.
-    ///
-    /// A **location** (a `ContainerRef` cell, or a `HashEntryRef` token for a
-    /// key/index that does not exist yet) that already holds a container hands
-    /// that container back — it shares its `Gc` node with the object's own
-    /// storage, so a write through it reaches the object with no write-back. An
-    /// **empty** location autovivifies a container of the kind the next step
-    /// addresses and installs it, which is what makes `$q<new>[0] = 9` grow
-    /// `{new => [9]}` the way raku does.
-    ///
-    /// An accessor that is **not** rw-capable returns no location at all — but
-    /// when what it returns *is* a container, that container is the object's own
-    /// (a method return shares its `Gc` node, and raku likewise mutates the
-    /// returned `Array`/`Hash` object in place), so it is handed back too.
-    ///
-    /// Everything else answers `None` and the caller keeps its previous
-    /// behaviour. In particular a location holding a defined non-container is
-    /// what raku rejects outright ("Cannot modify an immutable Int") —
-    /// vivifying over real data would be worse than doing nothing.
-    pub(crate) fn lvalue_object_step_container(
-        step: &Value,
-        next_positional: bool,
-    ) -> Option<Value> {
-        match step.view() {
-            ValueView::ContainerRef(cell) => {
-                let held = cell.load();
-                if let Some(container) = Self::held_container(&held) {
-                    return Some(container);
-                }
-                if crate::value::is_container_hole(&held) {
-                    let fresh = Self::fresh_autoviv_container(next_positional);
-                    Value::store_through_cell(&cell, &fresh);
-                    return Some(fresh.descalarize().clone());
-                }
-                None
-            }
-            ValueView::HashEntryRef { .. } => {
-                let held = step.hash_entry_read();
-                if let Some(container) = Self::held_container(&held) {
-                    return Some(container);
-                }
-                if crate::value::is_container_hole(&held) {
-                    let fresh = Self::fresh_autoviv_container(next_positional);
-                    step.hash_entry_write(fresh.clone());
-                    return Some(fresh.descalarize().clone());
-                }
-                None
-            }
-            _ => Self::held_container(step),
-        }
+        Ok(lvalue_object_step_container(&returned, next_positional))
     }
 
     /// The container an element store through a LOCATION an rw method handed
@@ -166,18 +107,11 @@ impl Interpreter {
         if matches!(
             step.view(),
             ValueView::HashEntryRef { .. } | ValueView::ContainerRef(_)
-        ) && let Some(container) = Self::lvalue_object_step_container(&step, next_positional)
+        ) && let Some(container) = lvalue_object_step_container(&step, next_positional)
         {
             return (container, true);
         }
         (step, false)
-    }
-
-    /// The Array/Hash inside a location's held value, looking through the
-    /// `Scalar` an itemized element store leaves behind.
-    pub(crate) fn held_container(held: &Value) -> Option<Value> {
-        let bare = held.descalarize();
-        matches!(bare.view(), ValueView::Array(..) | ValueView::Hash(..)).then(|| bare.clone())
     }
 
     /// Read an index-assignment root through any `:=` cell / itemizing `Scalar`,
@@ -204,4 +138,61 @@ impl Interpreter {
             },
         )
     }
+}
+
+/// The Array/Hash a deeper subscript must walk, given the value an object's
+/// `AT-KEY`/`AT-POS` returned.
+///
+/// A **location** (a `ContainerRef` cell, or a `HashEntryRef` token for a
+/// key/index that does not exist yet) that already holds a container hands
+/// that container back — it shares its `Gc` node with the object's own
+/// storage, so a write through it reaches the object with no write-back. An
+/// **empty** location autovivifies a container of the kind the next step
+/// addresses and installs it, which is what makes `$q<new>[0] = 9` grow
+/// `{new => [9]}` the way raku does.
+///
+/// An accessor that is **not** rw-capable returns no location at all — but
+/// when what it returns *is* a container, that container is the object's own
+/// (a method return shares its `Gc` node, and raku likewise mutates the
+/// returned `Array`/`Hash` object in place), so it is handed back too.
+///
+/// Everything else answers `None` and the caller keeps its previous
+/// behaviour. In particular a location holding a defined non-container is
+/// what raku rejects outright ("Cannot modify an immutable Int") —
+/// vivifying over real data would be worse than doing nothing.
+pub(crate) fn lvalue_object_step_container(step: &Value, next_positional: bool) -> Option<Value> {
+    match step.view() {
+        ValueView::ContainerRef(cell) => {
+            let held = cell.load();
+            if let Some(container) = held_container(&held) {
+                return Some(container);
+            }
+            if crate::value::is_container_hole(&held) {
+                let fresh = crate::runtime::Interpreter::fresh_autoviv_container(next_positional);
+                Value::store_through_cell(&cell, &fresh);
+                return Some(fresh.descalarize().clone());
+            }
+            None
+        }
+        ValueView::HashEntryRef { .. } => {
+            let held = step.hash_entry_read();
+            if let Some(container) = held_container(&held) {
+                return Some(container);
+            }
+            if crate::value::is_container_hole(&held) {
+                let fresh = crate::runtime::Interpreter::fresh_autoviv_container(next_positional);
+                step.hash_entry_write(fresh.clone());
+                return Some(fresh.descalarize().clone());
+            }
+            None
+        }
+        _ => held_container(step),
+    }
+}
+
+/// The Array/Hash inside a location's held value, looking through the
+/// `Scalar` an itemized element store leaves behind.
+pub(crate) fn held_container(held: &Value) -> Option<Value> {
+    let bare = held.descalarize();
+    matches!(bare.view(), ValueView::Array(..) | ValueView::Hash(..)).then(|| bare.clone())
 }

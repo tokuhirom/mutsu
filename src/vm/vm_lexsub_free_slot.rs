@@ -98,7 +98,7 @@ impl Interpreter {
             return Ok(None);
         };
         let val = binding.deref_clone();
-        if !Self::lex_free_servable(&val, kind) {
+        if !lex_free_servable(&val, kind) {
             return Ok(None);
         }
         #[cfg(debug_assertions)]
@@ -171,7 +171,7 @@ impl Interpreter {
         // Borrowed, not cloned: only the content leaves the slot.
         self.lex_free_slot_served(code, slot, name_idx, kind)
             .then(|| self.locals[slot as usize].deref_clone())
-            .filter(|val| Self::lex_free_servable(val, kind))
+            .filter(|val| lex_free_servable(val, kind))
     }
 
     /// The first read of a call of an enclosing scope's sigil-less constant:
@@ -187,10 +187,10 @@ impl Interpreter {
         ip: &mut usize,
     ) -> Result<(), RuntimeError> {
         self.exec_get_global_op(code, name_idx, ip)?;
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if self.lex_free_guards_hold(name, LexFreeKind::Constant)
             && let Some(val) = self.stack.last()
-            && Self::lex_free_servable(val, LexFreeKind::Constant)
+            && lex_free_servable(val, LexFreeKind::Constant)
         {
             let val = val.clone();
             if let Some(entry) = self.locals.get_mut(slot as usize) {
@@ -237,7 +237,7 @@ impl Interpreter {
         if !self.lexicals.atomic_var_seen() && !self.topic_state.any_loop_param_active() {
             return true;
         }
-        self.lex_free_guards_hold(Self::const_str(code, name_idx), kind)
+        self.lex_free_guards_hold(crate::vm::vm_value_helpers::const_str(code, name_idx), kind)
     }
 
     /// The by-name read `kind` stands for.
@@ -255,25 +255,6 @@ impl Interpreter {
             }
             LexFreeKind::Array => self.exec_get_array_var_op(code, name_idx, ip),
             LexFreeKind::Hash => self.exec_get_hash_var_op(code, name_idx, ip),
-        }
-    }
-
-    /// Whether a binding's content is what the by-name read of `kind` pushes
-    /// unchanged: not Nil (the chain's type-object default owns it), not a
-    /// lazy thunk (the chain forces it), not a further cell, and for an
-    /// aggregate the plain container the by-name opcode passes through.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn lex_free_servable(val: &Value, kind: LexFreeKind) -> bool {
-        if val.is_nil() || val.is_lazy_thunk_value() || val.is_container_ref() {
-            return false;
-        }
-        match kind {
-            LexFreeKind::Scalar | LexFreeKind::Constant => true,
-            LexFreeKind::Array => {
-                matches!(val.as_array(), Some((_, k)) if !k.is_itemized())
-            }
-            LexFreeKind::Hash => val.is_hash_view(),
         }
     }
 
@@ -296,7 +277,7 @@ impl Interpreter {
         name_idx: u32,
         kind: LexFreeKind,
     ) -> Option<Value> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let name_sym = code.const_sym(name_idx);
         if !self.lex_free_guards_hold(name, kind)
             || code.free_var_rebinds.contains(&name_sym)
@@ -358,8 +339,27 @@ impl Interpreter {
         debug_assert!(
             by_name.same_binding(direct),
             "GetLexFree: the alias of `{}` is not what the by-name read answers",
-            Self::const_str(code, name_idx)
+            crate::vm::vm_value_helpers::const_str(code, name_idx)
         );
         Ok(())
+    }
+}
+
+/// Whether a binding's content is what the by-name read of `kind` pushes
+/// unchanged: not Nil (the chain's type-object default owns it), not a
+/// lazy thunk (the chain forces it), not a further cell, and for an
+/// aggregate the plain container the by-name opcode passes through.
+// Cost: O(1).
+#[inline]
+pub(super) fn lex_free_servable(val: &Value, kind: LexFreeKind) -> bool {
+    if val.is_nil() || val.is_lazy_thunk_value() || val.is_container_ref() {
+        return false;
+    }
+    match kind {
+        LexFreeKind::Scalar | LexFreeKind::Constant => true,
+        LexFreeKind::Array => {
+            matches!(val.as_array(), Some((_, k)) if !k.is_itemized())
+        }
+        LexFreeKind::Hash => val.is_hash_view(),
     }
 }

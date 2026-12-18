@@ -7,19 +7,6 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// Whether [`Self::publish_class_body_op`] diffs the routine keys for
-    /// `op`: a `sub`, or a `use`/`import` that may install class-scoped subs.
-    // Cost: O(1).
-    pub(super) fn class_body_op_publishes_routines(op: &crate::opcode::ClassBodyOp) -> bool {
-        matches!(
-            op,
-            crate::opcode::ClassBodyOp::ClassSub { .. }
-                | crate::opcode::ClassBodyOp::Other {
-                    raw: Stmt::Use { .. } | Stmt::Import { .. },
-                    ..
-                }
-        )
-    }
 
     /// Publish what body op `op` added to the class `cx.name`: the routines a
     /// class-body `sub` or `use` registered under the class package, and the
@@ -128,4 +115,18 @@ impl Interpreter {
         self.types.registry_mut()
             .sync_accessor_entries(Symbol::intern(cx.name));
     }
+}
+
+/// Whether [`crate::runtime::Interpreter::publish_class_body_op`] diffs the routine keys for
+/// `op`: a `sub`, or a `use`/`import` that may install class-scoped subs.
+// Cost: O(1).
+pub(super) fn class_body_op_publishes_routines(op: &crate::opcode::ClassBodyOp) -> bool {
+    matches!(
+        op,
+        crate::opcode::ClassBodyOp::ClassSub { .. }
+            | crate::opcode::ClassBodyOp::Other {
+                raw: Stmt::Use { .. } | Stmt::Import { .. },
+                ..
+            }
+    )
 }

@@ -315,7 +315,7 @@ impl Interpreter {
         // CARRIER: the runtime entry answers native routines and resolves
         // dynamic names such as EVAL and pseudo-packages. Once it selects a
         // Raku routine, that routine runs through the compiled call entry.
-        if Self::is_interpreter_carrier_function(name) {
+        if is_interpreter_carrier_function(name) {
             crate::vm::vm_stats::record_function_carrier(name);
         } else {
             crate::vm::vm_stats::record_function_fallback(name);
@@ -942,41 +942,41 @@ impl Interpreter {
         }
         false
     }
+}
 
-    /// Whether a name that reaches the interpreter does so as a *carrier* rather
-    /// than as a tree-walk fallback. `EVAL`/`EVALFILE` compile their source to
-    /// bytecode and run it on a sub-Interpreter (`eval_block_value` -> `run_compiled_block`);
-    /// pseudo-package reads (`CALLER::`/`OUTER::`/`SETTING::`/`DYNAMIC::`) are
-    /// reflective env lookups. Neither tree-walks user code, so they are counted
-    /// in a separate stats bucket (lever A). The remaining coupling — that the
-    /// shared env/classes/roles registries are owned by the `Interpreter` struct
-    /// — is a lever B (state ownership) concern, not a dispatch fallback.
-    ///
-    /// The re-dispatch primitives (`samewith`/`callsame`/`nextsame`/`callwith`/
-    /// `nextwith`/`nextcallee`/`lastcall`) are carriers too: each re-enters normal
-    /// dispatch (`call_function` / `call_sub_value` / `call_method_with_values`) to
-    /// run the *next / same* candidate, and that candidate body runs **compiled**
-    /// (function OTF and method-execution are both VM-native — ledger §D). So the
-    /// interpreter carries the re-dispatch primitive but does not tree-walk the
-    /// user code it redispatches to; counting them as tree-walk fallbacks overstated
-    /// the §2 function-fallback metric.
-    pub(super) fn is_interpreter_carrier_function(name: &str) -> bool {
-        matches!(
-            name,
-            "EVAL"
-                | "EVALFILE"
-                | "samewith"
-                | "callsame"
-                | "nextsame"
-                | "callwith"
-                | "nextwith"
-                | "nextcallee"
-                | "lastcall"
-        ) || name.contains("SETTING::")
-            || name.contains("OUTER::")
-            || name.contains("CALLER::")
-            || name.contains("DYNAMIC::")
-    }
+/// Whether a name that reaches the interpreter does so as a *carrier* rather
+/// than as a tree-walk fallback. `EVAL`/`EVALFILE` compile their source to
+/// bytecode and run it on a sub-Interpreter (`eval_block_value` -> `run_compiled_block`);
+/// pseudo-package reads (`CALLER::`/`OUTER::`/`SETTING::`/`DYNAMIC::`) are
+/// reflective env lookups. Neither tree-walks user code, so they are counted
+/// in a separate stats bucket (lever A). The remaining coupling — that the
+/// shared env/classes/roles registries are owned by the `Interpreter` struct
+/// — is a lever B (state ownership) concern, not a dispatch fallback.
+///
+/// The re-dispatch primitives (`samewith`/`callsame`/`nextsame`/`callwith`/
+/// `nextwith`/`nextcallee`/`lastcall`) are carriers too: each re-enters normal
+/// dispatch (`call_function` / `call_sub_value` / `call_method_with_values`) to
+/// run the *next / same* candidate, and that candidate body runs **compiled**
+/// (function OTF and method-execution are both VM-native — ledger §D). So the
+/// interpreter carries the re-dispatch primitive but does not tree-walk the
+/// user code it redispatches to; counting them as tree-walk fallbacks overstated
+/// the §2 function-fallback metric.
+pub(super) fn is_interpreter_carrier_function(name: &str) -> bool {
+    matches!(
+        name,
+        "EVAL"
+            | "EVALFILE"
+            | "samewith"
+            | "callsame"
+            | "nextsame"
+            | "callwith"
+            | "nextwith"
+            | "nextcallee"
+            | "lastcall"
+    ) || name.contains("SETTING::")
+        || name.contains("OUTER::")
+        || name.contains("CALLER::")
+        || name.contains("DYNAMIC::")
 }
 
 #[cfg(test)]
@@ -988,19 +988,17 @@ mod tests {
         // EVAL/EVALFILE compile to bytecode and run on a sub-Interpreter; pseudo-package
         // reads are reflective env lookups. Both enter the interpreter as a
         // carrier, so they are classified out of the tree-walk fallback metric.
-        assert!(Interpreter::is_interpreter_carrier_function("EVAL"));
-        assert!(Interpreter::is_interpreter_carrier_function("EVALFILE"));
-        assert!(Interpreter::is_interpreter_carrier_function(
-            "Foo::CALLER::bar"
-        ));
-        assert!(Interpreter::is_interpreter_carrier_function("OUTER::x"));
-        assert!(Interpreter::is_interpreter_carrier_function("SETTING::y"));
-        assert!(Interpreter::is_interpreter_carrier_function("DYNAMIC::z"));
+        assert!(is_interpreter_carrier_function("EVAL"));
+        assert!(is_interpreter_carrier_function("EVALFILE"));
+        assert!(is_interpreter_carrier_function("Foo::CALLER::bar"));
+        assert!(is_interpreter_carrier_function("OUTER::x"));
+        assert!(is_interpreter_carrier_function("SETTING::y"));
+        assert!(is_interpreter_carrier_function("DYNAMIC::z"));
 
         // Genuine user/builtin subs are real fallbacks when they reach the
         // interpreter, not carriers.
-        assert!(!Interpreter::is_interpreter_carrier_function("say"));
-        assert!(!Interpreter::is_interpreter_carrier_function("my-sub"));
-        assert!(!Interpreter::is_interpreter_carrier_function("evaluate"));
+        assert!(!is_interpreter_carrier_function("say"));
+        assert!(!is_interpreter_carrier_function("my-sub"));
+        assert!(!is_interpreter_carrier_function("evaluate"));
     }
 }

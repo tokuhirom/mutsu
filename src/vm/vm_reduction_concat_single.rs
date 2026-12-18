@@ -42,7 +42,7 @@ impl Interpreter {
         // The Blob test is on the ELEMENT, not the whole operand:
         // `my @chunks = Blob.new; [~] @chunks` arrives with an Array operand
         // holding one Blob, which must not be stringified.
-        if Self::value_is_buf(&list[0]) {
+        if crate::vm::vm_misc_reduction_exec::value_is_buf(&list[0]) {
             return Ok(None);
         }
         let v = self.reduction_step_with_args(

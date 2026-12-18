@@ -153,7 +153,7 @@ impl Interpreter {
         // registry entry its `does R` names: never a same-named lexical role
         // the running scope binds (`my role R` in the block that first calls a
         // method on the outer `R`, #18233).
-        let pun_source = Self::plain_role_pun_source(name);
+        let pun_source = crate::runtime::role_plain_pun::plain_role_pun_source(name);
         let resolve_header_parent = |p: &String| {
             let p = strip_colons(p);
             if pun_source == Some(p.as_str()) {

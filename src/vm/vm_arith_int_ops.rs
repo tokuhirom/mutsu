@@ -23,34 +23,6 @@ impl Interpreter {
         Ok(())
     }
 
-    fn is_xx_reeval_thunk(data: &crate::value::SubData) -> bool {
-        if !data.params.is_empty()
-            || !data.param_defs.is_empty()
-            || !data.assumed_positional.is_empty()
-            || !data.assumed_named.is_empty()
-            || data.body.len() != 1
-        {
-            return false;
-        }
-        match &data.body[0] {
-            crate::ast::Stmt::Expr(expr) => matches!(
-                expr,
-                crate::ast::Expr::Call { .. }
-                    | crate::ast::Expr::MethodCall { .. }
-                    | crate::ast::Expr::DynamicMethodCall { .. }
-                    | crate::ast::Expr::HyperMethodCall { .. }
-                    | crate::ast::Expr::HyperMethodCallDynamic { .. }
-                    | crate::ast::Expr::CallOn { .. }
-                    | crate::ast::Expr::Block(_)
-                    | crate::ast::Expr::DoBlock { .. }
-                    | crate::ast::Expr::AnonSub { .. }
-                    | crate::ast::Expr::AnonSubParams { .. }
-                    | crate::ast::Expr::Lambda { .. }
-            ),
-            _ => false,
-        }
-    }
-
     /// Fast path for `@var.shift xx N` and `@var.pop xx N`.
     /// Drains N elements in bulk instead of running a thunk N times.
     fn try_bulk_shift_pop(
@@ -419,7 +391,7 @@ impl Interpreter {
             ValueView::WeakSub(weak) => weak.upgrade(),
             _ => None,
         };
-        if let Some(data) = thunk.filter(|data| Self::is_xx_reeval_thunk(data.as_ref()))
+        if let Some(data) = thunk.filter(|data| is_xx_reeval_thunk(data.as_ref()))
             && let ValueView::Int(n) = right.view()
         {
             let n = n.max(0) as usize;
@@ -454,5 +426,33 @@ impl Interpreter {
         };
         self.stack.push(composed);
         Ok(())
+    }
+}
+
+fn is_xx_reeval_thunk(data: &crate::value::SubData) -> bool {
+    if !data.params.is_empty()
+        || !data.param_defs.is_empty()
+        || !data.assumed_positional.is_empty()
+        || !data.assumed_named.is_empty()
+        || data.body.len() != 1
+    {
+        return false;
+    }
+    match &data.body[0] {
+        crate::ast::Stmt::Expr(expr) => matches!(
+            expr,
+            crate::ast::Expr::Call { .. }
+                | crate::ast::Expr::MethodCall { .. }
+                | crate::ast::Expr::DynamicMethodCall { .. }
+                | crate::ast::Expr::HyperMethodCall { .. }
+                | crate::ast::Expr::HyperMethodCallDynamic { .. }
+                | crate::ast::Expr::CallOn { .. }
+                | crate::ast::Expr::Block(_)
+                | crate::ast::Expr::DoBlock { .. }
+                | crate::ast::Expr::AnonSub { .. }
+                | crate::ast::Expr::AnonSubParams { .. }
+                | crate::ast::Expr::Lambda { .. }
+        ),
+        _ => false,
     }
 }
