@@ -149,9 +149,19 @@ impl Interpreter {
             None => true,
             Some(name_idx) => {
                 self.module.lexical_fatal_mode
-                    || !self.sunk_call_result_is_block_container(code, name_idx)
+                    || (!Self::sunk_require_is_quiet(code, name_idx)
+                        && !self.sunk_call_result_is_block_container(code, name_idx))
             }
         }
+    }
+
+    /// Whether the sunk call is a `require` statement, whose `Failure` (a
+    /// computed `require ::($n)` of a module that declares no `$n`) stays
+    /// quiet in sink context as rakudo's does: only using the value, or a
+    /// `try` (`use fatal`), throws `No such symbol` (#22572).
+    // Cost: O(1), one constant read.
+    fn sunk_require_is_quiet(code: &CompiledCode, name_idx: u32) -> bool {
+        code.constants[name_idx as usize].to_string_value() == "require"
     }
 
     /// Whether a sunk statement call to the code variable `&name` hands back
