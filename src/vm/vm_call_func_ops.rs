@@ -2918,11 +2918,17 @@ impl Interpreter {
                     // for the type-keyed multi light call, which then skips
                     // the proto's signature match as well (#22600).
                     if !call_has_named
-                        && self
-                            .resolve_proto_function_memoized(name)
-                            .is_some_and(|proto| !self.def_has_value_dependent_param(&proto))
+                        && let Some(proto) = self.resolve_proto_function_memoized(name)
+                        && !self.def_has_value_dependent_param(&proto)
                     {
-                        self.note_multi_light_def_call(code, (name, name_sym), &args, &def, site);
+                        self.note_multi_light_def_call(
+                            code,
+                            (name, name_sym),
+                            &args,
+                            &def,
+                            Some(proto),
+                            site,
+                        );
                     }
                     if !call_has_named
                         && let Some(result) = self.try_trivial_proto_winner_light(
@@ -3022,6 +3028,7 @@ impl Interpreter {
                                 (name, name_sym),
                                 &args,
                                 &def,
+                                None,
                                 site,
                             );
                         }

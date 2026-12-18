@@ -26,6 +26,10 @@ pub(crate) struct MultiLightWinner {
     /// `compiled_fns` does not hold (a mainline multi resolved through the
     /// registry, #22600). `None` = look `key` up in the caller's table.
     pub(crate) body: Option<Arc<CompiledFunction>>,
+    /// The `{*}` proto the winner was resolved through, which a lexical scope
+    /// can shadow without moving the family's generation: a hit is served
+    /// only while the same proto is the visible one (#22600).
+    pub(crate) proto: Option<Arc<FunctionDef>>,
 }
 
 /// `multi_plan_light_cache`'s entry: a value-dependent multi family's keyed
