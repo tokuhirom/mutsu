@@ -9354,6 +9354,10 @@ pub struct ArgSourceDecode {
     pub slots: Vec<(Symbol, u32)>,
     /// Whether any argument is written `|EXPR` (then the arguments spread).
     pub has_slip: bool,
+    /// `names` with every entry that names one of `slots` dropped: the list a
+    /// call passes when all its slotted sources are readonly bindings (the
+    /// usual `$o.m($_)` in a `for` loop), built once instead of per call.
+    pub names_without_slotted: std::sync::OnceLock<std::sync::Arc<Vec<Option<String>>>>,
 }
 
 /// [`CompiledCode::arg_source_decodes`]: one lazily-filled slot per constant.

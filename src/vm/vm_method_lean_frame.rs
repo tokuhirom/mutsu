@@ -428,7 +428,7 @@ impl Interpreter {
         }
 
         let class_val = Value::package(owner_sym);
-        self.inject_class_body_statics(owner_class);
+        self.inject_class_body_statics_sym(owner_sym);
         self.insert_fast_param_values_by_name(
             &param_values,
             method_def,
