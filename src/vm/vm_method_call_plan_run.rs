@@ -237,6 +237,7 @@ impl Interpreter {
                 can_skip_merge: plan.can_skip_merge,
                 slot_body: plan.slot_body.as_deref(),
                 slot_overlay: plan.slot_overlay,
+                slot_marks_params: plan.slot_marks_params,
                 attr_slots: None,
             };
             if plan.slot_frame

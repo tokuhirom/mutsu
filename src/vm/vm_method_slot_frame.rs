@@ -115,6 +115,11 @@ fn slot_frame_ops_ok_reporting(
         OpCode::GetLocal(idx) => {
             cc.local_read_plain(*idx as usize) || slot_attr_read(cc, *idx as usize)
         }
+        // A parameter's value, wrapped readonly for its caller: reads the
+        // slot and the routine stack, no name.
+        OpCode::ReadonlyParamLocal(idx) => {
+            is_param_slot(*idx) && cc.local_read_plain(*idx as usize)
+        }
         // A method call on a stack value with no arguments (`($r * 4).Int`):
         // like an arithmetic op on an object, it may run user code, which
         // builds its own frame over the unchanged caller env. With no
@@ -122,11 +127,12 @@ fn slot_frame_ops_ok_reporting(
         // readonly parameter can be bound `is rw` (ADR-18393 D2
         // `READONLY_OBS`). With arguments, the same holds as long as every
         // argument is a temporary the body computed (`$a + 1`, a constant),
-        // never a slot's own value: `call_args_are_temporaries` below.
+        // never a local's own value: `call_arg_kinds` below.
+        // Arguments that are a parameter's own value are admitted by
+        // `call_arg_kinds`, which has the frame mark those parameters
+        // readonly (ADR-22636 D5).
         OpCode::CallMethod {
-            modifier_idx: None,
-            arg_sources_idx: None,
-            ..
+            modifier_idx: None, ..
         } => true,
         // The same call on one of this method's parameters (`$s.chars`) or
         // on the invocant (`self.describe()`).
@@ -137,23 +143,45 @@ fn slot_frame_ops_ok_reporting(
         // parameter's value it is, which never reaches the by-name machinery.
         // `.VAR` asks about the variable itself and keeps the lean frame
         // (#19266).
+        // A private call on the invocant (`self!m(...)`): the invocant is a
+        // readonly binding nothing may rebind, as a parameter is. The slot
+        // body keeps it a `CallMethodMut`, whose private dispatch arm sees a
+        // wrap of the private method.
+        OpCode::CallMethodMut {
+            target_slot: Some(slot),
+            modifier_idx: Some(modifier),
+            quoted: false,
+            named_spec_idx: None,
+            ..
+        } => {
+            matches!(plan.locals.get(*slot as usize), Some(LocalInit::Invocant))
+                && cc.const_sym(*modifier) == crate::sym!("!")
+        }
         OpCode::CallMethodMut {
             name_idx,
             target_slot: Some(slot),
             modifier_idx: None,
             quoted: false,
-            arg_sources_idx: None,
             named_spec_idx: None,
+            arg_sources_idx,
             ..
         } => {
             let name = cc.const_sym(*name_idx);
-            (is_param_slot(*slot) && name != crate::sym!("VAR"))
+            // A container-protocol method (`BIND-KEY`, `push`, ...) on an
+            // `is Hash`/`is Array` instance is delegated to its storage only
+            // by `CallMethodMut`'s own arm, which the `CallMethod` of the
+            // slot body would not reach.
+            (is_param_slot(*slot)
+                && name != crate::sym!("VAR")
+                && !container_protocol_method(name.as_str()))
                 // A query on a scalar attribute (`$!text.defined`): the slot
                 // body reads the attribute through its site and calls the
                 // method on the value. These built-in queries never rebind
                 // their receiver, so `CallMethodMut`'s by-name write-back has
                 // nothing to do; any other name keeps the lean frame.
-                || (slot_attr_read(cc, *slot as usize) && attr_query_name(name))
+                || (arg_sources_idx.is_none()
+                    && slot_attr_read(cc, *slot as usize)
+                    && attr_query_name(name))
         }
         _ => false,
     };
@@ -163,7 +191,7 @@ fn slot_frame_ops_ok_reporting(
     // candidate, a `.Numeric`/`.Str`/`.Bool`), which builds its own frame
     // over the unchanged caller env. Their jumps must land forward inside
     // the body (`forward_target`), which keeps the stack model of
-    // `call_args_are_temporaries` a single pass. `return` is caught by the
+    // `call_arg_kinds` a single pass. `return` is caught by the
     // shared body loop for this frame's callable id; its one by-name read, a
     // lexically rebound `&return`, is refused per call
     // (`slot_frame_entry_ok`). Every other class keeps the lean frame.
@@ -204,13 +232,31 @@ fn slot_frame_ops_ok_reporting(
         _ => true,
     });
     ops_ok
-        && call_args_are_temporaries(cc)
+        && call_arg_kinds(cc, &is_param_slot).is_some()
         && params_unique
         && plan
             .locals
             .iter()
             .enumerate()
             .all(|(slot, init)| !matches!(init, LocalInit::Outer) || declared_first(cc, slot))
+}
+
+/// [`call_arg_kinds`] for `def`'s body, with the parameters and the invocant
+/// its frame plan seeds: `Some(true)` when a call may take a parameter's own
+/// value, so the slot frame marks the parameters readonly.
+// Cost: O(n), n = ops, once per plan.
+pub(super) fn slot_body_passes_params(
+    def: &crate::runtime::MethodDef,
+    cc: &CompiledCode,
+    owner: Symbol,
+) -> Option<bool> {
+    let plan = def.frame_plan(owner, cc);
+    call_arg_kinds(cc, &|slot: u32| {
+        matches!(
+            plan.locals.get(slot as usize),
+            Some(LocalInit::Param(_) | LocalInit::Invocant)
+        )
+    })
 }
 
 /// Whether the declaration op `op` (`FrameOpClass::Decl`) may run in a slot
@@ -278,26 +324,37 @@ pub(super) fn slot_body_declares(cc: &CompiledCode) -> bool {
         .any(|op| op.frame_class() == FrameOpClass::Decl)
 }
 
-/// Whether every argument of every method call in the admitted body `cc` is
-/// a temporary the body computed: an arithmetic or call result, or a
-/// constant, never a slot's own value (a `GetLocal`, possibly itemized,
-/// unwrapped or Pair-containerized on the way). A slot frame keeps no
-/// readonly scope, so a parameter or attribute passed on would reach an
-/// `is rw` / `is raw` callee parameter unguarded; a temporary is refused by
-/// that callee exactly as in the lean frame (ADR-18393 D2 `READONLY_OBS`).
-/// The receiver of a call may be a slot.
+/// A stack value that may be a parameter's (or the invocant's) own value.
+const ARG_PARAM: u8 = 1;
+/// A stack value that may be another local's own value (a `my`, an
+/// attribute).
+const ARG_LOCAL: u8 = 2;
+
+/// How the method calls of the admitted body `cc` take their arguments:
+/// `None` when an argument may be a local's own value (a `my`, an attribute)
+/// or the stack model cannot follow the body; else whether an argument may
+/// be a parameter's own value (`passes_params`).
+///
+/// A slot frame keeps no readonly scope of its own, so a slot value passed
+/// on would reach an `is rw` / `is raw` callee parameter unguarded. A
+/// temporary (an arithmetic or call result, a constant) is refused by that
+/// callee exactly as in the lean frame (ADR-18393 D2 `READONLY_OBS`). A
+/// parameter is admitted when the frame marks it readonly as the lean frame
+/// does (ADR-22636 D5): a body that passes one runs with a full call-frame
+/// record. A local is refused: a callee could write it back by name. The
+/// receiver of a call may be any slot.
 ///
 /// Runs over the closed op list `slot_frame_body_ok` admits, in one pass
 /// (its jumps all go forward, so a jump target's incoming stacks are all
-/// known when it is reached);
-/// an op this stack model does not know, or a stack it cannot follow,
-/// answers `false`.
+/// known when it is reached).
 // Cost: O(n), n = ops.
-fn call_args_are_temporaries(cc: &CompiledCode) -> bool {
-    // One entry per stack value: whether it is a slot's own value.
-    let mut stack: Vec<bool> = Vec::new();
+fn call_arg_kinds(cc: &CompiledCode, is_param_slot: &dyn Fn(u32) -> bool) -> Option<bool> {
+    // One entry per stack value: which slots' own values it may be
+    // (`ARG_PARAM` / `ARG_LOCAL` bits, 0 for a temporary).
+    let mut stack: Vec<u8> = Vec::new();
+    let mut passes_params = false;
     // The stack a forward jump carries to its target, merged per target.
-    let mut at_target: Vec<(usize, Vec<bool>)> = Vec::new();
+    let mut at_target: Vec<(usize, Vec<u8>)> = Vec::new();
     // Whether the op being visited can be reached by falling through.
     let mut live = true;
     let n = cc.ops.len();
@@ -314,17 +371,22 @@ fn call_args_are_temporaries(cc: &CompiledCode) -> bool {
                 stack = carried;
                 live = true;
             } else if !merge_stack(&mut stack, &carried) {
-                return false;
+                return None;
             }
         }
         if !live {
             // Dead code with no jump into it: not a shape the compiler emits.
-            return false;
+            return None;
         }
         match op {
-            OpCode::GetLocal(_) => stack.push(true),
+            OpCode::GetLocal(slot) => stack.push(if is_param_slot(*slot) {
+                ARG_PARAM
+            } else {
+                ARG_LOCAL
+            }),
+            OpCode::ReadonlyParamLocal(_) => stack.push(ARG_PARAM),
             OpCode::LoadConst(_) | OpCode::LoadNil | OpCode::LoadTrue | OpCode::LoadFalse => {
-                stack.push(false)
+                stack.push(0)
             }
             OpCode::Add
             | OpCode::Sub
@@ -343,46 +405,46 @@ fn call_args_are_temporaries(cc: &CompiledCode) -> bool {
             | OpCode::StrNe
             | OpCode::Concat => {
                 if stack.len() < 2 {
-                    return false;
+                    return None;
                 }
                 stack.truncate(stack.len() - 2);
-                stack.push(false);
+                stack.push(0);
             }
-            OpCode::Negate | OpCode::Not => match stack.last_mut() {
-                Some(top) => *top = false,
-                None => return false,
-            },
+            OpCode::Negate | OpCode::Not => {
+                let top = stack.last_mut()?;
+                *top = 0
+            }
             // The value passes through, still the slot's own when it was.
-            OpCode::Itemize | OpCode::DerefContainer | OpCode::ContainerizePair => {
+            OpCode::Itemize
+            | OpCode::DerefContainer
+            | OpCode::ContainerizePair
+            | OpCode::ReadonlyParamCell
+            | OpCode::ReadonlyParamCellTyped(_) => {
                 if stack.is_empty() {
-                    return false;
+                    return None;
                 }
             }
             OpCode::Dup => match stack.last() {
                 Some(&top) => stack.push(top),
-                None => return false,
+                None => return None,
             },
             OpCode::Pop => {
-                if stack.pop().is_none() {
-                    return false;
-                }
+                stack.pop()?;
             }
             OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::Jump(t) => {
-                let Some(t) = forward_target(*t, i, n) else {
-                    return false;
-                };
+                let t = forward_target(*t, i, n)?;
                 // `JumpIfFalse` consumes its condition; `JumpIfTrue` keeps it
                 // as the `||` result; `Jump` carries the stack as it is.
                 if matches!(op, OpCode::JumpIfFalse(_)) && stack.pop().is_none() {
-                    return false;
+                    return None;
                 }
                 if matches!(op, OpCode::JumpIfTrue(_)) && stack.is_empty() {
-                    return false;
+                    return None;
                 }
                 match at_target.iter_mut().find(|(at, _)| *at == t) {
                     Some((_, carried)) => {
                         if !merge_stack(carried, &stack) {
-                            return false;
+                            return None;
                         }
                     }
                     None => at_target.push((t, stack.clone())),
@@ -392,25 +454,24 @@ fn call_args_are_temporaries(cc: &CompiledCode) -> bool {
                 }
             }
             OpCode::Return | OpCode::SetLocalDecl { .. } => {
-                if stack.pop().is_none() {
-                    return false;
-                }
+                stack.pop()?;
             }
             // A declaration's preparation: no stack effect.
             OpCode::SetVarDynamic { .. } => {}
             OpCode::CallMethod { arity, .. } | OpCode::CallMethodMut { arity, .. } => {
                 let arity = *arity as usize;
                 if stack.len() < arity + 1 {
-                    return false;
+                    return None;
                 }
                 let args_at = stack.len() - arity;
-                if stack[args_at..].iter().any(|&from_slot| from_slot) {
-                    return false;
+                if stack[args_at..].iter().any(|&kind| kind & ARG_LOCAL != 0) {
+                    return None;
                 }
+                passes_params |= stack[args_at..].iter().any(|&kind| kind & ARG_PARAM != 0);
                 stack.truncate(args_at - 1);
-                stack.push(false);
+                stack.push(0);
             }
-            _ => return false,
+            _ => return None,
         }
     }
     // A jump to the end lands where the body's value is taken.
@@ -419,16 +480,16 @@ fn call_args_are_temporaries(cc: &CompiledCode) -> bool {
             live = true;
             stack = carried;
         } else if !merge_stack(&mut stack, &carried) {
-            return false;
+            return None;
         }
     }
-    true
+    Some(passes_params)
 }
 
 /// Join two stacks that meet at a jump target: they must be equally deep,
-/// and a value is a slot's own if it is one on either path.
+/// and a value may be a slot's own if it may be on either path.
 // Cost: O(d), d = stack depth.
-fn merge_stack(into: &mut [bool], other: &[bool]) -> bool {
+fn merge_stack(into: &mut [u8], other: &[u8]) -> bool {
     if into.len() != other.len() {
         return false;
     }
@@ -446,6 +507,35 @@ fn merge_stack(into: &mut [bool], other: &[bool]) -> bool {
 pub(super) fn forward_target(target: i32, at: usize, n: usize) -> Option<usize> {
     let t = usize::try_from(target).ok()?;
     (t > at && t <= n).then_some(t)
+}
+
+/// The methods an `is Hash`/`is Array` (or `Map`/`List`) instance delegates
+/// to its storage through `CallMethodMut`'s arm (`vm_hash_subclass_delegate`,
+/// the array-storage block of `vm_call_method_mut_ops`): a slot body keeps
+/// the lean frame for a call of one of them on a parameter or the invocant.
+// Cost: O(1).
+fn container_protocol_method(name: &str) -> bool {
+    matches!(
+        name,
+        "AT-KEY"
+            | "ASSIGN-KEY"
+            | "BIND-KEY"
+            | "DELETE-KEY"
+            | "EXISTS-KEY"
+            | "AT-POS"
+            | "ASSIGN-POS"
+            | "BIND-POS"
+            | "DELETE-POS"
+            | "EXISTS-POS"
+            | "STORE"
+            | "push"
+            | "pop"
+            | "shift"
+            | "unshift"
+            | "append"
+            | "prepend"
+            | "splice"
+    )
 }
 
 /// The built-in queries a slot body may call on a scalar attribute in place
@@ -502,13 +592,15 @@ pub(super) fn slot_body_reads_attrs(cc: &CompiledCode) -> bool {
 pub(super) fn slot_frame_body_code(cc: &CompiledCode) -> CompiledCode {
     let mut body = cc.clone();
     for op in &mut body.ops {
+        // A private call keeps its own dispatch arm
+        // (`try_private_compiled_mut_dispatch`), which sees a wrap.
         if let OpCode::CallMethodMut {
             name_idx,
             arity,
             target_slot: Some(_),
             modifier_idx: None,
             quoted: false,
-            arg_sources_idx: None,
+            arg_sources_idx,
             named_spec_idx: None,
             ..
         } = *op
@@ -518,7 +610,7 @@ pub(super) fn slot_frame_body_code(cc: &CompiledCode) -> CompiledCode {
                 arity,
                 modifier_idx: None,
                 quoted: false,
-                arg_sources_idx: None,
+                arg_sources_idx,
             };
         }
     }
@@ -686,8 +778,16 @@ impl Interpreter {
             self.push_call_frame();
             let overlay = crate::env::Env::scoped_child(self.env().clone());
             self.set_env(overlay);
+        } else if call.slot_marks_params {
+            self.push_call_frame();
         } else {
             self.push_slot_call_frame();
+        }
+        // A body that passes a parameter on marks the parameters readonly
+        // as the lean frame does, so an `is rw` callee refuses them
+        // (ADR-22636 D5); the frame's readonly scope drops the marks.
+        if call.slot_marks_params {
+            self.mark_fast_method_params_readonly(method_def);
         }
         let saved_stack_depth = self.stack.len();
         self.types.push_method_class_sym(owner_sym, Some(false));
@@ -987,9 +1087,9 @@ pub(super) fn report_slot_frame_refusal(
         eprintln!("direct-frame {who}: {class:?}: {op:?}");
     };
     if !slot_frame_ops_ok_reporting(def, cc, owner, Some(&mut report)) {
-        if !call_args_are_temporaries(cc) {
+        if !slot_body_passes_params(def, cc, owner).is_some() {
             eprintln!(
-                "direct-frame {who}: an argument is a slot's own value, or the stack model fails"
+                "direct-frame {who}: an argument is a local's own value, or the stack model fails"
             );
         }
         eprintln!("direct-frame {who}: refused");
