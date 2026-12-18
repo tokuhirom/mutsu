@@ -132,6 +132,22 @@ pub(crate) struct LtmNfa {
 }
 
 impl LtmNfa {
+    /// The NFA's shape, for a debug comparison with a rebuild: node kinds in
+    /// order, the start and the roots.
+    #[cfg(debug_assertions)]
+    pub(super) fn same_shape(&self, other: &LtmNfa) -> bool {
+        self.nodes.len() == other.nodes.len()
+            && self.start == other.start
+            && self.roots.len() == other.roots.len()
+            && self
+                .nodes
+                .iter()
+                .zip(&other.nodes)
+                .all(|(a, b)| std::mem::discriminant(a) == std::mem::discriminant(b))
+    }
+}
+
+impl LtmNfa {
     /// An NFA of `nodes`, with the guards its nodes have.
     // Cost: O(s), s = nodes.
     pub(super) fn new(nodes: Vec<NfaNode>, start: u32, roots: Vec<NfaRoot>) -> Self {

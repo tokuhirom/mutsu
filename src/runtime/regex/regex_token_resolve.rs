@@ -23,6 +23,15 @@ type RawTokenCandidate = (String, Symbol, Symbol, Option<String>);
 /// Cache slot: the `TOKEN_DEFS_GEN` the entry was built under + the raw candidates.
 type CachedRawCandidates = (u64, std::sync::Arc<Vec<RawTokenCandidate>>);
 
+/// Argument-less memo slot: the generation, the raw list the candidates were
+/// parsed from (to recognize an unchanged list after a token change
+/// elsewhere), and the candidates.
+type CachedParsedCandidates = (
+    u64,
+    std::sync::Arc<Vec<RawTokenCandidate>>,
+    std::sync::Arc<TokenCandidates>,
+);
+
 thread_local! {
     /// Memoized argument-less subrule resolution: (pkg, name) → candidates
     /// with their patterns already parsed. Rebuilding this on every
@@ -37,7 +46,7 @@ thread_local! {
     /// key just to look it up cost two allocations per probe — visible in a
     /// YAML-parse profile ([#7576](https://github.com/tokuhirom/mutsu/issues/7576)).
     static PARSED_TOKEN_CANDIDATES: std::cell::RefCell<
-        rustc_hash::FxHashMap<(Symbol, Symbol), CachedCandidates>,
+        rustc_hash::FxHashMap<(Symbol, Symbol), CachedParsedCandidates>,
     > = std::cell::RefCell::new(rustc_hash::FxHashMap::default());
 
     /// Memoized WITH-ARGS subrule resolution: (pkg, name, rendered-args) →
@@ -143,18 +152,32 @@ impl Interpreter {
         let tok_gen =
             crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
         let cache_key = (pkg, name_sym);
-        if let Some(hit) = PARSED_TOKEN_CANDIDATES.with(|c| {
-            c.borrow()
-                .get(&cache_key)
-                .filter(|(cached_gen, _)| *cached_gen == tok_gen)
-                .map(|(_, v)| std::sync::Arc::clone(v))
-        }) {
-            return Some(hit);
+        let previous = PARSED_TOKEN_CANDIDATES.with(|c| c.borrow().get(&cache_key).cloned());
+        if let Some((cached_gen, _, hit)) = &previous
+            && *cached_gen == tok_gen
+        {
+            return Some(std::sync::Arc::clone(hit));
         }
         let (raw, dispatch_failed) = {
             let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(hide_lexicals);
             self.resolve_raw_token_candidates_in_pkg(name, pkg, cache_key, tok_gen)
         };
+        // A token change elsewhere made the entry stale. When the same
+        // definitions are found again and every candidate's parse would
+        // answer its recorded questions the same way (ADR-17640's plan
+        // inputs), the old candidates are still right, and keeping the same
+        // list keeps what was built from it (its proto NFA, #22704).
+        if let Some((_, old_raw, old)) = previous
+            && !dispatch_failed
+            && *old_raw == *raw
+            && self.parsed_candidates_still_hold(&old)
+        {
+            PARSED_TOKEN_CANDIDATES.with(|c| {
+                c.borrow_mut()
+                    .insert(cache_key, (tok_gen, raw, std::sync::Arc::clone(&old)));
+            });
+            return Some(old);
+        }
         let mut parsed_list = Vec::with_capacity(raw.len());
         let mut all_static = !dispatch_failed;
         for (sub_pat, sub_pkg, owner_pkg, sym_key) in raw.iter() {
@@ -172,10 +195,40 @@ impl Interpreter {
         if all_static {
             PARSED_TOKEN_CANDIDATES.with(|c| {
                 c.borrow_mut()
-                    .insert(cache_key, (tok_gen, std::sync::Arc::clone(&arc)));
+                    .insert(cache_key, (tok_gen, raw, std::sync::Arc::clone(&arc)));
             });
         }
         Some(arc)
+    }
+
+    /// Would parsing each of `candidates` again, in its own package, give the
+    /// same tree? Yes when every parse recorded its questions and each gets
+    /// the same answer now (`PlanInputs::still_holds`).
+    // Cost: O(c * q), c = candidates, q = questions each parse asked.
+    fn parsed_candidates_still_hold(&mut self, candidates: &TokenCandidates) -> bool {
+        let saved_pkg = self.current_package_sym();
+        let mut holds = true;
+        for (pattern, sub_pkg, _, _) in candidates.iter() {
+            let Some(inputs) = pattern.derived.plan_inputs.get() else {
+                holds = false;
+                break;
+            };
+            if inputs.uncacheable {
+                holds = false;
+                break;
+            }
+            self.set_current_package_shared_sym(*sub_pkg);
+            let still = crate::regex_syntax::parse::regex_parser::RegexParser::new(Some(&*self))
+                .plan_inputs_still_hold(inputs);
+            if !still {
+                holds = false;
+                break;
+            }
+        }
+        if self.current_package_sym() != saved_pkg {
+            self.set_current_package_shared_sym(saved_pkg);
+        }
+        holds
     }
 
     /// The raw (pre-parse) candidate list behind
@@ -753,7 +806,7 @@ pub(super) fn parsed_candidates_are_memoized(name_sym: Symbol, pkg: Symbol) -> b
     PARSED_TOKEN_CANDIDATES.with(|c| {
         c.borrow()
             .get(&(pkg, name_sym))
-            .is_some_and(|(cached_gen, _)| *cached_gen == tok_gen)
+            .is_some_and(|(cached_gen, _, _)| *cached_gen == tok_gen)
     })
 }
 

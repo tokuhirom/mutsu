@@ -10,7 +10,7 @@ use super::temporal::{
     instance_instant_raw, instance_instant_value, make_duration, make_duration_real,
     numify_beside_temporal, rebuild_date_like, rebuild_datetime_like, value_add, value_sub,
 };
-use crate::value::{RuntimeError, Value, ValueView, make_big_fat_rat, make_big_rat_arith};
+use crate::value::{RuntimeError, Value, ValueView, make_big_fat_rat};
 use num_bigint::BigInt as NumBigInt;
 
 /// An Instant holding `tai` seconds, stored as Rakudo stores them (see
@@ -149,15 +149,11 @@ fn arith_add_coerced(l: Value, r: Value) -> Value {
         && needs_bigrat_path(&l, &r)
     {
         let has_fat_rat = is_fat_rat_like(&l) || is_fat_rat_like(&r);
-        if has_fat_rat {
-            let tmp = make_big_fat_rat(an * bd.clone() + bn * ad.clone(), ad * bd);
-            if let ValueView::Rat(n, d) = tmp.view() {
-                Value::fat_rat_raw(n, d)
-            } else {
-                tmp
-            }
-        } else {
-            make_big_rat_arith(an * bd.clone() + bn * ad.clone(), ad * bd)
+        let result =
+            super::rat::big_rat_op_value(super::rat::RatOp::Add, (an, ad), (bn, bd), has_fat_rat);
+        match result.view() {
+            ValueView::Rat(n, d) if has_fat_rat => Value::fat_rat_raw(n, d),
+            _ => result,
         }
     } else if let (Some((an, ad)), Some((bn, bd))) = (
         crate::runtime::to_rat_parts(&l),
@@ -316,15 +312,11 @@ pub(crate) fn arith_sub(left: Value, right: Value) -> Value {
         && needs_bigrat_path(&l, &r)
     {
         let has_fat_rat = is_fat_rat_like(&l) || is_fat_rat_like(&r);
-        if has_fat_rat {
-            let tmp = make_big_fat_rat(an * bd.clone() - bn * ad.clone(), ad * bd);
-            if let ValueView::Rat(n, d) = tmp.view() {
-                Value::fat_rat_raw(n, d)
-            } else {
-                tmp
-            }
-        } else {
-            make_big_rat_arith(an * bd.clone() - bn * ad.clone(), ad * bd)
+        let result =
+            super::rat::big_rat_op_value(super::rat::RatOp::Sub, (an, ad), (bn, bd), has_fat_rat);
+        match result.view() {
+            ValueView::Rat(n, d) if has_fat_rat => Value::fat_rat_raw(n, d),
+            _ => result,
         }
     } else if let (Some((an, ad)), Some((bn, bd))) = (
         crate::runtime::to_rat_parts(&l),

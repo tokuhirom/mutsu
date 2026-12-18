@@ -149,11 +149,35 @@ impl Interpreter {
     // Cost: O(1) for a cached hit; a miss costs one build.
     fn ltm_proto_nfa_for(&mut self, candidates: &TokenCandidates) -> Arc<LtmNfa> {
         let generation = token_generation();
-        if let Some(nfa) = candidates.cached_proto_nfa(generation) {
-            return nfa;
+        if let Some((valid_under, nfa, deps)) = candidates.cached_proto_nfa() {
+            if valid_under == generation {
+                return nfa;
+            }
+            // A token changed somewhere since: the NFA still stands when
+            // every answer its build read is the same (#22704).
+            if self.nfa_deps_hold(&deps) {
+                #[cfg(debug_assertions)]
+                {
+                    let fresh = NfaBuilder::new(self, 0).build_proto(candidates);
+                    debug_assert!(
+                        nfa.same_shape(&fresh),
+                        "#22704: a proto NFA kept across a token change differs from a rebuild"
+                    );
+                }
+                candidates.store_proto_nfa(generation, &nfa, deps);
+                return nfa;
+            }
         }
-        let nfa = Arc::new(NfaBuilder::new(self, 0).build_proto(candidates));
-        candidates.store_proto_nfa(generation, &nfa);
+        let (nfa, deps) = super::regex_ltm_nfa_deps::recording(|| {
+            NfaBuilder::new(self, 0).build_proto(candidates)
+        });
+        let nfa = Arc::new(nfa);
+        // The build may have resolved candidates afresh, moving nothing; the
+        // generation it was valid under is the one it started in only if no
+        // token changed while it ran.
+        if token_generation() == generation {
+            candidates.store_proto_nfa(generation, &nfa, Arc::new(deps));
+        }
         nfa
     }
 }
