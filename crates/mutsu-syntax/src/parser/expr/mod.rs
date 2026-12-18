@@ -66,7 +66,9 @@ pub use whatever::{
 // (`whatever_wrap.rs`): composing `o`/`∘` operands and threading a curried
 // CallOn target through a trailing method-call chain. Both now construct
 // `Expr::WhateverCurry` markers instead of eagerly building closures.
-use whatever_wrap::{try_wrap_whatevercode_call_chain, wrap_composition_operands};
+use whatever_wrap::{
+    try_wrap_whatevercode_call_chain, wrap_composition_checked, wrap_composition_operands,
+};
 
 /// Restore the same composition operand shaping after RakuAST lowering.
 pub fn lower_composition(expr: Expr) -> Expr {
@@ -158,7 +160,7 @@ pub(super) fn expression(input: &str) -> PResult<'_, Expr> {
             let result = fat_arrow_result(is_bareword, pair);
             return Ok((r, result));
         }
-        expr = wrap_composition_operands(expr);
+        expr = wrap_composition_checked(input, expr)?;
         // Wrap WhateverCode expressions in a lambda, but not bare * (Whatever).
         // Smartmatch handles RHS WhateverCode in precedence parsing, and LHS should
         // remain a normal expression (e.g. `(*) ~~ HyperWhatever:D`).
@@ -275,7 +277,7 @@ pub(in crate::parser) fn expression_no_assign(input: &str) -> PResult<'_, Expr> 
         let result = fat_arrow_result(is_bareword, pair);
         return Ok((r, result));
     }
-    expr = wrap_composition_operands(expr);
+    expr = wrap_composition_checked(input, expr)?;
     if should_wrap_whatevercode(&expr) {
         expr = match expr {
             Expr::CallOn { target, args }
@@ -352,7 +354,7 @@ fn expression_no_word_logical_feeds(input: &str, allow_feed: bool) -> PResult<'_
         let result = fat_arrow_result(is_bareword, pair);
         return Ok((r, result));
     }
-    expr = wrap_composition_operands(expr);
+    expr = wrap_composition_checked(input, expr)?;
     if should_wrap_whatevercode(&expr) {
         expr = match expr {
             Expr::CallOn { target, args }
@@ -408,7 +410,7 @@ pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr
         let result = fat_arrow_result(is_bareword, pair);
         return Ok((r, result));
     }
-    expr = wrap_composition_operands(expr);
+    expr = wrap_composition_checked(input, expr)?;
     // Keep bare `*` as Whatever (Inf). Only wrap true WhateverCode expressions.
     if should_wrap_whatevercode(&expr) {
         expr = match expr {
@@ -618,7 +620,7 @@ pub(in crate::parser) fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
         let result = fat_arrow_result(is_bareword, pair);
         return Ok((r, result));
     }
-    expr = wrap_composition_operands(expr);
+    expr = wrap_composition_checked(input, expr)?;
     if should_wrap_whatevercode(&expr) {
         expr = match expr {
             Expr::CallOn { target, args }

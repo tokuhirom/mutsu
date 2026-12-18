@@ -86,3 +86,45 @@ fn a_parse_error_keeps_the_rest_of_the_tree() {
         "the readable statements stay: {statements}"
     );
 }
+
+/// `sub f($a) { my $x = $a + $a + ... }` with `terms` operands.
+fn infix_chain(terms: usize) -> String {
+    format!("sub f($a) {{ my $x = {}; }}", vec!["$a"; terms].join(" + "))
+}
+
+#[test]
+fn a_long_infix_chain_parses_to_a_tree() {
+    // Past the old fixed nesting limit of 1,024 (#22627).
+    let (diagnostics, applies, json) = on_parser_thread(|| {
+        let parsed = parse(&infix_chain(1500), &ParseOptions::default());
+        let mut applies = 0;
+        if let Some(tree) = parsed.tree() {
+            walk(tree, &mut |n, _| {
+                if n.class.printed_name() == "RakuAST::ApplyInfix" {
+                    applies += 1;
+                }
+            });
+        }
+        let json = parsed.to_json().to_string().len();
+        (parsed.diagnostics.len(), applies, json)
+    });
+    assert_eq!((diagnostics, applies), (0, 1499));
+    assert!(json > 0);
+}
+
+#[test]
+fn an_infix_chain_too_long_for_the_stack_is_a_diagnostic() {
+    // It used to abort the process with a stack overflow (#22627).
+    let messages = on_parser_thread(|| {
+        let parsed = parse(&infix_chain(30_000), &ParseOptions::default());
+        parsed
+            .diagnostics
+            .iter()
+            .map(|d| d.message.clone())
+            .collect::<Vec<_>>()
+    });
+    assert!(
+        messages.iter().any(|m| m.contains("Too deep recursion")),
+        "{messages:?}"
+    );
+}

@@ -145,6 +145,46 @@ pub fn headroom_bytes() -> Option<usize> {
     (floor != 0).then(|| approx_stack_pointer().saturating_sub(floor))
 }
 
+/// Native stack the passes over a parsed tree take per level of it, with room
+/// to spare, in a release build: the parser's own passes over an expression
+/// (clone, drop, the origin walks; about 300 bytes) and the RakuAST passes
+/// after the view (sink context, fragment origins, `walk`, dropping the tree;
+/// about 500 bytes, and the JSON dump, about 1.2 KiB). A debug frame is about
+/// ten times a release one.
+#[cfg(all(not(debug_assertions), not(target_arch = "wasm32")))]
+const LEVEL_BYTES: [usize; 2] = [512, 1536];
+#[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+const LEVEL_BYTES: [usize; 2] = [8 * 1024, 24 * 1024];
+
+/// Which passes a tree is about to go through (see [`room_for_tree_levels`]).
+#[derive(Clone, Copy)]
+pub enum TreePasses {
+    /// The parser's passes over an expression tree.
+    Parse = 0,
+    /// The passes over the RakuAST tree the view builds, and the caller's.
+    RakuAst = 1,
+}
+
+/// Whether a tree `levels` deep can still go through `passes` on this
+/// thread's stack, or `None` on an unguarded thread. A long infix chain
+/// (`$a + $a + ...`) is a tree as deep as it is long; the parser and the
+/// RakuAST view take it apart in loops, but the passes after them recurse,
+/// so a chain too long for them is refused with a diagnostic rather than
+/// aborting the process (#22627).
+// Cost: O(1).
+pub fn room_for_tree_levels(levels: usize, passes: TreePasses) -> Option<bool> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        headroom_bytes()
+            .map(|headroom| levels.saturating_mul(LEVEL_BYTES[passes as usize]) <= headroom)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (levels, passes);
+        None
+    }
+}
+
 /// The stack a freshly started user-code thread can use before its guard
 /// fires, on the smallest stack one is ever given (`MIN_GUARDABLE_STACK_BYTES`,
 /// ADR-17392): 8 MiB in a debug build, 1 MiB in a release one.

@@ -46,6 +46,35 @@ pub fn with_bounded_debug_fallback<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// How many expression nodes `expr` has, counting up to `limit + 1` and no
+/// further, with `WhateverCurry` markers left out: the origin passes read a
+/// term through them (`parser::term_origins`), so a term counts the same with
+/// or without them. Two terms whose fingerprints can match have the same
+/// count, so a term larger than every fingerprinted one is no match for any of
+/// them, and that is decided without hashing it (#22627: hashing each term of
+/// a long infix chain is quadratic in its length).
+// Cost: O(min(n, limit)), n = size of `expr`.
+pub fn term_size_upto(expr: &crate::ast::Expr, limit: usize) -> usize {
+    struct Count {
+        seen: usize,
+        limit: usize,
+    }
+    impl<'ast> crate::ast_visit::Visit<'ast> for Count {
+        fn visit_expr(&mut self, expr: &'ast crate::ast::Expr) {
+            if self.seen > self.limit {
+                return;
+            }
+            if !matches!(expr, crate::ast::Expr::WhateverCurry(..)) {
+                self.seen += 1;
+            }
+            crate::ast_visit::walk_expr(self, expr);
+        }
+    }
+    let mut count = Count { seen: 0, limit };
+    crate::ast_visit::Visit::visit_expr(&mut count, expr);
+    count.seen
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
