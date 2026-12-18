@@ -1,7 +1,8 @@
 # ADR-0065: mutsu's language server targets AI agents, and is scoped to the protocol surface an agent actually consumes
 
 - **Status**: Accepted (2026-09-02); S0 and S1 shipped 2026-09-03. See the phasing table
-  and the S0/S1 findings sections below for what has actually been built.
+  and the S0/S1 findings sections below for what has actually been built. Amendment
+  (2026-12-19, #7547): Proposed; it replaces D6's span plan for `references` (S5b).
 - **Context**: The user asked for a language server built on mutsu, *for mutsu* — a tool
   for people (and agents) writing Raku that is meant to run on mutsu. This is a deliberate
   **new capability** direction with zero roast payoff, in the same category as ADR-0011
@@ -566,6 +567,51 @@ from "the server did not understand the question", and "mutsu has this" is preci
 someone writing for mutsu wants confirmed. It is the same D4 signal as S2's diagnostic,
 delivered where a reader is already looking and before the code is ever run.
 
+## Amendment (2026-12-19, #7547): `references` reads the RakuAST tree, not spans on the AST
+
+D6 planned to pay for `references` by adding spans to the executing AST's
+reference and declaration variants. #7547 argued that this is the expensive
+shape, and that a side table recorded while parsing would be cheaper but for
+one hazard: the parser backtracks, so a table filled at construction sites
+records occurrences from alternatives that later failed, and a memoized parse
+can skip a site and miss one.
+
+Both premises have since changed, and neither approach is needed:
+
+1. **Every RakuAST node already carries its source range.** ADR-10723's
+   `.AST` work gave each node the `RakuAST::Origin` rakudo reports. The term
+   ranges are noted during the parse and attached to the finished tree by a
+   matching pass that keeps a range only when it is exact: a fingerprint with
+   more notes than terms (an abandoned alternative) gets no range at all in that
+   statement. So the backtracking hazard is solved where #7547 feared it most,
+   with the policy D5 asks for: absent, never wrong.
+2. **The tree's lookups can be resolved.** The `$*CU` work (#15610) resolves
+   each `RakuAST::Var::Lexical` to the very declaration node it reads, as
+   rakudo does before `CHECK`. That answers #7547's open scope question: two
+   variables of one name in different scopes are told apart, which name-based
+   matching could not do.
+
+**Decision.** `textDocument/references` parses the open document with
+`mutsu_syntax::parse` and its new `ParseOptions::resolve_lookups`, then walks
+the tree:
+
+- A **variable** under the caret (a use, its declaration or a parameter) is
+  identified by its declaration node; its references are the `Var::Lexical`
+  nodes resolved to that node. A mention in a comment is not one; one
+  interpolated in a string is.
+- A **routine** name (a call or a `sub` declaration) is matched by name among
+  the calls and `sub` declarations of the document, because mutsu does not
+  resolve a call of a unit-declared sub to one declaration node. D5 holds: the
+  server answers by name only where it cannot do better, and says so in
+  `docs/language-server.md`.
+- Only the open document is searched. A lexical cannot be referenced from
+  another file, and cross-file routine uses would be name-only.
+
+No span is added to `Stmt` or `Expr`, so the executing AST, its size and the
+precompilation cache are unchanged. Methods, types and dynamic variables
+answer no references for now; each can follow from the same tree when its
+lookup resolves.
+
 ## Rejected alternatives
 
 - **A lossless CST / red-green tree (rust-analyzer, rowan).** The correct architecture for
@@ -596,7 +642,7 @@ delivered where a reader is already looking and before the code is ever run.
 | **S3** | Multiple diagnostics per document + error recovery (give `parse_program_partial` positions and errors) — **done 2026-09-03** | S1 |
 | **S4** | `documentSymbol` / `workspaceSymbol` / `definition` at line granularity — **done 2026-09-03** | S1 |
 | **S5a** | `hover` — signature and mutsu coverage status; needs no spans — **done 2026-09-03** | S4 |
-| **S5b** | `references`; expression spans on the variants it requires (D6) | S4 |
+| **S5b** | `references` from the resolved RakuAST tree's node origins (see the 2026-12-19 amendment; replaces D6's span plan) | S4 |
 
 S2 delivers the capability unique to mutsu and depends on no span work, so the ordering
 front-loads distinctive value ahead of the heaviest engineering.
