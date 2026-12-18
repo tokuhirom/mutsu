@@ -250,7 +250,7 @@ impl Interpreter {
             .keys()
             .any(|k| k.starts_with("__mutsu_attr_alias::"));
         let mut probe_owned: Option<AttrMap> = None;
-        let cn = class_name.resolve();
+        let cn = class_name.as_str();
         // Every step receives the same arguments: their half of the lean
         // frame's per-call check is answered once (`vm_phase_step_lean`).
         let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args, live_has_alias);

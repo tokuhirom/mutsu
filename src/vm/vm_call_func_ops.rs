@@ -138,7 +138,7 @@ impl Interpreter {
 
     pub(crate) fn env_callable_is_lexical_override(val: &Value, name: &str) -> bool {
         if let ValueView::Sub(sub) = val.view() {
-            let stored = sub.name.resolve();
+            let stored = sub.name.as_str();
             // Anonymous block or mismatched name => lexical override.
             stored.is_empty() || stored != name
         } else {

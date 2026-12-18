@@ -118,10 +118,10 @@ impl Interpreter {
             let instance_class = if !user_sink || mixin_sink {
                 None
             } else if val.is_lazy_match_value() {
-                Some(val.match_dispatch_class().to_string())
+                Some(val.match_dispatch_class())
             } else {
                 val.plain_instance_class()
-                    .map(|class_name| class_name.resolve())
+                    .map(|class_name| class_name.as_str())
             };
             let sink_class = instance_class.filter(|cn| {
                 self.has_user_method(cn, "sink") && !self.has_user_method(cn, "STORE")

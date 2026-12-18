@@ -1071,10 +1071,10 @@ impl Interpreter {
         // A type object spelled the same way (an attribute's `NT[Int,
         // :coerce(&cf)]` default) is named without them too.
         if let ValueView::Package(name) = value.view() {
-            let spelled = name.resolve();
-            if !self.types.registry().classes.contains_key(&spelled)
+            let spelled = name.as_str();
+            if !self.types.registry().classes.contains_key(spelled)
                 && let std::borrow::Cow::Owned(plain) =
-                    crate::value::constraint_without_named_args(&spelled)
+                    crate::value::constraint_without_named_args(spelled)
             {
                 let plain = Value::package(crate::symbol::Symbol::intern(&plain));
                 return self.type_matches_value_unviewed_why(constraint, &plain, why);
