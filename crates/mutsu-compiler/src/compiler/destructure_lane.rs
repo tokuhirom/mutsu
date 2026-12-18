@@ -215,34 +215,37 @@ impl Compiler {
     }
 
     /// Whether `item`, one element of a destructuring RHS list, is plain
-    /// enough to assign straight into its target: a literal, a scalar
-    /// variable that is not one of the `targets` (bare names), an element
-    /// read of such a variable, or an infix of plain operands. Such an item
-    /// yields one value (never a `Slip`, which a call could return and the
-    /// list would flatten) and cannot observe the targets.
-    // Cost: O(size of item).
+    /// enough to assign straight into its target: a plain operand
+    /// ([`Compiler::is_direct_destructure_operand`]) or an infix of two.
+    /// Such an item yields one value (never a `Slip`, which a call could
+    /// return and the list would flatten) and cannot observe the targets.
+    // Cost: O(1) (the bare `targets` are few).
     fn is_direct_destructure_item(item: &Expr, targets: &[String]) -> bool {
-        match item {
+        if let Expr::Binary { left, right, .. } = item {
+            return Self::is_direct_destructure_operand(left, targets)
+                && Self::is_direct_destructure_operand(right, targets);
+        }
+        Self::is_direct_destructure_operand(item, targets)
+    }
+
+    /// A literal, a scalar variable that is not one of the `targets` (bare
+    /// names), or an element read `@a[i]` / `$a[i]` whose variable and index
+    /// are such operands. Not recursive: anything deeper is not plain.
+    // Cost: O(1) (the bare `targets` are few).
+    fn is_direct_destructure_operand(item: &Expr, targets: &[String]) -> bool {
+        let leaf = |e: &Expr| match e {
             Expr::Literal(_) => true,
             Expr::Var(name) => !targets.iter().any(|t| t == name),
+            _ => false,
+        };
+        match item {
             Expr::Index {
                 target,
                 index,
                 is_positional: true,
                 ..
-            } => {
-                let target_ok = match &**target {
-                    Expr::ArrayVar(_) => true,
-                    Expr::Var(name) => !targets.iter().any(|t| t == name),
-                    _ => false,
-                };
-                target_ok && Self::is_direct_destructure_item(index, targets)
-            }
-            Expr::Binary { left, right, .. } => {
-                Self::is_direct_destructure_item(left, targets)
-                    && Self::is_direct_destructure_item(right, targets)
-            }
-            _ => false,
+            } => (matches!(&**target, Expr::ArrayVar(_)) || leaf(target)) && leaf(index),
+            other => leaf(other),
         }
     }
 }
