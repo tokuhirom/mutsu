@@ -227,7 +227,7 @@ Each step lands as its own PR with the slope numbers, and runs the gate includin
 and the `EVAL`-heavy roast directories (S04, S12, S32-exceptions), plus a sample of the
 `rakuast-frontend.sh eval-check` files that CI runs.
 
-## Amendment 1 (2026-12-18, Proposed): lean compile for pure units, a faster parser, and a revised goal
+## Amendment 1 (2026-12-18, Accepted 2026-12-19 JST): lean compile for pure units, a faster parser, and a revised goal
 
 ### Where D1-D5 left it
 
