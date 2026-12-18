@@ -23,7 +23,7 @@ use super::super::*;
 use super::regex_helpers::{bounded_declarative_max, named_lookup_is_ws};
 use super::regex_ltm_litend::{open_after_token, open_at_pattern_start, token_keeps_open};
 use super::regex_ltm_nfa::{LeafKind, LtmNfa, NfaNode, NfaRoot, SubKind};
-use super::regex_ltm_nfa_deps::{NfaDep, record};
+use super::regex_ltm_nfa_deps::{record_body_stable, record_candidates, record_method_overload};
 use super::regex_ltm_rank::{LtmAtomMode, ltm_atom_mode};
 use super::regex_token_resolve::ParsedTokenCandidate;
 use rustc_hash::FxHashMap as HashMap;
@@ -92,17 +92,18 @@ impl<'a> NfaBuilder<'a> {
     ) -> LtmNfa {
         let accept = self.push(NfaNode::Accept);
         let start = self.build_pattern(pattern, pkg, inherited_ic, true, accept);
-        LtmNfa::new(self.nodes, start, Vec::new())
+        LtmNfa::new(self.nodes, start, Vec::new(), pkg)
     }
 
     /// One NFA for all of a proto's `candidates`, the way Rakudo builds one for
     /// the proto (#9643): see [`Self::build_roots`].
     // Cost: as `build_roots`.
-    pub(super) fn build_proto(self, candidates: &[ParsedTokenCandidate]) -> LtmNfa {
+    pub(super) fn build_proto(self, candidates: &[ParsedTokenCandidate], root_pkg: Symbol) -> LtmNfa {
         self.build_roots(
             candidates
                 .iter()
                 .map(|(parsed, sub_pkg, _, _)| (&**parsed, *sub_pkg)),
+            root_pkg,
         )
     }
 
@@ -110,7 +111,7 @@ impl<'a> NfaBuilder<'a> {
     /// [`Self::build_roots`].
     // Cost: as `build_roots`.
     pub(super) fn build_alternation(self, branches: &[RegexPattern], pkg: Symbol) -> LtmNfa {
-        self.build_roots(branches.iter().map(|branch| (branch, pkg)))
+        self.build_roots(branches.iter().map(|branch| (branch, pkg)), pkg)
     }
 
     /// One NFA for several patterns that are measured side by side, each with
@@ -124,6 +125,7 @@ impl<'a> NfaBuilder<'a> {
     fn build_roots<'p>(
         mut self,
         patterns: impl ExactSizeIterator<Item = (&'p RegexPattern, Symbol)>,
+        root_pkg: Symbol,
     ) -> LtmNfa {
         let mut roots = Vec::with_capacity(patterns.len());
         for (idx, (parsed, sub_pkg)) in patterns.enumerate() {
@@ -136,7 +138,7 @@ impl<'a> NfaBuilder<'a> {
             let entry = self.build_pattern(parsed, sub_pkg, false, true, ret);
             roots.push(NfaRoot { entry, accept });
         }
-        LtmNfa::new(self.nodes, 0, roots)
+        LtmNfa::new(self.nodes, 0, roots, root_pkg)
     }
 
     fn push(&mut self, node: NfaNode) -> u32 {
@@ -475,7 +477,7 @@ impl<'a> NfaBuilder<'a> {
         let stable = self
             .interp
             .rule_body_edges_are_generation_stable(&spec.lookup_name, pkg);
-        record(NfaDep::BodyStable(spec.lookup_name.clone(), pkg, stable));
+        record_body_stable(&spec.lookup_name, pkg, stable);
         if !stable {
             return self.push(NfaNode::DynCall {
                 atom: Box::new(atom.clone()),
@@ -485,11 +487,7 @@ impl<'a> NfaBuilder<'a> {
             });
         }
         let candidates = self.interp.resolve_parsed_spec_candidates_in_pkg(&spec, pkg);
-        record(NfaDep::Candidates(
-            spec.clone(),
-            pkg,
-            candidates.as_ref().map(Arc::downgrade),
-        ));
+        record_candidates(&spec, pkg, candidates.as_ref());
         let Some(candidates) = candidates else {
             return self.push(NfaNode::DynCall {
                 atom: Box::new(atom.clone()),
@@ -507,7 +505,7 @@ impl<'a> NfaBuilder<'a> {
                 .types.registry()
                 .user_method_overloads(pkg.as_str(), &spec.lookup_name)
                 .is_some();
-            record(NfaDep::MethodOverload(pkg, spec.lookup_name.clone(), overloads));
+            record_method_overload(pkg, &spec.lookup_name, overloads);
             if overloads {
                 return self.fate();
             }

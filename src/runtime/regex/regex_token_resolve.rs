@@ -18,7 +18,7 @@ type CachedCandidates = (u64, std::sync::Arc<TokenCandidates>);
 
 /// A raw candidate: pattern text, dispatch package, declaration package and
 /// `:sym<...>` key, before staticness checks and parsing.
-type RawTokenCandidate = (String, Symbol, Symbol, Option<String>);
+pub(super) type RawTokenCandidate = (String, Symbol, Symbol, Option<String>);
 
 /// Cache slot: the `TOKEN_DEFS_GEN` the entry was built under + the raw candidates.
 type CachedRawCandidates = (u64, std::sync::Arc<Vec<RawTokenCandidate>>);
@@ -189,6 +189,8 @@ impl Interpreter {
         }
         let arc = std::sync::Arc::new(if dispatch_failed {
             TokenCandidates::with_failed_dispatch(parsed_list)
+        } else if all_static {
+            TokenCandidates::with_raw(parsed_list, std::sync::Arc::clone(&raw))
         } else {
             TokenCandidates::new(parsed_list)
         });
