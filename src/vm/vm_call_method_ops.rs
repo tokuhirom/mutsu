@@ -506,6 +506,21 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
+        // `.elems` / `.end` on an array or hash the previous expression
+        // produced (`$node.children.elems`): see `try_array_count_lane`.
+        if arity == 0
+            && modifier_idx.is_none()
+            && !quoted
+            && arg_sources_idx.is_none()
+            && !self.accessor_ref().get()
+            && let Some(result) = self.try_array_count_lane(name.raw, name.sym)
+        {
+            self.dispatch.call_arg_source_slots.clear();
+            self.dispatch.set_pending_call_arg_sources(None);
+            self.stack.pop();
+            self.stack.push(result?);
+            return Ok(());
+        }
         // `.parse` / `.subparse` on a grammar (`vm_grammar_parse_site`).
         if let Some(result) = self.try_grammar_parse_site(
             code,
