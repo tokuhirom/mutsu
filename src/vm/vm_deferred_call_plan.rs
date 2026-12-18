@@ -95,20 +95,23 @@ impl Interpreter {
         if !self.method_call_plan_admits(&plan, Some(&attributes), &mut args) {
             return Err(args);
         }
-        if let Some(value) = self.try_planned_method_kernel(&plan, invocant, &args) {
+        let mut lean_args = None;
+        if let Some(value) = self.try_planned_method_kernel(&plan, invocant, &args, &mut lean_args)
+        {
             return Ok(Ok((value, None)));
         }
         // While the caller's frame is still current (`vm_method_named_slurpy`).
         if plan.named_slurpy {
             self.promote_method_named_slurpy_args(&plan.def, &mut args);
+            lean_args = None;
         }
         let result = self.run_planned_method_frame(
-            class_name,
-            method_sym,
+            (class_name, method_sym),
             &plan,
             Some(&attributes),
             args,
             invocant.clone(),
+            lean_args,
         );
         // `call_compiled_method`'s report of a binder error: inside the
         // method, as rakudo gives it.

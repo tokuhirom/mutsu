@@ -33,6 +33,27 @@ impl Interpreter {
         self.hide_unit_names_from_frame(code);
     }
 
+    /// [`Self::link_frame_to_code_unit`] for a method's frame: the frame
+    /// hides the block-only lexicals of its unit that the method's code
+    /// names (`CompiledCode::unit_hidden_lexicals`, #22680), but not the
+    /// open block-scoped imports. A method body does not record the import
+    /// regions it was declared in (`enclosing_import_regions`), so it cannot
+    /// tell an import its own scope made from a caller's.
+    // TODO: record a method's enclosing import regions as `compile_sub_body`
+    // does, then link methods through `link_frame_to_code_unit`.
+    // Cost: O(1).
+    pub(crate) fn link_method_frame_to_code_unit(&mut self, code: &CompiledCode) {
+        if self.module.code_is_foreign_unit(code) {
+            self.env_mut().mark_outer_is_foreign_unit();
+        } else {
+            self.env_mut().mark_outer_is_unit();
+            if let Some(hidden) = &code.unit_hidden_lexicals {
+                self.env_mut()
+                    .set_unit_hidden(Some(std::sync::Arc::clone(hidden)));
+            }
+        }
+    }
+
     /// Hide from the running frame root, just marked
     /// [`crate::env::Env::mark_outer_is_unit`] for `code`, the program-scope
     /// names `code`'s lexical outer does not declare: the compile-time set of

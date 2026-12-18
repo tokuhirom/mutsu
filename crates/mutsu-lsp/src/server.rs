@@ -16,7 +16,7 @@ use lsp_types::notification::{
     Notification as NotificationTrait, PublishDiagnostics,
 };
 use lsp_types::request::{
-    DocumentSymbolRequest, GotoDefinition, HoverRequest, Request as RequestTrait,
+    DocumentSymbolRequest, GotoDefinition, HoverRequest, References, Request as RequestTrait,
     WorkspaceSymbolRequest,
 };
 use lsp_types::{
@@ -56,6 +56,7 @@ pub fn server_capabilities() -> ServerCapabilities {
         hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         workspace_symbol_provider: Some(OneOf::Left(true)),
         definition_provider: Some(OneOf::Left(true)),
+        references_provider: Some(OneOf::Left(true)),
         ..Default::default()
     }
 }
@@ -104,6 +105,7 @@ fn handle_request(documents: &Documents, workspace: &mut Workspace, request: Req
         WorkspaceSymbolRequest::METHOD => workspace_symbol(workspace, request),
         GotoDefinition::METHOD => definition(documents, workspace, request),
         HoverRequest::METHOD => hover(documents, workspace, request),
+        References::METHOD => references(documents, request),
         method => {
             return Response::new_err(
                 id,
@@ -270,6 +272,28 @@ fn hover(
     Ok(serde_json::to_value(crate::hover::render(
         &name, known, range,
     ))?)
+}
+
+/// Answer `textDocument/references` for the open document: the occurrences
+/// of the variable or routine under the caret (see [`crate::references`]).
+///
+/// Only the document the caret is in is searched. A lexical variable cannot
+/// be referenced from another file, and a routine's uses in other files would
+/// be found by name alone, which D5 rules out as a precise answer.
+fn references(documents: &Documents, request: Request) -> Result<serde_json::Value, BoxError> {
+    let params: lsp_types::ReferenceParams = serde_json::from_value(request.params)?;
+    let uri = params.text_document_position.text_document.uri;
+    let position = params.text_document_position.position;
+    let Some(document) = documents.get(&uri) else {
+        return Ok(serde_json::Value::Null);
+    };
+    let locations = crate::references::locations_in(
+        &uri,
+        &document.text,
+        position,
+        params.context.include_declaration,
+    );
+    Ok(serde_json::to_value(locations)?)
 }
 
 fn uri_of_path(path: &std::path::Path) -> Option<Uri> {

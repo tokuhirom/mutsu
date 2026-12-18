@@ -30,7 +30,21 @@ use crate::rakuast::{RakuAstFieldValue, RakuAstNode};
 /// fields with a default.
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
-pub struct ParseOptions {}
+pub struct ParseOptions {
+    /// Resolve the tree's lookups, as rakudo does before `CHECK`: each
+    /// `RakuAST::Var::Lexical` and call then names the declaration it reads
+    /// ([`RakuAstNode::resolution`]). Off by default; it costs one more walk.
+    pub resolve_lookups: bool,
+}
+
+impl ParseOptions {
+    /// [`ParseOptions::resolve_lookups`] set to `on`.
+    // Cost: O(1).
+    pub fn with_resolve_lookups(mut self, on: bool) -> Self {
+        self.resolve_lookups = on;
+        self
+    }
+}
 
 /// A problem [`parse`] found in the source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +109,16 @@ pub fn arm_stack_guard(stack_size: usize) {
 /// file with one unsupported construct still yields most of its tree; every
 /// failure is listed in [`Parsed::diagnostics`].
 // Cost: O(n), n = length of the source (the parse dominates).
-pub fn parse(source: &str, _options: &ParseOptions) -> Parsed {
+pub fn parse(source: &str, options: &ParseOptions) -> Parsed {
+    let mut parsed = parse_unresolved(source);
+    if options.resolve_lookups {
+        parsed.tree = parsed.tree.map(crate::rakuast::resolve_unit_tree);
+    }
+    parsed
+}
+
+// Cost: O(n), n = length of the source (the parse dominates).
+fn parse_unresolved(source: &str) -> Parsed {
     crate::standalone_host::install();
     let _no_execute = crate::parser::no_execute::NoExecuteGuard::enter();
     let names = crate::scope::NameScope::default();
@@ -187,5 +210,26 @@ fn walk_item(item: &Item, depth: usize, visit: &mut dyn FnMut(&RakuAstNode, usiz
             }
         }
         _ => {}
+    }
+}
+
+impl RakuAstNode {
+    /// The declaration this lookup resolves to, when the tree was parsed with
+    /// [`ParseOptions::resolve_lookups`] and the lookup found one: for a
+    /// variable, the very `VarDeclaration::Simple` or `ParameterTarget::Var`
+    /// node of the tree.
+    // Cost: O(1).
+    pub fn resolution(&self) -> Option<&RakuAstNode> {
+        self.origin.2.as_ref()?.node_of()
+    }
+
+    /// The character range `from..to` of the source the parser read this node
+    /// from, when it has one.
+    // Cost: O(1).
+    pub fn source_range(&self) -> Option<(usize, usize)> {
+        let origin = self.origin.0.as_ref()?;
+        let from = usize::try_from(origin.attr_int("from")?).ok()?;
+        let to = usize::try_from(origin.attr_int("to")?).ok()?;
+        Some((from, to))
     }
 }

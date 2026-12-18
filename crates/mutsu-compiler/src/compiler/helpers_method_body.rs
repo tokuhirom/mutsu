@@ -389,6 +389,17 @@ impl Compiler {
         cf.compute_declared_locals();
 
         let key = Symbol::intern(&key_str);
+        // A method of a class declared at the unit's top level resolves the
+        // unit's names as a top-level sub does: its frame hides what a
+        // calling mainline block declares and its code names (a block's `my
+        // class Node` read as the method's bare `Node`, #22680).
+        if cf.code.outer_is_unit
+            && !self.in_lexical_scope
+            && !self.lexically_in_block
+            && !self.unit_top_sub_keys.contains(&key)
+        {
+            self.unit_top_sub_keys.push(key);
+        }
         self.compiled_functions.insert(key, cf);
         Some(key)
     }

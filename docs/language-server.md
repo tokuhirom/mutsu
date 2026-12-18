@@ -43,7 +43,7 @@ independently of the interpreter (the release bump PR changes only the root
 | `workspace/symbol` | Yes — reads the workspace on demand, case-insensitive substring match |
 | `textDocument/definition` | Yes — the open document first, then the workspace |
 | `textDocument/hover` | Yes — signature, and whether mutsu implements the name |
-| `references` | Planned (ADR-0065 S5b — the one method that needs per-occurrence spans) |
+| `textDocument/references` | Yes — in the open document: a variable's uses by its resolved declaration (scopes kept apart, comments and plain strings skipped), a routine's calls and `sub` declarations by name |
 | `completion`, `semanticTokens`, `signatureHelp`, `inlayHint` | **Out of scope** (D3) |
 | Incremental document sync | **Out of scope** (D3) |
 

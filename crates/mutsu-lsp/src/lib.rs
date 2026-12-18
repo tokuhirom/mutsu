@@ -13,6 +13,7 @@ pub mod diagnostics;
 pub mod documents;
 pub mod hover;
 pub mod positions;
+pub mod references;
 pub mod server;
 pub mod symbols;
 pub mod workspace;
