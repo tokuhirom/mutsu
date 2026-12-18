@@ -63,7 +63,11 @@ impl Interpreter {
     /// reads; `true` for a routine with none.
     // Cost: O(p) for the scan; for a routine with user-typed positionals one
     // lock and one memo probe per such parameter.
-    pub(super) fn light_nominal_args_admitted(&self, cf: &CompiledFunction, args: &[Value]) -> bool {
+    pub(super) fn light_nominal_args_admitted(
+        &self,
+        cf: &CompiledFunction,
+        args: &[Value],
+    ) -> bool {
         if !has_nominal_params(cf) {
             return true;
         }
@@ -81,8 +85,7 @@ impl Interpreter {
             let Some(memo) = key.memo else {
                 return false;
             };
-            self.remembered_keyed_match(&key.resolved, &arg_binding_value(arg), memo)
-                == Some(true)
+            self.remembered_keyed_match(&key.resolved, &arg_binding_value(arg), memo) == Some(true)
         })
     }
 

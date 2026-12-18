@@ -717,7 +717,10 @@ impl Interpreter {
                         let val =
                             arg_binding_value(&self.stack[args_base + param_idx]).into_owned();
                         debug_assert!(
-                            matches!(self.light_nominal_param_check(cf, param_idx, &val), Ok(true)),
+                            matches!(
+                                self.light_nominal_param_check(cf, param_idx, &val),
+                                Ok(true)
+                            ),
                             "ADR-22584: a user-typed parameter reached the light bind unchecked"
                         );
                     }
