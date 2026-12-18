@@ -130,6 +130,12 @@ pub(crate) type ProtoMethodFound = (
 /// the package type-alias count it was resolved under, and the answer.
 pub(crate) type AccessorElemEntry = (u64, usize, Option<Option<String>>);
 
+/// The wrap probe memo's key: `plain_fn_resolve_memo`'s key plus the
+/// innermost frame's package and the executing units, which the
+/// compunit-private lookups also read (#22667).
+pub(crate) type WrapProbeKey =
+    (plain_fn_resolve_memo::PlainFnResolveKey, Option<Symbol>, (Symbol, Symbol));
+
 #[derive(Default)]
 pub(crate) struct ResolutionCaches {
     /// The compiled `Sub` of each setting routine a program took as `&NAME`
@@ -274,15 +280,9 @@ pub(crate) struct ResolutionCaches {
     pub(crate) plain_fn_resolve_memo:
         GenCache<plain_fn_resolve_memo::PlainFnResolveKey, Arc<FunctionDef>>,
     /// The routine a bare-name call reaches, as `resolve_function` answered
-    /// the wrap probe (`Interpreter::wrapped_sub_for_call_mut`), under the
-    /// same key as `plain_fn_resolve_memo` and only when that key decides the
-    /// answer (#22667).
-    /// The key adds the innermost frame's package and the executing units,
-    /// which the compunit-private lookups also read.
-    pub(crate) wrap_probe_def_memo: GenCache<
-        (plain_fn_resolve_memo::PlainFnResolveKey, Option<Symbol>, (Symbol, Symbol)),
-        Arc<FunctionDef>,
-    >,
+    /// the wrap probe (`Interpreter::wrapped_sub_for_call_mut`), under
+    /// [`WrapProbeKey`] and only when that key decides the answer (#22667).
+    pub(crate) wrap_probe_def_memo: GenCache<WrapProbeKey, Arc<FunctionDef>>,
     /// The version stamp of the registry functions map every generation-tagged
     /// memo above is read and written under: a mirror of
     /// `Registry::functions_version()`, refreshed by
