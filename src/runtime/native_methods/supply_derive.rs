@@ -468,7 +468,7 @@ impl Interpreter {
     // Cost: O(c), c = close callbacks registered on the emitter.
     fn release_derive_source(&mut self, emitter: &Value) -> Result<(), RuntimeError> {
         if let ValueView::Instance { attributes, .. } = emitter.view()
-            && let Some(ValueView::Int(sid)) = attributes.as_map().get("supplier_id").map(Value::view)
+            && let Some(ValueView::Int(sid)) = attributes.as_map().get(crate::sym!("supplier_id")).map(Value::view)
         {
             for cb in super::state_supplier::take_supplier_close_callbacks(sid as u64) {
                 self.call_sub_value(cb, vec![])?;
@@ -592,7 +592,7 @@ impl Interpreter {
         if matches!(source_tap.view(), ValueView::Instance { .. })
             && let ValueView::Instance { attributes, .. } = emitter.view()
             && let Some(ValueView::Int(sid)) =
-                attributes.as_map().get("supplier_id").map(Value::view)
+                attributes.as_map().get(crate::sym!("supplier_id")).map(Value::view)
         {
             let mut close_attrs = HashMap::new();
             close_attrs.insert("source_tap".to_string(), source_tap);

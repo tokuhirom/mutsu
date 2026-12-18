@@ -34,7 +34,7 @@ impl Interpreter {
         } = done_cb.view()
             && class_name == crate::sym!("__WheneverDoneGroup")
             && let Some(ValueView::Int(group_id)) =
-                attributes.as_map().get("group_id").map(|v| v.view())
+                attributes.as_map().get(crate::sym!("group_id")).map(|v| v.view())
         {
             if let Some(real_done_cb) = whenever_done_group_decrement(group_id as u64) {
                 // The group's stored callback may itself be a marker (a chained
@@ -60,7 +60,7 @@ impl Interpreter {
             && class_name == crate::sym!("__SupplyDoneChain")
         {
             if let Some(ValueView::Array(cbs, ..)) =
-                attributes.as_map().get("callbacks").map(|v| v.view())
+                attributes.as_map().get(crate::sym!("callbacks")).map(|v| v.view())
             {
                 for cb in cbs.iter().cloned().collect::<Vec<_>>() {
                     if self.invoke_done_callback(cb)? {
@@ -81,7 +81,7 @@ impl Interpreter {
             && class_name == crate::sym!("__SupplyCloseMarker")
             && let Some(ValueView::Int(cid)) = attributes
                 .as_map()
-                .get("close_supplier_id")
+                .get(crate::sym!("close_supplier_id"))
                 .map(|v| v.view())
         {
             // The block's done group fires this once every counted `whenever`

@@ -566,7 +566,7 @@ impl Interpreter {
                 attributes,
                 ..
             } if is_stash_class_name(class_name.as_str()) => {
-                let keys = match attributes.as_map().get("symbols").map(Value::view) {
+                let keys = match attributes.as_map().get(crate::sym!("symbols")).map(Value::view) {
                     Some(ValueView::Hash(map)) => {
                         map.keys().cloned().map(Value::str).collect::<Vec<Value>>()
                     }
@@ -622,7 +622,7 @@ impl Interpreter {
                 attributes,
                 ..
             } if is_stash_class_name(class_name.as_str()) => {
-                let vals = match attributes.as_map().get("symbols").map(Value::view) {
+                let vals = match attributes.as_map().get(crate::sym!("symbols")).map(Value::view) {
                     Some(ValueView::Hash(map)) => map.values().cloned().collect(),
                     _ => Vec::new(),
                 };
@@ -675,7 +675,7 @@ impl Interpreter {
                 // (`CORE::.EXISTS-KEY('&head')`).
                 let key = args[0].to_string_value();
                 let mut exists = matches!(
-                    attributes.as_map().get("symbols").map(Value::view),
+                    attributes.as_map().get(crate::sym!("symbols")).map(Value::view),
                     Some(ValueView::Hash(symbols)) if symbols.contains_key(key.as_str())
                 );
                 // CORE::/SETTING:: expose the core symbol table, which is not
@@ -683,7 +683,7 @@ impl Interpreter {
                 // exists there, found the way `AT-KEY` finds it.
                 if !exists
                     && let Some(ValueView::Str(stash_name)) =
-                        attributes.as_map().get("name").map(Value::view)
+                        attributes.as_map().get(crate::sym!("name")).map(Value::view)
                     && (stash_name.as_str() == "CORE" || stash_name.as_str() == "SETTING")
                     && let Some(bare) = key.strip_prefix('&')
                 {
@@ -744,7 +744,7 @@ impl Interpreter {
                     Value::NIL
                 };
                 if let Some(ValueView::Hash(symbols)) =
-                    attributes.as_map().get("symbols").map(Value::view)
+                    attributes.as_map().get(crate::sym!("symbols")).map(Value::view)
                 {
                     // A key is the symbol as spelled: a sigil-less key does
                     // not find a `$` variable (`OUR::<x>` is not `$x`, #17846).
@@ -775,7 +775,7 @@ impl Interpreter {
                     // (`use v6.*` programs read `CORE::{$rev}.WHO{$type}`), and the
                     // package answers a core type by its name.
                     if let Some(ValueView::Str(stash_name)) =
-                        attributes.as_map().get("name").map(Value::view)
+                        attributes.as_map().get(crate::sym!("name")).map(Value::view)
                     {
                         let stash_name = stash_name.as_str();
                         if matches!(stash_name, "CORE" | "SETTING")
@@ -794,7 +794,7 @@ impl Interpreter {
                         }
                     }
                     if let Some(ValueView::Str(stash_name)) =
-                        attributes.as_map().get("name").map(Value::view)
+                        attributes.as_map().get(crate::sym!("name")).map(Value::view)
                         && (stash_name.as_str() == "CORE" || stash_name.as_str() == "SETTING")
                         && let Some(bare) = key.strip_prefix('&')
                     {

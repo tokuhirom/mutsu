@@ -178,6 +178,10 @@ impl Interpreter {
             {
                 return Some(def);
             }
+            // A package name with no `:` has no outer package to try.
+            if !probe.as_bytes().contains(&b':') {
+                return None;
+            }
             match crate::qualified::split_qualified(crate::qualified::known_symbol(probe))
                 .map(|(head, tail)| (head.as_str(), tail.as_str()))
             {

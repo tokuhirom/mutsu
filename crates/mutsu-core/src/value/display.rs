@@ -876,11 +876,13 @@ impl Value {
             // already delegates (`.Str`/`.gist`); this is the same rule for the
             // Value-level renderer that `Test`'s `is` and `~` reach directly.
             ValueView::Instance { attributes, .. }
-                if attributes.as_map().contains_key("__mutsu_var_target") =>
+                if attributes
+                    .as_map()
+                    .contains_key(crate::sym!("__mutsu_var_target")) =>
             {
                 attributes
                     .as_map()
-                    .get("__mutsu_var_value")
+                    .get(crate::sym!("__mutsu_var_value"))
                     .map(|v: &Value| v.with_deref(|inner| inner.to_string_value()))
                     .unwrap_or_default()
             }
@@ -907,7 +909,7 @@ impl Value {
                 ..
             } if class_name == crate::sym!("Backtrace") => attributes
                 .as_map()
-                .get("text")
+                .get(crate::sym!("text"))
                 .map(|v: &Value| v.to_string_value())
                 .unwrap_or_default(),
             // A `CompUnit` (from `need` / `resolve`) stringifies as its
@@ -918,7 +920,7 @@ impl Value {
                 ..
             } if class_name == crate::sym!("CompUnit") => attributes
                 .as_map()
-                .get("short-name")
+                .get(crate::sym!("short-name"))
                 .map(|v: &Value| v.to_string_value())
                 .unwrap_or_default(),
             ValueView::Instance {
@@ -930,7 +932,7 @@ impl Value {
             {
                 attributes
                     .as_map()
-                    .get("path")
+                    .get(crate::sym!("path"))
                     .map(|v: &Value| v.to_string_value())
                     .unwrap_or_else(|| format!("{}()", class_name))
             }
@@ -940,7 +942,7 @@ impl Value {
                 ..
             } if self.instance_is_exception_by_name() => attributes
                 .as_map()
-                .get("message")
+                .get(crate::sym!("message"))
                 .map(|v: &Value| v.to_string_value())
                 .unwrap_or_else(|| format!("{}()", class_name)),
             ValueView::Instance {
@@ -961,7 +963,7 @@ impl Value {
                 ..
             } if class_name == crate::sym!("Proc") => attributes
                 .as_map()
-                .get("exitcode")
+                .get(crate::sym!("exitcode"))
                 .map(|v: &Value| v.to_string_value())
                 .unwrap_or_else(|| format!("{}()", class_name)),
             ValueView::Instance {
@@ -1001,7 +1003,7 @@ impl Value {
             } if class_name == crate::sym!("Instant") => {
                 let val = attributes
                     .as_map()
-                    .get("value")
+                    .get(crate::sym!("value"))
                     .map(|v| v.to_f64())
                     .unwrap_or(0.0);
                 format!("Instant:{}", val)
@@ -1013,7 +1015,7 @@ impl Value {
             } if class_name == crate::sym!("Duration") => {
                 let val = attributes
                     .as_map()
-                    .get("value")
+                    .get(crate::sym!("value"))
                     .map(|v| v.to_f64())
                     .unwrap_or(0.0);
                 if val == val.floor() {
@@ -1028,7 +1030,7 @@ impl Value {
                 ..
             } if is_stash_class_name(class_name.as_str()) => attributes
                 .as_map()
-                .get("name")
+                .get(crate::sym!("name"))
                 .map(|v: &Value| v.to_string_value())
                 .unwrap_or_default(),
             ValueView::Instance { attributes, .. }
@@ -1059,7 +1061,7 @@ impl Value {
                 ..
             } if class_name == crate::sym!("Pod::Block::Declarator") => attributes
                 .as_map()
-                .get("contents")
+                .get(crate::sym!("contents"))
                 .map(|v: &Value| v.to_string_value())
                 .unwrap_or_default(),
             ValueView::Instance {
@@ -1068,7 +1070,7 @@ impl Value {
                 ..
             } if class_name == crate::sym!("StrDistance") => attributes
                 .as_map()
-                .get("after")
+                .get(crate::sym!("after"))
                 .map(|v: &Value| v.to_string_value())
                 .unwrap_or_default(),
             // A subclass of native `Str` (`class Foo is Str {}`) carries its
@@ -1081,7 +1083,7 @@ impl Value {
             {
                 attributes
                     .as_map()
-                    .get("__mutsu_str_value")
+                    .get(crate::sym!("__mutsu_str_value"))
                     .map(Value::to_string_value)
                     .unwrap_or_default()
             }
@@ -1104,7 +1106,7 @@ impl Value {
             {
                 attributes
                     .as_map()
-                    .get("name")
+                    .get(crate::sym!("name"))
                     .map(|v: &Value| v.to_string_value())
                     .unwrap_or_else(|| format!("{}()", class_name))
             }
@@ -1116,7 +1118,7 @@ impl Value {
             {
                 attributes
                     .as_map()
-                    .get("__mutsu_version_value")
+                    .get(crate::sym!("__mutsu_version_value"))
                     .map(Value::to_string_value)
                     .unwrap_or_default()
             }
@@ -1133,7 +1135,7 @@ impl Value {
             } if crate::value::failure_class::is_failure_class(class_name) => {
                 let msg = attributes
                     .as_map()
-                    .get("exception")
+                    .get(crate::sym!("exception"))
                     .map(Value::to_string_value)
                     .unwrap_or_else(|| "Failed".to_string());
                 if self.is_failure_handled() {

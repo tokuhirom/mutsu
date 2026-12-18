@@ -1192,6 +1192,10 @@ impl Interpreter {
 
     fn package_alias_prefix(&self, name: &str, constants_only: bool) -> Option<String> {
         use crate::qualified::{package_ancestors, package_parent, qualified};
+        // A name with no `:` has no package part to alias.
+        if !name.as_bytes().contains(&b':') {
+            return None;
+        }
         let name_sym = Symbol::intern(name);
         // The outermost enclosing package of `name` is its leading component.
         let head = package_ancestors(package_parent(name_sym)?).last()?;

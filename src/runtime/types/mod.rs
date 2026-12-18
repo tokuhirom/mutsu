@@ -59,7 +59,7 @@ pub(crate) use role_candidate::role_candidate_type_name;
 pub(in crate::runtime) use signature::{
     bind_named_rename_sub_signature, bind_sub_signature_from_value,
     collect_nested_named_alias_keys, nested_named_alias_has_key, encode_slurpy_rw_param, indexed_varref_from_value,
-    is_named_rename_sub_signature, sigilless_alias_key, sigilless_readonly_key,
+    is_named_rename_sub_signature,
     sub_signature_matches_value, sub_signature_target_from_remaining_args, varref_from_value,
 };
 // `wrap_native_int_for_binding` is `pub(crate)` (not scoped to `crate::runtime`
@@ -1683,7 +1683,7 @@ impl crate::runtime::lexical_state::LexicalState {
 impl crate::runtime::lexical_state::LexicalState {
     /// Check if a variable is readonly.
     pub(crate) fn is_readonly(&self, name: &str) -> bool {
-        self.is_readonly_sym(readonly_name_sym(name))
+        self.readonly_kind(name).is_some()
     }
 
     /// Check if an already-interned name is readonly.
@@ -1695,7 +1695,17 @@ impl crate::runtime::lexical_state::LexicalState {
     /// Why `name` is readonly, or `None` when it is writable.
     #[inline]
     pub(crate) fn readonly_kind(&self, name: &str) -> Option<ReadonlyKind> {
-        self.readonly_kind_sym(readonly_name_sym(name))
+        // An empty set answers without the name's symbol, and a name that was
+        // never interned is not in it: neither probe interns.
+        if self.no_readonly_vars() {
+            return None;
+        }
+        let sym = if name == "_" {
+            crate::symbol::wk::topic()
+        } else {
+            Symbol::lookup(name)?
+        };
+        self.readonly_kind_sym(sym)
     }
 
     /// [`Self::readonly_kind`] for an already-interned name.
@@ -1793,7 +1803,19 @@ impl crate::runtime::lexical_state::LexicalState {
 
     /// Remove a variable from the readonly set.
     pub(crate) fn unmark_readonly(&mut self, name: &str) {
-        self.unmark_readonly_sym(readonly_name_sym(name));
+        // Nothing to remove from an empty set, nor under a name never interned.
+        if self.no_readonly_vars() {
+            return;
+        }
+        let sym = if name == "_" {
+            crate::symbol::wk::topic()
+        } else {
+            match Symbol::lookup(name) {
+                Some(sym) => sym,
+                None => return,
+            }
+        };
+        self.unmark_readonly_sym(sym);
     }
 
     /// Clear a readonly mark on the topic `_`, if there is one.

@@ -405,7 +405,7 @@ impl Interpreter {
             {
                 match target.view() {
                     ValueView::Instance { attributes, .. } => {
-                        match attributes.as_map().get("__mutsu_role_candidate_idx") {
+                        match attributes.as_map().get(crate::sym!("__mutsu_role_candidate_idx")) {
                             Some(idx) => format!("{name}\u{0}candidate{}", idx.to_string_value()),
                             None => format!("{name}\u{0}punned"),
                         }
@@ -456,11 +456,11 @@ impl Interpreter {
             && let (Some(ValueView::Int(idx)), Some(ValueView::Str(base))) = (
                 attributes
                     .as_map()
-                    .get("__mutsu_role_candidate_idx")
+                    .get(crate::sym!("__mutsu_role_candidate_idx"))
                     .map(Value::view),
                 attributes
                     .as_map()
-                    .get("__mutsu_role_base_name")
+                    .get(crate::sym!("__mutsu_role_base_name"))
                     .map(Value::view),
             )
         {
@@ -909,12 +909,12 @@ impl Interpreter {
                 // Role candidate with index metadata
                 else if let Some(ValueView::Int(idx)) = attributes
                     .as_map()
-                    .get("__mutsu_role_candidate_idx")
+                    .get(crate::sym!("__mutsu_role_candidate_idx"))
                     .map(Value::view)
                 {
                     let base_name = attributes
                         .as_map()
-                        .get("__mutsu_role_base_name")
+                        .get(crate::sym!("__mutsu_role_base_name"))
                         .and_then(|v| match v.view() {
                             ValueView::Str(s) => Some(s.to_string()),
                             _ => None,
@@ -930,12 +930,12 @@ impl Interpreter {
                     // Attribute objects: look up by "ClassName::$!attrname"
                     let mut k = Vec::new();
                     if let Some(ValueView::Str(attr_name)) =
-                        attributes.as_map().get("name").map(Value::view)
+                        attributes.as_map().get(crate::sym!("name")).map(Value::view)
                     {
                         // Try __mutsu_attr_owner first, then package
                         let owner = attributes
                             .as_map()
-                            .get("__mutsu_attr_owner")
+                            .get(crate::sym!("__mutsu_attr_owner"))
                             .and_then(|v| match v.view() {
                                 ValueView::Str(s) => Some(s.to_string()),
                                 _ => None,
@@ -943,7 +943,7 @@ impl Interpreter {
                             .or_else(|| {
                                 attributes
                                     .as_map()
-                                    .get("package")
+                                    .get(crate::sym!("package"))
                                     .and_then(|v| match v.view() {
                                         ValueView::Package(p) => Some(p.resolve()),
                                         ValueView::Str(s) => Some(s.to_string()),
@@ -965,7 +965,7 @@ impl Interpreter {
                     let mut k = Vec::new();
                     let param_name = attributes
                         .as_map()
-                        .get("name")
+                        .get(crate::sym!("name"))
                         .and_then(|v| match v.view() {
                             ValueView::Str(s) => Some(s.to_string()),
                             _ => None,
@@ -973,7 +973,7 @@ impl Interpreter {
                         .unwrap_or_default();
                     let sigil = attributes
                         .as_map()
-                        .get("sigil")
+                        .get(crate::sym!("sigil"))
                         .and_then(|v| match v.view() {
                             ValueView::Str(s) => Some(s.to_string()),
                             _ => None,
@@ -981,7 +981,7 @@ impl Interpreter {
                         .unwrap_or_default();
                     if let Some(ValueView::Str(owner)) = attributes
                         .as_map()
-                        .get("__mutsu_owner_sub")
+                        .get(crate::sym!("__mutsu_owner_sub"))
                         .map(Value::view)
                     {
                         // Try scoped key with param name

@@ -62,7 +62,7 @@ fn attribute_meta_storage_key(
     obj_attrs: &InstanceAttrs,
     attr_name: &str,
 ) -> Symbol {
-    let is_public = meta.as_map().get("is_public").is_some_and(|v| v.truthy());
+    let is_public = meta.as_map().get(crate::sym!("is_public")).is_some_and(|v| v.truthy());
     let sigil = meta_str(meta, "sigil");
     if !is_public && matches!(sigil.as_str(), "@" | "%" | "&" | "$") {
         let sigil_key = Symbol::intern(&format!("{sigil}{attr_name}"));
@@ -148,7 +148,7 @@ impl Interpreter {
             // width (Binary::Structured binds a `uint8` 255 into an `int8`
             // attribute and reads -1); a native slot has no container, so it
             // stays assignable.
-            let native_int = match meta.as_map().get("type").map(Value::view) {
+            let native_int = match meta.as_map().get(crate::sym!("type")).map(Value::view) {
                 Some(ValueView::Package(ty)) => self
                     .types.native_int_binding_type(ty.as_str())
                     .map(str::to_string),
@@ -207,12 +207,12 @@ impl crate::runtime::type_state::TypeState {
         {
             return over.clone();
         }
-        if let Some(build_val) = meta.as_map().get("build") {
+        if let Some(build_val) = meta.as_map().get(crate::sym!("build")) {
             return build_val.clone();
         }
         if meta
             .as_map()
-            .get("__mutsu_has_build")
+            .get(crate::sym!("__mutsu_has_build"))
             .is_some_and(|v| v.truthy())
         {
             return Value::TRUE;

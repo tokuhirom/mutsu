@@ -302,7 +302,7 @@ pub(super) fn generic_range_to_list(
                     let end_days = civil_to_epoch_days(ey, em, ed);
                     let formatter =
                         if let ValueView::Instance { attributes, .. } = start.as_ref().view() {
-                            attributes.as_map().get("formatter").cloned()
+                            attributes.as_map().get(crate::sym!("formatter")).cloned()
                         } else {
                             None
                         };

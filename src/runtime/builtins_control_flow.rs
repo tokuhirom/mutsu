@@ -47,7 +47,7 @@ impl Interpreter {
             ..
         } = value.view()
             && crate::value::failure_class::is_failure_class(class_name)
-            && let Some(exc) = attributes.as_map().get("exception").cloned()
+            && let Some(exc) = attributes.as_map().get(crate::sym!("exception")).cloned()
         {
             unwrapped = exc;
             &unwrapped
@@ -58,7 +58,7 @@ impl Interpreter {
         let msg = if let ValueView::Instance { attributes, .. } = value.view() {
             attributes
                 .as_map()
-                .get("message")
+                .get(crate::sym!("message"))
                 .map(|v| v.to_string_value())
                 .unwrap_or_else(|| {
                     // Try calling the user-defined .Str method
@@ -204,7 +204,7 @@ impl Interpreter {
                 ..
             } = v.view()
                 && crate::value::failure_class::is_failure_class(class_name)
-                && let Some(exc) = attributes.as_map().get("exception").cloned()
+                && let Some(exc) = attributes.as_map().get(crate::sym!("exception")).cloned()
             {
                 return Err(self.runtime_error_from_die_value(&exc, "Failed", true));
             }

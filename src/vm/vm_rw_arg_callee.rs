@@ -321,7 +321,11 @@ fn code_value_binds_container_at(callee: &Value, positional: usize) -> bool {
     // `.`-dispatch) receives its invocant out of band, so the skip stays.
     let (callee, counts_invocant) = match callee.view() {
         ValueView::Instance { attributes, .. } => {
-            match attributes.as_map().get("__mutsu_method_callable").cloned() {
+            match attributes
+                .as_map()
+                .get(crate::sym!("__mutsu_method_callable"))
+                .cloned()
+            {
                 Some(inner) => (inner, true),
                 // Any other instance callable (a user class with
                 // `CALL-ME`) is not a shape this producer reads.

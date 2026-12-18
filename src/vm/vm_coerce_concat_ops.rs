@@ -115,7 +115,7 @@ impl Interpreter {
             ..
         } = val.view()
             && crate::value::types::is_stash_class_name(class_name.as_str())
-            && let Some(symbols) = attributes.as_map().get("symbols").cloned()
+            && let Some(symbols) = attributes.as_map().get(crate::sym!("symbols")).cloned()
         {
             self.stack.push(symbols);
             return self.exec_make_slip_op();

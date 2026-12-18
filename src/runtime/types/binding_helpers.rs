@@ -63,23 +63,28 @@ impl Interpreter {
         pd: &ParamDef,
         default_expr: &Expr,
     ) -> Result<Value, RuntimeError> {
-        let saved_topic = self.env.get("_").cloned();
-        let saved_dollar_topic = self.env.get("$_").cloned();
+        // Every key below is probed by symbol: the topic's two spellings are
+        // fixed, and the parameter's own name is interned once.
+        let topic = crate::symbol::wk::topic();
+        let dollar_topic = crate::sym!("$_");
+        let saved_topic = self.env.get_sym(topic).cloned();
+        let saved_dollar_topic = self.env.get_sym(dollar_topic).cloned();
         // Shadow the parameter with its undefined type object (or Nil) so a
         // self-reference in the default resolves to the parameter rather than
         // an outer symbol of the same name.
         // A named alias (`:d(:$dir)`) names a caller key only, not a body variable,
         // so there is nothing to shadow -- and `d` may be a sibling positional `$d`.
         let storage = pd.storage_name();
-        let saved_self = if !pd.name.is_empty() && !pd.named_alias {
-            let prev = self.env.get(&storage).cloned();
+        let storage_sym = (!pd.name.is_empty() && !pd.named_alias).then(|| Symbol::intern(&storage));
+        let saved_self = if let Some(storage_sym) = storage_sym {
+            let prev = self.env.get_sym(storage_sym).cloned();
             let shadow = pd
                 .type_constraint
                 .as_deref()
                 .filter(|c| !crate::qualified::is_type_capture(c))
                 .and_then(|c| self.resolve_type_object(c))
                 .unwrap_or(Value::NIL);
-            self.env.insert(storage.to_string(), shadow);
+            self.env.insert_sym_noting(storage_sym, shadow);
             Some(prev)
         } else {
             None
@@ -109,25 +114,25 @@ impl Interpreter {
         // Restore the parameter's prior env binding; the caller performs the
         // real bind right after. On the error path this prevents the shadow
         // from leaking.
-        if let Some(prev) = saved_self {
+        if let (Some(prev), Some(storage_sym)) = (saved_self, storage_sym) {
             match prev {
                 Some(v) => {
-                    self.env.insert(storage.to_string(), v);
+                    self.env.insert_sym_noting(storage_sym, v);
                 }
                 None => {
-                    self.env.remove(&storage);
+                    self.env.remove_sym(storage_sym);
                 }
             }
         }
         if let Some(t) = saved_topic {
-            self.env.insert("_".to_string(), t);
+            self.env.insert_sym(topic, t);
         } else {
-            self.env.remove("_");
+            self.env.remove_sym(topic);
         }
         if let Some(t) = saved_dollar_topic {
-            self.env.insert("$_".to_string(), t);
+            self.env.insert_sym(dollar_topic, t);
         } else {
-            self.env.remove("$_");
+            self.env.remove_sym(dollar_topic);
         }
         value
     }

@@ -150,7 +150,7 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = stash.view() else {
             return None;
         };
-        let symbols = attributes.as_map().get("symbols").cloned()?;
+        let symbols = attributes.as_map().get(crate::sym!("symbols")).cloned()?;
         let ValueView::Hash(map) = symbols.view() else {
             return None;
         };
@@ -170,7 +170,7 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = stash.view() else {
             return Vec::new();
         };
-        let Some(symbols) = attributes.as_map().get("symbols").cloned() else {
+        let Some(symbols) = attributes.as_map().get(crate::sym!("symbols")).cloned() else {
             return Vec::new();
         };
         let ValueView::Hash(map) = symbols.view() else {

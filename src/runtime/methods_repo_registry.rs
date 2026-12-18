@@ -67,7 +67,7 @@ impl Interpreter {
             let ValueView::Instance { attributes, .. } = repo.view() else {
                 return None;
             };
-            attributes.as_map().get("prefix").map(Value::to_string_value)
+            attributes.as_map().get(crate::sym!("prefix")).map(Value::to_string_value)
         };
         let Some(prefix) = prefix_of(repo) else {
             return Value::NIL;
@@ -134,7 +134,7 @@ impl Interpreter {
                 ..
             } => (
                 class_name.resolve(),
-                attributes.as_map().get("prefix").map(Value::to_string_value),
+                attributes.as_map().get(crate::sym!("prefix")).map(Value::to_string_value),
             ),
             _ => {
                 return Err(RuntimeError::new(format!(

@@ -92,7 +92,7 @@ impl Interpreter {
             attributes,
             ..
         } = value.view()
-            && let Some(payload) = attributes.as_map().get("__mutsu_version_value")
+            && let Some(payload) = attributes.as_map().get(crate::sym!("__mutsu_version_value"))
             && !self.has_user_method(class_name.as_str(), "Numeric")
         {
             return Ok(payload.clone());

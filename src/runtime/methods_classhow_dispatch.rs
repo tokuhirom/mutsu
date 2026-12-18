@@ -261,7 +261,7 @@ impl crate::runtime::type_state::TypeState {
             ValueView::Package(name) => self.is_role_type_name(name.as_str()),
             ValueView::ParametricRole { .. } => true,
             ValueView::Instance { attributes, .. } => {
-                attributes.as_map().contains_key("__mutsu_role_base_name")
+                attributes.as_map().contains_key(crate::sym!("__mutsu_role_base_name"))
             }
             _ => false,
         }

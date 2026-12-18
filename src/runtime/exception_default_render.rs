@@ -79,7 +79,7 @@ impl Interpreter {
                     match self.call_method_with_values(target.clone(), "message", vec![]) {
                         Ok(msg) => msg.to_string_value(),
                         Err(_) if method == "gist" => {
-                            if attributes.as_map().contains_key("backtrace") {
+                            if attributes.as_map().contains_key(crate::sym!("backtrace")) {
                                 format!("Died with {cn}")
                             } else {
                                 format!("Unthrown {cn} with no message")
@@ -88,7 +88,7 @@ impl Interpreter {
                         Err(_) => crate::builtins::method_table::exception_no_message_text(&cn),
                     };
                 return Some(Ok(with_backtrace(&target, msg)));
-            } else if let Some(msg) = attributes.as_map().get("message")
+            } else if let Some(msg) = attributes.as_map().get(crate::sym!("message"))
                 // A declared-but-undefined `has $.message` is not a
                 // message; rendering it would print the literal `(Any)`.
                 // `.message` itself falls through to the accessor (raku
@@ -125,7 +125,7 @@ impl Interpreter {
                 || self.types.class_mro(&cn).iter().any(|p| *p == crate::sym!("X::AdHoc")))
                 // `X::AdHoc` (what `die "..."` builds) carries its text in
                 // `payload`, not `message`.
-                && let Some(payload) = attributes.as_map().get("payload")
+                && let Some(payload) = attributes.as_map().get(crate::sym!("payload"))
                 && !payload.to_string_value().is_empty()
             {
                 let msg = payload.to_string_value();
@@ -145,7 +145,7 @@ impl Interpreter {
                 // thrown exception from one that was merely constructed.
                 // (`X::AdHoc`'s payload and the class-specific formatted
                 // messages were already tried above.)
-                let thrown = attributes.as_map().contains_key("backtrace");
+                let thrown = attributes.as_map().contains_key(crate::sym!("backtrace"));
                 let msg = if thrown {
                     format!("Died with {}", cn)
                 } else {

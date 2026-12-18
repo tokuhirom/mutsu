@@ -304,7 +304,7 @@ impl Interpreter {
                 {
                     top.mark_failure_handled();
                     if let ValueView::Instance { attributes, .. } = top.view()
-                        && let Some(exc) = attributes.as_map().get("exception")
+                        && let Some(exc) = attributes.as_map().get(crate::sym!("exception"))
                     {
                         failure_exception = Some(exc.clone());
                     }

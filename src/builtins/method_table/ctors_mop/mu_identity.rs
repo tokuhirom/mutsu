@@ -66,7 +66,7 @@ fn unhandled_failure_exception(target: &Value) -> Option<Value> {
         } if crate::value::failure_class::is_failure_class(class_name)
             && !target.is_failure_handled() =>
         {
-            attributes.as_map().get("exception").cloned()
+            attributes.as_map().get(crate::sym!("exception")).cloned()
         }
         _ => None,
     }
@@ -212,7 +212,7 @@ pub(crate) fn where_(target: &Value, _args: &[Value]) -> Option<Result<Value, Ru
     {
         let addr = attributes
             .as_map()
-            .get("address")
+            .get(crate::sym!("address"))
             .map(|v| crate::runtime::to_int(v) as usize)
             .unwrap_or(0);
         return Some(Ok(Value::int(

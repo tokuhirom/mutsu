@@ -45,7 +45,7 @@ fn declarator_documents_attribute(pod: &Value, owner: &str, name: &str) -> bool 
     let ValueView::Instance { attributes, .. } = pod.view() else {
         return false;
     };
-    let Some(wherefore) = attributes.as_map().get("WHEREFORE").cloned() else {
+    let Some(wherefore) = attributes.as_map().get(crate::sym!("WHEREFORE")).cloned() else {
         return false;
     };
     let ValueView::Instance {

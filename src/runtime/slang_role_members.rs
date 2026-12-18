@@ -15,7 +15,7 @@ use crate::value::ValueView;
 /// empty list; any non-handle value contributes nothing.
 pub(super) fn slang_handle_roles(handle: &Value) -> Vec<Value> {
     if let ValueView::Instance { attributes, .. } = handle.view()
-        && let Some(roles) = attributes.as_map().get("roles")
+        && let Some(roles) = attributes.as_map().get(crate::sym!("roles"))
         && let ValueView::Array(items, ..) = roles.view()
     {
         return items.iter().cloned().collect();

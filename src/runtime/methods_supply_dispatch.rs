@@ -64,7 +64,7 @@ impl Interpreter {
         for arg in args {
             if let ValueView::Instance { attributes, .. } = arg.view()
                 && let Some(ValueView::Array(items, ..)) =
-                    attributes.as_map().get("values").map(Value::view)
+                    attributes.as_map().get(crate::sym!("values")).map(Value::view)
             {
                 all_values.extend(items.iter().cloned());
             }
@@ -159,7 +159,7 @@ impl Interpreter {
         let mut supply_values: Vec<Vec<Value>> = Vec::new();
         for arg in &supplies {
             if let ValueView::Instance { attributes, .. } = arg.view() {
-                let items = match attributes.as_map().get("values").map(Value::view) {
+                let items = match attributes.as_map().get(crate::sym!("values")).map(Value::view) {
                     Some(ValueView::Array(items, ..)) => items.to_vec(),
                     _ => Vec::new(),
                 };
@@ -861,13 +861,13 @@ fn create_channel_zip_supply(supplies: &[Value]) -> Result<Value, RuntimeError> 
     for supply in supplies {
         if let ValueView::Instance { attributes, .. } = supply.view() {
             if let Some(ValueView::Int(sid)) =
-                attributes.as_map().get("supply_id").map(Value::view)
+                attributes.as_map().get(crate::sym!("supply_id")).map(Value::view)
                 && let Some(rx) = take_supply_channel(sid as u64)
             {
                 sources.push(SourceKind::Channel(rx));
                 continue;
             }
-            let items = match attributes.as_map().get("values").map(Value::view) {
+            let items = match attributes.as_map().get(crate::sym!("values")).map(Value::view) {
                 Some(ValueView::Array(items, ..)) => items.to_vec(),
                 _ => Vec::new(),
             };

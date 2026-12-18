@@ -148,7 +148,7 @@ impl Interpreter {
             } if self.types.is_method_object_class(class_name.as_str()) => {
                 let info = attributes
                     .as_map()
-                    .get("signature")
+                    .get(crate::sym!("signature"))
                     .and_then(crate::value::signature::extract_sig_info)?;
                 Some(Ok(which.of_info(&info)))
             }
@@ -482,7 +482,7 @@ impl Interpreter {
                 attributes,
                 ..
             } if crate::sym_in!(class_name, "Method" | "Submethod") => {
-                attributes.as_map().get("name").cloned()
+                attributes.as_map().get(crate::sym!("name")).cloned()
             }
             ValueView::Routine { name, .. } => Some(Value::str(super::methods_instance_ops::format_operator_name(
                 crate::qualified::unqualified_part(name).as_str(),
@@ -598,7 +598,7 @@ impl Interpreter {
         match handle.view() {
             ValueView::Instance { attributes, .. } => {
                 if let Some(ValueView::Int(id)) =
-                    attributes.as_map().get("handle-id").map(Value::view)
+                    attributes.as_map().get(crate::sym!("handle-id")).map(Value::view)
                 {
                     Some(id as u64)
                 } else {

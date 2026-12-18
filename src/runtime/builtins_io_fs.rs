@@ -26,11 +26,11 @@ impl Interpreter {
                     requested_opt = Some(
                         attributes
                             .as_map()
-                            .get("path")
+                            .get(crate::sym!("path"))
                             .map(|v| v.to_string_value())
                             .unwrap_or_default(),
                     );
-                    requested_cwd_opt = attributes.as_map().get("cwd").map(|v| v.to_string_value());
+                    requested_cwd_opt = attributes.as_map().get(crate::sym!("cwd")).map(|v| v.to_string_value());
                 } else {
                     requested_opt = Some(arg.to_string_value());
                 }

@@ -82,8 +82,8 @@ impl Drop for ReactSetup {
 pub(crate) fn hold_pending_subscription(source: &Value, waker: Option<&ReactWaker>) {
     if let Some(waker) = waker
         && let ValueView::Instance { attributes, .. } = source.view()
-        && !attributes.as_map().contains_key("preserving")
-        && let Some(ValueView::Int(sid)) = attributes.as_map().get("supplier_id").map(Value::view)
+        && !attributes.as_map().contains_key(crate::sym!("preserving"))
+        && let Some(ValueView::Int(sid)) = attributes.as_map().get(crate::sym!("supplier_id")).map(Value::view)
         && sid > 0
     {
         crate::runtime::native_methods::supplier_add_setup_hold(sid as u64, waker, false);
@@ -98,7 +98,7 @@ pub(crate) fn release_pending_subscriptions(markers: &[Value], waker: &ReactWake
             && let Some(source) = items.first()
             && let ValueView::Instance { attributes, .. } = source.view()
             && let Some(ValueView::Int(sid)) =
-                attributes.as_map().get("supplier_id").map(Value::view)
+                attributes.as_map().get(crate::sym!("supplier_id")).map(Value::view)
             && sid > 0
         {
             crate::runtime::native_methods::supplier_remove_setup_hold(sid as u64, waker.id());

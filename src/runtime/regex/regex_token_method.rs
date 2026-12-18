@@ -595,7 +595,7 @@ impl Interpreter {
                 if let ValueView::Instance { attributes, .. } = result.view() {
                     attributes
                         .as_map()
-                        .get("to")
+                        .get(crate::sym!("to"))
                         .and_then(|value| value.as_int())
                 } else {
                     None
@@ -744,7 +744,7 @@ impl Interpreter {
                     if let ValueView::Instance { attributes, .. } = result.view() {
                         attributes
                             .as_map()
-                            .get("to")
+                            .get(crate::sym!("to"))
                             .and_then(|value| value.as_int())
                     } else {
                         None
@@ -846,7 +846,7 @@ impl Interpreter {
             .match_to()
             .or_else(|| {
                 if let ValueView::Instance { attributes, .. } = result.view() {
-                    attributes.as_map().get("to").and_then(|t| t.as_int())
+                    attributes.as_map().get(crate::sym!("to")).and_then(|t| t.as_int())
                 } else {
                     None
                 }

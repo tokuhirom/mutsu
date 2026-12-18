@@ -74,7 +74,7 @@ impl Interpreter {
             return None;
         };
         if class_name != crate::sym!("Variable")
-            || !attributes.as_map().contains_key("__mutsu_var_target")
+            || !attributes.as_map().contains_key(crate::sym!("__mutsu_var_target"))
         {
             return None;
         }

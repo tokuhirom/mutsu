@@ -27,7 +27,7 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = incoming.view() else {
             return Value::NIL;
         };
-        let Some(symbols) = attributes.as_map().get("symbols").cloned() else {
+        let Some(symbols) = attributes.as_map().get(crate::sym!("symbols")).cloned() else {
             return Value::NIL;
         };
         let tags: Vec<(String, Value)> = match symbols.view() {
@@ -43,7 +43,7 @@ impl Interpreter {
             };
             let entries: Vec<(String, Value)> = match package.view() {
                 ValueView::Instance { attributes, .. } => {
-                    match attributes.as_map().get("symbols").map(Value::view) {
+                    match attributes.as_map().get(crate::sym!("symbols")).map(Value::view) {
                         Some(ValueView::Hash(map)) => {
                             map.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
                         }
@@ -216,7 +216,7 @@ impl crate::runtime::module_state::ModuleState {
         };
         attributes
             .as_map()
-            .get("name")
+            .get(crate::sym!("name"))
             .is_some_and(|n| n.to_string_value().trim_end_matches("::") == UNIT_EXPORT_PACKAGE)
     }
 

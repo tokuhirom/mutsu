@@ -130,9 +130,9 @@ impl Interpreter {
                 // A `head(N)` stage over a channel-backed source keeps its limit
                 // in `head_limit` and counts at tap time, so a filter stacked
                 // on it taps that stage (see `dispatch_supply_map`).
-                if attributes.as_map().contains_key("on_demand_callback")
+                if attributes.as_map().contains_key(crate::sym!("on_demand_callback"))
                     || Self::is_channel_backed_source(&attributes.as_map())
-                    || attributes.as_map().contains_key("head_limit")
+                    || attributes.as_map().contains_key(crate::sym!("head_limit"))
                 {
                     return Ok(Self::make_on_demand_derived_supply(
                         target.clone(),
@@ -142,7 +142,7 @@ impl Interpreter {
                 }
                 let source_values = attributes
                     .as_map()
-                    .get("values")
+                    .get(crate::sym!("values"))
                     .and_then(|v| {
                         if let ValueView::Array(items, ..) = v.view() {
                             Some(items.to_vec())

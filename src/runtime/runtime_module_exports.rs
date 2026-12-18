@@ -288,7 +288,7 @@ impl Interpreter {
     fn reexport_package_as_tag(&mut self, export_package: &str, tag: &str, source: &str) {
         let stash = self.package_stash_value(source);
         let symbols = match stash.view() {
-            ValueView::Instance { attributes, .. } => attributes.as_map().get("symbols").cloned(),
+            ValueView::Instance { attributes, .. } => attributes.as_map().get(crate::sym!("symbols")).cloned(),
             _ => None,
         };
         let Some(symbols) = symbols else {
