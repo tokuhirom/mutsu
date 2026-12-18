@@ -128,7 +128,11 @@ impl Interpreter {
                     // asks. The lock is re-entrant per thread, so a callback
                     // that synchronously re-emits into its own supplier does
                     // not self-deadlock.
-                    if method == "act" {
+                    // A plain `.tap` gets the same guarantee: rakudo's
+                    // `Supplier.Supply` is serial (`.serial` is True), so two
+                    // threads emitting into one Supplier run its tap callbacks
+                    // one at a time there too (Mux's demux tap, #22685).
+                    if method == "act" || method == "tap" {
                         crate::runtime::native_methods::set_supplier_serialize_group_if_absent(
                             supplier_id as u64,
                             supplier_id as u64,
