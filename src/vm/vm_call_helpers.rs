@@ -129,6 +129,19 @@ impl Interpreter {
     /// out as one `Arc`, instead of allocating the vector and every name on
     /// each execution. The slot map is still repopulated per call.
     // Cost: O(s) for the s slotted sources, O(1) otherwise (the names are shared).
+    /// Whether the site spreads an argument (`|@a`), without the per-call
+    /// source list [`Self::decode_arg_sources_shared`] builds.
+    // Cost: O(1) once the site is decoded.
+    pub(super) fn arg_sources_spread(
+        &self,
+        code: &CompiledCode,
+        arg_sources_idx: Option<u32>,
+    ) -> bool {
+        arg_sources_idx
+            .and_then(|idx| decoded_arg_sources(code, idx))
+            .is_some_and(|decode| decode.has_slip)
+    }
+
     pub(super) fn decode_arg_sources_shared(
         &mut self,
         code: &CompiledCode,
@@ -139,37 +152,7 @@ impl Interpreter {
         // with no slotted sources leaves it empty (no stale slot from a prior call).
         self.dispatch.call_arg_source_slots.clear();
         let idx = arg_sources_idx?;
-        let decode = code.arg_source_decode(idx as usize, || {
-            let ValueView::Array(items, ..) = code.constants[idx as usize].view() else {
-                return None;
-            };
-            let mut slots: Vec<(crate::symbol::Symbol, u32)> = Vec::new();
-            let names: Vec<Option<String>> = items
-                .iter()
-                .map(|item| {
-                    decode_arg_source_entry(item)
-                        // A readonly sigilless term is a value, not a variable
-                        // a callee may alias or write back to (ADR-17376); its
-                        // `WrapVarRef` passes the value for the same reason.
-                        .filter(|(_, slot)| {
-                            slot.is_none_or(|slot| !code.readonly_term_slot(slot as usize))
-                        })
-                        .map(|(name, slot)| {
-                            if let Some(slot) = slot {
-                                slots.push((crate::symbol::Symbol::intern(&name), slot));
-                            }
-                            name
-                        })
-                })
-                .collect();
-            Some(crate::opcode::ArgSourceDecode {
-                names: std::sync::Arc::new(names),
-                slots,
-                has_slip: decode_arg_slip_positions_at(code, idx).is_some(),
-                names_without_slotted: std::sync::OnceLock::new(),
-            })
-        })?;
-        // A sigilless parameter the executing frame's record keeps as readonly
+        let decode = decoded_arg_sources(code, idx)?; // A sigilless parameter the executing frame's record keeps as readonly
         // is a value, not a variable, exactly like a readonly term (filtered
         // above, at decode time): its source entry is dropped for this call
         // by the slot's bit, whichever binder bound the frame (#19455,
@@ -798,4 +781,42 @@ pub(super) fn bound_proxy(arg: &Value) -> Option<Value> {
         }
     }
     None
+}
+
+/// The site's decoded argument-source list, decoded once per constant.
+// Cost: O(1) once decoded; O(a) the first time, a = arguments.
+fn decoded_arg_sources(
+    code: &CompiledCode,
+    idx: u32,
+) -> Option<std::borrow::Cow<'_, crate::opcode::ArgSourceDecode>> {
+    code.arg_source_decode(idx as usize, || {
+        let ValueView::Array(items, ..) = code.constants[idx as usize].view() else {
+            return None;
+        };
+        let mut slots: Vec<(crate::symbol::Symbol, u32)> = Vec::new();
+        let names: Vec<Option<String>> = items
+            .iter()
+            .map(|item| {
+                decode_arg_source_entry(item)
+                    // A readonly sigilless term is a value, not a variable
+                    // a callee may alias or write back to (ADR-17376); its
+                    // `WrapVarRef` passes the value for the same reason.
+                    .filter(|(_, slot)| {
+                        slot.is_none_or(|slot| !code.readonly_term_slot(slot as usize))
+                    })
+                    .map(|(name, slot)| {
+                        if let Some(slot) = slot {
+                            slots.push((crate::symbol::Symbol::intern(&name), slot));
+                        }
+                        name
+                    })
+            })
+            .collect();
+        Some(crate::opcode::ArgSourceDecode {
+            names: std::sync::Arc::new(names),
+            slots,
+            has_slip: decode_arg_slip_positions_at(code, idx).is_some(),
+            names_without_slotted: std::sync::OnceLock::new(),
+        })
+    })
 }

@@ -171,7 +171,7 @@ impl Interpreter {
             if arity != 0 {
                 return None;
             }
-            let row = self.shapeless_site_lane_row(code, name_idx, target_name_idx?, base)?;
+            let row = self.shapeless_site_lane_row(code, name_idx, target_name_idx, base)?;
             let target = &self.stack[base];
             let result = method_table::invoke(row, target, &[])?;
             return Some(SiteLaneAnswer {

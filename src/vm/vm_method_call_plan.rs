@@ -109,6 +109,10 @@ pub(crate) struct MethodCallPlan {
     /// call's leftover named arguments. A function of the `MethodDef` alone,
     /// so it is answered once here rather than by a parameter scan per call.
     pub(crate) named_slurpy: bool,
+    /// The lean frame binds every parameter without reading where its
+    /// argument came from (`lean_reads_no_arg_sources`): the site skips
+    /// building the per-call argument-source list.
+    pub(crate) arg_sources_unread: bool,
     /// The body a slot frame runs, when `slot_frame` is set
     /// (`vm_method_slot_frame::slot_frame_body_code`): built once with the
     /// plan, so the per-call path makes no decision about it.
@@ -526,6 +530,9 @@ impl Interpreter {
             container_params: def.has_container_params(),
             private,
             named_slurpy: crate::vm::vm_method_named_slurpy::method_has_light_named_slurpy(def),
+            arg_sources_unread: lean
+                && !def.has_container_params()
+                && super::vm_method_lean_frame::lean_reads_no_arg_sources(def),
             kernel,
             kernel_body,
             slot_body,
