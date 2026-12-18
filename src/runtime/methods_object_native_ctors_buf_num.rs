@@ -100,7 +100,7 @@ fn flatten_native_buf_arg(value: &Value, out: &mut Vec<Value>) {
             class_name,
             attributes,
             ..
-        } if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()) => {
+        } if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) => {
             for item in buf_elems_or_empty(&attributes) {
                 flatten_native_buf_arg(&item, out);
             }
@@ -130,7 +130,7 @@ pub(crate) fn build_native_utf_value(class_name: Symbol, args: &[Value]) -> Valu
                 class_name: cn,
                 attributes: ia,
                 ..
-            } if crate::runtime::utils::is_buf_or_blob_class(&cn.resolve()) => {
+            } if crate::runtime::utils::is_buf_or_blob_class(cn.as_str()) => {
                 buf_elems_or_empty(&ia)
             }
             _ => vec![],

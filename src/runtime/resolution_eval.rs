@@ -47,7 +47,7 @@ impl Interpreter {
     /// Cost: O(e), e = visible env names (one scan per EVAL compile).
     fn eval_site_amp_lexicals(&self) -> Vec<String> {
         let env = self.env();
-        env.visible_keys_where(|k| k.starts_with('&') && crate::env::is_plain_user_lexical(k))
+        env.visible_user_keys_where(|k| k.starts_with('&') && crate::env::is_plain_user_lexical(k))
             .into_iter()
             .filter(|key| {
                 env.get(key)
@@ -1144,7 +1144,7 @@ fn block_declares_code_name(code: &crate::opcode::CompiledCode, sym: Symbol) -> 
         .unwrap_or(&name);
     code.sub_decl_plans
         .iter()
-        .any(|plan| plan.name.resolve() == bare)
+        .any(|plan| plan.name.as_str() == bare)
 }
 
 /// See [`ProtectBlockOps`].

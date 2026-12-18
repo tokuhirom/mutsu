@@ -79,15 +79,15 @@ impl Interpreter {
         if !crate::qualified::is_qualified_str(&name)
             && let Some(alias) = self.env.get(&name)
             && let ValueView::Package(target) = alias.view()
-            && target.resolve() != name
+            && target.as_str() != name
             && crate::qualified::is_qualified(target)
-            && self.has_type_direct(&target.resolve())
+            && self.has_type_direct(target.as_str())
         {
             return Value::package(target);
         }
         if !self.has_type_direct(&name) {
             if let Some(lexical) = self.resolve_type_object(&name)
-                && matches!(lexical.view(), ValueView::Package(p) if p.resolve() != name)
+                && matches!(lexical.view(), ValueView::Package(p) if p.as_str() != name)
             {
                 return lexical;
             }
@@ -101,7 +101,7 @@ impl Interpreter {
             if let Some(bound) = self.type_name_binding(&name)
                 && let ValueView::Package(p) = bound.view()
                 && p.as_str() != name
-                && self.has_type_direct(&p.resolve())
+                && self.has_type_direct(p.as_str())
             {
                 return bound;
             }
@@ -148,7 +148,7 @@ impl Interpreter {
         if smiley == Some(":D")
             && let ValueView::Package(pkg) = value.view()
         {
-            let got = crate::value::user_facing_type_name(&pkg.resolve()).to_string();
+            let got = crate::value::user_facing_type_name(pkg.as_str()).to_string();
             let routine = self
                 .dispatch
                 .samewith_context_stack

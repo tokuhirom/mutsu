@@ -69,6 +69,43 @@ const IS_INERT_SCALAR_STORE_PAYLOAD_KINDS: u128 = kind_mask(&[
     Kind::ValuePair,
 ]);
 
+// Kind sets that view as one `ValueView` variant (ADR-22594 D1): a predicate
+// that only asks "is this a Range/Array/..." answers from the word through
+// these instead of building the view. Each lists exactly the kinds whose
+// `view_kind` arm returns that variant.
+const RANGE_VIEW_KINDS: u128 = kind_mask(&[
+    Kind::Range,
+    Kind::RangeExcl,
+    Kind::RangeExclStart,
+    Kind::RangeExclBoth,
+    Kind::GenericRange,
+]);
+
+const ARRAY_VIEW_KINDS: u128 = kind_mask(&[
+    Kind::ArrayList,
+    Kind::ArrayArray,
+    Kind::ArrayItemList,
+    Kind::ArrayItemArray,
+    Kind::ArrayShaped,
+    Kind::ArrayLazy,
+    Kind::VmArray,
+    Kind::VmIterBuf,
+]);
+
+const ASSOCIATIVE_VIEW_KINDS: u128 = kind_mask(&[
+    Kind::HashPlain,
+    Kind::HashItemized,
+    Kind::VmHash,
+    Kind::SetImm,
+    Kind::SetMut,
+    Kind::BagImm,
+    Kind::BagMut,
+    Kind::MixImm,
+    Kind::MixMut,
+]);
+
+const INSTANCE_VIEW_KINDS: u128 = kind_mask(&[Kind::Instance, Kind::Match]);
+
 const IS_NEVER_ARRAY_SHARE_SOURCE_KINDS: u128 = kind_mask(&[
     Kind::Str,
     Kind::BigInt,
@@ -725,6 +762,61 @@ impl NanBox {
     #[inline]
     pub(in crate::value) fn is_sub(&self) -> bool {
         matches!(classify(self.0.get()), Classified::Kind(Kind::Sub))
+    }
+
+    /// Whether this word views as `ValueView::Range`, `RangeExcl`,
+    /// `RangeExclStart`, `RangeExclBoth` or `GenericRange` — a tag probe.
+    #[inline]
+    pub(in crate::value) fn is_range_view(&self) -> bool {
+        word_kind_in_mask(self.0.get(), RANGE_VIEW_KINDS)
+    }
+
+    /// Whether this word views as `ValueView::Array` — a tag probe.
+    #[inline]
+    pub(in crate::value) fn is_array_view(&self) -> bool {
+        word_kind_in_mask(self.0.get(), ARRAY_VIEW_KINDS)
+    }
+
+    /// Whether this word views as `ValueView::Hash`, `Set`, `Bag` or `Mix`.
+    #[inline]
+    pub(in crate::value) fn is_associative_view(&self) -> bool {
+        word_kind_in_mask(self.0.get(), ASSOCIATIVE_VIEW_KINDS)
+    }
+
+    /// Whether this word views as `ValueView::Instance` (a plain instance or
+    /// a lazy `Match`) — a tag probe that, unlike `view()`, never
+    /// materializes the Match.
+    #[inline]
+    pub(in crate::value) fn is_instance_view(&self) -> bool {
+        word_kind_in_mask(self.0.get(), INSTANCE_VIEW_KINDS)
+    }
+
+    /// Whether this word is the given set flavour (`mutable` picks
+    /// `SetHash`) — `ValueView::Set(_, mutable)` without the view.
+    #[inline]
+    pub(in crate::value) fn is_set_kind(&self, mutable: bool) -> bool {
+        matches!(classify(self.0.get()), Classified::Kind(k)
+            if k == if mutable { Kind::SetMut } else { Kind::SetImm })
+    }
+
+    /// `ValueView::Bag(_, mutable)` without the view.
+    #[inline]
+    pub(in crate::value) fn is_bag_kind(&self, mutable: bool) -> bool {
+        matches!(classify(self.0.get()), Classified::Kind(k)
+            if k == if mutable { Kind::BagMut } else { Kind::BagImm })
+    }
+
+    /// `ValueView::Mix(_, mutable)` without the view.
+    #[inline]
+    pub(in crate::value) fn is_mix_kind(&self, mutable: bool) -> bool {
+        matches!(classify(self.0.get()), Classified::Kind(k)
+            if k == if mutable { Kind::MixMut } else { Kind::MixImm })
+    }
+
+    /// Whether this word is a `Capture` — a tag probe.
+    #[inline]
+    pub(in crate::value) fn is_capture(&self) -> bool {
+        matches!(classify(self.0.get()), Classified::Kind(Kind::Capture))
     }
 
     /// Whether this word is an `Instance` (not a `Mixin`) — a pure tag probe.

@@ -160,7 +160,7 @@ fn cool_int(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeErro
 // Cost: as `cool_int`.
 fn cool_num(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if let ValueView::Package(name) = target.view() {
-        return type_object_num(&name.resolve());
+        return type_object_num(name.as_str());
     }
     // A lazy list cannot count itself (`X::Cannot::Lazy`).
     if crate::builtins::methods_0arg::is_lazy_count_source(target) {
@@ -218,7 +218,7 @@ fn cool_failure(target: &Value, _args: &[Value]) -> Option<Result<Value, Runtime
 // Cost: as `complex_of_cool`.
 fn cool_complex(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if let ValueView::Package(name) = target.view() {
-        return super::numeric_coerce::complex_of_type_object(&name.resolve());
+        return super::numeric_coerce::complex_of_type_object(name.as_str());
     }
     // A lazy list cannot count itself.
     if crate::builtins::methods_0arg::is_lazy_count_source(target) {

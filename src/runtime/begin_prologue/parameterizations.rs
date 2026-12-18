@@ -151,7 +151,7 @@ impl<'ast> Visit<'ast> for Spellings<'_> {
         // A class's own declaration cannot parameterize itself before it is
         // composed; Rakudo would not either.
         if let Stmt::ClassDecl { name, .. } = stmt
-            && self.parametric.contains(name.resolve().as_str())
+            && self.parametric.contains(name.as_str())
         {
             return;
         }

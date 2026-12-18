@@ -149,7 +149,7 @@ fn does_type(i: &mut Interpreter, t: &Value, arg: &Value) -> bool {
             base_name,
             type_args,
         } => crate::value::parametric_role_name(
-            &base_name.resolve(),
+            base_name.as_str(),
             &crate::value::positional_role_args(type_args),
         ),
         // A plain value stands for its type: `2.does(2)` asks `Int` about

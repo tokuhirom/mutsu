@@ -51,7 +51,7 @@ impl Interpreter {
             return self.method_polymod(target, args);
         };
         let is_duration = matches!(target.view(), ValueView::Instance { class_name, .. }
-            if class_name.resolve() == "Duration");
+            if class_name.as_str() == "Duration");
         self.method_polymod(&seconds, args)
             .map(|res| polymod_temporal_types(res, is_duration))
     }

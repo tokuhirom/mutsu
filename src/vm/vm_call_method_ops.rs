@@ -1447,7 +1447,7 @@ pub(super) fn hash_entry_invocant(method: &str, target: &Value) -> Value {
         let missing = current.is_nil()
             || matches!(current.view(), ValueView::Package(p) if {
                 !matches!(
-                    p.resolve().split('[').next().unwrap_or(""),
+                    p.as_str().split('[').next().unwrap_or(""),
                     "List" | "Seq" | "Slip" | "Range" | "Hash" | "Map" | "Buf" | "Blob"
                 )
             });

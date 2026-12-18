@@ -381,7 +381,7 @@ impl Interpreter {
             // is not the core one.
             let redeclared = args.iter().any(|arg| {
                 matches!(arg.view(), ValueView::Package(name)
-                    if survey.decls.contains_key(name.resolve().as_str()))
+                    if survey.decls.contains_key(name.as_str()))
             });
             if redeclared {
                 continue;
@@ -491,7 +491,7 @@ impl Interpreter {
             }
             if let ValueView::Package(name) = arg.view() {
                 let param_type = Value::package(crate::symbol::Symbol::intern(ty));
-                if self.type_matches_value(&name.resolve(), &param_type) {
+                if self.type_matches_value(name.as_str(), &param_type) {
                     return false;
                 }
             }

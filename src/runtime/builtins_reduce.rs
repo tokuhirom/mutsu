@@ -308,7 +308,7 @@ impl Interpreter {
                 // making `.reduce(&[~])` quadratic (#9161).
                 let builtin_concat = step == 1
                     && matches!(callable.view(), ValueView::Routine { name, .. }
-                        if name.resolve() == "infix:<~>")
+                        if name.as_str() == "infix:<~>")
                     && !self.user_infix_override("infix:<~>");
                 let mut acc = items[0].clone();
                 let mut idx = 1usize;

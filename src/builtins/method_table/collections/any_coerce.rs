@@ -152,7 +152,7 @@ pub(crate) fn slip(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
             class_name,
             attributes,
             ..
-        } if crate::runtime::utils::is_native_elems_class(&class_name.resolve()) => {
+        } if crate::runtime::utils::is_native_elems_class(class_name.as_str()) => {
             // Cost: O(e), e = elements.
             let items = crate::value::value_buf::buf_elems_as_array(
                 &attributes.as_map(),
@@ -178,7 +178,7 @@ pub(crate) fn list_type(target: &Value, _args: &[Value]) -> Option<Result<Value,
             class_name,
             attributes,
             ..
-        } if crate::runtime::utils::is_native_elems_class(&class_name.resolve()) => {
+        } if crate::runtime::utils::is_native_elems_class(class_name.as_str()) => {
             if let Some(list) = crate::value::value_buf::buf_elems_as_array(
                 &attributes.as_map(),
                 crate::value::ArrayKind::List,
@@ -395,11 +395,11 @@ fn listify(target: &Value, want_array: bool) -> Option<Result<Value, RuntimeErro
             class_name,
             attributes,
             ..
-        } if crate::runtime::utils::is_native_elems_class(&class_name.resolve()) => Some(Ok(wrap(
+        } if crate::runtime::utils::is_native_elems_class(class_name.as_str()) => Some(Ok(wrap(
             crate::value::value_buf::buf_elems_or_empty(&attributes),
         ))),
         ValueView::Instance { class_name, .. }
-            if crate::value::types::is_stash_class_name(&class_name.resolve()) =>
+            if crate::value::types::is_stash_class_name(class_name.as_str()) =>
         {
             Some(Ok(wrap(crate::runtime::utils::value_to_list(target))))
         }

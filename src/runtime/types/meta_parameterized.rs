@@ -59,7 +59,7 @@ fn parameterization_key(base: &Value, args: &[Value]) -> Option<String> {
             return None;
         };
         key.push('\u{1}');
-        key.push_str(&name.resolve());
+        key.push_str(name.as_str());
     }
     Some(key)
 }
@@ -88,7 +88,7 @@ impl Interpreter {
         // `.WHAT` check (which a class with `:call_accepts` type checking
         // answers itself) and then the smartmatch.
         if let ValueView::Instance { class_name, .. } = ty.view()
-            && !self.type_matches_value(&class_name.resolve(), value)
+            && !self.type_matches_value(class_name.as_str(), value)
         {
             return false;
         }
@@ -164,7 +164,7 @@ impl Interpreter {
         let ValueView::Package(base_name) = base_ty.view() else {
             return None;
         };
-        if self.types.is_role(&base_name.resolve())
+        if self.types.is_role(base_name.as_str())
             || !self.has_user_method(base_name.as_str(), "^parameterize")
         {
             return None;

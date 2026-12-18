@@ -812,5 +812,5 @@ pub fn is_nominal_type_object_of(constraint: &str, val: &Value) -> bool {
     let Some((nominal, smiley)) = constraint.split_once(':') else {
         return false;
     };
-    smiley == "D" && sym.resolve() == nominal
+    smiley == "D" && sym.as_str() == nominal
 }

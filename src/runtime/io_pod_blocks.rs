@@ -9,7 +9,15 @@ impl Interpreter {
     /// Build `$=pod` from `input`'s Pod blocks.
     pub(super) fn collect_pod_blocks(&mut self, input: &str) -> Result<(), RuntimeError> {
         crate::runtime::io_pod_config::clear_pod_config_error();
-        let (entries, _, starts) = scan_pod_source_ordered(input);
+        // Every Pod directive starts with `=`: a source without one has no
+        // blocks, which spares each string `EVAL` the line scan (#22586).
+        let (entries, starts) = if input.contains('=') {
+            let (entries, _, starts) = scan_pod_source_ordered(input);
+            (entries, starts)
+        } else {
+            debug_assert!(scan_pod_source_ordered(input).0.is_empty());
+            (Vec::new(), Vec::new())
+        };
         self.declarator_docs.pod_block_starts = starts;
         self.finish_pod_blocks(entries)
     }

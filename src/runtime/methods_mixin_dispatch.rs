@@ -389,7 +389,7 @@ impl Interpreter {
                     if method == key.resolve() {
                         return Some(Ok(Value::TRUE));
                     }
-                    if let Some(variants) = self.types.registry().enum_types.get(&enum_type.resolve())
+                    if let Some(variants) = self.types.registry().enum_types.get(enum_type.as_str())
                         && variants.iter().any(|(variant, _)| variant == method)
                     {
                         return Some(Ok(Value::FALSE));

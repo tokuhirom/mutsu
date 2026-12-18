@@ -136,7 +136,7 @@ fn complex_self(target: &Value, args: &[Value]) -> Result<Value, RuntimeError> {
 // Cost: O(1).
 fn complex_or_type_object(target: &Value, args: &[Value]) -> Result<Value, RuntimeError> {
     if let ValueView::Package(name) = target.view()
-        && let Some(result) = complex_of_type_object(&name.resolve())
+        && let Some(result) = complex_of_type_object(name.as_str())
     {
         return result;
     }

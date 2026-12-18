@@ -9,7 +9,7 @@ use crate::value::{RuntimeError, Value, ValueView};
 /// must decline rather than accidentally invoke a pure ancestor's method.
 // Cost: O(o * k), o = owners, k = rows named method, plus the handler's own cost.
 pub(crate) fn invoke_owner_pure(
-    owners: &[&str],
+    owners: &[&'static str],
     target: &Value,
     method: Symbol,
 ) -> Option<Result<Value, RuntimeError>> {
@@ -19,10 +19,11 @@ pub(crate) fn invoke_owner_pure(
 /// Select the nearest row before invoking it; an interpreter row remains a
 /// barrier even for a pure caller. The builtin table and owners are immutable.
 // Cost: O(o * k), o = owners, k = rows named method.
-pub(crate) fn resolve_owner_row(owners: &[&str], method: Symbol) -> Option<RowId> {
+pub(crate) fn resolve_owner_row(owners: &[&'static str], method: Symbol) -> Option<RowId> {
+    // Owner chains are static tables: the address-keyed intern hashes no text.
     owners
         .iter()
-        .find_map(|owner| owner_row(Symbol::intern(owner), method, 0))
+        .find_map(|owner| owner_row(Symbol::intern_static(owner), method, 0))
 }
 
 /// Invoke a selected pure row with the same admission as an uncached lookup.

@@ -59,7 +59,7 @@ impl Interpreter {
                         // the element's `raku` with the fallback below, which
                         // resolves (and reports) the call itself.
                         && let Some((owner, method_def)) = self
-                            .resolve_method_with_owner(&class_name.resolve(), "raku", &[])
+                            .resolve_method_with_owner(class_name.as_str(), "raku", &[])
                             .ok()
                             .flatten()
                     {
@@ -68,8 +68,8 @@ impl Interpreter {
                         // re-deriving it a second time inside
                         // `run_instance_method`'s own ad-hoc walk (ADR-0019 F6).
                         if let Ok((rendered, _)) = self.run_resolved_method_compiled_or_treewalk(
-                            &class_name.resolve(),
-                            &owner.resolve(),
+                            class_name.as_str(),
+                            owner.as_str(),
                             "raku",
                             method_def,
                             attrs_map,
@@ -203,7 +203,7 @@ impl Interpreter {
             // `Method.Str` is `Code.Str`: the name, with the coercion warning.
             ValueView::Instance { class_name, .. }
                 if crate::sym_in!(class_name, "Method" | "Submethod")
-                    && !self.has_user_method(&class_name.resolve(), "Str") =>
+                    && !self.has_user_method(class_name.as_str(), "Str") =>
             {
                 self.code_str(target)
                     .unwrap_or_else(|| Ok(Value::str(target.to_string_value())))
@@ -214,7 +214,7 @@ impl Interpreter {
                 // Mu.Str's object representation for an explicit `.Str` call;
                 // only the Stringy direction may delegate to the alternate
                 // method.
-                if method == "Stringy" && self.has_user_method(&class_name.resolve(), "Str") {
+                if method == "Stringy" && self.has_user_method(class_name.as_str(), "Str") {
                     self.call_method_with_values(target.clone(), "Str", vec![])
                 } else {
                     Ok(Value::str(target.to_string_value()))
@@ -309,7 +309,7 @@ impl crate::runtime::type_state::TypeState {
             ));
         }
         if let ValueView::Instance { class_name, .. } = target.view() {
-            return Some(self.mu_isa_instance(target, &class_name.resolve(), isa_arg));
+            return Some(self.mu_isa_instance(target, class_name.as_str(), isa_arg));
         }
         let ValueView::Package(name) = target.view() else {
             return None;

@@ -438,7 +438,7 @@ impl Interpreter {
         // is a copy). `:exists` is handled on the instance elsewhere and never
         // reaches here.
         let assoc_instance: Option<Value> = if matches!(target.view(), ValueView::Instance { class_name, .. }
-            if self.has_user_method(&class_name.resolve(), "AT-KEY"))
+            if self.has_user_method(class_name.as_str(), "AT-KEY"))
             // `my %m is Foo`: the role is mixed into a Hash, giving a Mixin.
             || (matches!(target.view(), ValueView::Mixin(..))
                 && self.types.mixin_composes_method(&target, "AT-KEY"))

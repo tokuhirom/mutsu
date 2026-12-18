@@ -278,7 +278,7 @@ impl Interpreter {
         self.routine_stack.iter().any(|f| {
             !f.is_block
                 && ((f.callable_id != 0 && f.callable_id == target_id)
-                    || self.registration_clone_id(&f.package.resolve(), &f.name.resolve())
+                    || self.registration_clone_id(f.package.as_str(), f.name.as_str())
                         == Some(target_id))
         })
     }
@@ -300,7 +300,7 @@ impl Interpreter {
             Some(frame) => {
                 !((frame.callable_id != 0 && frame.callable_id == target)
                     || self
-                        .registration_clone_id(&frame.package.resolve(), &frame.name.resolve())
+                        .registration_clone_id(frame.package.as_str(), frame.name.as_str())
                         == Some(target))
             }
             None => false,
@@ -1167,8 +1167,8 @@ impl Interpreter {
         // `Template::Nest::Fast` failing its `can-ok` sweep on six of seven
         // names.
         if let ValueView::Instance { class_name, .. } = value.view()
-            && (self.types.class_has_method(&class_name.resolve(), method)
-                || self.types.has_public_accessor(&class_name.resolve(), method))
+            && (self.types.class_has_method(class_name.as_str(), method)
+                || self.types.has_public_accessor(class_name.as_str(), method))
         {
             return true;
         }
@@ -1194,8 +1194,8 @@ impl Interpreter {
         // ...`), resolve methods against the named class's MRO too — a type
         // object can do any of its class's methods, not just the universal set.
         if let ValueView::Package(class_name) = value.view()
-            && (self.types.class_has_method(&class_name.resolve(), method)
-                || self.types.has_public_accessor(&class_name.resolve(), method))
+            && (self.types.class_has_method(class_name.as_str(), method)
+                || self.types.has_public_accessor(class_name.as_str(), method))
         {
             return true;
         }

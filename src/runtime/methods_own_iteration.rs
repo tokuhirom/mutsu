@@ -224,13 +224,13 @@ impl Interpreter {
             // elements.
             if method == "deepmap"
                 || self.types.mixin_composes_method(target, method)
-                || self.has_user_method(&class.resolve(), method)
+                || self.has_user_method(class.as_str(), method)
             {
                 return None;
             }
             // A buffer-backed class that declares its own `list` (upstream's
             // `CArray`) answers `Any`'s `self.list` methods from it too.
-            if self.has_user_method(&class.resolve(), "list") {
+            if self.has_user_method(class.as_str(), "list") {
                 return Some(Source::List);
             }
             return Some(Source::Iterator { iterable: true });

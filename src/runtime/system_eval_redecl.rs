@@ -254,7 +254,7 @@ impl Interpreter {
                     if let Some(err) = dup_scoped_method(body) {
                         return Err(err);
                     }
-                    if let Some(err) = dup_routine_in_body(&name.resolve(), body) {
+                    if let Some(err) = dup_routine_in_body(name.as_str(), body) {
                         return Err(err);
                     }
                     let name = name.resolve().to_string();
@@ -323,7 +323,7 @@ impl Interpreter {
                     if let Some(err) = dup_scoped_method(body) {
                         return Err(err);
                     }
-                    if let Some(err) = dup_routine_in_body(&name.resolve(), body) {
+                    if let Some(err) = dup_routine_in_body(name.as_str(), body) {
                         return Err(err);
                     }
                     // Roles of one name with different parameter lists are the
@@ -364,7 +364,7 @@ impl Interpreter {
                     // shares the type namespace, but block-scoped leakage makes a
                     // registry-based check unsafe, so only the in-body routine
                     // check runs here.)
-                    if let Some(err) = dup_routine_in_body(&name.resolve(), body) {
+                    if let Some(err) = dup_routine_in_body(name.as_str(), body) {
                         return Err(err);
                     }
                     continue;

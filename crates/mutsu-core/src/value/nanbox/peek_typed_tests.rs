@@ -127,3 +127,63 @@ fn typed_peeks_agree_with_view() {
         );
     }
 }
+
+/// ADR-22594 D1: each kind-set probe answers exactly what matching the view
+/// would.
+#[test]
+fn kind_set_probes_agree_with_view() {
+    for v in samples() {
+        let what = format!("{v:?}");
+        let n = &v.0;
+        let view = v.view();
+        let range = matches!(
+            view,
+            ValueView::Range(..)
+                | ValueView::RangeExcl(..)
+                | ValueView::RangeExclStart(..)
+                | ValueView::RangeExclBoth(..)
+                | ValueView::GenericRange { .. }
+        );
+        assert_eq!(range, n.is_range_view(), "is_range_view: {what}");
+        assert_eq!(
+            matches!(view, ValueView::Array(..)),
+            n.is_array_view(),
+            "is_array_view: {what}"
+        );
+        assert_eq!(
+            matches!(
+                view,
+                ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            ),
+            n.is_associative_view(),
+            "is_associative_view: {what}"
+        );
+        assert_eq!(
+            matches!(view, ValueView::Instance { .. }),
+            n.is_instance_view(),
+            "is_instance_view: {what}"
+        );
+        for m in [false, true] {
+            assert_eq!(
+                matches!(view, ValueView::Set(_, x) if x == m),
+                n.is_set_kind(m),
+                "is_set_kind({m}): {what}"
+            );
+            assert_eq!(
+                matches!(view, ValueView::Bag(_, x) if x == m),
+                n.is_bag_kind(m),
+                "is_bag_kind({m}): {what}"
+            );
+            assert_eq!(
+                matches!(view, ValueView::Mix(_, x) if x == m),
+                n.is_mix_kind(m),
+                "is_mix_kind({m}): {what}"
+            );
+        }
+        assert_eq!(
+            matches!(view, ValueView::Capture { .. }),
+            n.is_capture(),
+            "is_capture: {what}"
+        );
+    }
+}

@@ -63,7 +63,7 @@ impl HostObject for Value {
 
     // Cost: O(1).
     fn is_container(&self) -> bool {
-        matches!(self.view(), ValueView::ContainerRef(_))
+        self.0.is_container_ref()
     }
 
     // Cost: O(1).

@@ -68,15 +68,13 @@ pub fn is_stash_class_name(class_name: &str) -> bool {
 /// name" reduces to there.
 pub fn parametric_role_arg_name(val: &Value) -> String {
     match val.view() {
-        ValueView::Package(name) => {
-            crate::value::user_facing_type_name(&name.resolve()).into_owned()
-        }
+        ValueView::Package(name) => crate::value::user_facing_type_name(name.as_str()).into_owned(),
         // A role argument is itself a curried role (`Foo[R['x']]` is
         // `Foo[R[Str]]`), so its own arguments get the same treatment.
         ValueView::ParametricRole {
             base_name,
             type_args,
-        } => parametric_role_display_name(&base_name.resolve(), type_args),
+        } => parametric_role_display_name(base_name.as_str(), type_args),
         // A NAMED argument keeps its current value-based spelling. Rakudo drops
         // named arguments from the curried name entirely (`A[:a(1)].^name` is
         // just `A`), but two distinct concretizations of the same role must
@@ -276,13 +274,11 @@ pub fn what_type_name(val: &Value) -> String {
         // messages like "Type check failed in assignment ... but got
         // Store\u{0}12::Session\u{0}13".
         ValueView::Instance { class_name, .. } => {
-            crate::value::user_facing_type_name(&class_name.resolve()).into_owned()
+            crate::value::user_facing_type_name(class_name.as_str()).into_owned()
         }
-        ValueView::Package(name) => {
-            crate::value::user_facing_type_name(&name.resolve()).into_owned()
-        }
+        ValueView::Package(name) => crate::value::user_facing_type_name(name.as_str()).into_owned(),
         ValueView::Enum { enum_type, .. } => {
-            crate::value::user_facing_type_name(&enum_type.resolve()).into_owned()
+            crate::value::user_facing_type_name(enum_type.as_str()).into_owned()
         }
         // A pointy block / bare block is a `Block`, a method a `Method`, a
         // routine a `Sub`: the same classification `.^name` reports.

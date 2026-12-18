@@ -111,7 +111,7 @@ impl Interpreter {
             .ok()
             .and_then(|value| match value.view() {
                 crate::value::ValueView::Package(name)
-                    if eval_role_names.contains(&name.resolve()) =>
+                    if eval_role_names.contains(name.as_str()) =>
                 {
                     Some(name.resolve())
                 }

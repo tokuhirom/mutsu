@@ -235,7 +235,7 @@ impl Interpreter {
                     is_regex: true,
                     ..
                 } if routine.as_str() == name => {
-                    let key = token_wrap_package(local, &package.resolve());
+                    let key = token_wrap_package(local, package.as_str());
                     self.types.get_method_wrap_chain(&key, name, 0)
                 }
                 _ => None,
@@ -628,7 +628,7 @@ impl Interpreter {
         // `$<rule>`, as rakudo does, so the role's methods read through the
         // capture.
         if let ValueView::Instance { class_name, .. } = result.view()
-            && class_name.resolve().contains("+{")
+            && class_name.as_str().contains("+{")
         {
             inner_caps.rare_mut().returned_match = Some(result.clone());
         }

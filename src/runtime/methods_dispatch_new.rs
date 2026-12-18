@@ -478,7 +478,7 @@ impl Interpreter {
             }
         };
         if matches!(
-            class_name.resolve().as_str(),
+            class_name.as_str(),
             "Sub" | "Routine" | "Method" | "Code" | "Block"
         ) {
             return Err(RuntimeError::new(
@@ -1458,7 +1458,7 @@ impl Interpreter {
             return None;
         };
         if !self
-            .types.class_mro(&class_name.resolve())
+            .types.class_mro(class_name.as_str())
             .iter()
             .any(|name| *name == crate::sym!("DateTime"))
         {
@@ -1501,7 +1501,7 @@ impl Interpreter {
         let dt = temporal::make_datetime(y, m, d, h, mi, s, timezone);
         let formatter_arg = formatter.clone();
         let dt = temporal::with_formatter(dt, formatter);
-        if class_name.resolve() != "DateTime" {
+        if class_name.as_str() != "DateTime" {
             // Like Rakudo's `self.new(now, :$timezone, :&formatter)`: a subclass's
             // own `new` sees an Instant plus the named arguments.
             let mut new_args = vec![
@@ -1539,7 +1539,7 @@ impl crate::runtime::type_state::TypeState {
             ValueView::Package(name) if name == crate::sym!("Bool") => Some("Bool".to_string()),
             ValueView::Bool(_) => Some("Bool".to_string()),
             ValueView::Package(name)
-                if self.registry().enum_types.contains_key(&name.resolve()) =>
+                if self.registry().enum_types.contains_key(name.as_str()) =>
             {
                 Some(name.resolve())
             }

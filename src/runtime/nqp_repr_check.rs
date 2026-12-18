@@ -171,7 +171,7 @@ fn check_opaque_iteration_buffer(
     };
     Err(RuntimeError::new(format!(
         "This type ({}) does not support {what}",
-        crate::value::user_facing_type_name(&class_name.resolve())
+        crate::value::user_facing_type_name(class_name.as_str())
     )))
 }
 

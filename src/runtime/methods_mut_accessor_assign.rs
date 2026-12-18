@@ -31,8 +31,8 @@ impl Interpreter {
             _ => return None,
         };
         let target = target.clone();
-        if args.len() == 1 && !self.is_native_method(&class_name.resolve(), method) {
-            let class_attrs = self.class_attributes_shared(&class_name.resolve());
+        if args.len() == 1 && !self.is_native_method(class_name.as_str(), method) {
+            let class_attrs = self.class_attributes_shared(class_name.as_str());
             let is_public_rw_accessor = if class_attrs.is_empty() {
                 attributes.contains_key(method)
             } else {
@@ -43,7 +43,7 @@ impl Interpreter {
             if is_public_rw_accessor {
                 // User-defined rw method takes priority over simple accessor
                 let has_rw_method = match self
-                    .resolve_method(&class_name.resolve(), method, &[], &target)
+                    .resolve_method(class_name.as_str(), method, &[], &target)
                 {
                     Ok(def) => def.is_some_and(|m| m.is_rw),
                     Err(e) => return Some(Err(e)),
@@ -116,7 +116,7 @@ impl Interpreter {
             } else {
                 // Check if there's a user-defined method with is_rw
                 let has_rw_method = match self
-                    .resolve_method(&class_name.resolve(), method, &[], &target)
+                    .resolve_method(class_name.as_str(), method, &[], &target)
                 {
                     Ok(def) => def.is_some_and(|m| m.is_rw),
                     Err(e) => return Some(Err(e)),

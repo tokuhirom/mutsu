@@ -228,7 +228,7 @@ fn compunit_handle_from_unit(_target: &Value, args: &[Value]) -> Answer {
     let ValueView::Instance { class_name, .. } = unit.view() else {
         return None;
     };
-    if class_name.resolve() != "Stash" {
+    if class_name.as_str() != "Stash" {
         return None;
     }
     let mut attrs = std::collections::HashMap::new();

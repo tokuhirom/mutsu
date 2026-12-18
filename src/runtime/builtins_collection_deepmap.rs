@@ -340,7 +340,7 @@ impl Interpreter {
     pub(crate) fn single_item_result(&mut self, target: &Value, mapped: Value) -> Value {
         if let ValueView::Package(name) = target.descalarize().view() {
             let array = crate::sym!("Array");
-            let is_array = name == crate::sym!("Array") || self.types.class_mro(&name.resolve()).contains(&array);
+            let is_array = name == crate::sym!("Array") || self.types.class_mro(name.as_str()).contains(&array);
             return if is_array {
                 Value::real_array(vec![mapped])
             } else {
@@ -934,7 +934,7 @@ pub(crate) fn single_item_as_list(target: &Value, mapped: Value) -> Value {
     ) || range_as_list(target).is_some()
         // A `Buf`/`Blob` is mapped over its elements (#21538).
         || matches!(target.view(), ValueView::Instance { class_name, .. }
-            if crate::value::buf_class_names::is_buf_or_blob_class(&class_name.resolve()));
+            if crate::value::buf_class_names::is_buf_or_blob_class(class_name.as_str()));
     if aggregate {
         mapped
     } else {

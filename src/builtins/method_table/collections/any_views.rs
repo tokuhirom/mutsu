@@ -224,7 +224,7 @@ pub(crate) fn kv(target: &Value, _args: &[Value]) -> Option<Result<Value, Runtim
         // shared cell), so `for OUR::.kv -> \k, \v { v = Nil }` writes the
         // variable, as in Rakudo (P5reset).
         ValueView::Instance { class_name, .. }
-            if crate::value::types::is_stash_class_name(&class_name.resolve()) =>
+            if crate::value::types::is_stash_class_name(class_name.as_str()) =>
         {
             let kv = crate::runtime::utils::stash_symbol_entries(target)
                 .into_iter()
@@ -268,7 +268,7 @@ pub(crate) fn pairs(target: &Value, _args: &[Value]) -> Option<Result<Value, Run
     match target.view() {
         // A stash lists as its symbol pairs.
         ValueView::Instance { class_name, .. }
-            if crate::value::types::is_stash_class_name(&class_name.resolve()) =>
+            if crate::value::types::is_stash_class_name(class_name.as_str()) =>
         {
             Some(Ok(Value::seq(crate::runtime::utils::value_to_list(target))))
         }

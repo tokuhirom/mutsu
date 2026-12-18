@@ -103,7 +103,7 @@ pub(crate) fn got_type_name(val: &Value) -> String {
         // `value_type_name` answers the generic `Any` for every instance; the
         // message names the object's class (`but got F (F.new)`).
         ValueView::Instance { class_name, .. } => {
-            crate::value::user_facing_type_name(&class_name.resolve()).into_owned()
+            crate::value::user_facing_type_name(class_name.as_str()).into_owned()
         }
         ValueView::Package(sym) => {
             let name = sym.resolve();

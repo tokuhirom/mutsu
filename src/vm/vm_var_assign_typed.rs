@@ -1339,7 +1339,7 @@ impl Interpreter {
 pub(super) fn normalize_scalar_assignment_value(val: Value) -> Value {
     let is_nilish = |v: &Value| match v.view() {
         ValueView::Nil => true,
-        ValueView::Package(sym) => sym.resolve() == "Any",
+        ValueView::Package(sym) => sym.as_str() == "Any",
         _ => false,
     };
     // Only a 1-element Seq/Slip of a nilish value collapses to Nil (a

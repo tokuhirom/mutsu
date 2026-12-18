@@ -1819,7 +1819,7 @@ fn stmt_tail_is_fresh_rvalue(stmt: &Stmt) -> bool {
         // Raku, so a failed navigation must report its exception while
         // still remaining a Failure in value position.
         Stmt::Call { name, .. } => {
-            matches!(name.resolve().as_str(), "EVAL" | "EVALFILE")
+            matches!(name.as_str(), "EVAL" | "EVALFILE")
         }
         // A `(while ...)` / `(loop ...)` expression tail is a fresh lazy
         // Seq (never a Failure), included so the tail-sink drain above
@@ -1837,7 +1837,7 @@ fn stmt_tail_is_fresh_rvalue(stmt: &Stmt) -> bool {
 fn expr_is_fresh_rvalue(expr: &crate::ast::Expr) -> bool {
     use crate::ast::Expr;
     match expr {
-        Expr::Call { name, .. } => matches!(name.resolve().as_str(), "chdir" | "indir"),
+        Expr::Call { name, .. } => matches!(name.as_str(), "chdir" | "indir"),
         Expr::MethodCall { .. }
         | Expr::DynamicMethodCall { .. }
         | Expr::HyperMethodCall { .. } => true,

@@ -218,7 +218,7 @@ impl Interpreter {
         // through the returned container type-checks exactly like `$obj.v = x`.
         if !already_cell
             && let ValueView::ContainerRef(cell) = cell_val.view()
-            && let Some(tc) = self.attr_container_type_constraint(&class_name.resolve(), attr)
+            && let Some(tc) = self.attr_container_type_constraint(class_name.as_str(), attr)
             && !matches!(tc.as_str(), "Mu" | "Any")
         {
             crate::value::register_container_constraint(&cell, &tc);

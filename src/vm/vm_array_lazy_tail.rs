@@ -197,7 +197,7 @@ impl Interpreter {
             .with_array_inplace(|data, _| data.lazy_tail.as_deref().and_then(|tail| tail.name))
             .flatten();
         match name {
-            Some(name) => self.check_named_array_element_types(array, fresh, &name.resolve()),
+            Some(name) => self.check_named_array_element_types(array, fresh, name.as_str()),
             None => self.check_array_value_element_types(array, fresh),
         }
     }

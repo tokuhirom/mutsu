@@ -127,7 +127,7 @@ pub(crate) fn validate_one_fmt_argument(fmt: &str) -> Result<(), RuntimeError> {
     runtime::sprintf::validate_sprintf_directives(fmt, 1).map_err(|e| {
         let is_count = e.exception.as_ref().is_some_and(|x| {
             matches!(x.view(), ValueView::Instance { class_name, .. }
-                if class_name.resolve() == "X::Str::Sprintf::Directives::Count")
+                if class_name.as_str() == "X::Str::Sprintf::Directives::Count")
         });
         if is_count {
             let first = e.message.lines().next().unwrap_or_default();
@@ -185,7 +185,7 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
     };
     // A Format object is handled by the slow-path Format dispatch (arity-aware
     // batching, separators, X::Str::Sprintf::Directives::Count).
-    if matches!(fmt.view(), ValueView::Instance { class_name, .. } if class_name.resolve() == "Format")
+    if matches!(fmt.view(), ValueView::Instance { class_name, .. } if class_name.as_str() == "Format")
     {
         return None;
     }

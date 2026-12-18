@@ -37,13 +37,13 @@ impl Interpreter {
         let (var_name, is_shift) = match &data.body[0] {
             Stmt::Expr(Expr::MethodCall {
                 target, name, args, ..
-            }) if args.is_empty() && (name.resolve() == "shift" || name.resolve() == "pop") => {
+            }) if args.is_empty() && (name.as_str() == "shift" || name.as_str() == "pop") => {
                 let vname = match target.as_ref() {
                     Expr::Var(v) => v.clone(),
                     Expr::ArrayVar(v) => format!("@{}", v),
                     _ => return Ok(None),
                 };
-                (vname, name.resolve() == "shift")
+                (vname, name.as_str() == "shift")
             }
             _ => return Ok(None),
         };
@@ -347,7 +347,7 @@ impl Interpreter {
         if let ValueView::Package(name) = right.view()
             && name == crate::sym!("Int")
         {
-            self.warn_uninitialized_repeat_count(&name.resolve())?;
+            self.warn_uninitialized_repeat_count(name.as_str())?;
         }
 
         // Whatever on RHS produces a WhateverCode closure

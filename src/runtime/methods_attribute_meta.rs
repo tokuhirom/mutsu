@@ -150,7 +150,7 @@ impl Interpreter {
             // stays assignable.
             let native_int = match meta.as_map().get("type").map(Value::view) {
                 Some(ValueView::Package(ty)) => self
-                    .types.native_int_binding_type(&ty.resolve())
+                    .types.native_int_binding_type(ty.as_str())
                     .map(str::to_string),
                 _ => None,
             };

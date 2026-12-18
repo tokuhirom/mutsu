@@ -416,7 +416,7 @@ impl Interpreter {
             attributes,
             ..
         } = v.view()
-            && crate::runtime::utils::is_native_elems_class(&class_name.resolve())
+            && crate::runtime::utils::is_native_elems_class(class_name.as_str())
             && let Some(bytes) = crate::value::value_buf::buf_elems(&attributes)
         {
             return Some(bytes);

@@ -143,7 +143,7 @@ impl Interpreter {
     ) -> String {
         let bound = crate::runtime::lexical_tokens::bind_lexical_subrule_refs(def, pattern);
         let pattern = bound.as_deref().unwrap_or(pattern);
-        let Some(sym) = extract_sym_adverb(&def.name.resolve()) else {
+        let Some(sym) = extract_sym_adverb(def.name.as_str()) else {
             return pattern.to_string();
         };
         let escaped = regex_escape_literal(&sym);

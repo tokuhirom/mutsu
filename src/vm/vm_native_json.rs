@@ -249,7 +249,7 @@ impl Interpreter {
         let ValueView::Package(name) = target.view() else {
             return None;
         };
-        if name.resolve() != "Rakudo::Internals::JSON" {
+        if name.as_str() != "Rakudo::Internals::JSON" {
             return None;
         }
         let (clean_args, _) = self.sanitize_call_args(args);

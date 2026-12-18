@@ -24,9 +24,11 @@ pub(crate) struct MethodDefSyms {
     param_def_names: OnceLock<Box<[Symbol]>>,
     /// Memo of [`super::MethodDef::param_binds`].
     param_binds: OnceLock<Box<[crate::vm::ScalarParamBind]>>,
-    source_file: OnceLock<Option<Symbol>>,
-    /// `return_type`, interned.
+    /// Memo of [`super::MethodDef::return_type_sym`].
     return_type: OnceLock<Option<Symbol>>,
+    /// Memo of [`super::MethodDef::param_nominal_syms`].
+    param_nominals: OnceLock<Box<[Option<Symbol>]>>,
+    source_file: OnceLock<Option<Symbol>>,
     named_fast: OnceLock<Box<[Option<NamedFast>]>>,
     /// Each parameter's attribute base name, interned, for an attributive
     /// parameter (`:$!x` -> `x`); `None` for any other.
@@ -130,6 +132,35 @@ impl super::MethodDef {
         })
     }
 
+    /// The method's `--> T` return spec, interned once (#22593).
+    // Cost: O(1) after the first call.
+    pub(crate) fn return_type_sym(&self) -> Option<Symbol> {
+        *self
+            .syms
+            .return_type
+            .get_or_init(|| self.return_type.as_deref().map(Symbol::intern))
+    }
+
+    /// For each parameter whose [`Self::param_binds`] mode is
+    /// `ScalarParamBind::Nominal`, its nominal type name interned; `None` for
+    /// every other parameter. Lets the binder ask the registry by symbol
+    /// instead of looking the type's text up on every call (#22593).
+    // Cost: O(1) after the first call; O(p) interns once, p = parameters.
+    pub(crate) fn param_nominal_syms(&self) -> &[Option<Symbol>] {
+        self.syms.param_nominals.get_or_init(|| {
+            self.param_defs
+                .iter()
+                .zip(self.param_binds())
+                .map(|(pd, bind)| {
+                    (*bind == crate::vm::ScalarParamBind::Nominal)
+                        .then_some(pd.type_constraint.as_deref())
+                        .flatten()
+                        .map(|tc| Symbol::intern(crate::vm::vm_scalar_param_bind::nominal_base(tc)))
+                })
+                .collect()
+        })
+    }
+
     /// The fast-path plan for `param_defs[i]` when it is a plain named scalar
     /// parameter whose type check and default the fast binder can answer
     /// itself; `None` for every other parameter.
@@ -199,17 +230,6 @@ impl super::MethodDef {
                 .iter()
                 .any(|pd| !pd.is_invocant && pd.binds_caller_container())
         })
-    }
-
-    /// `return_type`, interned: the key a method's return-spec memos are
-    /// probed with, so a call does not hash the spelling again (#18267).
-    // Cost: O(1) after the first call.
-    #[inline]
-    pub(crate) fn return_type_sym(&self) -> Option<Symbol> {
-        *self
-            .syms
-            .return_type
-            .get_or_init(|| self.return_type.as_deref().map(Symbol::intern))
     }
 
     /// `source_file`, interned.

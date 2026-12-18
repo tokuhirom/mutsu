@@ -267,7 +267,7 @@ impl Interpreter {
         for (key, value) in &self.env.flattened() {
             if value.is_container_ref()
                 && !key.is_dynamic_var_env_key()
-                && crate::env::is_plain_user_lexical(&key.resolve())
+                && crate::env::is_plain_user_lexical(key.as_str())
                 && !unit_env.contains_key_sym(*key)
             {
                 unit_env.insert_sym(*key, value.clone());

@@ -195,7 +195,7 @@ impl Interpreter {
                                 None => {
                                     return Err(crate::runtime::did_you_mean::method_not_found(
                                         method,
-                                        &name.resolve(),
+                                        name.as_str(),
                                     ));
                                 }
                             }
@@ -280,7 +280,7 @@ impl Interpreter {
                         }
                         EndpointKind::Value(ep) => {
                             if let ValueView::Package(type_name) = ep.view()
-                                && Self::seq_type_matches(&item, &type_name.resolve())
+                                && Self::seq_type_matches(&item, type_name.as_str())
                             {
                                 if !g.exclusive {
                                     result.push(item);

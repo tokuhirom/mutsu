@@ -131,6 +131,9 @@ impl Value {
         if self.0.as_match_node().is_some() {
             return true;
         }
+        if !self.0.is_instance() {
+            return false;
+        }
         matches!(self.view(), ValueView::Instance { class_name, attributes, .. }
             if class_name == crate::sym!("Match") || attributes.as_map().contains_key(cursor_match_marker()))
     }

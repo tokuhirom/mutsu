@@ -1582,7 +1582,7 @@ impl Interpreter {
             // Int` that reached `multi infix:<*>(Int $n where
             // ..., G)` (#9967).
             if let ValueView::Instance { class_name, .. } = expected_val.view()
-                && !self.type_matches_value(&class_name.resolve(), arg)
+                && !self.type_matches_value(class_name.as_str(), arg)
             {
                 return false;
             }

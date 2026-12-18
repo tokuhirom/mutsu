@@ -19,7 +19,7 @@ impl Value {
     // Cost: O(1) for an unshared argument; O(n), n = elements, when the argument
     // is shared, a `List`, typed or native (the elements are copied).
     pub fn into_param_copy(self, sigil: char) -> Value {
-        if !matches!(self.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+        if !(self.0.is_array_view() || self.0.is_hash_view()) {
             return self;
         }
         // `sub f($a is copy)` copies the Scalar `$a`, not the aggregate it

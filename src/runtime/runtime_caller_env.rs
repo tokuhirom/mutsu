@@ -678,7 +678,7 @@ impl Interpreter {
         let mut entries: ValueMap = ValueMap::default();
         if let Some(base) = self.env.dyn_base() {
             for (k, v) in base.iter() {
-                if let Some(key) = stash_key(&k.resolve()) {
+                if let Some(key) = stash_key(k.as_str()) {
                     entries.insert(key, v.clone().into_deref());
                 }
             }

@@ -69,7 +69,7 @@ impl Interpreter {
         // attribute (`$!n`, `$.n`) reads it too (#10730). The start rule's
         // own blocks run on the built invocant `.parse` made (#10848); every
         // other rule's on a cursor minted without BUILD.
-        let self_cursor = (code_needs_self(code) && self.class_is_grammar(&pkg.resolve()))
+        let self_cursor = (code_needs_self(code) && self.class_is_grammar(pkg.as_str()))
             .then(|| start_invocant.unwrap_or_else(|| self.new_grammar_cursor(chars, pos, pkg)));
         let fixtures_mark = self_cursor
             .as_ref()
@@ -382,7 +382,7 @@ impl Interpreter {
                 // recording it would let a later code block / assertion
                 // (which installs `regex_vars` into its env) see that stale
                 // value as `$_` instead of the real topic.
-                if k.resolve() == "_" {
+                if k.as_str() == "_" {
                     continue;
                 }
                 if !self.env.contains_key_sym(*k) || self.env.get_sym(*k) != Some(v) {

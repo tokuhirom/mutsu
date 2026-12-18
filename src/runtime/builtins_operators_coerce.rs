@@ -93,7 +93,7 @@ impl Interpreter {
             ..
         } = value.view()
             && let Some(payload) = attributes.as_map().get("__mutsu_version_value")
-            && !self.has_user_method(&class_name.resolve(), "Numeric")
+            && !self.has_user_method(class_name.as_str(), "Numeric")
         {
             return Ok(payload.clone());
         }
@@ -141,7 +141,7 @@ impl Interpreter {
             // temporal infix candidates (`DateTime - DateTime`, in particular)
             // that must see the original operands. `num_eq_values` invokes its
             // Numeric method only in its DateTime-specific equality fallback.
-            if matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.resolve() == "DateTime")
+            if matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.as_str() == "DateTime")
             {
                 return Ok(value);
             }

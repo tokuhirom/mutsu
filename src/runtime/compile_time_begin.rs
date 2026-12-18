@@ -306,7 +306,7 @@ impl Interpreter {
             (!nested || program_nested)
                 && is_unit_own_parse()
                 && !inner_symbol(name)
-                && unit.subs.iter().any(|(known, _)| known.resolve() == name)
+                && unit.subs.iter().any(|(known, _)| known.as_str() == name)
         };
         // A `sub` of a scope around a program's nested one, the innermost
         // binding of its name: installed for the run only (#20166).
@@ -701,7 +701,7 @@ impl Interpreter {
                     .iter()
                     .map(|(decl, visible)| (decl, true, visible.as_slice()))
                     .collect(),
-                (None, None) => match unit.subs.iter().find(|(known, _)| known.resolve() == name) {
+                (None, None) => match unit.subs.iter().find(|(known, _)| known.as_str() == name) {
                     Some((_, decl)) => vec![(decl, false, &[][..])],
                     None => {
                         return not_taken(format!(
@@ -1065,14 +1065,14 @@ impl Interpreter {
                 // the run's will.
                 && match decl {
                     Stmt::ProtoDecl { name, spans: Some(spans), is_method: false, .. } => self
-                        .adopt_scope_proto_prototype(spans.site.0, &name.resolve())
+                        .adopt_scope_proto_prototype(spans.site.0, name.as_str())
                         .is_ok(),
                     // So does a scope's derived dispatcher, with its first
                     // candidate (#20908).
                     Stmt::SubDecl { name, spans: Some(spans), multi: true, .. }
                         if proto_prototyped.iter().any(|(_, site)| *site == spans.site.0) =>
                     {
-                        self.adopt_scope_proto_prototype(spans.site.0, &name.resolve()).is_ok()
+                        self.adopt_scope_proto_prototype(spans.site.0, name.as_str()).is_ok()
                     }
                     _ => true,
                 };

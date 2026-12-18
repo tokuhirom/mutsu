@@ -30,7 +30,12 @@ impl Interpreter {
     /// O(u + b) plus `resolve_code_var`, u = this code's `unscoped_amp_reads`
     /// and b = its `bound_amp_reads` (a handful at most), after a set probe,
     /// a local-slot probe and an import-table probe.
-    fn imported_amp_over_inherited(&self, code: &CompiledCode, name: &str) -> Option<Value> {
+    fn imported_amp_over_inherited(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+        name_sym: Symbol,
+    ) -> Option<Value> {
         if name.contains(":<") || name.starts_with(['!', '?', '*', '.']) {
             return None;
         }
@@ -39,7 +44,6 @@ impl Interpreter {
         if !Self::env_callable_is_lexical_override(&val, name) {
             return None;
         }
-        let name_sym = Symbol::intern(name);
         // The read site sits inside a lexical `&name` the compiler saw (a
         // `for @l -> &name` parameter): the env entry is that binding, whichever
         // compunit made the callable it holds.
@@ -98,9 +102,16 @@ impl Interpreter {
     /// `&name`'s value for `code`: [`Self::imported_amp_over_inherited`]
     /// when it applies, else the usual by-name resolution.
     ///
+    /// `name_sym` is `name` interned (the call site's `const_sym`).
+    ///
     /// Cost: as `resolve_code_var`, plus [`Self::imported_amp_over_inherited`].
-    pub(super) fn resolve_amp_var_for(&mut self, code: &CompiledCode, name: &str) -> Value {
-        if let Some(imported) = self.imported_amp_over_inherited(code, name) {
+    pub(super) fn resolve_amp_var_for(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        name_sym: Symbol,
+    ) -> Value {
+        if let Some(imported) = self.imported_amp_over_inherited(code, name, name_sym) {
             return imported;
         }
         // A `&name` read finds the unit's top-level imports through its own
@@ -108,8 +119,8 @@ impl Interpreter {
         // the `use`: the by-name reader must not find them for code before it
         // (`do { use Test; &ok }` above a later `use` of another `ok`).
         // A `&name` read is a lookup of `name` (ADR-21203).
-        self.materialize_pending_base(Symbol::intern(
-            crate::runtime::dispatch_resolve::function_key_base_name(name),
+        self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
+            name_sym,
         ));
         self.module.unit_sets_hidden = true;
         let value = loan_env!(self, resolve_code_var(name));
@@ -136,10 +147,9 @@ impl Interpreter {
         &self,
         code: &CompiledCode,
         name: &str,
+        name_sym: Symbol,
     ) -> Option<Value> {
-        if crate::qualified::is_qualified(Symbol::intern(name))
-            || name.starts_with(['!', '?', '*', '.'])
-        {
+        if crate::qualified::is_qualified(name_sym) || name.starts_with(['!', '?', '*', '.']) {
             return None;
         }
         crate::runtime::dispatch_key::with_amp_name(name, |amp| {

@@ -87,7 +87,7 @@ impl Interpreter {
         // so it takes no `$name = ` prefix (`dd IO::Path`, #19065).
         let names_itself = matches!(val.view(), ValueView::Package(pkg)
             if source_name.is_some_and(|source| {
-                crate::value::user_facing_type_name(&pkg.resolve()) == source
+                crate::value::user_facing_type_name(pkg.as_str()) == source
             }));
         let prefix = if names_itself {
             String::new()
@@ -193,7 +193,7 @@ fn dd_element_prefix(value: &Value) -> Option<(String, Value)> {
         .get("of")
         .and_then(|of| match of.view() {
             ValueView::Package(pkg) => {
-                Some(crate::value::user_facing_type_name(&pkg.resolve()).to_string())
+                Some(crate::value::user_facing_type_name(pkg.as_str()).to_string())
             }
             _ => None,
         })

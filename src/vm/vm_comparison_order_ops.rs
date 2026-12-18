@@ -224,7 +224,7 @@ impl Interpreter {
         };
         if !self
             .types
-            .class_mro(&class_name.resolve())
+            .class_mro(class_name.as_str())
             .iter()
             .any(|s| *s == crate::sym!("Range"))
         {
@@ -1007,6 +1007,6 @@ impl crate::runtime::type_state::TypeState {
     fn is_range_mro_instance(&mut self, v: &Value) -> bool {
         let v = v.descalarize();
         matches!(v.view(), ValueView::Instance { class_name, .. }
-            if self.class_mro(&class_name.resolve()).iter().any(|s| *s == crate::sym!("Range")))
+            if self.class_mro(class_name.as_str()).iter().any(|s| *s == crate::sym!("Range")))
     }
 }

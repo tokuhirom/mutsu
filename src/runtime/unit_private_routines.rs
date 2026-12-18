@@ -200,7 +200,7 @@ impl Interpreter {
             // Only a lexical `sub`/`my sub` is compunit-private -- exactly the
             // distinction `my_scoped_package_items` already records at
             // registration time (see `qualified_name_hidden_here`).
-            if !self.types.is_my_scoped_package_item(&key.resolve()) {
+            if !self.types.is_my_scoped_package_item(key.as_str()) {
                 continue;
             }
             let name_sym = Symbol::intern(&name);
@@ -317,7 +317,7 @@ impl Interpreter {
         let unit = self.io.unit_of_source(Some(source_path));
         let mut moved = false;
         for (key, name_sym) in candidates {
-            if multi_names.contains(name_sym.resolve().as_str())
+            if multi_names.contains(name_sym.as_str())
                 || self.module.world.prelude_sub_names.read().contains(&name_sym)
             {
                 continue;
