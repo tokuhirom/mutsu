@@ -52,7 +52,7 @@ impl Interpreter {
         let args = &self.stack[start..end];
         let light = !args.iter().any(arg_needs_general_call)
             && self.is_positional_light_call_eligible(cf, name, args.len(), args, Some(code))
-            && !self.routine_is_wrapped(name);
+            && !self.routine_is_wrapped_mut(name);
         if !light {
             return Ok(false);
         }
