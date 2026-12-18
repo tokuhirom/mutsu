@@ -183,6 +183,23 @@ fn slot_frame_ops_ok_reporting(
                     && slot_attr_read(cc, *slot as usize)
                     && attr_query_name(name))
         }
+        // A call on a type word (`Node.new(:$v)`): the word is replayed
+        // (`vm_method_slot_replay`), and the call's by-name receiver
+        // bookkeeping reads only that word, which the replay guard holds to
+        // its type.
+        OpCode::CallMethodMut {
+            name_idx,
+            target_slot: None,
+            target_name_idx,
+            modifier_idx: None,
+            quoted: false,
+            ..
+        } => {
+            cc.const_sym(*name_idx) != crate::sym!("VAR")
+                && super::vm_method_slot_replay::replayable_type_word(
+                    cc.const_sym(*target_name_idx).as_str(),
+                )
+        }
         _ => false,
     };
     // The op classes a slot body admits (ADR-22636 D1). `Pure` ops read and
@@ -199,8 +216,11 @@ fn slot_frame_ops_ok_reporting(
         FrameOpClass::Pure => true,
         FrameOpClass::LocalRead | FrameOpClass::MethodCall => slot_body_op_ok(op),
         FrameOpClass::Decl => slot_decl_ok(cc, op, &is_param_slot),
+        // A type word, replayed from the lean frame's answer under per-call
+        // guards (ADR-22636 D3, `vm_method_slot_replay`).
+        FrameOpClass::NameRead => matches!(op, OpCode::GetBareWord(idx)
+            if super::vm_method_slot_replay::replayable_type_word(cc.const_sym(*idx).as_str())),
         FrameOpClass::LocalWrite
-        | FrameOpClass::NameRead
         | FrameOpClass::NameWrite
         | FrameOpClass::Closure
         | FrameOpClass::RoutineState
@@ -385,9 +405,11 @@ fn call_arg_kinds(cc: &CompiledCode, is_param_slot: &dyn Fn(u32) -> bool) -> Opt
                 ARG_LOCAL
             }),
             OpCode::ReadonlyParamLocal(_) => stack.push(ARG_PARAM),
-            OpCode::LoadConst(_) | OpCode::LoadNil | OpCode::LoadTrue | OpCode::LoadFalse => {
-                stack.push(0)
-            }
+            OpCode::GetBareWord(_)
+            | OpCode::LoadConst(_)
+            | OpCode::LoadNil
+            | OpCode::LoadTrue
+            | OpCode::LoadFalse => stack.push(0),
             OpCode::Add
             | OpCode::Sub
             | OpCode::Mul
