@@ -114,6 +114,19 @@ pub(super) fn scan_to_delim_inner(
                 if let Some((_, '>')) = chars.next() {
                     // done
                 }
+            } else if remaining.starts_with(char::is_whitespace) {
+                // A word-list alternation (`< ( ) >`, `< a b >`) is quoted
+                // words up to the first `>`: brackets in it are literal.
+                loop {
+                    match chars.next() {
+                        Some((_, '\\')) => {
+                            chars.next();
+                        }
+                        Some((_, '>')) => break,
+                        Some(_) => {}
+                        None => return None,
+                    }
+                }
             } else {
                 // Named assertions, Unicode props, etc.: track <> depth
                 // Also track (...) so that > inside parens (e.g. => in args)
