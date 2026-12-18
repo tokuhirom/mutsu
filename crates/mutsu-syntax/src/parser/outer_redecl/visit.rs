@@ -197,6 +197,7 @@ impl VisitMut for Ctx {
                     | ParsedStmt::TakeLogicalTail { .. }
                     | ParsedStmt::DoneValue(_)
                     | ParsedStmt::InlineProtoUse { .. }
+                    | ParsedStmt::TypeArgDecl { .. }
                     | ParsedStmt::CallAssignList { .. }
                     | ParsedStmt::RoutineTraits(_)
                     | ParsedStmt::Lowered { .. }

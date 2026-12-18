@@ -16,6 +16,7 @@ mod my_decl;
 mod my_decl_assign;
 mod my_decl_dispatch;
 mod my_decl_helpers;
+mod type_arg_decl;
 mod use_decl;
 mod use_experimental;
 
