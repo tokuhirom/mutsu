@@ -284,22 +284,27 @@ Each step is measured on Brute-force and on the parse-heavy rows of the bench se
 #22586 closes when:
 
 1. Brute-force on mutsu is faster than on rakudo (it already is, by about 40x), and
-2. an arithmetic `EVAL` such as `"3!+45e0/6!-7e0**89"` costs at most **250k Ir** (from 3.53M),
+2. an arithmetic `EVAL` such as `"3!+45e0/6!-7e0**89"` costs at most **330k Ir** (from 3.53M),
    measured as the callgrind slope on a profiling build, and
 3. D6 and ADR-19807 stage 2 have landed.
 
-The Raku++ gap that remains then, about 2x on Brute-force's `EVAL` and mostly the cost of
-running user `postfix:<!>` calls, is tracked as general call-path and parser work (#18267,
+The Raku++ gap that remains then, about 3x on Brute-force's `EVAL`, spread over general parse,
+compile and call costs, is tracked as general call-path and parser work (#18267,
 #22600, #19807), not as a goal of this issue.
 
 ### Expected effect
 
-These are estimates from the profile above; neither part has been prototyped yet.
+From a first prototype of D6 and the profile above:
 
-- D6 cuts the compile from ~99k to an estimated 30-40k.
-- ADR-19807 stage 2 and the parser setup work take an estimated 30-50k off the parse.
+- D6: skipping the caller's term-name seed measured −7k Ir per `EVAL` (Brute-force 579k → 572k
+  per candidate). The env-sync analysis (~9k) and the declaration pre-scans (~5k) are the rest
+  of what a pure unit can skip, so D6 is about −20k in total. The compile's remaining ~75k is
+  general expression and call compilation (a user operator call costs ~7k to compile), and it
+  is shared with every program.
+- D7: ADR-19807 stage 2 and the per-parse setup, an estimated −30-50k.
 
-Together they bring an `EVAL` to roughly 230-270k Ir.
+Together they bring an `EVAL` from ~385k to roughly 315-335k Ir. Below that, the work is the
+general per-call compile and run cost.
 
 ### Costs and risks
 
