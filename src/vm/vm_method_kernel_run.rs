@@ -2,6 +2,7 @@
 //! straight-line evaluation, and the reads and self-calls it makes.
 
 use super::vm_method_kernel::{KERNEL_STACK, KOp, MAX_BAIL_STREAK, MethodKernel};
+use super::vm_method_kernel_object::StoreBuf;
 use super::vm_method_kernel_value::{self as kv, KV};
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
@@ -101,10 +102,20 @@ impl Interpreter {
             return None;
         }
         match kernel.stack_need {
-            0..=4 => self.run_method_kernel_on::<4>(kernel, body, receiver, args, depth, folded),
-            5..=8 => self.run_method_kernel_on::<8>(kernel, body, receiver, args, depth, folded),
-            _ => self
-                .run_method_kernel_on::<KERNEL_STACK>(kernel, body, receiver, args, depth, folded),
+            0..=4 => {
+                self.run_method_kernel_on::<4>(kernel, body, receiver, args, (depth, folded), None)
+            }
+            5..=8 => {
+                self.run_method_kernel_on::<8>(kernel, body, receiver, args, (depth, folded), None)
+            }
+            _ => self.run_method_kernel_on::<KERNEL_STACK>(
+                kernel,
+                body,
+                receiver,
+                args,
+                (depth, folded),
+                None,
+            ),
         }
     }
 
@@ -112,14 +123,14 @@ impl Interpreter {
     /// kernel's `stack_need`, which `MethodKernel::compile` computed from
     /// these very ops.
     // Cost: see `try_method_kernel`.
-    fn run_method_kernel_on<const N: usize>(
+    pub(super) fn run_method_kernel_on<const N: usize>(
         &mut self,
         kernel: &MethodKernel,
         body: &CompiledCode,
         receiver: &Value,
         args: &[Value],
-        depth: u8,
-        folded: bool,
+        (depth, folded): (u8, bool),
+        mut stores: Option<&mut StoreBuf>,
     ) -> Option<KV> {
         let mut stack: [KV; N] = std::array::from_fn(|_| KV::I(0));
         let mut sp = 0usize;
@@ -146,8 +157,32 @@ impl Interpreter {
                     sp += 1;
                 }
                 KOp::Attr(idx) => {
-                    stack[sp] = self.kernel_attr_read(body, idx as usize, receiver)?;
+                    stack[sp] = match stores.as_deref().and_then(|b| b.get(idx)) {
+                        Some(stored) => stored.clone(),
+                        None => self.kernel_attr_read(body, idx as usize, receiver)?,
+                    };
                     sp += 1;
+                }
+                KOp::AttrAccessor(idx, name, memo) => {
+                    let target = match stores.as_deref().and_then(|b| b.get(idx)) {
+                        Some(stored) => stored.clone(),
+                        None => self.kernel_attr_read(body, idx as usize, receiver)?,
+                    };
+                    let KV::O(target) = target else {
+                        return None;
+                    };
+                    stack[sp] = match self.kernel_accessor_read(kernel, memo, &target, name) {
+                        AccessorRead::Value(v) => v,
+                        AccessorRead::NotHeld | AccessorRead::Bail => return None,
+                    };
+                    sp += 1;
+                }
+                KOp::AttrStore(idx) => {
+                    let buf = stores.as_deref_mut()?;
+                    sp -= 1;
+                    let value = std::mem::replace(&mut stack[sp], KV::I(0));
+                    *buf.items.get_mut(buf.len)? = (idx, value);
+                    buf.len += 1;
                 }
                 KOp::SelfValue => {
                     stack[sp] = KV::of(receiver)?;
@@ -198,6 +233,33 @@ impl Interpreter {
                 }
                 KOp::Negate => {
                     stack[sp - 1] = kv::negate(&stack[sp - 1])?;
+                }
+                KOp::MaxMin(is_max) => {
+                    if !self.kernel_core_minmax_ok(kernel, is_max) {
+                        return None;
+                    }
+                    sp -= 1;
+                    let take_right = match (&stack[sp - 1], &stack[sp]) {
+                        (KV::I(a), KV::I(b)) => {
+                            if is_max {
+                                b > a
+                            } else {
+                                b < a
+                            }
+                        }
+                        (KV::F(a), KV::F(b)) if !a.is_nan() && !b.is_nan() => {
+                            if is_max {
+                                b > a
+                            } else {
+                                b < a
+                            }
+                        }
+                        _ => return None,
+                    };
+                    let right = std::mem::replace(&mut stack[sp], KV::I(0));
+                    if take_right {
+                        stack[sp - 1] = right;
+                    }
                 }
                 KOp::NumCmp(cmp) => {
                     sp -= 1;
@@ -251,41 +313,6 @@ impl Interpreter {
             }
         }
         Some(std::mem::replace(&mut stack[0], KV::I(0)))
-    }
-
-    /// A kernel value's truth as `eval_truthy` answers it: a built-in
-    /// value's own ([`KV::truthy`]), and a plain object's through
-    /// [`Self::kernel_object_answer`]. A class's `defined` does not decide its
-    /// truth (rakudo's instances boolify through `Bool` alone).
-    // Cost: O(1); an object adds one memoized probe.
-    fn kernel_truthy(&mut self, v: &KV) -> Option<bool> {
-        match v {
-            KV::O(object) => self.kernel_object_answer(object, crate::symbol::wk::bool_method()),
-            _ => v.truthy(),
-        }
-    }
-
-    /// `object.Bool` or `object.defined` (`method`) for a plain object whose
-    /// class cannot resolve `method` to a method of its own: no level of its
-    /// MRO declares it and no composed built-in role answers it
-    /// (`class_may_declare_method`, the probe `instance_truthy` skips its
-    /// resolution on). Then both are `Mu`'s: the object's raw truth, as
-    /// `instance_truthy` answers it there, and `True`. `None` (a bail) for a
-    /// class that may declare it, and for a `Failure`, whose answers are its
-    /// own.
-    // Cost: O(1) on the probe memo's hit.
-    fn kernel_object_answer(&mut self, object: &Value, method: Symbol) -> Option<bool> {
-        let class = object.plain_instance_class()?;
-        if crate::value::failure_class::is_failure_class(class) {
-            return None;
-        }
-        // A mixin type composed on another thread is registered first, as
-        // `instance_truthy` does before its probe.
-        self.adopt_published_mixin(class.as_str());
-        if self.class_may_declare_method(class, method) {
-            return None;
-        }
-        Some(method == crate::sym!("defined") || object.truthy())
     }
 
     /// What the `~` operator's plain-operand path requires besides plain

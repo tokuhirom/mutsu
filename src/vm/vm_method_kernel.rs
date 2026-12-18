@@ -31,6 +31,11 @@
 //! could observe: it cannot throw (it bails instead) and it calls no user
 //! code, so nothing can ask for `callframe`, `CALLER::` or a backtrace.
 //!
+//! A construction phase step's kernel (`vm_phase_step_kernel`, ADR-22710)
+//! adds attribute stores, `max`/`min` and the attribute accessor reads to the
+//! list. Its stores are buffered and committed together only after the body
+//! has finished, so a bail still leaves every state as it found it.
+//!
 //! What the frame would have observed is pinned the same way the slot frame
 //! pins it. The plan's registry generations pin the resolution, and the body
 //! is a slot-frame body (no name reads, no closures, no declarations). On
@@ -52,11 +57,16 @@
 //! `arith::sqrt_numeric`, and `~` through `str_prim::concat`
 //! (`vm_method_kernel_value`).
 
+use super::vm_method_kernel_stack::{
+    fuse_concats, join_depths, stack_effect, stack_need, zero_arg_call_after,
+};
 use super::vm_method_kernel_value::NumCmp;
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 
+/// The most attributes one phase-step kernel stores.
+pub(super) const MAX_KERNEL_STORES: usize = 8;
 /// Consecutive bails after which a kernel stops being tried.
 pub(super) const MAX_BAIL_STREAK: u32 = 8;
 /// The largest constant exponent a kernel raises an `Int` to.
@@ -86,6 +96,20 @@ pub(super) enum KOp {
     /// holds one, otherwise the kernel of the leaf method its plan holds. The
     /// last field indexes the kernel's accessor-slot memo.
     SelfMethod(Symbol, u16),
+    /// The generated accessor `name` of the receiver's scalar attribute behind
+    /// local slot `idx` (`$!right.rank`); the last field indexes the
+    /// kernel's accessor-slot memo. A pure read, as `ParamAccessor` is.
+    AttrAccessor(u32, Symbol, u16),
+    /// Pop the top value as the new value of the receiver's scalar attribute
+    /// behind local slot `idx` (`$!rank = e`). Only a construction phase
+    /// step's kernel has one (ADR-22710 D2): the store is buffered, and the
+    /// whole buffer is committed only once the body has finished
+    /// (`vm_phase_step_kernel`), so a bail still leaves the object as it was.
+    AttrStore(u32),
+    /// `max(a, b)` (`true`) or `min(a, b)` of two numbers of one type, when
+    /// the name reaches the core routine (`kernel_core_minmax_ok`). Only a
+    /// phase step's kernel has one (ADR-22710 D2).
+    MaxMin(bool),
     /// The receiver itself (`self` not followed by a call): a plain object,
     /// which only a kernel whose result it is can use.
     SelfValue,
@@ -146,6 +170,15 @@ pub(crate) struct MethodKernel {
     pub(super) accessor_slots: Box<[std::sync::atomic::AtomicU64]>,
     /// The constructions `KOp::New` indexes.
     pub(super) ctors: Box<[super::vm_method_kernel_ctor::KernelCtor]>,
+    /// The kernel stores attributes (`KOp::AttrStore`): a phase step's.
+    pub(super) stores: bool,
+    /// The class whose method this is: the package a bare routine name in
+    /// its body is resolved from (`KOp::MaxMin`).
+    pub(super) owner: Symbol,
+    /// `functions_version() + 1` of the routine tables under which a
+    /// `KOp::MaxMin` of this kernel was proved to reach the core routine,
+    /// or 0.
+    pub(super) minmax_proved: std::sync::atomic::AtomicU64,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
 }
@@ -161,6 +194,31 @@ impl MethodKernel {
         body: &CompiledCode,
         owner: Symbol,
     ) -> Option<Self> {
+        Self::compile_with(def, cc, body, owner, false)
+    }
+
+    /// The kernel of the construction phase step `def` (`BUILD`/`TWEAK`) of
+    /// the class `owner`, run over the step's own compiled code `cc` (whose
+    /// attribute-site caches its frame warms): [`Self::compile`] plus
+    /// attribute stores (ADR-22710 D1/D2). `None` when an op is outside the
+    /// list or the kernel stores nothing.
+    // Cost: O(n), n = ops, once per construction plan.
+    pub(crate) fn compile_phase_step(
+        def: &crate::runtime::MethodDef,
+        cc: &CompiledCode,
+        owner: Symbol,
+    ) -> Option<Self> {
+        Self::compile_with(def, cc, cc, owner, true).filter(|k| k.stores)
+    }
+
+    // Cost: O(n), n = ops.
+    fn compile_with(
+        def: &crate::runtime::MethodDef,
+        cc: &CompiledCode,
+        body: &CompiledCode,
+        owner: Symbol,
+        phase_step: bool,
+    ) -> Option<Self> {
         if body.ops.is_empty() || body.ops.len() > MAX_KERNEL_OPS {
             return None;
         }
@@ -172,6 +230,9 @@ impl MethodKernel {
         let mut max_depth: usize = 0;
         let mut accessors: u16 = 0;
         let mut ctors: Vec<super::vm_method_kernel_ctor::KernelCtor> = Vec::new();
+        // The attribute slots stored so far: each at most once
+        // (`MAX_KERNEL_STORES` in all).
+        let mut stored: Vec<u32> = Vec::new();
         // The class reads (`GetBareWord`) a construction will consume, as
         // (stack depth at the read, name constant): nothing may take the
         // stack below such a depth but its `.new`.
@@ -224,6 +285,13 @@ impl MethodKernel {
                             KOp::SelfMethod(name, accessors - 1)
                         }
                         (LocalInit::Invocant, None) => KOp::SelfValue,
+                        (_, Some((name, _)))
+                            if super::vm_method_slot_frame::slot_attr_read(cc, *idx as usize) =>
+                        {
+                            i += 1;
+                            accessors += 1;
+                            KOp::AttrAccessor(*idx, name, accessors - 1)
+                        }
                         _ if super::vm_method_slot_frame::slot_attr_read(cc, *idx as usize) => {
                             KOp::Attr(*idx)
                         }
@@ -288,6 +356,39 @@ impl MethodKernel {
                         u16::try_from(ctors.len() - 1).ok()?,
                         u8::try_from(arity).ok()?,
                     )
+                }
+                // `$!a = e`: the readonly check of a private scalar attribute
+                // of the object under construction, which nothing has made
+                // readonly yet, then its store.
+                OpCode::CheckReadOnly(_) if phase_step => match body.ops.get(i + 1) {
+                    Some(OpCode::SetLocal(idx))
+                        if matches!(cc.local_attr_key(*idx as usize), Some((_, true, '$')))
+                            && !stored.contains(idx)
+                            && stored.len() < MAX_KERNEL_STORES =>
+                    {
+                        stored.push(*idx);
+                        i += 1;
+                        KOp::AttrStore(*idx)
+                    }
+                    _ => return None,
+                },
+                // A Pair argument kept positional: a kernel value is never a
+                // Pair.
+                OpCode::ContainerizePair if phase_step => {
+                    i += 1;
+                    continue;
+                }
+                OpCode::CallFunc {
+                    name_idx,
+                    arity: 2,
+                    arg_sources_idx: None,
+                    literal_native_args: 0,
+                    ..
+                } if phase_step
+                    && body.lexical_routine_at(*name_idx).is_none()
+                    && crate::sym_in!(body.const_sym(*name_idx), "max" | "min") =>
+                {
+                    KOp::MaxMin(body.const_sym(*name_idx) == crate::sym!("max"))
                 }
                 OpCode::Add => KOp::Add,
                 OpCode::Sub => KOp::Sub,
@@ -373,7 +474,15 @@ impl MethodKernel {
         // every path (a straight-line count would add up both arms of a
         // ternary).
         if !jumps.is_empty() {
-            return Self::build(ops, strs, concats, max_depth, accessors, ctors);
+            return Self::build(
+                ops,
+                strs,
+                concats,
+                max_depth,
+                accessors,
+                ctors,
+                (!stored.is_empty(), owner),
+            );
         }
         if concats {
             let fused = fuse_concats(&ops);
@@ -382,7 +491,15 @@ impl MethodKernel {
             }
         }
         let need = stack_need(&ops)?;
-        Self::build(ops, strs, concats, need, accessors, ctors)
+        Self::build(
+            ops,
+            strs,
+            concats,
+            need,
+            accessors,
+            ctors,
+            (!stored.is_empty(), owner),
+        )
     }
 
     /// The kernel over the finished `ops`, whose evaluation needs `need`
@@ -395,6 +512,7 @@ impl MethodKernel {
         need: usize,
         accessors: u16,
         ctors: Vec<super::vm_method_kernel_ctor::KernelCtor>,
+        (stores, owner): (bool, Symbol),
     ) -> Option<Self> {
         if need > KERNEL_STACK {
             return None;
@@ -410,185 +528,11 @@ impl MethodKernel {
                 .map(|_| std::sync::atomic::AtomicU64::new(0))
                 .collect(),
             ctors: ctors.into_boxed_slice(),
+            stores,
+            owner,
+            minmax_proved: std::sync::atomic::AtomicU64::new(0),
             bail_streak: AtomicU32::new(0),
             disabled: AtomicBool::new(false),
         })
-    }
-}
-
-/// The longest chain one `ConcatN` joins.
-const MAX_CONCAT_FUSE: u8 = 8;
-
-/// `ops` with each left-associated `~` chain fused into one `ConcatN`:
-/// `a b ~ c ~` (`ConcatN(2)` twice) becomes `a b c ConcatN(3)`.
-///
-/// Every kernel op is pure and a kernel that bails discards everything it
-/// computed, so joining the pieces after the last one is evaluated rather
-/// than after each one gives the same answer: a piece is a plain `Str`,
-/// `Int` or `Num` by the time it is on the stack (anything else bails the
-/// whole kernel before any join), so no `.Str` call can be moved past
-/// another piece's evaluation. NFC is renormalized once over the join, which
-/// equals renormalizing at each seam (canonical equivalence is preserved by
-/// concatenation).
-// Cost: O(n), n = ops, once per plan.
-fn fuse_concats(ops: &[KOp]) -> Vec<KOp> {
-    let mut out: Vec<KOp> = Vec::with_capacity(ops.len());
-    // For each value on the expression stack, the index in `out` of the op
-    // that produced it.
-    let mut producers: Vec<usize> = Vec::new();
-    for &op in ops {
-        match op {
-            KOp::Int(_)
-            | KOp::Num(_)
-            | KOp::Str(_)
-            | KOp::Param(_)
-            | KOp::Attr(_)
-            | KOp::ParamAccessor(..)
-            | KOp::SelfMethod(..)
-            | KOp::SelfValue => {
-                producers.push(out.len());
-                out.push(op);
-            }
-            KOp::PowConst(_) | KOp::Sqrt | KOp::Negate | KOp::Not | KOp::Defined => {
-                if let Some(top) = producers.last_mut() {
-                    *top = out.len();
-                }
-                out.push(op);
-            }
-            // Only a kernel without jumps is fused, and `Dup`/`Pop` come only
-            // with the jumps of `&&`/`||`; a comparison ends no chain.
-            KOp::NumCmp(_) | KOp::StrEq(_) => {
-                producers.pop();
-                if let Some(top) = producers.last_mut() {
-                    *top = out.len();
-                }
-                out.push(op);
-            }
-            KOp::Dup | KOp::Pop | KOp::JumpIfFalse(_) | KOp::JumpIfTrue(_) | KOp::Jump(_) => {
-                return ops.to_vec();
-            }
-            // A construction ends every chain among its arguments.
-            KOp::New(_, n) => {
-                let keep = producers.len().saturating_sub(usize::from(n));
-                producers.truncate(keep);
-                producers.push(out.len());
-                out.push(op);
-            }
-            KOp::Add | KOp::Sub | KOp::Mul | KOp::ConcatN(_) => {
-                let _right = producers.pop();
-                let left = producers.pop();
-                let n = match (op, left.map(|l| (l, out[l]))) {
-                    // The left operand is itself a chain: its pieces stay on
-                    // the stack and this `~` joins one more. Every op after
-                    // `l` produced the right operand, so no producer index
-                    // below `l` moves.
-                    (KOp::ConcatN(2), Some((l, KOp::ConcatN(m)))) if m < MAX_CONCAT_FUSE => {
-                        out.remove(l);
-                        Some(m + 1)
-                    }
-                    _ => None,
-                };
-                producers.push(out.len());
-                out.push(n.map_or(op, KOp::ConcatN));
-            }
-        }
-    }
-    out
-}
-
-/// The deepest value stack `ops` reach, or `None` if they underflow.
-// Cost: O(n), n = ops.
-fn stack_need(ops: &[KOp]) -> Option<usize> {
-    let (mut depth, mut max) = (0usize, 0usize);
-    for op in ops {
-        let (takes, gives) = stack_effect(*op);
-        depth = depth.checked_sub(takes)? + gives;
-        max = max.max(depth);
-    }
-    Some(max)
-}
-
-/// How many values `op` takes off the stack and how many it leaves (on the
-/// fall-through path; `JumpIfTrue` keeps its value on both).
-// Cost: O(1).
-fn stack_effect(op: KOp) -> (usize, usize) {
-    match op {
-        KOp::Int(_)
-        | KOp::Num(_)
-        | KOp::Str(_)
-        | KOp::Param(_)
-        | KOp::Attr(_)
-        | KOp::ParamAccessor(..)
-        | KOp::SelfMethod(..)
-        | KOp::SelfValue => (0, 1),
-        KOp::Add | KOp::Sub | KOp::Mul | KOp::NumCmp(_) | KOp::StrEq(_) => (2, 1),
-        KOp::ConcatN(n) => (usize::from(n), 1),
-        KOp::New(_, n) => (usize::from(n), 1),
-        KOp::PowConst(_) | KOp::Sqrt | KOp::Negate | KOp::Not | KOp::Defined => (1, 1),
-        KOp::Dup => (1, 2),
-        KOp::Pop | KOp::JumpIfFalse(_) => (1, 0),
-        KOp::JumpIfTrue(_) => (1, 1),
-        KOp::Jump(_) => (0, 0),
-    }
-}
-
-/// At body op `at`, join the stack depths the forward jumps landing there
-/// carry with the fall-through one (`live`): all must agree. Joined entries
-/// leave `at_target`. `false`: they disagree, or nothing reaches `at`.
-// Cost: O(j), j = pending jumps.
-fn join_depths(
-    at_target: &mut Vec<(usize, usize)>,
-    at: usize,
-    depth: &mut usize,
-    live: &mut bool,
-) -> bool {
-    let mut k = 0;
-    while k < at_target.len() {
-        if at_target[k].0 != at {
-            k += 1;
-            continue;
-        }
-        let (_, d) = at_target.swap_remove(k);
-        if !*live {
-            *depth = d;
-            *live = true;
-        } else if *depth != d {
-            return false;
-        }
-    }
-    *live
-}
-
-/// The method name of a zero-argument, unmodified call on the value local
-/// `slot` pushes at `body.ops[i]`, with whether it is a `CallMethodMut` (a
-/// call on the variable, which only `self` may take here). `.sqrt` is the
-/// numeric op, not a call.
-// Cost: O(1).
-fn zero_arg_call_after(body: &CompiledCode, i: usize, slot: u32) -> Option<(Symbol, bool)> {
-    match body.ops.get(i + 1)? {
-        OpCode::CallMethod {
-            name_idx,
-            arity: 0,
-            modifier_idx: None,
-            quoted: false,
-            arg_sources_idx: None,
-        } if !crate::sym_in!(body.const_sym(*name_idx), "sqrt" | "defined") => {
-            Some((body.const_sym(*name_idx), false))
-        }
-        OpCode::CallMethodMut {
-            name_idx,
-            arity: 0,
-            target_slot: Some(target),
-            modifier_idx: None,
-            quoted: false,
-            arg_sources_idx: None,
-            named_spec_idx: None,
-            ..
-        } if *target == slot
-            && !crate::sym_in!(body.const_sym(*name_idx), "sqrt" | "VAR" | "defined") =>
-        {
-            Some((body.const_sym(*name_idx), true))
-        }
-        _ => None,
     }
 }

@@ -142,12 +142,19 @@ impl Interpreter {
                     }
                     None => None,
                 };
+                let kernel = match (&pinned, &lean) {
+                    (Some(def), Some(_)) if !bind_only => {
+                        self.phase_step_kernel_plan(mro_sym, def)
+                    }
+                    _ => None,
+                };
                 steps.push(ConstructionPhaseStep::Class {
                     mro_class: mro_class.to_string(),
                     mro_sym,
                     pinned: pinned.map(Box::new),
                     bind_only,
                     lean,
+                    kernel,
                     attr_slots: std::sync::OnceLock::new(),
                 });
             }
@@ -311,8 +318,21 @@ impl Interpreter {
                     pinned,
                     bind_only,
                     lean,
+                    kernel,
                     attr_slots,
                 } => {
+                    // A step that only computes attributes runs as a kernel
+                    // (`vm_phase_step_kernel`), when the lean frame would take
+                    // this call: nothing changes when it declines.
+                    if let (Some(pk), Some(def)) = (kernel, pinned)
+                        && !staged
+                        && !live_has_alias
+                        && !self.types.has_any_wrap_chains()
+                        && self.phase_step_lean_args_ok(def, &pargs)
+                        && self.run_phase_step_kernel(pk, inv)
+                    {
+                        continue;
+                    }
                     let attr_slots = match pinned {
                         Some(def) => attr_slots
                             .get_or_init(|| crate::vm::vm_attr_param_slots::attr_slot_hint(*mro_sym, def, &cell.as_map()))
