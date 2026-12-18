@@ -45,10 +45,7 @@ use crate::token_kind::TokenKind;
 /// Whether `body`, the body of a `with` / `without` (`Stmt::Given` with a
 /// `with_kind`), cannot observe that its `$_` aliases the topic's container.
 // Cost: O(n), n = AST nodes of the body.
-pub fn with_topic_alias_unobservable(
-    body: &[Stmt],
-    with_kind: crate::ast::GivenWithKind,
-) -> bool {
+pub fn with_topic_alias_unobservable(body: &[Stmt], with_kind: crate::ast::GivenWithKind) -> bool {
     if with_kind == crate::ast::GivenWithKind::BlockTopic {
         let mut scan = BranchScan { ok: true };
         for stmt in body {
