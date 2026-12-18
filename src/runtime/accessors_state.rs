@@ -416,16 +416,20 @@ impl Interpreter {
 
     /// `resolve_function(name)` for a bare name with no `multi` candidate in
     /// scope, memoized under the plain-routine key when that key decides the
-    /// answer: no compunit-private routine of the name, no owned export
-    /// (whose lookup reads the frame's invocant), and a package routine
-    /// whose visibility does not rest on the frame env -- the conditions
-    /// `plain_fn_resolve_memo` records under. A `$!do`-bound native routine
+    /// answer (`wrap_probe_answer_is_keyed`). A `$!do`-bound native routine
     /// reached this resolution on every call, twice (#22667).
     // Cost: O(1) expected on a memo hit; `resolve_function` otherwise.
     fn wrap_probe_resolve_memoized(&mut self, name: &str) -> Option<Arc<FunctionDef>> {
         // A compunit-scoped name's key carries the executing units, so its
         // answer is keyed as fully as any other's.
-        let key = self.plain_fn_resolve_key(name);
+        let frame_package = self.routine_stack().last().map(|frame| frame.package);
+        let executing_units = (
+            self.executing_unit_sym(),
+            self.executing_unit_sym_for_module_load(),
+        );
+        let key = self
+            .plain_fn_resolve_key(name)
+            .map(|key| (key, frame_package, executing_units));
         if let Some(key) = &key
             && let Some(def) = self.caches.wrap_probe_def_memo.get(self.caches.fn_resolve_gen, key)
         {
@@ -433,8 +437,7 @@ impl Interpreter {
         }
         let def = self.resolve_function(name)?;
         if let Some(key) = key
-            && self.module.world.module_owned_exports.read().is_empty()
-            && self.wrap_probe_answer_is_keyed(name, &key, &def)
+            && self.wrap_probe_answer_is_keyed(name, &key.0, &def)
         {
             let generation = self.caches.fn_resolve_gen;
             self.caches.wrap_probe_def_memo.insert(generation, key, def.clone());
@@ -443,31 +446,45 @@ impl Interpreter {
     }
 
     /// Whether `def`, the routine `name` resolved to, is decided by `key`
-    /// alone, by the rules `plain_fn_resolve_memo` records under: a
-    /// compunit-private routine of the current unit always; one found
-    /// through the executing frame's unit only when the key carries the
-    /// executing units; a package routine when its visibility does not rest
-    /// on the frame env or the name is not compunit-scoped. A routine of the
-    /// executing package that hides a compunit-private one depends on the
-    /// frame's packages and is never keyed.
-    // Cost: O(1) expected: the compunit-private probes and one visibility read.
+    /// together with the frame package and executing units the wrap probe
+    /// memo adds to it: a compunit-private routine, or the executing
+    /// package's routine that hides one, when it is the routine resolved; a
+    /// package routine when no loaded module owns an export of `name` and
+    /// its visibility does not rest on the frame env or the name is not
+    /// compunit-scoped.
+    // Cost: O(m) in the modules owning exports, plus the compunit-private
+    // probes and one visibility read. Only a memo miss pays it.
     fn wrap_probe_answer_is_keyed(
         &self,
         name: &str,
         key: &super::plain_fn_resolve_memo::PlainFnResolveKey,
         def: &Arc<FunctionDef>,
     ) -> bool {
-        if self.own_package_routine_over_unit_private(name, key.0).is_some() {
-            return false;
-        }
-        if let Some(private) = self.current_unit_private_routine(name) {
-            return Arc::ptr_eq(&private, def);
+        // The executing package's own routine over a compunit-private one
+        // reads the frame's package too, which the memo's key adds; its
+        // private routine comes from the current unit, or from the frame's
+        // when the key carries the executing units.
+        if let Some(own) = self.own_package_routine_over_unit_private(name, key.0) {
+            return Arc::ptr_eq(&own, def);
         }
         if let Some(private) = self.unit_private_routine(name) {
-            return key.5.is_some() && Arc::ptr_eq(&private, def);
+            return Arc::ptr_eq(&private, def);
         }
-        key.5.is_none()
-            || self.module_routine_visible_statically(crate::qualified::qualified(def.package, key.0))
+        // A package routine. When a loaded module owns an export of this
+        // name, the answer may instead have come from the owned-export
+        // probe, which reads the frame's invocant.
+        !self
+            .module
+            .world
+            .module_owned_exports
+            .read()
+            .values()
+            .any(|owned| owned.contains_key(name))
+            && (key.5.is_none()
+                || self.module_routine_visible_statically(crate::qualified::qualified(
+                    def.package,
+                    key.0,
+                )))
     }
 
     /// [`Self::routine_is_wrapped`] through [`Self::wrapped_sub_for_call_mut`].

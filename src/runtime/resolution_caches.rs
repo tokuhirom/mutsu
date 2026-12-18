@@ -277,8 +277,12 @@ pub(crate) struct ResolutionCaches {
     /// the wrap probe (`Interpreter::wrapped_sub_for_call_mut`), under the
     /// same key as `plain_fn_resolve_memo` and only when that key decides the
     /// answer (#22667).
-    pub(crate) wrap_probe_def_memo:
-        GenCache<plain_fn_resolve_memo::PlainFnResolveKey, Arc<FunctionDef>>,
+    /// The key adds the innermost frame's package and the executing units,
+    /// which the compunit-private lookups also read.
+    pub(crate) wrap_probe_def_memo: GenCache<
+        (plain_fn_resolve_memo::PlainFnResolveKey, Option<Symbol>, (Symbol, Symbol)),
+        Arc<FunctionDef>,
+    >,
     /// The version stamp of the registry functions map every generation-tagged
     /// memo above is read and written under: a mirror of
     /// `Registry::functions_version()`, refreshed by
