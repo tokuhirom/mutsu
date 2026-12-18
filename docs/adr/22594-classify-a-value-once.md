@@ -175,3 +175,88 @@ Slices 3 and 4 add `_classified` forms beside the existing functions. They do no
   peek. Decide in slice 4, on the numbers.
 - Whether the refcount/drop share (3.8–5.2%), which `payload_op`'s jump table also drives, gets
   the same treatment. It is not part of the close condition here.
+
+## Amendment 1 (2026-12-18): what slices 1–3 measured, and a revised close condition
+
+- **Status**: Proposed (2026-12-18)
+
+### What the first slices showed
+
+All numbers: reduced Grid-graph run (70x70 grid, `'5_5'` to `'65_65'`), profiling build, callgrind,
+both binaries on the same `main`, shares by `scripts/nanbox-cost-split.py`.
+
+| step | Ir | tag decode | `view_kind` calls |
+|---|---:|---:|---:|
+| base | 16.43G | 13.2% | 34.8M |
+| D1 (PR #22630) + D2 parts 1–2 (PR #22648) | 16.17G (-1.6%) | 12.4% | 23.4M (-33%) |
+
+D3 was measured and dropped (#22594 comment 7835761886): direct branches before the jump table cut
+indirect mispredicts by 5.7M but added 17.1M conditional ones.
+
+The close condition (tag decode ≤ 6%) is out of reach on this path, for a reason the line profile
+makes plain. Of the 12.4%, `view_kind` itself is 1.8%. Most of the rest (7.85% of the run,
+1.27G Ir) is the three lines of `classify` (`page == INT_PAGE`, the kind computation, the page
+shift), inlined into 1,019 functions. Removing decodes caller by caller pays less each time: the top
+10 functions hold 33% of that cost, the top 100 hold 77%, and 200 are needed for 91%. The first part
+of D2 (15 functions) gave -1.4%, the second (12 functions) -0.2%.
+
+`classify` is about four instructions and predicts well. Its cost is its count, and a large share of
+the count is not "asking a kind twice": it is every `clone`, `drop`, `as_int` and `deref_container`
+asking once. `payload_op` and the two `drop_glue` instances alone hold 16% of the `classify` cost.
+
+### Option B: `ValueClass` carried through the opcode and stack layer
+
+The coordinator asked for this to be costed before choosing. The idea: an opcode handler decodes a
+value once and passes the class to everything it calls, so the 100–200 functions above stop
+decoding.
+
+- **Gain (estimate).** The handlers still decode once per value they pop: the stack holds words,
+  not classes, and widening each stack slot with a class byte doubles stack traffic. What can go
+  is the second and later decode inside the call tree. Taking the top 100 functions and assuming
+  a third of their `classify` work is such a repeat gives 0.77 × 0.33 × 7.85% ≈ **2% of
+  instructions**. Mispredicts barely move, since `classify` is compare-and-branch, not an indirect
+  jump. On the three Anton runs this is ~2% of instructions, ~1–2% of wall time.
+- **Cost.** A `_classified` form on 100–200 functions and their call sites: several thousand changed
+  lines spread over the VM, binder, dispatch and attribute code, which other threads are rewriting
+  at the same time.
+- **Risk.** A class taken before a call can go stale. A `ContainerRef` whose contents change
+  during the call, or a lazy Match forced in between, would leave the class describing a value the
+  word no longer holds. Each such site needs proof that the value cannot change. A wrong one is a
+  wrong-dispatch bug, not a slowdown. That is the "optimization correct only under an incomplete
+  analysis" AGENTS.md ranks as a risk.
+
+**Recommendation: do not do B.** About 2% for that size and that kind of risk is not worth it.
+
+### Option C: clone without the kind jump table
+
+`payload_op` is the other indirect branch on every heap value: 1.6% of instructions on its own,
+21.2M indirect branches and 6.2M indirect mispredicts (8.8% of all) on the reduced run.
+
+For a `CloneBump` on a `Gc` kind, the type does not matter: `Gc::clone` bumps the count in the
+node's `GcHeader`. With `GcBox` made `#[repr(C)]` so that the header sits at offset 0, every `Gc`
+kind clones by one range test and one header increment, with no `match kind`.
+
+`Str` is the one hot `Arc` kind (Arc's count offset depends on `T`, so `Arc` kinds keep their typed
+clone). It gets a direct branch ahead of the table. `Release` keeps the typed dispatch, because
+`Gc::drop` buffers cycle candidates and finalizes by type.
+
+- **Gain (estimate).** Clones are about half of `payload_op`'s calls, so roughly 0.6–0.8% of
+  instructions and 3M fewer indirect mispredicts (~4% of all) on the reduced run.
+- **Cost and risk.** Small and local: one attribute on `GcBox`, a const assertion that the header
+  is at offset 0, and a branch in `NanBox::clone`. Each clone stays the same count increment it was.
+
+### Option A: a close condition that matches the cost
+
+Replace the close condition "tag decode ≤ 6% on Grid-graph, Find-clusters (seeded) and
+1D-integrals" with these three checks on the same runs:
+
+1. `view_kind` calls at most half of the 12-18 base (34.8M → ≤ 17.4M on the reduced Grid-graph).
+   Today: 23.4M.
+2. `payload_op` no longer dispatches a `Gc` kind's clone through its jump table (option C).
+3. No slice regresses instructions or indirect mispredicts on the three runs.
+
+### Decision (proposed)
+
+Take **A and C**, and do not take B. Slice 3 (D2) continues only where a caller still asks
+`view_kind` for a kind it could answer from the tag, until condition 1 holds. Option C becomes
+slice 4. D4 (kind-specialised sites) stays open as before.
