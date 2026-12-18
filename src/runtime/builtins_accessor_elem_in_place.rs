@@ -130,10 +130,13 @@ impl Interpreter {
         else {
             return None;
         };
-        if call.method_args.is_some() || !matches!(call.index.view(), ValueView::Str(_)) {
+        let index = &call.index.unwrap_varref().deref_container();
+        if call.method_args.is_some() || !matches!(index.view(), ValueView::Str(_)) {
             return None;
         }
-        let value = call.value;
+        // The arguments may still be as the call site pushed them: a
+        // variable's `VarRef` or its scalar cell.
+        let value = &call.value.unwrap_varref().deref_container();
         if !matches!(
             value.view(),
             ValueView::Int(_)
@@ -151,7 +154,7 @@ impl Interpreter {
         ) {
             return None;
         }
-        let target = call.invocant;
+        let target = &call.invocant.unwrap_varref().deref_container();
         let ValueView::Instance {
             class_name,
             attributes,
@@ -160,7 +163,7 @@ impl Interpreter {
         else {
             return None;
         };
-        let ValueView::Str(method) = call.method.view() else {
+        let ValueView::Str(method) = call.method.unwrap_varref().view() else {
             return None;
         };
         let method_sym = crate::symbol::Symbol::intern(&method);
@@ -182,11 +185,11 @@ impl Interpreter {
         if hash.key_type.is_some() {
             return None;
         }
-        let key = call.index.to_string_value();
+        let key = index.to_string_value();
         // A Proxy element mediates its own store, and a read-only key refuses
         // it: the general path's. A bound (`:=`) element's cell takes the
         // value through `hash_insert_through`, as on the general path.
-        if let Some(existing) = Self::existing_element_container(&current, call.index, false)
+        if let Some(existing) = Self::existing_element_container(&current, index, false)
             && existing.is_proxy_value()
         {
             return None;
@@ -210,7 +213,7 @@ impl Interpreter {
                 return None;
             }
         }
-        match self.store_accessor_element_in_place(target, &method, &current, call.index, value) {
+        match self.store_accessor_element_in_place(target, &method, &current, index, value) {
             Ok(true) => Some(Ok(value.clone())),
             Ok(false) => None,
             Err(e) => Some(Err(e)),
