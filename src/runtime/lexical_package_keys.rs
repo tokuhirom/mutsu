@@ -185,8 +185,7 @@ impl Interpreter {
         // No `name\0...` storage key was ever interned: no lexical type of
         // this spelling exists anywhere, so the walk below could only miss
         // (or find an ordinary package's own binding, which answers `None`).
-        if !crate::symbol::may_have_lexical_storage(head) || crate::qualified::is_qualified(head)
-        {
+        if !crate::symbol::may_have_lexical_storage(head) || crate::qualified::is_qualified(head) {
             return None;
         }
         let name = head.as_str();
