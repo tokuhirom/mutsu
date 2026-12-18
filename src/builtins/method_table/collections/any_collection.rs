@@ -114,7 +114,7 @@ pub(crate) fn elems(target: &Value, _args: &[Value]) -> Option<Result<Value, Run
             class_name,
             attributes,
             ..
-        } if crate::runtime::utils::is_native_elems_class(&class_name.resolve()) => {
+        } if crate::runtime::utils::is_native_elems_class(class_name.as_str()) => {
             // An unmanaged `CArray` (a `nativecast`ed handle: a bare C address
             // and no storage) has no length, and Rakudo throws rather than
             // answering 0 (`NativeHelpers::Blob`'s `dies-ok { $au.elems }`).
@@ -181,7 +181,7 @@ pub(crate) fn end(target: &Value, _args: &[Value]) -> Option<Result<Value, Runti
             class_name,
             attributes,
             ..
-        } if crate::runtime::utils::is_native_elems_class(&class_name.resolve()) => {
+        } if crate::runtime::utils::is_native_elems_class(class_name.as_str()) => {
             last(buf_len_or_zero(&attributes))
         }
         ValueView::LazyList(_) => None,

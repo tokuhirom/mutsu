@@ -262,7 +262,7 @@ impl crate::runtime::type_state::TypeState {
             ValueView::Package(name) => self
                 .registry()
                 .enum_types
-                .get(&*name.resolve())
+                .get(name.as_str())
                 .and_then(|variants| variants.first())
                 .is_some_and(|(_, first)| first.marker_role() == Some(role)),
             _ => false,

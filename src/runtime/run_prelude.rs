@@ -597,7 +597,7 @@ pub(super) fn validate_exporthow_directives(
         let Stmt::Package { name, body, .. } = stmt else {
             continue;
         };
-        if name.resolve() != "EXPORTHOW" {
+        if name.as_str() != "EXPORTHOW" {
             continue;
         }
         for member in body {

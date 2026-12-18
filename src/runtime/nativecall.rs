@@ -802,7 +802,7 @@ pub(crate) fn value_c_address(v: &Value) -> usize {
             // (ADR-0015 P3). This is what `nativecast(Pointer[uint16], $carray)`
             // reinterprets — `NativeHelpers::Pointer`'s whole test file walks the
             // result with `.succ`/`.deref`.
-            _ if crate::value::value_carray::is_native_carray_class(&class_name.resolve()) => {
+            _ if crate::value::value_carray::is_native_carray_class(class_name.as_str()) => {
                 crate::value::value_carray::carray_storage_address(&attributes).unwrap_or(0)
             }
             // A `Blob`/`Buf` is the storage `marshal_arg` hands C for a `Buf`

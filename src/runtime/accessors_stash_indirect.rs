@@ -334,9 +334,9 @@ impl Interpreter {
                     // A sigil-less segment names a type or term, never a
                     // deferred `&routine` entry (ADR-21203).
                     let stash = if part.starts_with('&') {
-                        self.package_stash_value_ref(&package.resolve())
+                        self.package_stash_value_ref(package.as_str())
                     } else {
-                        self.package_stash_value_ref_for_type(&package.resolve())
+                        self.package_stash_value_ref_for_type(package.as_str())
                     };
                     if let Some(value) = Self::stash_lookup_symbol(&stash, part) {
                         value

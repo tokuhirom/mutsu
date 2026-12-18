@@ -86,7 +86,7 @@ impl Interpreter {
             return None;
         };
         let backing = attributes.as_map().get(NATIVE_BACKING_ATTR).cloned()?;
-        if self.has_user_method(&class_name.resolve(), method) {
+        if self.has_user_method(class_name.as_str(), method) {
             return None;
         }
         Some(self.call_method_with_values(backing, method, args.to_vec()))

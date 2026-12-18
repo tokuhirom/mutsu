@@ -122,8 +122,7 @@ impl Interpreter {
         if (normalized_op == "=:=" || normalized_op == "!=:=")
             && let (Some((ln, _, _)), Some((rn, _, _))) = (left.as_varref(), right.as_varref())
         {
-            let same =
-                self.resolve_alias_root(&ln.resolve()) == self.resolve_alias_root(&rn.resolve());
+            let same = self.resolve_alias_root(ln.as_str()) == self.resolve_alias_root(rn.as_str());
             let result = if normalized_op == "=:=" { same } else { !same };
             return Ok(Value::truth(result));
         }
@@ -1032,7 +1031,7 @@ impl Interpreter {
         // A WalkList is invoked (`$x.WALK(...)()`) by calling each candidate on
         // the original invocant, forwarding any arguments.
         if let ValueView::Instance { class_name, .. } = target.view()
-            && class_name.resolve() == "WalkList"
+            && class_name.as_str() == "WalkList"
         {
             return self.walk_list_invoke_direct(&target, args);
         }

@@ -316,7 +316,7 @@ impl crate::runtime::type_state::TypeState {
             return Some(text);
         }
         self.class_mro(cn).iter().skip(1).find_map(|parent| {
-            crate::value::exception_message::format_exception_message(&parent.resolve(), attrs)
+            crate::value::exception_message::format_exception_message(parent.as_str(), attrs)
         })
     }
 

@@ -242,7 +242,7 @@ impl Interpreter {
                 base_name,
                 type_args,
             } => {
-                let name = crate::value::parametric_role_name(&base_name.resolve(), type_args);
+                let name = crate::value::parametric_role_name(base_name.as_str(), type_args);
                 return Ok(Value::package(Symbol::intern(&name)));
             }
             ValueView::Scalar(inner) => {
@@ -333,7 +333,7 @@ impl Interpreter {
             type_args,
         } = target.view()
         {
-            let full_name = crate::value::parametric_role_name(&base_name.resolve(), type_args);
+            let full_name = crate::value::parametric_role_name(base_name.as_str(), type_args);
             if let Some(how_val) = self.types.registry().class_how_values.get(&full_name) {
                 return Ok(how_val.clone());
             }
@@ -692,11 +692,11 @@ impl Interpreter {
             return Ok(stash);
         }
         if let ValueView::Package(name) = target.view() {
-            return Ok(self.package_stash_value(&name.resolve()));
+            return Ok(self.package_stash_value(name.as_str()));
         }
         // For instances, WHO returns the stash of their class
         if let ValueView::Instance { class_name, .. } = target.view() {
-            return Ok(self.package_stash_value(&class_name.resolve()));
+            return Ok(self.package_stash_value(class_name.as_str()));
         }
         if let ValueView::CustomType(c) = target.view() {
             let name = match self.custom_type_how_name(target)? {
@@ -764,7 +764,7 @@ impl Interpreter {
     pub(crate) fn is_how_receiver(&self, target: &Value) -> bool {
         matches!(target.view(), ValueView::Instance { class_name, .. }
             if Self::is_metamodel_how(&class_name)
-                || self.is_metamodel_how_class(&class_name.resolve()))
+                || self.is_metamodel_how_class(class_name.as_str()))
     }
 
     /// Dispatch .WHY method — returns a Pod::Block::Declarator instance
@@ -834,7 +834,7 @@ impl Interpreter {
             && let Some(why) = self
                 .types
                 .type_metadata
-                .get(&name.resolve())
+                .get(name.as_str())
                 .and_then(|m| m.get("__set_why__"))
         {
             return Ok(why.clone());
@@ -1280,7 +1280,7 @@ impl Interpreter {
             ValueView::ParametricRole {
                 base_name,
                 type_args,
-            } => crate::value::parametric_role_display_name(&base_name.resolve(), type_args),
+            } => crate::value::parametric_role_display_name(base_name.as_str(), type_args),
             ValueView::Sub(data) => {
                 let base = value_type_name(target);
                 // A return type reblesses a `Sub`, `Method`, `Submethod` or
@@ -1308,7 +1308,7 @@ impl Interpreter {
             ValueView::Proxy {
                 subclass: Some((name, _)),
                 ..
-            } => crate::value::user_facing_type_name(&name.resolve()).to_string(),
+            } => crate::value::user_facing_type_name(name.as_str()).to_string(),
             _ => {
                 // Check container type metadata for typed Hash/Array
                 if let Some(info) = self.types.container_type_metadata(target) {

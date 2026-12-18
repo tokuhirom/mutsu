@@ -126,7 +126,7 @@ impl Interpreter {
         let rule_name = rule.as_str();
         let sym_method = sym.map(|sym| {
             let class_name = actions_class.map(|cn| cn.resolve());
-            self.variant_action_method_name(class_name.as_deref(), rule_name, &sym.resolve())
+            self.variant_action_method_name(class_name.as_deref(), rule_name, sym.as_str())
         });
         let Some(class) = actions_class else {
             // Not a class we can ask: always try the call.

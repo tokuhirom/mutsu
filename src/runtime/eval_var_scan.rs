@@ -708,7 +708,7 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             // statements its body follows in the source (`supply { my $stop;
             // ...; CLOSE { $stop = True } }`), as the phaser it is.
             Expr::MethodCall { name, .. }
-                if name.resolve().as_str() == "__mutsu_register_close_phaser" =>
+                if name.as_str() == "__mutsu_register_close_phaser" =>
             {
                 self.in_lenient_code(|v| v.judging(false, |v| walk_expr(v, expr)))
             }

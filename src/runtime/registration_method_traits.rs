@@ -163,11 +163,11 @@ impl Interpreter {
         // composing class installs that body rather than recompiling it from
         // the AST with no enclosing scope (where an imported helper is an
         // unknown function).
-        let key = crate::compiler::method_body_key(role_name, &name.resolve(), param_defs, body);
+        let key = crate::compiler::method_body_key(role_name, name.as_str(), param_defs, body);
         if let Some(cf) = compiled_fns.get(&key) {
             let compiled = (cf.code.clone(), cf.compiled_fns.clone());
             self.types.registry_mut()
-                .set_proto_compiled(role_name, &name.resolve(), compiled);
+                .set_proto_compiled(role_name, name.as_str(), compiled);
         }
         let effective_param_defs =
             crate::method_signature_shared::effective_method_param_defs(param_defs, false);
@@ -177,7 +177,7 @@ impl Interpreter {
             .collect();
         self.apply_method_is_traits(
             role_name,
-            &name.resolve(),
+            name.as_str(),
             &params,
             &effective_param_defs,
             body,

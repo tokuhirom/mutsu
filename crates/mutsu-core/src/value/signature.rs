@@ -449,7 +449,7 @@ pub fn sig_param_from_named_args(
                         base_name,
                         type_args,
                     } => Some(crate::value::parametric_role_name(
-                        &base_name.resolve(),
+                        base_name.as_str(),
                         type_args,
                     )),
                     ValueView::Mixin(..) => interp.as_deref_mut().and_then(|i| {
@@ -1142,7 +1142,7 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     // `.coerce_type` is that target type (`Mu` when the type is no coercion),
     // and `.of` is the type itself.
     let (nominal_type, coerce_type) = match type_val.view() {
-        ValueView::Package(name) => match name.resolve().split_once('(') {
+        ValueView::Package(name) => match name.as_str().split_once('(') {
             Some((target, _)) if !target.is_empty() => (
                 Value::Package(Symbol::intern(target)),
                 Value::Package(Symbol::intern(target)),

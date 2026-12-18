@@ -172,7 +172,7 @@ impl Interpreter {
                     crate::runtime::Interpreter::method_site_ic_kernel_of(arity, &arg_keys, &plan)?;
                 if kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
                     || !super::vm_method_kernel_run::kernels_on()
-                    || self.dispatch.any_routine_wrapped()
+                    || self.dispatch.any_routine_rewrapped()
                     || !self.slot_frame_entry_ok(&plan.slot_atomic_names)
                 {
                     return None;

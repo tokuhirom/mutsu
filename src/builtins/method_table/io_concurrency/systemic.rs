@@ -355,7 +355,7 @@ fn signal(_: &Value, args: &[Value]) -> Answer {
     Some(Ok(Value::int(match args[0].view() {
         ValueView::Int(n) => n,
         ValueView::Str(s) => crate::signal_table::signal_number(&s),
-        ValueView::Enum { key, .. } => crate::signal_table::signal_number(&key.resolve()),
+        ValueView::Enum { key, .. } => crate::signal_table::signal_number(key.as_str()),
         _ => 0,
     })))
 }

@@ -86,7 +86,7 @@ impl Interpreter {
         {
             return None;
         }
-        let chain = self.builtin_method_wrap_chain(&class_name, &method_sym.resolve())?;
+        let chain = self.builtin_method_wrap_chain(&class_name, method_sym.as_str())?;
         Some((class_name, chain))
     }
 

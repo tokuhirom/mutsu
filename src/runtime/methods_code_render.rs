@@ -130,7 +130,7 @@ impl Interpreter {
                 data.env.get("__mutsu_callable_type").map(Value::view),
                 Some(ValueView::Str(kind)) if matches!(kind.as_str(), "Method" | "Submethod")
             )
-            && let Some(raku) = self.dispatcher_raku(&data.package.resolve(), &data.name.resolve())
+            && let Some(raku) = self.dispatcher_raku(data.package.as_str(), data.name.as_str())
         {
             return Some(Ok(Value::str(raku)));
         }

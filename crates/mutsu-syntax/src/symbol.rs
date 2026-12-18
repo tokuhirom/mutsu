@@ -222,6 +222,13 @@ thread_local! {
     static INTERN_CACHE: RefCell<FxHashMap<&'static str, Symbol>> =
         const { RefCell::new(FxHashMap::with_hasher(rustc_hash::FxBuildHasher)) };
 
+    /// Per-thread memo for [`Symbol::intern_static`], keyed by the text's
+    /// address and length. Sound because `'static` text is never freed or
+    /// rewritten: an address and length name the same bytes for the life of
+    /// the process.
+    static STATIC_INTERN_CACHE: RefCell<FxHashMap<(usize, usize), Symbol>> =
+        const { RefCell::new(FxHashMap::with_hasher(rustc_hash::FxBuildHasher)) };
+
     /// How many times this thread has called [`Symbol::intern`].
     ///
     /// Not a leak gauge (that is [`interned_count`], which counts *distinct*
@@ -396,6 +403,14 @@ pub mod flags {
     /// (`merge_sigilless_alias_writes`) copies back, so that merge tests
     /// these two bits per env key instead of two string prefixes (#7565).
     pub const PREDICTIVE_SEQ_ITER_KEY: u32 = 1 << 21;
+    /// Some symbol `<this symbol>\0...` has been interned in this process: a
+    /// lexical type's NUL-mangled storage key whose bare spelling is this
+    /// symbol (`my class Point` registers `Point\0<decl-id>`). A monotonic
+    /// latch set at the intern choke point, where every such storage key
+    /// passes first. A clear bit proves no lexical type of this spelling
+    /// exists anywhere in the process, so a lookup of one can skip its env
+    /// walk. See [`crate::symbol::may_have_lexical_storage`].
+    pub const LEXICAL_STORAGE_HEAD: u32 = 1 << 22;
 }
 
 /// The `__mutsu_type::` prefix `flags::SHADOW_META` marks. Kept next to the flag
@@ -879,6 +894,20 @@ pub fn note_foreign_binding(sym: Symbol) {
 pub fn latch_foreign_binding(sym: Symbol) {
     if let Some(slot) = flag_slot(sym.0 as usize) {
         slot.fetch_or(flags::FOREIGN_BINDING, Ordering::Relaxed);
+    }
+}
+
+/// Whether a lexical type storage key `<sym>\0...` may exist
+/// ([`flags::LEXICAL_STORAGE_HEAD`]). `false` is a proof of absence.
+// Cost: O(1) (one relaxed load).
+#[inline]
+pub fn may_have_lexical_storage(sym: Symbol) -> bool {
+    match flag_slot(sym.0 as usize) {
+        Some(slot) => {
+            let f = slot.load(Ordering::Relaxed);
+            f & flags::COMPUTED == 0 || f & flags::LEXICAL_STORAGE_HEAD != 0
+        }
+        None => true,
     }
 }
 
@@ -1462,6 +1491,24 @@ impl Symbol {
         sym
     }
 
+    /// [`Symbol::intern`] for text that lives for the whole process (a string
+    /// literal a table returns, such as a built-in type name): memoized by
+    /// the text's address, so a repeat costs one integer hash instead of
+    /// hashing and comparing the bytes (#22593).
+    // Cost: O(1) on a memo hit; O(n) once per distinct address, n = text length.
+    #[inline]
+    pub fn intern_static(s: &'static str) -> Symbol {
+        let key = (s.as_ptr() as usize, s.len());
+        if let Some(sym) = STATIC_INTERN_CACHE.with(|c| c.borrow().get(&key).copied()) {
+            return sym;
+        }
+        let sym = Symbol::intern(s);
+        STATIC_INTERN_CACHE.with(|c| {
+            c.borrow_mut().insert(key, sym);
+        });
+        sym
+    }
+
     /// Look a string up *without* interning it: `Some` only if the string has
     /// already been interned by someone. Used by `crate::value::AttrMap`'s
     /// string-keyed convenience lookups (`attrs.get("name")`), where a name that
@@ -1500,6 +1547,28 @@ impl Symbol {
         if let Some((&key, &sym)) = table.str_to_id.get_key_value(s) {
             return (sym, key);
         }
+        // A lexical type's storage key latches its bare spelling first, so
+        // the head is interned (and its flags primed) before the latch is
+        // set on it.
+        let storage_head = match s.find('\0') {
+            Some(nul) if nul > 0 => Some(match table.str_to_id.get(&s[..nul]) {
+                Some(&head) => head,
+                None => Self::insert_new_locked(&mut table, &s[..nul]),
+            }),
+            _ => None,
+        };
+        let sym = Self::insert_new_locked(&mut table, s);
+        if let Some(head) = storage_head
+            && let Some(slot) = flag_slot(head.0 as usize)
+        {
+            slot.fetch_or(flags::LEXICAL_STORAGE_HEAD, Ordering::Relaxed);
+        }
+        (sym, table.id_to_str[sym.0 as usize])
+    }
+
+    /// Assign the next id to `s`, which the table (write-locked by the
+    /// caller) does not hold yet: the one place an id is ever assigned.
+    fn insert_new_locked(table: &mut SymbolTable, s: &str) -> Symbol {
         let id = table.id_to_str.len() as u32;
         let sym = Symbol(id);
         let leaked: &'static str = Box::leak(s.to_owned().into_boxed_str());
@@ -1538,7 +1607,7 @@ impl Symbol {
                 CaptureShape::Angle => shaped.1.push(sym),
             }
         }
-        (sym, leaked)
+        sym
     }
 
     /// Borrow the symbol's string without allocating. The returned `&'static
@@ -1552,6 +1621,14 @@ impl Symbol {
         if let Some(s) = str_slot(idx) {
             return s;
         }
+        Self::as_str_from_table(idx)
+    }
+
+    /// [`Symbol::as_str`]'s fallback for an id past the slot table's reach:
+    /// out of line, so the slot read inlines into callers on its own.
+    #[cold]
+    #[inline(never)]
+    fn as_str_from_table(idx: usize) -> &'static str {
         global_table().read().unwrap().id_to_str[idx]
     }
 

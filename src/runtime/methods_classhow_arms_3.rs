@@ -359,12 +359,12 @@ impl crate::runtime::type_state::TypeState {
             let ValueView::Package(name) = args[0].view() else {
                 unreachable!("guarded above");
             };
-            Ok(self.set_role_body_block(&name.resolve(), args[1].clone()))
+            Ok(self.set_role_body_block(name.as_str(), args[1].clone()))
     }
 
     /// Whether `set_body_block` applies to these arguments (the arm's own guard).
     // Cost: O(1).
     pub(crate) fn mop_set_body_block_applies(&self, args: &[Value]) -> bool {
-        matches!(args[0].view(), ValueView::Package(name) if self.registry().roles.contains_key(&name.resolve()))
+        matches!(args[0].view(), ValueView::Package(name) if self.registry().roles.contains_key(name.as_str()))
     }
 }

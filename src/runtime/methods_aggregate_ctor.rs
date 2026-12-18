@@ -418,7 +418,7 @@ impl Interpreter {
             // not always propagate to the type check. A plain Hash/Map already
             // flattens correctly and is left untouched.
             let assoc_instance = matches!(arg.view(), ValueView::Instance { class_name, .. }
-                if self.has_user_method(&class_name.resolve(), "AT-KEY"));
+                if self.has_user_method(class_name.as_str(), "AT-KEY"));
             if assoc_instance {
                 let pairs = self.call_method_with_values(arg.clone(), "pairs", vec![])?;
                 let pair_items = match pairs.view() {
@@ -432,7 +432,7 @@ impl Interpreter {
                 };
                 flat.extend(pair_items);
             } else if matches!(arg.view(), ValueView::Instance { class_name, .. }
-                if crate::runtime::utils::is_native_elems_class(&class_name.resolve()))
+                if crate::runtime::utils::is_native_elems_class(class_name.as_str()))
             {
                 // A Buf/Blob is Positional but not Iterable: `*@args` keeps it
                 // whole (`Map.new("t", Blob.new(1, 2))` is `t => Blob:0x<01 02>`).
@@ -494,7 +494,7 @@ impl Interpreter {
         }
         // Register type metadata for typed hashes (e.g. Hash[Int].new)
         // or Map.new (always register Map declared_type)
-        let is_map = class_name.resolve() == "Map";
+        let is_map = class_name.as_str() == "Map";
         // A `Map`'s values are not element containers, so `Map.new` must not
         // itemize them the way `Hash.new` does: raku's
         // `Map.new((a => (1,2)))<a>.raku` is `(1, 2)`, against `{...}`'s

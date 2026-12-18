@@ -106,7 +106,7 @@ impl Interpreter {
                 // an IO::Path: `slurp(%?RESOURCES<x.json>)` reads its file.
                 || class_name == crate::sym!("Distribution::Resource")
                 || self
-                    .types.class_mro(&class_name.resolve())
+                    .types.class_mro(class_name.as_str())
                     .iter()
                     .any(|n| *n == crate::sym!("IO::Path")))
         {
@@ -455,7 +455,7 @@ impl Interpreter {
                     class_name,
                     attributes,
                     ..
-                } if class_name.resolve() == "IO::Handle" => {
+                } if class_name.as_str() == "IO::Handle" => {
                     let p = attributes
                         .as_map()
                         .get("path")

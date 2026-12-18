@@ -402,7 +402,7 @@ impl Interpreter {
         };
         if self.raku_cycle_guards.leaf.revisit(&id) {
             return Ok(Value::str(raku_leaf_backref_name(
-                &class_name.resolve(),
+                class_name.as_str(),
                 id,
             )));
         }
@@ -413,7 +413,7 @@ impl Interpreter {
         if hit {
             return Ok(Value::str(format!(
                 "(my \\{} = {})",
-                raku_leaf_backref_name(&class_name.resolve(), id),
+                raku_leaf_backref_name(class_name.as_str(), id),
                 rendered.to_string_value()
             )));
         }

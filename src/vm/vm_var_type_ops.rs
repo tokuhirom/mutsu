@@ -302,7 +302,7 @@ impl Interpreter {
                 && matches!(
                     current.map(Value::view),
                     Some(ValueView::Package(p))
-                        if p != crate::symbol::wk::any() && !self.type_name_is_known(&p.resolve())
+                        if p != crate::symbol::wk::any() && !self.type_name_is_known(p.as_str())
                 );
             if is_nil || is_dead_seed {
                 // The declaration's own symbol: the by-name forms re-interned

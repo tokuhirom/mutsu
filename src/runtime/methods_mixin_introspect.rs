@@ -111,13 +111,13 @@ impl Interpreter {
         // enum's type (rakudo: `(7 but Red).does(Color)` is False).
         let mixes_role = |name: &str| {
             mixins.get(name).is_some_and(|v| {
-                !matches!(v.view(), ValueView::Enum { enum_type, .. } if enum_type.resolve() == name)
+                !matches!(v.view(), ValueView::Enum { enum_type, .. } if enum_type.as_str() == name)
             })
         };
         let does = match arg.view() {
             // An enum value stands for its type, as any value does (#20631).
             ValueView::Enum { enum_type, .. } => {
-                self.type_matches_value(&enum_type.resolve(), target)
+                self.type_matches_value(enum_type.as_str(), target)
             }
             ValueView::ParametricRole {
                 base_name,
@@ -154,7 +154,7 @@ impl Interpreter {
                     || self.type_matches_value(&n, target)
             }
             ValueView::Instance { class_name, .. } => {
-                self.type_matches_value(&class_name.resolve(), target)
+                self.type_matches_value(class_name.as_str(), target)
             }
             // Any other value stands for its type, a string included: `Mu.does`
             // never looks a role up by name (rakudo: `(42 but R).does("R")` is
@@ -207,7 +207,7 @@ impl crate::runtime::type_state::TypeState {
         // Delegate to inner value's isa check using class MRO
         let result = match inner.as_ref().view() {
             ValueView::Instance { class_name, .. } => self
-                .class_mro(&class_name.resolve())
+                .class_mro(class_name.as_str())
                 .contains(&crate::symbol::Symbol::intern(&target_name)),
             _ => inner.isa_check(&target_name),
         };

@@ -107,7 +107,7 @@ impl Interpreter {
         let frame = self.routine_stack().last();
         let candidates = [
             frame.and_then(|f| f.lexical_package),
-            self.types.method_class_stack_top_str().map(Symbol::intern),
+            self.types.method_class_stack_top_sym(),
             frame
                 .map(|f| f.package)
                 .filter(|pkg| !crate::qualified::is_global_package(*pkg)),

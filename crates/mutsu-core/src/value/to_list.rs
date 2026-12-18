@@ -140,7 +140,7 @@ pub fn value_to_list(val: &Value) -> Vec<Value> {
             // A package Stash is Map-like in list context: iterate its symbol
             // table as key/value pairs. PseudoStashes use the same visible
             // `symbols` representation; their frame metadata remains hidden.
-            if crate::value::types::is_stash_class_name(&class_name.resolve()) {
+            if crate::value::types::is_stash_class_name(class_name.as_str()) {
                 if let Some(ValueView::Hash(symbols)) =
                     attributes.as_map().get("symbols").map(Value::view)
                 {
@@ -153,21 +153,21 @@ pub fn value_to_list(val: &Value) -> Vec<Value> {
             }
             // A WalkList flattens to its candidate closures in list context, so
             // `my @cands = $x.WALK(...)` yields the per-level candidates.
-            if class_name.resolve() == "WalkList"
+            if class_name.as_str() == "WalkList"
                 && let Some(items) = walk_list_candidates(&attributes)
             {
                 return items;
             }
             // Backtrace is Positional: list context yields its frames
             // (`$!.backtrace.any`, `$bt>>.file`, `for $e.backtrace {...}`).
-            if class_name.resolve() == "Backtrace"
+            if class_name.as_str() == "Backtrace"
                 && let Some(frames) = attributes.as_map().get("frames")
             {
                 return value_to_list(frames);
             }
             // Rakudo itemizes IO::Path::Parts in list context despite the type
             // doing Iterable; its explicit `.flat` method exposes the parts.
-            if class_name.resolve() == "IO::Path::Parts" {
+            if class_name.as_str() == "IO::Path::Parts" {
                 return vec![val.clone()];
             }
             // Buf/Blob are Positional: list context yields the elements
@@ -226,7 +226,7 @@ pub fn stash_symbol_entries(value: &Value) -> Vec<(Value, Value)> {
     else {
         return Vec::new();
     };
-    if !crate::value::types::is_stash_class_name(&class_name.resolve()) {
+    if !crate::value::types::is_stash_class_name(class_name.as_str()) {
         return Vec::new();
     }
     match attributes.as_map().get("symbols").map(Value::view) {

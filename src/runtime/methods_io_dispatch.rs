@@ -126,12 +126,12 @@ impl Interpreter {
         // A `Cool` type object boxes no string to encode: Rakudo's `encode`
         // unboxes the invocant (`Str.encode`, `IntStr.encode`).
         if let ValueView::Package(name) = target.view()
-            && Self::is_builtin_type(&name.resolve())
-            && Self::type_matches("Cool", &name.resolve())
+            && Self::is_builtin_type(name.as_str())
+            && Self::type_matches("Cool", name.as_str())
         {
             return Err(RuntimeError::new(format!(
                 "Cannot unbox a type object ({}) to a str.",
-                crate::value::user_facing_type_name(name.resolve().as_str())
+                crate::value::user_facing_type_name(name.as_str())
             )));
         }
         // Positional args: [0] = encoding name, [1] = Unicode normalization form
@@ -182,7 +182,7 @@ impl Interpreter {
             attributes,
             ..
         } = target.view()
-            && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+            && crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
         {
             let cn = class_name.resolve();
             // `buf_elem_width` recognizes every 16-bit spelling (`buf16`,

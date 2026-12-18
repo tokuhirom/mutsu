@@ -81,7 +81,7 @@ impl Interpreter {
     // Cost: O(1) plus one `has_user_method` probe for a type object.
     pub(crate) fn implicit_topic_is_undefined(&mut self, topic: &Value) -> bool {
         match topic.view() {
-            ValueView::Package(name) => !self.has_user_method(&name.resolve(), "Str"),
+            ValueView::Package(name) => !self.has_user_method(name.as_str(), "Str"),
             ValueView::Nil => true,
             _ => false,
         }
@@ -101,8 +101,8 @@ impl Interpreter {
                 .unwrap_or_default();
         }
         if let ValueView::Instance { class_name, .. } = left.view()
-            && (self.has_user_method(&class_name.resolve(), "Str")
-                || Self::is_systemic_class(&class_name.resolve()))
+            && (self.has_user_method(class_name.as_str(), "Str")
+                || Self::is_systemic_class(class_name.as_str()))
             && let Ok(v) = self.call_method_with_values(left.clone(), "Str", vec![])
         {
             return v.to_string_value();
@@ -405,7 +405,7 @@ impl Interpreter {
         // `$instance ~~ Enumeration` wrong for one that had.
         let is_enum = match left.view() {
             ValueView::Enum { .. } => true,
-            ValueView::Package(n) => self.types.registry().enum_types.contains_key(&*n.resolve()),
+            ValueView::Package(n) => self.types.registry().enum_types.contains_key(n.as_str()),
             _ => false,
         };
         if (base_type == "Enumeration" || self.types.enum_does_marker_role(left, base_type)) && is_enum {
@@ -565,7 +565,7 @@ impl Interpreter {
                     && !(matches!(right.view(), ValueView::Package(_))
                         && self.types.registry().roles.contains_key(class_name.as_str()))
                     && self.has_user_method_of(class_name, crate::symbol::wk::accepts_method())
-                    && match self.user_accepts_applies(&class_name.resolve(), right, left) {
+                    && match self.user_accepts_applies(class_name.as_str(), right, left) {
                         Ok(applies) => applies,
                         Err(e) => {
                             err.get_or_insert(e);
@@ -665,7 +665,7 @@ impl Interpreter {
             }
             // Junction ~~ Junction type: a Junction IS a Junction, don't autothread
             (ValueView::Junction { .. }, ValueView::Package(name))
-                if matches!(name.resolve().as_str(), "Junction" | "Mu") =>
+                if matches!(name.as_str(), "Junction" | "Mu") =>
             {
                 true
             }
@@ -781,7 +781,7 @@ impl Interpreter {
                 let captured = captured_regex.map(|v| (**v).clone()).or_else(|| {
                     let qualified = crate::qualified::qualified(package, name);
                     self.extract_token_regex_value(qualified.as_str())
-                        .or_else(|| self.extract_token_regex_value(&name.resolve()))
+                        .or_else(|| self.extract_token_regex_value(name.as_str()))
                 });
                 if let Some(regex) = captured {
                     let text = self.regex_match_text(left);
@@ -1428,10 +1428,10 @@ impl Interpreter {
                 let comparable_lhs_args: Vec<Value> = if lhs_base == rhs_base {
                     lhs_args.to_vec()
                 } else if let Some(parent_args) =
-                    self.role_parent_args_for(&lhs_base.resolve(), lhs_args, &rhs_base.resolve())
+                    self.role_parent_args_for(lhs_base.as_str(), lhs_args, rhs_base.as_str())
                 {
                     parent_args
-                } else if self.types.role_is_subtype(&lhs_base.resolve(), &rhs_base.resolve()) {
+                } else if self.types.role_is_subtype(lhs_base.as_str(), rhs_base.as_str()) {
                     lhs_args.to_vec()
                 } else {
                     return false;
@@ -1541,8 +1541,8 @@ impl Interpreter {
                     // roles, as a declared `class C does R[T]` does; the name
                     // match below only finds the declared spelling.
                     if self.class_composes_parameterised_role(
-                        &pkg.resolve(),
-                        &rhs_base.resolve(),
+                        pkg.as_str(),
+                        rhs_base.as_str(),
                         rhs_args,
                     ) {
                         return true;
@@ -1566,14 +1566,14 @@ impl Interpreter {
                 // the class's composed roles before letting it reject the match.
                 if let ValueView::Instance { class_name, .. } = left_value.view()
                     && self.class_composes_parameterised_role(
-                        &class_name.resolve(),
-                        &rhs_base.resolve(),
+                        class_name.as_str(),
+                        rhs_base.as_str(),
                         rhs_args,
                     )
                 {
                     return true;
                 }
-                if !left_value.does_check(&rhs_base.resolve()) {
+                if !left_value.does_check(rhs_base.as_str()) {
                     return false;
                 }
                 let lhs_args = if let ValueView::Mixin(_, mixins) = left_value.view() {
@@ -1745,7 +1745,7 @@ impl Interpreter {
             {
                 matches!(
                     left.view(),
-                    ValueView::Enum { enum_type, .. } if enum_type.resolve() == ***type_name
+                    ValueView::Enum { enum_type, .. } if enum_type.as_str() == &***type_name
                 )
             }
             // Mu instances smartmatch only the Mu type object (Mu ~~ Mu.new is True).
@@ -1901,7 +1901,7 @@ impl Interpreter {
                 | ValueView::FatRat(..)
                 | ValueView::Complex(..)
                 | ValueView::Enum { .. },
-            ) if self.has_user_method(&class_name.resolve(), "Numeric") => {
+            ) if self.has_user_method(class_name.as_str(), "Numeric") => {
                 match self.try_compiled_method_or_interpret(left.clone(), "Numeric", Vec::new()) {
                     Ok(n) if !matches!(n.view(), ValueView::Instance { .. }) => {
                         // `.Numeric` may hand back an enum value (Lumberjack's
@@ -2109,7 +2109,7 @@ impl Interpreter {
             // `Str.ACCEPTS(Blob)` stringifies the buffer, which dies
             // (`X::Buf::AsStr`).
             (ValueView::Instance { class_name, .. }, ValueView::Str(_))
-                if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()) =>
+                if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) =>
             {
                 err.get_or_insert(Self::buf_as_str_error(left, "Stringy"));
                 false
@@ -2135,7 +2135,7 @@ impl Interpreter {
             // stringification, which is their name. The documented idiom for
             // picking a platform.
             (ValueView::Instance { class_name: cn, .. }, ValueView::Str(s))
-                if Self::is_systemic_class(&cn.resolve()) =>
+                if Self::is_systemic_class(cn.as_str()) =>
             {
                 let s = s.clone();
                 self.call_method_with_values(left.clone(), "Str", vec![])
@@ -2190,7 +2190,7 @@ impl Interpreter {
             // (`method Str { self }`, Red's symbolic columns), dies the
             // smartmatch, as `nqp::unbox_s` does in Rakudo.
             (ValueView::Instance { class_name, .. }, ValueView::Str(s))
-                if self.has_user_method(&class_name.resolve(), "Str") =>
+                if self.has_user_method(class_name.as_str(), "Str") =>
             {
                 let s = s.clone();
                 match self

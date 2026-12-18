@@ -612,7 +612,7 @@ impl Interpreter {
                 if !it.is_nil()
                     && !self.type_matches_value_memo(elem_type, it, &mut memo)?
                     // The freshly re-seeded element type object is type-legal.
-                    && !(matches!(it.view(), ValueView::Package(p) if p.resolve() == elem_type))
+                    && !(matches!(it.view(), ValueView::Package(p) if p.as_str() == elem_type))
                 {
                     let display = format!("{}!{}", sigil, attr_name);
                     return Err(self.type_check_element_failure(&display, elem_type, it));

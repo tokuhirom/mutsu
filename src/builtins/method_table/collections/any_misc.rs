@@ -327,7 +327,7 @@ fn junction_of(
         ValueView::Instance { .. } | ValueView::Mixin(..)
     ) && i.type_matches_value("Iterable", &target)
         && matches!(target.view(), ValueView::Instance { class_name, .. }
-            if i.has_user_method_including_role(&class_name.resolve(), "iterator"))
+            if i.has_user_method_including_role(class_name.as_str(), "iterator"))
     {
         return Some(
             i.drive_user_iterator_items(&target)

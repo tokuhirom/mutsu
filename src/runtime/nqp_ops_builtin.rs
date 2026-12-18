@@ -524,7 +524,7 @@ impl Interpreter {
                     attributes,
                     ..
                 } = target.view()
-                    && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+                    && crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
                 {
                     let resized = crate::value::value_buf::with_buf_elems_mut(&attributes, |e| {
                         e.resize(n, Value::int(0))
@@ -840,7 +840,7 @@ pub(super) fn nqp_attr_value(obj: &Value, name: &str) -> Option<Value> {
             class_name,
             attributes,
             ..
-        } if bare == "os-path" && class_name.resolve() == "IO::Path" => {
+        } if bare == "os-path" && class_name.as_str() == "IO::Path" => {
             io_path_os_path(&attributes)
         }
         ValueView::Instance { attributes, .. } => {

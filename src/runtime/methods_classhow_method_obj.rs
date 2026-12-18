@@ -1250,7 +1250,7 @@ impl Interpreter {
                 ..
             } = target.view()
             && self
-                .types.class_mro(&cn.resolve())
+                .types.class_mro(cn.as_str())
                 .iter()
                 .any(|parent| *parent == crate::sym!("Exception"))
             && attributes.contains_key(method_name)

@@ -132,7 +132,7 @@ impl<'a> CodeText<'a> {
     /// Whether the code -- as opposed to the prose around it -- contains
     /// `needle`.
     pub(crate) fn contains(&self, needle: &str) -> bool {
-        self.0.contains(needle)
+        self.0.len() >= needle.len() && self.0.contains(needle)
     }
 
     /// Whether the code contains `needle` as a whole name: not followed by an
@@ -145,14 +145,23 @@ impl<'a> CodeText<'a> {
     /// `use Hash::Ordered` (TOP, #22455).
     // Cost: O(n * k), n = code bytes, k = needle words.
     pub(crate) fn contains_name(&self, needle: &str) -> bool {
+        // A match spells every byte of `needle`, a space as at least one
+        // whitespace byte: a shorter code view holds none. (The needles are
+        // words separated by single spaces.)
+        debug_assert!(
+            !needle.contains("  ") && needle.trim() == needle,
+            "contains_name needle {needle:?} is not single-spaced words"
+        );
+        if self.0.len() < needle.len() {
+            return false;
+        }
         let mut words = needle.split(' ').filter(|w| !w.is_empty());
         let Some(first) = words.next() else {
             return false;
         };
-        let rest: Vec<&str> = words.collect();
         self.0.match_indices(first).any(|(at, _)| {
             let mut tail = &self.0[at + first.len()..];
-            for word in &rest {
+            for word in words.clone() {
                 let trimmed = tail.trim_start();
                 if trimmed.len() == tail.len() || !trimmed.starts_with(word) {
                     return false;

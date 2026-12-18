@@ -2,7 +2,6 @@
 
 use crate::qualified::{is_global_package, last_segment, package_ancestors, split_qualified};
 use crate::runtime::Interpreter;
-use crate::symbol::Symbol;
 
 impl Interpreter {
     /// Preserve caller routine parsing without exposing a loaded module's
@@ -11,7 +10,7 @@ impl Interpreter {
     // E = environment entries.
     pub(crate) fn collect_eval_user_sub_names(&self) -> Vec<String> {
         let package = self.current_package_sym();
-        let method_package = self.types.method_class_stack_top_str().map(Symbol::intern);
+        let method_package = self.types.method_class_stack_top_sym();
         let mut names = Vec::new();
         for key in self.types.routines().functions.keys_including_pending() {
             if let Some((owner, _)) = split_qualified(*key)

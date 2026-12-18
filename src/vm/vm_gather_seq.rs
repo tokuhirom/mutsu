@@ -206,9 +206,7 @@ impl Interpreter {
         }
         let builtin = match target.view() {
             ValueView::Instance { .. } | ValueView::Mixin(..) => false,
-            ValueView::Package(name) => {
-                !self.has_user_method_including_role(&name.resolve(), method)
-            }
+            ValueView::Package(name) => !self.has_user_method_including_role(name.as_str(), method),
             _ => true,
         };
         if !builtin {

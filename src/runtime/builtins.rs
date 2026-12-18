@@ -93,7 +93,7 @@ impl Interpreter {
                     variants
                         .iter()
                         .enumerate()
-                        .find(|(_, (k, _))| k == &key.resolve())
+                        .find(|(_, (k, _))| k == key.as_str())
                         .and_then(|(idx, _)| by_index(idx)),
                 )
             }

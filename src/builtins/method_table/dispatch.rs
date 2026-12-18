@@ -407,7 +407,7 @@ pub(crate) fn invoke_mut(
             .iter()
             .find_map(|owner| super::owner_row(Symbol::intern(owner), method, arity))
         && let crate::value::ValueView::Package(type_name) = place.value().descalarize().view()
-        && let Some(refusal) = row(id).type_object_refusal(&type_name.resolve())
+        && let Some(refusal) = row(id).type_object_refusal(type_name.as_str())
     {
         // A multi's no-match error names the call's argument types, as
         // Rakudo's does (`STORE(Array:U: List:D)`).
@@ -416,7 +416,7 @@ pub(crate) fn invoke_mut(
             return Some(Err(
                 crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
                     row(id).name(),
-                    &type_name.resolve(),
+                    type_name.as_str(),
                     false,
                     &profile,
                     &[],
@@ -1455,7 +1455,7 @@ pub(crate) fn shapeless_row(
         // §9.163); its MRO has no row that does.
         ValueView::Instance { class_name, .. }
             if crate::sym_in!(method, "kv" | "pairs" | "hash" | "list" | "elems")
-                && crate::value::types::is_stash_class_name(&class_name.resolve()) =>
+                && crate::value::types::is_stash_class_name(class_name.as_str()) =>
         {
             any
         }
@@ -1596,7 +1596,7 @@ pub(crate) fn shapeless_row(
         {
             match target.view() {
                 ValueView::Hash(_) => crate::sym!("Hash"),
-                _ => Symbol::intern(crate::runtime::utils::value_type_name(target)),
+                _ => Symbol::intern_static(crate::runtime::utils::value_type_name(target)),
             }
         }
         // Every other receiver the cascades declined (a code object, a regex,

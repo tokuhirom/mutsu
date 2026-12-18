@@ -462,7 +462,7 @@ impl Interpreter {
         let has_own_iterator = match value.view() {
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => true,
             ValueView::Instance { class_name, .. } => {
-                self.types.class_has_user_method(&class_name.resolve(), "iterator")
+                self.types.class_has_user_method(class_name.as_str(), "iterator")
             }
             _ => false,
         };

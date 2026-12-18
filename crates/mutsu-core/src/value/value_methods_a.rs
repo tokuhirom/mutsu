@@ -1008,7 +1008,7 @@ impl Value {
         // A code object is one item already, and a `Scalar` wrapper around it
         // hides it from a call: `my $c = item({ 42 }); $c()` (RakuAST
         // `Block.meta-object` is built as an `item(...)` call, #17243).
-        if matches!(self.view(), ValueView::Sub(_)) {
+        if self.0.is_sub() {
             return self;
         }
         // A `Seq` records its `$` container on the handle, as a `$s = SEQ`

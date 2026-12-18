@@ -186,7 +186,7 @@ impl Interpreter {
             .unwrap_or_default();
         crate::runtime::registration_sub::push_eval_outer_amp_names(
             self.env
-                .visible_keys_where(|k| k.starts_with('&'))
+                .visible_user_keys_where(|k| k.starts_with('&'))
                 .into_iter()
                 .chain(caller_code_vars),
         );

@@ -57,6 +57,9 @@ impl LazyEntry {
 pub struct DynBase {
     map: SymMap,
     lazy: Vec<LazyEntry>,
+    /// [`Self::user_name_keys`], built on first use and dropped by every
+    /// change of the key set.
+    user_names: OnceLock<Vec<Symbol>>,
 }
 
 impl From<SymMap> for DynBase {
@@ -64,8 +67,26 @@ impl From<SymMap> for DynBase {
         Self {
             map,
             lazy: Vec::new(),
+            user_names: OnceLock::new(),
         }
     }
+}
+
+/// Whether `name` can be a name user code binds: its kind character (the one
+/// after a leading sigil) is a lowercase ASCII letter or `_`, or it is an
+/// `&` routine name or a `__` internal marker. Every other name (a type or
+/// enum constant, a `*`/`?` dynamic or special) is a system name.
+// Cost: O(1).
+pub fn may_be_user_name(name: &str) -> bool {
+    let b = name.as_bytes();
+    if matches!(b.first(), Some(b'&')) || name.starts_with("__") {
+        return true;
+    }
+    let decider = match b.first() {
+        Some(b'@' | b'%' | b'$' | b'\\') => b.get(1),
+        other => other,
+    };
+    decider.is_some_and(|c| c.is_ascii_lowercase() || *c == b'_')
 }
 
 impl DynBase {
@@ -119,6 +140,19 @@ impl DynBase {
         self.stored_keys().chain(consts)
     }
 
+    /// The keys of [`Self::keys`] that [`may_be_user_name`] accepts: the only
+    /// ones a walk for user names has to read. The base tier holds built-in
+    /// dynamics and constants, so this is usually empty.
+    // Cost: O(1) after the first call, which is O(n + l + C).
+    pub fn user_name_keys(&self) -> &[Symbol] {
+        self.user_names.get_or_init(|| {
+            self.keys()
+                .filter(|key| key.with_str(may_be_user_name))
+                .copied()
+                .collect()
+        })
+    }
+
     /// The keys this tier holds itself: its map and its lazy entries, not the
     /// enum constants every tier answers.
     // Cost: O(1) to create; walking it is O(n + l).
@@ -145,6 +179,7 @@ impl DynBase {
     /// staying unbuilt) into this tier, keeping the keys it already has.
     // Cost: O(n + l) of `other`.
     pub fn absorb(&mut self, other: &DynBase) {
+        self.user_names = OnceLock::new();
         for (key, value) in other.map.iter() {
             if !self.contains_key(key) {
                 self.map.insert(*key, value.clone());
@@ -170,6 +205,7 @@ impl DynBase {
     /// Set `key`, replacing a lazy entry of that name.
     // Cost: O(1) expected, plus O(l).
     pub fn insert(&mut self, key: Symbol, value: Value) {
+        self.user_names = OnceLock::new();
         self.lazy.retain(|entry| entry.key != key);
         self.map.insert(key, value);
     }
@@ -179,6 +215,7 @@ impl DynBase {
     // Cost: O(1) expected, plus O(l).
     pub fn insert_lazy(&mut self, key: Symbol, build: fn() -> Value) {
         if !self.contains_key(&key) {
+            self.user_names = OnceLock::new();
             self.lazy.push(LazyEntry {
                 key,
                 build,

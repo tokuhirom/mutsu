@@ -153,7 +153,7 @@ impl Interpreter {
                 };
                 return Some(Err(RuntimeError::new(format!(
                     "This type cannot box a native {native}: P6opaque, {}",
-                    crate::value::user_facing_type_name(&class.resolve())
+                    crate::value::user_facing_type_name(class.as_str())
                 ))));
             }
             _ => return None,

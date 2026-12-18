@@ -262,7 +262,7 @@ fn resolve(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answ
         return None;
     };
     let (attributes, _) = repo(t)?;
-    Some(i.cur_resolve(t, &class_name.resolve(), &attributes, first(args)))
+    Some(i.cur_resolve(t, class_name.as_str(), &attributes, first(args)))
 }
 
 /// `.precomp-repository`: mutsu loads modules from source (precompilation is a

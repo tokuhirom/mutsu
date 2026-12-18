@@ -132,7 +132,7 @@ pub(super) fn split_package_decl(stmt: Stmt) -> (Stmt, Option<Stmt>) {
 /// A stub body (`class A { ... }`) is a declaration only.
 fn splittable_body(body: &[Stmt]) -> bool {
     !body.iter().filter(|s| !s.is_marker()).all(
-        |s| matches!(s, Stmt::Expr(Expr::Call { name, .. }) if is_internal_call(&name.resolve())),
+        |s| matches!(s, Stmt::Expr(Expr::Call { name, .. }) if is_internal_call(name.as_str())),
     )
 }
 
@@ -255,7 +255,7 @@ fn is_runtime_stmt(stmt: &Stmt) -> bool {
         Stmt::Expr(Expr::AnonSubParams { params, .. }) => {
             params.first().map(String::as_str) != Some("self")
         }
-        Stmt::Expr(Expr::Call { name, .. }) => !is_internal_call(&name.resolve()),
+        Stmt::Expr(Expr::Call { name, .. }) => !is_internal_call(name.as_str()),
         Stmt::Expr(_)
         | Stmt::Say(_)
         | Stmt::Put(_)

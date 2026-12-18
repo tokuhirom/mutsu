@@ -316,7 +316,7 @@ impl Interpreter {
                 enum_type: prev_type,
                 ..
             } = prev.view()
-            && prev_type.resolve() != enum_type
+            && prev_type.as_str() != enum_type
         {
             crate::runtime::cow_table_mut(&mut self.types.poisoned_enum_aliases)
                 .insert(name.to_string(), enum_type.to_string());

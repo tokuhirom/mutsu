@@ -311,7 +311,7 @@ impl Interpreter {
             // code blocks write the parameter, and the window's end hands the
             // final value back (`restore_subrule_dynamic_params`).
             if let Some((caller, _, _)) = value.as_varref() {
-                saved.push((rw_alias_key(param, &caller.resolve()), None));
+                saved.push((rw_alias_key(param, caller.as_str()), None));
             }
         }
         Some(saved)

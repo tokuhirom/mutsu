@@ -429,7 +429,7 @@ impl Interpreter {
             let (qual_pkg, token_name) = (qual_pkg.as_str(), token_name.as_str());
             let mut seen: std::collections::HashSet<String> = out
                 .iter()
-                .map(|d| crate::runtime::resolution::token_def_identity(&d.name.resolve(), token_name))
+                .map(|d| crate::runtime::resolution::token_def_identity(d.name.as_str(), token_name))
                 .collect();
             for ancestor in self.types.mro_readonly(qual_pkg) {
                 if ancestor == qual_pkg {
@@ -632,7 +632,7 @@ impl Interpreter {
                     _ => value.to_string_value(),
                 };
                 if let Some(names) = runtime_params {
-                    let sym_val = crate::runtime::regex::regex_resolve::extract_sym_adverb(&def.name.resolve());
+                    let sym_val = crate::runtime::regex::regex_resolve::extract_sym_adverb(def.name.as_str());
                     out.push((
                         super::regex_rule_params::mark_rule_params(names, &pattern),
                         def.package,
@@ -661,7 +661,7 @@ impl Interpreter {
                     interp.bake_bound_params_into_regex_code_blocks(&pattern, &param_names);
                 let pattern = interp.interpolate_bound_regex_scalars(&pattern);
                 let instantiated = interp.bake_bound_params_into_regex_arguments(&pattern, &param_names);
-                let sym_val = crate::runtime::regex::regex_resolve::extract_sym_adverb(&def.name.resolve());
+                let sym_val = crate::runtime::regex::regex_resolve::extract_sym_adverb(def.name.as_str());
                 out.push((instantiated, def.package, def.package, sym_val));
             }
             Ok(out)
