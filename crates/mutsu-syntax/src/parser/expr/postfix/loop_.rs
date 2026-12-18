@@ -2654,6 +2654,15 @@ fn postfix_expr_loop_from<'a>(
                 rest = r;
                 continue;
             }
+            // A zen angle slice `»<>` / `».<>`, like `»{}`, is a no-op
+            // subscript over each element.
+            if let Some(after) = after_hyper
+                .strip_prefix(".<>")
+                .or_else(|| after_hyper.strip_prefix("<>"))
+            {
+                rest = after;
+                continue;
+            }
             // Hyper associative indexing: expr»{key} / expr».{key} (or >> forms)
             // => expr».AT-KEY(key). Mirrors the AT-POS block above but with braces.
             let hyper_key_input = after_hyper
