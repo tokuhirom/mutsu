@@ -28,10 +28,10 @@
 //! - `map`, `grep` and `first` are left to the full path for every inline
 //!   receiver (the variable lane tells a named array apart; this one cannot);
 //! - a receiver with no shape is never answered here (the shapeless lane keys
-//!   on the receiver variable's name), and neither is a collection: only an
-//!   immutable scalar or a `Match` is admitted (`inline_receiver_admitted`),
-//!   because the plain path streams or reifies a deferred `Seq` a collection
-//!   holds before its native probe.
+//!   on the receiver variable's name); an immutable scalar, a `Match`, or a
+//!   plain `Hash`, `Array` or `List` is admitted (`inline_receiver_admitted`).
+//!   A deferred `Seq`, a lazy list and a shaped array have no such shape, so
+//!   the plain path still streams or reifies them before its native probe.
 //!
 //! In debug builds the full path still runs for a pure row and must agree
 //! (`check_method_site_lane`), so CI's `debug-tap` job checks every hit over
@@ -125,17 +125,30 @@ impl Interpreter {
 }
 
 /// Whether the lane answers a call on this inline receiver: an immutable
-/// scalar, or a `Match` (eager, lazy, or a grammar cursor the cursor-match
-/// lane decides). A collection is left to the full path, which streams or
-/// reifies a deferred `Seq` the receiver holds (a lazy `.keys`, a `Pair`
-/// whose value is a `.map`) before the native probe, where the variable
-/// lane's receiver never holds one unreified.
+/// scalar, a `Match` (eager, lazy, or a grammar cursor the cursor-match lane
+/// decides), or a plain `Hash`, `Array` or `List`. Those collection shapes
+/// are never lazy or shaped (`DispatchShape`), so the full path's Seq,
+/// shaped-leaf and prefix steps leave them as they are (#22596). A `Seq`, a
+/// lazy list or anything wrapped in a `Scalar` has no such shape and keeps
+/// the full path.
 // Cost: O(1), a tag probe.
 fn inline_receiver_admitted(receiver: &Value) -> bool {
     use crate::value::DispatchShape as S;
     receiver.is_lazy_match_value()
         || matches!(
             receiver.dispatch_shape(),
-            Some(S::Str | S::Int | S::Num | S::Rat | S::FatRat | S::Complex | S::Bool | S::Match)
+            Some(
+                S::Str
+                    | S::Int
+                    | S::Num
+                    | S::Rat
+                    | S::FatRat
+                    | S::Complex
+                    | S::Bool
+                    | S::Match
+                    | S::Hash
+                    | S::Array
+                    | S::List
+            )
         )
 }
