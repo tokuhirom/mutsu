@@ -237,6 +237,10 @@ impl Interpreter {
             // code, keeps the general binder (one bool test for a routine
             // without a sigilless parameter).
             && self.positional_light_sigilless_args_admitted(cf, args, caller_code)
+            // A user-typed positional needs its resolution cached by the
+            // general binder and the memo's answer for this argument
+            // (ADR-22584 §2.4); a keyed winner's types are already checked.
+            && (trust == LightBindTrust::Constraints || self.light_nominal_args_admitted(cf, args))
     }
 
     /// Method analogue of [`crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param`]:
@@ -695,6 +699,23 @@ pub(super) fn positional_light_rw_args_admitted(cf: &CompiledFunction, args: &[V
     })
 }
 
+/// Whether positional parameter `i` of `cf` is a [`FastParamCheck::Nominal`]
+/// the light binder may check through the routine's parameter type cache:
+/// every typed parameter of the routine names nothing an activation binds
+/// (`CompiledCode::param_types_capture_free`, ADR-22584 §2.1), and
+/// `MUTSU_TYPE_SITE_CACHE=off` is not set (§2.8).
+///
+/// [`FastParamCheck::Nominal`]: crate::opcode::FastParamCheck::Nominal
+// Cost: O(1).
+fn light_nominal_param_ok(cf: &CompiledFunction, i: usize) -> bool {
+    cf.code.param_types_capture_free
+        && matches!(
+            cf.param_fast_types.get(i),
+            Some(crate::opcode::FastParamCheck::Nominal { .. })
+        )
+        && super::vm_call_light_nominal::type_site_cache_enabled()
+}
+
 /// The signature-level half of [`crate::runtime::Interpreter::is_positional_light_call_eligible_where`]:
 /// every condition that reads only the routine itself (flags, return type,
 /// parameter shapes), none that looks at this call's arguments. Memoized per
@@ -777,6 +798,10 @@ fn light_signature_static_ok(cf: &CompiledFunction, trust: LightBindTrust) -> bo
                 && !(pd.name.starts_with('&') && pd.type_constraint.is_some())
                 && pd.type_constraint.as_deref().is_none_or(|tc| {
                     crate::vm::vm_call_light::is_fast_type_name(tc)
+                        // A plain user type whose resolution the routine
+                        // caches (ADR-22584 §2.4): the light binder checks
+                        // it through that cache and the instance memo.
+                        || light_nominal_param_ok(cf, i)
                         // A plain type name a keyed stage program has
                         // checked (a subset, a user class; ADR-18580 D2),
                         // which the verified bind does not check again.

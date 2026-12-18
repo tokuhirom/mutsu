@@ -98,6 +98,18 @@ impl Interpreter {
         val: Value,
     ) -> Value {
         match cf.param_itemize_on_bind.get(param_idx) {
+            // A plain user type the registration interned (ADR-22584).
+            Some(&ScalarParamBind::Nominal)
+                if let Some(&crate::opcode::FastParamCheck::Nominal { name_sym }) =
+                    cf.param_fast_types.get(param_idx) =>
+            {
+                let mode = if self.user_type_skips_item_wrap_sym(name_sym) {
+                    ScalarParamBind::Decont
+                } else {
+                    ScalarParamBind::Itemize
+                };
+                apply_scalar_param_bind(mode, val)
+            }
             Some(&ScalarParamBind::Nominal) => apply_scalar_param_bind(
                 self.resolve_param_bind(ScalarParamBind::Nominal, &cf.param_defs[param_idx]),
                 val,
@@ -158,6 +170,15 @@ impl Interpreter {
     pub(crate) fn user_type_skips_item_wrap(&self, name: &str) -> bool {
         let sym = crate::symbol::Symbol::lookup(name)
             .unwrap_or_else(|| crate::symbol::Symbol::intern(name));
+        self.user_type_skips_item_wrap_sym(sym)
+    }
+
+    /// [`Self::user_type_skips_item_wrap`] for a name already interned (a
+    /// [`crate::opcode::FastParamCheck::Nominal`] parameter's `name_sym`):
+    /// a memo hit hashes no string.
+    // Cost: O(1) once memoized for the current registry generation;
+    // otherwise O(d) role probes, d = subset nesting depth.
+    pub(crate) fn user_type_skips_item_wrap_sym(&self, sym: crate::symbol::Symbol) -> bool {
         let generation = self.types.registry_write_generation();
         {
             let mut memo = self.types.nominal_bind_memo.borrow_mut();
@@ -168,7 +189,7 @@ impl Interpreter {
                 return *hit;
             }
         }
-        let answer = self.user_type_skips_item_wrap_uncached(name);
+        let answer = self.user_type_skips_item_wrap_uncached(&sym.resolve());
         if self.types.registry_write_generation() == generation {
             self.types
                 .nominal_bind_memo

@@ -19,7 +19,7 @@ use super::*;
 /// `is rw` parameters never reach here — the alias pre-pass has already
 /// promoted their slots and validated them.
 #[inline]
-fn arg_binding_value(arg: &Value) -> std::borrow::Cow<'_, Value> {
+pub(super) fn arg_binding_value(arg: &Value) -> std::borrow::Cow<'_, Value> {
     let v = arg.unwrap_varref();
     // Binding a Raku parameter hllizes a raw `VMArray`/`VMHash` (ADR-12666).
     if v.needs_hllize_for_binding() {
@@ -706,6 +706,25 @@ impl Interpreter {
                     is_native_int = false;
                     let val = arg_binding_value(&self.stack[args_base + param_idx]).into_owned();
                     self.type_matches_value("Callable", &val)
+                }
+                // A user type: every way onto this path checked it already,
+                // from the routine's parameter type cache and the instance
+                // memo (`light_nominal_args_admitted`, ADR-22584 §2.4). A
+                // debug build checks it again.
+                Some(crate::opcode::FastParamCheck::Nominal { .. }) => {
+                    #[cfg(debug_assertions)]
+                    {
+                        let val =
+                            arg_binding_value(&self.stack[args_base + param_idx]).into_owned();
+                        debug_assert!(
+                            matches!(
+                                self.light_nominal_param_check(cf, param_idx, &val),
+                                Ok(true)
+                            ),
+                            "ADR-22584: a user-typed parameter reached the light bind unchecked"
+                        );
+                    }
+                    continue;
                 }
                 Some(&crate::opcode::FastParamCheck::Fast {
                     kind,

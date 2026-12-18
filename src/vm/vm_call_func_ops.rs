@@ -922,6 +922,12 @@ impl Interpreter {
                                 &self.stack[self.stack.len() - arity_usize..],
                                 Some(code),
                             )
+                            // And for a user-typed parameter's argument
+                            // (`vm_call_light_nominal.rs`, ADR-22584).
+                            && self.light_nominal_args_admitted(
+                                cf,
+                                &self.stack[self.stack.len() - arity_usize..],
+                            )
                         {
                             // Bind straight out of the stack (no args buffer):
                             // the callee takes the arguments in place from
