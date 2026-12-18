@@ -6,7 +6,7 @@ use Test;
 
 plan 2;
 
-my $fixture = $?FILE.IO.parent(2).add('fixtures/kernel-chained-map-grep.raku').Str;
+my $fixture = $?FILE.IO.parent(3).add('fixtures/kernel-chained-map-grep.raku').Str;
 sub transcript(%extra-env) {
     my %env = %*ENV;
     %env{$_} = %extra-env{$_} for %extra-env.keys;
