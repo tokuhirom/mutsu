@@ -478,12 +478,13 @@ pub(super) fn carried_slots(
                     written.push(*s);
                 }
                 OpCode::GetLocal(s) => used.push(*s),
-                // `eq` / `ne` of `Str` value slots (ADR-22513 D2).
+                // `eq` / `ne` / `lt` / `gt` / `le` / `ge` of `Str` value slots
+                // (ADR-22513 D2).
                 OpCode::StrEqLocalConst { slot, .. } => used.push(*slot),
                 OpCode::StrCmpLocals {
                     left,
                     right,
-                    kind: 0 | 1,
+                    kind: 0..=5,
                 } => used.extend([*left, *right]),
                 OpCode::SetLocal(s) => {
                     used.push(*s);
@@ -541,6 +542,9 @@ pub(super) fn carried_slots(
                 | OpCode::StrEq
                 | OpCode::StrNe
                 | OpCode::SinkPop(..)
+                // A sunk method call (`@a.push($v);`, #22297): a kernel value
+                // is never a Proxy, so it pops as `SinkPop`.
+                | OpCode::SinkPopKeepProxy(..)
                 | OpCode::SinkPopAssign
                 | OpCode::NumLt
                 | OpCode::NumLe

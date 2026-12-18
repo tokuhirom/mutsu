@@ -28,7 +28,7 @@ pub(crate) enum StrCmp {
 }
 
 impl StrCmp {
-    const ALL: [StrCmp; 6] = [
+    pub(crate) const ALL: [StrCmp; 6] = [
         StrCmp::Eq,
         StrCmp::Ne,
         StrCmp::Lt,

@@ -3,6 +3,7 @@
 //! the count are the leaf helpers below, through the one `str_prim`
 //! implementation the generic ops use.
 
+use super::vm_operator_values::StrCmp;
 use super::vm_kernel_strv::{Operand, StrOperand, operand};
 use super::vm_loop_kernel_compile::LoopCtx;
 use super::*;
@@ -10,15 +11,17 @@ use super::*;
 /// `kernel_strv_eq`'s descriptor: the two operands' kinds, and whether the
 /// answer is negated (`ne`).
 // Cost: O(1).
-pub(super) fn eq_desc(a: StrOperand, b: StrOperand, negate: bool) -> i64 {
-    (a as i64) << 8 | (b as i64) << 11 | i64::from(negate) << 16
+pub(super) fn eq_desc(a: StrOperand, b: StrOperand, kind: u8) -> i64 {
+    (a as i64) << 8 | (b as i64) << 11 | i64::from(kind & 7) << 16
 }
 
-/// `a eq b` (`a ne b` when the descriptor says so) of two plain `Str`s, a
-/// lane's or a constant's, as `infix:<eq>` compares two plain `Str`s
-/// (`str_prim::str_eq`): 1 when it holds, 0 otherwise. The typing pass
+/// `a eq b` (or `ne` / `lt` / `gt` / `le` / `ge`, the descriptor's
+/// `StrCmp` kind) of two plain `Str`s, a lane's or a constant's, as the
+/// built-in operators compare two plain `Str`s (`str_prim::str_eq`,
+/// `str_prim::str_order`): 1 when it holds, 0 otherwise. The typing pass
 /// admits only lanes and `Str` constants, and the entry checked that no user
-/// `infix:<eq>` / `infix:<ne>` or `^find_method` could answer instead.
+/// candidate of any of the six operators or `^find_method` could answer
+/// instead.
 ///
 /// # Safety
 /// `ctx` is the live `LoopCtx` of the run that calls it, whose `code` is the
@@ -40,12 +43,18 @@ pub(super) unsafe extern "C" fn kernel_strv_eq(
         Operand::Val(v) => v.as_str(),
         Operand::Int(_) => None,
     };
-    let equal = match (text((desc >> 8) & 7, a), text((desc >> 11) & 7, b)) {
-        (Some(x), Some(y)) => crate::builtins::str_prim::str_eq(x, y),
+    let (Some(x), Some(y)) = (text((desc >> 8) & 7, a), text((desc >> 11) & 7, b)) else {
         // Unreachable for what the typing pass admits.
-        _ => false,
+        return 0;
     };
-    i64::from(equal != ((desc >> 16) & 1 == 1))
+    let holds = match StrCmp::from_u8(((desc >> 16) & 7) as u8) {
+        Some(StrCmp::Eq) => crate::builtins::str_prim::str_eq(x, y),
+        Some(StrCmp::Ne) => !crate::builtins::str_prim::str_eq(x, y),
+        Some(cmp) => cmp.holds(crate::builtins::str_prim::str_order(x, y)),
+        // Unreachable for what the typing pass admits.
+        None => false,
+    };
+    i64::from(holds)
 }
 
 /// `.chars` of lane `lane`'s plain `Str`, as the built-in method counts it
@@ -101,14 +110,16 @@ pub(super) fn chars_call(code: &CompiledCode, op: &OpCode) -> Option<(u32, Optio
 }
 
 impl Interpreter {
-    /// Whether `eq` / `ne` in a kernel answer as the built-in operators do on
+    /// Whether `eq` / `ne` / `lt` / `gt` / `le` / `ge` in a kernel answer as
+    /// the built-in operators do on
     /// two plain `Str`s: no user candidate of either and no user
     /// `^find_method` (the operators coerce through `.Stringy`).
     // Cost: O(1).
     pub(super) fn strv_cmp_ok(&self) -> bool {
         !crate::runtime::find_method_intercept::any_user_find_method()
-            && !self.user_infix_override("infix:<eq>")
-            && !self.user_infix_override("infix:<ne>")
+            && StrCmp::ALL
+                .iter()
+                .all(|cmp| !self.user_infix_override(cmp.infix_name()))
     }
 
     /// Whether the `.chars` call at `ip` reaches the built-in method on a

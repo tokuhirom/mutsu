@@ -443,7 +443,7 @@ impl Em<'_, '_> {
                 OpCode::SinkPopAssign => {
                     stack.pop()?;
                 }
-                OpCode::SinkPop(..) => {
+                OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..) => {
                     stack.pop()?;
                 }
                 OpCode::PreIncrementIndex(_, Some(slot), false)
