@@ -327,17 +327,6 @@ impl Interpreter {
         }
     }
 
-    /// The type names this unit declares, without harvesting `use`d modules.
-    pub(super) fn unit_declared_types(stmts: &[Stmt]) -> DeclaredTypes {
-        scan(
-            TypeDecls {
-                harvest: None,
-                out: DeclaredTypes::default(),
-            },
-            stmts,
-        )
-        .out
-    }
 
     /// Reject a type-parameter argument that names an undeclared type, e.g.
     /// `my Array[Numerix] $x` -> X::Undeclared::Symbols (gist mentions `Numerix`).
@@ -359,7 +348,7 @@ impl Interpreter {
         }
         // rakudo reports the argument as an undeclared routine (#20060).
         if let Some((name, line)) = self.first_undeclared_type_arg_in(stmts, &types.types) {
-            return Err(Self::undeclared_routines_report(vec![
+            return Err(crate::runtime::undeclared_routines::undeclared_routines_report(vec![
                 self.types.undeclared_term_entry(&name, line),
             ]));
         }
@@ -374,7 +363,7 @@ impl Interpreter {
         stmts: &[Stmt],
         declared: &HashSet<String>,
     ) -> Option<(String, i64)> {
-        let own = Self::unit_declared_types(stmts).types;
+        let own = unit_declared_types(stmts).types;
         let found = scan(TypeArgs::new(self, declared, &own), stmts);
         found.found.map(|name| (name, found.found_line))
     }
@@ -441,7 +430,7 @@ impl Interpreter {
     /// honored because all declared type names are collected first.
     // Cost: O(n), n = size of the unit's AST.
     pub(crate) fn check_eval_undeclared_trusts(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
-        let declared = Self::unit_declared_types(stmts).types;
+        let declared = unit_declared_types(stmts).types;
         let checker = Trusts {
             interp: self,
             declared: &declared,
@@ -542,4 +531,16 @@ impl Interpreter {
         }
         result
     }
+}
+
+/// The type names this unit declares, without harvesting `use`d modules.
+pub(super) fn unit_declared_types(stmts: &[Stmt]) -> DeclaredTypes {
+    scan(
+        TypeDecls {
+            harvest: None,
+            out: DeclaredTypes::default(),
+        },
+        stmts,
+    )
+    .out
 }

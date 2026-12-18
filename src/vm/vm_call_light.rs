@@ -11,7 +11,7 @@ use super::*;
 /// stashes the caller's argument list and hands it to the winning candidate
 /// untouched, so a container argument reached the check below as itself and
 /// failed its own constraint ("expected Str, got Str" — `value_type_name`
-/// looks through the container and [`Interpreter::fast_type_check`] did not).
+/// looks through the container and [`crate::vm::vm_call_light::fast_type_check`] did not).
 /// A TRIR generic call passes every by-variable argument as a container,
 /// because it cannot see whether the callee wants to write it, which is what
 /// made the shape reachable.
@@ -546,7 +546,7 @@ impl Interpreter {
         // calls counts this call as a frame (`push_light_call_caller_frame`).
         let pushed_caller_frame = self.push_light_call_caller_frame(saved_locals_base.base());
         let caller_env = if self.env().overlay_is_shared_empty()
-            && !Self::light_body_needs_own_frame(cf)
+            && !crate::vm::vm_light_closure_frame::light_body_needs_own_frame(cf)
             && (!outer_is_unit
                 || (self.env().is_empty_unit_frame()
                     && cf.code.unit_hidden_lexicals.is_none()
@@ -742,12 +742,12 @@ impl Interpreter {
                         let val = val.clone();
                         self.light_param_type_check(&val, kind, name_sym)
                     } else {
-                        Self::fast_type_check_tagged(val, kind, name_sym)
+                        fast_type_check_tagged(val, kind, name_sym)
                     };
                     match smiley {
                         Some(smiley) if nominal => {
                             let val = arg_binding_value(&self.stack[args_base + param_idx]);
-                            Self::light_param_smiley_admits(&val, smiley)
+                            light_param_smiley_admits(&val, smiley)
                         }
                         _ => nominal,
                     }
@@ -767,7 +767,7 @@ impl Interpreter {
                         let val = val.clone();
                         self.light_type_check_by_name(&val, tc)
                     } else {
-                        Self::fast_type_check(val, tc)
+                        fast_type_check(val, tc)
                     }
                 }
             };
@@ -1050,7 +1050,9 @@ impl Interpreter {
                     None => Symbol::intern(param_name),
                 };
                 let constraint = cf.param_defs[param_idx].assignment_type_constraint();
-                if constraint.is_some() || Self::env_type_constraint_seen_for(name_sym) {
+                if constraint.is_some()
+                    || crate::runtime::runtime_var_meta::env_type_constraint_seen_for(name_sym)
+                {
                     self.bind_param_type_constraint_sym(param_name, name_sym, constraint);
                 }
             }
@@ -1614,7 +1616,7 @@ impl Interpreter {
                 if return_smiley.is_some() =>
             {
                 let smiley = return_smiley.expect("guarded above");
-                match Self::light_return_smiley_check(check_val, smiley) {
+                match light_return_smiley_check(check_val, smiley) {
                     Some(true) => {
                         self.light_return_check(check_val, kind, name_sym)
                             || self.type_matches_value(rt, check_val)
@@ -1634,7 +1636,7 @@ impl Interpreter {
                 crate::opcode::FastParamType::UInt,
                 crate::symbol::Symbol::intern(rt),
             ),
-            _ => Self::light_return_type_check(check_val, rt),
+            _ => light_return_type_check(check_val, rt),
         };
         if !passed {
             // The SAME typed `X::TypeCheck::Return` the general return-value
@@ -1645,71 +1647,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// [`Self::is_fast_type_name`] for a declared return type, which may also
-    /// carry a `:D` / `:U` smiley (`--> Bool:D`): the light return check
-    /// answers the smiley itself ([`Self::light_return_smiley_check`]) and the
-    /// base by tag.
-    // Cost: O(1).
-    pub(crate) fn is_fast_return_type_name(name: &str) -> bool {
-        crate::opcode::fast_param_check::is_fast_return_type_name(name)
-    }
-
-    /// The definiteness half of a smiley return type (`--> Int:D`) on the
-    /// light paths: `Some(verdict)` when the value's shape answers it, `None`
-    /// for a shape only the general matcher can classify (a mixin, a
-    /// junction, a container of another kind), which the caller then hands to
-    /// `type_matches_value` with the whole spelling. `Nil` and a `Failure`
-    /// pass any return type, as in the general return check.
-    // Cost: O(1).
-    fn light_return_smiley_check(val: &Value, smiley: crate::opcode::TypeSmiley) -> Option<bool> {
-        use crate::opcode::TypeSmiley as S;
-        if val.is_nil() {
-            return Some(true);
-        }
-        match val.view() {
-            ValueView::Package(_) => Some(smiley == S::Undefined),
-            ValueView::Instance { class_name, .. } => Some(
-                crate::value::failure_class::is_failure_class(class_name) || smiley == S::Definite,
-            ),
-            ValueView::Int(_)
-            | ValueView::BigInt(_)
-            | ValueView::Str(_)
-            | ValueView::Num(_)
-            | ValueView::Bool(_)
-            | ValueView::Rat(_, _) => Some(smiley == S::Definite),
-            _ => None,
-        }
-    }
-
-    /// [`crate::opcode::fast_param_check::light_param_smiley_admits`].
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn light_param_smiley_admits(
-        val: &Value,
-        smiley: crate::opcode::TypeSmiley,
-    ) -> bool {
-        crate::opcode::fast_param_check::light_param_smiley_admits(val, smiley)
-    }
-
-    /// Check if a type name is one of the basic types that fast_type_check
-    /// handles: a light-checkable name, or a boxed concrete one with a
-    /// `:D`/`:U` smiley (see `crate::opcode::FastParamCheck::of_param`).
-    // Cost: O(1).
-    pub(super) fn is_fast_type_name(name: &str) -> bool {
-        crate::opcode::fast_param_check::is_fast_type_name(name)
-    }
-
-    /// [`crate::opcode::fast_param_check::fast_type_check_tagged`].
-    // Cost: O(1), or an MRO walk for a mixin.
-    #[inline]
-    pub(crate) fn fast_type_check_tagged(
-        val: &Value,
-        kind: crate::opcode::FastParamType,
-        name_sym: Symbol,
-    ) -> bool {
-        crate::opcode::fast_param_check::fast_type_check_tagged(val, kind, name_sym)
-    }
-
     /// Does `val` satisfy a parameter's `Any` constraint
     /// ([`crate::opcode::FastParamCheck::RequiresAny`])? Only a type object or
     /// an object of a user class can be `Mu`-only; every other value shape is
@@ -1718,221 +1655,281 @@ impl Interpreter {
     // m = its class's MRO (`type_matches_value`).
     #[inline]
     pub(crate) fn light_arg_is_any(&mut self, val: &Value) -> bool {
-        !Self::light_arg_any_needs_lookup(val) || self.type_matches_value("Any", val)
+        !light_arg_any_needs_lookup(val) || self.type_matches_value("Any", val)
     }
+}
 
-    /// Whether [`Self::light_arg_is_any`] has to ask the type checker about
-    /// `val`; every other value is an `Any` without a lookup.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn light_arg_any_needs_lookup(val: &Value) -> bool {
-        // A lazy Match (a grammar action's `$/`) is an `Any`, as the type
-        // checker's own lazy-Match fast path answers; viewing it here would
-        // materialize its attribute map for nothing.
-        if val.is_lazy_match_value() {
-            return false;
-        }
-        match val.view() {
-            ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Mixin(..) => true,
-            // A raw native-element `VMArray` is not an `Any` (#12689).
-            _ => val.is_vm_array(),
-        }
+/// [`is_fast_type_name`] for a declared return type, which may also
+/// carry a `:D` / `:U` smiley (`--> Bool:D`): the light return check
+/// answers the smiley itself ([`light_return_smiley_check`]) and the
+/// base by tag.
+// Cost: O(1).
+pub(crate) fn is_fast_return_type_name(name: &str) -> bool {
+    crate::opcode::fast_param_check::is_fast_return_type_name(name)
+}
+
+/// The definiteness half of a smiley return type (`--> Int:D`) on the
+/// light paths: `Some(verdict)` when the value's shape answers it, `None`
+/// for a shape only the general matcher can classify (a mixin, a
+/// junction, a container of another kind), which the caller then hands to
+/// `type_matches_value` with the whole spelling. `Nil` and a `Failure`
+/// pass any return type, as in the general return check.
+// Cost: O(1).
+fn light_return_smiley_check(val: &Value, smiley: crate::opcode::TypeSmiley) -> Option<bool> {
+    use crate::opcode::TypeSmiley as S;
+    if val.is_nil() {
+        return Some(true);
     }
-
-    /// Return type check that handles type objects, Nil, and Failure passthrough.
-    fn light_return_type_check(val: &Value, type_name: &str) -> bool {
-        // Nil and Failure always pass return type checks
-        if val.is_nil() {
-            return true;
+    match val.view() {
+        ValueView::Package(_) => Some(smiley == S::Undefined),
+        ValueView::Instance { class_name, .. } => {
+            Some(crate::value::failure_class::is_failure_class(class_name) || smiley == S::Definite)
         }
-        // See the tagged form's identical native-return bypass just above.
-        if matches!(type_name, "int" | "str" | "num")
-            || crate::runtime::native_types::is_native_int_type(type_name)
-        {
-            return true;
-        }
-        if let ValueView::Instance { class_name, .. } = val.view()
-            && crate::value::failure_class::is_failure_class(class_name)
-        {
-            return true;
-        }
-        // Type objects (Package values) that match the return type pass
-        if let ValueView::Package(sym) = val.view() {
-            let sym = sym.resolve();
-            return sym == type_name || type_name == "Mu" || (type_name == "Any" && sym != "Mu");
-        }
-        Self::fast_type_check(val, type_name)
+        ValueView::Int(_)
+        | ValueView::BigInt(_)
+        | ValueView::Str(_)
+        | ValueView::Num(_)
+        | ValueView::Bool(_)
+        | ValueView::Rat(_, _) => Some(smiley == S::Definite),
+        _ => None,
     }
+}
 
-    /// [`Self::light_return_type_check`] against a return type already
-    /// classified at registration time (`CompiledFunction::return_fast_type`).
-    ///
-    /// One `view()` dispatch answers what the by-name form asks in four
-    /// (`is_nil`, the `Failure` probe, the type-object probe, then
-    /// `fast_type_check`'s own two). The arms mirror it exactly -- note the
-    /// deliberate asymmetry with the *parameter* check: a returned type object
-    /// must match the declared return type by name even for `Any`/`Mu`/`Cool`.
-    #[inline]
-    pub(super) fn light_return_type_check_tagged(
-        val: &Value,
-        kind: crate::opcode::FastParamType,
-        name_sym: Symbol,
-    ) -> bool {
-        use crate::opcode::FastParamType as T;
-        if val.is_nil() {
-            return true;
-        }
-        // An itemized value is checked as what it holds, as the parameter
-        // check (`fast_type_check_tagged`) and the by-name return check do: a
-        // Bool read out of a real Hash element is itemized
-        // (`itemize_for_hash_element`), so `sub f(%h --> Bool) { %h<k> }` was
-        // refused with "expected Bool but got Bool (False)" (EEL's
-        // `nullable`).
-        let val = val.descalarize();
-        // A native `returns int`/`returns str`/`returns num` is not actually
-        // enforced by the general binder today (a `sub f() returns int {
-        // True }` returns the unconverted `Bool`, not an `Int`), so admitting
-        // these onto the light/positional-light return check must match that
-        // same no-op enforcement rather than inventing a stricter check the
-        // slow path never applied (#8686 Phase 0) -- unconditionally accept.
-        if matches!(
-            kind,
-            T::NativeInt | T::NativeIntSized | T::NativeStr | T::NativeNum
-        ) {
-            return true;
-        }
-        match val.view() {
-            // A `Failure` passes any return type; any other instance satisfies
-            // only `Any`/`Mu`, exactly as `fast_type_check`'s `_` arm
-            // does (`value_type_name` can never equal one of the five concrete
-            // type names for an instance).
-            ValueView::Instance { class_name, .. } => {
-                crate::value::failure_class::is_failure_class(class_name) || kind == T::Wild
-            }
-            // A returned type object satisfies the return type it is named
-            // after; `Mu` takes every one (`sub f(Mu $n --> Mu) {
-            // $n.parent }` returning a `Bt` type object, Selkie's
-            // `next-ancestor`) and `Any` every one but `Mu` itself.
-            ValueView::Package(sym) => {
-                sym == name_sym
-                    // The `Bool` type object is an `Int` type object too, as
-                    // in the parameter check (`fast_type_check_tagged`).
-                    || (kind == T::Int && sym.with_str(|n| n == "Bool"))
-                    || match kind {
-                        T::Wild => name_sym.with_str(|n| n == "Mu") || sym.with_str(|s| s != "Mu"),
-                        _ => false,
-                    }
-            }
-            ValueView::Mixin(..) => name_sym.with_str(|n| val.isa_check(n)),
-            ValueView::Int(_) | ValueView::BigInt(_) => matches!(kind, T::Int | T::Wild),
-            ValueView::Str(_) => matches!(kind, T::Str | T::Wild),
-            ValueView::Num(_) => matches!(kind, T::Num | T::Wild),
-            // `Bool` is-an `Int`: it satisfies an `Int` return type too.
-            ValueView::Bool(_) => matches!(kind, T::Bool | T::Int | T::Wild),
-            ValueView::Rat(_, _) => matches!(kind, T::Rat | T::Wild),
-            _ => kind == T::Wild,
-        }
+/// [`crate::opcode::fast_param_check::light_param_smiley_admits`].
+// Cost: O(1).
+#[inline]
+pub(crate) fn light_param_smiley_admits(val: &Value, smiley: crate::opcode::TypeSmiley) -> bool {
+    crate::opcode::fast_param_check::light_param_smiley_admits(val, smiley)
+}
+
+/// Check if a type name is one of the basic types that fast_type_check
+/// handles: a light-checkable name, or a boxed concrete one with a
+/// `:D`/`:U` smiley (see `crate::opcode::FastParamCheck::of_param`).
+// Cost: O(1).
+pub(super) fn is_fast_type_name(name: &str) -> bool {
+    crate::opcode::fast_param_check::is_fast_type_name(name)
+}
+
+/// [`crate::opcode::fast_param_check::fast_type_check_tagged`].
+// Cost: O(1), or an MRO walk for a mixin.
+#[inline]
+pub(crate) fn fast_type_check_tagged(
+    val: &Value,
+    kind: crate::opcode::FastParamType,
+    name_sym: Symbol,
+) -> bool {
+    crate::opcode::fast_param_check::fast_type_check_tagged(val, kind, name_sym)
+}
+
+/// Whether [`crate::runtime::Interpreter::light_arg_is_any`] has to ask the type checker about
+/// `val`; every other value is an `Any` without a lookup.
+// Cost: O(1).
+#[inline]
+pub(crate) fn light_arg_any_needs_lookup(val: &Value) -> bool {
+    // A lazy Match (a grammar action's `$/`) is an `Any`, as the type
+    // checker's own lazy-Match fast path answers; viewing it here would
+    // materialize its attribute map for nothing.
+    if val.is_lazy_match_value() {
+        return false;
     }
+    match val.view() {
+        ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Mixin(..) => true,
+        // A raw native-element `VMArray` is not an `Any` (#12689).
+        _ => val.is_vm_array(),
+    }
+}
 
-    /// Fast type check for common types.
-    pub(super) fn fast_type_check(val: &Value, type_name: &str) -> bool {
-        // A `:D`/`:U` constraint (`is_fast_type_name` admits one on a boxed
-        // concrete base): the base, then the smiley.
-        if let (base, Some(smiley)) = crate::opcode::TypeSmiley::split(type_name) {
-            return Self::fast_type_check(val, base)
-                && Self::light_param_smiley_admits(val, smiley);
+/// Return type check that handles type objects, Nil, and Failure passthrough.
+fn light_return_type_check(val: &Value, type_name: &str) -> bool {
+    // Nil and Failure always pass return type checks
+    if val.is_nil() {
+        return true;
+    }
+    // See the tagged form's identical native-return bypass just above.
+    if matches!(type_name, "int" | "str" | "num")
+        || crate::runtime::native_types::is_native_int_type(type_name)
+    {
+        return true;
+    }
+    if let ValueView::Instance { class_name, .. } = val.view()
+        && crate::value::failure_class::is_failure_class(class_name)
+    {
+        return true;
+    }
+    // Type objects (Package values) that match the return type pass
+    if let ValueView::Package(sym) = val.view() {
+        let sym = sym.resolve();
+        return sym == type_name || type_name == "Mu" || (type_name == "Any" && sym != "Mu");
+    }
+    fast_type_check(val, type_name)
+}
+
+/// [`light_return_type_check`] against a return type already
+/// classified at registration time (`CompiledFunction::return_fast_type`).
+///
+/// One `view()` dispatch answers what the by-name form asks in four
+/// (`is_nil`, the `Failure` probe, the type-object probe, then
+/// `fast_type_check`'s own two). The arms mirror it exactly -- note the
+/// deliberate asymmetry with the *parameter* check: a returned type object
+/// must match the declared return type by name even for `Any`/`Mu`/`Cool`.
+#[inline]
+pub(super) fn light_return_type_check_tagged(
+    val: &Value,
+    kind: crate::opcode::FastParamType,
+    name_sym: Symbol,
+) -> bool {
+    use crate::opcode::FastParamType as T;
+    if val.is_nil() {
+        return true;
+    }
+    // An itemized value is checked as what it holds, as the parameter
+    // check (`fast_type_check_tagged`) and the by-name return check do: a
+    // Bool read out of a real Hash element is itemized
+    // (`itemize_for_hash_element`), so `sub f(%h --> Bool) { %h<k> }` was
+    // refused with "expected Bool but got Bool (False)" (EEL's
+    // `nullable`).
+    let val = val.descalarize();
+    // A native `returns int`/`returns str`/`returns num` is not actually
+    // enforced by the general binder today (a `sub f() returns int {
+    // True }` returns the unconverted `Bool`, not an `Int`), so admitting
+    // these onto the light/positional-light return check must match that
+    // same no-op enforcement rather than inventing a stricter check the
+    // slow path never applied (#8686 Phase 0) -- unconditionally accept.
+    if matches!(
+        kind,
+        T::NativeInt | T::NativeIntSized | T::NativeStr | T::NativeNum
+    ) {
+        return true;
+    }
+    match val.view() {
+        // A `Failure` passes any return type; any other instance satisfies
+        // only `Any`/`Mu`, exactly as `fast_type_check`'s `_` arm
+        // does (`value_type_name` can never equal one of the five concrete
+        // type names for an instance).
+        ValueView::Instance { class_name, .. } => {
+            crate::value::failure_class::is_failure_class(class_name) || kind == T::Wild
         }
-        // An itemized value is checked as what it holds; see the tagged form.
-        let val = val.descalarize();
-        // Allomorphs (`IntStr`/`NumStr`/`RatStr`/...) and other mixed-in values
-        // are `Mixin`s: an `IntStr` must satisfy `Int` (via its inner value) and
-        // `Str` (via its mixin), just like `~~` does. Delegate to the full
-        // `isa_check`, which already handles every allomorph/mixin case, rather
-        // than matching only the plain scalar variant below. `isa_check` only
-        // ever matches a BOXED type name (`Value::isa_or_does_check`'s MRO
-        // entries are always `"Int"`/`"Str"`/`"Num"`, never lowercase), so a
-        // native constraint must probe the boxed spelling instead of its own
-        // -- an allomorph "is" a native type in exactly the cases it "is" the
-        // boxed one (raku: `sub f(str $x){}; f(<42>)` binds the `IntStr`'s
-        // string half).
-        if matches!(val.view(), ValueView::Mixin(..)) {
-            let boxed_name = match type_name {
-                "int" => "Int",
-                n if crate::runtime::native_types::is_native_int_type(n) => "Int",
-                "str" => "Str",
-                "num" => "Num",
-                other => other,
-            };
-            return val.isa_check(boxed_name);
-        }
-        // A type object (an undefined value of the given type, e.g. the bare
-        // term `Int`) satisfies a smiley-less nominal type constraint: `Int
-        // $a` means `Int:_`, which accepts both `Int:D` and `Int:U`. Every
-        // `type_name` that reaches this function is guaranteed smiley-free —
-        // `is_fast_type_name` (the sole gate onto the light/positional-light
-        // fast call paths, `vm_call_eligibility.rs`) rejects a smiley-bearing
-        // constraint string like `"Int:D"` outright (it never equals a bare
-        // `"Int"`/`"Str"`/... name), so an explicit `:D`/`:U`/`:_` signature
-        // never reaches `fast_type_check` at all and keeps going through the
-        // full `bind_function_args_values` path, which enforces the smiley
-        // correctly. Only the true bare form reaches here, and it must accept
-        // the matching type object (`is { sub a(Int $a) { $a }; a Int }(),
-        // Int`, roast/S06-parameters/smiley.t). `Any`/`Mu` are handled
-        // by their own `=> true` arm below (they accept every value,
-        // defined or not, including a type object of any name) rather than
-        // this by-name match — a bare-word `Str` passed to an `Any $a` param
-        // must not be rejected just because `"Str" != "Any"`. `Cool` is NOT
-        // one of them: a user class instance does not do `Cool`, so it is not
-        // a fast type name at all and never reaches here (#7573).
-        if let ValueView::Package(sym) = val.view()
-            && !matches!(type_name, "Any" | "Mu")
-        {
-            return sym.resolve() == type_name
-                || (type_name == "Int" && sym.with_str(|n| n == "Bool"));
-        }
-        // An enum value satisfies the base type its values carry (`our Str enum
-        // S «:A<a>»` — `S::A` is a `Str`), which neither the by-name arms below
-        // nor `value_type_name` (which answers the enum's own name) can see.
-        if let ValueView::Enum { value: ev, .. } = val.view() {
-            return match (type_name, ev) {
-                ("Str" | "str", crate::value::EnumValue::Str(_))
-                | ("Int" | "int", crate::value::EnumValue::Int(_))
-                | ("Any" | "Mu", _) => true,
-                (n, crate::value::EnumValue::Int(_))
-                    if crate::runtime::native_types::is_native_int_type(n) =>
-                {
-                    true
+        // A returned type object satisfies the return type it is named
+        // after; `Mu` takes every one (`sub f(Mu $n --> Mu) {
+        // $n.parent }` returning a `Bt` type object, Selkie's
+        // `next-ancestor`) and `Any` every one but `Mu` itself.
+        ValueView::Package(sym) => {
+            sym == name_sym
+                // The `Bool` type object is an `Int` type object too, as
+                // in the parameter check (`fast_type_check_tagged`).
+                || (kind == T::Int && sym.with_str(|n| n == "Bool"))
+                || match kind {
+                    T::Wild => name_sym.with_str(|n| n == "Mu") || sym.with_str(|s| s != "Mu"),
+                    _ => false,
                 }
-                _ => runtime::value_type_name(val) == type_name,
-            };
         }
-        match type_name {
-            // `Bool` is-an `Int` (`Bool.^mro` is `Bool, Int, Cool, ...`), so it
-            // binds an `Int` parameter exactly as the general binder lets it.
-            "Int" => matches!(
-                val.view(),
-                ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_)
-            ),
-            "Str" => matches!(val.view(), ValueView::Str(_)),
-            "Num" => matches!(val.view(), ValueView::Num(_)),
-            "Bool" => matches!(val.view(), ValueView::Bool(_)),
-            "Rat" => matches!(val.view(), ValueView::Rat(_, _)),
-            // Native `int` also accepts `Bool` (unboxed at the bind site --
-            // see the coercion step in the light-call bind loops, #8686
-            // Phase 0); native `str`/`num` need no such coercion, so they
-            // match exactly like their boxed counterparts above.
-            // Sized spellings (`uint32`, ...) admit the same shapes (#9506).
-            n if n == "int" || crate::runtime::native_types::is_native_int_type(n) => matches!(
-                val.view(),
-                ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_)
-            ),
-            "str" => matches!(val.view(), ValueView::Str(_)),
-            "num" => matches!(val.view(), ValueView::Num(_)),
-            "Any" | "Mu" => true,
-            _ => {
-                let actual = runtime::value_type_name(val);
-                actual == type_name
+        ValueView::Mixin(..) => name_sym.with_str(|n| val.isa_check(n)),
+        ValueView::Int(_) | ValueView::BigInt(_) => matches!(kind, T::Int | T::Wild),
+        ValueView::Str(_) => matches!(kind, T::Str | T::Wild),
+        ValueView::Num(_) => matches!(kind, T::Num | T::Wild),
+        // `Bool` is-an `Int`: it satisfies an `Int` return type too.
+        ValueView::Bool(_) => matches!(kind, T::Bool | T::Int | T::Wild),
+        ValueView::Rat(_, _) => matches!(kind, T::Rat | T::Wild),
+        _ => kind == T::Wild,
+    }
+}
+
+/// Fast type check for common types.
+pub(super) fn fast_type_check(val: &Value, type_name: &str) -> bool {
+    // A `:D`/`:U` constraint (`is_fast_type_name` admits one on a boxed
+    // concrete base): the base, then the smiley.
+    if let (base, Some(smiley)) = crate::opcode::TypeSmiley::split(type_name) {
+        return fast_type_check(val, base) && light_param_smiley_admits(val, smiley);
+    }
+    // An itemized value is checked as what it holds; see the tagged form.
+    let val = val.descalarize();
+    // Allomorphs (`IntStr`/`NumStr`/`RatStr`/...) and other mixed-in values
+    // are `Mixin`s: an `IntStr` must satisfy `Int` (via its inner value) and
+    // `Str` (via its mixin), just like `~~` does. Delegate to the full
+    // `isa_check`, which already handles every allomorph/mixin case, rather
+    // than matching only the plain scalar variant below. `isa_check` only
+    // ever matches a BOXED type name (`Value::isa_or_does_check`'s MRO
+    // entries are always `"Int"`/`"Str"`/`"Num"`, never lowercase), so a
+    // native constraint must probe the boxed spelling instead of its own
+    // -- an allomorph "is" a native type in exactly the cases it "is" the
+    // boxed one (raku: `sub f(str $x){}; f(<42>)` binds the `IntStr`'s
+    // string half).
+    if matches!(val.view(), ValueView::Mixin(..)) {
+        let boxed_name = match type_name {
+            "int" => "Int",
+            n if crate::runtime::native_types::is_native_int_type(n) => "Int",
+            "str" => "Str",
+            "num" => "Num",
+            other => other,
+        };
+        return val.isa_check(boxed_name);
+    }
+    // A type object (an undefined value of the given type, e.g. the bare
+    // term `Int`) satisfies a smiley-less nominal type constraint: `Int
+    // $a` means `Int:_`, which accepts both `Int:D` and `Int:U`. Every
+    // `type_name` that reaches this function is guaranteed smiley-free —
+    // `is_fast_type_name` (the sole gate onto the light/positional-light
+    // fast call paths, `vm_call_eligibility.rs`) rejects a smiley-bearing
+    // constraint string like `"Int:D"` outright (it never equals a bare
+    // `"Int"`/`"Str"`/... name), so an explicit `:D`/`:U`/`:_` signature
+    // never reaches `fast_type_check` at all and keeps going through the
+    // full `bind_function_args_values` path, which enforces the smiley
+    // correctly. Only the true bare form reaches here, and it must accept
+    // the matching type object (`is { sub a(Int $a) { $a }; a Int }(),
+    // Int`, roast/S06-parameters/smiley.t). `Any`/`Mu` are handled
+    // by their own `=> true` arm below (they accept every value,
+    // defined or not, including a type object of any name) rather than
+    // this by-name match — a bare-word `Str` passed to an `Any $a` param
+    // must not be rejected just because `"Str" != "Any"`. `Cool` is NOT
+    // one of them: a user class instance does not do `Cool`, so it is not
+    // a fast type name at all and never reaches here (#7573).
+    if let ValueView::Package(sym) = val.view()
+        && !matches!(type_name, "Any" | "Mu")
+    {
+        return sym.resolve() == type_name || (type_name == "Int" && sym.with_str(|n| n == "Bool"));
+    }
+    // An enum value satisfies the base type its values carry (`our Str enum
+    // S «:A<a>»` — `S::A` is a `Str`), which neither the by-name arms below
+    // nor `value_type_name` (which answers the enum's own name) can see.
+    if let ValueView::Enum { value: ev, .. } = val.view() {
+        return match (type_name, ev) {
+            ("Str" | "str", crate::value::EnumValue::Str(_))
+            | ("Int" | "int", crate::value::EnumValue::Int(_))
+            | ("Any" | "Mu", _) => true,
+            (n, crate::value::EnumValue::Int(_))
+                if crate::runtime::native_types::is_native_int_type(n) =>
+            {
+                true
             }
+            _ => runtime::value_type_name(val) == type_name,
+        };
+    }
+    match type_name {
+        // `Bool` is-an `Int` (`Bool.^mro` is `Bool, Int, Cool, ...`), so it
+        // binds an `Int` parameter exactly as the general binder lets it.
+        "Int" => matches!(
+            val.view(),
+            ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_)
+        ),
+        "Str" => matches!(val.view(), ValueView::Str(_)),
+        "Num" => matches!(val.view(), ValueView::Num(_)),
+        "Bool" => matches!(val.view(), ValueView::Bool(_)),
+        "Rat" => matches!(val.view(), ValueView::Rat(_, _)),
+        // Native `int` also accepts `Bool` (unboxed at the bind site --
+        // see the coercion step in the light-call bind loops, #8686
+        // Phase 0); native `str`/`num` need no such coercion, so they
+        // match exactly like their boxed counterparts above.
+        // Sized spellings (`uint32`, ...) admit the same shapes (#9506).
+        n if n == "int" || crate::runtime::native_types::is_native_int_type(n) => matches!(
+            val.view(),
+            ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_)
+        ),
+        "str" => matches!(val.view(), ValueView::Str(_)),
+        "num" => matches!(val.view(), ValueView::Num(_)),
+        "Any" | "Mu" => true,
+        _ => {
+            let actual = runtime::value_type_name(val);
+            actual == type_name
         }
     }
 }

@@ -75,7 +75,7 @@ impl Interpreter {
         let admission =
             if registry.classes.contains_key(base) || registry.roles.contains_key(base) {
                 NominalAdmission::Registered
-            } else if Self::memo_core_nominal_type(base) {
+            } else if crate::runtime::seq_helpers::type_accepts_memo::memo_core_nominal_type(base) {
                 NominalAdmission::Core
             } else {
                 NominalAdmission::Refused

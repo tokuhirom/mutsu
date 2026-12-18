@@ -95,7 +95,8 @@ impl Interpreter {
             .push_loop_local_scope(Default::default(), Default::default());
         // A DESTROY exists: the body's scalars die at each iteration end
         // (`vm_loop_body_release`), which a native kernel would skip.
-        let release = Self::loop_body_release_slots(code, body_start, step_begin);
+        let release =
+            crate::vm::vm_loop_body_release::loop_body_release_slots(code, body_start, step_begin);
 
         // ADR-19288 D5: a loop of closed Int/Num arithmetic and element
         // accesses runs natively from this iteration boundary on, as a
@@ -243,7 +244,10 @@ impl Interpreter {
                         if let Some(ref mut coll) = collected
                             && self.stack.len() > stack_base
                         {
-                            Self::collect_loop_value(coll, self.stack.pop().unwrap());
+                            crate::vm::vm_control_ops::collect_loop_value(
+                                coll,
+                                self.stack.pop().unwrap(),
+                            );
                         }
                         self.stack.truncate(stack_base);
                         break 'body_redo;
@@ -259,11 +263,14 @@ impl Interpreter {
                         if let Some(ref mut coll) = collected
                             && let Some(v) = e.return_value
                         {
-                            Self::collect_loop_value(coll, v);
+                            crate::vm::vm_control_ops::collect_loop_value(coll, v);
                         }
                         break 'body_redo;
                     }
-                    Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
+                    Err(e)
+                        if e.is_redo()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
+                    {
                         self.stack.truncate(stack_base);
                         continue 'body_redo;
                     }
@@ -271,26 +278,38 @@ impl Interpreter {
                         if e.is_leave
                             && e.leave_callable_id().is_none()
                             && e.leave_routine().is_none()
-                            && Self::label_matches(&e.label, &spec.label) =>
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
                     {
                         self.stack.truncate(stack_base);
                         if let Some(v) = e.return_value {
                             if let Some(ref mut coll) = collected {
-                                Self::collect_loop_value(coll, v);
+                                crate::vm::vm_control_ops::collect_loop_value(coll, v);
                             } else {
                                 self.env_mut().insert("_".to_string(), v);
                             }
                         }
                         break 'c_loop;
                     }
-                    Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
+                    Err(e)
+                        if e.is_last()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
+                    {
                         self.stack.truncate(stack_base);
-                        Self::collect_loop_control_value(&mut collected, e.return_value);
+                        crate::vm::vm_control_ops::collect_loop_control_value(
+                            &mut collected,
+                            e.return_value,
+                        );
                         break 'c_loop;
                     }
-                    Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
+                    Err(e)
+                        if e.is_next()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
+                    {
                         self.stack.truncate(stack_base);
-                        Self::collect_loop_control_value(&mut collected, e.return_value);
+                        crate::vm::vm_control_ops::collect_loop_control_value(
+                            &mut collected,
+                            e.return_value,
+                        );
                         break 'body_redo;
                     }
                     Err(e)
@@ -462,7 +481,8 @@ impl Interpreter {
         self.topic_state
             .push_loop_local_scope(Default::default(), Default::default());
         // See `vm_loop_body_release`.
-        let release = Self::loop_body_release_slots(code, body_start, cond_start);
+        let release =
+            crate::vm::vm_loop_body_release::loop_body_release_slots(code, body_start, cond_start);
 
         'repeat_loop: loop {
             // Deferred lazy-pull suspension (see `gather_suspend_pending`):
@@ -516,7 +536,10 @@ impl Interpreter {
                         self.stack.truncate(stack_base);
                         break 'body_redo;
                     }
-                    Err(e) if e.is_redo() && Self::label_matches(&e.label, label) => {
+                    Err(e)
+                        if e.is_redo()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, label) =>
+                    {
                         self.stack.truncate(stack_base);
                         continue 'body_redo;
                     }
@@ -524,7 +547,7 @@ impl Interpreter {
                         if e.is_leave
                             && e.leave_callable_id().is_none()
                             && e.leave_routine().is_none()
-                            && Self::label_matches(&e.label, label) =>
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, label) =>
                     {
                         self.stack.truncate(stack_base);
                         if let Some(v) = e.return_value {
@@ -532,11 +555,17 @@ impl Interpreter {
                         }
                         break 'repeat_loop;
                     }
-                    Err(e) if e.is_last() && Self::label_matches(&e.label, label) => {
+                    Err(e)
+                        if e.is_last()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, label) =>
+                    {
                         self.stack.truncate(stack_base);
                         break 'repeat_loop;
                     }
-                    Err(e) if e.is_next() && Self::label_matches(&e.label, label) => {
+                    Err(e)
+                        if e.is_next()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, label) =>
+                    {
                         self.stack.truncate(stack_base);
                         break 'body_redo;
                     }

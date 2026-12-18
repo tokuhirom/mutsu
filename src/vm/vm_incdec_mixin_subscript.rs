@@ -21,7 +21,7 @@ impl Interpreter {
         slot: Option<u32>,
         is_positional: bool,
     ) -> Option<Value> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let name_sym = code.const_sym(name_idx);
         let target = self
             .gate_local_slot_value_at(code, slot, name)

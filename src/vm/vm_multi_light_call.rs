@@ -71,7 +71,7 @@ impl Interpreter {
             return Ok(false);
         };
         let key = (self.current_package_sym(), name_sym, keys);
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let typed = self
             .caches
             .multi_light_cache
@@ -243,6 +243,9 @@ impl Interpreter {
                 data.env.get("__mutsu_multi_dispatch_gen").map(Value::view),
                 Some(ValueView::Int(g)) if g == self.caches.fn_resolve_gen as i64
             )
-            && Self::is_family_dispatcher_of(&value, Self::const_str(code, name_idx))
+            && Self::is_family_dispatcher_of(
+                &value,
+                crate::vm::vm_value_helpers::const_str(code, name_idx),
+            )
     }
 }

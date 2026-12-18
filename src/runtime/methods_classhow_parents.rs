@@ -23,7 +23,7 @@ impl Interpreter {
             // yields that parent's subtree directly (`[X, [Any, [Mu]]]`); multiple
             // direct parents yield a List of subtrees
             // (`([P1, ...], [P2, ...])`). `:all` does not change the tree.
-            let parents = if Self::is_role_mixed_type(&args[0]) {
+            let parents = if crate::runtime::methods_classhow_mro::is_role_mixed_type(&args[0]) {
                 vec![class_name.clone()]
             } else {
                 self.types.tree_effective_parents(&class_name)
@@ -50,7 +50,7 @@ impl Interpreter {
                 .into_iter()
                 .filter(|p| !self.types.parent_is_role(p))
                 .collect();
-            let locals = if Self::is_role_mixed_type(&args[0]) {
+            let locals = if crate::runtime::methods_classhow_mro::is_role_mixed_type(&args[0]) {
                 vec![class_name.clone()]
             } else if registered.is_empty() {
                 mro.iter()

@@ -23,7 +23,7 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> Result<(), RuntimeError> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if let Some(depth) = Self::caller_stash_depth(name) {
             let origin = self.caller_frame_package();
             let origin_routine = self.caller_frame_enclosing_routine();
@@ -313,7 +313,7 @@ impl Interpreter {
         name_idx: u32,
         key: &Value,
     ) -> Option<Value> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if name == "DYNAMIC::" || name == "CALLERS::OUTERS::" || name.starts_with("CLIENT::") {
             return None;
         }
@@ -343,7 +343,7 @@ impl Interpreter {
         name_idx: u32,
         key: &Value,
     ) -> Result<(), RuntimeError> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // `DYNAMIC::<key>` walks the dynamic scope for the one key (#13590).
         if name == "DYNAMIC::"
             && let ValueView::Str(key_str) = key.deref_container().view()

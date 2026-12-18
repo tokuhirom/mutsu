@@ -108,7 +108,9 @@ impl Interpreter {
         {
             return payload_row(payload);
         }
-        if Self::is_array_hash_attr_twigil(Self::const_str(code, target_name_idx)) {
+        if crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(
+            crate::vm::vm_value_helpers::const_str(code, target_name_idx),
+        ) {
             return None;
         }
         let row = self.resolve_iterator_site_lane(code, name_idx, shape);
@@ -126,9 +128,11 @@ impl Interpreter {
         name_idx: u32,
         shape: crate::value::DispatchShape,
     ) -> Option<RowId> {
-        let method = Self::const_str(code, name_idx);
-        if Self::scalar_early_lane_skips(method)
-            || Self::dispatch_branches_before_native_probe(method)
+        let method = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if crate::vm::vm_call_method_mut_ops::scalar_early_lane_skips(method)
+            || crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(
+                method,
+            )
         {
             return None;
         }
@@ -189,7 +193,7 @@ impl Interpreter {
             "the Iterator lane would answer .{} with row {} at ip {ip}, but the full \
              CallMethodMut path did not reach the native iterator row -- a probe the lane \
              skips now claims this call",
-            Self::const_str(
+            crate::vm::vm_value_helpers::const_str(
                 code,
                 match code.ops[ip] {
                     OpCode::CallMethodMut { name_idx, .. } => name_idx,

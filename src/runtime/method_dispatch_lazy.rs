@@ -58,29 +58,6 @@ impl PendingMethodDispatch {
 }
 
 impl Interpreter {
-    /// Whether `invocant` is an instance of a class that inherits a builtin
-    /// container, so its data lives in a backing attribute
-    /// (`__mutsu_hash_storage` / `__mutsu_array_storage` / `__baggy_data__`) and
-    /// the native behavior on that storage is a deferral base candidate
-    /// (`native_storage_base_entry`). Decided by the receiver VALUE, not its
-    /// class name: a role punned onto a container (`my %h is MK`) has a role as
-    /// its receiver class and still carries the storage.
-    // Cost: O(1), three attribute probes.
-    pub(super) fn invocant_carries_native_storage(invocant: &Value) -> bool {
-        // A role mixed into such an instance (`$dict but Info`) keeps the
-        // storage on the wrapped instance.
-        let invocant = match invocant.view() {
-            ValueView::Mixin(inner, _) => inner.as_ref(),
-            _ => invocant,
-        };
-        matches!(
-            invocant.view(),
-            ValueView::Instance { attributes, .. }
-                if attributes.contains_key(crate::symbol::wk::array_storage())
-                    || attributes.contains_key(crate::symbol::wk::hash_storage())
-                    || attributes.contains_key(crate::symbol::wk::baggy_data())
-        )
-    }
 
     // Cost: O(1) in a program that names no deferral builtin; otherwise
     // O(a + p), a = the call's argument count, p = winner parameters (the args
@@ -344,7 +321,7 @@ impl Interpreter {
             let (frame, result) = match built {
                 Ok(frame) => (frame, Ok(())),
                 Err(e) => (
-                    Self::empty_method_dispatch_frame(
+                    crate::runtime::method_dispatch_frame::empty_method_dispatch_frame(
                         &receiver_class,
                         Value::NIL,
                         Vec::new(),
@@ -368,6 +345,30 @@ impl Interpreter {
     }
 
 }
+
+/// Whether `invocant` is an instance of a class that inherits a builtin
+/// container, so its data lives in a backing attribute
+/// (`__mutsu_hash_storage` / `__mutsu_array_storage` / `__baggy_data__`) and
+/// the native behavior on that storage is a deferral base candidate
+/// (`native_storage_base_entry`). Decided by the receiver VALUE, not its
+/// class name: a role punned onto a container (`my %h is MK`) has a role as
+/// its receiver class and still carries the storage.
+// Cost: O(1), three attribute probes.
+pub(super) fn invocant_carries_native_storage(invocant: &Value) -> bool {
+    // A role mixed into such an instance (`$dict but Info`) keeps the
+    // storage on the wrapped instance.
+    let invocant = match invocant.view() {
+        ValueView::Mixin(inner, _) => inner.as_ref(),
+        _ => invocant,
+    };
+    matches!(
+        invocant.view(),
+        ValueView::Instance { attributes, .. }
+            if attributes.contains_key(crate::symbol::wk::array_storage())
+                || attributes.contains_key(crate::symbol::wk::hash_storage())
+                || attributes.contains_key(crate::symbol::wk::baggy_data())
+    )
+}
 /// See [`Interpreter::deferral_build_is_context_free`].
 fn param_match_is_context_free(pd: &ParamDef) -> bool {
     // Only `is rw` asks the call site: a candidate matches when the argument
@@ -389,7 +390,7 @@ fn param_match_is_context_free(pd: &ParamDef) -> bool {
         || pd.shape_constraints.is_some();
     let reads_source_type = pd.type_constraint.as_deref().is_some_and(|tc| {
         pd.name.starts_with(['@', '%'])
-            || crate::runtime::native_types::native_family(Interpreter::constraint_base_name(tc))
+            || crate::runtime::native_types::native_family(crate::runtime::dispatch::constraint_base_name(tc))
                 .is_some()
     });
     !(reads_call_site || runs_user_code || reads_source_type)

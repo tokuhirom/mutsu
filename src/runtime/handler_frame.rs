@@ -62,7 +62,7 @@ impl Interpreter {
         // The installing frame lies wholly below the executing one, or its
         // region cannot be trusted (a code object that grew after install).
         let live_base =
-            installing_base.filter(|&b| Self::installing_slots_live(code, b, self.locals.base()));
+            installing_base.filter(|&b| installing_slots_live(code, b, self.locals.base()));
         // The installing activation is the executing frame itself (a `warn`
         // raised in the block, or a TRIR call that pushed no frame): its
         // slots are the variables there too (ADR-12529 §3). An earlier
@@ -213,14 +213,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether the activation of `code` at slot base `base` lies wholly below
-    /// the executing frame (slot base `executing_base`), so its slots are live
-    /// and addressable. Not when it is the executing frame itself, or when
-    /// `code` grew after the region was installed.
-    // Cost: O(1).
-    fn installing_slots_live(code: &CompiledCode, base: usize, executing_base: usize) -> bool {
-        base + code.locals.len() <= executing_base
-    }
 
     /// The call frame the installing activation (slot base `base`) pushed
     /// when it made its call at depth `depth`, if that is really its own.
@@ -285,7 +277,7 @@ impl Interpreter {
         code: &CompiledCode,
         (base, depth): (usize, usize),
     ) -> Option<HandlerEnv> {
-        let live_slots = Self::installing_slots_live(code, base, self.locals.base());
+        let live_slots = installing_slots_live(code, base, self.locals.base());
         if let Some(st) = self.enter_installing_env(base, depth, live_slots) {
             return Some(st);
         }
@@ -314,7 +306,7 @@ impl Interpreter {
         code: &CompiledCode,
         scope: &crate::vm::HandlerInstallScope,
     ) -> Option<HandlerEnv> {
-        let live_slots = Self::installing_slots_live(code, scope.base, self.locals.base());
+        let live_slots = installing_slots_live(code, scope.base, self.locals.base());
         if let Some(st) = self.enter_installing_env(scope.base, scope.depth, live_slots) {
             return Some(st);
         }
@@ -432,6 +424,15 @@ impl Interpreter {
     }
 
 
+}
+
+/// Whether the activation of `code` at slot base `base` lies wholly below
+/// the executing frame (slot base `executing_base`), so its slots are live
+/// and addressable. Not when it is the executing frame itself, or when
+/// `code` grew after the region was installed.
+// Cost: O(1).
+fn installing_slots_live(code: &CompiledCode, base: usize, executing_base: usize) -> bool {
+    base + code.locals.len() <= executing_base
 }
 
 /// The throw site's env, set aside while an inline handler runs in the

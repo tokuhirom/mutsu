@@ -226,7 +226,7 @@ fn elems(target: &Value, _args: &[Value]) -> Answer {
     if !is_buffer(target) {
         return None;
     }
-    let len = Interpreter::nqp_elems_len_of(target).unwrap_or(0);
+    let len = crate::runtime::nqp_ops_list::nqp_elems_len_of(target).unwrap_or(0);
     Some(Ok(Value::int(len as i64)))
 }
 
@@ -241,7 +241,7 @@ fn at_pos(target: &Value, args: &[Value]) -> Answer {
     if !is_buffer(target) {
         return None;
     }
-    let len = Interpreter::nqp_elems_len_of(target).unwrap_or(0);
+    let len = crate::runtime::nqp_ops_list::nqp_elems_len_of(target).unwrap_or(0);
     let index =
         match crate::runtime::nqp_backing::resolve_index(crate::runtime::to_int(&args[0]), len) {
             Ok(index) => index,
@@ -261,7 +261,7 @@ fn at_pos(target: &Value, args: &[Value]) -> Answer {
         return Some(Ok(mu()));
     }
     Some(Ok(
-        Interpreter::nqp_elem_at(target, index).unwrap_or_else(mu)
+        crate::runtime::nqp_ops_list::nqp_elem_at(target, index).unwrap_or_else(mu)
     ))
 }
 

@@ -29,14 +29,6 @@ const NATIVE_SCALAR_BACKING_TYPES: &[&str] =
 
 impl Interpreter {
 
-    /// The coerced native payload a native-scalar-backed instance carries,
-    /// if `target` is one.
-    pub(crate) fn native_backing_value(target: &Value) -> Option<Value> {
-        let ValueView::Instance { attributes, .. } = target.view() else {
-            return None;
-        };
-        attributes.as_map().get(NATIVE_BACKING_ATTR).cloned()
-    }
 
     /// Coerce `value` into `class_name`, when that class inherits a built-in
     /// scalar type. Rakudo answers `CM('hello')` (`class CM is Str {}`)
@@ -118,6 +110,15 @@ impl Interpreter {
         box_native_backing(&instance, coerced);
         Ok(instance)
     }
+}
+
+/// The coerced native payload a native-scalar-backed instance carries,
+/// if `target` is one.
+pub(crate) fn native_backing_value(target: &Value) -> Option<Value> {
+    let ValueView::Instance { attributes, .. } = target.view() else {
+        return None;
+    };
+    attributes.as_map().get(NATIVE_BACKING_ATTR).cloned()
 }
 
 /// Box a coerced built-in `payload` into a native-scalar-backed `instance`.

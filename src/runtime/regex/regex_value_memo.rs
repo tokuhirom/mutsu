@@ -22,7 +22,6 @@
 use std::sync::{Arc, Mutex, Weak};
 
 use crate::regex_tree::RegexTree;
-use crate::runtime::Interpreter;
 use crate::runtime::regex_types::RegexPattern;
 use crate::symbol::Symbol;
 use crate::value::Value;
@@ -124,8 +123,8 @@ pub(crate) fn regex_value_facts(
 fn derive_facts(tree: &RegexTree, pattern: &str) -> RegexValueFacts {
     let interpolation_names = tree.interpolation_names();
     let string_path = tree.holds_extension()
-        || Interpreter::parse_anchored_single_subrule(pattern).is_some()
-        || (!Interpreter::parse_regex_declarative_prefix(pattern).0.is_empty()
+        || crate::runtime::regex::regex_match_public::parse_anchored_single_subrule(pattern).is_some()
+        || (!crate::runtime::regex::regex_match_public::parse_regex_declarative_prefix(pattern).0.is_empty()
             && tree.declaration_kind.is_none())
         || (tree.contains_anchor() && !interpolation_names.is_empty());
     RegexValueFacts {

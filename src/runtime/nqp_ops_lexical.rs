@@ -233,7 +233,7 @@ impl Interpreter {
                         "Frame has no lexical with name '{name}'"
                     ))));
                 }
-                let meta = Self::type_meta_key_for_sym(Symbol::intern(key));
+                let meta = crate::runtime::runtime_var_meta::type_meta_key_for_sym(Symbol::intern(key));
                 let spec = match env.get_sym(meta).map(Value::view) {
                     Some(ValueView::Str(tc)) => prim_spec_of_type(tc.as_str()),
                     _ => 0,

@@ -131,7 +131,7 @@ impl Interpreter {
         if crate::value::container_lock::multi_mutator_threads_live() {
             return false;
         }
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // Only a real `%` hash; the lane itself re-checks, and every guard
         // below is keyed on the name.
         if !var_name.as_bytes().starts_with(b"%") {
@@ -211,7 +211,7 @@ impl Interpreter {
         if !self.local_bind_pairs.is_empty() {
             return None;
         }
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // Only handle %-sigiled hash variables
         if !var_name.starts_with('%') {
             return None;
@@ -299,7 +299,7 @@ impl Interpreter {
         key: String,
         val: Value,
     ) {
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let var_sym = code.const_sym(name_idx);
         // When locals and env share the same Arc (strong_count == 2),
         // drop the local ref first so Arc::make_mut can mutate in-place
@@ -369,7 +369,7 @@ impl Interpreter {
         // through the cell snapshot/mirror the dispatch arm wraps around the
         // generic op, a dynamic `%*h` or `%_` resolves elsewhere, and a
         // package-qualified `%Foo::h` persists through `our_vars`.
-        let name = Self::const_str(code, name_idx).as_bytes();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).as_bytes();
         if name.len() < 2 || name[0] != b'%' || !name[1].is_ascii_alphabetic() {
             return None;
         }

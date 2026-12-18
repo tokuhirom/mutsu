@@ -36,44 +36,6 @@ fn shares_node(value: &Value) -> bool {
 }
 
 impl Interpreter {
-    /// The package key, along `candidate`'s chain, whose bucket holds `name`:
-    /// the walk [`Self::lookup_unit_lexical_chain`] does, answering where it
-    /// found the entry instead of the entry.
-    // Cost: O(d), d = `::` depth of `candidate`.
-    fn locate_unit_lexical_chain<'c>(
-        table: &crate::runtime::PackageLexicals,
-        candidate: &'c str,
-        name: &str,
-        owner: Option<Symbol>,
-    ) -> Option<&'c str> {
-        if !table.contains_name(name) {
-            return None;
-        }
-        let owner_is_ancestor = owner.is_some_and(|owner| {
-            candidate == owner.as_str()
-                || crate::qualified::package_ancestors(Symbol::intern(candidate))
-                    .any(|package| package == owner)
-        });
-        let mut package = candidate;
-        loop {
-            if table
-                .get(package)
-                .is_some_and(|entries| entries.contains_key(name))
-            {
-                return Some(package);
-            }
-            if owner.is_some_and(|owner| package == owner.as_str())
-                || owner.is_some() && !owner_is_ancestor
-            {
-                return None;
-            }
-            match crate::runtime::utils::rsplit_once_double_colon(package) {
-                Some((parent, _)) => package = parent,
-                None => return None,
-            }
-        }
-    }
-
     /// The write-side resolution of `name`, identical to
     /// [`Self::unit_lexical_slot`]'s read-side one (see its doc comment).
     // Cost: as `unit_lexical_slot`.
@@ -146,11 +108,11 @@ impl Interpreter {
         if let Some(split) = split {
             // Only scalars are in the store (see `collect_unit_lexical_names`),
             // keyed sigil-less.
-            let (pkg, bare) = Self::unit_lexical_scalar_split(split)?;
+            let (pkg, bare) = crate::vm::vm_env_helpers::unit_lexical_scalar_split(split)?;
             if pkg != cur || crate::qualified::is_global_package(cur_sym) {
                 return None;
             }
-            let package = Self::locate_unit_lexical_chain(&table, cur, bare, lexical_owner)?;
+            let package = locate_unit_lexical_chain(&table, cur, bare, lexical_owner)?;
             return Some(UnitLexicalTarget::Entry(
                 package.to_string(),
                 bare.to_string(),
@@ -158,7 +120,7 @@ impl Interpreter {
         }
         for candidate in self.unit_lexical_candidates(cur_sym).into_iter().flatten() {
             if let Some(package) =
-                Self::locate_unit_lexical_chain(&table, candidate.as_str(), name, lexical_owner)
+                locate_unit_lexical_chain(&table, candidate.as_str(), name, lexical_owner)
             {
                 return Some(UnitLexicalTarget::Entry(
                     package.to_string(),
@@ -243,6 +205,44 @@ impl Interpreter {
                     }
                 })
             }
+        }
+    }
+}
+
+/// The package key, along `candidate`'s chain, whose bucket holds `name`:
+/// the walk [`crate::vm::vm_env_helpers::lookup_unit_lexical_chain`] does, answering where it
+/// found the entry instead of the entry.
+// Cost: O(d), d = `::` depth of `candidate`.
+fn locate_unit_lexical_chain<'c>(
+    table: &crate::runtime::PackageLexicals,
+    candidate: &'c str,
+    name: &str,
+    owner: Option<Symbol>,
+) -> Option<&'c str> {
+    if !table.contains_name(name) {
+        return None;
+    }
+    let owner_is_ancestor = owner.is_some_and(|owner| {
+        candidate == owner.as_str()
+            || crate::qualified::package_ancestors(Symbol::intern(candidate))
+                .any(|package| package == owner)
+    });
+    let mut package = candidate;
+    loop {
+        if table
+            .get(package)
+            .is_some_and(|entries| entries.contains_key(name))
+        {
+            return Some(package);
+        }
+        if owner.is_some_and(|owner| package == owner.as_str())
+            || owner.is_some() && !owner_is_ancestor
+        {
+            return None;
+        }
+        match crate::runtime::utils::rsplit_once_double_colon(package) {
+            Some((parent, _)) => package = parent,
+            None => return None,
         }
     }
 }

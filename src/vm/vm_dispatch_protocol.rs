@@ -171,7 +171,9 @@ impl Interpreter {
         } = *call;
         // `Failure`. A modifier call (`$f.?nosuch`) explodes an unhandled
         // one too, as in Rakudo.
-        if let Some(err) = Self::failure_print_no_match(method, target, args) {
+        if let Some(err) =
+            crate::vm::vm_protocol_verdicts::failure_print_no_match(method, target, args)
+        {
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 label,
                 ProtocolStep::FailurePrintNoMatch.name(),
@@ -327,7 +329,7 @@ impl Interpreter {
         if let Some(result) = self.nil_own_row(method, args) {
             return Some((ProtocolStep::NilOwnRow, result));
         }
-        if let Some(err) = Self::nil_refused_call(method, args) {
+        if let Some(err) = crate::vm::vm_protocol_verdicts::nil_refused_call(method, args) {
             return Some((ProtocolStep::NilRefused, Err(err)));
         }
         match nil_predispatch_verdict(method, args) {

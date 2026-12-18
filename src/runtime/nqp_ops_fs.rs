@@ -191,7 +191,7 @@ impl Interpreter {
             "copy" => {
                 let from = self.resolve_path(&sarg(args, 0));
                 let to = self.resolve_path(&sarg(args, 1));
-                path_result(args, Self::copy_file_reason(&from, &to, false))
+                path_result(args, crate::runtime::native_io::fs_ops::copy_file_reason(&from, &to, false))
             }
             // nqp::link($target, $link) / nqp::symlink($target, $link): null.
             // Cost: O(p) + one syscall, p = length of the paths.

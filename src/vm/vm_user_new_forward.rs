@@ -245,14 +245,16 @@ impl Interpreter {
             self.exec_make_named_arg_op(cc, false, false);
             args.push(self.stack.pop().unwrap_or(Value::NIL));
         }
-        if !Self::bless_lane_args_ok(&args) {
+        if !crate::vm::vm_bless_lane::bless_lane_args_ok(&args) {
             args.truncate(own);
             return Err(args);
         }
         // The bless lane's stretch effect: a deferred `.map`/`.grep` argument
         // is reified for the built-in `bless` (a user `new` binds the Seq
         // itself, so the `new` call left it unread).
-        if args.iter().any(Self::ctor_arg_may_hold_lazy)
+        if args
+            .iter()
+            .any(crate::vm::vm_ctor_early_lane::ctor_arg_may_hold_lazy)
             && let Err(e) = self.reify_map_grep_seq_method_args(
                 target,
                 crate::symbol::wk::bless_method(),

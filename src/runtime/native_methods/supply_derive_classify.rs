@@ -72,7 +72,7 @@ impl Interpreter {
         let mapped = match self.apply_classify_mapper(mapper, &value) {
             Ok(mapped) => mapped,
             Err(err) => {
-                let reason = Self::supply_stage_quit_reason(err)?;
+                let reason = crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(err)?;
                 for supplier in classify_take_groups(id) {
                     self.call_method_with_values(supplier, "quit", vec![reason.clone()])?;
                 }
@@ -81,7 +81,7 @@ impl Interpreter {
             }
         };
         let keys = if categorize {
-            Self::flatten_categorize_keys(mapped)
+            crate::runtime::supply_classify::flatten_categorize_keys(mapped)
         } else {
             vec![mapped]
         };
@@ -96,7 +96,7 @@ impl Interpreter {
             let supplier = match found {
                 Some(supplier) => supplier,
                 None => {
-                    let (supplier, supply) = Self::classify_group();
+                    let (supplier, supply) = classify_group();
                     if let Ok(mut map) = groups().lock()
                         && let Some(groups) = map.get_mut(&id)
                     {
@@ -115,23 +115,6 @@ impl Interpreter {
         Ok(false)
     }
 
-    /// A new group: its preserving supplier and the Supply over it.
-    // Cost: O(1).
-    fn classify_group() -> (Value, Value) {
-        let sid = super::next_supplier_id();
-        let mut supplier_attrs = HashMap::new();
-        supplier_attrs.insert("done".to_string(), Value::FALSE);
-        supplier_attrs.insert("supplier_id".to_string(), Value::int(sid as i64));
-        supplier_attrs.insert("preserving".to_string(), Value::TRUE);
-        let supplier = Value::make_instance(Symbol::intern("Supplier::Preserving"), supplier_attrs);
-        let mut supply_attrs = HashMap::new();
-        supply_attrs.insert("values".to_string(), Value::array(Vec::new()));
-        supply_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        supply_attrs.insert("live".to_string(), Value::TRUE);
-        supply_attrs.insert("supplier_id".to_string(), Value::int(sid as i64));
-        supply_attrs.insert("preserving".to_string(), Value::TRUE);
-        (supplier, Value::make_instance(Symbol::intern("Supply"), supply_attrs))
-    }
 
     /// The source of a `classify` / `categorize` tap `id` finished (`quit`
     /// is the reason it quit with, or `None` for done): finish every group
@@ -146,6 +129,24 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// A new group: its preserving supplier and the Supply over it.
+// Cost: O(1).
+fn classify_group() -> (Value, Value) {
+    let sid = super::next_supplier_id();
+    let mut supplier_attrs = HashMap::new();
+    supplier_attrs.insert("done".to_string(), Value::FALSE);
+    supplier_attrs.insert("supplier_id".to_string(), Value::int(sid as i64));
+    supplier_attrs.insert("preserving".to_string(), Value::TRUE);
+    let supplier = Value::make_instance(Symbol::intern("Supplier::Preserving"), supplier_attrs);
+    let mut supply_attrs = HashMap::new();
+    supply_attrs.insert("values".to_string(), Value::array(Vec::new()));
+    supply_attrs.insert("taps".to_string(), Value::array(Vec::new()));
+    supply_attrs.insert("live".to_string(), Value::TRUE);
+    supply_attrs.insert("supplier_id".to_string(), Value::int(sid as i64));
+    supply_attrs.insert("preserving".to_string(), Value::TRUE);
+    (supplier, Value::make_instance(Symbol::intern("Supply"), supply_attrs))
 }
 
 /// Whether `mode` is one this module owns, and whether it categorizes.

@@ -90,7 +90,7 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // `CORE::Name` is the setting's Name (`CORE::IterationEnd` is the
         // sentinel term), and a program's own type is not in the setting:
         // the stash lookup misses and the term is `Nil` (#21346).
@@ -375,7 +375,10 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         if self.main_type_hidden_in_code(code, code.const_sym(name_idx)) {
-            return self.push_hidden_type_name(Self::const_str(code, name_idx), compiled_fns);
+            return self.push_hidden_type_name(
+                crate::vm::vm_value_helpers::const_str(code, name_idx),
+                compiled_fns,
+            );
         }
         let foreign_unit = self.module.code_is_loaded_module_code(code);
         self.push_bare_word_value_in(code.const_sym(name_idx), compiled_fns, true, foreign_unit)

@@ -364,9 +364,9 @@ impl Interpreter {
         if let ValueView::Package(name) = target.view()
             && let Some(base) = match name.resolve().as_str() {
                 "Compiler" => Some(Self::compiler_instance()),
-                "VM" => Some(Self::cached_vm_instance()),
-                "Distro" => Some(Self::cached_distro_instance()),
-                "Kernel" => Some(Self::cached_kernel_instance()),
+                "VM" => Some(crate::runtime::io_env::cached_vm_instance()),
+                "Distro" => Some(crate::runtime::io_env::cached_distro_instance()),
+                "Kernel" => Some(crate::runtime::io_env::cached_kernel_instance()),
                 _ => None,
             }
             && let ValueView::Instance {
@@ -392,7 +392,7 @@ impl Interpreter {
                 .collect();
             let class = class_name.resolve();
             if !named.is_empty() && class == "Distro" {
-                attrs = Self::blank_distro_attributes().into();
+                attrs = crate::runtime::io_sysinfo::blank_distro_attributes().into();
                 for (key, value) in named {
                     attrs.insert(key, value);
                 }
@@ -549,7 +549,7 @@ impl Interpreter {
             let parametric_name = format!("{}[{}]", base_name.resolve(), type_args_name);
             if crate::runtime::utils::is_buf_or_blob_class(&parametric_name) {
                 let class_name = Symbol::intern(&parametric_name);
-                return Ok(Self::build_native_buf_value(class_name, &args));
+                return Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_buf_value(class_name, &args));
             }
             let base_name_str = base_name.resolve();
             // Punning a *parameterised* role: build a real class that composes
@@ -803,7 +803,7 @@ impl Interpreter {
             // register it with an `IO::Path` parent and route `.new` through path
             // assembly (which mis-derives volume/dirname/basename).
             if cn_resolved == "IO::Path::Parts" {
-                return Ok(Self::build_io_path_parts_instance(&args));
+                return Ok(crate::runtime::methods_object_native_ctors_io::build_io_path_parts_instance(&args));
             }
             if cn_resolved.starts_with("IO::Path::")
                 && !self.types.registry().classes.contains_key(&cn_resolved)
@@ -1009,7 +1009,7 @@ impl Interpreter {
                 && !has_proc_async_state
                 && !self.has_user_method(class_key, "new")
             {
-                let native = Self::build_native_proc_async_value(
+                let native = crate::runtime::methods_object_native_ctors_io::build_native_proc_async_value(
                     Symbol::intern("Proc::Async"),
                     &args,
                 )?;
@@ -1074,7 +1074,7 @@ impl Interpreter {
                 let mut attrs = HashMap::new();
                 attrs.insert(
                     "__mutsu_pair_value".to_string(),
-                    Self::build_native_pair_value(&args)?,
+                    crate::runtime::methods_object_native_ctors_buf_num::build_native_pair_value(&args)?,
                 );
                 return Ok(Value::make_instance(*class_name, attrs));
             }
@@ -1122,7 +1122,7 @@ impl Interpreter {
             if is_match_subclass
                 && (skip_user_new || !self.has_user_method(class_key, "new"))
                 && let ValueView::Instance { attributes, .. } =
-                    Self::build_native_match_value(&args).view()
+                    crate::runtime::methods_object_native_ctors_misc::build_native_match_value(&args).view()
             {
                 let mut attrs = attributes.as_map().clone();
                 attrs.insert(
@@ -1901,7 +1901,7 @@ impl Interpreter {
                     if let Some(binding) = binding.filter(|_| !seeds && build_override.is_none()) {
                         inv_cell.commit_attrs(attrs.clone());
                         let value = self.bound_constructor_default(*class_name, &binding, &inv, &attrs)?;
-                        Self::bind_constructor_attribute(&mut attrs, storage_key, &attr_name, value);
+                        crate::runtime::constructor_binding::bind_constructor_attribute(&mut attrs, storage_key, &attr_name, value);
                         continue;
                     }
                     // An `is built(&code)` override is an initializer the
@@ -1926,7 +1926,7 @@ impl Interpreter {
                 // A `.map`/`.grep` result is still deferred; the attribute
                 // owns its elements, so pull them now (ADR-0058).
                 self.reify_map_grep_seq(&val)?;
-                        Self::coerce_attr_value_by_sigil(val, sigil)
+                        crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, sigil)
                     } else if default_is_seed
                         && attr_type_constraint
                             .as_deref()
@@ -1941,7 +1941,7 @@ impl Interpreter {
                         // like `has uint32 $.a` which generate `default: Int(0)`)
                         // don't need env manipulation or self-binding.
                         if let Some(lit_val) = arg.literal() {
-                            Self::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
+                            crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
                         } else {
                             // Before BUILD the evaluation context is the
                             // instance itself, carrying the attributes settled
@@ -1960,7 +1960,7 @@ impl Interpreter {
                                 },
                             )?;
                             self.reify_list_attr_value(&val, sigil)?;
-                            Self::coerce_attr_value_by_sigil(val, sigil)
+                            crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, sigil)
                         }
                     } else {
                         self.seed_attr_value(class_key, &attr_name, sigil, &attr_type_constraints)
@@ -2161,7 +2161,7 @@ impl Interpreter {
                         let val = if let Some(lit_val) = default.as_ref().and_then(|a| a.literal())
                         {
                             // Fast path: simple literal defaults
-                            Self::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
+                            crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
                         } else if let Some(arg) = default {
                             // `self` is the constructed object itself, holding
                             // the attributes settled so far.
@@ -2184,7 +2184,7 @@ impl Interpreter {
                             );
                             self.end_scoped_fixtures(fixtures_mark);
                             match result {
-                                Ok(v) => Self::coerce_attr_value_by_sigil(v, sigil),
+                                Ok(v) => crate::runtime::methods_signature::coerce_attr_value_by_sigil(v, sigil),
                                 Err(_) => Value::NIL,
                             }
                         } else {
@@ -2334,7 +2334,7 @@ impl Interpreter {
                     // construction. A lowercase user `subset` (`has ne @.r`)
                     // is a plain predicate check, like an uppercase class
                     // element.
-                    if !Self::is_simple_native_ctor_constraint(&elem_type)
+                    if !crate::runtime::methods_object::is_simple_native_ctor_constraint(&elem_type)
                         && !self.types.constraint_is_user_subset(&elem_type)
                         && !(sigil == '@'
                             && crate::runtime::native_types::is_native_array_element_type(

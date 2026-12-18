@@ -53,7 +53,7 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
     ) -> Option<Result<(), RuntimeError>> {
         if self.caches.plain_method_lane.is_empty()
-            || Self::early_lane_method_excluded(method)
+            || crate::vm::vm_call_method_plain_lane::early_lane_method_excluded(method)
             || (arity > 0
                 && matches!(
                     method,

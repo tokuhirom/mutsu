@@ -25,20 +25,7 @@ pub(crate) struct AttrTypeConstraintCache {
 impl Interpreter {
     /// The class of the current `self` (the instance under a mixin).
     pub(super) fn self_instance_class(&self) -> Option<Symbol> {
-        Self::instance_class_of(&self.get_env_self()?)
-    }
-
-    /// The class of an invocant value (the instance under a mixin).
-    // Cost: O(1).
-    fn instance_class_of(self_val: &Value) -> Option<Symbol> {
-        self_val.with_deref(|v| match v.view() {
-            ValueView::Instance { class_name, .. } => Some(class_name),
-            ValueView::Mixin(inner, _) => match inner.view() {
-                ValueView::Instance { class_name, .. } => Some(class_name),
-                _ => None,
-            },
-            _ => None,
-        })
+        instance_class_of(&self.get_env_self()?)
     }
 
     /// Look up the declared type constraint of an attribute of the current
@@ -70,7 +57,7 @@ impl Interpreter {
         attr_name: &str,
         attr_sym: Symbol,
     ) -> Option<String> {
-        let class = Self::instance_class_of(self_val)?;
+        let class = instance_class_of(self_val)?;
         self.attr_type_constraint_of_class(class, attr_name, attr_sym)
     }
 
@@ -188,4 +175,17 @@ impl Interpreter {
             None => tc.to_string(),
         }
     }
+}
+
+/// The class of an invocant value (the instance under a mixin).
+// Cost: O(1).
+fn instance_class_of(self_val: &Value) -> Option<Symbol> {
+    self_val.with_deref(|v| match v.view() {
+        ValueView::Instance { class_name, .. } => Some(class_name),
+        ValueView::Mixin(inner, _) => match inner.view() {
+            ValueView::Instance { class_name, .. } => Some(class_name),
+            _ => None,
+        },
+        _ => None,
+    })
 }

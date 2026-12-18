@@ -113,7 +113,9 @@ impl Interpreter {
             return None;
         }
         let method = method_sym.as_str();
-        if matches!(method, "take" | "message") || Self::is_sequence_role_method(method) {
+        if matches!(method, "take" | "message")
+            || crate::vm::vm_sequence_role_delegate::is_sequence_role_method(method)
+        {
             return None;
         }
         let ValueView::Instance { class_name, .. } = target.view() else {
@@ -159,7 +161,9 @@ impl Interpreter {
             return None;
         }
         let method = method_sym.as_str();
-        if matches!(method, "take" | "message") || Self::is_sequence_role_method(method) {
+        if matches!(method, "take" | "message")
+            || crate::vm::vm_sequence_role_delegate::is_sequence_role_method(method)
+        {
             return None;
         }
         let target = self.stack.last()?;

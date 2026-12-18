@@ -3,282 +3,17 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    pub(super) fn validate_callable_param_return_redeclaration(
-        param_defs: &[ParamDef],
-    ) -> Result<(), RuntimeError> {
-        for pd in param_defs {
-            // Only the Signature-LITERAL spelling `&b:(--> Bool)` declares a
-            // return type that can clash with the parameter's own constraint
-            // (`Int &b:(--> Bool)`, pinned by S06-signature/closure-parameters.t).
-            // The whitespace-separated `Callable &cb (Int --> Int)` is a
-            // sub-signature that raku accepts, and the parser records a
-            // `sub_signature` alongside the `code_signature` precisely so the
-            // two spellings stay distinguishable here.
-            if pd.type_constraint.is_some()
-                && pd.sub_signature.is_none()
-                && pd
-                    .code_signature
-                    .as_ref()
-                    .is_some_and(|(_, ret)| ret.is_some())
-            {
-                return Err(RuntimeError::new(
-                    "X::Redeclaration: only one way of specifying sub-signature return type allowed",
-                ));
-            }
-        }
-        Ok(())
-    }
 
-    pub(super) fn is_stub_routine_body(body: &[Stmt]) -> bool {
-        let filtered: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
-        filtered.len() == 1
-            && matches!(
-                filtered[0],
-                Stmt::Expr(Expr::Call { name, .. })
-                    if crate::ast::stub::is_marker(name.as_str())
-            )
-    }
 
-    fn is_stub_method_def(def: &MethodDef) -> bool {
-        Self::is_stub_routine_body(&def.body)
-    }
 
-    /// Methods every object inherits from `Mu`/`Any` and therefore always
-    /// responds to, so a role requirement of this name is satisfied even when
-    /// the composing class does not define it (rakudo satisfies a `method new
-    /// {...}` role stub with the inherited `Mu.new`). Mirrors the universal-set
-    /// in `value_can_method`; kept to the object-protocol / coercion defaults
-    /// that a bare class genuinely provides.
-    fn is_universal_object_method(method_name: &str) -> bool {
-        matches!(
-            method_name,
-            "new"
-                | "bless"
-                | "CREATE"
-                | "clone"
-                | "defined"
-                | "Bool"
-                | "so"
-                | "not"
-                | "gist"
-                | "raku"
-                | "perl"
-                | "Str"
-                | "item"
-                | "self"
-                | "sink"
-                | "WHAT"
-                | "WHICH"
-                | "WHERE"
-                | "HOW"
-                | "WHY"
-                | "VAR"
-                | "DEFINITE"
-                | "isa"
-                | "does"
-                | "can"
-                | "ACCEPTS"
-        )
-    }
 
-    /// Remove duplicate method candidates that are the *same* underlying
-    /// definition reaching a class through multiple composition paths (a role
-    /// diamond). Identity is the method body's `Arc` pointer plus its positional
-    /// signature (see the body comment for why), keeping the first occurrence.
-    /// Genuinely-distinct definitions own separate allocations and are preserved,
-    /// so a same-name-different-role conflict is still detected.
-    fn dedup_method_candidates(defs: &mut Vec<MethodDef>) {
-        // A method reaching the class through multiple composition paths (a role
-        // diamond) is the *same* `MethodDef` cloned once per path, so all its
-        // clones share the same `body` Arc allocation. Deduplicate by that
-        // pointer identity, paired with the positional signature: two
-        // genuinely-distinct definitions own separate allocations and survive
-        // (`multi method f(Int)` twice, or `::?ROLE:U:` vs `:D:` differing only by
-        // invocant), and the same parametric role composed at two different type
-        // arguments (`does R[Str] does R[Int]`) shares the body Arc but keeps a
-        // distinct signature, so it survives too -- only a true diamond duplicate
-        // (same body *and* same signature) is collapsed.
-        let mut seen: std::collections::HashSet<(*const Vec<Stmt>, Vec<String>)> =
-            std::collections::HashSet::new();
-        defs.retain(|def| {
-            seen.insert((
-                std::sync::Arc::as_ptr(&def.body),
-                Self::method_positional_signature(def),
-            ))
-        });
-    }
 
-    pub(super) fn method_positional_signature(def: &MethodDef) -> Vec<String> {
-        def.param_defs
-            .iter()
-            // The invocant is implicit and not part of the positional signature
-            // for role/stub conformance: a method whose only difference from a
-            // stub is a typed invocant marker (`method !foo(A:D:)` vs the stub
-            // `method !foo`) still satisfies it.
-            .filter(|pd| !pd.is_invocant)
-            .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
-            .map(|pd| {
-                if pd.slurpy {
-                    format!("*{}", pd.type_constraint.as_deref().unwrap_or("Any"))
-                } else {
-                    // `@value` / `%value` select on Positional / Associative:
-                    // they are not the same candidate as an untyped `$value`.
-                    let container = match pd.name.chars().next() {
-                        Some(sigil @ ('@' | '%')) => sigil.to_string(),
-                        _ => String::new(),
-                    };
-                    format!(
-                        "{container}{}",
-                        pd.type_constraint.as_deref().unwrap_or("Any")
-                    )
-                }
-            })
-            .collect()
-    }
 
-    pub(super) fn method_signatures_match(required: &MethodDef, candidate: &MethodDef) -> bool {
-        // Delegation methods can satisfy any stub requirement since they
-        // transparently forward all arguments to the delegate.
-        if candidate.delegation.is_some() {
-            return required.is_private == candidate.is_private;
-        }
-        if Self::method_positional_signature(required)
-            != Self::method_positional_signature(candidate)
-            || required.is_private != candidate.is_private
-        {
-            return false;
-        }
-        // A literal positional parameter is part of a multi candidate's
-        // dispatch signature. `multi method f(Str) { ... }` is not satisfied
-        // by `multi method f("") { ... }`, and the latter must not be counted
-        // as a second implementation of the former's role requirement. The
-        // positional type signature above deliberately omits literals for
-        // diagnostics and role ancestry, so compare them here where candidate
-        // applicability matters.
-        if required.is_multi && candidate.is_multi {
-            let positionals = |def: &MethodDef| -> Vec<Option<Value>> {
-                def.param_defs
-                    .iter()
-                    .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
-                    .map(|pd| pd.literal_value.as_ref().map(|lit| lit.to_value()))
-                    .collect()
-            };
-            if positionals(required) != positionals(candidate) {
-                return false;
-            }
-            // A `where` clause is part of the dispatch signature as well:
-            // `multi method f(Str $s where 'A')` and a composing class's
-            // `multi method f(Str $s where 'B')` are distinct candidates, so
-            // the class's one must not replace the role's (every
-            // `choose-transition(Str $stateID where $_ ~~ '...')` state of
-            // DSL::FiniteStateMachines' roles was dropped that way). The
-            // clauses are compared by their AST's hash.
-            let where_clauses = |def: &MethodDef| -> Vec<Option<u64>> {
-                def.param_defs
-                    .iter()
-                    .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
-                    .map(|pd| {
-                        pd.where_constraint.as_ref().map(|expr| {
-                            use std::hash::{Hash, Hasher};
-                            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                            expr.hash(&mut hasher);
-                            hasher.finish()
-                        })
-                    })
-                    .collect()
-            };
-            if where_clauses(required) != where_clauses(candidate) {
-                return false;
-            }
-            // Named parameters are part of a multi's dispatch signature too:
-            // a composing class's `multi method set(:$b!)` must not replace
-            // the role's `multi method set(:$ip!)` (IP::Addr's handler role).
-            let named_signature = |def: &MethodDef| -> Vec<(String, Option<String>, bool)> {
-                let mut named: Vec<_> = def
-                    .param_defs
-                    .iter()
-                    .filter(|pd| pd.named)
-                    .map(|pd| (pd.name.clone(), pd.type_constraint.clone(), pd.required))
-                    .collect();
-                named.sort();
-                named
-            };
-            if named_signature(required) != named_signature(candidate) {
-                return false;
-            }
-        }
-        true
-    }
 
-    /// The invocant parameter's type constraint (`::?CLASS:U`, `Foo:D`, ...),
-    /// already resolved to a concrete class name by composition time. `None`
-    /// when the method declares no explicit invocant type (the common case).
-    fn invocant_type_constraint(def: &MethodDef) -> Option<&str> {
-        def.param_defs
-            .iter()
-            .find(|pd| pd.is_invocant)
-            .and_then(|pd| pd.type_constraint.as_deref())
-    }
 
-    /// [`Self::method_signatures_match`], but ALSO requires the invocant's own
-    /// type constraint to match. Used only to decide whether a class's own
-    /// multi candidate genuinely re-declares (and so should replace) a
-    /// same-named multi candidate composed from a role — unlike stub
-    /// satisfaction, where an invocant type marker is deliberately ignored,
-    /// two multi candidates that differ only in an invocant definedness
-    /// smiley (`::?CLASS:U:` vs `::?CLASS:D:`) are distinct dispatch
-    /// candidates, not the same one under a different spelling (#8119): a
-    /// role's `:U:`-invocant candidate and a composing class's own
-    /// `:D:`-invocant candidate must both survive composition.
-    fn method_signatures_match_with_invocant(required: &MethodDef, candidate: &MethodDef) -> bool {
-        Self::method_signatures_match(required, candidate)
-            && (!required.is_multi
-                || !candidate.is_multi
-                || Self::invocant_type_constraint(required)
-                    == Self::invocant_type_constraint(candidate))
-    }
 
-    /// The definedness smiley on a method's invocant (`::?ROLE:U:` -> `U`),
-    /// or `None` when it carries none.
-    ///
-    /// This is the part of an invocant constraint that is comparable ACROSS
-    /// owners. The type-name part is not: composition rewrites `::?CLASS` /
-    /// `::?ROLE` to whichever type is composing, so a parent role's candidate
-    /// and a child's always disagree on it even when one genuinely replaces
-    /// the other. Only the smiley says "these two select on different
-    /// invocants and are therefore distinct candidates".
-    pub(super) fn invocant_definedness(def: &MethodDef) -> Option<char> {
-        let constraint = Self::invocant_type_constraint(def)?;
-        match constraint.rsplit_once(':') {
-            Some((_, "U")) => Some('U'),
-            Some((_, "D")) => Some('D'),
-            _ => None,
-        }
-    }
 
-    /// [`Self::method_signatures_match`], but ALSO requires the two candidates
-    /// to select on the same invocant definedness — see
-    /// [`Self::invocant_definedness`] for why only the smiley is compared.
-    /// A child role that overrides one half of a `:U:`/`:D:` pair leaves the
-    /// other half alone.
-    pub(super) fn method_signatures_match_with_invocant_definedness(
-        required: &MethodDef,
-        candidate: &MethodDef,
-    ) -> bool {
-        Self::method_signatures_match(required, candidate)
-            && (!required.is_multi
-                || !candidate.is_multi
-                || Self::invocant_definedness(required) == Self::invocant_definedness(candidate))
-    }
 
-    /// Whether a stub takes no positional arguments, so an attribute's
-    /// accessor can satisfy it. An explicit invocant (`method r(::?ROLE:D:)`)
-    /// is not a positional argument (#9727).
-    fn stub_is_nullary(def: &MethodDef) -> bool {
-        def.param_defs.iter().all(|pd| {
-            pd.named || pd.slurpy || pd.is_invocant
-        })
-    }
 
     fn inherited_matching_method_count(
         &mut self,
@@ -296,10 +31,10 @@ impl Interpreter {
                 continue;
             };
             for def in &defs {
-                if Self::is_stub_method_def(def) {
+                if is_stub_method_def(def) {
                     continue;
                 }
-                if Self::method_signatures_match(required, def) {
+                if method_signatures_match(required, def) {
                     count += 1;
                 }
             }
@@ -334,7 +69,7 @@ impl Interpreter {
             // (W3C::DOM's t/basic.t).
             if defs
                 .iter()
-                .any(|def| !Self::is_stub_method_def(def) || def.role_origin.is_none())
+                .any(|def| !is_stub_method_def(def) || def.role_origin.is_none())
             {
                 return true;
             }
@@ -365,7 +100,7 @@ impl Interpreter {
         // signature is advisory, not enforced (#9758). Only a multi stub
         // still requires the accessor to be nullary, matching rakudo's
         // per-candidate signature enforcement for stubbed multis.
-        if required.is_multi && !Self::stub_is_nullary(required) {
+        if required.is_multi && !stub_is_nullary(required) {
             return false;
         }
         self.types.collect_class_attributes(class_name)
@@ -416,7 +151,7 @@ impl Interpreter {
                 // (real ecosystem dist backing #8806) relies on this: its
                 // `Math::Matrix::Util` role stubs a `!clone-rows` that the
                 // class never implements and the role body never calls.
-                if Self::is_stub_method_def(&def) && def.role_origin.is_some() && !def.is_private {
+                if is_stub_method_def(&def) && def.role_origin.is_some() && !def.is_private {
                     stubs.push(def);
                 } else {
                     concrete.push(def);
@@ -430,13 +165,13 @@ impl Interpreter {
             // by the shared body `Arc` pointer + positional signature, so a
             // diamond-shared method counts once -- while genuinely distinct
             // same-named methods from different roles still collide.
-            Self::dedup_method_candidates(&mut stubs);
-            Self::dedup_method_candidates(&mut concrete);
+            dedup_method_candidates(&mut stubs);
+            dedup_method_candidates(&mut concrete);
             if !stubs.is_empty() {
                 for required in &stubs {
                     let matching: Vec<&MethodDef> = concrete
                         .iter()
-                        .filter(|candidate| Self::method_signatures_match(required, candidate))
+                        .filter(|candidate| method_signatures_match(required, candidate))
                         .collect();
                     let local_matches = matching.len();
                     if local_matches > 1 {
@@ -493,7 +228,7 @@ impl Interpreter {
                         } else {
                             accessor_match
                         };
-                        if total == 0 && Self::is_universal_object_method(&method_name) {
+                        if total == 0 && is_universal_object_method(&method_name) {
                             // A role requirement is satisfied by NAME, and every
                             // object inherits a set of methods from `Mu`/`Any`
                             // (`new`, `bless`, `clone`, `gist`, `defined`, ...).
@@ -537,7 +272,7 @@ impl Interpreter {
                                 .map(|defs| {
                                     defs.iter()
                                         .filter(|d| {
-                                            Self::is_stub_method_def(d) && d.role_origin.is_some()
+                                            is_stub_method_def(d) && d.role_origin.is_some()
                                         })
                                         .filter_map(|d| d.role_origin.clone())
                                         .collect()
@@ -609,7 +344,7 @@ impl Interpreter {
                     // duplicate of the class's `:D:`-invocant one (#8119).
                     !class_methods
                         .iter()
-                        .any(|cm| Self::method_signatures_match_with_invocant(m, cm))
+                        .any(|cm| method_signatures_match_with_invocant(m, cm))
                 });
             }
             // A child role's same-signature multi replaces the inherited
@@ -992,31 +727,310 @@ impl Interpreter {
             .is_some()
     }
 
-    /// A routine whose signature already pins the return value (`--> Nil`,
-    /// `--> 42`, `--> "foo"`) may not also `return` an argument. Raku rejects
-    /// this at compile time with an X::Comp::AdHoc carrying the offending value
-    /// in its `payload`. `spec` is the verbatim return-type source (e.g. `Nil`,
-    /// `42`, `"foo"`).
-    pub(super) fn malformed_return_value_compile_error(spec: &str) -> RuntimeError {
-        let message = format!(
-            "No return arguments allowed when return value {} is already specified in the signature",
-            spec.trim()
-        );
-        let mut err = RuntimeError::new(message.to_string());
-        err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        attrs.insert("payload".to_string(), Value::str(message.to_string()));
-        // X::Comp::AdHoc does both X::Comp and X::AdHoc in rakudo, so this
-        // satisfies both `~~ X::Comp` (misc2.t:326-329) and `~~ X::AdHoc`
-        // (S06-signature/definite-return.t "even a Failure").
-        err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Comp::AdHoc"),
-            attrs,
-        )));
-        err
+}
+
+pub(super) fn validate_callable_param_return_redeclaration(
+    param_defs: &[ParamDef],
+) -> Result<(), RuntimeError> {
+    for pd in param_defs {
+        // Only the Signature-LITERAL spelling `&b:(--> Bool)` declares a
+        // return type that can clash with the parameter's own constraint
+        // (`Int &b:(--> Bool)`, pinned by S06-signature/closure-parameters.t).
+        // The whitespace-separated `Callable &cb (Int --> Int)` is a
+        // sub-signature that raku accepts, and the parser records a
+        // `sub_signature` alongside the `code_signature` precisely so the
+        // two spellings stay distinguishable here.
+        if pd.type_constraint.is_some()
+            && pd.sub_signature.is_none()
+            && pd
+                .code_signature
+                .as_ref()
+                .is_some_and(|(_, ret)| ret.is_some())
+        {
+            return Err(RuntimeError::new(
+                "X::Redeclaration: only one way of specifying sub-signature return type allowed",
+            ));
+        }
     }
-    pub(super) fn body_contains_non_nil_return(stmts: &[Stmt]) -> bool {
-        crate::opcode::body_contains_non_nil_return(stmts)
+    Ok(())
+}
+
+pub(super) fn is_stub_routine_body(body: &[Stmt]) -> bool {
+    let filtered: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
+    filtered.len() == 1
+        && matches!(
+            filtered[0],
+            Stmt::Expr(Expr::Call { name, .. })
+                if crate::ast::stub::is_marker(name.as_str())
+        )
+}
+
+fn is_stub_method_def(def: &MethodDef) -> bool {
+    is_stub_routine_body(&def.body)
+}
+
+/// Methods every object inherits from `Mu`/`Any` and therefore always
+/// responds to, so a role requirement of this name is satisfied even when
+/// the composing class does not define it (rakudo satisfies a `method new
+/// {...}` role stub with the inherited `Mu.new`). Mirrors the universal-set
+/// in `value_can_method`; kept to the object-protocol / coercion defaults
+/// that a bare class genuinely provides.
+fn is_universal_object_method(method_name: &str) -> bool {
+    matches!(
+        method_name,
+        "new"
+            | "bless"
+            | "CREATE"
+            | "clone"
+            | "defined"
+            | "Bool"
+            | "so"
+            | "not"
+            | "gist"
+            | "raku"
+            | "perl"
+            | "Str"
+            | "item"
+            | "self"
+            | "sink"
+            | "WHAT"
+            | "WHICH"
+            | "WHERE"
+            | "HOW"
+            | "WHY"
+            | "VAR"
+            | "DEFINITE"
+            | "isa"
+            | "does"
+            | "can"
+            | "ACCEPTS"
+    )
+}
+
+/// Remove duplicate method candidates that are the *same* underlying
+/// definition reaching a class through multiple composition paths (a role
+/// diamond). Identity is the method body's `Arc` pointer plus its positional
+/// signature (see the body comment for why), keeping the first occurrence.
+/// Genuinely-distinct definitions own separate allocations and are preserved,
+/// so a same-name-different-role conflict is still detected.
+fn dedup_method_candidates(defs: &mut Vec<MethodDef>) {
+    // A method reaching the class through multiple composition paths (a role
+    // diamond) is the *same* `MethodDef` cloned once per path, so all its
+    // clones share the same `body` Arc allocation. Deduplicate by that
+    // pointer identity, paired with the positional signature: two
+    // genuinely-distinct definitions own separate allocations and survive
+    // (`multi method f(Int)` twice, or `::?ROLE:U:` vs `:D:` differing only by
+    // invocant), and the same parametric role composed at two different type
+    // arguments (`does R[Str] does R[Int]`) shares the body Arc but keeps a
+    // distinct signature, so it survives too -- only a true diamond duplicate
+    // (same body *and* same signature) is collapsed.
+    let mut seen: std::collections::HashSet<(*const Vec<Stmt>, Vec<String>)> =
+        std::collections::HashSet::new();
+    defs.retain(|def| {
+        seen.insert((
+            std::sync::Arc::as_ptr(&def.body),
+            method_positional_signature(def),
+        ))
+    });
+}
+
+pub(super) fn method_positional_signature(def: &MethodDef) -> Vec<String> {
+    def.param_defs
+        .iter()
+        // The invocant is implicit and not part of the positional signature
+        // for role/stub conformance: a method whose only difference from a
+        // stub is a typed invocant marker (`method !foo(A:D:)` vs the stub
+        // `method !foo`) still satisfies it.
+        .filter(|pd| !pd.is_invocant)
+        .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
+        .map(|pd| {
+            if pd.slurpy {
+                format!("*{}", pd.type_constraint.as_deref().unwrap_or("Any"))
+            } else {
+                // `@value` / `%value` select on Positional / Associative:
+                // they are not the same candidate as an untyped `$value`.
+                let container = match pd.name.chars().next() {
+                    Some(sigil @ ('@' | '%')) => sigil.to_string(),
+                    _ => String::new(),
+                };
+                format!(
+                    "{container}{}",
+                    pd.type_constraint.as_deref().unwrap_or("Any")
+                )
+            }
+        })
+        .collect()
+}
+
+pub(super) fn method_signatures_match(required: &MethodDef, candidate: &MethodDef) -> bool {
+    // Delegation methods can satisfy any stub requirement since they
+    // transparently forward all arguments to the delegate.
+    if candidate.delegation.is_some() {
+        return required.is_private == candidate.is_private;
     }
+    if method_positional_signature(required)
+        != method_positional_signature(candidate)
+        || required.is_private != candidate.is_private
+    {
+        return false;
+    }
+    // A literal positional parameter is part of a multi candidate's
+    // dispatch signature. `multi method f(Str) { ... }` is not satisfied
+    // by `multi method f("") { ... }`, and the latter must not be counted
+    // as a second implementation of the former's role requirement. The
+    // positional type signature above deliberately omits literals for
+    // diagnostics and role ancestry, so compare them here where candidate
+    // applicability matters.
+    if required.is_multi && candidate.is_multi {
+        let positionals = |def: &MethodDef| -> Vec<Option<Value>> {
+            def.param_defs
+                .iter()
+                .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
+                .map(|pd| pd.literal_value.as_ref().map(|lit| lit.to_value()))
+                .collect()
+        };
+        if positionals(required) != positionals(candidate) {
+            return false;
+        }
+        // A `where` clause is part of the dispatch signature as well:
+        // `multi method f(Str $s where 'A')` and a composing class's
+        // `multi method f(Str $s where 'B')` are distinct candidates, so
+        // the class's one must not replace the role's (every
+        // `choose-transition(Str $stateID where $_ ~~ '...')` state of
+        // DSL::FiniteStateMachines' roles was dropped that way). The
+        // clauses are compared by their AST's hash.
+        let where_clauses = |def: &MethodDef| -> Vec<Option<u64>> {
+            def.param_defs
+                .iter()
+                .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
+                .map(|pd| {
+                    pd.where_constraint.as_ref().map(|expr| {
+                        use std::hash::{Hash, Hasher};
+                        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                        expr.hash(&mut hasher);
+                        hasher.finish()
+                    })
+                })
+                .collect()
+        };
+        if where_clauses(required) != where_clauses(candidate) {
+            return false;
+        }
+        // Named parameters are part of a multi's dispatch signature too:
+        // a composing class's `multi method set(:$b!)` must not replace
+        // the role's `multi method set(:$ip!)` (IP::Addr's handler role).
+        let named_signature = |def: &MethodDef| -> Vec<(String, Option<String>, bool)> {
+            let mut named: Vec<_> = def
+                .param_defs
+                .iter()
+                .filter(|pd| pd.named)
+                .map(|pd| (pd.name.clone(), pd.type_constraint.clone(), pd.required))
+                .collect();
+            named.sort();
+            named
+        };
+        if named_signature(required) != named_signature(candidate) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The invocant parameter's type constraint (`::?CLASS:U`, `Foo:D`, ...),
+/// already resolved to a concrete class name by composition time. `None`
+/// when the method declares no explicit invocant type (the common case).
+fn invocant_type_constraint(def: &MethodDef) -> Option<&str> {
+    def.param_defs
+        .iter()
+        .find(|pd| pd.is_invocant)
+        .and_then(|pd| pd.type_constraint.as_deref())
+}
+
+/// [`method_signatures_match`], but ALSO requires the invocant's own
+/// type constraint to match. Used only to decide whether a class's own
+/// multi candidate genuinely re-declares (and so should replace) a
+/// same-named multi candidate composed from a role — unlike stub
+/// satisfaction, where an invocant type marker is deliberately ignored,
+/// two multi candidates that differ only in an invocant definedness
+/// smiley (`::?CLASS:U:` vs `::?CLASS:D:`) are distinct dispatch
+/// candidates, not the same one under a different spelling (#8119): a
+/// role's `:U:`-invocant candidate and a composing class's own
+/// `:D:`-invocant candidate must both survive composition.
+fn method_signatures_match_with_invocant(required: &MethodDef, candidate: &MethodDef) -> bool {
+    method_signatures_match(required, candidate)
+        && (!required.is_multi
+            || !candidate.is_multi
+            || invocant_type_constraint(required)
+                == invocant_type_constraint(candidate))
+}
+
+/// The definedness smiley on a method's invocant (`::?ROLE:U:` -> `U`),
+/// or `None` when it carries none.
+///
+/// This is the part of an invocant constraint that is comparable ACROSS
+/// owners. The type-name part is not: composition rewrites `::?CLASS` /
+/// `::?ROLE` to whichever type is composing, so a parent role's candidate
+/// and a child's always disagree on it even when one genuinely replaces
+/// the other. Only the smiley says "these two select on different
+/// invocants and are therefore distinct candidates".
+pub(super) fn invocant_definedness(def: &MethodDef) -> Option<char> {
+    let constraint = invocant_type_constraint(def)?;
+    match constraint.rsplit_once(':') {
+        Some((_, "U")) => Some('U'),
+        Some((_, "D")) => Some('D'),
+        _ => None,
+    }
+}
+
+/// [`method_signatures_match`], but ALSO requires the two candidates
+/// to select on the same invocant definedness — see
+/// [`invocant_definedness`] for why only the smiley is compared.
+/// A child role that overrides one half of a `:U:`/`:D:` pair leaves the
+/// other half alone.
+pub(super) fn method_signatures_match_with_invocant_definedness(
+    required: &MethodDef,
+    candidate: &MethodDef,
+) -> bool {
+    method_signatures_match(required, candidate)
+        && (!required.is_multi
+            || !candidate.is_multi
+            || invocant_definedness(required) == invocant_definedness(candidate))
+}
+
+/// Whether a stub takes no positional arguments, so an attribute's
+/// accessor can satisfy it. An explicit invocant (`method r(::?ROLE:D:)`)
+/// is not a positional argument (#9727).
+fn stub_is_nullary(def: &MethodDef) -> bool {
+    def.param_defs.iter().all(|pd| {
+        pd.named || pd.slurpy || pd.is_invocant
+    })
+}
+
+/// A routine whose signature already pins the return value (`--> Nil`,
+/// `--> 42`, `--> "foo"`) may not also `return` an argument. Raku rejects
+/// this at compile time with an X::Comp::AdHoc carrying the offending value
+/// in its `payload`. `spec` is the verbatim return-type source (e.g. `Nil`,
+/// `42`, `"foo"`).
+pub(super) fn malformed_return_value_compile_error(spec: &str) -> RuntimeError {
+    let message = format!(
+        "No return arguments allowed when return value {} is already specified in the signature",
+        spec.trim()
+    );
+    let mut err = RuntimeError::new(message.to_string());
+    err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    attrs.insert("payload".to_string(), Value::str(message.to_string()));
+    // X::Comp::AdHoc does both X::Comp and X::AdHoc in rakudo, so this
+    // satisfies both `~~ X::Comp` (misc2.t:326-329) and `~~ X::AdHoc`
+    // (S06-signature/definite-return.t "even a Failure").
+    err.exception = Some(Box::new(Value::make_instance(
+        Symbol::intern("X::Comp::AdHoc"),
+        attrs,
+    )));
+    err
+}
+
+pub(super) fn body_contains_non_nil_return(stmts: &[Stmt]) -> bool {
+    crate::opcode::body_contains_non_nil_return(stmts)
 }

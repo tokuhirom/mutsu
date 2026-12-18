@@ -127,7 +127,7 @@ impl Interpreter {
             // The stage holds every arity of the name (its tiers are built
             // over all of them); one that cannot take this many positionals
             // never binds, so it needs no step.
-            if !has_named && Self::arity_excludes(def, args.len()) {
+            if !has_named && arity_excludes(def, args.len()) {
                 continue;
             }
             // The key records every named argument's name, so a candidate
@@ -135,7 +135,7 @@ impl Interpreter {
             // binds, whatever its other constraints read (Array::Sorted::Util's
             // `inserts(\haystack, $needle, NotFound :$pos!)` beside the
             // `:&cmp`/`:$force` candidate, #15786).
-            if Self::required_named_unsupplied(def, args) {
+            if required_named_unsupplied(def, args) {
                 continue;
             }
             // A placeholder-signature block (`params` of `^a` with no
@@ -229,68 +229,15 @@ impl Interpreter {
                         // (`multi_arg_type_keys`), so its verdict is the
                         // key's (Array::Sorted::Util's `array[str] $a`
                         // candidates, #15786).
-                        (!tc.contains('[') || Self::is_native_array_constraint(tc))
+                        (!tc.contains('[') || is_native_array_constraint(tc))
                             && !self.type_constraint_is_value_dependent(tc)
                             && self.try_resolved_type_capture_name(tc).is_none()
                     })
             })
     }
 
-    /// Whether `tc` names a native array type, `array[T]` with a native
-    /// element type `T` (a `:D`/`:U` smiley allowed): an argument matches
-    /// it only through its own declared native-array type.
-    // Cost: O(n), n = the constraint's length.
-    fn is_native_array_constraint(tc: &str) -> bool {
-        let tc = tc
-            .strip_suffix(":D")
-            .or_else(|| tc.strip_suffix(":U"))
-            .unwrap_or(tc);
-        tc.strip_prefix("array[")
-            .and_then(|rest| rest.strip_suffix(']'))
-            .is_some_and(crate::native_types::is_core_native_type_name)
-    }
 
-    /// Whether `def` has a required named parameter (a plain `:$name!`,
-    /// `:@name!`, `:%name!` or `:&name!`, no alias) that no named argument
-    /// in `args` supplies: such a candidate never binds this call.
-    // Cost: O(p·a), p = parameters, a = arguments.
-    fn required_named_unsupplied(def: &FunctionDef, args: &[Value]) -> bool {
-        def.param_defs.iter().any(|pd| {
-            pd.named
-                && pd.required
-                && !pd.slurpy
-                && !pd.double_slurpy
-                && !pd.named_alias
-                && pd.sub_signature.is_none()
-                && !args.iter().any(|arg| {
-                    let arg = arg.unwrap_varref();
-                    matches!(arg.view(), ValueView::Pair(key, _)
-                        if Self::named_arg_consumed(std::slice::from_ref(pd), key))
-                })
-        })
-    }
 
-    /// Whether `def` cannot bind `positionals` positional arguments (and no
-    /// named ones): it requires more, or takes fewer and has no slurpy.
-    // Cost: O(p), p = parameters of `def`.
-    fn arity_excludes(def: &FunctionDef, positionals: usize) -> bool {
-        // A placeholder-signature block is matched on `params` instead.
-        if def.param_defs.is_empty() && !def.params.is_empty() {
-            return false;
-        }
-        let mut count = 0usize;
-        let mut required = 0usize;
-        for p in def.param_defs.iter().filter(|p| !p.named) {
-            if p.slurpy || p.double_slurpy || p.is_variadic() {
-                return required > positionals;
-            }
-            count += 1;
-            if !(p.optional_marker || p.default.is_some()) {
-                required += 1;
-            }
-        }
-        required > positionals || count < positionals
-    }
 
     /// Answer every key-decided check of one candidate now, and list the
     /// value checks left. `None` when a constraint still needs resolving
@@ -503,4 +450,60 @@ impl Interpreter {
         }
         Ok(true)
     }
+}
+
+/// Whether `tc` names a native array type, `array[T]` with a native
+/// element type `T` (a `:D`/`:U` smiley allowed): an argument matches
+/// it only through its own declared native-array type.
+// Cost: O(n), n = the constraint's length.
+fn is_native_array_constraint(tc: &str) -> bool {
+    let tc = tc
+        .strip_suffix(":D")
+        .or_else(|| tc.strip_suffix(":U"))
+        .unwrap_or(tc);
+    tc.strip_prefix("array[")
+        .and_then(|rest| rest.strip_suffix(']'))
+        .is_some_and(crate::native_types::is_core_native_type_name)
+}
+
+/// Whether `def` has a required named parameter (a plain `:$name!`,
+/// `:@name!`, `:%name!` or `:&name!`, no alias) that no named argument
+/// in `args` supplies: such a candidate never binds this call.
+// Cost: O(p·a), p = parameters, a = arguments.
+fn required_named_unsupplied(def: &FunctionDef, args: &[Value]) -> bool {
+    def.param_defs.iter().any(|pd| {
+        pd.named
+            && pd.required
+            && !pd.slurpy
+            && !pd.double_slurpy
+            && !pd.named_alias
+            && pd.sub_signature.is_none()
+            && !args.iter().any(|arg| {
+                let arg = arg.unwrap_varref();
+                matches!(arg.view(), ValueView::Pair(key, _)
+                    if crate::runtime::Interpreter::named_arg_consumed(std::slice::from_ref(pd), key))
+            })
+    })
+}
+
+/// Whether `def` cannot bind `positionals` positional arguments (and no
+/// named ones): it requires more, or takes fewer and has no slurpy.
+// Cost: O(p), p = parameters of `def`.
+fn arity_excludes(def: &FunctionDef, positionals: usize) -> bool {
+    // A placeholder-signature block is matched on `params` instead.
+    if def.param_defs.is_empty() && !def.params.is_empty() {
+        return false;
+    }
+    let mut count = 0usize;
+    let mut required = 0usize;
+    for p in def.param_defs.iter().filter(|p| !p.named) {
+        if p.slurpy || p.double_slurpy || p.is_variadic() {
+            return required > positionals;
+        }
+        count += 1;
+        if !(p.optional_marker || p.default.is_some()) {
+            required += 1;
+        }
+    }
+    required > positionals || count < positionals
 }

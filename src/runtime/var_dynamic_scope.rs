@@ -103,7 +103,7 @@ impl Interpreter {
     /// of the dynamic chain for `DYNAMIC::`).
     // Cost: as `is_var_dynamic`.
     pub(crate) fn is_var_dynamic_in(&self, env: &crate::env::Env, name: &str) -> bool {
-        let bare = Self::normalize_var_meta_name(name);
+        let bare = crate::runtime::runtime_var_meta::normalize_var_meta_name(name);
         if matches!(bare, "_" | "/" | "!") || bare.starts_with('*') {
             return self.is_var_dynamic(name);
         }

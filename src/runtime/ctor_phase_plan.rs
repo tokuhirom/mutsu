@@ -198,7 +198,7 @@ impl Interpreter {
         // Compile once at plan build instead of per construction.
         if def.compiled_code.is_none() {
             let dist = self.module.resolve_package_distribution(mro_class);
-            Self::compile_method_def_in_place_with_dist(&mut def, mro_class, dist);
+            crate::runtime::accessors_resolve::compile_method_def_in_place_with_dist(&mut def, mro_class, dist);
             def.compiled_code.as_ref()?;
         }
         Some(def)
@@ -315,7 +315,7 @@ impl Interpreter {
                 } => {
                     let attr_slots = match pinned {
                         Some(def) => attr_slots
-                            .get_or_init(|| Self::attr_slot_hint(*mro_sym, def, &cell.as_map()))
+                            .get_or_init(|| crate::vm::vm_attr_param_slots::attr_slot_hint(*mro_sym, def, &cell.as_map()))
                             .as_ref(),
                         None => None,
                     };

@@ -103,8 +103,8 @@ impl Interpreter {
             // value — see `closures_created`.
             let closure_escaped = cf.code.closures_name_inner_routines
                 && self.closures_created != closures_created_before;
-            let skip_restore =
-                closure_escaped || matches!(&r, Ok(v) if Self::return_value_escapes_routine(v));
+            let skip_restore = closure_escaped
+                || matches!(&r, Ok(v) if crate::vm::vm_closure_build::return_value_escapes_routine(v));
             if !skip_restore {
                 self.restore_routine_registry(snapshot);
             }

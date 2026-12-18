@@ -67,15 +67,6 @@ fn to_i64(n: usize) -> i64 {
 }
 
 impl Interpreter {
-    /// Whether the routine forms of `map` / `grep` / `first` hand `source`
-    /// to the method form: a lazy pipe source, and a lazy `comb(Regex)`,
-    /// which the method form reads in one scan (`settle_regex_comb_seq`).
-    // Cost: O(1).
-    pub(crate) fn routes_to_method_form(source: &Value) -> bool {
-        Self::is_lazy_pipe_source(source)
-            || matches!(source.view(), ValueView::Seq(body)
-                if body.unpulled_iterator().is_some_and(|it| is_regex_comb_iterator(&it)))
-    }
 
     /// A lazy `comb(Regex)` Seq that `.map` / `.grep` is about to walk is
     /// read in one scan first: its matches have no side effects to pace, and
@@ -181,7 +172,7 @@ impl Interpreter {
             };
             left = if pos.is_some() { left - spans.len() } else { 0 };
             batch = want;
-            let mut found = Self::char_span_strs(&text, &spans);
+            let mut found = crate::runtime::methods_dispatch_match::char_span_strs(&text, &spans);
             let rest = found.split_off(need.min(found.len()));
             out.extend(found);
             buf = Value::array(rest);
@@ -197,4 +188,14 @@ impl Interpreter {
         }
         Ok(out)
     }
+}
+
+/// Whether the routine forms of `map` / `grep` / `first` hand `source`
+/// to the method form: a lazy pipe source, and a lazy `comb(Regex)`,
+/// which the method form reads in one scan (`settle_regex_comb_seq`).
+// Cost: O(1).
+pub(crate) fn routes_to_method_form(source: &Value) -> bool {
+    crate::runtime::Interpreter::is_lazy_pipe_source(source)
+        || matches!(source.view(), ValueView::Seq(body)
+            if body.unpulled_iterator().is_some_and(|it| is_regex_comb_iterator(&it)))
 }

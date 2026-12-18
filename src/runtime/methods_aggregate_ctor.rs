@@ -81,7 +81,7 @@ impl Interpreter {
             let seed = Self::native_fill_for_constraint(
                 type_args.as_ref().and_then(|ta| ta.first()).map(|s| &**s),
             );
-            let mut shaped = Self::make_shaped_array_seeded(&dims, &seed)?;
+            let mut shaped = crate::runtime::methods_signature_shaped::make_shaped_array_seeded(&dims, &seed)?;
             if let Some(ref data_val) = data
                 && let Some(source_shape) = crate::runtime::utils::shaped_array_shape(data_val)
                 && source_shape != dims
@@ -372,19 +372,6 @@ impl Interpreter {
         Ok(result)
     }
 
-    // Cost: O(n), n = total number of nested items.
-    /// Append `items` to `out`, recursively expanding plain `List` items (the
-    /// way a `*@` slurpy flattens); itemized lists and real Arrays stay whole.
-    pub(crate) fn extend_flatten_plain_lists(out: &mut Vec<Value>, items: Vec<Value>) {
-        for item in items {
-            match item.view() {
-                ValueView::Array(inner, crate::value::ArrayKind::List) => {
-                    Self::extend_flatten_plain_lists(out, inner.to_vec());
-                }
-                _ => out.push(item),
-            }
-        }
-    }
 
     /// Construct a `Hash`/`Map` from `.new` arguments.
     ///
@@ -453,7 +440,7 @@ impl Interpreter {
             } else {
                 // `*@args` flattens nested non-itemized Lists too, so
                 // `Hash.new(((0,1),(1,2)))` is `{0 => 1, 1 => 2}`.
-                Self::extend_flatten_plain_lists(&mut flat, Self::value_to_list(arg));
+                extend_flatten_plain_lists(&mut flat, Self::value_to_list(arg));
             }
         }
         let mut map = ValueMap::default();
@@ -645,6 +632,20 @@ impl Interpreter {
             }
             "Hash" | "Map" => Some(self.try_native_hash_construct(class_name, &type_args, args)),
             _ => None,
+        }
+    }
+}
+
+// Cost: O(n), n = total number of nested items.
+/// Append `items` to `out`, recursively expanding plain `List` items (the
+/// way a `*@` slurpy flattens); itemized lists and real Arrays stay whole.
+pub(crate) fn extend_flatten_plain_lists(out: &mut Vec<Value>, items: Vec<Value>) {
+    for item in items {
+        match item.view() {
+            ValueView::Array(inner, crate::value::ArrayKind::List) => {
+                extend_flatten_plain_lists(out, inner.to_vec());
+            }
+            _ => out.push(item),
         }
     }
 }

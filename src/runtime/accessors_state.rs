@@ -19,7 +19,7 @@ impl Interpreter {
                 if let Some(def) = self.resolve_proto_function(&name.resolve()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
-                if let Some(arity) = Self::inferred_operator_arity(&name.resolve()) {
+                if let Some(arity) = crate::runtime::accessors::inferred_operator_arity(&name.resolve()) {
                     let params = (0..arity).map(|i| format!("arg{}", i)).collect();
                     return (params, Vec::new());
                 }
@@ -346,29 +346,7 @@ impl Interpreter {
 
 
 
-    /// The wrap dispatch frame key of `value`, a wrapped routine (0 for
-    /// anything else): [`Self::wrap_frame_id`].
-    // Cost: O(1).
-    pub(crate) fn wrapped_sub_value_id(value: &Value) -> u64 {
-        match Self::unwrap_callable_mixin(value.clone()).view() {
-            ValueView::Sub(data) => Self::wrap_frame_id(&data),
-            _ => 0,
-        }
-    }
 
-    /// What the wrap dispatch frame of routine `data` is keyed by: its `Sub`
-    /// id, or, for a multi family's dispatcher (a fresh `Sub` for each
-    /// `&name` mention), its family cell, tagged in the top bit so it cannot
-    /// meet a `Sub` id.
-    // Cost: O(1).
-    pub(crate) fn wrap_frame_id(data: &crate::value::SubData) -> u64 {
-        if data.env.contains_key("__mutsu_multi_dispatch_name")
-            && crate::runtime::dispatch_state::handle_routine_name(data).is_none()
-        {
-            return (data.routine_cell.key() as u64) | (1 << 63);
-        }
-        data.id
-    }
 
     /// Whether the routine a call spelled `name` reaches currently carries a
     /// wrapper.
@@ -629,7 +607,7 @@ impl Interpreter {
         // them grows with what the program runs rather than with what it says,
         // and memoizing would be a table that only ever gets bigger.
         MetaNs::SharedState.owned_key_from_parts(&[
-            &crate::runtime::Interpreter::normalize_state_key(&Self::state_key_display(scoped_key)),
+            &crate::runtime::runtime_class_query::normalize_state_key(&Self::state_key_display(scoped_key)),
         ])
     }
 
@@ -1222,33 +1200,11 @@ impl Interpreter {
         reg.classes.get(class_name).is_some_and(|cd| {
             cd.mro
                 .iter()
-                .any(|c| Self::is_metamodel_class_name(c.as_str()))
-                || cd.parents.iter().any(|c| Self::is_metamodel_class_name(c))
+                .any(|c| is_metamodel_class_name(c.as_str()))
+                || cd.parents.iter().any(|c| is_metamodel_class_name(c))
         })
     }
 
-    /// Name of a builtin metamodel class a user HOW can inherit from.
-    pub(crate) fn is_metamodel_class_name(name: &str) -> bool {
-        matches!(
-            name,
-            "Metamodel::ClassHOW"
-                | "Metamodel::GrammarHOW"
-                // A role metaclass is subclassed by exactly the same protocol
-                // (`class BundleHOW is Metamodel::ParametricRoleHOW { method
-                // new_type(|) { ... callsame ... } }` — Test::Async), so its
-                // subclasses need the metamodel dispatch frame too or
-                // `callsame` cannot reach the native metamethod.
-                | "Metamodel::ParametricRoleHOW"
-                // A subset metaclass too: `callwith`/`nextwith` from a
-                // `new_type` override reaches the native subset-minting
-                // `new_type` (#16347).
-                | "Metamodel::SubsetHOW"
-                | "Perl6::Metamodel::SubsetHOW"
-                | "Perl6::Metamodel::ClassHOW"
-                | "Perl6::Metamodel::GrammarHOW"
-                | "Perl6::Metamodel::ParametricRoleHOW"
-        )
-    }
 
     /// Push the samewith context for a method dispatch, plus a metamodel
     /// dispatch context when the receiver is a user-defined HOW class (so
@@ -1656,6 +1612,53 @@ impl Interpreter {
 
 
 
+}
+
+/// The wrap dispatch frame key of `value`, a wrapped routine (0 for
+/// anything else): [`wrap_frame_id`].
+// Cost: O(1).
+pub(crate) fn wrapped_sub_value_id(value: &Value) -> u64 {
+    match crate::runtime::Interpreter::unwrap_callable_mixin(value.clone()).view() {
+        ValueView::Sub(data) => wrap_frame_id(&data),
+        _ => 0,
+    }
+}
+
+/// What the wrap dispatch frame of routine `data` is keyed by: its `Sub`
+/// id, or, for a multi family's dispatcher (a fresh `Sub` for each
+/// `&name` mention), its family cell, tagged in the top bit so it cannot
+/// meet a `Sub` id.
+// Cost: O(1).
+pub(crate) fn wrap_frame_id(data: &crate::value::SubData) -> u64 {
+    if data.env.contains_key("__mutsu_multi_dispatch_name")
+        && crate::runtime::dispatch_state::handle_routine_name(data).is_none()
+    {
+        return (data.routine_cell.key() as u64) | (1 << 63);
+    }
+    data.id
+}
+
+/// Name of a builtin metamodel class a user HOW can inherit from.
+pub(crate) fn is_metamodel_class_name(name: &str) -> bool {
+    matches!(
+        name,
+        "Metamodel::ClassHOW"
+            | "Metamodel::GrammarHOW"
+            // A role metaclass is subclassed by exactly the same protocol
+            // (`class BundleHOW is Metamodel::ParametricRoleHOW { method
+            // new_type(|) { ... callsame ... } }` — Test::Async), so its
+            // subclasses need the metamodel dispatch frame too or
+            // `callsame` cannot reach the native metamethod.
+            | "Metamodel::ParametricRoleHOW"
+            // A subset metaclass too: `callwith`/`nextwith` from a
+            // `new_type` override reaches the native subset-minting
+            // `new_type` (#16347).
+            | "Metamodel::SubsetHOW"
+            | "Perl6::Metamodel::SubsetHOW"
+            | "Perl6::Metamodel::ClassHOW"
+            | "Perl6::Metamodel::GrammarHOW"
+            | "Perl6::Metamodel::ParametricRoleHOW"
+    )
 }
 
 impl crate::runtime::control_state::ControlState {

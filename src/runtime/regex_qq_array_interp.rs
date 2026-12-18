@@ -48,7 +48,7 @@ impl Interpreter {
                     ValueView::Slip(items) => join_str(items.iter()),
                     _ => value.to_string_value(),
                 };
-                Self::push_value_as_regex_pattern(&Value::str(joined), out);
+                crate::runtime::regex_parse_modifier::push_value_as_regex_pattern(&Value::str(joined), out);
                 Some(j + 2)
             }
             // A subscripted `@a[0]` / `@a{'k'}` or a `"@a.join(',')"` call is
@@ -322,7 +322,7 @@ thread_local! {
 
 impl Interpreter {
     /// Evaluate a `"..."` atom's compiled qq thunk for a scope install and
-    /// mark it active until the matching [`Self::end_regex_qq_thunk`].
+    /// mark it active until the matching [`crate::runtime::regex_qq_array_interp::end_regex_qq_thunk`].
     /// Returns the string result, or `None` (nothing marked) when the thunk
     /// throws — the pre-pass then falls back to its own reading of the atom.
     // Cost: O(a) plus the thunk's own run, a = active thunks (nesting depth).
@@ -345,12 +345,13 @@ impl Interpreter {
         Some(result)
     }
 
-    /// Undo one [`Self::eval_regex_qq_thunk`] (installs nest strictly, so
-    /// the innermost entry is the one being uninstalled).
-    // Cost: O(1).
-    pub(crate) fn end_regex_qq_thunk() {
-        ACTIVE_REGEX_QQ.with(|a| a.borrow_mut().pop());
-    }
+}
+
+/// Undo one [`crate::runtime::Interpreter::eval_regex_qq_thunk`] (installs nest strictly, so
+/// the innermost entry is the one being uninstalled).
+// Cost: O(1).
+pub(crate) fn end_regex_qq_thunk() {
+    ACTIVE_REGEX_QQ.with(|a| a.borrow_mut().pop());
 }
 
 fn join_str<'a>(items: impl Iterator<Item = &'a Value>) -> String {

@@ -26,7 +26,7 @@ pub(crate) fn promise_source_events(shared: &SharedPromise) -> SupplyReceiver {
     shared.on_resolve(Box::new(move |status, result, _output, _stderr| {
         if status == "Broken" {
             let _ = tx.send(SupplyEvent::Quit(
-                crate::runtime::Interpreter::promise_cause_value(result),
+                crate::runtime::promise_errors::promise_cause_value(result),
             ));
         } else {
             let _ = tx.send(SupplyEvent::Emit(result));

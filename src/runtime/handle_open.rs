@@ -270,7 +270,7 @@ impl Interpreter {
         {
             let fd = self.with_handle_mut(handle_value, |state| Ok(state.raw_fd()))?;
             let Some(fd) = fd else {
-                return Ok(Self::io_lock_failure(
+                return Ok(io_lock_failure(
                     "Cannot lock a handle with no file descriptor",
                 ));
             };
@@ -294,7 +294,7 @@ impl Interpreter {
                 if err.raw_os_error() == Some(libc::EINTR) {
                     continue;
                 }
-                return Ok(Self::io_lock_failure(&format!(
+                return Ok(io_lock_failure(&format!(
                     "Could not obtain a lock on the file: {err}"
                 )));
             }
@@ -331,20 +331,6 @@ impl Interpreter {
         Ok(Value::TRUE)
     }
 
-    /// Build a `Failure` carrying an `X::IO::Lock` exception (returned, not
-    /// thrown — `.lock` soft-fails so callers can `~~ Failure` test it).
-    ///
-    /// Advisory record locks are `fcntl`-only, so only the unix build ever
-    /// reports a lock failure this way; elsewhere `.lock` refuses outright.
-    #[cfg(unix)]
-    fn io_lock_failure(message: &str) -> Value {
-        let mut ex_attrs = HashMap::new();
-        ex_attrs.insert("message".to_string(), Value::str_from(message));
-        let ex = Value::make_instance(Symbol::intern("X::IO::Lock"), ex_attrs);
-        let mut failure_attrs = HashMap::new();
-        failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
-    }
 
     pub(super) fn handle_eof_value(&mut self, handle_value: &Value) -> Result<bool, RuntimeError> {
         self.with_handle_mut(handle_value, |state| state.eof())
@@ -439,9 +425,9 @@ impl Interpreter {
                     "bin" => bin = truthy,
                     "chomp" => chomp = truthy,
                     "create" => create = truthy,
-                    "nl-in" => nl_in = Some(Self::parse_nl_in_value(value)),
+                    "nl-in" => nl_in = Some(crate::runtime::handle_io::parse_nl_in_value(value)),
                     "nl-out" => nl_out = Some(value.to_string_value()),
-                    "out-buffer" => out_buffer = Self::parse_out_buffer_size(value),
+                    "out-buffer" => out_buffer = crate::runtime::handle_io::parse_out_buffer_size(value),
                     "enc" => enc = Some(value.to_string_value()),
                     "mode" => {
                         // :mode<ro> = read-only, :mode<wo> = write-only, :mode<rw> = read-write
@@ -469,7 +455,7 @@ impl Interpreter {
             append,
             bin,
             chomp,
-            Self::normalize_line_separators(
+            crate::runtime::handle_io::normalize_line_separators(
                 nl_in.unwrap_or_else(|| self.io.default_line_separators()),
             ),
             out_buffer,
@@ -573,8 +559,8 @@ impl Interpreter {
         let mut state = IoHandleState {
             target: IoHandleTarget::File,
             mode,
-            path: Some(Self::stringify_path(display_path.unwrap_or(path))),
-            line_separators: Self::normalize_line_separators(line_separators),
+            path: Some(crate::runtime::io_env::stringify_path(display_path.unwrap_or(path))),
+            line_separators: crate::runtime::handle_io::normalize_line_separators(line_separators),
             line_chomp,
             encoding: if bin {
                 "bin".to_string()
@@ -627,6 +613,21 @@ impl Interpreter {
         let id = self.io.insert_handle_state(state);
         Ok(self.make_handle_instance_with_bin(id, bin))
     }
+}
+
+/// Build a `Failure` carrying an `X::IO::Lock` exception (returned, not
+/// thrown — `.lock` soft-fails so callers can `~~ Failure` test it).
+///
+/// Advisory record locks are `fcntl`-only, so only the unix build ever
+/// reports a lock failure this way; elsewhere `.lock` refuses outright.
+#[cfg(unix)]
+fn io_lock_failure(message: &str) -> Value {
+    let mut ex_attrs = HashMap::new();
+    ex_attrs.insert("message".to_string(), Value::str_from(message));
+    let ex = Value::make_instance(Symbol::intern("X::IO::Lock"), ex_attrs);
+    let mut failure_attrs = HashMap::new();
+    failure_attrs.insert("exception".to_string(), ex);
+    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
 }
 
 /// errno of an invalid argument (a negative target position), as `lseek` reports it.

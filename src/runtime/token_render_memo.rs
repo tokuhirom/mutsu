@@ -27,36 +27,34 @@ thread_local! {
 /// starts over rather than grow without bound.
 const MAX_ENTRIES: usize = 1024;
 
-impl Interpreter {
-    /// The instantiated literal of `def` when its rendering is a pure
-    /// function of that text (see the module docs), else `None`.
-    // Cost: O(|pattern|) to instantiate the literal.
-    pub(super) fn static_token_source(def: &FunctionDef, arg_values: &[Value]) -> Option<String> {
-        if !arg_values.is_empty()
-            || !def.params.is_empty()
-            || !def.param_defs.is_empty()
-            || def.body.len() != 1
-        {
-            return None;
+/// The instantiated literal of `def` when its rendering is a pure
+/// function of that text (see the module docs), else `None`.
+// Cost: O(|pattern|) to instantiate the literal.
+pub(super) fn static_token_source(def: &FunctionDef, arg_values: &[Value]) -> Option<String> {
+    if !arg_values.is_empty()
+        || !def.params.is_empty()
+        || !def.param_defs.is_empty()
+        || def.body.len() != 1
+    {
+        return None;
+    }
+    crate::runtime::Interpreter::token_pattern_from_def(def)
+}
+
+/// The pattern `source` rendered to, if it was rendered before.
+// Cost: O(|source|), one hash probe and a copy of the answer.
+pub(super) fn rendered_token_pattern(source: &str) -> Option<String> {
+    RENDERED.with(|memo| memo.borrow().get(source).cloned())
+}
+
+/// Remember that `source` renders to `rendered`.
+// Cost: O(|source| + |rendered|).
+pub(super) fn remember_rendered_token_pattern(source: String, rendered: &str) {
+    RENDERED.with(|memo| {
+        let mut memo = memo.borrow_mut();
+        if memo.len() >= MAX_ENTRIES {
+            memo.clear();
         }
-        Self::token_pattern_from_def(def)
-    }
-
-    /// The pattern `source` rendered to, if it was rendered before.
-    // Cost: O(|source|), one hash probe and a copy of the answer.
-    pub(super) fn rendered_token_pattern(source: &str) -> Option<String> {
-        RENDERED.with(|memo| memo.borrow().get(source).cloned())
-    }
-
-    /// Remember that `source` renders to `rendered`.
-    // Cost: O(|source| + |rendered|).
-    pub(super) fn remember_rendered_token_pattern(source: String, rendered: &str) {
-        RENDERED.with(|memo| {
-            let mut memo = memo.borrow_mut();
-            if memo.len() >= MAX_ENTRIES {
-                memo.clear();
-            }
-            memo.insert(source, rendered.to_string());
-        });
-    }
+        memo.insert(source, rendered.to_string());
+    });
 }

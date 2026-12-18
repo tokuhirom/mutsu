@@ -256,7 +256,7 @@ pub(super) fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
         return std::cmp::Ordering::Greater;
     }
 
-    Interpreter::spaceship_ordering(left, right)
+    crate::vm::vm_comparison_order_ops::spaceship_ordering(left, right)
 }
 
 /// Get list elements from a value (Array, Seq, List, Slip, etc.)
@@ -311,46 +311,6 @@ fn value_to_i64(v: &Value) -> Option<i64> {
 }
 
 impl Interpreter {
-    /// A Str operand of a numeric comparison numifies exactly as `.Numeric`
-    /// does: `"0.1234567890123456789012345"` is the exact Rat, not an f64, so
-    /// `0.1234567890123456789012345 == "0.1234567890123456789012345"` holds
-    /// (Math::Root compares a 20 000-digit FatRat with a digit string). An
-    /// empty or blank string is 0. `None` for a non-Str operand.
-    ///
-    // Cost: O(c), c = chars of the string.
-    pub(super) fn numeric_comparison_operand(v: &Value) -> Result<Option<Value>, RuntimeError> {
-        if let Some(len) = range_numeric_len(v) {
-            return Ok(Some(len));
-        }
-        let ValueView::Str(s) = v.view() else {
-            return Ok(None);
-        };
-        let t = s.trim();
-        if t.is_empty() {
-            return Ok(Some(Value::int(0)));
-        }
-        crate::runtime::str_numeric::parse_raku_str_to_numeric(t)
-            .map(Some)
-            .ok_or_else(|| {
-                RuntimeError::new(format!(
-                    "X::Str::Numeric: Cannot convert string '{}' to a number",
-                    t
-                ))
-            })
-    }
-
-    pub(super) fn numeric_spaceship_ordering(
-        left: &Value,
-        right: &Value,
-    ) -> Result<std::cmp::Ordering, RuntimeError> {
-        let l = Self::numeric_comparison_operand(left)?;
-        let r = Self::numeric_comparison_operand(right)?;
-        Ok(Self::spaceship_ordering(
-            l.as_ref().unwrap_or(left),
-            r.as_ref().unwrap_or(right),
-        ))
-    }
-
     /// The full `infix:<==>` semantics, shared so that calling the operator as
     /// a routine — `&infix:<==>($a, $b)`, which is exactly what the real
     /// `Test.rakumod`'s `cmp-ok` does via `&CALLER::LEXICAL::("infix:<$op>")` —
@@ -489,8 +449,8 @@ impl Interpreter {
             };
             let (l, r) = (deref_allomorph_numeric(l), deref_allomorph_numeric(r));
             // A digit string compares at its exact value, not as an f64.
-            let l = Self::numeric_comparison_operand(&l)?.unwrap_or(l);
-            let r = Self::numeric_comparison_operand(&r)?.unwrap_or(r);
+            let l = numeric_comparison_operand(&l)?.unwrap_or(l);
+            let r = numeric_comparison_operand(&r)?.unwrap_or(r);
             // NaN is unordered: NaN == anything is always False
             if is_nan_value(&l) || is_nan_value(&r) {
                 return Ok(Value::FALSE);
@@ -839,6 +799,46 @@ impl Interpreter {
         let result = approx_f64(lr, rr) && im_ok;
         Ok(Value::truth(result))
     }
+}
+
+/// A Str operand of a numeric comparison numifies exactly as `.Numeric`
+/// does: `"0.1234567890123456789012345"` is the exact Rat, not an f64, so
+/// `0.1234567890123456789012345 == "0.1234567890123456789012345"` holds
+/// (Math::Root compares a 20 000-digit FatRat with a digit string). An
+/// empty or blank string is 0. `None` for a non-Str operand.
+///
+// Cost: O(c), c = chars of the string.
+pub(super) fn numeric_comparison_operand(v: &Value) -> Result<Option<Value>, RuntimeError> {
+    if let Some(len) = range_numeric_len(v) {
+        return Ok(Some(len));
+    }
+    let ValueView::Str(s) = v.view() else {
+        return Ok(None);
+    };
+    let t = s.trim();
+    if t.is_empty() {
+        return Ok(Some(Value::int(0)));
+    }
+    crate::runtime::str_numeric::parse_raku_str_to_numeric(t)
+        .map(Some)
+        .ok_or_else(|| {
+            RuntimeError::new(format!(
+                "X::Str::Numeric: Cannot convert string '{}' to a number",
+                t
+            ))
+        })
+}
+
+pub(super) fn numeric_spaceship_ordering(
+    left: &Value,
+    right: &Value,
+) -> Result<std::cmp::Ordering, RuntimeError> {
+    let l = numeric_comparison_operand(left)?;
+    let r = numeric_comparison_operand(right)?;
+    Ok(crate::vm::vm_comparison_order_ops::spaceship_ordering(
+        l.as_ref().unwrap_or(left),
+        r.as_ref().unwrap_or(right),
+    ))
 }
 
 /// A `Bag`/`Mix` replaced by its total weight (its `.Numeric`); any other

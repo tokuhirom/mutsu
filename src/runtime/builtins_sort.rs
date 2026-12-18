@@ -149,46 +149,47 @@ impl Interpreter {
         {
             return Ok(true);
         }
-        Err(Self::sort_ambiguous_error(args))
+        Err(sort_ambiguous_error(args))
     }
 
-    /// rakudo's `X::Multi::Ambiguous` for a `sort` call that binds both
-    /// `(&by, +values, *%_)` and `(+values, *%_)`, naming those candidates
-    /// as its core setting declares them.
-    // Cost: O(a + c), a = arguments, c = `sort` candidates.
-    fn sort_ambiguous_error(args: &[Value]) -> RuntimeError {
-        let tied = crate::builtins::rakudo_candidates::core_sub_candidates("sort")
-            .iter()
-            .filter(|c| c.signature.contains("+values"))
-            .map(|c| {
-                format!(
-                    "\n  {} from {} line {}",
-                    c.signature.trim_start_matches(':'),
-                    c.file,
-                    c.line
-                )
-            })
-            .collect::<String>();
-        // rakudo names each argument by its type, a named one by its pair
-        // (`sort(Block, Int, :k)`).
-        let profile = args
-            .iter()
-            .map(|arg| match arg.view() {
-                ValueView::Pair(key, value) if matches!(value.view(), ValueView::Bool(_)) => {
-                    format!(":{}{}", if value.truthy() { "" } else { "!" }, key)
-                }
-                _ => super::value_type_name(arg).to_string(),
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        let message = format!("Ambiguous call to 'sort({profile})'; these signatures all match:{tied}");
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Multi::Ambiguous"),
-            attrs,
-        )));
-        err
-    }
+}
+
+/// rakudo's `X::Multi::Ambiguous` for a `sort` call that binds both
+/// `(&by, +values, *%_)` and `(+values, *%_)`, naming those candidates
+/// as its core setting declares them.
+// Cost: O(a + c), a = arguments, c = `sort` candidates.
+fn sort_ambiguous_error(args: &[Value]) -> RuntimeError {
+    let tied = crate::builtins::rakudo_candidates::core_sub_candidates("sort")
+        .iter()
+        .filter(|c| c.signature.contains("+values"))
+        .map(|c| {
+            format!(
+                "\n  {} from {} line {}",
+                c.signature.trim_start_matches(':'),
+                c.file,
+                c.line
+            )
+        })
+        .collect::<String>();
+    // rakudo names each argument by its type, a named one by its pair
+    // (`sort(Block, Int, :k)`).
+    let profile = args
+        .iter()
+        .map(|arg| match arg.view() {
+            ValueView::Pair(key, value) if matches!(value.view(), ValueView::Bool(_)) => {
+                format!(":{}{}", if value.truthy() { "" } else { "!" }, key)
+            }
+            _ => super::value_type_name(arg).to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let message = format!("Ambiguous call to 'sort({profile})'; these signatures all match:{tied}");
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(Value::make_instance(
+        Symbol::intern("X::Multi::Ambiguous"),
+        attrs,
+    )));
+    err
 }

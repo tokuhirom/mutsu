@@ -65,7 +65,7 @@ impl Interpreter {
         if args.len() != param_defs.len()
             || !param_defs.iter().all(|pd| {
                 Self::is_simple_positional_param(pd)
-                    || (allow_type_only && pd.is_type_only() && Self::is_simple_positional_param_named(pd))
+                    || (allow_type_only && pd.is_type_only() && is_simple_positional_param_named(pd))
             })
             || args
                 .iter()
@@ -204,42 +204,43 @@ impl Interpreter {
     }
 
     pub(crate) fn is_simple_positional_param(pd: &ParamDef) -> bool {
-        !pd.name.starts_with("__") && Self::is_simple_positional_param_named(pd)
+        !pd.name.starts_with("__") && is_simple_positional_param_named(pd)
     }
 
-    /// [`Self::is_simple_positional_param`] without the check on the name's
-    /// `__` prefix.
-    fn is_simple_positional_param_named(pd: &ParamDef) -> bool {
-        // A scalar parameter's name carries no sigil (`$x` is `x`); `@`/`%`/`&`
-        // parameters and the synthetic `_capture` / `__type_only__` names do.
-        !pd.name.is_empty()
-            && !pd.name.starts_with(['@', '%', '&'])
-            && pd.name != "_capture"
-            && !pd.named
-            && !pd.slurpy
-            && !pd.double_slurpy
-            && !pd.onearg
-            && !pd.sigilless
-            && !pd.is_invocant
-            && !pd.optional_marker
-            && pd.default.is_none()
-            && pd.literal_value.is_none()
-            && pd.type_capture.is_none()
-            && pd.no_traits()
-            && pd.sub_signature.is_none()
-            && pd.outer_sub_signature.is_none()
-            && pd.code_signature.is_none()
-            && pd.shape_constraints.is_none()
-            && pd.type_constraint.as_deref().is_none_or(|tc| {
-                // A smiley, coercion, parameterization or `::` form keeps the
-                // general walk's handling of it.
-                !tc.is_empty() && !tc.contains([':', '(', '[', '{'])
-            })
-            && (pd.where_constraint.is_none()
-                || pd
-                    .code.chunks()
-                    .is_some_and(|chunks| chunks.where_inline_predicate))
-    }
+}
+
+/// [`crate::runtime::Interpreter::is_simple_positional_param`] without the check on the name's
+/// `__` prefix.
+fn is_simple_positional_param_named(pd: &ParamDef) -> bool {
+    // A scalar parameter's name carries no sigil (`$x` is `x`); `@`/`%`/`&`
+    // parameters and the synthetic `_capture` / `__type_only__` names do.
+    !pd.name.is_empty()
+        && !pd.name.starts_with(['@', '%', '&'])
+        && pd.name != "_capture"
+        && !pd.named
+        && !pd.slurpy
+        && !pd.double_slurpy
+        && !pd.onearg
+        && !pd.sigilless
+        && !pd.is_invocant
+        && !pd.optional_marker
+        && pd.default.is_none()
+        && pd.literal_value.is_none()
+        && pd.type_capture.is_none()
+        && pd.no_traits()
+        && pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none()
+        && pd.code_signature.is_none()
+        && pd.shape_constraints.is_none()
+        && pd.type_constraint.as_deref().is_none_or(|tc| {
+            // A smiley, coercion, parameterization or `::` form keeps the
+            // general walk's handling of it.
+            !tc.is_empty() && !tc.contains([':', '(', '[', '{'])
+        })
+        && (pd.where_constraint.is_none()
+            || pd
+                .code.chunks()
+                .is_some_and(|chunks| chunks.where_inline_predicate))
 }
 
 /// The value a plain positional parameter's checks apply to: through the

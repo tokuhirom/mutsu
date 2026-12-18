@@ -50,15 +50,6 @@ impl Interpreter {
         }
     }
 
-    /// Get raw Value endpoints of a GenericRange (for Whatever detection).
-    pub(in crate::runtime) fn range_raw_endpoints(v: &Value) -> (Value, Value) {
-        match v.view() {
-            ValueView::GenericRange { start, end, .. } => {
-                (start.as_ref().clone(), end.as_ref().clone())
-            }
-            _ => (Value::NIL, Value::NIL),
-        }
-    }
 
     /// Check if a range has string endpoints.
     pub(crate) fn range_has_string_endpoints(v: &Value) -> bool {
@@ -85,17 +76,6 @@ impl Interpreter {
         }
     }
 
-    /// Convert a `GenericRange` endpoint to an exact `BigInt`, when it is one
-    /// (`Int` or `BigInt`). `None` for anything else — a `Whatever`/`Inf`
-    /// end, a fractional `Num`/`Rat`, a `Str` endpoint, etc. — so callers fall
-    /// back to the approximate `f64` computation for those.
-    fn range_endpoint_as_bigint(v: &Value) -> Option<num_bigint::BigInt> {
-        match v.view() {
-            ValueView::Int(i) => Some(num_bigint::BigInt::from(i)),
-            ValueView::BigInt(n) => Some((**n).clone()),
-            _ => None,
-        }
-    }
 
     /// Compute element count of a range as f64.
     ///
@@ -143,8 +123,8 @@ impl Interpreter {
             } => {
                 let adj = if excl_start { 1.0 } else { 0.0 } + if excl_end { 1.0 } else { 0.0 };
                 if let (Some(s), Some(e)) = (
-                    Self::range_endpoint_as_bigint(start.as_ref()),
-                    Self::range_endpoint_as_bigint(end.as_ref()),
+                    range_endpoint_as_bigint(start.as_ref()),
+                    range_endpoint_as_bigint(end.as_ref()),
                 ) {
                     let count = e - s + 1;
                     return num_traits::ToPrimitive::to_f64(&count).unwrap_or(0.0) - adj;
@@ -180,7 +160,7 @@ impl Interpreter {
         // A range of `Version`s orders by `Version` comparison, not by the
         // numeric value of its endpoints (`v0.1 ~~ v1..v2` is False).
         if let ValueView::Version { .. } = val.view() {
-            let (r_start, r_end) = Self::range_raw_endpoints(range);
+            let (r_start, r_end) = range_raw_endpoints(range);
             let is_open = |b: &Value| {
                 matches!(b.view(), ValueView::Whatever | ValueView::HyperWhatever)
             };
@@ -209,7 +189,7 @@ impl Interpreter {
         // For string ranges, compare strings
         if Self::range_has_string_endpoints(range) {
             let v_str = val.to_string_value();
-            let (r_start, r_end) = Self::range_raw_endpoints(range);
+            let (r_start, r_end) = range_raw_endpoints(range);
             let start_is_whatever = matches!(
                 r_start.view(),
                 ValueView::Whatever | ValueView::HyperWhatever
@@ -284,5 +264,27 @@ impl Interpreter {
         let min_ok = if r_es { v > r_min } else { v >= r_min };
         let max_ok = if r_ee { v < r_max } else { v <= r_max };
         min_ok && max_ok
+    }
+}
+
+/// Get raw Value endpoints of a GenericRange (for Whatever detection).
+pub(in crate::runtime) fn range_raw_endpoints(v: &Value) -> (Value, Value) {
+    match v.view() {
+        ValueView::GenericRange { start, end, .. } => {
+            (start.as_ref().clone(), end.as_ref().clone())
+        }
+        _ => (Value::NIL, Value::NIL),
+    }
+}
+
+/// Convert a `GenericRange` endpoint to an exact `BigInt`, when it is one
+/// (`Int` or `BigInt`). `None` for anything else — a `Whatever`/`Inf`
+/// end, a fractional `Num`/`Rat`, a `Str` endpoint, etc. — so callers fall
+/// back to the approximate `f64` computation for those.
+fn range_endpoint_as_bigint(v: &Value) -> Option<num_bigint::BigInt> {
+    match v.view() {
+        ValueView::Int(i) => Some(num_bigint::BigInt::from(i)),
+        ValueView::BigInt(n) => Some((**n).clone()),
+        _ => None,
     }
 }

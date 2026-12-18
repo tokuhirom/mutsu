@@ -315,7 +315,7 @@ impl Interpreter {
         // `Instance` presents -- e.g. re-coercing a `CM` for a further
         // `Int(CM)` constraint.
         if let ValueView::Instance { .. } = value.view()
-            && let Some(inner) = Self::native_backing_value(&value)
+            && let Some(inner) = crate::runtime::types::native_backed_class::native_backing_value(&value)
             && let Ok(coerced) = self.try_coerce_value_with_method(target, inner)
             && self.type_matches_value(base_target, &coerced)
         {
@@ -380,8 +380,8 @@ impl Interpreter {
         // never reaches them. `Blob() :$key!`-style coercion of a list of
         // integers (e.g. Crypt::RC4's `submethod TWEAK(Blob() :$key!)`)
         // needs the same construction `.new(@list)` already uses.
-        if Self::is_native_buf_constructible(base_target) {
-            let coerced = Self::build_native_buf_value(
+        if crate::runtime::methods_object_native_ctors_buf_num::is_native_buf_constructible(base_target) {
+            let coerced = crate::runtime::methods_object_native_ctors_buf_num::build_native_buf_value(
                 Symbol::intern(base_target),
                 std::slice::from_ref(&value),
             );
@@ -530,7 +530,7 @@ impl Interpreter {
             .types.registry()
             .role_parents_of(role_name)
             .into_iter()
-            .map(|parent| Self::role_base_name(&parent).to_string())
+            .map(|parent| crate::runtime::class::role_base_name(&parent).to_string())
             .collect();
         let builtin_parent = parents.into_iter().find(|parent| {
             !self.types.has_role(parent)

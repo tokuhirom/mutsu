@@ -189,7 +189,7 @@ impl Interpreter {
                     // block's `multi infix:<==>` whose body compares Ints)
                     // sees the family under `&infix:<==>` (#18617).
                     && !(self.module.builtin_op_fallback_depth > 0
-                        && Self::is_builtin_operator_dispatcher(&callable))
+                        && crate::runtime::lexical_imports::is_builtin_operator_dispatcher(&callable))
                     && matches!(
                         callable.view(),
                         ValueView::Sub(_)
@@ -309,7 +309,7 @@ impl Interpreter {
                 // on a non-numeric string, like their opcodes
                 // (`coerce_numeric_bridge_pair_strict`); the generic comparators
                 // (cmp/before/after/min/max) compare them as strings.
-                if Self::infix_is_strictly_numeric(op)
+                if crate::runtime::builtins_operators_infix::infix_is_strictly_numeric(op)
                     && let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(&lhs)
                         .or_else(|| crate::runtime::utils::str_numeric_operand_failure(&rhs))
                 {
@@ -364,7 +364,7 @@ impl Interpreter {
                     acc = self.eval_call_on_value(callable, expr_args)?;
                     break 'pair;
                 }
-                acc = self.eval_block_value(&[Stmt::Expr(Self::build_infix_expr(
+                acc = self.eval_block_value(&[Stmt::Expr(crate::runtime::builtins_operators_coerce::build_infix_expr(
                     expr_op, expr_left, expr_right,
                 ))])?;
             }

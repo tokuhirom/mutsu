@@ -110,7 +110,7 @@ impl Interpreter {
                 // position rather than anchor at it -- rakudo's own
                 // discriminator, and the only case where a token method call
                 // is not anchored. See `regex_cursor`.
-                if let Some((orig, start, false)) = Self::cursor_call_position(m) {
+                if let Some((orig, start, false)) = crate::runtime::regex::regex_cursor::cursor_call_position(m) {
                     return Some(self.run_token_method_scanning(
                         pkg,
                         name,
@@ -149,7 +149,7 @@ impl Interpreter {
                 return Ok(m);
             }
         }
-        Ok(Self::cursor_failure(pkg.as_str(), text, start))
+        Ok(crate::runtime::regex::regex_cursor::cursor_failure(pkg.as_str(), text, start))
     }
 
     /// Run token `pkg::name` anchored at char position `pos` of `text` and
@@ -173,7 +173,7 @@ impl Interpreter {
             let target = MatchTarget::new(text);
             let result =
                 self.call_wrapped_token_method(pkg, name, extra_args, target, pos, &chain)?;
-            return Ok(Self::failed_cursor_as_nil(result));
+            return Ok(failed_cursor_as_nil(result));
         }
 
         self.run_token_method_at_unwrapped(pkg, name, extra_args, text, pos)
@@ -235,7 +235,7 @@ impl Interpreter {
                     is_regex: true,
                     ..
                 } if routine.as_str() == name => {
-                    let key = Self::token_wrap_package(local, &package.resolve());
+                    let key = token_wrap_package(local, &package.resolve());
                     self.types.get_method_wrap_chain(&key, name, 0)
                 }
                 _ => None,
@@ -251,25 +251,6 @@ impl Interpreter {
             .then_some(chain)
     }
 
-    /// The registry key a `.wrap` of the token routine `target` (declared in
-    /// `package`) files its chain under. A token whose captured Regex closed
-    /// over its scope is one clone per entry of that scope -- each call of a
-    /// module's `sub EXPORT` declares a fresh `my token fuzzy` and wraps it --
-    /// so its chain is keyed by that scope: two imports of Regex::FuzzyToken
-    /// leave two tokens wrapped once each, as in rakudo, not one wrapped
-    /// twice. Any other token keeps `package`.
-    // Cost: O(1) (one formatted key for a closure clone).
-    pub(crate) fn token_wrap_package(target: &Value, package: &str) -> String {
-        if let ValueView::Routine {
-            captured_regex: Some(regex),
-            ..
-        } = target.view()
-            && let Some(scope) = regex.regex_closure_scope()
-        {
-            return format!("{package}::&{:x}", std::sync::Arc::as_ptr(&scope) as usize);
-        }
-        package.to_string()
-    }
 
     /// The pattern of the lexical token `&name` in scope, instantiated with
     /// `args`, when the binding holds a token's captured Regex, with the
@@ -307,65 +288,15 @@ impl Interpreter {
         pos: usize,
         chain: &[(u64, Value)],
     ) -> Result<Value, RuntimeError> {
-        let mut call_args = vec![Self::token_wrap_cursor_on(target, pos)];
+        let mut call_args = vec![token_wrap_cursor_on(target, pos)];
         call_args.extend(extra_args.iter().cloned());
         self.call_wrapped_token_method_with_terminal(pkg, name, call_args, chain, None)
     }
 
-    /// What a wrapped token's `callsame` hands back to the wrapper: the
-    /// rule's Match, or -- when it did not match -- a failed cursor of the
-    /// grammar (`$!pos == -3`, `.orig`/`.from` of the attempt), as rakudo's
-    /// regex methods return. Grammar::Extractor reads `.orig`/`.from` off a
-    /// failed result to report the unparsed rest.
-    // Cost: O(1) (the cursor's orig is shared, not copied).
-    pub(crate) fn token_wrap_result_or_failure(
-        pkg: &str,
-        cursor: Option<&Value>,
-        result: Value,
-    ) -> Value {
-        if !result.is_nil() {
-            return result;
-        }
-        match cursor.and_then(Self::cursor_call_position) {
-            Some((orig, pos, _)) => Self::cursor_failure(pkg, &orig, pos),
-            None => result,
-        }
-    }
 
-    /// A failed cursor a wrapper returned means "no match" to the engine and
-    /// to `.parse`, which both expect `Nil` for that.
-    // Cost: O(1).
-    pub(crate) fn failed_cursor_as_nil(result: Value) -> Value {
-        if result.is_match_instance()
-            && result.match_to() == Some(super::regex_cursor::CURSOR_FAIL_POS)
-        {
-            Value::NIL
-        } else {
-            result
-        }
-    }
 
-    /// The cursor a token's wrapper receives: a Match anchored at `pos`.
-    pub(crate) fn token_wrap_cursor(text: &str, pos: usize) -> Value {
-        Self::token_wrap_cursor_on(MatchTarget::new(text), pos)
-    }
 
-    /// [`Self::token_wrap_cursor`] on the subject the caller already holds,
-    /// so the token body the wrapper's `callsame` reaches runs against it too.
-    // Cost: O(1).
-    fn token_wrap_cursor_on(target: MatchTarget, pos: usize) -> Value {
-        Value::make_match_object_full(pos as i64, pos as i64, &[], &Default::default(), target)
-    }
 
-    /// The engine run's own subject when `chars` is it, so a wrapped subrule
-    /// call shares the caller's target instead of copying the subject per
-    /// call (#11404); a subject that is not the published one is copied.
-    // Cost: O(1) when `chars` is the published subject; else O(n), n = chars.
-    fn wrapped_call_target(chars: &[char]) -> MatchTarget {
-        super::regex_helpers::current_match_target()
-            .filter(|target| std::ptr::eq(target.chars(), chars))
-            .unwrap_or_else(|| MatchTarget::from_chars(chars))
-    }
 
     /// Dispatch a token's `.wrap` chain with `call_args` (a cursor, then the
     /// token's own arguments). The terminal that `callsame` reaches runs the
@@ -645,7 +576,7 @@ impl Interpreter {
         arg_values: &[Value],
     ) -> Option<Option<(usize, RegexCaptures, Value)>> {
         let chain = self.token_method_wrap_chain(pkg.as_str(), name)?;
-        let target = Self::wrapped_call_target(chars);
+        let target = wrapped_call_target(chars);
         LAST_TOKEN_METHOD_MATCH.with(|slot| slot.borrow_mut().take());
         let result = match self.call_wrapped_token_method(pkg, name, arg_values, target, pos, &chain)
         {
@@ -795,7 +726,7 @@ impl Interpreter {
         name: &str,
     ) -> Option<Option<usize>> {
         let chain = self.token_method_wrap_chain(pkg.as_str(), name)?;
-        let target = Self::wrapped_call_target(chars);
+        let target = wrapped_call_target(chars);
         LAST_TOKEN_METHOD_MATCH.with(|slot| slot.borrow_mut().take());
         let result = match self.call_wrapped_token_method(pkg, name, &[], target, pos, &chain) {
             Ok(result) => result,
@@ -946,4 +877,79 @@ impl Interpreter {
         let sym = inner_caps.sym();
         Some(self.build_named_candidates_from_inner(vec![(to_abs, inner_caps)], pos, spec, sym))
     }
+}
+
+/// The registry key a `.wrap` of the token routine `target` (declared in
+/// `package`) files its chain under. A token whose captured Regex closed
+/// over its scope is one clone per entry of that scope -- each call of a
+/// module's `sub EXPORT` declares a fresh `my token fuzzy` and wraps it --
+/// so its chain is keyed by that scope: two imports of Regex::FuzzyToken
+/// leave two tokens wrapped once each, as in rakudo, not one wrapped
+/// twice. Any other token keeps `package`.
+// Cost: O(1) (one formatted key for a closure clone).
+pub(crate) fn token_wrap_package(target: &Value, package: &str) -> String {
+    if let ValueView::Routine {
+        captured_regex: Some(regex),
+        ..
+    } = target.view()
+        && let Some(scope) = regex.regex_closure_scope()
+    {
+        return format!("{package}::&{:x}", std::sync::Arc::as_ptr(&scope) as usize);
+    }
+    package.to_string()
+}
+
+/// What a wrapped token's `callsame` hands back to the wrapper: the
+/// rule's Match, or -- when it did not match -- a failed cursor of the
+/// grammar (`$!pos == -3`, `.orig`/`.from` of the attempt), as rakudo's
+/// regex methods return. Grammar::Extractor reads `.orig`/`.from` off a
+/// failed result to report the unparsed rest.
+// Cost: O(1) (the cursor's orig is shared, not copied).
+pub(crate) fn token_wrap_result_or_failure(
+    pkg: &str,
+    cursor: Option<&Value>,
+    result: Value,
+) -> Value {
+    if !result.is_nil() {
+        return result;
+    }
+    match cursor.and_then(crate::runtime::regex::regex_cursor::cursor_call_position) {
+        Some((orig, pos, _)) => crate::runtime::regex::regex_cursor::cursor_failure(pkg, &orig, pos),
+        None => result,
+    }
+}
+
+/// A failed cursor a wrapper returned means "no match" to the engine and
+/// to `.parse`, which both expect `Nil` for that.
+// Cost: O(1).
+pub(crate) fn failed_cursor_as_nil(result: Value) -> Value {
+    if result.is_match_instance()
+        && result.match_to() == Some(super::regex_cursor::CURSOR_FAIL_POS)
+    {
+        Value::NIL
+    } else {
+        result
+    }
+}
+
+/// The cursor a token's wrapper receives: a Match anchored at `pos`.
+pub(crate) fn token_wrap_cursor(text: &str, pos: usize) -> Value {
+    token_wrap_cursor_on(MatchTarget::new(text), pos)
+}
+
+/// [`token_wrap_cursor`] on the subject the caller already holds,
+/// so the token body the wrapper's `callsame` reaches runs against it too.
+// Cost: O(1).
+fn token_wrap_cursor_on(target: MatchTarget, pos: usize) -> Value {
+    Value::make_match_object_full(pos as i64, pos as i64, &[], &Default::default(), target)
+}
+
+/// The engine run's own subject when `chars` is it, so a wrapped subrule
+/// call shares the caller's target instead of copying the subject per
+/// call (#11404); a subject that is not the published one is copied.
+// Cost: O(1) when `chars` is the published subject; else O(n), n = chars.
+fn wrapped_call_target(chars: &[char]) -> MatchTarget {
+    super::regex_helpers::current_match_target()
+        .filter(|target| std::ptr::eq(target.chars(), chars))
+        .unwrap_or_else(|| MatchTarget::from_chars(chars))
 }

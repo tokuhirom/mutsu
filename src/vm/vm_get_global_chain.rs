@@ -173,7 +173,9 @@ impl Interpreter {
                         return None;
                     }
                     let i: usize = name.parse().ok()?;
-                    Some(Self::bound_slash_positional(&slash, i))
+                    Some(crate::vm::vm_value_helpers::bound_slash_positional(
+                        &slash, i,
+                    ))
                 })
                 // A file-scope lexical of the module the running routine
                 // belongs to. A module body executes in the env of whatever
@@ -259,7 +261,9 @@ impl Interpreter {
                             format!("${}", name)
                         };
                         self.missing_dynamic_read(&display)
-                    } else if self.module.strict_mode && !Self::strict_read_exempt(name) {
+                    } else if self.module.strict_mode
+                        && !crate::vm::vm_value_helpers::strict_read_exempt(name)
+                    {
                         // Read-side counterpart of the `SetGlobal` write
                         // check above: a plain scalar name that resolved
                         // through NONE of the real stores tried above

@@ -497,7 +497,7 @@ impl Interpreter {
         let importer = self.executing_unit_sym_for_module_load();
         // (`None`: a top-level import hides everything visible.)
         let visible_before = if let Some(scope) =
-            Self::importing_scope_mut(&mut self.module.import_scope_stack, importer)
+            crate::runtime::runtime_module::importing_scope_mut(&mut self.module.import_scope_stack, importer)
         {
             if !scope.shadowed_proto_names.insert(target_single.to_string()) {
                 return;
@@ -953,7 +953,7 @@ impl Interpreter {
         // Every requested tag must be one the module declares, `:ALL` beside
         // it or not (`import_tags`).
         if let Some(tag) = self.module.unknown_import_tag(module, tags) {
-            return Err(Self::no_such_import_tag(module, &tag));
+            return Err(crate::runtime::import_tags::no_such_import_tag(module, &tag));
         }
 
         // Ordinary imports use the runtime package selected by the loading

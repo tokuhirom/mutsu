@@ -2,26 +2,6 @@ use super::methods_string_subst_repl::SubstCaseTransforms;
 use super::*;
 
 impl Interpreter {
-    /// Validate an `:nth` index list: every index must be at least 1 and the
-    /// list must be monotonically increasing. A lazy match iterator cannot
-    /// rewind, so a non-increasing list or a zero/negative index throws.
-    pub(super) fn validate_subst_nth_list(nth_list: &[i64]) -> Result<(), RuntimeError> {
-        let mut prev = 0;
-        for &n in nth_list {
-            if n < 1 {
-                return Err(RuntimeError::new(format!(
-                    "Attempt to retrieve before :1st match -- :nth({n})"
-                )));
-            }
-            if n < prev {
-                return Err(RuntimeError::new(format!(
-                    "Attempt to fetch match #{n} after #{prev}"
-                )));
-            }
-            prev = n;
-        }
-        Ok(())
-    }
 
     /// Substitute a string matcher at grapheme boundaries and publish its
     /// selected spans as `$/` for `.subst-mutate`.
@@ -47,13 +27,13 @@ impl Interpreter {
         let nth_len = nth.as_ref().map(Vec::len);
         let deferred_nth_is_range = nth_deferred
             .iter()
-            .any(Self::deferred_nth_is_multi);
+            .any(crate::runtime::methods_string::deferred_nth_is_multi);
         let single_nth = nth_len == Some(1) && !deferred_nth_is_range;
         let nth_is_multi = nth_len.is_some_and(|n| n > 1) || deferred_nth_is_range;
         let result_is_list =
             !single_nth && (global || x_count.is_some() || nth_is_multi);
         let publish_str_matches = |me: &mut Self, captures: &[RegexCaptures]| {
-            let match_var = Self::subst_match_var(captures, text, result_is_list);
+            let match_var = crate::runtime::methods_string::subst_match_var(captures, text, result_is_list);
             me.env.assign_match_var(match_var.clone());
             me.publish_subst_capture_env(&match_var);
         };
@@ -121,7 +101,7 @@ impl Interpreter {
                 nth.get_or_insert_with(Vec::new).extend(extra);
             }
             if let Some(nth_list) = nth.as_ref() {
-                Self::validate_subst_nth_list(nth_list)?;
+                validate_subst_nth_list(nth_list)?;
                 let total = keep.len();
                 let mut selected: Vec<usize> = Vec::new();
                 for &n in nth_list {
@@ -219,4 +199,25 @@ impl Interpreter {
         result.push_str(&text[end..]);
         Ok(Value::str(result))
     }
+}
+
+/// Validate an `:nth` index list: every index must be at least 1 and the
+/// list must be monotonically increasing. A lazy match iterator cannot
+/// rewind, so a non-increasing list or a zero/negative index throws.
+pub(super) fn validate_subst_nth_list(nth_list: &[i64]) -> Result<(), RuntimeError> {
+    let mut prev = 0;
+    for &n in nth_list {
+        if n < 1 {
+            return Err(RuntimeError::new(format!(
+                "Attempt to retrieve before :1st match -- :nth({n})"
+            )));
+        }
+        if n < prev {
+            return Err(RuntimeError::new(format!(
+                "Attempt to fetch match #{n} after #{prev}"
+            )));
+        }
+        prev = n;
+    }
+    Ok(())
 }

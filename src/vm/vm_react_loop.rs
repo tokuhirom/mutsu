@@ -253,7 +253,7 @@ impl Interpreter {
                 let callback = items[1].clone();
                 let quit_callbacks = items
                     .get(3)
-                    .and_then(crate::runtime::Interpreter::value_array_items)
+                    .and_then(crate::runtime::react_whenever::value_array_items)
                     .unwrap_or_default();
                 let whenever_id = items.get(4).and_then(|value| match value.view() {
                     ValueView::Int(id) if id >= 0 => Some(id as u64),
@@ -285,7 +285,7 @@ impl Interpreter {
                                 callback.clone(),
                                 items
                                     .get(2)
-                                    .and_then(crate::runtime::Interpreter::value_array_items)
+                                    .and_then(crate::runtime::react_whenever::value_array_items)
                                     .unwrap_or_default(),
                             )
                         {
@@ -301,18 +301,22 @@ impl Interpreter {
                         );
                         // A `.head(N)` under `map`/`grep` stages limits the
                         // stream they read.
-                        let head_limit = Self::extract_head_limit(&(attributes).as_map())
-                            .or_else(|| Self::extract_head_limit(&supply_attrs));
+                        let head_limit = crate::vm::vm_react_supply_helpers::extract_head_limit(
+                            &(attributes).as_map(),
+                        )
+                        .or_else(|| {
+                            crate::vm::vm_react_supply_helpers::extract_head_limit(&supply_attrs)
+                        });
                         if let Some(sid) = supply_id
                             && let Some(rx) = take_supply_channel(sid)
                         {
                             let mut last_callbacks = items
                                 .get(2)
-                                .and_then(crate::runtime::Interpreter::value_array_items)
+                                .and_then(crate::runtime::react_whenever::value_array_items)
                                 .unwrap_or_default();
                             let quit_callbacks = items
                                 .get(3)
-                                .and_then(crate::runtime::Interpreter::value_array_items)
+                                .and_then(crate::runtime::react_whenever::value_array_items)
                                 .unwrap_or_default();
                             let mut sub_callback = callback.clone();
                             if let Some((cb, lasts)) = stage_pipeline {
@@ -346,11 +350,11 @@ impl Interpreter {
                         {
                             let last_callbacks = items
                                 .get(2)
-                                .and_then(crate::runtime::Interpreter::value_array_items)
+                                .and_then(crate::runtime::react_whenever::value_array_items)
                                 .unwrap_or_default();
                             let quit_callbacks = items
                                 .get(3)
-                                .and_then(crate::runtime::Interpreter::value_array_items)
+                                .and_then(crate::runtime::react_whenever::value_array_items)
                                 .unwrap_or_default();
                             react_subs.push(ReactSubscription {
                                 whenever_id,
@@ -371,11 +375,11 @@ impl Interpreter {
                         {
                             let last_callbacks = items
                                 .get(2)
-                                .and_then(crate::runtime::Interpreter::value_array_items)
+                                .and_then(crate::runtime::react_whenever::value_array_items)
                                 .unwrap_or_default();
                             let quit_callbacks = items
                                 .get(3)
-                                .and_then(crate::runtime::Interpreter::value_array_items)
+                                .and_then(crate::runtime::react_whenever::value_array_items)
                                 .unwrap_or_default();
                             react_subs.push(ReactSubscription {
                                 whenever_id,
@@ -488,7 +492,7 @@ impl Interpreter {
                                     .truncate(stream_idx);
                                 let quit_cbs = items
                                     .get(3)
-                                    .and_then(crate::runtime::Interpreter::value_array_items)
+                                    .and_then(crate::runtime::react_whenever::value_array_items)
                                     .unwrap_or_default();
                                 if self.deliver_supply_body_quit(&quit_cbs, &od_err)? {
                                     continue;
@@ -508,7 +512,7 @@ impl Interpreter {
                                     .truncate(stream_base.unwrap_or(stream_idx));
                                 let last_cbs = items
                                     .get(2)
-                                    .and_then(crate::runtime::Interpreter::value_array_items)
+                                    .and_then(crate::runtime::react_whenever::value_array_items)
                                     .unwrap_or_default();
                                 for last_cb in &last_cbs {
                                     match self.call_react_callback(&last_cb.clone(), Vec::new()) {
@@ -534,7 +538,7 @@ impl Interpreter {
                             let mut body_quit = None;
                             let outer_last_cbs = items
                                 .get(2)
-                                .and_then(crate::runtime::Interpreter::value_array_items)
+                                .and_then(crate::runtime::react_whenever::value_array_items)
                                 .unwrap_or_default();
                             let mut tagged_live = false;
                             let subs_before = react_subs.len();
@@ -542,7 +546,7 @@ impl Interpreter {
                             // `whenever`s end, which only an emitter-tagged
                             // subscription reports (#21825).
                             let block_has_close =
-                                crate::runtime::Interpreter::supply_has_close_callbacks(
+                                crate::runtime::native_methods::state_supply_child_taps::supply_has_close_callbacks(
                                     emitter_supplier_id,
                                 );
                             for v in emitted {
@@ -613,7 +617,7 @@ impl Interpreter {
                                     .truncate(stream_idx);
                                 let quit_cbs = items
                                     .get(3)
-                                    .and_then(crate::runtime::Interpreter::value_array_items)
+                                    .and_then(crate::runtime::react_whenever::value_array_items)
                                     .unwrap_or_default();
                                 if self.deliver_supply_body_quit(&quit_cbs, &quit)? {
                                     continue;
@@ -652,7 +656,7 @@ impl Interpreter {
                             // promise resolves (#21825).
                             if react_subs.len() != subs_before {
                                 close_cbs.extend(
-                                    crate::runtime::Interpreter::take_supply_close_callbacks(
+                                    crate::runtime::native_methods::state_supply_child_taps::take_supply_close_callbacks(
                                         emitter_supplier_id,
                                     ),
                                 );
@@ -706,7 +710,7 @@ impl Interpreter {
                             // phasers itself, so skip the shared post-LAST below.
                             let last_cbs = items
                                 .get(2)
-                                .and_then(crate::runtime::Interpreter::value_array_items)
+                                .and_then(crate::runtime::react_whenever::value_array_items)
                                 .unwrap_or_default();
                             if self.replay_static_supply(
                                 &(attributes).as_map(),
@@ -724,7 +728,7 @@ impl Interpreter {
                         } else {
                             items
                                 .get(2)
-                                .and_then(crate::runtime::Interpreter::value_array_items)
+                                .and_then(crate::runtime::react_whenever::value_array_items)
                                 .unwrap_or_default()
                         };
                         for last_cb in &last_cbs {
@@ -745,7 +749,7 @@ impl Interpreter {
                             );
                         let quit_callbacks = items
                             .get(3)
-                            .and_then(crate::runtime::Interpreter::value_array_items)
+                            .and_then(crate::runtime::react_whenever::value_array_items)
                             .unwrap_or_default();
                         react_subs.push(ReactSubscription {
                             whenever_id,
@@ -759,7 +763,7 @@ impl Interpreter {
                     ValueView::Channel(ch) => {
                         let last_callbacks = items
                             .get(2)
-                            .and_then(crate::runtime::Interpreter::value_array_items)
+                            .and_then(crate::runtime::react_whenever::value_array_items)
                             .unwrap_or_default();
                         react_subs.push(ReactSubscription {
                             whenever_id,

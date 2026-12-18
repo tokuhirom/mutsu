@@ -4,11 +4,6 @@ use crate::value::container_lock::ContainerStructGuard;
 use crate::value::value_buf::{buf_elems, buf_elems_in, buf_len_or_zero};
 
 impl Interpreter {
-    /// Create a Failure for "Type X does not support associative indexing."
-    fn make_assoc_indexing_failure(type_name: &str) -> Value {
-        RuntimeError::assoc_indexing_failure(type_name)
-    }
-
     /// The Failure a key subscript of `target` (a List or Array) answers, named
     /// as `.^name` names it: `List`, `Array[Int]`, a subclass (#19892).
     // Cost: as `.^name` of `target`.
@@ -17,123 +12,7 @@ impl Interpreter {
             .dispatch_caret_name(target)
             .map(|name| name.to_string_value())
             .unwrap_or_else(|_| crate::value::types::what_type_name(target));
-        Self::make_assoc_indexing_failure(&name)
-    }
-
-    /// Create a Failure wrapping X::OutOfRange for effective negative indices.
-    fn make_out_of_range_failure(effective_index: i64) -> Value {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert(
-            "message".to_string(),
-            Value::str_from(&format!(
-                "Effective index out of range. Is: {}, should be in 0..^Inf",
-                effective_index
-            )),
-        );
-        attrs.insert("got".to_string(), Value::int(effective_index));
-        attrs.insert("range".to_string(), Value::str_from("0..^Inf"));
-        let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
-        let mut failure_attrs = std::collections::HashMap::new();
-        failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
-    }
-
-    /// Create a Failure wrapping X::OutOfRange for indexing a scalar value (a
-    /// single-element list) past index 0, e.g. `"foo"[2]`. Raku reports
-    /// `what => "Index"`, `range => "0..0"` and the offending index as `got`.
-    fn make_scalar_index_out_of_range_failure(index: i64) -> Value {
-        RuntimeError::out_of_range_failure("Index", Value::int(index), "0..0")
-    }
-
-    /// The first index a Range subscript addresses, without reifying it (the
-    /// range may be lazy, as in `'foo'[2..*]`).
-    fn range_start_index(index: &Value) -> i64 {
-        match index.view() {
-            ValueView::Range(a, _) | ValueView::RangeExcl(a, _) => a,
-            ValueView::RangeExclStart(a, _) | ValueView::RangeExclBoth(a, _) => a + 1,
-            ValueView::GenericRange { start, .. } => start.to_f64() as i64,
-            _ => 0,
-        }
-    }
-
-    /// The half-open `[start, end)` index window an *inclusive* `a..b` subscript
-    /// addresses over a container of `len` elements, or `None` when the range is
-    /// empty. An unbounded end (`@a[3..*]`) stops at `len`; a bounded one keeps
-    /// its own end so an over-long range still pads with the typed default
-    /// (`@a[0..5]` on a 3-element array is `(1, 2, 3, Any, Any, Any)`).
-    ///
-    /// Doing this in `i64` matters: `b` can be negative at runtime (`my $e = -1;
-    /// @a[0 .. $e]`), and casting that end to `usize` first turned `-1` into
-    /// `usize::MAX`, so the slice loop ran essentially forever instead of
-    /// answering the empty list raku answers.
-    ///
-    /// A negative *start* is an error rather than an empty slice, matching raku:
-    /// `@a[$s .. 2]` with `$s == -1` throws `X::OutOfRange`, the same way a plain
-    /// `@a[$s]` read does.
-    fn inclusive_range_window(
-        a: i64,
-        b: i64,
-        len: usize,
-    ) -> Result<Option<(usize, usize)>, RuntimeError> {
-        if a < 0 {
-            return Err(RuntimeError::out_of_range(
-                "Index",
-                Value::int(a),
-                "0..^Inf",
-            ));
-        }
-        let end_excl = if Self::range_end_is_unbounded(b) {
-            len as i64
-        } else {
-            b.saturating_add(1)
-        };
-        if end_excl <= a {
-            return Ok(None);
-        }
-        Ok(Some((a as usize, end_excl as usize)))
-    }
-
-    /// The `.Int` of a numified subscript: an integer passes through exactly (so
-    /// a big index keeps its value), anything else truncates toward zero the way
-    /// `Int()` does — `@a["1.9"]` is `@a[1]`.
-    fn numeric_index_to_int(n: &Value) -> i64 {
-        match n.view() {
-            ValueView::Int(i) => i,
-            _ => n.to_f64().trunc() as i64,
-        }
-    }
-
-    /// One positional read of a value that does not do `Positional`: it is a
-    /// one-element list holding itself, so index 0 answers the value (decontainer-
-    /// ized, as `Any.AT-POS` is) and every other index answers the out-of-range
-    /// Failure. An index list reads each of its elements this way, so a slice
-    /// keeps its shape.
-    fn one_element_positional_read(target: &Value, index: &Value) -> Value {
-        if let ValueView::Array(indices, ..) = index.view() {
-            return Value::array(
-                indices
-                    .iter()
-                    .map(|i| Self::one_element_positional_read(target, i))
-                    .collect::<Vec<_>>(),
-            );
-        }
-        let i = match index.view() {
-            ValueView::Int(i) => i,
-            ValueView::Num(n) => n as i64,
-            // A non-numeric index cannot address the single slot; report it as
-            // the out-of-range it is rather than silently answering the value.
-            _ => return Self::make_scalar_index_out_of_range_failure(1),
-        };
-        if i == 0 {
-            // `Any.AT-POS` hands back the value itself, decontainerized: reading
-            // `$c[0]` out of `my $c = {a => 1}` is `{:a(1)}`, not the itemized
-            // `${:a(1)}` the `$` holds. A hash carries its itemization as a flag
-            // on the value rather than a `Scalar` wrapper, so both axes are
-            // stripped. (No `Array` reaches here — it does `Positional`.)
-            target.descalarize().clone().with_hash_itemized(false)
-        } else {
-            Self::make_scalar_index_out_of_range_failure(i)
-        }
+        make_assoc_indexing_failure(&name)
     }
 
     /// A from-the-end subscript (`*-1`, `*-0`, `* div 2`) resolved against the
@@ -173,7 +52,11 @@ impl Interpreter {
         }
         let candidate = self.resolve_whatever_index_for_target(index.clone(), Some(resolved));
         match candidate.view() {
-            ValueView::Int(_) if Self::index_to_usize(&candidate).is_some() => candidate,
+            ValueView::Int(_)
+                if crate::vm::vm_var_multidim_helpers::index_to_usize(&candidate).is_some() =>
+            {
+                candidate
+            }
             _ => index,
         }
     }
@@ -204,7 +87,11 @@ impl Interpreter {
         let empty = Value::array(Vec::new());
         let candidate = self.resolve_whatever_index_for_target(index.clone(), Some(&empty));
         match candidate.view() {
-            ValueView::Int(_) if Self::index_to_usize(&candidate).is_some() => candidate,
+            ValueView::Int(_)
+                if crate::vm::vm_var_multidim_helpers::index_to_usize(&candidate).is_some() =>
+            {
+                candidate
+            }
             _ => index,
         }
     }
@@ -264,7 +151,7 @@ impl Interpreter {
                 // Positional autovivify: promote the element to a shared
                 // `ContainerRef` cell (scalar leaf) or descend through the
                 // shared inner Arc (container leaf).
-                if let Some(idx) = Self::index_to_usize(&index) {
+                if let Some(idx) = crate::vm::vm_var_multidim_helpers::index_to_usize(&index) {
                     if let Some(slot_ref) = resolved.array_slot_ref(idx, false) {
                         self.stack.push(slot_ref);
                     } else {
@@ -281,7 +168,10 @@ impl Interpreter {
             // create the container the subscript addresses — an Array for a
             // positional step, a Hash for an associative one — and vivify in it.
             _ if matches!(target.view(), ValueView::HashEntryRef { .. }) => {
-                let slot_ref = match Self::positional_step(&index, is_positional) {
+                let slot_ref = match crate::vm::vm_var_deferred_token::positional_step(
+                    &index,
+                    is_positional,
+                ) {
                     Some(idx) => {
                         let new_array = Value::real_array(Vec::new());
                         target.hash_entry_write(new_array.clone());
@@ -317,20 +207,12 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Normalize a bind-time array-slice index (`@array[1,2]`) to a list of
-    /// positions. Returns `None` for a single-index value (handled by the
-    /// existing `index_to_usize` path instead) or an unconvertible index.
-    fn slice_bind_indices(index: &Value) -> Option<Vec<usize>> {
-        let items: &[Value] = index.as_list_items()?;
-        items.iter().map(Self::index_to_usize).collect()
-    }
-
     /// The positions a bind-mode array slice selects: an explicit index list,
     /// or a range -- including one with `*`/WhateverCode endpoints
     /// (`@a[1..*-1]`, `@a[1..*]`), resolved against the array's length.
     // Cost: O(k), k = number of selected positions.
     fn bind_slice_positions(&mut self, index: &Value, array: &Value) -> Option<Vec<usize>> {
-        if let Some(indices) = Self::slice_bind_indices(index) {
+        if let Some(indices) = slice_bind_indices(index) {
             return Some(indices);
         }
         let len = match array.view() {
@@ -341,36 +223,8 @@ impl Interpreter {
             .resolve_generic_range_for_assign(index, len)
             .unwrap_or_else(|| index.clone());
         let index = self.resolve_whatever_index_for_target(index, Some(array));
-        Self::slice_bind_indices(&index).or_else(|| Self::slice_indices_from_index(&index))
-    }
-
-    /// Whether a `[...]` subscript on a type object is a type *parameterization*
-    /// (`Any[Int]`, `Any[Int, Str]`) rather than a positional *index*
-    /// (`$any[0]`). A single type object, or a list whose every element is a
-    /// type object, is a parameterization; any plain value (or a list
-    /// containing one) is an index.
-    fn index_is_type_parameterization(idx: &ValueView) -> bool {
-        match idx {
-            ValueView::Package(_) => true,
-            ValueView::Array(items, ..) => {
-                !items.is_empty()
-                    && items
-                        .iter()
-                        .all(|v| matches!(v.view(), ValueView::Package(_)))
-            }
-            _ => false,
-        }
-    }
-
-    /// Whether a lazy (bind/container-mode) subscript's run-time index selects
-    /// more than one element: a slice list, a range, a `Seq`, a `Junction`, a
-    /// `*`, or a `WhateverCode` (an `Array` target resolves the last to one
-    /// position first). An itemized list `$(1,2)` is a single key.
-    fn lazy_index_selects_many(index: &Value) -> bool {
-        match index.view() {
-            ValueView::Junction { .. } | ValueView::Whatever | ValueView::Sub(_) => true,
-            _ => super::vm_hyper_method_ops::hyper_subscript_index_is_slice(index),
-        }
+        slice_bind_indices(&index)
+            .or_else(|| crate::vm::vm_var_assign_typed::slice_indices_from_index(&index))
     }
 
     /// Lazy variant of IndexAutovivify: returns a HashEntryRef without creating
@@ -498,7 +352,7 @@ impl Interpreter {
         let target = self.stack.pop().unwrap();
         // A Failure key is read here as on the plain subscript: a block's
         // tail `{ %h{$f} }` and a `:=` of `%h{$f}` throw too (#21140).
-        let index = Self::failure_subscript(index, is_positional)?;
+        let index = crate::vm::vm_var_ops::failure_subscript(index, is_positional)?;
         let index = self.resolve_whatever_index_on_undefined(index, &target, is_positional);
         // A lazy-tailed Array reifies far enough for the index before the
         // deferred element container reads `items` (ADR-19760).
@@ -510,7 +364,7 @@ impl Interpreter {
         // the bounds, on the plain read; the deferred container path below
         // never visits that check (`sub f() is rw { %h{'foo'} }` on `%h{Int}`).
         // Run the plain read first for those receivers and keep its error.
-        if !Self::lazy_index_selects_many(&index) {
+        if !lazy_index_selects_many(&index) {
             let inner = target.deref_container();
             let checked = self.hash_key_type(inner.descalarize()).is_some()
                 || (matches!(inner.view(), ValueView::Array(..))
@@ -532,7 +386,7 @@ impl Interpreter {
         // settle a list index themselves. This is what lets a nested subscript
         // argument with a *computed* index (`g(%h{@k[$i]}<z>)`) be compiled in
         // container mode (#10044): only the run-time value can tell.
-        if Self::lazy_index_selects_many(&index) {
+        if lazy_index_selects_many(&index) {
             let resolved = target.deref_container().descalarize().clone();
             // An Array carrying a `postcircumfix:<[ ]>` candidate that accepts
             // this slice (an imported `CArray` one) is subscripted by that
@@ -586,7 +440,8 @@ impl Interpreter {
                     &cell.lock().unwrap_or_else(|e| e.into_inner()),
                 ) =>
             {
-                let step = Self::deferred_path_step(&index, is_positional);
+                let step =
+                    crate::vm::vm_var_deferred_token::deferred_path_step(&index, is_positional);
                 self.stack.push(Value::hash_entry_ref(
                     crate::value::EntryRoot::Cell(cell.clone()),
                     vec![step],
@@ -660,10 +515,12 @@ impl Interpreter {
             // out the stored cell, as the `Array` arm does, so
             // `my $x := $seq[0]; $x = 9` writes through (#17063).
             ValueView::Seq(ref body)
-                if terminal && Self::index_to_usize(&index).is_some() && !body.is_consumed() =>
+                if terminal
+                    && crate::vm::vm_var_multidim_helpers::index_to_usize(&index).is_some()
+                    && !body.is_consumed() =>
             {
                 let body = std::sync::Arc::clone(body);
-                let idx = Self::index_to_usize(&index).unwrap_or(0);
+                let idx = crate::vm::vm_var_multidim_helpers::index_to_usize(&index).unwrap_or(0);
                 body.mark_cache_requested();
                 if body.needs_touch() {
                     self.reify_seq_body_prefix(&body, idx + 1)?;
@@ -682,14 +539,14 @@ impl Interpreter {
                 if terminal
                     && raw_list_elem
                     && kind.is_immutable_list()
-                    && Self::index_to_usize(&index).is_some() =>
+                    && crate::vm::vm_var_multidim_helpers::index_to_usize(&index).is_some() =>
             {
-                let idx = Self::index_to_usize(&index).unwrap();
+                let idx = crate::vm::vm_var_multidim_helpers::index_to_usize(&index).unwrap();
                 self.stack
                     .push(items.get(idx).cloned().unwrap_or(Value::NIL));
             }
             ValueView::Array(..) if terminal => {
-                if let Some(idx) = Self::index_to_usize(&index) {
+                if let Some(idx) = crate::vm::vm_var_multidim_helpers::index_to_usize(&index) {
                     if let Some(slot_ref) = resolved.array_slot_ref(idx, true) {
                         self.stack.push(slot_ref);
                     } else {
@@ -735,9 +592,10 @@ impl Interpreter {
                 if matches!(
                     kind,
                     crate::value::ArrayKind::Array | crate::value::ArrayKind::ItemArray
-                ) && Self::index_to_usize(&index).is_some_and(|idx| idx >= items.len()) =>
+                ) && crate::vm::vm_var_multidim_helpers::index_to_usize(&index)
+                    .is_some_and(|idx| idx >= items.len()) =>
             {
-                let idx = Self::index_to_usize(&index).unwrap();
+                let idx = crate::vm::vm_var_multidim_helpers::index_to_usize(&index).unwrap();
                 match resolved.array_slot_ref(idx, true) {
                     Some(token) => self.stack.push(token),
                     None => self.stack.push(Value::NIL),
@@ -758,7 +616,8 @@ impl Interpreter {
             // records the subscript's shape, so a positional link walk-creates
             // an Array (`%h<g>[0] = 'x'` is `{:g($["x"])}`, not `{"0" => "x"}`).
             _ if matches!(target.view(), ValueView::HashEntryRef { .. }) => {
-                let step = Self::deferred_path_step(&index, is_positional);
+                let step =
+                    crate::vm::vm_var_deferred_token::deferred_path_step(&index, is_positional);
                 let ValueView::HashEntryRef { root, path, .. } = target.view() else {
                     unreachable!()
                 };
@@ -858,19 +717,6 @@ impl Interpreter {
         Some(self.call_subscript_code(&data, len))
     }
 
-    /// Whether a positional subscript calls a `WhateverCode` with the target's
-    /// element count: the index is one, or a list holding one (`@a[0, *-1]`).
-    // Cost: O(k), k = elements of a list index.
-    fn index_needs_target_elems(index: &Value) -> bool {
-        match index.view() {
-            ValueView::Sub(_) => true,
-            ValueView::Array(items, _) => items
-                .iter()
-                .any(|item| matches!(item.view(), ValueView::Sub(_))),
-            _ => false,
-        }
-    }
-
     /// Backward-compatible wrapper: defaults to associative indexing.
     pub(super) fn exec_index_op(&mut self) -> Result<(), RuntimeError> {
         self.exec_index_op_with_positional(false)
@@ -926,7 +772,7 @@ impl Interpreter {
                 self.lazy_match_positional_element(&self.stack[n - 2], &self.stack[n - 1])
             })
         } else {
-            Self::hash_fast_path_element(&self.stack[n - 2], &self.stack[n - 1])
+            hash_fast_path_element(&self.stack[n - 2], &self.stack[n - 1])
         }?;
         // A user `postcircumfix:<[ ]>`/`<{ }>` candidate (`Int @a, Int $p`)
         // outranks the CORE subscript for the arrays and hashes it accepts:
@@ -965,32 +811,6 @@ impl Interpreter {
         let _structure =
             crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
         items.plain_positional_read(kind, i)
-    }
-
-    /// The associative twin of [`Interpreter::index_fast_path_element`]:
-    /// `%h{$k}` for a plain `Str` or `Int` key that is PRESENT in a hash with
-    /// no object-hash key type ([`crate::value::HashData::plain_key_read`],
-    /// which a cell snapshot's key read shares).
-    #[inline]
-    // Cost: O(1) expected (one hash probe; an `Int` key is formatted in O(d),
-    // d <= 20 digits).
-    fn hash_fast_path_element(target: &Value, index: &Value) -> Option<Value> {
-        let ValueView::Hash(items) = target.view() else {
-            return None;
-        };
-        super::vm_decimal_key::with_plain_key_text(index, |key| {
-            // Another thread can be inserting into (and rehashing) the table
-            // or refilling it in place, which rewrites every field of the
-            // node; read under its stripe, the key-type test included, as the
-            // positional twin does (ADR-0068, #18651, #18667). One relaxed
-            // load until a second mutator thread exists.
-            let _structure = if crate::value::container_lock::multi_mutator_threads_live() {
-                crate::value::container_lock::ContainerStructGuard::acquire_for(None, target)
-            } else {
-                None
-            };
-            items.plain_key_read(key)
-        })
     }
 
     // Cost: O(1) for a single `Int` index (a `*-1` WhateverCode index is one closure
@@ -1035,7 +855,7 @@ impl Interpreter {
         // A Failure used as the index (`@a[1 div 0]`) sinks here like any
         // other read of it; a handled one keys by its `.Str`
         // (`my $k = @a.shift; $k ?? ... !! ...; %h{$k}`).
-        index = Self::failure_subscript(index, is_positional)?;
+        index = crate::vm::vm_var_ops::failure_subscript(index, is_positional)?;
         // An object used as a QuantHash / object-hash key is keyed by its
         // `.WHICH` (a user `WHICH`, also one a HOW added): resolve it first.
         if matches!(index.view(), ValueView::Instance { .. }) {
@@ -1187,7 +1007,9 @@ impl Interpreter {
         if target.descalarize().is_range() {
             target = target.descalarize().clone();
         }
-        if is_positional && let Some(list) = Self::capture_positional_receiver(&target) {
+        if is_positional
+            && let Some(list) = crate::vm::vm_index_capture::capture_positional_receiver(&target)
+        {
             target = list;
         }
         // A `WhateverCode` subscript (`*-1`, `0..*-2`) is called with the
@@ -1195,7 +1017,7 @@ impl Interpreter {
         // report: rakudo dies with X::Cannot::Lazy before reifying anything,
         // instead of answering from whatever prefix happens to be cached.
         if is_positional
-            && Self::index_needs_target_elems(&index)
+            && index_needs_target_elems(&index)
             && (crate::builtins::methods_0arg::is_lazy_count_source(&target)
                 || crate::builtins::is_infinite_range(&target))
         {
@@ -1468,7 +1290,7 @@ impl Interpreter {
         // A type object's `[ ]` is parameterization (`R[True]`, `Array[Int]`),
         // whose arguments bind as given.
         if is_positional && !matches!(target.view(), ValueView::Package(_)) {
-            index = Self::positional_index_as_int(index);
+            index = crate::vm::vm_positional_index_key::positional_index_as_int(index);
         }
         // A not-yet-read `IO::Handle.lines`/`.words` Seq (ADR-0034's
         // `SeqSource::IoLines`, formerly the separate `LazyIoLines`) must be
@@ -1487,7 +1309,7 @@ impl Interpreter {
             && body.needs_touch()
         {
             let body = std::sync::Arc::clone(&body);
-            match Self::seq_subscript_needed_count(&index) {
+            match seq_subscript_needed_count(&index) {
                 Some(needed) => {
                     self.reify_seq_body_prefix(&body, needed)?;
                     prefix_pulled = true;
@@ -1707,7 +1529,7 @@ impl Interpreter {
             && let ValueView::Str(s) = index.view()
         {
             match crate::runtime::str_numeric::parse_raku_str_to_numeric(&s) {
-                Some(n) => index = Value::int(Self::numeric_index_to_int(&n)),
+                Some(n) => index = Value::int(numeric_index_to_int(&n)),
                 None if user_at_pos => {
                     let failure = crate::builtins::methods_0arg::str_numeric_failure(&s);
                     let value =
@@ -1734,7 +1556,7 @@ impl Interpreter {
                     ValueView::Whatever | ValueView::Nil | ValueView::Sub(..)
                 )
             {
-                let parts = Self::shaped_hash_parts(&index);
+                let parts = crate::runtime::methods_shaped_hash::shaped_hash_parts(&index);
                 if let Some(value) = self.shaped_hash_read(&hash_val, &parts)? {
                     self.stack.push(value);
                     return Ok(());
@@ -1903,7 +1725,7 @@ impl Interpreter {
             return Ok(());
         }
         if is_positional && matches!(target.view(), ValueView::Array(..)) {
-            Self::reject_pair_positional_index(&index)?;
+            crate::vm::vm_var_multidim_helpers::reject_pair_positional_index(&index)?;
         }
         // ADR-0068 §20: the Array arms below walk the target's node, which
         // another thread may be restructuring. They run no user code, so they
@@ -1916,7 +1738,7 @@ impl Interpreter {
         let _read = if crate::value::container_lock::multi_mutator_threads_live()
             && matches!(target.view(), ValueView::Array(..) | ValueView::Hash(..))
         {
-            if Self::index_needs_target_elems(&index) {
+            if index_needs_target_elems(&index) {
                 if let Some(copy) = crate::value::container_read::shared_snapshot(&target) {
                     target = copy;
                 }
@@ -1974,7 +1796,7 @@ impl Interpreter {
                         ValueView::Array(_, crate::value::ArrayKind::ItemList)
                     ) =>
             {
-                Self::one_element_positional_read(&target, &index)
+                one_element_positional_read(&target, &index)
             }
             // A RANGE slice of the same one-element list. Unlike the single-index
             // read, which answers a Failure, an out-of-range range THROWS
@@ -1987,7 +1809,7 @@ impl Interpreter {
                     && target.is_one_element_under_positional_subscript()
                     && index.is_range() =>
             {
-                let start = Self::range_start_index(&index);
+                let start = range_start_index(&index);
                 if start >= 1 {
                     return Err(RuntimeError::out_of_range(
                         "Index",
@@ -1995,10 +1817,7 @@ impl Interpreter {
                         "0..0",
                     ));
                 }
-                Value::array(vec![Self::one_element_positional_read(
-                    &target,
-                    &Value::int(0),
-                )])
+                Value::array(vec![one_element_positional_read(&target, &Value::int(0))])
             }
             // Whatever (*) index on Array: @a[*] returns all elements as a List
             (ValueView::Array(items, _is_arr), ValueView::Whatever) => {
@@ -2009,7 +1828,7 @@ impl Interpreter {
             // flat List (e.g. `[0,[1,[2,3]]][**]` == `(0,1,2,3)`).
             (ValueView::Array(items, _is_arr), ValueView::HyperWhatever) => {
                 let mut leaves = Vec::new();
-                Self::hyperwhatever_hammer_collect(items.items(), &mut leaves);
+                hyperwhatever_hammer_collect(items.items(), &mut leaves);
                 Value::array(leaves)
             }
             (ValueView::Array(items, is_arr), ValueView::Int(i)) => {
@@ -2084,10 +1903,12 @@ impl Interpreter {
                             out.push(self.stack.pop().unwrap_or(Value::NIL));
                         // Range index in a multi-index context produces a sublist
                         } else if let Some(range_items) =
-                            Self::resolve_range_index_slice(effective_idx, &items, kind, len, self)
+                            resolve_range_index_slice(effective_idx, &items, kind, len, self)
                         {
                             out.push(Value::array(range_items));
-                        } else if let Some(i) = Self::index_to_usize(effective_idx) {
+                        } else if let Some(i) =
+                            crate::vm::vm_var_multidim_helpers::index_to_usize(effective_idx)
+                        {
                             if is_lazy_index && i >= items.len() {
                                 // Lazy index: stop at array boundary
                                 break;
@@ -2101,8 +1922,11 @@ impl Interpreter {
                     self.slice_result_value(&target, out)
                 } else {
                     let strict_oob = indices.len() > 1;
-                    let indexed =
-                        Self::index_array_multidim(&target, indices.as_ref(), strict_oob)?;
+                    let indexed = crate::vm::vm_var_multidim_helpers::index_array_multidim(
+                        &target,
+                        indices.as_ref(),
+                        strict_oob,
+                    )?;
                     if indexed.is_nil() {
                         self.typed_container_default(&target)
                     } else {
@@ -2119,7 +1943,7 @@ impl Interpreter {
             ) => {
                 let (a, b) = range_params(&index).map_or((0, -1), |(a, b, ..)| (a, b));
                 let source = Value::array_with_kind(items.clone(), kind);
-                match Self::inclusive_range_window(a, b, items.len())? {
+                match inclusive_range_window(a, b, items.len())? {
                     Some((start, end_excl)) => {
                         let default = self.typed_container_default(&source);
                         let mut slice = Vec::new();
@@ -2137,7 +1961,7 @@ impl Interpreter {
             ) => {
                 let (a, b) = range_params(&index).map_or((0, 0), |(a, b, ..)| (a, b));
                 let start = a.max(0) as usize;
-                let end_excl = if Self::range_end_is_unbounded(b) {
+                let end_excl = if crate::vm::vm_var_ops::range_end_is_unbounded(b) {
                     items.len()
                 } else {
                     b.max(0) as usize
@@ -2212,7 +2036,7 @@ impl Interpreter {
                 Value::array(out)
             }
             (ValueView::Seq(items), ValueView::Range(a, b)) => {
-                let slice = match Self::inclusive_range_window(a, b, items.len())? {
+                let slice = match inclusive_range_window(a, b, items.len())? {
                     Some((start, end_excl)) if start < items.len() => {
                         items[start..end_excl.min(items.len())].to_vec()
                     }
@@ -2244,7 +2068,7 @@ impl Interpreter {
             (ValueView::Seq(items), ValueView::Sub(data)) => {
                 let len = items.len() as i64;
                 let idx = self.call_subscript_code_checked(&data, len)?;
-                Self::throw_if_failure(&idx)?;
+                crate::vm::vm_var_ops::throw_if_failure(&idx)?;
                 let i = match idx.view() {
                     ValueView::Int(i) => Some(i),
                     ValueView::Num(n) => Some(n as i64),
@@ -2252,7 +2076,7 @@ impl Interpreter {
                 };
                 match i {
                     Some(i) if i >= 0 => items.get(i as usize).cloned().unwrap_or(Value::NIL),
-                    Some(i) if i < 0 => Self::make_out_of_range_failure(i),
+                    Some(i) if i < 0 => make_out_of_range_failure(i),
                     _ => Value::NIL,
                 }
             }
@@ -2295,7 +2119,9 @@ impl Interpreter {
                             // `for %h<a b> { $_ = 5 }` writes through. Declines
                             // for a `Map` and for an absent key, where the
                             // ordinary read below answers the typed default.
-                            if let Some(cell) = Self::hash_element_cell_at(&source, &key) {
+                            if let Some(cell) =
+                                crate::vm::vm_element_producers::hash_element_cell_at(&source, &key)
+                            {
                                 return cell;
                             }
                             let v = self.resolve_hash_entry(&items, &key);
@@ -2337,9 +2163,9 @@ impl Interpreter {
             (ValueView::Hash(items), ValueView::Sub(data)) => {
                 let len = items.len() as i64;
                 let idx = self.call_subscript_code_checked(&data, len)?;
-                Self::throw_if_failure(&idx)?;
+                crate::vm::vm_var_ops::throw_if_failure(&idx)?;
                 match idx.view() {
-                    ValueView::Int(i) if i < 0 => Self::make_out_of_range_failure(i),
+                    ValueView::Int(i) if i < 0 => make_out_of_range_failure(i),
                     ValueView::Int(i) => {
                         let pairs: Vec<Value> = items
                             .iter()
@@ -2381,7 +2207,7 @@ impl Interpreter {
                 Value::array(
                     keys.iter()
                         .map(|k| {
-                            Self::index_to_usize(k)
+                            crate::vm::vm_var_multidim_helpers::index_to_usize(k)
                                 .and_then(|i| items.as_ref().and_then(|items| items.get(i)))
                                 .cloned()
                                 .unwrap_or(Value::NIL)
@@ -2481,7 +2307,7 @@ impl Interpreter {
                 if !self.has_user_method_including_role(&cn, "AT-KEY")
                     && self.delegates_to_array_storage(&target, "AT-KEY")
                 {
-                    Self::make_assoc_indexing_failure(&cn)
+                    make_assoc_indexing_failure(&cn)
                 } else {
                     let result = match self.try_compiled_method_or_interpret(
                         target.clone(),
@@ -2511,7 +2337,7 @@ impl Interpreter {
                         && !self.type_matches_value("Associative", &target)
                         && !payload_answers()
                     {
-                        Self::make_assoc_indexing_failure(&cn)
+                        make_assoc_indexing_failure(&cn)
                     } else if result.is_nil() {
                         self.typed_container_default(&target)
                     } else {
@@ -2676,7 +2502,7 @@ impl Interpreter {
                     if self.type_matches_value("Associative", &target) {
                         Value::NIL
                     } else {
-                        Self::make_assoc_indexing_failure(&class_name)
+                        make_assoc_indexing_failure(&class_name)
                     }
                 } else {
                     self.try_compiled_method_or_interpret(
@@ -2924,7 +2750,7 @@ impl Interpreter {
                     let (start, end_incl) = match index.view() {
                         ValueView::Range(a, b) => (
                             a,
-                            if Self::range_end_is_unbounded(b) {
+                            if crate::vm::vm_var_ops::range_end_is_unbounded(b) {
                                 len - 1
                             } else {
                                 b
@@ -2932,7 +2758,7 @@ impl Interpreter {
                         ),
                         ValueView::RangeExcl(a, b) => (
                             a,
-                            if Self::range_end_is_unbounded(b) {
+                            if crate::vm::vm_var_ops::range_end_is_unbounded(b) {
                                 len - 1
                             } else {
                                 b - 1
@@ -2940,7 +2766,7 @@ impl Interpreter {
                         ),
                         ValueView::RangeExclStart(a, b) => (
                             a + 1,
-                            if Self::range_end_is_unbounded(b) {
+                            if crate::vm::vm_var_ops::range_end_is_unbounded(b) {
                                 len - 1
                             } else {
                                 b
@@ -2948,7 +2774,7 @@ impl Interpreter {
                         ),
                         ValueView::RangeExclBoth(a, b) => (
                             a + 1,
-                            if Self::range_end_is_unbounded(b) {
+                            if crate::vm::vm_var_ops::range_end_is_unbounded(b) {
                                 len - 1
                             } else {
                                 b - 1
@@ -3087,7 +2913,7 @@ impl Interpreter {
             (ValueView::Mixin(inner, _), _)
                 if is_positional
                     && let Some((start, end, _, excl_end)) = range_params(&index)
-                    && !Self::range_end_is_unbounded(end) =>
+                    && !crate::vm::vm_var_ops::range_end_is_unbounded(end) =>
             {
                 // A role's own `AT-POS` answers each index (#21304); without
                 // one, an inner positional slices natively.
@@ -3433,19 +3259,23 @@ impl Interpreter {
                 keys.iter()
                     .map(|k| {
                         let (key, _) = crate::runtime::utils::quanthash_elem_entry(k);
-                        Self::mix_weight_as_value(m.get(&key).cloned().unwrap_or_default())
+                        crate::vm::vm_var_delete_ops::mix_weight_as_value(
+                            m.get(&key).cloned().unwrap_or_default(),
+                        )
                     })
                     .collect(),
             ),
             // `%mix{*}` returns all values (the element weights).
             (ValueView::Mix(m, _), ValueView::Whatever) => Value::array(
                 m.values()
-                    .map(|w| Self::mix_weight_as_value(w.clone()))
+                    .map(|w| crate::vm::vm_var_delete_ops::mix_weight_as_value(w.clone()))
                     .collect(),
             ),
             (ValueView::Mix(m, _), _) => {
                 let (key, _) = crate::runtime::utils::quanthash_elem_entry(&index);
-                Self::mix_weight_as_value(m.get(&key).cloned().unwrap_or_default())
+                crate::vm::vm_var_delete_ops::mix_weight_as_value(
+                    m.get(&key).cloned().unwrap_or_default(),
+                )
             }
             // Range indexing (supports infinite ranges)
             (_, ValueView::Int(i)) if target.is_range() => {
@@ -3476,7 +3306,7 @@ impl Interpreter {
                 let range = &target;
                 let len = crate::runtime::Interpreter::range_elems_f64(range) as i64;
                 let idx = self.call_subscript_code_checked(&data, len)?;
-                Self::throw_if_failure(&idx)?;
+                crate::vm::vm_var_ops::throw_if_failure(&idx)?;
                 // A block returning a Range or a list of indices (e.g. `{0,1}`)
                 // slices the range's materialized elements.
                 if idx.is_range() || idx.as_list_items().is_some() {
@@ -3515,7 +3345,7 @@ impl Interpreter {
                                 items.get(i as usize).cloned().unwrap_or(Value::NIL)
                             }
                         }
-                        Some(i) if i < 0 => Self::make_out_of_range_failure(i),
+                        Some(i) if i < 0 => make_out_of_range_failure(i),
                         _ => Value::NIL,
                     }
                 }
@@ -3568,7 +3398,7 @@ impl Interpreter {
                     let len = usize::try_from((actual_end - start).saturating_add(1).max(0))
                         .unwrap_or(usize::MAX);
                     let mut result = Vec::new();
-                    if let Some((first, end_excl)) = Self::inclusive_range_window(a, b, len)? {
+                    if let Some((first, end_excl)) = inclusive_range_window(a, b, len)? {
                         for i in first..end_excl {
                             let val = start + i as i64;
                             if val > actual_end {
@@ -3580,7 +3410,7 @@ impl Interpreter {
                     Value::array(result)
                 } else {
                     let items = crate::runtime::utils::value_to_list(range);
-                    match Self::inclusive_range_window(a, b, items.len())? {
+                    match inclusive_range_window(a, b, items.len())? {
                         Some((start, end_excl)) if start < items.len() => {
                             Value::array(items[start..end_excl.min(items.len())].to_vec())
                         }
@@ -3659,7 +3489,7 @@ impl Interpreter {
                 // it returns (`@a[$i % *]` over an empty array) propagate, as in
                 // rakudo, instead of reading as `Nil`.
                 let idx = self.call_subscript_code_checked(&data, len)?;
-                Self::throw_if_failure(&idx)?;
+                crate::vm::vm_var_ops::throw_if_failure(&idx)?;
                 // If the block returned a Range or a list of indices (e.g. `{0,1}`
                 // returns the List `(0,1)`), use every element as a slice index.
                 if idx.is_range() || idx.as_list_items().is_some() {
@@ -3697,7 +3527,7 @@ impl Interpreter {
                             ));
                             self.resolve_array_entry(&items, is_arr, i as usize, default)
                         }
-                        Some(i) if i < 0 => Self::make_out_of_range_failure(i),
+                        Some(i) if i < 0 => make_out_of_range_failure(i),
                         _ => Value::NIL,
                     }
                 }
@@ -3725,7 +3555,7 @@ impl Interpreter {
                     0
                 };
                 let idx = self.call_subscript_code_checked(&data, len)?;
-                Self::throw_if_failure(&idx)?;
+                crate::vm::vm_var_ops::throw_if_failure(&idx)?;
                 // A WhateverCode that names a slice (`$buf[1..*-2]`,
                 // `$buf[*-3..*-1]`) is the slice its value names: index
                 // again with that Range or list.
@@ -3812,7 +3642,7 @@ impl Interpreter {
                 let chars: Vec<char> = u.text().chars().collect();
                 let len = chars.len() as i64;
                 let idx = self.call_subscript_code_checked(&data, len)?;
-                Self::throw_if_failure(&idx)?;
+                crate::vm::vm_var_ops::throw_if_failure(&idx)?;
                 let i = match idx.view() {
                     ValueView::Int(i) => Some(i),
                     ValueView::Num(n) => Some(n as i64),
@@ -3847,7 +3677,7 @@ impl Interpreter {
             (ValueView::Uni(u), ValueView::Range(a, b)) => {
                 let chars: Vec<char> = u.text().chars().collect();
                 let start = a.max(0) as usize;
-                let end = if Self::range_end_is_unbounded(b) {
+                let end = if crate::vm::vm_var_ops::range_end_is_unbounded(b) {
                     chars.len().saturating_sub(1)
                 } else {
                     b.max(0) as usize
@@ -3863,7 +3693,7 @@ impl Interpreter {
             (ValueView::Uni(u), ValueView::RangeExcl(a, b)) => {
                 let chars: Vec<char> = u.text().chars().collect();
                 let start = a.max(0) as usize;
-                let end_excl = if Self::range_end_is_unbounded(b) {
+                let end_excl = if crate::vm::vm_var_ops::range_end_is_unbounded(b) {
                     chars.len()
                 } else {
                     b.max(0) as usize
@@ -4016,10 +3846,11 @@ impl Interpreter {
             (ValueView::Package(name), idx)
                 if is_positional
                     && name.resolve() == "Any"
-                    && !Self::index_is_type_parameterization(&idx) =>
+                    && !index_is_type_parameterization(&idx) =>
             {
                 // A finite Range (`$any[1..3]`) is a slice too.
-                let range_list = Self::finite_int_range_as_list(&index);
+                let range_list =
+                    crate::vm::vm_var_assign_index_named::finite_int_range_as_list(&index);
                 let idx = match &range_list {
                     Some(list) => list.view(),
                     None => idx,
@@ -4132,7 +3963,7 @@ impl Interpreter {
                 ) =>
             {
                 let type_name = crate::value::types::what_type_name(&target);
-                Self::make_assoc_indexing_failure(&type_name)
+                make_assoc_indexing_failure(&type_name)
             }
             // Scalar value with integer index: treat as single-element list
             (_, ValueView::Int(0))
@@ -4146,7 +3977,7 @@ impl Interpreter {
             (_, ValueView::Int(i))
                 if !matches!(target.view(), ValueView::Array(..) | ValueView::Hash(_)) && i > 0 =>
             {
-                Self::make_scalar_index_out_of_range_failure(i)
+                make_scalar_index_out_of_range_failure(i)
             }
             // Scalar value with WhateverCode index: treat as single-element list
             (_, ValueView::Sub(data))
@@ -4234,55 +4065,255 @@ impl Interpreter {
             // like `Int`) reached no arm above that gives it meaning: raku's
             // `postcircumfix:<[ ]>` refuses to index with one rather than
             // silently reading `Nil`/`Any`.
-            _ if is_positional && Self::is_type_object_index(&index) => {
-                return Err(Self::type_object_index_error());
+            _ if is_positional && crate::vm::vm_var_ops::is_type_object_index(&index) => {
+                return Err(crate::vm::vm_var_ops::type_object_index_error());
             }
             _ => Value::NIL,
         };
         self.stack.push(result);
         Ok(())
     }
+}
 
-    /// How many leading elements a subscript into a not-yet-reified `Seq`
-    /// needs, when that can be determined without reading the source itself
-    /// (an Int index, a bounded Range, or a slice — `@a[6, 8..11]` — built
-    /// from those). `None` means "can't bound it statically" (an unbounded
-    /// Range, a Whatever, an object subscript, ...), so the caller must fall
-    /// back to a full reify. Used only by the `IoLines`-source bounded-read
-    /// special case (`reify_seq_body_prefix`) — see the call site.
-    pub(super) fn seq_subscript_needed_count(index: &Value) -> Option<usize> {
-        match index.view() {
-            ValueView::Int(i) if i >= 0 => Some((i as usize).saturating_add(1)),
-            // Positional subscripts numify Rat/FatRat values by truncating
-            // toward zero. Recognizing those here is important for a deferred
-            // Seq: otherwise an integral Rat index makes the caller reify an
-            // unbounded source instead of pulling its finite prefix.
-            ValueView::Rat(n, d) if d != 0 => n
-                .checked_div(d)
-                .filter(|i| *i >= 0)
-                .map(|i| (i as usize).saturating_add(1)),
-            ValueView::FatRat(n, d) if d != 0 => n
-                .checked_div(d)
-                .filter(|i| *i >= 0)
-                .map(|i| (i as usize).saturating_add(1)),
-            ValueView::Range(_, end) if end >= 0 => Some((end as usize).saturating_add(1)),
-            ValueView::RangeExcl(_, end) if end > 0 => Some(end as usize),
-            ValueView::Array(items, _) => {
-                let mut max = 0usize;
-                for item in items.iter() {
-                    max = max.max(Self::seq_subscript_needed_count(item)?);
-                }
-                Some(max)
-            }
-            ValueView::Slip(items) => {
-                let mut max = 0usize;
-                for item in items.iter() {
-                    max = max.max(Self::seq_subscript_needed_count(item)?);
-                }
-                Some(max)
-            }
-            _ => None,
+/// Create a Failure for "Type X does not support associative indexing."
+fn make_assoc_indexing_failure(type_name: &str) -> Value {
+    RuntimeError::assoc_indexing_failure(type_name)
+}
+
+/// Create a Failure wrapping X::OutOfRange for effective negative indices.
+fn make_out_of_range_failure(effective_index: i64) -> Value {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert(
+        "message".to_string(),
+        Value::str_from(&format!(
+            "Effective index out of range. Is: {}, should be in 0..^Inf",
+            effective_index
+        )),
+    );
+    attrs.insert("got".to_string(), Value::int(effective_index));
+    attrs.insert("range".to_string(), Value::str_from("0..^Inf"));
+    let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
+    let mut failure_attrs = std::collections::HashMap::new();
+    failure_attrs.insert("exception".to_string(), ex);
+    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+}
+
+/// Create a Failure wrapping X::OutOfRange for indexing a scalar value (a
+/// single-element list) past index 0, e.g. `"foo"[2]`. Raku reports
+/// `what => "Index"`, `range => "0..0"` and the offending index as `got`.
+fn make_scalar_index_out_of_range_failure(index: i64) -> Value {
+    RuntimeError::out_of_range_failure("Index", Value::int(index), "0..0")
+}
+
+/// The first index a Range subscript addresses, without reifying it (the
+/// range may be lazy, as in `'foo'[2..*]`).
+fn range_start_index(index: &Value) -> i64 {
+    match index.view() {
+        ValueView::Range(a, _) | ValueView::RangeExcl(a, _) => a,
+        ValueView::RangeExclStart(a, _) | ValueView::RangeExclBoth(a, _) => a + 1,
+        ValueView::GenericRange { start, .. } => start.to_f64() as i64,
+        _ => 0,
+    }
+}
+
+/// The half-open `[start, end)` index window an *inclusive* `a..b` subscript
+/// addresses over a container of `len` elements, or `None` when the range is
+/// empty. An unbounded end (`@a[3..*]`) stops at `len`; a bounded one keeps
+/// its own end so an over-long range still pads with the typed default
+/// (`@a[0..5]` on a 3-element array is `(1, 2, 3, Any, Any, Any)`).
+///
+/// Doing this in `i64` matters: `b` can be negative at runtime (`my $e = -1;
+/// @a[0 .. $e]`), and casting that end to `usize` first turned `-1` into
+/// `usize::MAX`, so the slice loop ran essentially forever instead of
+/// answering the empty list raku answers.
+///
+/// A negative *start* is an error rather than an empty slice, matching raku:
+/// `@a[$s .. 2]` with `$s == -1` throws `X::OutOfRange`, the same way a plain
+/// `@a[$s]` read does.
+fn inclusive_range_window(
+    a: i64,
+    b: i64,
+    len: usize,
+) -> Result<Option<(usize, usize)>, RuntimeError> {
+    if a < 0 {
+        return Err(RuntimeError::out_of_range(
+            "Index",
+            Value::int(a),
+            "0..^Inf",
+        ));
+    }
+    let end_excl = if crate::vm::vm_var_ops::range_end_is_unbounded(b) {
+        len as i64
+    } else {
+        b.saturating_add(1)
+    };
+    if end_excl <= a {
+        return Ok(None);
+    }
+    Ok(Some((a as usize, end_excl as usize)))
+}
+
+/// The `.Int` of a numified subscript: an integer passes through exactly (so
+/// a big index keeps its value), anything else truncates toward zero the way
+/// `Int()` does — `@a["1.9"]` is `@a[1]`.
+fn numeric_index_to_int(n: &Value) -> i64 {
+    match n.view() {
+        ValueView::Int(i) => i,
+        _ => n.to_f64().trunc() as i64,
+    }
+}
+
+/// One positional read of a value that does not do `Positional`: it is a
+/// one-element list holding itself, so index 0 answers the value (decontainer-
+/// ized, as `Any.AT-POS` is) and every other index answers the out-of-range
+/// Failure. An index list reads each of its elements this way, so a slice
+/// keeps its shape.
+fn one_element_positional_read(target: &Value, index: &Value) -> Value {
+    if let ValueView::Array(indices, ..) = index.view() {
+        return Value::array(
+            indices
+                .iter()
+                .map(|i| one_element_positional_read(target, i))
+                .collect::<Vec<_>>(),
+        );
+    }
+    let i = match index.view() {
+        ValueView::Int(i) => i,
+        ValueView::Num(n) => n as i64,
+        // A non-numeric index cannot address the single slot; report it as
+        // the out-of-range it is rather than silently answering the value.
+        _ => return make_scalar_index_out_of_range_failure(1),
+    };
+    if i == 0 {
+        // `Any.AT-POS` hands back the value itself, decontainerized: reading
+        // `$c[0]` out of `my $c = {a => 1}` is `{:a(1)}`, not the itemized
+        // `${:a(1)}` the `$` holds. A hash carries its itemization as a flag
+        // on the value rather than a `Scalar` wrapper, so both axes are
+        // stripped. (No `Array` reaches here — it does `Positional`.)
+        target.descalarize().clone().with_hash_itemized(false)
+    } else {
+        make_scalar_index_out_of_range_failure(i)
+    }
+}
+
+/// Normalize a bind-time array-slice index (`@array[1,2]`) to a list of
+/// positions. Returns `None` for a single-index value (handled by the
+/// existing `index_to_usize` path instead) or an unconvertible index.
+fn slice_bind_indices(index: &Value) -> Option<Vec<usize>> {
+    let items: &[Value] = index.as_list_items()?;
+    items
+        .iter()
+        .map(crate::vm::vm_var_multidim_helpers::index_to_usize)
+        .collect()
+}
+
+/// Whether a `[...]` subscript on a type object is a type *parameterization*
+/// (`Any[Int]`, `Any[Int, Str]`) rather than a positional *index*
+/// (`$any[0]`). A single type object, or a list whose every element is a
+/// type object, is a parameterization; any plain value (or a list
+/// containing one) is an index.
+fn index_is_type_parameterization(idx: &ValueView) -> bool {
+    match idx {
+        ValueView::Package(_) => true,
+        ValueView::Array(items, ..) => {
+            !items.is_empty()
+                && items
+                    .iter()
+                    .all(|v| matches!(v.view(), ValueView::Package(_)))
         }
+        _ => false,
+    }
+}
+
+/// Whether a lazy (bind/container-mode) subscript's run-time index selects
+/// more than one element: a slice list, a range, a `Seq`, a `Junction`, a
+/// `*`, or a `WhateverCode` (an `Array` target resolves the last to one
+/// position first). An itemized list `$(1,2)` is a single key.
+fn lazy_index_selects_many(index: &Value) -> bool {
+    match index.view() {
+        ValueView::Junction { .. } | ValueView::Whatever | ValueView::Sub(_) => true,
+        _ => super::vm_hyper_method_ops::hyper_subscript_index_is_slice(index),
+    }
+}
+
+/// Whether a positional subscript calls a `WhateverCode` with the target's
+/// element count: the index is one, or a list holding one (`@a[0, *-1]`).
+// Cost: O(k), k = elements of a list index.
+fn index_needs_target_elems(index: &Value) -> bool {
+    match index.view() {
+        ValueView::Sub(_) => true,
+        ValueView::Array(items, _) => items
+            .iter()
+            .any(|item| matches!(item.view(), ValueView::Sub(_))),
+        _ => false,
+    }
+}
+
+/// The associative twin of [`Interpreter::index_fast_path_element`]:
+/// `%h{$k}` for a plain `Str` or `Int` key that is PRESENT in a hash with
+/// no object-hash key type ([`crate::value::HashData::plain_key_read`],
+/// which a cell snapshot's key read shares).
+#[inline]
+// Cost: O(1) expected (one hash probe; an `Int` key is formatted in O(d),
+// d <= 20 digits).
+fn hash_fast_path_element(target: &Value, index: &Value) -> Option<Value> {
+    let ValueView::Hash(items) = target.view() else {
+        return None;
+    };
+    super::vm_decimal_key::with_plain_key_text(index, |key| {
+        // Another thread can be inserting into (and rehashing) the table
+        // or refilling it in place, which rewrites every field of the
+        // node; read under its stripe, the key-type test included, as the
+        // positional twin does (ADR-0068, #18651, #18667). One relaxed
+        // load until a second mutator thread exists.
+        let _structure = if crate::value::container_lock::multi_mutator_threads_live() {
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, target)
+        } else {
+            None
+        };
+        items.plain_key_read(key)
+    })
+}
+
+/// How many leading elements a subscript into a not-yet-reified `Seq`
+/// needs, when that can be determined without reading the source itself
+/// (an Int index, a bounded Range, or a slice — `@a[6, 8..11]` — built
+/// from those). `None` means "can't bound it statically" (an unbounded
+/// Range, a Whatever, an object subscript, ...), so the caller must fall
+/// back to a full reify. Used only by the `IoLines`-source bounded-read
+/// special case (`reify_seq_body_prefix`) — see the call site.
+pub(super) fn seq_subscript_needed_count(index: &Value) -> Option<usize> {
+    match index.view() {
+        ValueView::Int(i) if i >= 0 => Some((i as usize).saturating_add(1)),
+        // Positional subscripts numify Rat/FatRat values by truncating
+        // toward zero. Recognizing those here is important for a deferred
+        // Seq: otherwise an integral Rat index makes the caller reify an
+        // unbounded source instead of pulling its finite prefix.
+        ValueView::Rat(n, d) if d != 0 => n
+            .checked_div(d)
+            .filter(|i| *i >= 0)
+            .map(|i| (i as usize).saturating_add(1)),
+        ValueView::FatRat(n, d) if d != 0 => n
+            .checked_div(d)
+            .filter(|i| *i >= 0)
+            .map(|i| (i as usize).saturating_add(1)),
+        ValueView::Range(_, end) if end >= 0 => Some((end as usize).saturating_add(1)),
+        ValueView::RangeExcl(_, end) if end > 0 => Some(end as usize),
+        ValueView::Array(items, _) => {
+            let mut max = 0usize;
+            for item in items.iter() {
+                max = max.max(seq_subscript_needed_count(item)?);
+            }
+            Some(max)
+        }
+        ValueView::Slip(items) => {
+            let mut max = 0usize;
+            for item in items.iter() {
+                max = max.max(seq_subscript_needed_count(item)?);
+            }
+            Some(max)
+        }
+        _ => None,
     }
 }
 
@@ -4400,70 +4431,68 @@ fn range_params(v: &Value) -> Option<(i64, i64, bool, bool)> {
     }
 }
 
-impl Interpreter {
-    /// Recursively collect every leaf element of a (possibly deeply nested)
-    /// array into `out`, in depth-first order. Used by the HyperWhatever (`**`)
-    /// hammer index `@a[**]`, which flattens all nested arrays to a single flat
-    /// list of leaves.
-    pub(super) fn hyperwhatever_hammer_collect(items: &[Value], out: &mut Vec<Value>) {
-        for item in items {
-            match item.view() {
-                ValueView::Array(data, _) => {
-                    Self::hyperwhatever_hammer_collect(data.items(), out);
-                }
-                _ => out.push(item.clone()),
+/// Recursively collect every leaf element of a (possibly deeply nested)
+/// array into `out`, in depth-first order. Used by the HyperWhatever (`**`)
+/// hammer index `@a[**]`, which flattens all nested arrays to a single flat
+/// list of leaves.
+pub(super) fn hyperwhatever_hammer_collect(items: &[Value], out: &mut Vec<Value>) {
+    for item in items {
+        match item.view() {
+            ValueView::Array(data, _) => {
+                hyperwhatever_hammer_collect(data.items(), out);
             }
+            _ => out.push(item.clone()),
         }
     }
+}
 
-    /// When indexing an array with a multi-index list (e.g. `@a[0..2, 0..2]`),
-    /// check if an individual index element is a Range and, if so, resolve it
-    /// to a sublist (slice). Returns `None` if the index is not a range.
-    pub(super) fn resolve_range_index_slice(
-        idx: &Value,
-        items: &crate::gc::Gc<crate::value::ArrayData>,
-        kind: crate::value::ArrayKind,
-        _len: i64,
-        vm: &mut Interpreter,
-    ) -> Option<Vec<Value>> {
-        let (start, end, excl_end) = match idx.view() {
-            ValueView::Range(a, b) => (a, b, false),
-            ValueView::RangeExcl(a, b) => (a, b, true),
-            ValueView::RangeExclStart(a, b) => (a + 1, b, false),
-            ValueView::RangeExclBoth(a, b) => (a + 1, b, true),
-            ValueView::GenericRange {
-                start,
-                end,
-                excl_start,
-                excl_end,
-            } => {
-                let s = start.to_f64() as i64 + if excl_start { 1 } else { 0 };
-                let e = end.to_f64() as i64;
-                (s, e, excl_end)
-            }
-            _ => return None,
-        };
-        let start = start.max(0) as usize;
-        // An unbounded end (`@a[3..*]`) clamps to the array length; a bounded
-        // end reads out-of-bounds indices as the typed default (Any), mirroring
-        // the standalone `@a[8..11]` slice path (so `@a[6, 8..11]` on a short or
-        // empty array yields Anys, not a truncated empty sublist).
-        let actual_end = if Self::range_end_is_unbounded(end) {
-            items.len()
-        } else {
-            let e = if excl_end { end } else { end.saturating_add(1) };
-            e.max(0) as usize
-        };
-        let default = vm.typed_container_default(&Value::array_with_kind(
-            crate::value::Value::array_arc(items.clone().to_vec()),
-            kind,
-        ));
-        let mut result = Vec::new();
-        for i in start..actual_end {
-            result.push(vm.resolve_array_entry(items, kind, i, default.clone()));
+/// When indexing an array with a multi-index list (e.g. `@a[0..2, 0..2]`),
+/// check if an individual index element is a Range and, if so, resolve it
+/// to a sublist (slice). Returns `None` if the index is not a range.
+pub(super) fn resolve_range_index_slice(
+    idx: &Value,
+    items: &crate::gc::Gc<crate::value::ArrayData>,
+    kind: crate::value::ArrayKind,
+    _len: i64,
+    vm: &mut Interpreter,
+) -> Option<Vec<Value>> {
+    let (start, end, excl_end) = match idx.view() {
+        ValueView::Range(a, b) => (a, b, false),
+        ValueView::RangeExcl(a, b) => (a, b, true),
+        ValueView::RangeExclStart(a, b) => (a + 1, b, false),
+        ValueView::RangeExclBoth(a, b) => (a + 1, b, true),
+        ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } => {
+            let s = start.to_f64() as i64 + if excl_start { 1 } else { 0 };
+            let e = end.to_f64() as i64;
+            (s, e, excl_end)
         }
-        Some(result)
+        _ => return None,
+    };
+    let start = start.max(0) as usize;
+    // An unbounded end (`@a[3..*]`) clamps to the array length; a bounded
+    // end reads out-of-bounds indices as the typed default (Any), mirroring
+    // the standalone `@a[8..11]` slice path (so `@a[6, 8..11]` on a short or
+    // empty array yields Anys, not a truncated empty sublist).
+    let actual_end = if crate::vm::vm_var_ops::range_end_is_unbounded(end) {
+        items.len()
+    } else {
+        let e = if excl_end { end } else { end.saturating_add(1) };
+        e.max(0) as usize
+    };
+    let default = vm.typed_container_default(&Value::array_with_kind(
+        crate::value::Value::array_arc(items.clone().to_vec()),
+        kind,
+    ));
+    let mut result = Vec::new();
+    for i in start..actual_end {
+        result.push(vm.resolve_array_entry(items, kind, i, default.clone()));
     }
+    Some(result)
 }
 
 impl crate::runtime::dispatch_state::DispatchState {

@@ -76,7 +76,7 @@ impl Interpreter {
         // (#20251, #20260).
         if matches!(target.view(), ValueView::Sub(_))
             && let base = value_type_name(target)
-            && Self::return_type_composes_callable(base)
+            && crate::runtime::methods_sub_return_type_what::return_type_composes_callable(base)
             && let Some(what) = self.code_return_type_what(target, base, args.clone())
         {
             return what;
@@ -271,17 +271,6 @@ impl Interpreter {
         Ok(Value::package(Symbol::intern(visible_type_name)))
     }
 
-    /// A meta-object for one of the native `Perl6::Metamodel::*HOW` classes,
-    /// tagged with the type it describes.
-    fn native_how_instance(how_name: &str, type_name: &str) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("name".to_string(), Value::str(type_name.to_string()));
-        attrs.insert(
-            "__mutsu_how_target".to_string(),
-            Value::str(type_name.to_string()),
-        );
-        Value::make_instance(Symbol::intern(how_name), attrs)
-    }
 
 
     /// Dispatch .HOW method
@@ -325,7 +314,7 @@ impl Interpreter {
             let resolved = name.resolve();
             let bare = resolved.strip_prefix("Perl6::").unwrap_or(&resolved);
             if bare.starts_with("Metamodel::") && bare.ends_with("HOW") {
-                return Ok(Self::native_how_instance("NQPClassHOW", &resolved));
+                return Ok(native_how_instance("NQPClassHOW", &resolved));
             }
         }
         // A role attribute's `.package` before composition: the role's generic
@@ -333,7 +322,7 @@ impl Interpreter {
         if let ValueView::Package(name) = target.view()
             && name.as_str() == crate::runtime::GENERIC_CLASS_TYPE
         {
-            return Ok(Self::native_how_instance(
+            return Ok(native_how_instance(
                 "Perl6::Metamodel::GenericHOW",
                 crate::runtime::GENERIC_CLASS_TYPE,
             ));
@@ -363,7 +352,7 @@ impl Interpreter {
         if let ValueView::Package(name) = target.view() {
             let resolved = name.resolve();
             if self.types.registry().roles_in_trait_dispatch.contains(&resolved) {
-                return Ok(Self::native_how_instance(
+                return Ok(native_how_instance(
                     "Perl6::Metamodel::ParametricRoleHOW",
                     &resolved,
                 ));
@@ -453,7 +442,7 @@ impl Interpreter {
                 crate::runtime::types::strip_type_smiley(&resolved).1,
                 Some(":D" | ":U")
             ) {
-                let how = Self::native_how_instance("Perl6::Metamodel::DefiniteHOW", &resolved);
+                let how = native_how_instance("Perl6::Metamodel::DefiniteHOW", &resolved);
                 self.types.registry_mut()
                     .class_how_values
                     .insert(resolved, how.clone());
@@ -494,7 +483,7 @@ impl Interpreter {
         if self.types.is_individual_role_type_object(target) {
             let display = self.role_type_object_display_name(target);
             let mut how =
-                Self::native_how_instance("Perl6::Metamodel::ParametricRoleHOW", &display);
+                native_how_instance("Perl6::Metamodel::ParametricRoleHOW", &display);
             // A role-declaration trait (`role Nom is description(...) { }`)
             // dispatches `trait_mod:<is>` with the role GROUP's own `Package`
             // as `$c` (mutsu has no other type object to hand it at that
@@ -697,7 +686,7 @@ impl Interpreter {
     pub(crate) fn dispatch_who(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         // A stash `nqp::setwho` put on the type replaces the package's own.
         if !self.types.registry().who_overrides.is_empty()
-            && let Some(key) = Self::who_override_key(target)
+            && let Some(key) = crate::runtime::nqp_ops_object::who_override_key(target)
             && let Some(stash) = self.types.registry().who_overrides.get(&key).cloned()
         {
             return Ok(stash);
@@ -814,7 +803,7 @@ impl Interpreter {
                 .as_ref()
                 .and_then(|code| code.declarator_doc.clone())
         {
-            let pod = Self::make_pod_declarator(&doc, target.clone());
+            let pod = make_pod_declarator(&doc, target.clone());
             self.declarator_docs
                 .why_object_cache
                 .insert(sub_data.id, pod.clone());
@@ -1102,7 +1091,7 @@ impl Interpreter {
                 return Ok(cached.clone());
             }
             if let Some(doc) = self.declarator_docs.doc_comments.get(&key) {
-                let pod = Self::make_pod_declarator(&doc.doc, target.clone());
+                let pod = make_pod_declarator(&doc.doc, target.clone());
                 self.declarator_docs.why_cache.insert(key, pod.clone());
                 return Ok(pod);
             }
@@ -1133,7 +1122,7 @@ impl Interpreter {
         if let Some(cached) = self.declarator_docs.why_cache.get(&cache_key) {
             return Some(cached.clone());
         }
-        let pod = Self::make_pod_declarator(&doc, target.clone());
+        let pod = make_pod_declarator(&doc, target.clone());
         self.declarator_docs
             .why_cache
             .insert(cache_key, pod.clone());
@@ -1177,44 +1166,13 @@ impl Interpreter {
         if let Some(cached) = self.declarator_docs.why_object_cache.get(&sub_data.id) {
             return Some(cached.clone());
         }
-        let pod = Self::make_pod_declarator(&doc, target.clone());
+        let pod = make_pod_declarator(&doc, target.clone());
         self.declarator_docs
             .why_object_cache
             .insert(sub_data.id, pod.clone());
         Some(pod)
     }
 
-    /// Create a Pod::Block::Declarator instance documenting `wherefore`.
-    pub(crate) fn make_pod_declarator(doc: &crate::decl_doc::DeclDoc, wherefore: Value) -> Value {
-        let mut attrs = HashMap::new();
-        let leading = doc.leading_text();
-        attrs.insert(
-            "leading".to_string(),
-            if let Some(ref leading) = leading {
-                Value::str(leading.clone())
-            } else {
-                Value::NIL
-            },
-        );
-        attrs.insert(
-            "trailing".to_string(),
-            if let Some(ref trailing) = doc.trailing {
-                Value::str(trailing.clone())
-            } else {
-                Value::NIL
-            },
-        );
-        attrs.insert("WHEREFORE".to_string(), wherefore);
-        attrs.insert("config".to_string(), Value::hash(ValueMap::default()));
-        // contents is leading + trailing joined by newline
-        let contents = match (leading, &doc.trailing) {
-            (Some(l), Some(t)) => format!("{l}\n{t}"),
-            (Some(l), None) => l,
-            (None, _) => doc.contents(),
-        };
-        attrs.insert("contents".to_string(), Value::str(contents));
-        Value::make_instance(Symbol::intern("Pod::Block::Declarator"), attrs)
-    }
 
     /// Dispatch .^name method
     pub(crate) fn dispatch_caret_name(&mut self, target: &Value) -> Result<Value, RuntimeError> {
@@ -1330,7 +1288,7 @@ impl Interpreter {
                 // declarator's `WHEREFORE` included). The name is the
                 // composition's own (#20251), so a constant return (`--> 42`)
                 // names its value's type, `Callable[Int]`.
-                let composes = Self::return_type_composes_callable(base)
+                let composes = crate::runtime::methods_sub_return_type_what::return_type_composes_callable(base)
                     && !data.env.contains_key("__mutsu_compose_left");
                 if composes
                     && let Some(Ok(what)) = self.code_return_type_what(target, base, Vec::new())
@@ -1401,6 +1359,50 @@ impl Interpreter {
         }))
     }
 
+}
+
+/// A meta-object for one of the native `Perl6::Metamodel::*HOW` classes,
+/// tagged with the type it describes.
+fn native_how_instance(how_name: &str, type_name: &str) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("name".to_string(), Value::str(type_name.to_string()));
+    attrs.insert(
+        "__mutsu_how_target".to_string(),
+        Value::str(type_name.to_string()),
+    );
+    Value::make_instance(Symbol::intern(how_name), attrs)
+}
+
+/// Create a Pod::Block::Declarator instance documenting `wherefore`.
+pub(crate) fn make_pod_declarator(doc: &crate::decl_doc::DeclDoc, wherefore: Value) -> Value {
+    let mut attrs = HashMap::new();
+    let leading = doc.leading_text();
+    attrs.insert(
+        "leading".to_string(),
+        if let Some(ref leading) = leading {
+            Value::str(leading.clone())
+        } else {
+            Value::NIL
+        },
+    );
+    attrs.insert(
+        "trailing".to_string(),
+        if let Some(ref trailing) = doc.trailing {
+            Value::str(trailing.clone())
+        } else {
+            Value::NIL
+        },
+    );
+    attrs.insert("WHEREFORE".to_string(), wherefore);
+    attrs.insert("config".to_string(), Value::hash(ValueMap::default()));
+    // contents is leading + trailing joined by newline
+    let contents = match (leading, &doc.trailing) {
+        (Some(l), Some(t)) => format!("{l}\n{t}"),
+        (Some(l), None) => l,
+        (None, _) => doc.contents(),
+    };
+    attrs.insert("contents".to_string(), Value::str(contents));
+    Value::make_instance(Symbol::intern("Pod::Block::Declarator"), attrs)
 }
 
 /// The native types rakudo's `NativeHOW` governs (`int8`, `num32`, `str`, ...);

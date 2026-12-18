@@ -4,112 +4,7 @@ use crate::symbol::Symbol;
 use num_traits::{Signed, ToPrimitive, Zero};
 
 impl Interpreter {
-    fn reduction_repeat_error(class_name: &str, message: &str) -> RuntimeError {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message.to_string()));
-        let ex = Value::make_instance(Symbol::intern(class_name), attrs);
-        let mut err = RuntimeError::new(message.to_string());
-        err.exception = Some(Box::new(ex));
-        err
-    }
 
-    fn reduction_parse_repeat_count(value: &Value) -> Result<Option<i64>, RuntimeError> {
-        let mut current = value;
-        while let ValueView::Mixin(inner, _) = current.view() {
-            current = inner;
-        }
-        match current.view() {
-            ValueView::Whatever => Ok(None),
-            ValueView::Int(i) => Ok(Some(i)),
-            ValueView::BigInt(n) => Ok(Some(n.to_i64().unwrap_or(i64::MAX))),
-            ValueView::Num(f) => {
-                if f.is_nan() {
-                    return Err(Self::reduction_repeat_error(
-                        "X::Numeric::CannotConvert",
-                        "Cannot convert NaN to Int",
-                    ));
-                }
-                if f.is_infinite() {
-                    if f.is_sign_positive() {
-                        return Ok(None);
-                    }
-                    return Err(Self::reduction_repeat_error(
-                        "X::Numeric::CannotConvert",
-                        "Cannot convert -Inf to Int",
-                    ));
-                }
-                Ok(Some(f.trunc() as i64))
-            }
-            ValueView::Rat(n, d) => {
-                if d == 0 {
-                    if n > 0 {
-                        return Ok(None);
-                    }
-                    return Err(Self::reduction_repeat_error(
-                        "X::Numeric::CannotConvert",
-                        if n < 0 {
-                            "Cannot convert -Inf to Int"
-                        } else {
-                            "Cannot convert NaN to Int"
-                        },
-                    ));
-                }
-                Ok(Some(n / d))
-            }
-            ValueView::FatRat(n, d) => {
-                if d.is_zero() {
-                    if n.is_positive() {
-                        return Ok(None);
-                    }
-                    return Err(Self::reduction_repeat_error(
-                        "X::Numeric::CannotConvert",
-                        if n.is_negative() {
-                            "Cannot convert -Inf to Int"
-                        } else {
-                            "Cannot convert NaN to Int"
-                        },
-                    ));
-                }
-                Ok(Some((n / d).to_i64().unwrap_or(i64::MAX)))
-            }
-            ValueView::BigRat(n, d) => {
-                if d.is_zero() {
-                    if n.is_positive() {
-                        return Ok(None);
-                    }
-                    return Err(Self::reduction_repeat_error(
-                        "X::Numeric::CannotConvert",
-                        if n.is_negative() {
-                            "Cannot convert -Inf to Int"
-                        } else {
-                            "Cannot convert NaN to Int"
-                        },
-                    ));
-                }
-                Ok(Some((n / d).to_i64().unwrap_or(i64::MAX)))
-            }
-            ValueView::Str(s) => {
-                let parsed = s.trim().parse::<f64>().map_err(|_| {
-                    Self::reduction_repeat_error(
-                        "X::Str::Numeric",
-                        &format!("Cannot convert string '{}' to a number", *s),
-                    )
-                })?;
-                Self::reduction_parse_repeat_count(&Value::num(parsed))
-            }
-            ValueView::Array(items, ..) => Ok(Some(items.len() as i64)),
-            ValueView::Seq(items) => Ok(Some(items.len() as i64)),
-            ValueView::LazyList(ll) => Ok(Some(
-                ll.cache
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_ref()
-                    .map_or(0usize, |v| v.len()) as i64,
-            )),
-            ValueView::Package(_) => Ok(Some(0)),
-            _ => Ok(Some(0)),
-        }
-    }
 
     /// Reduction/meta-op names whose `apply_reduction_op` arm numifies both
     /// operands (via `to_num`/`arith_*`). These are the ones that must run the
@@ -779,7 +674,7 @@ impl Interpreter {
                         env,
                     ));
                 }
-                let Some(n_raw) = Self::reduction_parse_repeat_count(right)? else {
+                let Some(n_raw) = reduction_parse_repeat_count(right)? else {
                     // `'a' x Inf` is a Failure (X::NYI), not an exception.
                     return Ok(RuntimeError::nyi_failure("Cat object"));
                 };
@@ -798,12 +693,12 @@ impl Interpreter {
             }
             // The pure fold has no interpreter to call a thunk LHS with, so a
             // value LHS is repeated as-is; see `Interpreter::list_repeat`.
-            "xx" => match Self::reduction_parse_repeat_count(right)? {
+            "xx" => match reduction_parse_repeat_count(right)? {
                 Some(n) if n <= 0 => Ok(Value::seq(Vec::new())),
                 Some(n) if (n as usize) <= Self::REPEAT_EAGER_LIMIT => Ok(Value::seq(
                     std::iter::repeat_n(left.clone(), n as usize).collect(),
                 )),
-                count => Ok(Self::repeat_lazy_value(left, right, count)),
+                count => Ok(crate::runtime::builtins_operators_repeat::repeat_lazy_value(left, right, count)),
             },
             "," => {
                 let mut items = match left.view() {
@@ -831,8 +726,8 @@ impl Interpreter {
             "(|)" | "∪" | "(&)" | "∩" | "(+)" | "⊎" | "(.)" | "⊍" | "(-)" | "∖" | "(^)" | "⊖" => {
                 set_op_values(SetOp::from_op(op).expect("a set operator"), left, right)
             }
-            "(==)" | "≡" => Ok(Value::truth(Self::apply_set_equality(left, right)?)),
-            "≢" => Ok(Value::truth(!Self::apply_set_equality(left, right)?)),
+            "(==)" | "≡" => Ok(Value::truth(crate::runtime::ops_set::apply_set_equality(left, right)?)),
+            "≢" => Ok(Value::truth(!crate::runtime::ops_set::apply_set_equality(left, right)?)),
             _ if op.ends_with('=') && op.len() > 1 && op != "=~=" && op != "=:=" => {
                 // Compound assignment operator (e.g., "~=", "+=", "-=", "*=")
                 // Apply the base operator and return the result. `=~=`/`=:=`
@@ -846,5 +741,112 @@ impl Interpreter {
                 op
             ))),
         }
+    }
+}
+
+fn reduction_repeat_error(class_name: &str, message: &str) -> RuntimeError {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message.to_string()));
+    let ex = Value::make_instance(Symbol::intern(class_name), attrs);
+    let mut err = RuntimeError::new(message.to_string());
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+fn reduction_parse_repeat_count(value: &Value) -> Result<Option<i64>, RuntimeError> {
+    let mut current = value;
+    while let ValueView::Mixin(inner, _) = current.view() {
+        current = inner;
+    }
+    match current.view() {
+        ValueView::Whatever => Ok(None),
+        ValueView::Int(i) => Ok(Some(i)),
+        ValueView::BigInt(n) => Ok(Some(n.to_i64().unwrap_or(i64::MAX))),
+        ValueView::Num(f) => {
+            if f.is_nan() {
+                return Err(reduction_repeat_error(
+                    "X::Numeric::CannotConvert",
+                    "Cannot convert NaN to Int",
+                ));
+            }
+            if f.is_infinite() {
+                if f.is_sign_positive() {
+                    return Ok(None);
+                }
+                return Err(reduction_repeat_error(
+                    "X::Numeric::CannotConvert",
+                    "Cannot convert -Inf to Int",
+                ));
+            }
+            Ok(Some(f.trunc() as i64))
+        }
+        ValueView::Rat(n, d) => {
+            if d == 0 {
+                if n > 0 {
+                    return Ok(None);
+                }
+                return Err(reduction_repeat_error(
+                    "X::Numeric::CannotConvert",
+                    if n < 0 {
+                        "Cannot convert -Inf to Int"
+                    } else {
+                        "Cannot convert NaN to Int"
+                    },
+                ));
+            }
+            Ok(Some(n / d))
+        }
+        ValueView::FatRat(n, d) => {
+            if d.is_zero() {
+                if n.is_positive() {
+                    return Ok(None);
+                }
+                return Err(reduction_repeat_error(
+                    "X::Numeric::CannotConvert",
+                    if n.is_negative() {
+                        "Cannot convert -Inf to Int"
+                    } else {
+                        "Cannot convert NaN to Int"
+                    },
+                ));
+            }
+            Ok(Some((n / d).to_i64().unwrap_or(i64::MAX)))
+        }
+        ValueView::BigRat(n, d) => {
+            if d.is_zero() {
+                if n.is_positive() {
+                    return Ok(None);
+                }
+                return Err(reduction_repeat_error(
+                    "X::Numeric::CannotConvert",
+                    if n.is_negative() {
+                        "Cannot convert -Inf to Int"
+                    } else {
+                        "Cannot convert NaN to Int"
+                    },
+                ));
+            }
+            Ok(Some((n / d).to_i64().unwrap_or(i64::MAX)))
+        }
+        ValueView::Str(s) => {
+            let parsed = s.trim().parse::<f64>().map_err(|_| {
+                reduction_repeat_error(
+                    "X::Str::Numeric",
+                    &format!("Cannot convert string '{}' to a number", *s),
+                )
+            })?;
+            reduction_parse_repeat_count(&Value::num(parsed))
+        }
+        ValueView::Array(items, ..) => Ok(Some(items.len() as i64)),
+        ValueView::Seq(items) => Ok(Some(items.len() as i64)),
+        ValueView::LazyList(ll) => Ok(Some(
+            ll.cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .map_or(0usize, |v| v.len()) as i64,
+        )),
+        ValueView::Package(_) => Ok(Some(0)),
+        _ => Ok(Some(0)),
     }
 }

@@ -283,7 +283,9 @@ pub(crate) fn seed_native_subclass_payloads(
     {
         // raku: `Rat.new(\nu, \de)` boxes the reduced fraction into the
         // subclass; no argument is `0/1`. The native constructor builds it.
-        let payload = Interpreter::build_native_rat_value(positional_args);
+        let payload = crate::runtime::methods_object_native_ctors_buf_num::build_native_rat_value(
+            positional_args,
+        );
         attrs.insert(RAT_PAYLOAD, payload);
     }
     if class_mro

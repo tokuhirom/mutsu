@@ -55,7 +55,7 @@ impl Interpreter {
         let absolute_target = if path_buf.is_absolute() {
             path_buf
         } else {
-            self.resolve_path(&Self::stringify_path(&path_buf))
+            self.resolve_path(&crate::runtime::io_env::stringify_path(&path_buf))
         };
         // The `:d` adverb (default `True`) is what requests the directory
         // test, and existence is part of that test: `chdir :!d, $path` must
@@ -100,7 +100,7 @@ impl Interpreter {
         if canonical.is_dir() {
             let _ = std::env::set_current_dir(&canonical);
         }
-        let cwd_val = self.make_io_path_instance(&Self::stringify_path(&canonical));
+        let cwd_val = self.make_io_path_instance(&crate::runtime::io_env::stringify_path(&canonical));
         self.env.insert("$*CWD".to_string(), cwd_val.clone());
         self.env.insert("*CWD".to_string(), cwd_val.clone());
         // Carry the write across the return of every enclosing routine, as
@@ -161,7 +161,7 @@ impl Interpreter {
         let absolute_target = if path_buf.is_absolute() {
             path_buf
         } else {
-            self.resolve_path(&Self::stringify_path(&path_buf))
+            self.resolve_path(&crate::runtime::io_env::stringify_path(&path_buf))
         };
         if !skip_existence_test && !absolute_target.exists() {
             return Ok(io_exception_failure(
@@ -192,7 +192,7 @@ impl Interpreter {
         }
         let saved = self.env.get("$*CWD").cloned();
         let canonical = fs::canonicalize(&absolute_target).unwrap_or(absolute_target);
-        let cwd_val = self.make_io_path_instance(&Self::stringify_path(&canonical));
+        let cwd_val = self.make_io_path_instance(&crate::runtime::io_env::stringify_path(&canonical));
         self.env.insert("$*CWD".to_string(), cwd_val.clone());
         self.env.insert("*CWD".to_string(), cwd_val);
         let result = if let Some(body) = body_arg {
@@ -224,7 +224,7 @@ impl Interpreter {
             if !path_buf.is_dir() {
                 return Err(RuntimeError::new("tmpdir path must be a directory"));
             }
-            let repr = Self::stringify_path(&path_buf);
+            let repr = crate::runtime::io_env::stringify_path(&path_buf);
             let val = self.make_io_path_instance(&repr);
             self.env.insert("$*TMPDIR".to_string(), val.clone());
             return Ok(val);
@@ -243,7 +243,7 @@ impl Interpreter {
             if !path_buf.is_dir() {
                 return Err(RuntimeError::new("homedir path must be a directory"));
             }
-            let repr = Self::stringify_path(&path_buf);
+            let repr = crate::runtime::io_env::stringify_path(&path_buf);
             let home_val = self.make_io_path_instance(&repr);
             self.env.insert("$*HOME".to_string(), home_val);
             return Ok(self.make_io_path_instance(&repr));
@@ -277,7 +277,7 @@ impl Interpreter {
         let link_buf = self.resolve_path(link);
         match crate::runtime::native_io::fs_syscalls::hard_link(target, &link_buf) {
             Ok(()) => Value::TRUE,
-            Err(reason) => Self::link_failure("X::IO::Link", "link", target, &link_buf, &reason),
+            Err(reason) => link_failure("X::IO::Link", "link", target, &link_buf, &reason),
         }
     }
 
@@ -343,35 +343,36 @@ impl Interpreter {
         match result {
             Ok(()) => Value::TRUE,
             Err(reason) => {
-                Self::link_failure("X::IO::Symlink", "symlink", target, &link_buf, &reason)
+                link_failure("X::IO::Symlink", "symlink", target, &link_buf, &reason)
             }
         }
     }
 
-    /// The `Failure` a failed `link` / `symlink` returns, worded as Rakudo's
-    /// `X::IO::Link` / `X::IO::Symlink`: both paths absolute, and `reason` the
-    /// libuv-worded `os-error` (`fs_syscalls`).
-    // Cost: O(|target| + |link| + |reason|).
-    fn link_failure(
-        class_name: &str,
-        noun: &str,
-        target: &std::path::Path,
-        link: &std::path::Path,
-        reason: &str,
-    ) -> Value {
-        use crate::symbol::Symbol;
-        let absolute = |p: &std::path::Path| Self::canonpath_unix(&Self::stringify_path(p), false);
-        let target = absolute(target);
-        let link = absolute(link);
-        let msg = format!("Failed to create {noun} called '{link}' on target '{target}': {reason}");
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(msg));
-        attrs.insert("target".to_string(), Value::str(target));
-        attrs.insert("name".to_string(), Value::str(link));
-        attrs.insert("os-error".to_string(), Value::str(reason.to_string()));
-        crate::runtime::native_io::fs_errors::failure_of(Value::make_instance(
-            Symbol::intern(class_name),
-            attrs,
-        ))
-    }
+}
+
+/// The `Failure` a failed `link` / `symlink` returns, worded as Rakudo's
+/// `X::IO::Link` / `X::IO::Symlink`: both paths absolute, and `reason` the
+/// libuv-worded `os-error` (`fs_syscalls`).
+// Cost: O(|target| + |link| + |reason|).
+fn link_failure(
+    class_name: &str,
+    noun: &str,
+    target: &std::path::Path,
+    link: &std::path::Path,
+    reason: &str,
+) -> Value {
+    use crate::symbol::Symbol;
+    let absolute = |p: &std::path::Path| crate::runtime::Interpreter::canonpath_unix(&crate::runtime::io_env::stringify_path(p), false);
+    let target = absolute(target);
+    let link = absolute(link);
+    let msg = format!("Failed to create {noun} called '{link}' on target '{target}': {reason}");
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg));
+    attrs.insert("target".to_string(), Value::str(target));
+    attrs.insert("name".to_string(), Value::str(link));
+    attrs.insert("os-error".to_string(), Value::str(reason.to_string()));
+    crate::runtime::native_io::fs_errors::failure_of(Value::make_instance(
+        Symbol::intern(class_name),
+        attrs,
+    ))
 }

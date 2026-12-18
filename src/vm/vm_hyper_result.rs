@@ -26,7 +26,11 @@ impl Interpreter {
                 ValueView::Array(_, crate::value::ArrayKind::Array)
             )
         };
-        let shape_side = if Self::is_listy(left) { left } else { right };
+        let shape_side = if crate::vm::vm_hyper_ops::is_listy(left) {
+            left
+        } else {
+            right
+        };
         let (value_type, declared_type) = match shape_side.view() {
             ValueView::Array(data, crate::value::ArrayKind::Array) => {
                 (data.value_type.clone(), data.declared_type.clone())

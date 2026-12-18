@@ -20,19 +20,6 @@ impl Interpreter {
         self.is_native_default_constructible_with(cn_resolved, false)
     }
 
-    /// The class a mixin class name (`Base+{R}+{S}`) is built on, past every
-    /// `+{...}` suffix; any other name as it is.
-    // Cost: O(n), n = length of the name.
-    fn mixin_root_base(name: &str) -> &str {
-        let mut base = name;
-        while base.ends_with('}')
-            && let Some(at) = base.rfind("+{")
-            && at > 0
-        {
-            base = &base[..at];
-        }
-        base
-    }
 
     /// [`Self::is_native_default_constructible`], optionally disregarding user
     /// `new` candidates: with `allow_user_new`, a class qualifies when the
@@ -52,7 +39,7 @@ impl Interpreter {
         // A registered mixin class (`R[Int]+{M}`, what `.new` on a
         // `pun but M` type object builds) is judged by its root base: the
         // roles mixed onto it are vetted with the rest of the MRO below.
-        let parametric_name = Self::mixin_root_base(cn_resolved);
+        let parametric_name = mixin_root_base(cn_resolved);
         if parametric_name.contains('[') && !self.role_pun_native_constructible(parametric_name) {
             return false;
         }
@@ -148,7 +135,7 @@ impl Interpreter {
                 // A composed user role is in the MRO too; the class it is
                 // composed into already carries its attributes and
                 // submethods (see the `parents` check below).
-                if Self::native_ctor_composable_role(&registry, &cls) {
+                if native_ctor_composable_role(&registry, &cls) {
                     continue;
                 }
                 // Any other non-class entry — be conservative.
@@ -192,7 +179,7 @@ impl Interpreter {
                 && class_def.parents.iter().all(|p| {
                     builtin_base(p)
                         || registry.classes.contains_key(p)
-                        || Self::native_ctor_composable_role(&registry, p)
+                        || native_ctor_composable_role(&registry, p)
                         // The parametric role a pun is composed from: its type
                         // arguments are this class's bindings, vetted below.
                         || (registry.class_role_param_bindings.contains_key(&cls)
@@ -200,7 +187,7 @@ impl Interpreter {
                                 .is_some_and(|(base, _)| registry.roles.contains_key(base)))
                 })
                 && (!registry.class_role_param_bindings.contains_key(&cls)
-                    || Self::role_bindings_native_ok(&registry, &cls, class_def))
+                    || crate::runtime::methods_object_role_pun_ctor::role_bindings_native_ok(&registry, &cls, class_def))
                 && class_def.attributes.iter().all(
                     |attr| {
                         let name = &attr.name;
@@ -250,7 +237,7 @@ impl Interpreter {
                                     } else {
                                         match class_def.attribute_types.get(name) {
                                             None => true,
-                                            Some(et) => Self::is_simple_native_ctor_constraint(et),
+                                            Some(et) => is_simple_native_ctor_constraint(et),
                                         }
                                     }
                                 }
@@ -265,9 +252,9 @@ impl Interpreter {
                     // type object), or a built-in-target coercion type (`Int()`).
                     // Typed `@`/`%` containers are already rejected by the
                     // per-attribute sigil branch above.
-                    Self::is_simple_native_ctor_constraint(tc)
-                        || Self::native_scalar_default(tc).is_some()
-                        || Self::is_native_coercion_ctor_constraint(tc)
+                    is_simple_native_ctor_constraint(tc)
+                        || native_scalar_default(tc).is_some()
+                        || is_native_coercion_ctor_constraint(tc)
                 });
             // A definedness smiley (`:D`/`:U`/`:_`) on an attribute is allowed:
             // the native builder runs `enforce_attribute_smiley_constraints`
@@ -289,61 +276,9 @@ impl Interpreter {
         has_attribute || is_exception || all_user_declared
     }
 
-    /// A role whose composition the native default constructor serves: a user
-    /// role, not parametric (`R[T]` binds type arguments only the full
-    /// constructor installs) nor a builtin one, and with no MOP
-    /// `Attribute.set_build` override on its attributes.
-    // Cost: O(o), o = registered attribute build overrides.
-    fn native_ctor_composable_role(registry: &super::Registry, name: &str) -> bool {
-        registry.roles.contains_key(name)
-            && !name.contains('[')
-            && !crate::runtime::types::is_builtin_role_name(name)
-            && !registry
-                .attribute_build_overrides
-                .keys()
-                .any(|(owner, _)| owner == name)
-    }
 
-    /// A type constraint the native default constructor can enforce with a plain
-    /// `type_matches_value` check: a normal class/role/subset type (starts
-    /// uppercase). Excludes native lowercase types (`int`/`num`/`str` — they
-    /// coerce and default to `0`/`""`, not a type object), coercion types
-    /// (`Int()`), and parametric types (`Positional[Int]`). Everything excluded
-    /// keeps the interpreter's richer construction semantics.
-    pub(crate) fn is_simple_native_ctor_constraint(tc: &str) -> bool {
-        tc.starts_with(char::is_uppercase) && !tc.contains('(') && !tc.contains('[')
-    }
 
-    /// A coercion-type constraint (`Int()`, `Int(Str)`) whose target is a
-    /// built-in scalar type the native constructor can coerce to without running
-    /// user-defined code. A user-class coercion target (with a `COERCE` method)
-    /// keeps the interpreter, which runs that method. Coercion itself is routed
-    /// through the shared `coerce_value_for_constraint`, so a native-coerced value
-    /// is identical to the interpreter's.
-    pub(crate) fn is_native_coercion_ctor_constraint(tc: &str) -> bool {
-        match crate::runtime::types::parse_coercion_type(tc) {
-            Some((target, _src)) => matches!(
-                target,
-                "Int" | "Num" | "Rat" | "FatRat" | "Complex" | "Str" | "Bool" | "Numeric" | "Real"
-            ),
-            None => false,
-        }
-    }
 
-    /// The default value for an uninitialized native-typed scalar attribute
-    /// (`has int $.x`, `has num $.y`, `has str $.z`): the native zero/empty,
-    /// not a type object. Mirrors the interpreter's `bless` default logic in
-    /// `methods_dispatch_new.rs`. Returns `None` for non-native types so the
-    /// caller can distinguish a native scalar constraint from a class one.
-    pub(crate) fn native_scalar_default(tc: &str) -> Option<Value> {
-        match tc {
-            "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8" | "uint16"
-            | "uint32" | "uint64" | "byte" | "atomicint" => Some(Value::int(0)),
-            "num" | "num32" | "num64" => Some(Value::num(0.0)),
-            "str" => Some(Value::str(String::new())),
-            _ => None,
-        }
-    }
 
     /// True if any class in `cn`'s MRO declares a `BUILD` or `TWEAK` submethod.
     /// The native construction path (`build_native_default_instance`) runs those
@@ -886,7 +821,7 @@ impl Interpreter {
         // A `Proxy` named argument is FETCHed as it lands in the attribute's
         // Scalar (ADR-0040 §9); the builder reads plain values.
         let fetched;
-        let args = if args.iter().any(Self::arg_carries_store_proxy) {
+        let args = if args.iter().any(crate::runtime::proxy_store::arg_carries_store_proxy) {
             match self.fetch_bound_ctor_proxy_args(args, &plan) {
                 Ok(v) => {
                     fetched = v;
@@ -1055,7 +990,7 @@ impl Interpreter {
             .map(|inner| (type_name.to_string(), inner.trim().to_string()))
             .or(array_subclass);
         if let Some((declared, inner)) = array_target {
-            let coerced = Self::coerce_attr_value_by_sigil(value, '@');
+            let coerced = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, '@');
             let items = if let ValueView::Array(items, _) = coerced.view() {
                 (**items).clone()
             } else {
@@ -1078,7 +1013,7 @@ impl Interpreter {
                 },
             );
             Ok(arr)
-        } else if let Some(base) = if Self::is_quanthash_ctor_type(type_name) {
+        } else if let Some(base) = if crate::runtime::methods_quanthash_ctor::is_quanthash_ctor_type(type_name) {
             Some(type_name)
         } else {
             self.quanthash_base_kind(type_name)
@@ -1127,7 +1062,7 @@ impl Interpreter {
             let items = match value.view() {
                 ValueView::Array(items, _) => items.clone(),
                 _ => {
-                    let coerced = Self::coerce_attr_value_by_sigil(value, '@');
+                    let coerced = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, '@');
                     match coerced.view() {
                         ValueView::Array(items, _) => items.clone(),
                         _ => crate::gc::Gc::new(crate::value::ArrayData::new(vec![coerced])),
@@ -1139,10 +1074,80 @@ impl Interpreter {
             // A non-Array container type (Buf, BagHash, ...): dispatch to its
             // `.new` with the provided (sigil-coerced) value, just like the
             // uninitialized `is Type` path builds an empty one with `.new`.
-            let arg = Self::coerce_attr_value_by_sigil(value, sigil);
+            let arg = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil);
             let type_obj = Value::package(crate::symbol::Symbol::intern(type_name));
             self.call_method_with_values(type_obj, "new", vec![arg])
         }
+    }
+}
+
+/// The class a mixin class name (`Base+{R}+{S}`) is built on, past every
+/// `+{...}` suffix; any other name as it is.
+// Cost: O(n), n = length of the name.
+fn mixin_root_base(name: &str) -> &str {
+    let mut base = name;
+    while base.ends_with('}')
+        && let Some(at) = base.rfind("+{")
+        && at > 0
+    {
+        base = &base[..at];
+    }
+    base
+}
+
+/// A role whose composition the native default constructor serves: a user
+/// role, not parametric (`R[T]` binds type arguments only the full
+/// constructor installs) nor a builtin one, and with no MOP
+/// `Attribute.set_build` override on its attributes.
+// Cost: O(o), o = registered attribute build overrides.
+fn native_ctor_composable_role(registry: &super::Registry, name: &str) -> bool {
+    registry.roles.contains_key(name)
+        && !name.contains('[')
+        && !crate::runtime::types::is_builtin_role_name(name)
+        && !registry
+            .attribute_build_overrides
+            .keys()
+            .any(|(owner, _)| owner == name)
+}
+
+/// A type constraint the native default constructor can enforce with a plain
+/// `type_matches_value` check: a normal class/role/subset type (starts
+/// uppercase). Excludes native lowercase types (`int`/`num`/`str` — they
+/// coerce and default to `0`/`""`, not a type object), coercion types
+/// (`Int()`), and parametric types (`Positional[Int]`). Everything excluded
+/// keeps the interpreter's richer construction semantics.
+pub(crate) fn is_simple_native_ctor_constraint(tc: &str) -> bool {
+    tc.starts_with(char::is_uppercase) && !tc.contains('(') && !tc.contains('[')
+}
+
+/// A coercion-type constraint (`Int()`, `Int(Str)`) whose target is a
+/// built-in scalar type the native constructor can coerce to without running
+/// user-defined code. A user-class coercion target (with a `COERCE` method)
+/// keeps the interpreter, which runs that method. Coercion itself is routed
+/// through the shared `coerce_value_for_constraint`, so a native-coerced value
+/// is identical to the interpreter's.
+pub(crate) fn is_native_coercion_ctor_constraint(tc: &str) -> bool {
+    match crate::runtime::types::parse_coercion_type(tc) {
+        Some((target, _src)) => matches!(
+            target,
+            "Int" | "Num" | "Rat" | "FatRat" | "Complex" | "Str" | "Bool" | "Numeric" | "Real"
+        ),
+        None => false,
+    }
+}
+
+/// The default value for an uninitialized native-typed scalar attribute
+/// (`has int $.x`, `has num $.y`, `has str $.z`): the native zero/empty,
+/// not a type object. Mirrors the interpreter's `bless` default logic in
+/// `methods_dispatch_new.rs`. Returns `None` for non-native types so the
+/// caller can distinguish a native scalar constraint from a class one.
+pub(crate) fn native_scalar_default(tc: &str) -> Option<Value> {
+    match tc {
+        "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8" | "uint16"
+        | "uint32" | "uint64" | "byte" | "atomicint" => Some(Value::int(0)),
+        "num" | "num32" | "num64" => Some(Value::num(0.0)),
+        "str" => Some(Value::str(String::new())),
+        _ => None,
     }
 }
 

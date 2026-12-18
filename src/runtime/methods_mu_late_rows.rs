@@ -147,7 +147,7 @@ impl Interpreter {
             // `ParametricRoleGroupHOW`/`CurriedRoleHOW` does in rakudo.
             // Upstream NativeCall's `validnctype` relies on it to accept a
             // `Blob` parameter.
-            if self.types.is_role_type_name(&Self::optional_type_object_name(&name)) {
+            if self.types.is_role_type_name(&crate::runtime::types::optional_type_object_name(&name)) {
                 return Value::str_from("Uninstantiable");
             }
         }

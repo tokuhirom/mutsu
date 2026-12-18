@@ -278,7 +278,7 @@ impl Interpreter {
             // `Any.key` is not `Pair`'s `key` (#19815).
             if let Some(native_owner) = mro[..level]
                 .iter()
-                .find(|owner| Self::builtin_declares_method(owner.as_str(), method_name))
+                .find(|owner| crate::runtime::resolution_method_rank::builtin_declares_method(owner.as_str(), method_name))
             {
                 return Some(self.make_native_method_object(method_name, native_owner.as_str()));
             }
@@ -621,8 +621,8 @@ impl Interpreter {
             crate::value::signature::make_signature_value(
                 crate::value::signature::param_defs_to_sig_info(
                     &[
-                        Self::make_invocant_param(&format!("{owner}:D")),
-                        Self::implicit_named_slurpy_param(),
+                        make_invocant_param(&format!("{owner}:D")),
+                        implicit_named_slurpy_param(),
                     ],
                     None,
                 ),
@@ -637,132 +637,9 @@ impl Interpreter {
         Value::make_instance(class_name, attrs)
     }
 
-    /// The callable of `def` that runs its compiled body, when it has one that
-    /// can run on its own: a method that carries its compiled chunk and nests
-    /// no subs runs as bytecode, like a declared routine, instead of
-    /// recompiling the AST through the tree-walk carrier at every call
-    /// (#14572). `env` is what the callable closes over and `param_defs` the
-    /// signature including the invocant.
-    // Cost: O(1).
-    pub(super) fn method_def_compiled_callable(
-        owner: &str,
-        name: &str,
-        def: &MethodDef,
-        param_defs: &[crate::ast::ParamDef],
-        env: &crate::env::Env,
-    ) -> Option<Value> {
-        let code = def.compiled_code.as_ref()?;
-        // A def with no table of nested subs has none: both compile paths
-        // record the table only when it is non-empty.
-        let fns = def.compiled_fns.clone().unwrap_or_default();
-        Some(Value::make_sub_compiled_in(
-            (Symbol::intern(owner), Symbol::intern(name)),
-            (def.params.clone(), param_defs.to_vec(), (*def.body).clone()),
-            def.is_rw,
-            env.clone(),
-            (code.clone(), fns),
-        ))
-    }
 
-    /// Build the callable `Sub` value for a single (non-dispatcher) method
-    /// candidate -- shared by `.^lookup`/`.^find_method`
-    /// (`classhow_lookup_impl`) and the Method `Instance` object's
-    /// `__mutsu_method_callable` payload (`make_method_object_with_owner`),
-    /// so invoking either shape runs the exact same body/params/env. This is
-    /// the ADR-0019 Phase F box F1 Sub-vs-Instance unification: the Instance
-    /// carries introspection attributes generically, while this attached Sub
-    /// is what `CALL-ME` actually runs.
-    pub(super) fn method_def_callable(owner: &str, name: &str, def: &MethodDef) -> Value {
-        let has_explicit_invocant = def
-            .param_defs
-            .iter()
-            .any(|pd| pd.is_invocant);
-        let mut full_param_defs = Vec::with_capacity(def.param_defs.len() + 1);
-        if !has_explicit_invocant {
-            full_param_defs.push(Self::make_invocant_param(owner));
-        }
-        full_param_defs.extend(def.param_defs.iter().cloned());
-        let mut env = crate::env::Env::new();
-        let callable_type = if def.is_submethod {
-            "Submethod"
-        } else {
-            "Method"
-        };
-        env.insert(
-            "__mutsu_callable_type".to_string(),
-            Value::str_from(callable_type),
-        );
-        if let Some(rt) = &def.return_type {
-            env.insert("__mutsu_return_type".to_string(), Value::str(rt.clone()));
-        }
-        let sub = match Self::method_def_compiled_callable(owner, name, def, &full_param_defs, &env) {
-            Some(sub) => sub,
-            None => Value::make_sub(
-                Symbol::intern(owner),
-                Symbol::intern(name),
-                def.params.clone(),
-                full_param_defs,
-                (*def.body).clone(),
-                def.is_rw,
-                env,
-            ),
-        };
-        // The Method object carries its declaration's cell (ADR-21055 M1):
-        // a `.wrap` of it edits that cell, and a direct call runs its chain.
-        match sub.view() {
-            crate::value::ValueView::Sub(data) => {
-                let mut data = (**data).clone();
-                data.routine_cell = def.routine_cell.clone();
-                Value::sub_value(crate::gc::Gc::new(data))
-            }
-            _ => sub,
-        }
-    }
 
-    /// The implicit `*%_` every method carries.
-    pub(super) fn implicit_named_slurpy_param() -> crate::ast::ParamDef {
-        crate::ast::ParamDef {
-            name: "%_".to_string(),
-            multi_invocant: true,
-            slurpy: true,
-            is_invocant: false,
-            type_constraint: None,
-            ..Self::make_invocant_param("")
-        }
-    }
 
-    pub(super) fn make_invocant_param(class_name: &str) -> crate::ast::ParamDef {
-        crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
-            implicit_invocant: Default::default(),
-            does_target: Default::default(),
-            target: Default::default(),
-            type_capture: None,
-            type_capture_smiley: None,
-            name: String::new(),
-            default: None,
-            multi_invocant: true,
-            required: false,
-            named: false,
-            named_alias: false,
-            slurpy: false,
-            double_slurpy: false,
-            onearg: false,
-            sigilless: false,
-            type_constraint: Some(class_name.to_string()),
-            literal_value: None,
-            sub_signature: None,
-            where_constraint: None,
-            is_invocant: true,
-            traits: Vec::new(),
-            optional_marker: false,
-            outer_sub_signature: None,
-            code_signature: None,
-            shape_constraints: None,
-            block_param: false,
-            code: Default::default(),
-            trait_args: Vec::new(),
-        }
-    }
 
     /// Return all multi method candidates for a class method as Sub values.
     ///
@@ -937,6 +814,133 @@ impl Interpreter {
             ));
         }
         self.classhow_native_method_fallback(invocant, method_name)
+    }
+}
+
+/// The callable of `def` that runs its compiled body, when it has one that
+/// can run on its own: a method that carries its compiled chunk and nests
+/// no subs runs as bytecode, like a declared routine, instead of
+/// recompiling the AST through the tree-walk carrier at every call
+/// (#14572). `env` is what the callable closes over and `param_defs` the
+/// signature including the invocant.
+// Cost: O(1).
+pub(super) fn method_def_compiled_callable(
+    owner: &str,
+    name: &str,
+    def: &MethodDef,
+    param_defs: &[crate::ast::ParamDef],
+    env: &crate::env::Env,
+) -> Option<Value> {
+    let code = def.compiled_code.as_ref()?;
+    // A def with no table of nested subs has none: both compile paths
+    // record the table only when it is non-empty.
+    let fns = def.compiled_fns.clone().unwrap_or_default();
+    Some(Value::make_sub_compiled_in(
+        (Symbol::intern(owner), Symbol::intern(name)),
+        (def.params.clone(), param_defs.to_vec(), (*def.body).clone()),
+        def.is_rw,
+        env.clone(),
+        (code.clone(), fns),
+    ))
+}
+
+/// Build the callable `Sub` value for a single (non-dispatcher) method
+/// candidate -- shared by `.^lookup`/`.^find_method`
+/// (`classhow_lookup_impl`) and the Method `Instance` object's
+/// `__mutsu_method_callable` payload (`make_method_object_with_owner`),
+/// so invoking either shape runs the exact same body/params/env. This is
+/// the ADR-0019 Phase F box F1 Sub-vs-Instance unification: the Instance
+/// carries introspection attributes generically, while this attached Sub
+/// is what `CALL-ME` actually runs.
+pub(super) fn method_def_callable(owner: &str, name: &str, def: &MethodDef) -> Value {
+    let has_explicit_invocant = def
+        .param_defs
+        .iter()
+        .any(|pd| pd.is_invocant);
+    let mut full_param_defs = Vec::with_capacity(def.param_defs.len() + 1);
+    if !has_explicit_invocant {
+        full_param_defs.push(make_invocant_param(owner));
+    }
+    full_param_defs.extend(def.param_defs.iter().cloned());
+    let mut env = crate::env::Env::new();
+    let callable_type = if def.is_submethod {
+        "Submethod"
+    } else {
+        "Method"
+    };
+    env.insert(
+        "__mutsu_callable_type".to_string(),
+        Value::str_from(callable_type),
+    );
+    if let Some(rt) = &def.return_type {
+        env.insert("__mutsu_return_type".to_string(), Value::str(rt.clone()));
+    }
+    let sub = match method_def_compiled_callable(owner, name, def, &full_param_defs, &env) {
+        Some(sub) => sub,
+        None => Value::make_sub(
+            Symbol::intern(owner),
+            Symbol::intern(name),
+            def.params.clone(),
+            full_param_defs,
+            (*def.body).clone(),
+            def.is_rw,
+            env,
+        ),
+    };
+    // The Method object carries its declaration's cell (ADR-21055 M1):
+    // a `.wrap` of it edits that cell, and a direct call runs its chain.
+    match sub.view() {
+        crate::value::ValueView::Sub(data) => {
+            let mut data = (**data).clone();
+            data.routine_cell = def.routine_cell.clone();
+            Value::sub_value(crate::gc::Gc::new(data))
+        }
+        _ => sub,
+    }
+}
+
+/// The implicit `*%_` every method carries.
+pub(super) fn implicit_named_slurpy_param() -> crate::ast::ParamDef {
+    crate::ast::ParamDef {
+        name: "%_".to_string(),
+        multi_invocant: true,
+        slurpy: true,
+        is_invocant: false,
+        type_constraint: None,
+        ..make_invocant_param("")
+    }
+}
+
+pub(super) fn make_invocant_param(class_name: &str) -> crate::ast::ParamDef {
+    crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
+        implicit_invocant: Default::default(),
+        does_target: Default::default(),
+        target: Default::default(),
+        type_capture: None,
+        type_capture_smiley: None,
+        name: String::new(),
+        default: None,
+        multi_invocant: true,
+        required: false,
+        named: false,
+        named_alias: false,
+        slurpy: false,
+        double_slurpy: false,
+        onearg: false,
+        sigilless: false,
+        type_constraint: Some(class_name.to_string()),
+        literal_value: None,
+        sub_signature: None,
+        where_constraint: None,
+        is_invocant: true,
+        traits: Vec::new(),
+        optional_marker: false,
+        outer_sub_signature: None,
+        code_signature: None,
+        shape_constraints: None,
+        block_param: false,
+        code: Default::default(),
+        trait_args: Vec::new(),
     }
 }
 

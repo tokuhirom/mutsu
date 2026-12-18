@@ -83,7 +83,7 @@ impl Interpreter {
         if vivify
             && self.stack.len() >= 2
             && let Some(target) = self.stack.get(self.stack.len() - 2)
-            && Self::vivify_target_is_location(target)
+            && vivify_target_is_location(target)
         {
             self.exec_index_autovivify_lazy_op(false, is_positional)?;
             if let Some(location) = self.stack.last().cloned() {
@@ -120,19 +120,6 @@ impl Interpreter {
         self.exec_index_op_with_positional(is_positional)?;
         self.hllize_vm_collection_on_top();
         Ok(())
-    }
-
-    /// Whether the receiver a vivifying subscript is applied to is a location
-    /// the deferred walk must extend (a token, a scalar cell) or an undefined
-    /// value, rather than a real `Array`/`Hash` the element cell can be read from.
-    // Cost: O(1).
-    fn vivify_target_is_location(target: &Value) -> bool {
-        match target.view() {
-            ValueView::HashEntryRef { .. } | ValueView::ContainerRef(_) => true,
-            ValueView::Nil => true,
-            ValueView::Package(p) => p == crate::sym!("Any") || p == crate::sym!("Mu"),
-            _ => false,
-        }
     }
 
     /// An element of a typed container (`my Array of Int @x`, whose cells
@@ -315,7 +302,7 @@ impl Interpreter {
         let crate::opcode::RwArgCallee::Named { name_idx } = &mark.mark.callee else {
             return None;
         };
-        let routine = Self::const_str(code, *name_idx);
+        let routine = crate::vm::vm_value_helpers::const_str(code, *name_idx);
         let routine_sym = code.const_sym(*name_idx);
         let positional = mark.mark.positional as usize;
         self.routine_takes_native_at(routine, routine_sym, positional)
@@ -652,5 +639,18 @@ impl Interpreter {
             },
         ));
         true
+    }
+}
+
+/// Whether the receiver a vivifying subscript is applied to is a location
+/// the deferred walk must extend (a token, a scalar cell) or an undefined
+/// value, rather than a real `Array`/`Hash` the element cell can be read from.
+// Cost: O(1).
+fn vivify_target_is_location(target: &Value) -> bool {
+    match target.view() {
+        ValueView::HashEntryRef { .. } | ValueView::ContainerRef(_) => true,
+        ValueView::Nil => true,
+        ValueView::Package(p) => p == crate::sym!("Any") || p == crate::sym!("Mu"),
+        _ => false,
     }
 }

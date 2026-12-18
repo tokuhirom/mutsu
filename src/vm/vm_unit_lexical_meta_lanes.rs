@@ -23,17 +23,6 @@
 use super::*;
 
 impl Interpreter {
-    /// The env metadata lanes of a unit's `@`/`%` lexical `name`: its element
-    /// type (a hash's key type travels on the hash, #21148). Empty for a
-    /// scalar or code name.
-    // Cost: O(|name|), one meta-key derivation.
-    fn unit_lexical_meta_lane_keys(name: &str) -> Vec<Symbol> {
-        if !name.starts_with(['@', '%']) {
-            return Vec::new();
-        }
-        vec![Self::type_meta_key_for_sym(Symbol::intern(name))]
-    }
-
     /// Before a unit body runs: the importer's lanes for the unit's `@`/`%`
     /// lexicals `names`, for [`Self::leave_unit_lexical_meta_lanes`] to put
     /// back.
@@ -44,7 +33,7 @@ impl Interpreter {
     ) -> Vec<(Symbol, Option<Value>)> {
         names
             .iter()
-            .flat_map(|name| Self::unit_lexical_meta_lane_keys(name))
+            .flat_map(|name| unit_lexical_meta_lane_keys(name))
             .map(|lane| (lane, self.env().get_sym(lane).cloned()))
             .collect()
     }
@@ -129,7 +118,23 @@ impl Interpreter {
             .into_iter()
             .flatten()
             .find_map(|candidate| {
-                Self::lookup_unit_lexical_chain(&table, candidate, lane_name, owner).cloned()
+                crate::vm::vm_env_helpers::lookup_unit_lexical_chain(
+                    &table, candidate, lane_name, owner,
+                )
+                .cloned()
             })
     }
+}
+
+/// The env metadata lanes of a unit's `@`/`%` lexical `name`: its element
+/// type (a hash's key type travels on the hash, #21148). Empty for a
+/// scalar or code name.
+// Cost: O(|name|), one meta-key derivation.
+fn unit_lexical_meta_lane_keys(name: &str) -> Vec<Symbol> {
+    if !name.starts_with(['@', '%']) {
+        return Vec::new();
+    }
+    vec![crate::runtime::runtime_var_meta::type_meta_key_for_sym(
+        Symbol::intern(name),
+    )]
 }

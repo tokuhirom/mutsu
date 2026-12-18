@@ -51,40 +51,6 @@
 use super::*;
 
 impl Interpreter {
-    /// The class a `CallMethodMut` dispatch is eligible to install into the
-    /// bless lane, or `None` when the call shape is outside it. The shape check
-    /// is [`Self::ctor_lane_key`]'s, for method `bless`.
-    // Cost: O(a), a = arguments; O(1) for any method other than `bless`.
-    pub(super) fn bless_lane_key(
-        target: &Value,
-        args: &[Value],
-        modifier: Option<&str>,
-        quoted: bool,
-        want_ref: bool,
-        method_sym: Symbol,
-    ) -> Option<Symbol> {
-        if method_sym != crate::symbol::wk::bless_method()
-            || modifier.is_some()
-            || quoted
-            || want_ref
-        {
-            return None;
-        }
-        let ValueView::Package(class_sym) = target.view() else {
-            return None;
-        };
-        Self::bless_lane_args_ok(args).then_some(class_sym)
-    }
-
-    /// Every argument a string-keyed `Pair` whose value is not a `Junction`.
-    // Cost: O(a), a = arguments.
-    pub(super) fn bless_lane_args_ok(args: &[Value]) -> bool {
-        args.iter().all(|a| {
-            a.is_string_pair_value()
-                && matches!(a.view(), ValueView::Pair(_, v) if !v.is_junction_value())
-        })
-    }
-
     /// Record that the whole chain was inert for `self.bless(...)` on
     /// `class_sym`, for a dispatch that held the nomination
     /// ([`crate::runtime::resolution_caches::ResolutionCaches::take_bless_lane_nomination`]) and whose `bless` succeeded.
@@ -159,8 +125,12 @@ impl Interpreter {
         // committed.
         let (spread_args, sources) = if decoded.as_ref().is_some_and(|(_, spread)| *spread) {
             let raw = self.stack[target_idx + 1..].to_vec();
-            let (args, sources) =
-                Self::spread_call_args_by_syntax_shared(code, raw, arg_sources_idx, decoded);
+            let (args, sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax_shared(
+                code,
+                raw,
+                arg_sources_idx,
+                decoded,
+            );
             (Some(args), sources)
         } else {
             (None, decoded.map(|(names, _)| names))
@@ -169,7 +139,7 @@ impl Interpreter {
             let args = spread_args
                 .as_deref()
                 .unwrap_or(&self.stack[target_idx + 1..]);
-            if !Self::bless_lane_args_ok(args)
+            if !bless_lane_args_ok(args)
                 || args.iter().any(Value::needs_hllize_for_binding)
                 || Self::has_builtin_seq_read(args)
             {
@@ -196,7 +166,9 @@ impl Interpreter {
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
         self.dispatch.set_pending_call_arg_sources_shared(sources);
-        if args.iter().any(Self::ctor_arg_may_hold_lazy)
+        if args
+            .iter()
+            .any(crate::vm::vm_ctor_early_lane::ctor_arg_may_hold_lazy)
             && let Err(e) = self.reify_map_grep_seq_method_args(&target, method_sym, &args)
         {
             return Some(Err(e));
@@ -241,6 +213,36 @@ impl Interpreter {
         }
         self.try_bless_early_lane(code, method_sym, 0, None, false, None)
     }
+}
+
+/// The class a `CallMethodMut` dispatch is eligible to install into the
+/// bless lane, or `None` when the call shape is outside it. The shape check
+/// is [`crate::vm::vm_ctor_lane::ctor_lane_key`]'s, for method `bless`.
+// Cost: O(a), a = arguments; O(1) for any method other than `bless`.
+pub(super) fn bless_lane_key(
+    target: &Value,
+    args: &[Value],
+    modifier: Option<&str>,
+    quoted: bool,
+    want_ref: bool,
+    method_sym: Symbol,
+) -> Option<Symbol> {
+    if method_sym != crate::symbol::wk::bless_method() || modifier.is_some() || quoted || want_ref {
+        return None;
+    }
+    let ValueView::Package(class_sym) = target.view() else {
+        return None;
+    };
+    bless_lane_args_ok(args).then_some(class_sym)
+}
+
+/// Every argument a string-keyed `Pair` whose value is not a `Junction`.
+// Cost: O(a), a = arguments.
+pub(super) fn bless_lane_args_ok(args: &[Value]) -> bool {
+    args.iter().all(|a| {
+        a.is_string_pair_value()
+            && matches!(a.view(), ValueView::Pair(_, v) if !v.is_junction_value())
+    })
 }
 
 impl crate::runtime::resolution_caches::ResolutionCaches {

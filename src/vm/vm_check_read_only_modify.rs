@@ -51,7 +51,7 @@ impl Interpreter {
         name_idx: u32,
     ) -> Option<RuntimeError> {
         let sym = code.const_sym(name_idx);
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let slots = code.local_slots_of(sym);
         let decision = match slots {
             [] => self.free_var_nonlocal_decision(name, sym),

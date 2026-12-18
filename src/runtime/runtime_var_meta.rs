@@ -10,12 +10,12 @@ static ATOMIC_VAR_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 
 /// Process-global, monotonic: set the first time any variable type constraint
 /// is registered on ANY interpreter (see
-/// [`Interpreter::env_type_constraint_seen`]). It gates a `format!` + `env.get`
+/// [`crate::runtime::runtime_var_meta::env_type_constraint_seen`]). It gates a `format!` + `env.get`
 /// that would otherwise run on every variable write-back, and the overwhelming
 /// majority of programs declare no typed lexical at all.
 ///
 /// Process-global rather than per-interpreter for the same reason
-/// [`Interpreter::atomic_var_seen_anywhere`] is: an interpreter that *adopts*
+/// [`crate::runtime::runtime_var_meta::atomic_var_seen_anywhere`] is: an interpreter that *adopts*
 /// another one's env (the `throws-like` nested EVAL, the regex-scratch
 /// interpreters, `spawn_clone`) inherits its `__mutsu_type::*` keys but is
 /// constructed fresh, so a per-interpreter flag starts `false` and silently
@@ -86,91 +86,16 @@ impl Interpreter {
         std::mem::take(&mut self.env)
     }
 
-    /// The env key for a name's type-constraint metadata,
-    /// `__mutsu_type::<name>`, as a pre-interned `Symbol`.
-    ///
-    /// Every typed-lexical probe (`var_type_constraint`, the bind/set writers)
-    /// used to `format!` the key and intern the fresh `String`; once any
-    /// program declares one typed lexical, that ran on every `SetLocal`,
-    /// `SetGlobal` and parameter bind in it. The `name -> key` mapping never
-    /// changes (symbols are append-only), so it is memoized per thread, keyed
-    /// by the name's own symbol.
-    ///
-    /// Takes the name as a `Symbol`: every caller either holds one already (a
-    /// compiled `SetLocal` slot, a `SetGlobal` constant, a bound parameter) or
-    /// needs it for something else in the same operation, so no string is
-    /// hashed here at all — only the `Symbol -> Symbol` memo.
-    pub(crate) fn type_meta_key_for_sym(name_sym: Symbol) -> Symbol {
-        MetaNs::Type.key(name_sym)
-    }
 
-    /// The env key a routine's registration clone id is stored under,
-    /// `__mutsu_callable_id::<package>::<name>`, memoized per
-    /// `(package, name)` symbol pair exactly like
-    /// [`Self::type_meta_key_for_sym`].
-    ///
-    /// Every named compiled call probes this key on entry
-    /// (`call_compiled_function_named_inner`), and building it cost a `format!`
-    /// of a ~40-byte string — a heap allocation, the formatting machinery, and
-    /// then a hash of those 40 bytes to intern it — per call, for a mapping
-    /// that is fixed for the life of the routine (#7573).
-    pub(crate) fn callable_id_key_for_syms(package_sym: Symbol, name_sym: Symbol) -> Symbol {
-        MetaNs::CallableId.key_pair(package_sym, name_sym)
-    }
 
-    /// The `__mutsu_sigilless_readonly::<name>` env key as a pre-interned
-    /// `Symbol`, memoized per name symbol like [`Self::type_meta_key_for_sym`].
-    ///
-    /// The closure exit-path writeback probes this key (and its two siblings
-    /// below) for EVERY free variable of the closure, once any sigilless/alias
-    /// or `state` metadata exists in the program — which a single `-> [$a, $b]`
-    /// destructuring parameter is enough to arm. At three `format!`s per free
-    /// variable per call that was the largest remaining `format!` site in the
-    /// RIPEMD profile (~3.2% of the run, plus its malloc/free pair) (#7571).
-    pub(crate) fn sigilless_readonly_key_for_sym(name_sym: Symbol) -> Symbol {
-        MetaNs::SigillessReadonly.key(name_sym)
-    }
 
-    /// The `__mutsu_sigilless_alias::<name>` env key, memoized exactly like
-    /// [`Self::sigilless_readonly_key_for_sym`].
-    pub(crate) fn sigilless_alias_key_for_sym(name_sym: Symbol) -> Symbol {
-        MetaNs::SigillessAlias.key(name_sym)
-    }
 
-    /// The `__mutsu_state_key::<name>` metadata key, memoized exactly like
-    /// [`Self::sigilless_readonly_key_for_sym`].
-    pub(crate) fn state_meta_key_for_sym(name_sym: Symbol) -> Symbol {
-        MetaNs::State.key(name_sym)
-    }
 
-    /// The env key for `name`'s placeholder-parameter twin, `^<name>`, as a
-    /// pre-interned `Symbol`, memoized per name symbol exactly like
-    /// [`Self::type_meta_key_for_sym`] (the mapping never changes).
-    pub(crate) fn placeholder_key_sym(name_sym: Symbol) -> Symbol {
-        thread_local! {
-            static PLACEHOLDER_KEYS: std::cell::RefCell<rustc_hash::FxHashMap<Symbol, Symbol>> =
-                std::cell::RefCell::new(rustc_hash::FxHashMap::default());
-        }
-        if let Some(sym) = PLACEHOLDER_KEYS.with(|c| c.borrow().get(&name_sym).copied()) {
-            return sym;
-        }
-        let sym = name_sym.with_str(|name| Symbol::intern(&format!("^{name}")));
-        PLACEHOLDER_KEYS.with(|c| {
-            c.borrow_mut().insert(name_sym, sym);
-        });
-        sym
-    }
 
-    pub(crate) fn normalize_var_meta_name(name: &str) -> &str {
-        name.trim_start_matches(['$', '@', '%', '&'])
-    }
 
-    fn var_meta_value_key(name: &str) -> String {
-        MetaNs::VarMeta.owned_key_for_str(name)
-    }
 
     pub(crate) fn set_var_dynamic(&mut self, name: &str, dynamic: bool) {
-        let key = Self::normalize_var_meta_name(name);
+        let key = normalize_var_meta_name(name);
         // A plain lexical's `is dynamic` is scoped with its declaration, in the
         // env (`MetaNs::VarDynamic`, #22155); a twigil name (`$*x`) is dynamic
         // by its spelling, and the table below records that one was declared.
@@ -191,11 +116,11 @@ impl Interpreter {
     }
 
     pub(crate) fn set_var_meta_value(&mut self, name: &str, value: Value) {
-        self.env.insert(Self::var_meta_value_key(name), value);
+        self.env.insert(var_meta_value_key(name), value);
     }
 
     pub(crate) fn var_meta_value(&self, name: &str) -> Option<Value> {
-        self.env.get(&Self::var_meta_value_key(name)).cloned()
+        self.env.get(&var_meta_value_key(name)).cloned()
     }
 
     pub(crate) fn set_var_type_constraint(&mut self, name: &str, constraint: Option<String>) {
@@ -217,7 +142,7 @@ impl Interpreter {
         // Every plain `my $x` clears a constraint that was never set; with no
         // typed lexical anywhere in the program there is nothing to clear,
         // so that case returns here, inline, without the call.
-        if constraint.is_none() && !Self::env_type_constraint_seen() {
+        if constraint.is_none() && !env_type_constraint_seen() {
             return;
         }
         self.set_var_type_constraint_impl(name, name_sym, constraint.as_deref(), true);
@@ -269,7 +194,7 @@ impl Interpreter {
     /// write is skipped (`Env::insert_sym_unless_same`).
     ///
     /// `type_key` is `name_sym`'s `__mutsu_type::` key
-    /// ([`Self::type_meta_key_for_sym`]), which the caller already derived.
+    /// ([`crate::runtime::runtime_var_meta::type_meta_key_for_sym`]), which the caller already derived.
     pub(crate) fn set_var_type_constraint_routine_scoped(
         &mut self,
         name: &str,
@@ -278,7 +203,7 @@ impl Interpreter {
         constraint: &str,
         plain_meta: Option<Value>,
     ) {
-        debug_assert_eq!(type_key, Self::type_meta_key_for_sym(name_sym));
+        debug_assert_eq!(type_key, type_meta_key_for_sym(name_sym));
         let (value_type, meta) = match plain_meta {
             Some(meta) => (constraint, meta),
             None => {
@@ -302,7 +227,7 @@ impl Interpreter {
         // it is carried by the hash itself (`HashData::key_type`), which the
         // container-tagging step right after `SetVarTypeScoped`
         // (`exec_set_var_type`) sets from the declaration's constraint (#21148).
-        Self::mark_env_type_constraint_seen_for(name_sym);
+        mark_env_type_constraint_seen_for(name_sym);
     }
 
     fn set_var_type_constraint_impl(
@@ -316,7 +241,7 @@ impl Interpreter {
         debug_assert!(name_sym.is_none_or(|sym| Symbol::lookup(name) == Some(sym)));
         if let Some(constraint) = constraint {
             let name_sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
-            let meta_key = Self::type_meta_key_for_sym(name_sym);
+            let meta_key = type_meta_key_for_sym(name_sym);
             let info = Self::container_constraint_parts(name, constraint);
             if info.value_type == "atomicint" || constraint.contains("atomicint") {
                 self.mark_atomic_var_seen(name);
@@ -325,7 +250,7 @@ impl Interpreter {
                 meta_key,
                 crate::runtime::constraint_meta::constraint_meta_value_str(info.value_type),
             );
-            Self::mark_env_type_constraint_seen_for(name_sym);
+            mark_env_type_constraint_seen_for(name_sym);
             // Only register container type metadata for container-sigil variables
             // (`@a`, `%h`). For scalar parameters (e.g. `Mu $a`) the bound value
             // may share an `Arc` with a caller's container, and tagging that Arc
@@ -352,15 +277,15 @@ impl Interpreter {
             // at all still returns without interning the name; then the
             // per-name bit, which clears the common case in a program that has
             // one somewhere else.
-            if !Self::env_type_constraint_seen() {
+            if !env_type_constraint_seen() {
                 return;
             }
             let name_sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
-            if !Self::env_type_constraint_seen_for(name_sym) {
+            if !env_type_constraint_seen_for(name_sym) {
                 return;
             }
             self.env
-                .remove_record_in_frame(Self::type_meta_key_for_sym(name_sym));
+                .remove_record_in_frame(type_meta_key_for_sym(name_sym));
         }
     }
 
@@ -421,8 +346,8 @@ impl Interpreter {
         for name in [param, source] {
             let sym = Symbol::intern(name);
             self.env
-                .insert_sym(Self::type_meta_key_for_sym(sym), declared.clone());
-            Self::mark_env_type_constraint_seen_for(sym);
+                .insert_sym(type_meta_key_for_sym(sym), declared.clone());
+            mark_env_type_constraint_seen_for(sym);
         }
     }
 
@@ -462,7 +387,7 @@ impl Interpreter {
             self.set_var_type_constraint(name, constraint);
             return;
         }
-        let meta_key = Self::type_meta_key_for_sym(name_sym);
+        let meta_key = type_meta_key_for_sym(name_sym);
         // A SIGILLESS parameter passes `None` here — see
         // [`crate::ast::ParamDef::assignment_type_constraint`] — and so lands in
         // the `None` arm below, which is also what keeps the shadowing behaviour
@@ -477,7 +402,7 @@ impl Interpreter {
                     meta_key,
                     crate::runtime::constraint_meta::constraint_meta_value_str(info.value_type),
                 );
-                Self::mark_env_type_constraint_seen_for(name_sym);
+                mark_env_type_constraint_seen_for(name_sym);
             }
             None => {
                 // The parameter has no type record of its own. A record in
@@ -506,7 +431,7 @@ impl Interpreter {
         // The program-wide latch first (no intern when the program declares no
         // typed lexical at all); `var_type_constraint_sym` then asks the same
         // question per name.
-        if !Self::env_type_constraint_seen() {
+        if !env_type_constraint_seen() {
             return None;
         }
         self.var_type_constraint_sym(Symbol::intern(name))
@@ -539,13 +464,13 @@ impl Interpreter {
         // Per NAME, not per program: in a program that declares any typed
         // lexical at all the whole-program latch is permanently on, so every
         // store of every *untyped* variable in it paid this env probe.
-        if !Self::env_type_constraint_seen_for(name_sym) {
+        if !env_type_constraint_seen_for(name_sym) {
             return None;
         }
         let meta_key = self.type_meta_key_cached(name_sym);
         // A unit's own `@`/`%` lexical keeps its lane in the unit's record
         // once its load ended (#13086).
-        let found = Self::type_record_constraint(&self.declared_meta_lane(meta_key)?);
+        let found = type_record_constraint(&self.declared_meta_lane(meta_key)?);
         #[cfg(debug_assertions)]
         if found.is_some() {
             self.debug_check_by_name_type_record(name_sym, "var_type_constraint_value_sym");
@@ -572,28 +497,15 @@ impl Interpreter {
     /// exempt from the reading-side check (§2.0).
     // Cost: as `own_var_type_constraint_value_sym`.
     pub(crate) fn own_var_type_constraint_record(&self, name_sym: Symbol) -> Option<Value> {
-        if !Self::env_type_constraint_seen_for(name_sym) {
+        if !env_type_constraint_seen_for(name_sym) {
             return None;
         }
         let meta_key = self.type_meta_key_cached(name_sym);
-        Self::type_record_constraint(self.env().get_record_in_frame(meta_key)?)
+        type_record_constraint(self.env().get_record_in_frame(meta_key)?)
     }
 
-    /// The constraint a `__mutsu_type::*` record holds.
-    // Cost: O(1).
-    fn type_record_constraint(stored: &Value) -> Option<Value> {
-        match stored.view() {
-            ValueView::Str(_) => Some(stored.clone()),
-            // A `:=` rebind override (`runtime_var_bind_meta`): the value half
-            // is the bound container's element type in effect right now.
-            ValueView::Pair(_, current) if matches!(current.view(), ValueView::Str(_)) => {
-                Some(current.clone())
-            }
-            _ => None,
-        }
-    }
 
-    /// [`Self::type_meta_key_for_sym`] through a one-entry memo.
+    /// [`crate::runtime::runtime_var_meta::type_meta_key_for_sym`] through a one-entry memo.
     ///
     /// The mapping from a name symbol to its `__mutsu_type::<name>` key is a
     /// pure function, fixed for the life of the process, so caching it is
@@ -607,7 +519,7 @@ impl Interpreter {
         match self.caches.type_meta_key_cache.get() {
             Some((cached_name, key)) if cached_name == name_sym => key,
             _ => {
-                let key = Self::type_meta_key_for_sym(name_sym);
+                let key = type_meta_key_for_sym(name_sym);
                 self.caches.type_meta_key_cache.set(Some((name_sym, key)));
                 key
             }
@@ -640,70 +552,17 @@ impl Interpreter {
             Some(sym) => sym,
             // The whole-program latch first, so a program with no typed
             // lexical at all does not intern the name just to miss.
-            None if Self::env_type_constraint_seen() => Symbol::intern(name),
+            None if env_type_constraint_seen() => Symbol::intern(name),
             None => return None,
         };
         self.var_type_constraint_value_sym(sym)
     }
 
 
-    /// Whether any atomic variable has ever been registered *anywhere in the
-    /// process* (monotonic). The cheap first half of
-    /// [`Self::atomic_name_possible`], which is what the read and reset paths
-    /// ask: it is process-global because `cas $x` inside a `start` block runs on
-    /// the WORKER's interpreter, so a per-interpreter flag stays false in the
-    /// parent, and a later `my $x` redeclaration there skipped the reset that
-    /// detaches the new variable from the worker's shared atomic cell
-    /// (`t/cross-thread-shared-var-writeback-coherence.t` 4/6 — a later block's
-    /// `$seen` inherited an earlier block's contents). An over-set is
-    /// conservative: it only makes the (correct) reset run.
-    #[inline(always)]
-    pub(crate) fn atomic_var_seen_anywhere() -> bool {
-        ATOMIC_VAR_SEEN.load(std::sync::atomic::Ordering::Relaxed)
-    }
 
-    /// Latch [`Self::atomic_var_seen_anywhere`]. Reached only through
-    /// [`Self::mark_atomic_var_seen`], which also records the name.
-    pub(super) fn note_atomic_var_seen_anywhere() {
-        ATOMIC_VAR_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
-        crate::spec_gate::note_change();
-    }
 
-    /// Whether any variable type constraint has ever been registered in this
-    /// process (monotonic). See [`ENV_TYPE_CONSTRAINT_SEEN`] for why this is
-    /// process-global rather than a per-interpreter field.
-    #[inline(always)]
-    pub(crate) fn env_type_constraint_seen() -> bool {
-        ENV_TYPE_CONSTRAINT_SEEN.load(std::sync::atomic::Ordering::Relaxed)
-    }
 
-    /// Latch [`Self::env_type_constraint_seen`] and record `name_sym` in
-    /// [`ENV_TYPE_CONSTRAINT_NAMES`]. Called at every `__mutsu_type::*`
-    /// env-insert site, which is why a gate may
-    /// trust a clear bit: no insert can have happened without passing here.
-    #[inline(always)]
-    pub(crate) fn mark_env_type_constraint_seen_for(name_sym: Symbol) {
-        ENV_TYPE_CONSTRAINT_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
-        let (word, bit) = env_type_constraint_name_slot(name_sym);
-        ENV_TYPE_CONSTRAINT_NAMES[word].fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
-    }
 
-    /// Whether a type constraint could ever have been registered *for this
-    /// name*. False means no `__mutsu_type::<name>` entry can exist, so a
-    /// store to it needs none of the typed-lexical machinery; true means
-    /// "maybe", and the caller does what it does today.
-    ///
-    /// This is the per-name replacement for [`Self::env_type_constraint_seen`]
-    /// on the hot store paths — see [`ENV_TYPE_CONSTRAINT_NAMES`] for why the
-    /// whole-program latch is the wrong question there.
-    #[inline(always)]
-    pub(crate) fn env_type_constraint_seen_for(name_sym: Symbol) -> bool {
-        if !Self::env_type_constraint_seen() {
-            return false;
-        }
-        let (word, bit) = env_type_constraint_name_slot(name_sym);
-        ENV_TYPE_CONSTRAINT_NAMES[word].load(std::sync::atomic::Ordering::Relaxed) & bit != 0
-    }
 
 
 
@@ -900,6 +759,161 @@ impl Interpreter {
         let (_, key_type) = crate::runtime::types::split_object_hash_constraint(&tc);
         key_type.map(str::to_string)
     }
+}
+
+/// The env key for a name's type-constraint metadata,
+/// `__mutsu_type::<name>`, as a pre-interned `Symbol`.
+///
+/// Every typed-lexical probe (`var_type_constraint`, the bind/set writers)
+/// used to `format!` the key and intern the fresh `String`; once any
+/// program declares one typed lexical, that ran on every `SetLocal`,
+/// `SetGlobal` and parameter bind in it. The `name -> key` mapping never
+/// changes (symbols are append-only), so it is memoized per thread, keyed
+/// by the name's own symbol.
+///
+/// Takes the name as a `Symbol`: every caller either holds one already (a
+/// compiled `SetLocal` slot, a `SetGlobal` constant, a bound parameter) or
+/// needs it for something else in the same operation, so no string is
+/// hashed here at all — only the `Symbol -> Symbol` memo.
+pub(crate) fn type_meta_key_for_sym(name_sym: Symbol) -> Symbol {
+    MetaNs::Type.key(name_sym)
+}
+
+/// The env key a routine's registration clone id is stored under,
+/// `__mutsu_callable_id::<package>::<name>`, memoized per
+/// `(package, name)` symbol pair exactly like
+/// [`type_meta_key_for_sym`].
+///
+/// Every named compiled call probes this key on entry
+/// (`call_compiled_function_named_inner`), and building it cost a `format!`
+/// of a ~40-byte string — a heap allocation, the formatting machinery, and
+/// then a hash of those 40 bytes to intern it — per call, for a mapping
+/// that is fixed for the life of the routine (#7573).
+pub(crate) fn callable_id_key_for_syms(package_sym: Symbol, name_sym: Symbol) -> Symbol {
+    MetaNs::CallableId.key_pair(package_sym, name_sym)
+}
+
+/// The `__mutsu_sigilless_readonly::<name>` env key as a pre-interned
+/// `Symbol`, memoized per name symbol like [`type_meta_key_for_sym`].
+///
+/// The closure exit-path writeback probes this key (and its two siblings
+/// below) for EVERY free variable of the closure, once any sigilless/alias
+/// or `state` metadata exists in the program — which a single `-> [$a, $b]`
+/// destructuring parameter is enough to arm. At three `format!`s per free
+/// variable per call that was the largest remaining `format!` site in the
+/// RIPEMD profile (~3.2% of the run, plus its malloc/free pair) (#7571).
+pub(crate) fn sigilless_readonly_key_for_sym(name_sym: Symbol) -> Symbol {
+    MetaNs::SigillessReadonly.key(name_sym)
+}
+
+/// The `__mutsu_sigilless_alias::<name>` env key, memoized exactly like
+/// [`sigilless_readonly_key_for_sym`].
+pub(crate) fn sigilless_alias_key_for_sym(name_sym: Symbol) -> Symbol {
+    MetaNs::SigillessAlias.key(name_sym)
+}
+
+/// The `__mutsu_state_key::<name>` metadata key, memoized exactly like
+/// [`sigilless_readonly_key_for_sym`].
+pub(crate) fn state_meta_key_for_sym(name_sym: Symbol) -> Symbol {
+    MetaNs::State.key(name_sym)
+}
+
+/// The env key for `name`'s placeholder-parameter twin, `^<name>`, as a
+/// pre-interned `Symbol`, memoized per name symbol exactly like
+/// [`type_meta_key_for_sym`] (the mapping never changes).
+pub(crate) fn placeholder_key_sym(name_sym: Symbol) -> Symbol {
+    thread_local! {
+        static PLACEHOLDER_KEYS: std::cell::RefCell<rustc_hash::FxHashMap<Symbol, Symbol>> =
+            std::cell::RefCell::new(rustc_hash::FxHashMap::default());
+    }
+    if let Some(sym) = PLACEHOLDER_KEYS.with(|c| c.borrow().get(&name_sym).copied()) {
+        return sym;
+    }
+    let sym = name_sym.with_str(|name| Symbol::intern(&format!("^{name}")));
+    PLACEHOLDER_KEYS.with(|c| {
+        c.borrow_mut().insert(name_sym, sym);
+    });
+    sym
+}
+
+pub(crate) fn normalize_var_meta_name(name: &str) -> &str {
+    name.trim_start_matches(['$', '@', '%', '&'])
+}
+
+fn var_meta_value_key(name: &str) -> String {
+    MetaNs::VarMeta.owned_key_for_str(name)
+}
+
+/// The constraint a `__mutsu_type::*` record holds.
+// Cost: O(1).
+fn type_record_constraint(stored: &Value) -> Option<Value> {
+    match stored.view() {
+        ValueView::Str(_) => Some(stored.clone()),
+        // A `:=` rebind override (`runtime_var_bind_meta`): the value half
+        // is the bound container's element type in effect right now.
+        ValueView::Pair(_, current) if matches!(current.view(), ValueView::Str(_)) => {
+            Some(current.clone())
+        }
+        _ => None,
+    }
+}
+
+/// Whether any atomic variable has ever been registered *anywhere in the
+/// process* (monotonic). The cheap first half of
+/// [`crate::runtime::atomic_names::atomic_name_possible`], which is what the read and reset paths
+/// ask: it is process-global because `cas $x` inside a `start` block runs on
+/// the WORKER's interpreter, so a per-interpreter flag stays false in the
+/// parent, and a later `my $x` redeclaration there skipped the reset that
+/// detaches the new variable from the worker's shared atomic cell
+/// (`t/cross-thread-shared-var-writeback-coherence.t` 4/6 — a later block's
+/// `$seen` inherited an earlier block's contents). An over-set is
+/// conservative: it only makes the (correct) reset run.
+#[inline(always)]
+pub(crate) fn atomic_var_seen_anywhere() -> bool {
+    ATOMIC_VAR_SEEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Latch [`atomic_var_seen_anywhere`]. Reached only through
+/// [`crate::runtime::Interpreter::mark_atomic_var_seen`], which also records the name.
+pub(super) fn note_atomic_var_seen_anywhere() {
+    ATOMIC_VAR_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::spec_gate::note_change();
+}
+
+/// Whether any variable type constraint has ever been registered in this
+/// process (monotonic). See [`ENV_TYPE_CONSTRAINT_SEEN`] for why this is
+/// process-global rather than a per-interpreter field.
+#[inline(always)]
+pub(crate) fn env_type_constraint_seen() -> bool {
+    ENV_TYPE_CONSTRAINT_SEEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Latch [`env_type_constraint_seen`] and record `name_sym` in
+/// [`ENV_TYPE_CONSTRAINT_NAMES`]. Called at every `__mutsu_type::*`
+/// env-insert site, which is why a gate may
+/// trust a clear bit: no insert can have happened without passing here.
+#[inline(always)]
+pub(crate) fn mark_env_type_constraint_seen_for(name_sym: Symbol) {
+    ENV_TYPE_CONSTRAINT_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
+    let (word, bit) = env_type_constraint_name_slot(name_sym);
+    ENV_TYPE_CONSTRAINT_NAMES[word].fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a type constraint could ever have been registered *for this
+/// name*. False means no `__mutsu_type::<name>` entry can exist, so a
+/// store to it needs none of the typed-lexical machinery; true means
+/// "maybe", and the caller does what it does today.
+///
+/// This is the per-name replacement for [`env_type_constraint_seen`]
+/// on the hot store paths — see [`ENV_TYPE_CONSTRAINT_NAMES`] for why the
+/// whole-program latch is the wrong question there.
+#[inline(always)]
+pub(crate) fn env_type_constraint_seen_for(name_sym: Symbol) -> bool {
+    if !env_type_constraint_seen() {
+        return false;
+    }
+    let (word, bit) = env_type_constraint_name_slot(name_sym);
+    ENV_TYPE_CONSTRAINT_NAMES[word].load(std::sync::atomic::Ordering::Relaxed) & bit != 0
 }
 
 impl Interpreter {
@@ -1119,7 +1133,7 @@ impl crate::runtime::lexical_state::LexicalState {
     /// Whether any `atomicint`/atomic-storage variable has ever been registered
     /// *on this interpreter, or was inherited from the parent it was cloned
     /// from* (monotonic). One half of every READ gate, with
-    /// [`crate::runtime::Interpreter::atomic_name_possible`] as the other: a thread cloned before an
+    /// [`crate::runtime::atomic_names::atomic_name_possible`] as the other: a thread cloned before an
     /// atomic was registered keeps reading its own same-spelled variables
     /// directly. The lane is keyed by bare name, so it cannot tell an unrelated
     /// `my $x` in such a worker from the atomic `$x` it shares a spelling with

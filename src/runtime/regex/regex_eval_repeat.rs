@@ -75,7 +75,7 @@ impl Interpreter {
                 if let Some(max_val) = max
                     && min > max_val
                 {
-                    Self::set_quantifier_value_error("empty-range", "Quantifier range is empty");
+                    crate::runtime::regex::regex_eval::set_quantifier_value_error("empty-range", "Quantifier range is empty");
                     return None;
                 }
                 Some((min, max))
@@ -90,7 +90,7 @@ impl Interpreter {
                 if let Some(max_val) = max
                     && min > max_val
                 {
-                    Self::set_quantifier_value_error("empty-range", "Quantifier range is empty");
+                    crate::runtime::regex::regex_eval::set_quantifier_value_error("empty-range", "Quantifier range is empty");
                     return None;
                 }
                 Some((min, max))
@@ -105,7 +105,7 @@ impl Interpreter {
                 if let Some(max_val) = max
                     && min > max_val
                 {
-                    Self::set_quantifier_value_error("empty-range", "Quantifier range is empty");
+                    crate::runtime::regex::regex_eval::set_quantifier_value_error("empty-range", "Quantifier range is empty");
                     return None;
                 }
                 Some((min, max))
@@ -120,7 +120,7 @@ impl Interpreter {
                 if let Some(max_val) = max
                     && min > max_val
                 {
-                    Self::set_quantifier_value_error("empty-range", "Quantifier range is empty");
+                    crate::runtime::regex::regex_eval::set_quantifier_value_error("empty-range", "Quantifier range is empty");
                     return None;
                 }
                 Some((min, max))
@@ -133,7 +133,7 @@ impl Interpreter {
             } => {
                 // Check for non-numeric range endpoints (e.g., strings, NaN endpoints)
                 if is_non_numeric_value(start.as_ref()) || is_non_numeric_value(end.as_ref()) {
-                    Self::set_quantifier_value_error(
+                    crate::runtime::regex::regex_eval::set_quantifier_value_error(
                         "non-numeric-range",
                         "Quantifier range has non-numeric endpoint",
                     );
@@ -143,7 +143,7 @@ impl Interpreter {
                 let end_f = endpoint_to_f64(end.as_ref());
                 // NaN in either endpoint → non-numeric-range
                 if start_f.is_nan() || end_f.is_nan() {
-                    Self::set_quantifier_value_error(
+                    crate::runtime::regex::regex_eval::set_quantifier_value_error(
                         "non-numeric-range",
                         "Quantifier range has non-numeric (NaN) endpoint",
                     );
@@ -151,7 +151,7 @@ impl Interpreter {
                 }
                 // Inf as start → error (infinite lower bound)
                 if start_f.is_infinite() && start_f > 0.0 {
-                    Self::set_quantifier_value_error("inf", "Quantifier lower bound is Inf");
+                    crate::runtime::regex::regex_eval::set_quantifier_value_error("inf", "Quantifier lower bound is Inf");
                     return None;
                 }
                 // Compute min and max.
@@ -182,7 +182,7 @@ impl Interpreter {
                 if let Some(max_val) = max
                     && min > max_val
                 {
-                    Self::set_quantifier_value_error("empty-range", "Quantifier range is empty");
+                    crate::runtime::regex::regex_eval::set_quantifier_value_error("empty-range", "Quantifier range is empty");
                     return None;
                 }
                 Some((min, max))
@@ -191,14 +191,14 @@ impl Interpreter {
                 // String values that cannot parse as a number are non-numeric
                 match s.trim().parse::<f64>() {
                     Ok(n) if n.is_nan() => {
-                        Self::set_quantifier_value_error(
+                        crate::runtime::regex::regex_eval::set_quantifier_value_error(
                             "non-numeric",
                             "Quantifier value is not numeric",
                         );
                         None
                     }
                     Ok(n) if n.is_infinite() && n > 0.0 => {
-                        Self::set_quantifier_value_error("inf", "Quantifier value is Inf");
+                        crate::runtime::regex::regex_eval::set_quantifier_value_error("inf", "Quantifier value is Inf");
                         None
                     }
                     Ok(n) => {
@@ -207,7 +207,7 @@ impl Interpreter {
                     }
                     Err(_) => {
                         // Non-parseable string like "meow"
-                        Self::set_quantifier_value_error(
+                        crate::runtime::regex::regex_eval::set_quantifier_value_error(
                             "non-numeric",
                             "Quantifier value is not numeric",
                         );
@@ -219,7 +219,7 @@ impl Interpreter {
                 let n = val.to_f64();
                 // Non-numeric value (NaN)
                 if n.is_nan() {
-                    Self::set_quantifier_value_error(
+                    crate::runtime::regex::regex_eval::set_quantifier_value_error(
                         "non-numeric",
                         "Quantifier value is not numeric",
                     );
@@ -227,7 +227,7 @@ impl Interpreter {
                 }
                 // Positive Inf is an error; negative Inf is treated as 0.
                 if n.is_infinite() && n > 0.0 {
-                    Self::set_quantifier_value_error("inf", "Quantifier value is Inf");
+                    crate::runtime::regex::regex_eval::set_quantifier_value_error("inf", "Quantifier value is Inf");
                     return None;
                 }
                 let n = n.max(0.0) as usize;
@@ -406,7 +406,7 @@ impl Interpreter {
         // then dispatches twice (EEL's `eel-local`, #16888).
         let mut reduced: Vec<(*const CapNode, Arc<CapNode>)> = Vec::new();
         for (key, slot) in named.iter_mut() {
-            let child_rule = Self::reduce_child_rule_name(key.as_str());
+            let child_rule = reduce_child_rule_name(key.as_str());
             for sc in slot.nodes.iter_mut() {
                 let shared = Arc::as_ptr(sc);
                 if let Some((_, done)) = reduced.iter().find(|(p, _)| *p == shared) {
@@ -436,14 +436,6 @@ impl Interpreter {
         }
     }
 
-    /// The rule name a `named_subcaps` key stands for. A silent-action capture
-    /// (`<.foo>`) is stored under a marker-prefixed key; everything else is
-    /// stored under the capture name, which for a plain `<foo>` IS the rule.
-    fn reduce_child_rule_name(key: &str) -> String {
-        key.strip_prefix(crate::runtime::SILENT_ACTION_MARKER_PREFIX)
-            .unwrap_or(key)
-            .to_string()
-    }
 
     /// Re-establish `rule_name`'s own `:my $*x = …;` bindings in the env for the
     /// duration of this node's reduce step, and report the env keys involved.
@@ -491,10 +483,10 @@ impl Interpreter {
         let mut keys = Vec::new();
         let mut saved = Vec::new();
         for decl in &decls {
-            let Some(key) = Self::dynamic_decl_var_key(decl) else {
+            let Some(key) = crate::runtime::methods_grammar::dynamic_decl_var_key(decl) else {
                 continue;
             };
-            let env_keys = Self::grammar_dynvar_env_keys(&key);
+            let env_keys = crate::runtime::methods_grammar::grammar_dynvar_env_keys(&key);
             for env_key in &env_keys {
                 if !saved.iter().any(|(saved_key, _)| saved_key == env_key) {
                     saved.push((env_key.clone(), self.env.get(env_key).cloned()));
@@ -537,4 +529,13 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// The rule name a `named_subcaps` key stands for. A silent-action capture
+/// (`<.foo>`) is stored under a marker-prefixed key; everything else is
+/// stored under the capture name, which for a plain `<foo>` IS the rule.
+fn reduce_child_rule_name(key: &str) -> String {
+    key.strip_prefix(crate::runtime::SILENT_ACTION_MARKER_PREFIX)
+        .unwrap_or(key)
+        .to_string()
 }

@@ -76,7 +76,7 @@ impl Interpreter {
                     // An unsupplied `&cb?` is the `Callable` type object
                     // (as for a sub), so the role can pass it on to a
                     // parameterisation of itself.
-                    Some(pd) if pd.name.starts_with('&') => Self::missing_optional_param_value(pd),
+                    Some(pd) if pd.name.starts_with('&') => crate::runtime::types::missing_optional_param_value(pd),
                     _ => Value::NIL,
                 });
             resolved.push(value);

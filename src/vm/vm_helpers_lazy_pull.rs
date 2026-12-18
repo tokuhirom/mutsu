@@ -114,7 +114,7 @@ impl Interpreter {
 
         // For sequence-spec lazy lists, generate more elements on demand
         if let Some(ref spec) = list.sequence_spec {
-            Self::fill_sequence_cache(list, spec, needed);
+            crate::vm::vm_helpers_junction::fill_sequence_cache(list, spec, needed);
             return Ok(None);
         }
 
@@ -279,7 +279,10 @@ impl Interpreter {
             self.async_state.push_gather_items(Vec::new());
             0
         };
-        Self::set_gather_running_collector(list, Some(saved_gather_len));
+        crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(
+            list,
+            Some(saved_gather_len),
+        );
         self.async_state.push_gather_take_limit(Some(needed));
         // The body's own frame counts in the recorded depths below.
         let gather_scope = self.enter_gather_defining_unit(list);

@@ -300,7 +300,7 @@ impl Interpreter {
         for op in &cc.ops {
             match op {
                 OpCode::GetLocal(slot) => *read.get_mut(*slot as usize)? = true,
-                OpCode::NqpOp { id, .. } if !Self::nqp_op_binds_lexical(*id) => {}
+                OpCode::NqpOp { id, .. } if !crate::vm::vm_call_nqp::nqp_op_binds_lexical(*id) => {}
                 OpCode::DerefContainer => {}
                 _ => return None,
             }
@@ -436,11 +436,13 @@ impl Interpreter {
         method_sym: crate::symbol::Symbol,
     ) -> bool {
         let method = method_sym.as_str();
-        Self::is_pure_scalar_receiver(receiver)
+        crate::vm::vm_call_method_mut_prenative::is_pure_scalar_receiver(receiver)
             && !self.accessor_ref().get()
             && !self.types.registry().method_name_ever_wrapped(method)
-            && !Self::scalar_early_lane_skips(method)
-            && !Self::dispatch_branches_before_native_probe(method)
+            && !crate::vm::vm_call_method_mut_ops::scalar_early_lane_skips(method)
+            && !crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(
+                method,
+            )
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && !self.native_lever_a_user_override_sym(receiver, method_sym)
     }

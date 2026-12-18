@@ -35,7 +35,7 @@ impl Interpreter {
         let mut dead_keys = NameSet::default();
         for name in lexicals {
             let sym = Symbol::intern(name);
-            env.insert_sym(sym, Self::unassigned_lexical_value(name));
+            env.insert_sym(sym, crate::runtime::end_phasers::unassigned_lexical_value(name));
             dead_keys.insert(sym);
         }
         self.control.end_phasers.push(EndPhaser {

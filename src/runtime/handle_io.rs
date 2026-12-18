@@ -4,51 +4,10 @@ use super::*;
 use num_traits::ToPrimitive;
 
 impl Interpreter {
-    pub(crate) fn parse_out_buffer_size(value: &Value) -> Option<usize> {
-        match value.view() {
-            ValueView::Int(i) if i >= 0 => Some(i as usize),
-            ValueView::BigInt(i) if i.sign() != num_bigint::Sign::Minus => i.to_usize(),
-            _ => None,
-        }
-    }
 
 
-    pub(super) fn normalize_line_separators(mut separators: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
-        separators.retain(|sep| !sep.is_empty());
-        if separators.is_empty() {
-            return vec![b"\r\n".to_vec(), b"\n".to_vec()];
-        }
-        separators.sort_by_key(|sep| std::cmp::Reverse(sep.len()));
-        separators.dedup();
-        separators
-    }
 
-    // Cost: O(s + b), s = separators, b = separator bytes copied.
-    pub(super) fn parse_nl_in_value(value: &Value) -> Vec<Vec<u8>> {
-        let value = value.deref_container();
-        match value.view() {
-            ValueView::Array(items, _) => items
-                .iter()
-                .map(|item| item.to_string_value().into_bytes())
-                .collect(),
-            _ => vec![value.to_string_value().into_bytes()],
-        }
-    }
 
-    pub(crate) fn handle_id_from_value(value: &Value) -> Option<usize> {
-        if let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = value.view()
-            && (class_name == crate::sym!("IO::Handle") || class_name == crate::sym!("IO::Socket::INET"))
-            && let Some(ValueView::Int(id)) = attributes.as_map().get("handle").map(Value::view)
-            && id >= 0
-        {
-            return Some(id as usize);
-        }
-        None
-    }
 
     /// Run `f` with a mutable borrow of the handle's `IoHandleState`, returning
     /// whatever the closure produces. The `&mut IoHandleState` borrow is
@@ -65,7 +24,7 @@ impl Interpreter {
         handle_value: &Value,
         f: impl FnOnce(&mut IoHandleState) -> Result<R, RuntimeError>,
     ) -> Result<R, RuntimeError> {
-        let id = Self::handle_id_from_value(handle_value)
+        let id = handle_id_from_value(handle_value)
             .ok_or_else(|| RuntimeError::new("Expected IO::Handle"))?;
         // The handle's write guard is held across `f`, which may perform
         // blocking IO but (by construction — `f` only receives
@@ -86,7 +45,7 @@ impl Interpreter {
         handle_value: &Value,
         f: impl FnOnce(&mut IoHandleState) -> Result<R, RuntimeError>,
     ) -> Result<Option<R>, RuntimeError> {
-        let Some(id) = Self::handle_id_from_value(handle_value) else {
+        let Some(id) = handle_id_from_value(handle_value) else {
             return Ok(None);
         };
         self.io.io_handles().with_mut(id, f).transpose()
@@ -245,7 +204,7 @@ impl Interpreter {
     /// `.words` opened for its Seq (#9257) -- one no user code can reach.
     // Cost: O(1).
     pub(crate) fn is_seq_private_handle(&self, handle_value: &Value) -> bool {
-        Self::handle_id_from_value(handle_value).is_some_and(|id| {
+        handle_id_from_value(handle_value).is_some_and(|id| {
             self.io.io_handles()
                 .with(id, |state| state.seq_reader.is_some())
                 .unwrap_or(false)
@@ -263,6 +222,51 @@ impl Interpreter {
             let _ = self.close_handle_value(handle_value);
         }
     }
+}
+
+pub(crate) fn parse_out_buffer_size(value: &Value) -> Option<usize> {
+    match value.view() {
+        ValueView::Int(i) if i >= 0 => Some(i as usize),
+        ValueView::BigInt(i) if i.sign() != num_bigint::Sign::Minus => i.to_usize(),
+        _ => None,
+    }
+}
+
+pub(super) fn normalize_line_separators(mut separators: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    separators.retain(|sep| !sep.is_empty());
+    if separators.is_empty() {
+        return vec![b"\r\n".to_vec(), b"\n".to_vec()];
+    }
+    separators.sort_by_key(|sep| std::cmp::Reverse(sep.len()));
+    separators.dedup();
+    separators
+}
+
+// Cost: O(s + b), s = separators, b = separator bytes copied.
+pub(super) fn parse_nl_in_value(value: &Value) -> Vec<Vec<u8>> {
+    let value = value.deref_container();
+    match value.view() {
+        ValueView::Array(items, _) => items
+            .iter()
+            .map(|item| item.to_string_value().into_bytes())
+            .collect(),
+        _ => vec![value.to_string_value().into_bytes()],
+    }
+}
+
+pub(crate) fn handle_id_from_value(value: &Value) -> Option<usize> {
+    if let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = value.view()
+        && (class_name == crate::sym!("IO::Handle") || class_name == crate::sym!("IO::Socket::INET"))
+        && let Some(ValueView::Int(id)) = attributes.as_map().get("handle").map(Value::view)
+        && id >= 0
+    {
+        return Some(id as usize);
+    }
+    None
 }
 
 impl crate::runtime::io_state::IoState {

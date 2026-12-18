@@ -94,7 +94,7 @@ impl Interpreter {
         // An `X::AdHoc` message is `$!payload.Str`; an object payload's `Str`
         // may be user code, which the pure rows cannot run (#19083).
         if cn == "X::AdHoc"
-            && let Some(payload) = Self::adhoc_object_payload(target)
+            && let Some(payload) = adhoc_object_payload(target)
             && let Some(answer) = self.adhoc_object_payload_text(target, &payload, method)
         {
             return Some(answer);
@@ -122,21 +122,6 @@ impl Interpreter {
         (is_exception && !self.has_user_method(class, method)).then_some(refusal)
     }
 
-    /// The payload of an `X::AdHoc` without a stored `message` when it is an
-    /// object or type object, whose `Str` the interpreter must call.
-    // Cost: O(1).
-    pub(super) fn adhoc_object_payload(target: &Value) -> Option<Value> {
-        let ValueView::Instance { attributes, .. } = target.view() else {
-            return None;
-        };
-        let map = attributes.as_map();
-        if map.get("message").is_some_and(|m| !m.is_nil()) {
-            return None;
-        }
-        map.get("payload")
-            .filter(|p| matches!(p.view(), ValueView::Instance { .. } | ValueView::Package(_)))
-            .cloned()
-    }
 
     /// `message`, `Str`, `Stringy` or `gist` of an `X::AdHoc` whose text is
     /// its object payload's `Str`; `None` for another method.
@@ -286,7 +271,7 @@ impl Interpreter {
         err.exception = Some(Box::new(if defer_message {
             target
         } else {
-            Self::stamp_thrown_exception_message(&target, &err.message)
+            crate::runtime::exception_message::stamp_thrown_exception_message(&target, &err.message)
         }));
         // A control exception of a user-declared class runs the active CONTROL
         // handlers at the throw site, so a handler's `.resume` continues after
@@ -394,6 +379,22 @@ impl Interpreter {
         }
         Value::write_back_sharing(&attributes, class_name, attrs, id)
     }
+}
+
+/// The payload of an `X::AdHoc` without a stored `message` when it is an
+/// object or type object, whose `Str` the interpreter must call.
+// Cost: O(1).
+pub(super) fn adhoc_object_payload(target: &Value) -> Option<Value> {
+    let ValueView::Instance { attributes, .. } = target.view() else {
+        return None;
+    };
+    let map = attributes.as_map();
+    if map.get("message").is_some_and(|m| !m.is_nil()) {
+        return None;
+    }
+    map.get("payload")
+        .filter(|p| matches!(p.view(), ValueView::Instance { .. } | ValueView::Package(_)))
+        .cloned()
 }
 
 

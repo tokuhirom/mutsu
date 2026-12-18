@@ -60,7 +60,7 @@ impl Interpreter {
             // `proto method contains-spec` — failed to resolve against any
             // concrete-typed multi candidate. Restored explicitly here,
             // mirroring `methods_call_dispatch.rs`'s own target/arg checks.
-            if Self::should_autothread_method(&proto_name)
+            if crate::runtime::methods_call_helpers::should_autothread_method(&proto_name)
                 && (ctx.invocant.is_junction_value() || args.iter().any(Value::is_junction_value))
             {
                 let proto_params: Option<Vec<crate::ast::ParamDef>> = match ctx.invocant.view() {
@@ -525,7 +525,7 @@ impl Interpreter {
         if let Some(refusal) = self.named_proto_arity_refusal(name, args) {
             return refusal;
         }
-        let call_profile = Self::multi_call_profile(name, args);
+        let call_profile = multi_call_profile(name, args);
         let sig_lines = self.collect_multi_candidate_signatures(name, args.len());
         let sig_list = if sig_lines.is_empty() {
             String::new()
@@ -550,7 +550,7 @@ impl Interpreter {
     pub(crate) fn multi_no_candidates_error(&self, name: &str, args: &[Value]) -> RuntimeError {
         let message = format!(
             "Cannot resolve caller {}; Routine does not have any candidates.  Is only the proto defined?",
-            Self::multi_call_profile(name, args)
+            multi_call_profile(name, args)
         );
         Self::multi_no_match_exception(name, message)
     }
@@ -577,53 +577,6 @@ impl Interpreter {
         err
     }
 
-    /// `name(Type:D, ...)`: the call as an `X::Multi::NoMatch` message spells it.
-    pub(crate) fn multi_call_profile(name: &str, args: &[Value]) -> String {
-        let arg_types: Vec<String> = args
-            .iter()
-            .map(|a| {
-                let arg = match a.view() {
-                    ValueView::VarRef { value, .. } => value,
-                    _ => a,
-                };
-                arg.with_deref(|arg| match arg.view() {
-                    // A `Bool` named argument reads as its colonpair (`:k`, `:!k`).
-                    ValueView::Pair(key, value) if matches!(value.view(), ValueView::Bool(_)) => {
-                        format!(":{}{}", if value.truthy() { "" } else { "!" }, key)
-                    }
-                    ValueView::Pair(key, value) => {
-                        // A list literal is a `List` here as in the positional arm below.
-                        let type_name = match value.view() {
-                            ValueView::Array(_, kind) if !kind.is_real_array() => {
-                                "List".to_string()
-                            }
-                            _ => crate::value::what_type_name(value),
-                        };
-                        format!(":{}({})", key, type_name)
-                    }
-                    _ => {
-                        // `Nil` is a type object too (`match(Str:D: Nil:U)`).
-                        let smiley = if matches!(
-                            arg.view(),
-                            ValueView::Package(_) | ValueView::ParametricRole { .. } | ValueView::Nil
-                        ) {
-                            ":U"
-                        } else {
-                            ":D"
-                        };
-                        let type_name = match arg.view() {
-                            ValueView::Array(_, kind) if !kind.is_real_array() => {
-                                "List".to_string()
-                            }
-                            _ => crate::value::what_type_name(arg),
-                        };
-                        format!("{}{}", type_name, smiley)
-                    }
-                })
-            })
-            .collect();
-        format!("{}({})", name, arg_types.join(", "))
-    }
 
     /// Collect formatted signature lines from multi dispatch candidates.
     pub(crate) fn collect_multi_candidate_signatures(
@@ -667,4 +620,52 @@ impl Interpreter {
         }
         sig_lines
     }
+}
+
+/// `name(Type:D, ...)`: the call as an `X::Multi::NoMatch` message spells it.
+pub(crate) fn multi_call_profile(name: &str, args: &[Value]) -> String {
+    let arg_types: Vec<String> = args
+        .iter()
+        .map(|a| {
+            let arg = match a.view() {
+                ValueView::VarRef { value, .. } => value,
+                _ => a,
+            };
+            arg.with_deref(|arg| match arg.view() {
+                // A `Bool` named argument reads as its colonpair (`:k`, `:!k`).
+                ValueView::Pair(key, value) if matches!(value.view(), ValueView::Bool(_)) => {
+                    format!(":{}{}", if value.truthy() { "" } else { "!" }, key)
+                }
+                ValueView::Pair(key, value) => {
+                    // A list literal is a `List` here as in the positional arm below.
+                    let type_name = match value.view() {
+                        ValueView::Array(_, kind) if !kind.is_real_array() => {
+                            "List".to_string()
+                        }
+                        _ => crate::value::what_type_name(value),
+                    };
+                    format!(":{}({})", key, type_name)
+                }
+                _ => {
+                    // `Nil` is a type object too (`match(Str:D: Nil:U)`).
+                    let smiley = if matches!(
+                        arg.view(),
+                        ValueView::Package(_) | ValueView::ParametricRole { .. } | ValueView::Nil
+                    ) {
+                        ":U"
+                    } else {
+                        ":D"
+                    };
+                    let type_name = match arg.view() {
+                        ValueView::Array(_, kind) if !kind.is_real_array() => {
+                            "List".to_string()
+                        }
+                        _ => crate::value::what_type_name(arg),
+                    };
+                    format!("{}{}", type_name, smiley)
+                }
+            })
+        })
+        .collect();
+    format!("{}({})", name, arg_types.join(", "))
 }

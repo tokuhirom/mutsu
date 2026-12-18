@@ -62,7 +62,7 @@ impl Interpreter {
                 return None;
             }
             let split = split_qualified_var(name)?;
-            return Some(Self::unmerged_store_key(pkg, split.sigil, split.bare));
+            return Some(unmerged_store_key(pkg, split.sigil, split.bare));
         }
         let module_visibility_r = self.module.world.module_visibility.read();
         let modules = module_visibility_r
@@ -76,7 +76,7 @@ impl Interpreter {
         if self.qualified_name_visible_here(unsigiled.as_str()) {
             return None;
         }
-        Some(Self::unmerged_store_key(pkg, split.sigil, split.bare))
+        Some(unmerged_store_key(pkg, split.sigil, split.bare))
     }
 
     /// Whether the package store holds anything under the unmerged-store key
@@ -89,16 +89,8 @@ impl Interpreter {
         };
         let pkg =
             crate::qualified::known_symbol(split.pkg.strip_prefix("GLOBAL::").unwrap_or(split.pkg));
-        let key = Self::unmerged_store_key(pkg, split.sigil, split.bare);
+        let key = unmerged_store_key(pkg, split.sigil, split.bare);
         self.lexicals.our_table().contains_key(key.as_str())
-    }
-
-    /// The separate store's key for the variable `<sigil><pkg>::<bare>`.
-    // Cost: O(1) amortized (memoized name joins, one intern).
-    fn unmerged_store_key(pkg: Symbol, sigil: &str, bare: &str) -> Symbol {
-        let root = Symbol::intern(UNMERGED_ROOT);
-        let bare = Symbol::intern(&[sigil, bare].concat());
-        qualified_var(qualified(root, pkg), bare)
     }
 
     /// Record that the running compunit declared the `my package` `name`.
@@ -163,4 +155,12 @@ impl Interpreter {
         }
         self.unmerged_package_var_key(Symbol::intern(key))
     }
+}
+
+/// The separate store's key for the variable `<sigil><pkg>::<bare>`.
+// Cost: O(1) amortized (memoized name joins, one intern).
+fn unmerged_store_key(pkg: Symbol, sigil: &str, bare: &str) -> Symbol {
+    let root = Symbol::intern(UNMERGED_ROOT);
+    let bare = Symbol::intern(&[sigil, bare].concat());
+    qualified_var(qualified(root, pkg), bare)
 }

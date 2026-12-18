@@ -30,64 +30,62 @@ pub(super) const MAX_LANE_ARITY: usize = 2;
 const INLINE_RECEIVER_FULL_PATH: [&str; 5] =
     ["perl", "throw", "of", "package_at_key", "ASSIGN-KEY"];
 
-impl Interpreter {
-    /// Whether the static half of the lane admits the method call at
-    /// `code.ops[ip]` (see the module doc). `false` for any other op.
-    // Cost: O(1) after the first call per chunk (a `OnceLock` acquire and an
-    // indexed load); the first call is O(o + a), o = ops, a = argument
-    // descriptors' entries.
-    #[inline]
-    pub(super) fn method_site_static_ok(code: &CompiledCode, ip: usize) -> bool {
-        code.method_site_static
-            .get_or_init(|| {
-                (0..code.ops.len())
-                    .map(|i| Self::compute_method_site_static(code, i))
-                    .collect()
-            })
-            .get(ip)
-            .copied()
-            .unwrap_or(false)
-    }
+/// Whether the static half of the lane admits the method call at
+/// `code.ops[ip]` (see the module doc). `false` for any other op.
+// Cost: O(1) after the first call per chunk (a `OnceLock` acquire and an
+// indexed load); the first call is O(o + a), o = ops, a = argument
+// descriptors' entries.
+#[inline]
+pub(super) fn method_site_static_ok(code: &CompiledCode, ip: usize) -> bool {
+    code.method_site_static
+        .get_or_init(|| {
+            (0..code.ops.len())
+                .map(|i| compute_method_site_static(code, i))
+                .collect()
+        })
+        .get(ip)
+        .copied()
+        .unwrap_or(false)
+}
 
-    // Cost: O(a), a = the site's argument descriptor entries.
-    fn compute_method_site_static(code: &CompiledCode, ip: usize) -> bool {
-        let (name_idx, arity, target_name_idx, arg_sources_idx) = match code.ops[ip] {
-            OpCode::CallMethodMut {
-                name_idx,
-                arity,
-                target_name_idx,
-                modifier_idx: None,
-                quoted: false,
-                arg_sources_idx,
-                ..
-            } => (name_idx, arity, Some(target_name_idx), arg_sources_idx),
-            OpCode::CallMethod {
-                name_idx,
-                arity,
-                modifier_idx: None,
-                quoted: false,
-                arg_sources_idx,
-            } => (name_idx, arity, None, arg_sources_idx),
-            _ => return false,
-        };
-        let arity = arity as usize;
-        let name = Self::const_str(code, name_idx);
-        arity <= MAX_LANE_ARITY
-            // Most calls name a method no row has.
-            && method_table::names_a_row(code.const_sym(name_idx), arity)
-            // A callback that binds `$_` rw writes back into the named array
-            // (`@a.map({ $_++ })`), or a Pair value into the named hash
-            // (`%h.map({ .value = 1 })`, #21876): the rw dispatch must see the
-            // call (ADR-11276 §9.60). An inline receiver is not told apart.
-            && !(matches!(name, "map" | "grep" | "first")
-                && target_name_idx.is_none_or(|t| Self::const_str(code, t).starts_with(['@', '%'])))
-            // A property of the receiver variable, not of the method.
-            && !target_name_idx
-                .is_some_and(|t| Self::is_array_hash_attr_twigil(Self::const_str(code, t)))
-            && (target_name_idx.is_some() || !INLINE_RECEIVER_FULL_PATH.contains(&name))
-            && (arity == 0
-                || arg_sources_idx.is_none_or(|idx| site_args_are_positional(code, idx)))
-    }
+// Cost: O(a), a = the site's argument descriptor entries.
+fn compute_method_site_static(code: &CompiledCode, ip: usize) -> bool {
+    let (name_idx, arity, target_name_idx, arg_sources_idx) = match code.ops[ip] {
+        OpCode::CallMethodMut {
+            name_idx,
+            arity,
+            target_name_idx,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx,
+            ..
+        } => (name_idx, arity, Some(target_name_idx), arg_sources_idx),
+        OpCode::CallMethod {
+            name_idx,
+            arity,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx,
+        } => (name_idx, arity, None, arg_sources_idx),
+        _ => return false,
+    };
+    let arity = arity as usize;
+    let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+    arity <= MAX_LANE_ARITY
+        // Most calls name a method no row has.
+        && method_table::names_a_row(code.const_sym(name_idx), arity)
+        // A callback that binds `$_` rw writes back into the named array
+        // (`@a.map({ $_++ })`), or a Pair value into the named hash
+        // (`%h.map({ .value = 1 })`, #21876): the rw dispatch must see the
+        // call (ADR-11276 §9.60). An inline receiver is not told apart.
+        && !(matches!(name, "map" | "grep" | "first")
+            && target_name_idx.is_none_or(|t| crate::vm::vm_value_helpers::const_str(code, t).starts_with(['@', '%'])))
+        // A property of the receiver variable, not of the method.
+        && !target_name_idx
+            .is_some_and(|t| crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(crate::vm::vm_value_helpers::const_str(code, t)))
+        && (target_name_idx.is_some() || !INLINE_RECEIVER_FULL_PATH.contains(&name))
+        && (arity == 0
+            || arg_sources_idx.is_none_or(|idx| site_args_are_positional(code, idx)))
 }
 
 /// Whether a call site's argument-source descriptor (see

@@ -238,37 +238,7 @@ impl Interpreter {
         }
     }
 
-    /// The declared parameters of a Signature operand, with their names as
-    /// the binder wants them alongside.
-    fn nqp_signature_params(
-        op: &str,
-        sig: &Value,
-    ) -> Result<(Arc<Vec<ParamDef>>, Vec<String>), RuntimeError> {
-        let defs = crate::value::signature::extract_sig_info(sig)
-            .and_then(|info| info.param_defs)
-            .ok_or_else(|| {
-                RuntimeError::new(format!(
-                    "{op} expects a declared Signature, got {}",
-                    what_name(sig)
-                ))
-            })?;
-        let names = defs.iter().map(|p| p.name.clone()).collect();
-        Ok((defs, names))
-    }
 
-    /// A capture operand as the binder's argument list: the positionals, then
-    /// each named argument as a `Pair`.
-    fn nqp_capture_args(op: &str, capture: &Value) -> Result<Vec<Value>, RuntimeError> {
-        let (positional, named) = Self::signature_capture_like(capture).ok_or_else(|| {
-            RuntimeError::new(format!(
-                "{op} expects a Capture, got {}",
-                what_name(capture)
-            ))
-        })?;
-        let mut args = positional;
-        args.extend(named.iter().map(|(k, v)| Value::pair(k.clone(), v.clone())));
-        Ok(args)
-    }
 
     /// The key a code object's `FIRST` flag is kept under: its name and the
     /// closure-clone identity its `state` variables are scoped by, so every
@@ -316,8 +286,8 @@ impl Interpreter {
     }
 
     fn nqp_p6isbindable(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let (defs, names) = Self::nqp_signature_params("p6isbindable", &operand(args, 0))?;
-        let call_args = Self::nqp_capture_args("p6isbindable", &operand(args, 1))?;
+        let (defs, names) = nqp_signature_params("p6isbindable", &operand(args, 0))?;
+        let call_args = nqp_capture_args("p6isbindable", &operand(args, 1))?;
         // A dry run: whatever the binder declared is dropped with the scratch
         // scope (the env is a shared, copy-on-write tier, so this is cheap).
         let saved = self.env.clone();
@@ -328,8 +298,8 @@ impl Interpreter {
 
     fn nqp_p6bindcaptosig(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let sig = operand(args, 0);
-        let (defs, names) = Self::nqp_signature_params("p6bindcaptosig", &sig)?;
-        let call_args = Self::nqp_capture_args("p6bindcaptosig", &operand(args, 1))?;
+        let (defs, names) = nqp_signature_params("p6bindcaptosig", &sig)?;
+        let call_args = nqp_capture_args("p6bindcaptosig", &operand(args, 1))?;
         self.bind_function_args_values(&defs, &names, &call_args)?;
         Ok(sig)
     }
@@ -353,9 +323,9 @@ impl Interpreter {
     /// `type_matches_value`, and is "no way" only when the parameter type is
     /// not even a subtype of the argument's type.
     fn nqp_p6trialbind(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let (defs, _) = Self::nqp_signature_params("p6trialbind", &operand(args, 0))?;
-        let pos_args = Self::nqp_elems_of(&operand(args, 1)).unwrap_or_default();
-        let sigflags: Vec<i64> = Self::nqp_elems_of(&operand(args, 2))
+        let (defs, _) = nqp_signature_params("p6trialbind", &operand(args, 0))?;
+        let pos_args = crate::runtime::nqp_ops_list::nqp_elems_of(&operand(args, 1)).unwrap_or_default();
+        let sigflags: Vec<i64> = crate::runtime::nqp_ops_list::nqp_elems_of(&operand(args, 2))
             .unwrap_or_default()
             .iter()
             .map(crate::runtime::to_int)
@@ -459,4 +429,36 @@ impl Interpreter {
             TRIAL_BIND_OK
         }
     }
+}
+
+/// The declared parameters of a Signature operand, with their names as
+/// the binder wants them alongside.
+fn nqp_signature_params(
+    op: &str,
+    sig: &Value,
+) -> Result<(Arc<Vec<ParamDef>>, Vec<String>), RuntimeError> {
+    let defs = crate::value::signature::extract_sig_info(sig)
+        .and_then(|info| info.param_defs)
+        .ok_or_else(|| {
+            RuntimeError::new(format!(
+                "{op} expects a declared Signature, got {}",
+                what_name(sig)
+            ))
+        })?;
+    let names = defs.iter().map(|p| p.name.clone()).collect();
+    Ok((defs, names))
+}
+
+/// A capture operand as the binder's argument list: the positionals, then
+/// each named argument as a `Pair`.
+fn nqp_capture_args(op: &str, capture: &Value) -> Result<Vec<Value>, RuntimeError> {
+    let (positional, named) = crate::runtime::Interpreter::signature_capture_like(capture).ok_or_else(|| {
+        RuntimeError::new(format!(
+            "{op} expects a Capture, got {}",
+            what_name(capture)
+        ))
+    })?;
+    let mut args = positional;
+    args.extend(named.iter().map(|(k, v)| Value::pair(k.clone(), v.clone())));
+    Ok(args)
 }

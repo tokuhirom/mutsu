@@ -15,7 +15,7 @@
 //! ```
 //!
 //! The binder applies the mode to the value; the compiler reads the same mode
-//! (via [`Interpreter::scalar_param_bind`]) to know that `@a = $x` must not
+//! (via [`crate::vm::vm_scalar_param_bind::scalar_param_bind`]) to know that `@a = $x` must not
 //! re-itemize a Keep/Decont parameter by its `$` sigil alone.
 
 use super::*;
@@ -57,10 +57,7 @@ impl Interpreter {
         pd: &crate::ast::ParamDef,
         val: Value,
     ) -> Value {
-        Self::apply_scalar_param_bind(
-            self.resolve_param_bind(Self::scalar_param_bind(pd), pd),
-            val,
-        )
+        apply_scalar_param_bind(self.resolve_param_bind(scalar_param_bind(pd), pd), val)
     }
 
     /// [`Self::itemize_plain_scalar_param`] for an argument the compiled
@@ -82,7 +79,7 @@ impl Interpreter {
         match method_def.param_defs.get(idx) {
             Some(pd) => {
                 let mode = method_def.param_binds()[idx];
-                Self::apply_scalar_param_bind(self.resolve_param_bind(mode, pd), val)
+                apply_scalar_param_bind(self.resolve_param_bind(mode, pd), val)
             }
             None => val,
         }
@@ -101,72 +98,17 @@ impl Interpreter {
         val: Value,
     ) -> Value {
         match cf.param_itemize_on_bind.get(param_idx) {
-            Some(&ScalarParamBind::Nominal) => Self::apply_scalar_param_bind(
+            Some(&ScalarParamBind::Nominal) => apply_scalar_param_bind(
                 self.resolve_param_bind(ScalarParamBind::Nominal, &cf.param_defs[param_idx]),
                 val,
             ),
-            Some(mode) => Self::apply_scalar_param_bind(*mode, val),
+            Some(mode) => apply_scalar_param_bind(*mode, val),
             None => self.itemize_plain_scalar_param(&cf.param_defs[param_idx], val),
         }
     }
 
-    #[inline]
-    pub(super) fn apply_scalar_param_bind(mode: ScalarParamBind, val: Value) -> Value {
-        // Binding a Raku parameter hllizes a raw collection or BOOT scalar box
-        // argument (ADR-12666, #12881). A container (`is rw`, `\v` of a
-        // variable) keeps what it holds.
-        let val = if val.needs_hllize_for_binding() {
-            val.hllize_for_binding()
-        } else {
-            val
-        };
-        match mode {
-            // A read-only Scalar argument (another routine's parameter
-            // returned bare, #17094) holds a value nothing can change: the
-            // parameter gets that value in its own item, as rakudo binds a
-            // fresh read-only container, rather than reading every use
-            // through the caller's cell (#20099).
-            ScalarParamBind::Itemize | ScalarParamBind::Nominal if val.is_container_ref() => {
-                match readonly_cell_value(&val) {
-                    Some(inner) => Self::itemize_scalar_store_value(inner),
-                    None => Self::itemize_scalar_store_value(val),
-                }
-            }
-            // An unresolved user nominal type keeps the wrap.
-            ScalarParamBind::Itemize | ScalarParamBind::Nominal => {
-                Self::itemize_scalar_store_value(val)
-            }
-            ScalarParamBind::Keep => val,
-            ScalarParamBind::Decont => match val.view() {
-                // The `@`-sourced container share (`binding_signature.rs`)
-                // boxes the argument in an itemized cell so in-body mutation
-                // reaches the caller; keep the shared cell, drop the item flag.
-                ValueView::ContainerRef(cell) if val.container_ref_is_itemized() => {
-                    Value::container_ref(cell.clone())
-                }
-                _ => val.deitemize_for_sigil_bind(),
-            },
-        }
-    }
-
-    /// The readonly kind a non-writable `$` parameter bound with `mode` is
-    /// marked with. A decontainerizing bind leaves the parameter no container
-    /// of its own, so `.VAR` answers the value and an assignment is "Cannot
-    /// assign to an immutable value", as for `my $b := 1` (#20128). Any other
-    /// is a read-only alias of a Scalar.
-    // Cost: O(1).
-    #[inline]
-    pub(crate) fn readonly_kind_for_bind(mode: ScalarParamBind) -> crate::ast::ReadonlyKind {
-        match mode {
-            ScalarParamBind::Decont => crate::ast::ReadonlyKind::Immutable,
-            ScalarParamBind::Itemize | ScalarParamBind::Keep | ScalarParamBind::Nominal => {
-                crate::ast::ReadonlyKind::Alias
-            }
-        }
-    }
-
     /// The readonly kind of parameter `param_idx` of a compiled routine, from
-    /// its precomputed bind mode (see [`Self::readonly_kind_for_bind`]).
+    /// its precomputed bind mode (see [`crate::vm::vm_scalar_param_bind::readonly_kind_for_bind`]).
     // Cost: O(1) (the per-declaration derivation for a chunk without the
     // precompute).
     #[inline]
@@ -180,22 +122,9 @@ impl Interpreter {
         };
         let mode = match cf.param_itemize_on_bind.get(param_idx) {
             Some(mode) => *mode,
-            None => Self::scalar_param_bind(pd),
+            None => scalar_param_bind(pd),
         };
-        Self::readonly_kind_for_bind(self.resolve_param_bind(mode, pd))
-    }
-
-    /// The [`ScalarParamBind`] of a parameter declaration.
-    ///
-    /// Depends only on the declaration -- its sigil, traits, name and nominal
-    /// type -- never on the argument. A routine's signature is fixed, so
-    /// `CompiledFunction::param_itemize_on_bind` settles it once at
-    /// registration time; this is the definition that precompute (and the
-    /// compiler's `@a = $x` itemization) uses, kept here so they never drift.
-    // Cost: O(t + len(tc)), t = the parameter's trait count, tc = its type
-    // constraint's spelling.
-    pub(crate) fn scalar_param_bind(pd: &crate::ast::ParamDef) -> ScalarParamBind {
-        crate::param_bind_shape::scalar_param_bind(pd)
+        readonly_kind_for_bind(self.resolve_param_bind(mode, pd))
     }
 
     /// `mode`, the bind mode of parameter `pd`, with a user nominal type
@@ -277,4 +206,72 @@ impl Interpreter {
         }
         false
     }
+}
+
+#[inline]
+pub(super) fn apply_scalar_param_bind(mode: ScalarParamBind, val: Value) -> Value {
+    // Binding a Raku parameter hllizes a raw collection or BOOT scalar box
+    // argument (ADR-12666, #12881). A container (`is rw`, `\v` of a
+    // variable) keeps what it holds.
+    let val = if val.needs_hllize_for_binding() {
+        val.hllize_for_binding()
+    } else {
+        val
+    };
+    match mode {
+        // A read-only Scalar argument (another routine's parameter
+        // returned bare, #17094) holds a value nothing can change: the
+        // parameter gets that value in its own item, as rakudo binds a
+        // fresh read-only container, rather than reading every use
+        // through the caller's cell (#20099).
+        ScalarParamBind::Itemize | ScalarParamBind::Nominal if val.is_container_ref() => {
+            match readonly_cell_value(&val) {
+                Some(inner) => crate::runtime::Interpreter::itemize_scalar_store_value(inner),
+                None => crate::runtime::Interpreter::itemize_scalar_store_value(val),
+            }
+        }
+        // An unresolved user nominal type keeps the wrap.
+        ScalarParamBind::Itemize | ScalarParamBind::Nominal => {
+            crate::runtime::Interpreter::itemize_scalar_store_value(val)
+        }
+        ScalarParamBind::Keep => val,
+        ScalarParamBind::Decont => match val.view() {
+            // The `@`-sourced container share (`binding_signature.rs`)
+            // boxes the argument in an itemized cell so in-body mutation
+            // reaches the caller; keep the shared cell, drop the item flag.
+            ValueView::ContainerRef(cell) if val.container_ref_is_itemized() => {
+                Value::container_ref(cell.clone())
+            }
+            _ => val.deitemize_for_sigil_bind(),
+        },
+    }
+}
+
+/// The readonly kind a non-writable `$` parameter bound with `mode` is
+/// marked with. A decontainerizing bind leaves the parameter no container
+/// of its own, so `.VAR` answers the value and an assignment is "Cannot
+/// assign to an immutable value", as for `my $b := 1` (#20128). Any other
+/// is a read-only alias of a Scalar.
+// Cost: O(1).
+#[inline]
+pub(crate) fn readonly_kind_for_bind(mode: ScalarParamBind) -> crate::ast::ReadonlyKind {
+    match mode {
+        ScalarParamBind::Decont => crate::ast::ReadonlyKind::Immutable,
+        ScalarParamBind::Itemize | ScalarParamBind::Keep | ScalarParamBind::Nominal => {
+            crate::ast::ReadonlyKind::Alias
+        }
+    }
+}
+
+/// The [`ScalarParamBind`] of a parameter declaration.
+///
+/// Depends only on the declaration -- its sigil, traits, name and nominal
+/// type -- never on the argument. A routine's signature is fixed, so
+/// `CompiledFunction::param_itemize_on_bind` settles it once at
+/// registration time; this is the definition that precompute (and the
+/// compiler's `@a = $x` itemization) uses, kept here so they never drift.
+// Cost: O(t + len(tc)), t = the parameter's trait count, tc = its type
+// constraint's spelling.
+pub(crate) fn scalar_param_bind(pd: &crate::ast::ParamDef) -> ScalarParamBind {
+    crate::param_bind_shape::scalar_param_bind(pd)
 }

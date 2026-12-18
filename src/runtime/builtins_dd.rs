@@ -67,7 +67,7 @@ impl Interpreter {
         // An element argument arrives as its `.VAR` descriptor (the
         // compiler's `try_compile_dd_call`): print the element, named after
         // the container it lives in (#19046).
-        if let Some((prefix, element)) = Self::dd_element_prefix(val) {
+        if let Some((prefix, element)) = dd_element_prefix(val) {
             let element_repr = rendered.unwrap_or_else(|| {
                 crate::builtins::methods_0arg::raku_repr::raku_value(&element)
             });
@@ -118,10 +118,10 @@ impl Interpreter {
             return String::new();
         };
         let (name, of) = match source.chars().next() {
-            Some('@' | '%') if Self::dd_is_identifier(&source[1..]) => {
+            Some('@' | '%') if dd_is_identifier(&source[1..]) => {
                 (String::new(), self.var_type_constraint(source))
             }
-            Some('&') if Self::dd_is_identifier(&source[1..]) => (
+            Some('&') if dd_is_identifier(&source[1..]) => (
                 source.to_string(),
                 Some(
                     self.var_type_constraint(source)
@@ -131,7 +131,7 @@ impl Interpreter {
             // `self` is a term, not a container, though it shares the key a
             // `$self` variable would have.
             _ if source != "self"
-                && Self::dd_is_scalar_key(source)
+                && dd_is_scalar_key(source)
                 && !self.lexicals.is_readonly(source) =>
             {
                 // An element alias (`my $y := @a[1]`) is named after its owner.
@@ -169,55 +169,58 @@ impl Interpreter {
         }
     }
 
-    /// The `dd` prefix and the element of an element's `.VAR` descriptor:
-    /// `element of @a = ` for an element of a named array or hash, with the
-    /// container's `of` in front unless it is `Mu`, and no prefix for an
-    /// element of an anonymous container. `None` for any other value.
-    // Cost: O(1) attribute probes.
-    fn dd_element_prefix(value: &Value) -> Option<(String, Value)> {
-        let ValueView::Instance { attributes, .. } = value.view() else {
-            return None;
-        };
-        let attrs = attributes.as_map();
-        attrs.get("__mutsu_var_target")?;
-        let element = attrs.get("__mutsu_var_value")?.clone().into_deref();
-        let name = attrs.get("name").map(Value::to_string_value).unwrap_or_default();
-        if !name.starts_with(['@', '%']) {
-            return Some((String::new(), element));
-        }
-        let of = attrs
-            .get("of")
-            .and_then(|of| match of.view() {
-                ValueView::Package(pkg) => {
-                    Some(crate::value::user_facing_type_name(&pkg.resolve()).to_string())
-                }
-                _ => None,
-            })
-            .filter(|of| of != "Mu");
-        let prefix = match of {
-            Some(of) => format!("{of} element of {name} = "),
-            None => format!("element of {name} = "),
-        };
-        Some((prefix, element))
-    }
 
-    /// Whether `key` names a `$` variable: `$/`, `$!`, or an optionally
-    /// twigilled identifier (`x`, `*D`, `!a`, `_`).
-    // Cost: O(|key|).
-    fn dd_is_scalar_key(key: &str) -> bool {
-        if matches!(key, "/" | "!") {
-            return true;
-        }
-        let rest = key.strip_prefix(['*', '!', '?', '^', '.']).unwrap_or(key);
-        Self::dd_is_identifier(rest)
-    }
 
-    /// Whether `name` is a non-empty identifier (letters, digits, `_`, `-`, `::`).
-    // Cost: O(|name|).
-    fn dd_is_identifier(name: &str) -> bool {
-        name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
-            && name
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == ':')
+}
+
+/// The `dd` prefix and the element of an element's `.VAR` descriptor:
+/// `element of @a = ` for an element of a named array or hash, with the
+/// container's `of` in front unless it is `Mu`, and no prefix for an
+/// element of an anonymous container. `None` for any other value.
+// Cost: O(1) attribute probes.
+fn dd_element_prefix(value: &Value) -> Option<(String, Value)> {
+    let ValueView::Instance { attributes, .. } = value.view() else {
+        return None;
+    };
+    let attrs = attributes.as_map();
+    attrs.get("__mutsu_var_target")?;
+    let element = attrs.get("__mutsu_var_value")?.clone().into_deref();
+    let name = attrs.get("name").map(Value::to_string_value).unwrap_or_default();
+    if !name.starts_with(['@', '%']) {
+        return Some((String::new(), element));
     }
+    let of = attrs
+        .get("of")
+        .and_then(|of| match of.view() {
+            ValueView::Package(pkg) => {
+                Some(crate::value::user_facing_type_name(&pkg.resolve()).to_string())
+            }
+            _ => None,
+        })
+        .filter(|of| of != "Mu");
+    let prefix = match of {
+        Some(of) => format!("{of} element of {name} = "),
+        None => format!("element of {name} = "),
+    };
+    Some((prefix, element))
+}
+
+/// Whether `key` names a `$` variable: `$/`, `$!`, or an optionally
+/// twigilled identifier (`x`, `*D`, `!a`, `_`).
+// Cost: O(|key|).
+fn dd_is_scalar_key(key: &str) -> bool {
+    if matches!(key, "/" | "!") {
+        return true;
+    }
+    let rest = key.strip_prefix(['*', '!', '?', '^', '.']).unwrap_or(key);
+    dd_is_identifier(rest)
+}
+
+/// Whether `name` is a non-empty identifier (letters, digits, `_`, `-`, `::`).
+// Cost: O(|name|).
+fn dd_is_identifier(name: &str) -> bool {
+    name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == ':')
 }

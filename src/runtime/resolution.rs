@@ -34,15 +34,6 @@ impl Interpreter {
     pub(crate) const LAZY_GATHER_TAKE_LIMIT_SIGNAL: &str =
         "__mutsu_lazy_gather_take_limit_reached__";
 
-    pub(crate) fn is_stub_method_body(body: &[Stmt]) -> bool {
-        let filtered: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
-        filtered.len() == 1
-            && matches!(
-                filtered[0],
-                Stmt::Expr(Expr::Call { name, .. })
-                    if crate::ast::stub::is_marker(name.as_str())
-            )
-    }
 
     pub(crate) fn resolve_function(&self, name: &str) -> Option<Arc<FunctionDef>> {
         // An attribute-twigil name (`!pGExpr`, `.x`) is never a routine's:
@@ -248,16 +239,6 @@ impl Interpreter {
     }
 
 
-    pub(crate) fn token_def_identity(def_name: &str, token_name: &str) -> String {
-        if def_name
-            .strip_prefix(token_name)
-            .is_some_and(|rest| rest.starts_with(":sym"))
-        {
-            def_name.to_string()
-        } else {
-            token_name.to_string()
-        }
-    }
 
 
 
@@ -292,7 +273,7 @@ impl Interpreter {
                 let (pkg, token_name) = (pkg.as_str(), token_name.as_str());
                 let mut seen: std::collections::HashSet<String> = defs
                     .iter()
-                    .map(|d| Self::token_def_identity(&d.name.resolve(), token_name))
+                    .map(|d| token_def_identity(&d.name.resolve(), token_name))
                     .collect();
                 for ancestor in self.types.mro_readonly(pkg) {
                     if ancestor == pkg {
@@ -384,6 +365,27 @@ impl Interpreter {
         self.types.routines()
             .proto_tokens
             .contains(&format!("GLOBAL::{}", name))
+    }
+}
+
+pub(crate) fn is_stub_method_body(body: &[Stmt]) -> bool {
+    let filtered: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
+    filtered.len() == 1
+        && matches!(
+            filtered[0],
+            Stmt::Expr(Expr::Call { name, .. })
+                if crate::ast::stub::is_marker(name.as_str())
+        )
+}
+
+pub(crate) fn token_def_identity(def_name: &str, token_name: &str) -> String {
+    if def_name
+        .strip_prefix(token_name)
+        .is_some_and(|rest| rest.starts_with(":sym"))
+    {
+        def_name.to_string()
+    } else {
+        token_name.to_string()
     }
 }
 

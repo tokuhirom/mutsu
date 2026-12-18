@@ -56,44 +56,6 @@ pub(crate) struct LexSubLatestCell {
 }
 
 impl Interpreter {
-    /// The [`LexSubOwner`] of the routine `plan` declares.
-    fn lexsub_plan_owner(
-        plan: &crate::opcode::CompiledSubDeclPlan,
-        compiled_fns: &CompiledFns,
-    ) -> Option<LexSubOwner> {
-        let cf = compiled_fns.get(plan.compiled_routine_keys.first()?)?;
-        Some((cf.package_sym(), cf.source_file_sym()))
-    }
-
-    /// Whether a body of the sub `plan` declares rebinds its free variable
-    /// `var` (`$var := ...`).
-    // Cost: O(r), r = rebound free variables of the sub's bodies.
-    fn lexsub_rebinds_var(
-        plan: &crate::opcode::CompiledSubDeclPlan,
-        compiled_fns: &CompiledFns,
-        var: Symbol,
-    ) -> bool {
-        plan.compiled_routine_keys.iter().any(|key| {
-            compiled_fns
-                .get(key)
-                .is_some_and(|cf| cf.code.free_var_rebinds.contains(&var))
-        })
-    }
-
-    /// Whether ANY sub declared in `code`'s frame rebinds `var`. A sibling that
-    /// only reads the variable captures its cell before the rebinding sub is
-    /// registered, so the cell must be a binding cell from the first capture.
-    // Cost: O(p * r), p = sub plans of the frame, r = rebound free variables.
-    pub(super) fn frame_sub_rebinds_var(
-        code: &CompiledCode,
-        compiled_fns: &CompiledFns,
-        var: Symbol,
-    ) -> bool {
-        code.sub_decl_plans
-            .iter()
-            .any(|p| Self::lexsub_rebinds_var(p, compiled_fns, var))
-    }
-
     /// `RegisterDecl` of a sub plan: bind this activation's aliases.
     pub(super) fn bind_lexsub_free_aliases(
         &mut self,
@@ -122,7 +84,7 @@ impl Interpreter {
             }
             return;
         }
-        let owner = Self::lexsub_plan_owner(plan, compiled_fns);
+        let owner = lexsub_plan_owner(plan, compiled_fns);
         // Only the hoisted registration can run before a free variable's
         // declaration (see `lexsub_alias_cell`).
         let hoisted_pass = plan.pass.hoisted;
@@ -184,10 +146,10 @@ impl Interpreter {
             let cell = if Self::binding_cell_of(&cell).is_none()
                 && let Some(slot) = a.var_slot.map(|s| s as usize)
                 && code.locals.get(slot).is_some_and(|n| *n == a.var.resolve())
-                && (Self::frame_sub_rebinds_var(code, compiled_fns, a.var)
+                && (frame_sub_rebinds_var(code, compiled_fns, a.var)
                     || code.rebound_slots.contains(&(slot as u32)))
             {
-                let wrapped = Self::wrap_in_binding_cell(cell);
+                let wrapped = crate::vm::vm_register_ops::wrap_in_binding_cell(cell);
                 self.locals[slot] = wrapped.clone();
                 self.env_mut().insert_sym(a.var, wrapped.clone());
                 wrapped
@@ -227,7 +189,7 @@ impl Interpreter {
         if !frame.is_method || frame.is_block {
             return;
         }
-        let Some(owner) = Self::lexsub_plan_owner(plan, compiled_fns) else {
+        let Some(owner) = lexsub_plan_owner(plan, compiled_fns) else {
             return;
         };
         let Some(self_val) = self.frame_invocant() else {
@@ -561,7 +523,7 @@ impl Interpreter {
         if plan.lexsub_free_aliases.is_empty() {
             return;
         }
-        let Some(owner) = Self::lexsub_plan_owner(plan, compiled_fns) else {
+        let Some(owner) = lexsub_plan_owner(plan, compiled_fns) else {
             return;
         };
         for a in &plan.lexsub_free_aliases {
@@ -603,6 +565,44 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// The [`LexSubOwner`] of the routine `plan` declares.
+fn lexsub_plan_owner(
+    plan: &crate::opcode::CompiledSubDeclPlan,
+    compiled_fns: &CompiledFns,
+) -> Option<LexSubOwner> {
+    let cf = compiled_fns.get(plan.compiled_routine_keys.first()?)?;
+    Some((cf.package_sym(), cf.source_file_sym()))
+}
+
+/// Whether a body of the sub `plan` declares rebinds its free variable
+/// `var` (`$var := ...`).
+// Cost: O(r), r = rebound free variables of the sub's bodies.
+fn lexsub_rebinds_var(
+    plan: &crate::opcode::CompiledSubDeclPlan,
+    compiled_fns: &CompiledFns,
+    var: Symbol,
+) -> bool {
+    plan.compiled_routine_keys.iter().any(|key| {
+        compiled_fns
+            .get(key)
+            .is_some_and(|cf| cf.code.free_var_rebinds.contains(&var))
+    })
+}
+
+/// Whether ANY sub declared in `code`'s frame rebinds `var`. A sibling that
+/// only reads the variable captures its cell before the rebinding sub is
+/// registered, so the cell must be a binding cell from the first capture.
+// Cost: O(p * r), p = sub plans of the frame, r = rebound free variables.
+pub(super) fn frame_sub_rebinds_var(
+    code: &CompiledCode,
+    compiled_fns: &CompiledFns,
+    var: Symbol,
+) -> bool {
+    code.sub_decl_plans
+        .iter()
+        .any(|p| lexsub_rebinds_var(p, compiled_fns, var))
 }
 
 impl Interpreter {

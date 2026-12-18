@@ -29,11 +29,11 @@ impl Interpreter {
         let (p, instance_cwd, path_buf, cwd_path) = self.io_path_cwd_frame(attributes);
         let original = Path::new(&p);
         if Self::is_win32_spec(attributes) {
-            let base = Self::positional_value(args, 0)
+            let base = crate::runtime::call_helpers::positional_value(args, 0)
                 .map(|v| v.to_string_value())
                 .or_else(|| instance_cwd.clone())
-                .unwrap_or_else(|| Self::stringify_path(&cwd_path));
-            let abs = if Self::io_path_is_absolute_win32(&p) {
+                .unwrap_or_else(|| crate::runtime::io_env::stringify_path(&cwd_path));
+            let abs = if crate::runtime::native_io::path_spec::io_path_is_absolute_win32(&p) {
                 p.clone()
             } else {
                 let sep = '\\';
@@ -46,12 +46,12 @@ impl Interpreter {
             let cleaned = Self::canonpath_win32(&abs, false);
             Ok(Value::str(cleaned))
         } else if Self::is_cygwin_spec(attributes) {
-            let base = Self::positional_value(args, 0)
+            let base = crate::runtime::call_helpers::positional_value(args, 0)
                 .map(|v| v.to_string_value())
                 .or_else(|| instance_cwd.clone())
-                .unwrap_or_else(|| Self::stringify_path(&cwd_path));
+                .unwrap_or_else(|| crate::runtime::io_env::stringify_path(&cwd_path));
             let pn = p.replace('\\', "/");
-            let abs = if Self::io_path_is_absolute_win32(&pn) {
+            let abs = if crate::runtime::native_io::path_spec::io_path_is_absolute_win32(&pn) {
                 pn
             } else {
                 let bn = base.replace('\\', "/");
@@ -65,15 +65,15 @@ impl Interpreter {
         } else {
             // `IO::Spec::Unix.rel2abs` runs the joined path through `canonpath`:
             // `.` segments and repeated slashes go, `..` stays (#20476).
-            let base = Self::positional_value(args, 0).map(|v| v.to_string_value());
+            let base = crate::runtime::call_helpers::positional_value(args, 0).map(|v| v.to_string_value());
             let absolute = if let Some(base) = base {
                 if original.is_absolute() {
                     p.clone()
                 } else {
-                    Self::stringify_path(&PathBuf::from(&base).join(&p))
+                    crate::runtime::io_env::stringify_path(&PathBuf::from(&base).join(&p))
                 }
             } else {
-                Self::stringify_path(&path_buf)
+                crate::runtime::io_env::stringify_path(&path_buf)
             };
             Ok(Value::str(Self::canonpath_unix(&absolute, false)))
         }
@@ -90,10 +90,10 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let (p, instance_cwd, path_buf, cwd_path) = self.io_path_cwd_frame(attributes);
         if Self::is_win32_spec(attributes) {
-            let base = Self::positional_value(args, 0)
+            let base = crate::runtime::call_helpers::positional_value(args, 0)
                 .map(|v| v.to_string_value())
                 .or_else(|| instance_cwd.clone())
-                .unwrap_or_else(|| Self::stringify_path(&cwd_path));
+                .unwrap_or_else(|| crate::runtime::io_env::stringify_path(&cwd_path));
             let norm_p = p.replace('/', "\\");
             let norm_base = base.replace('/', "\\");
             let rel = norm_p
@@ -102,10 +102,10 @@ impl Interpreter {
                 .unwrap_or(&norm_p);
             Ok(Value::str(rel.to_string()))
         } else if Self::is_cygwin_spec(attributes) {
-            let base = Self::positional_value(args, 0)
+            let base = crate::runtime::call_helpers::positional_value(args, 0)
                 .map(|v| v.to_string_value())
                 .or_else(|| instance_cwd.clone())
-                .unwrap_or_else(|| Self::stringify_path(&cwd_path));
+                .unwrap_or_else(|| crate::runtime::io_env::stringify_path(&cwd_path));
             let norm_p = p.replace('\\', "/");
             let norm_base = base.replace('\\', "/");
             let rel = norm_p
@@ -131,11 +131,11 @@ impl Interpreter {
             // `IO::Path.new("b/c", :CWD("/a")).relative` is `../../..a/b/c`
             // relative to `$*CWD`, not `b/c`. The receiver's `.CWD` is only
             // used to make the *target* path absolute (`path_buf`, above).
-            let base_buf = match Self::positional_value(args, 0).map(|v| v.to_string_value()) {
+            let base_buf = match crate::runtime::call_helpers::positional_value(args, 0).map(|v| v.to_string_value()) {
                 Some(base) => self.resolve_path(&base),
                 None => cwd_path.clone(),
             };
-            let rel = Self::lexical_abs2rel(&path_buf, &base_buf);
+            let rel = lexical_abs2rel(&path_buf, &base_buf);
             Ok(Value::str(rel))
         }
     }
@@ -147,7 +147,7 @@ impl Interpreter {
         attributes
             .get("cwd")
             .map(|v| v.to_string_value())
-            .unwrap_or_else(|| Self::stringify_path(&self.get_cwd_path()))
+            .unwrap_or_else(|| crate::runtime::io_env::stringify_path(&self.get_cwd_path()))
     }
 
     /// `IO::Path.raku`: the `.new` call that rebuilds the path, with its `:CWD`.
@@ -184,7 +184,7 @@ impl Interpreter {
         let spec = if implies_spec {
             String::new()
         } else {
-            format!(":SPEC({}), ", Self::io_path_spec_name(attributes))
+            format!(":SPEC({}), ", io_path_spec_name(attributes))
         };
         format!(
             "{}.new(\"{}\", {}:CWD(\"{}\"))",
@@ -205,57 +205,7 @@ impl Interpreter {
         )
     }
 
-    /// The type name of an `IO::Path`'s `SPEC` attribute, `IO::Spec::Unix`
-    /// when it has none (the POSIX default).
-    // Cost: O(1).
-    fn io_path_spec_name(attributes: &AttrMap) -> String {
-        match attributes.get("SPEC").map(|v| v.view()) {
-            Some(ValueView::Package(n)) => n.resolve().to_string(),
-            Some(ValueView::Instance { class_name, .. }) => class_name.resolve().to_string(),
-            _ => "IO::Spec::Unix".to_string(),
-        }
-    }
 
-    /// Lexically compute the path of `target` relative to `base`, the core of
-    /// `IO::Path.relative` (raku's `$*SPEC.abs2rel`). Both are assumed absolute.
-    /// Purely lexical and the filesystem is never consulted (matching raku, which
-    /// does not resolve symlinks here). `.` segments are dropped but `..` is kept
-    /// as a literal component and compared verbatim — exactly what raku's
-    /// `abs2rel` does (it splits the two absolute strings and never collapses
-    /// `..`). Returns `.` when the two paths are equal.
-    pub(crate) fn lexical_abs2rel(target: &Path, base: &Path) -> String {
-        use std::path::Component;
-        // Component-name vector. The leading `/` (RootDir) is kept as a sentinel
-        // "" so two absolute paths always share it as a common prefix element.
-        // `Path::components()` already drops `.`; `..` stays as a `ParentDir`.
-        fn norm(p: &Path) -> Vec<String> {
-            let mut out: Vec<String> = Vec::new();
-            for c in p.components() {
-                match c {
-                    Component::RootDir => out.push(String::new()),
-                    Component::CurDir => {}
-                    Component::ParentDir => out.push("..".to_string()),
-                    Component::Normal(s) => out.push(s.to_string_lossy().to_string()),
-                    Component::Prefix(_) => {}
-                }
-            }
-            out
-        }
-        let t = norm(target);
-        let b = norm(base);
-        let mut i = 0;
-        while i < t.len() && i < b.len() && t[i] == b[i] {
-            i += 1;
-        }
-        let mut parts: Vec<String> = Vec::new();
-        parts.extend((i..b.len()).map(|_| "..".to_string()));
-        parts.extend(t[i..].iter().cloned());
-        if parts.is_empty() {
-            ".".to_string()
-        } else {
-            parts.join("/")
-        }
-    }
 
     /// The answer of one `stat`-only `IO::Path` method: the `e`/`f`/`d`/`l`/
     /// `r`/`w`/`x`/`rw`/`rwx`/`z` file tests and the `mode`/`inode`/`dev`/
@@ -272,7 +222,7 @@ impl Interpreter {
             .map(|v| v.to_string_value())
             .unwrap_or_default();
         let path_buf = self.resolve_io_path_buf(attributes, &p);
-        Self::io_path_stat_result(&path_buf, kind)
+        io_path_stat_result(&path_buf, kind)
     }
 
     /// Resolve an `IO::Path`'s `path` attribute to an absolute filesystem
@@ -291,91 +241,144 @@ impl Interpreter {
         }
     }
 
-    /// Pure `stat`-based result for the [`Self::io_path_stat`] methods given an
-    /// already-resolved `path_buf`, which also names the path in a Failure's
-    /// message. Factored out so both the VM-native path and `native_io_path`
-    /// run the exact same filesystem queries and Failure shaping.
-    fn io_path_stat_result(path_buf: &Path, method: &str) -> Result<Value, RuntimeError> {
-        // A missing path is reported by its absolute form, as Rakudo's
-        // `X::IO::DoesNotExist` does (`fs_errors` module docs).
-        let abs = path_buf.to_string_lossy();
-        let p = abs.as_ref();
-        match method {
-            "e" => Ok(Value::truth(path_buf.exists())),
-            "f" | "d" | "l" | "r" | "w" | "x" | "rw" | "rwx" => {
-                match super::helpers::io_file_test(path_buf, method) {
-                    Some(answer) => Ok(Value::truth(answer)),
-                    None => Ok(io_path_missing_failure(p, method)),
-                }
+}
+
+/// The type name of an `IO::Path`'s `SPEC` attribute, `IO::Spec::Unix`
+/// when it has none (the POSIX default).
+// Cost: O(1).
+fn io_path_spec_name(attributes: &AttrMap) -> String {
+    match attributes.get("SPEC").map(|v| v.view()) {
+        Some(ValueView::Package(n)) => n.resolve().to_string(),
+        Some(ValueView::Instance { class_name, .. }) => class_name.resolve().to_string(),
+        _ => "IO::Spec::Unix".to_string(),
+    }
+}
+
+/// Lexically compute the path of `target` relative to `base`, the core of
+/// `IO::Path.relative` (raku's `$*SPEC.abs2rel`). Both are assumed absolute.
+/// Purely lexical and the filesystem is never consulted (matching raku, which
+/// does not resolve symlinks here). `.` segments are dropped but `..` is kept
+/// as a literal component and compared verbatim — exactly what raku's
+/// `abs2rel` does (it splits the two absolute strings and never collapses
+/// `..`). Returns `.` when the two paths are equal.
+pub(crate) fn lexical_abs2rel(target: &Path, base: &Path) -> String {
+    use std::path::Component;
+    // Component-name vector. The leading `/` (RootDir) is kept as a sentinel
+    // "" so two absolute paths always share it as a common prefix element.
+    // `Path::components()` already drops `.`; `..` stays as a `ParentDir`.
+    fn norm(p: &Path) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for c in p.components() {
+            match c {
+                Component::RootDir => out.push(String::new()),
+                Component::CurDir => {}
+                Component::ParentDir => out.push("..".to_string()),
+                Component::Normal(s) => out.push(s.to_string_lossy().to_string()),
+                Component::Prefix(_) => {}
             }
-            "z" => match fs::metadata(path_buf) {
-                Ok(meta) => Ok(Value::truth(meta.len() == 0)),
-                Err(_) => Ok(io_path_missing_failure(p, "z")),
-            },
-            // `.mode` returns an `IntStr` allomorph (`.Int` = the octal mode value,
-            // `.Str` = the zero-padded octal string) and fails with
-            // `X::IO::DoesNotExist` on a missing path (roast S32-io/file-tests.t).
-            "mode" => match fs::metadata(path_buf) {
-                Ok(metadata) => {
-                    #[cfg(unix)]
-                    let (mode, s) = {
-                        let m = metadata.permissions().mode() & 0o777;
-                        (m as i64, format!("{:04o}", m))
-                    };
-                    #[cfg(not(unix))]
-                    let (mode, s) = if metadata.permissions().readonly() {
-                        (0o444, "0444".to_string())
-                    } else {
-                        (0o666, "0666".to_string())
-                    };
-                    Self::build_native_allomorph_value("IntStr", &[Value::int(mode), Value::str(s)])
-                }
-                Err(_) => Ok(io_path_missing_failure(p, "mode")),
-            },
-            "inode" | "dev" | "devtype" => match fs::metadata(path_buf) {
-                Ok(meta) => {
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::MetadataExt;
-                        let number = match method {
-                            "inode" => meta.ino(),
-                            "dev" => meta.dev(),
-                            _ => meta.rdev(),
-                        };
-                        Ok(i64::try_from(number)
-                            .map(Value::int)
-                            .unwrap_or_else(|_| Value::bigint(number.into())))
-                    }
-                    #[cfg(not(unix))]
-                    {
-                        let _ = meta;
-                        Ok(Value::NIL)
-                    }
-                }
-                Err(_) => Ok(io_path_missing_failure(p, method)),
-            },
-            "s" => match fs::metadata(path_buf) {
-                Ok(meta) => Ok(Value::int(meta.len() as i64)),
-                // `.s` on a missing path fails with `X::IO::DoesNotExist` (a Failure),
-                // not a thrown generic error (roast S32-io/file-tests.t).
-                Err(_) => Ok(io_path_missing_failure(p, "s")),
-            },
-            // `.created`/`.modified`/`.accessed`/`.changed` return an `Instant` in
-            // Raku, and fail with `X::IO::DoesNotExist` (a Failure) on a missing
-            // path — not a plain Int / generic error (roast S32-io/file-tests.t).
-            "created" | "accessed" | "modified" | "changed" => {
-                let code = match method {
-                    "created" => 5,
-                    "accessed" => 6,
-                    "modified" => 7,
-                    _ => 8,
-                };
-                match crate::runtime::nqp_stat::stat_time(path_buf, code, false) {
-                    Ok(t) => Ok(Value::make_instant_from_posix(t)),
-                    Err(_) => Ok(io_path_missing_failure(p, method)),
-                }
-            }
-            _ => unreachable!("io_path_stat_result called with non-stat method"),
         }
+        out
+    }
+    let t = norm(target);
+    let b = norm(base);
+    let mut i = 0;
+    while i < t.len() && i < b.len() && t[i] == b[i] {
+        i += 1;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    parts.extend((i..b.len()).map(|_| "..".to_string()));
+    parts.extend(t[i..].iter().cloned());
+    if parts.is_empty() {
+        ".".to_string()
+    } else {
+        parts.join("/")
+    }
+}
+
+/// Pure `stat`-based result for the [`crate::runtime::Interpreter::io_path_stat`] methods given an
+/// already-resolved `path_buf`, which also names the path in a Failure's
+/// message. Factored out so both the VM-native path and `native_io_path`
+/// run the exact same filesystem queries and Failure shaping.
+fn io_path_stat_result(path_buf: &Path, method: &str) -> Result<Value, RuntimeError> {
+    // A missing path is reported by its absolute form, as Rakudo's
+    // `X::IO::DoesNotExist` does (`fs_errors` module docs).
+    let abs = path_buf.to_string_lossy();
+    let p = abs.as_ref();
+    match method {
+        "e" => Ok(Value::truth(path_buf.exists())),
+        "f" | "d" | "l" | "r" | "w" | "x" | "rw" | "rwx" => {
+            match super::helpers::io_file_test(path_buf, method) {
+                Some(answer) => Ok(Value::truth(answer)),
+                None => Ok(io_path_missing_failure(p, method)),
+            }
+        }
+        "z" => match fs::metadata(path_buf) {
+            Ok(meta) => Ok(Value::truth(meta.len() == 0)),
+            Err(_) => Ok(io_path_missing_failure(p, "z")),
+        },
+        // `.mode` returns an `IntStr` allomorph (`.Int` = the octal mode value,
+        // `.Str` = the zero-padded octal string) and fails with
+        // `X::IO::DoesNotExist` on a missing path (roast S32-io/file-tests.t).
+        "mode" => match fs::metadata(path_buf) {
+            Ok(metadata) => {
+                #[cfg(unix)]
+                let (mode, s) = {
+                    let m = metadata.permissions().mode() & 0o777;
+                    (m as i64, format!("{:04o}", m))
+                };
+                #[cfg(not(unix))]
+                let (mode, s) = if metadata.permissions().readonly() {
+                    (0o444, "0444".to_string())
+                } else {
+                    (0o666, "0666".to_string())
+                };
+                crate::runtime::methods_object_native_ctors_misc::build_native_allomorph_value("IntStr", &[Value::int(mode), Value::str(s)])
+            }
+            Err(_) => Ok(io_path_missing_failure(p, "mode")),
+        },
+        "inode" | "dev" | "devtype" => match fs::metadata(path_buf) {
+            Ok(meta) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    let number = match method {
+                        "inode" => meta.ino(),
+                        "dev" => meta.dev(),
+                        _ => meta.rdev(),
+                    };
+                    Ok(i64::try_from(number)
+                        .map(Value::int)
+                        .unwrap_or_else(|_| Value::bigint(number.into())))
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = meta;
+                    Ok(Value::NIL)
+                }
+            }
+            Err(_) => Ok(io_path_missing_failure(p, method)),
+        },
+        "s" => match fs::metadata(path_buf) {
+            Ok(meta) => Ok(Value::int(meta.len() as i64)),
+            // `.s` on a missing path fails with `X::IO::DoesNotExist` (a Failure),
+            // not a thrown generic error (roast S32-io/file-tests.t).
+            Err(_) => Ok(io_path_missing_failure(p, "s")),
+        },
+        // `.created`/`.modified`/`.accessed`/`.changed` return an `Instant` in
+        // Raku, and fail with `X::IO::DoesNotExist` (a Failure) on a missing
+        // path — not a plain Int / generic error (roast S32-io/file-tests.t).
+        "created" | "accessed" | "modified" | "changed" => {
+            let code = match method {
+                "created" => 5,
+                "accessed" => 6,
+                "modified" => 7,
+                _ => 8,
+            };
+            match crate::runtime::nqp_stat::stat_time(path_buf, code, false) {
+                Ok(t) => Ok(Value::make_instant_from_posix(t)),
+                Err(_) => Ok(io_path_missing_failure(p, method)),
+            }
+        }
+        _ => unreachable!("io_path_stat_result called with non-stat method"),
     }
 }

@@ -153,7 +153,8 @@ impl Interpreter {
         {
             return false;
         }
-        if !Self::element_slot_takes_plain_store(&items, i) {
+        if !crate::vm::vm_var_assign_element_fast_shared::element_slot_takes_plain_store(&items, i)
+        {
             return false;
         }
         let node = crate::gc::Gc::as_ptr(&items) as usize;
@@ -213,25 +214,17 @@ impl Interpreter {
         // ---- commit ----
         let (val, key_value) = self.lean_store_take_value_and_index(&ops);
         let result = match int_key {
-            Some(key) => Self::lean_hash_commit(&hash, present, key.as_str(), None, val),
+            Some(key) => lean_hash_commit(&hash, present, key.as_str(), None, val),
             None if present => match key_value.view() {
-                ValueView::Str(key) => Self::lean_hash_commit(&hash, true, key.as_str(), None, val),
+                ValueView::Str(key) => lean_hash_commit(&hash, true, key.as_str(), None, val),
                 // The key was a `Str` above; any other word is stored by its
                 // text, which replaces the same plain entry.
-                _ => Self::lean_hash_commit(
-                    &hash,
-                    false,
-                    "",
-                    Some(key_value.into_owned_string()),
-                    val,
-                ),
+                _ => lean_hash_commit(&hash, false, "", Some(key_value.into_owned_string()), val),
             },
             // A new `Str` key: its buffer moves into the map when the key word
             // was its only holder (`"key-$i"` just built by the
             // interpolation), instead of being copied and then freed.
-            None => {
-                Self::lean_hash_commit(&hash, false, "", Some(key_value.into_owned_string()), val)
-            }
+            None => lean_hash_commit(&hash, false, "", Some(key_value.into_owned_string()), val),
         };
         self.stack.push(result);
         true
@@ -285,37 +278,6 @@ impl Interpreter {
         Some((hash, present))
     }
 
-    /// Write `val` at `key` of the accepted hash node and return the store's
-    /// result (what the caller pushes). A present entry is replaced in place (`key` names it); an
-    /// absent one is inserted under `owned` when the caller has the key as an
-    /// owned `String` already, else under a copy of `key`.
-    // Cost: O(1) expected, plus O(k) to copy a borrowed new key.
-    #[inline(always)]
-    fn lean_hash_commit(
-        hash: &crate::gc::Gc<crate::value::HashData>,
-        present: bool,
-        key: &str,
-        owned: Option<String>,
-        val: Value,
-    ) -> Value {
-        // SAFETY: audited aliased in-place container write (see
-        // `value::aliased_mut`), the one the general hash store makes for a
-        // shared node (`use_inplace`). No borrow into this node is live across
-        // the write: `hash` is a `Gc` handle, the `ValueView` and any cell
-        // guard it came from are dropped by the caller, and no second mutator
-        // thread exists (`multi_mutator_threads_live` was false), so this
-        // thread is the only writer of the node.
-        let data: &mut crate::value::HashData = unsafe { crate::value::gc_contents_mut(hash) };
-        let stored = Self::itemize_value_for_element_store(val.clone());
-        match owned {
-            Some(owned) if !present => {
-                data.map.insert(owned, stored.itemize_for_hash_element());
-            }
-            _ => Value::hash_insert_through_str(&mut data.map, key, stored),
-        }
-        Self::itemize_value(val)
-    }
-
     /// The conditions both lanes share, settled before the container is
     /// looked at: the process latches, the stack shape and value, and the
     /// variable's `:=` pair, readonly flag, `is default` and constraint.
@@ -355,7 +317,7 @@ impl Interpreter {
                 index_at: n - 1,
             }
         };
-        if !Self::lean_store_value_is_plain(&self.stack[ops.value_at]) {
+        if !lean_store_value_is_plain(&self.stack[ops.value_at]) {
             return None;
         }
         self.lean_store_variable_ok(code, slot, name_idx)
@@ -502,24 +464,55 @@ impl Interpreter {
                 && self.var_default(target_sym.as_str()).is_some())
             && self.var_type_constraint_value_sym(target_sym).is_none()
     }
+}
 
-    /// A value the lane stores as is: an immutable scalar (not a container, a
-    /// list, a lazy value, a bind token or a boot box).
-    // Cost: O(1).
-    pub(super) fn lean_store_value_is_plain(val: &Value) -> bool {
-        matches!(
-            val.view(),
-            ValueView::Int(_)
-                | ValueView::BigInt(_)
-                | ValueView::Num(_)
-                | ValueView::Str(_)
-                | ValueView::Bool(_)
-                | ValueView::Rat(..)
-                | ValueView::FatRat(..)
-                | ValueView::BigRat(..)
-                | ValueView::Complex(..)
-                | ValueView::Enum { .. }
-                | ValueView::Version { .. }
-        )
+/// Write `val` at `key` of the accepted hash node and return the store's
+/// result (what the caller pushes). A present entry is replaced in place (`key` names it); an
+/// absent one is inserted under `owned` when the caller has the key as an
+/// owned `String` already, else under a copy of `key`.
+// Cost: O(1) expected, plus O(k) to copy a borrowed new key.
+#[inline(always)]
+fn lean_hash_commit(
+    hash: &crate::gc::Gc<crate::value::HashData>,
+    present: bool,
+    key: &str,
+    owned: Option<String>,
+    val: Value,
+) -> Value {
+    // SAFETY: audited aliased in-place container write (see
+    // `value::aliased_mut`), the one the general hash store makes for a
+    // shared node (`use_inplace`). No borrow into this node is live across
+    // the write: `hash` is a `Gc` handle, the `ValueView` and any cell
+    // guard it came from are dropped by the caller, and no second mutator
+    // thread exists (`multi_mutator_threads_live` was false), so this
+    // thread is the only writer of the node.
+    let data: &mut crate::value::HashData = unsafe { crate::value::gc_contents_mut(hash) };
+    let stored = crate::runtime::Interpreter::itemize_value_for_element_store(val.clone());
+    match owned {
+        Some(owned) if !present => {
+            data.map.insert(owned, stored.itemize_for_hash_element());
+        }
+        _ => Value::hash_insert_through_str(&mut data.map, key, stored),
     }
+    crate::runtime::Interpreter::itemize_value(val)
+}
+
+/// A value the lane stores as is: an immutable scalar (not a container, a
+/// list, a lazy value, a bind token or a boot box).
+// Cost: O(1).
+pub(super) fn lean_store_value_is_plain(val: &Value) -> bool {
+    matches!(
+        val.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+            | ValueView::Enum { .. }
+            | ValueView::Version { .. }
+    )
 }

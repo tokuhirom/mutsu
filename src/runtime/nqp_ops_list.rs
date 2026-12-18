@@ -135,88 +135,9 @@ impl Interpreter {
         )))
     }
 
-    /// Remove the first element of a list-ish nqp value. A list goes through
-    /// [`crate::value::ArrayData::shift_front`], which is amortized O(1)
-    /// (#9121): JSON::Fast's `unjsonify-string` `shift_i`s every codepoint
-    /// off a `Uni`, and `Vec::remove(0)` made that loop quadratic.
-    fn nqp_shift_elem(op: &str, target: &Value) -> Result<Option<Value>, RuntimeError> {
-        let shifted = with_nqp_backing_array(target, |array| match array.as_array() {
-            Some((items, _)) => {
-                // SAFETY: audited aliased in-place container write (see
-                // `nqp_with_elems_mut`) — a pure element removal that never
-                // re-enters the interpreter.
-                let data = unsafe { crate::value::gc_contents_mut(&items) };
-                // A hole shifts out as the null it is (#17662).
-                let hole = data.initialized.is_some() && !data.is_empty() && data.hole_at(0);
-                Some(data.shift_front().map(|v| if hole { Value::NIL } else { v }))
-            }
-            _ => None,
-        })
-        .flatten();
-        if let Some(elem) = shifted {
-            return Ok(elem);
-        }
-        if let Some(code) = with_uni_codes_mut(target, |codes| codes.shift()) {
-            return Ok(code.map(uni_code_value));
-        }
-        if let Some((_, attrs)) = value_buf::buf_target(target)
-            && let Some(elem) = value_buf::shift_buf_elem(&attrs)
-        {
-            return Ok(elem);
-        }
-        Self::nqp_with_elems_mut(op, target, |elems| {
-            if elems.is_empty() {
-                None
-            } else {
-                Some(elems.remove(0))
-            }
-        })
-    }
 
-    /// `nqp::shift` and its typed twins: remove and return the first element.
-    /// Shared by the dispatch table and TRIR's typed `ShiftIO`, so the two
-    /// cannot drift.
-    pub(crate) fn nqp_shift(op: &str, target: &Value) -> Result<Value, RuntimeError> {
-        // An `nqp::iterator` advances instead (`nqp_iter`).
-        if super::nqp_iter::is_boot_iter(target) {
-            return super::nqp_iter::iter_shift(target);
-        }
-        let elem = Self::nqp_shift_elem(op, target)?;
-        Ok(coerce_like(op, elem))
-    }
 
-    /// `nqp::shift_i` as a native int: [`Self::nqp_shift`]'s removal and
-    /// `coerce_like`'s `_i` conversion (an empty list answers 0), with no
-    /// boxing and no reading of the op's name.
-    pub(crate) fn nqp_shift_int(target: &Value) -> Result<i64, RuntimeError> {
-        let elem = Self::nqp_shift_elem("shift_i", target)?;
-        Ok(elem.map_or(0, |v| {
-            v.as_int().unwrap_or_else(|| crate::runtime::to_int(&v))
-        }))
-    }
 
-    /// How many elements a list-ish nqp value has, without materializing them.
-    ///
-    /// `nqp::elems` is a loop *condition* in nqp code (`while $i < elems($a)`),
-    /// so answering it via [`Interpreter::nqp_elems_of`]'s whole-vector copy
-    /// made every such loop quadratic in its own length.
-    pub(crate) fn nqp_elems_len_of(target: &Value) -> Option<usize> {
-        if let Some(len) = with_nqp_backing_array(target, |array| match array.as_array() {
-            Some((items, _)) => Some(items.len()),
-            _ => None,
-        }) {
-            return len;
-        }
-        if let Some(len) = with_uni_codes(target, |codes| codes.len()) {
-            return Some(len);
-        }
-        if let Some((_, attributes)) = crate::value::value_buf::buf_target(target) {
-            return crate::value::value_buf::buf_len(&attributes);
-        }
-        // An unmanaged CArray has no length; 0 makes a negative index an
-        // out-of-bounds error and leaves a non-negative one to the C memory.
-        crate::runtime::CArrayView::of(target).map(|_| 0)
-    }
 
     /// `nqp::elems` as a native int, for TRIR's typed `ElemsO`: the in-place
     /// count when the value is list-ish, else the generic op (a Hash, a Str
@@ -225,7 +146,7 @@ impl Interpreter {
         if let ValueView::Array(items, _) = target.view() {
             return Ok(items.len() as i64);
         }
-        if let Some(n) = Self::nqp_elems_len_of(target) {
+        if let Some(n) = nqp_elems_len_of(target) {
             return Ok(n as i64);
         }
         let Some(id) = crate::runtime::nqp_op_ids::nqp_op_id("elems") else {
@@ -235,210 +156,10 @@ impl Interpreter {
         Ok(r.as_int().unwrap_or_else(|| r.to_f64() as i64))
     }
 
-    /// One element of a list-ish nqp value, without materializing the rest —
-    /// the O(1) read behind `nqp::atpos_i`, for the same reason as
-    /// [`Interpreter::nqp_elems_len_of`].
-    pub(crate) fn nqp_elem_at(target: &Value, idx: usize) -> Option<Value> {
-        // A slot of an Array's `$!reified` storage that was never assigned is
-        // null there (#12786).
-        let view = target.is_iteration_buffer_view();
-        if let Some(elem) = with_nqp_backing_array(target, |array| match array.as_array() {
-            Some((items, _)) => Self::array_elem_at(&items, idx, view),
-            _ => None,
-        }) {
-            return elem;
-        }
-        if let Some(code) = with_uni_codes(target, |codes| codes.get(idx)) {
-            return code.map(uni_code_value);
-        }
-        if let Some((_, attributes)) = crate::value::value_buf::buf_target(target) {
-            return crate::value::value_buf::buf_elem_at(&attributes, idx);
-        }
-        crate::runtime::CArrayView::of(target).and_then(|view| view.elem_at(idx))
-    }
 
-    /// Element `idx` of a list's storage: `None` past the end, and null
-    /// (`Value::NIL`) for a never-assigned slot of an Array's `$!reified`
-    /// view (`view`; #12786).
-    // Cost: O(1).
-    pub(crate) fn array_elem_at(
-        items: &crate::value::ArrayData,
-        idx: usize,
-        view: bool,
-    ) -> Option<Value> {
-        // A hole is a null: a never-assigned slot of an Array's `$!reified`
-        // view (`view`), or a slot `nqp::setelems` / a bind past the end grew
-        // in a VM array's object storage (#17662).
-        if (view || items.initialized.is_some()) && idx < items.len() && items.hole_at(idx) {
-            return Some(Value::NIL);
-        }
-        items.get(idx).cloned()
-    }
 
-    /// The elements of a list-ish nqp value, read-only.
-    pub(crate) fn nqp_elems_of(target: &Value) -> Option<Vec<Value>> {
-        if let Some(elems) = with_nqp_backing_array(target, |array| match array.as_array() {
-            Some((items, _)) => Some(items.to_vec()),
-            _ => None,
-        }) {
-            return elems;
-        }
-        if let Some(elems) =
-            with_uni_codes(target, |codes| codes.as_slice().iter().map(|&c| uni_code_value(c)).collect())
-        {
-            return Some(elems);
-        }
-        if let Some((_, attributes)) = crate::value::value_buf::buf_target(target) {
-            return crate::value::value_buf::with_buf_elems(&attributes, |e| e.to_vec());
-        }
-        None
-    }
 
-    /// `nqp::bindattr($container, List, '$!reified', $storage)` and its Map
-    /// `'$!storage'` twin: rakudo's List and Map are thin wrappers around a
-    /// *separate* storage object, and nqp code installs one into the wrapper.
-    /// mutsu has no wrapper — an Array/Hash IS its storage, which is already
-    /// what `nqp_attr_value` answers a `'$!storage'` *read* with — so
-    /// installing means the two values have to become ONE store: the container
-    /// takes the storage's current contents and records the storage's type
-    /// (ADR-12700 §3.2), and the compiler rebinds the handle variable to the
-    /// container's own storage view afterwards (ADR-12666 §9), so later writes
-    /// through either are seen by both.
-    ///
-    /// Both halves are load-bearing, because nqp code does it in both orders.
-    /// `JSON::Fast`'s `hllize-list` installs an already-filled buffer into a
-    /// fresh `List` (needs the contents copied in); its `parse-array` installs
-    /// an *empty* buffer into `@result` and only then pushes onto the buffer
-    /// (needs the rebind, or every element would land somewhere nothing
-    /// reads).
-    ///
-    /// `true` when this was such a bind and it has been handled.
-    pub(crate) fn nqp_bind_container_storage(
-        attr_key: &str,
-        container: &Value,
-        storage: &Value,
-    ) -> bool {
-        if !matches!(attr_key, "reified" | "storage") {
-            return false;
-        }
-        match container.view() {
-            ValueView::Array(items, _) => {
-                let Some(elems) = Self::nqp_elems_of(storage) else {
-                    return false;
-                };
-                // SAFETY: audited aliased in-place container write (see
-                // value::aliased_mut) — a plain element replacement with no
-                // other borrow into the node live across it.
-                let data = unsafe { crate::value::gc_contents_mut(&items) };
-                data.replace_items_raw(elems);
-                // The node is now the storage that was bound: it reads as that
-                // storage's type, whatever wraps it (ADR-12700 §3.2).
-                if let Some(kind) = Self::bound_storage_reified_kind(storage) {
-                    data.reified = kind;
-                }
-                // ... and holds the kind of elements that storage held: an
-                // Array bound over a fresh buffer has no Scalars (#20121).
-                if let Some(bare) = Self::bound_storage_bare_slots(storage) {
-                    data.bare_slots
-                        .store(bare, std::sync::atomic::Ordering::Relaxed);
-                }
-                true
-            }
-            ValueView::Hash(hash) => {
-                let ValueView::Hash(src) = storage.view() else {
-                    return false;
-                };
-                if crate::gc::Gc::ptr_eq(&hash, &src) {
-                    // Already one store (the `'$!storage'` read handed the
-                    // hash itself back) — nothing to install.
-                    return true;
-                }
-                let entries: Vec<(String, Value)> =
-                    src.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-                // SAFETY: audited aliased in-place container write (see
-                // value::aliased_mut); no borrow into the hash is live.
-                let data = unsafe { crate::value::gc_contents_mut(&hash) };
-                for (k, v) in entries {
-                    data.map.insert(k, v);
-                }
-                // A capture's `%!hash` installed here follows the map's node.
-                Interpreter::capture_hash_follow_bind(storage, container);
-                true
-            }
-            // An `is List` / `is Array` subclass instance keeps its elements in
-            // the reserved backing array, which `.elems` and indexing read; a
-            // `'$!reified'` bind has to land there (Hash2Class::List, #15138).
-            ValueView::Instance { attributes, .. }
-                if attributes.as_map().contains_key(crate::symbol::wk::array_storage()) =>
-            {
-                let Some(elems) = Self::nqp_elems_of(storage) else {
-                    return false;
-                };
-                let kind = match attributes.as_map().get(crate::symbol::wk::array_storage()) {
-                    Some(old) => match old.view() {
-                        ValueView::Array(_, kind) => Some(kind),
-                        _ => None,
-                    },
-                    None => None,
-                };
-                let fresh = match kind {
-                    Some(kind) => Value::array_with_kind(crate::gc::Gc::new(elems.into()), kind),
-                    None => Value::real_array(elems),
-                };
-                attributes.bind_attr_through("__mutsu_array_storage", fresh);
-                true
-            }
-            ValueView::Instance { attributes, .. }
-                if attributes.as_map().contains_key(crate::symbol::wk::hash_storage()) =>
-            {
-                let ValueView::Hash(_) = storage.view() else {
-                    return false;
-                };
-                // `nqp::create` allocates the typed instance without running
-                // its constructor. Installing `'$!storage'` must therefore
-                // replace the reserved backing value directly, just as the
-                // ordinary Map/Hash wrapper path installs into its store.
-                attributes.bind_attr_through("__mutsu_hash_storage", storage.clone());
-                true
-            }
-            _ => false,
-        }
-    }
 
-    /// `nqp::splice($target, $source, $offset, $count)` over an ELEMENT store
-    /// rather than a Buf's bytes. `None` when the target has no element store,
-    /// leaving the byte path in `nqp_ops.rs` to answer.
-    ///
-    /// nqp code escapes text by splicing one native int list into another
-    /// (`JSON::Fast`'s `str-escape` replaces a quote codepoint with the two
-    /// codepoints `\` `"`), which the byte path cannot express.
-    pub(crate) fn nqp_splice_elems(
-        op: &str,
-        target: &Value,
-        source: &Value,
-        offset: usize,
-        count: usize,
-    ) -> Option<Result<Value, RuntimeError>> {
-        if with_uni_codes(target, |_| ()).is_none() {
-            nqp_backing_array(target)?;
-        }
-        let Some(src) = Self::nqp_elems_of(source) else {
-            return Some(Err(RuntimeError::new(format!(
-                "nqp::{op}: expected a list source, got {}",
-                crate::runtime::value_type_name(source)
-            ))));
-        };
-        Some(
-            Self::nqp_with_elems_mut(op, target, |elems| {
-                if elems.len() < offset {
-                    elems.resize(offset, Value::int(0));
-                }
-                let upper = (offset + count).min(elems.len());
-                elems.splice(offset..upper, src);
-            })
-            .map(|()| target.clone()),
-        )
-    }
 
     /// `nqp::slice($list, $start, $end)` of an element store (a list, an
     /// `IterationBuffer`): a new store of the same kind holding elements
@@ -456,7 +177,7 @@ impl Interpreter {
         if with_uni_codes(source, |_| ()).is_none() {
             nqp_backing_array(source)?;
         }
-        let elems = Self::nqp_elems_of(source)?;
+        let elems = nqp_elems_of(source)?;
         let len = elems.len() as i64;
         let start = if start < 0 { start + len } else { start };
         let end = if end < 0 { end + len } else { end };
@@ -518,7 +239,7 @@ impl Interpreter {
             // Cost: O(1) amortized on a list (ArrayData's head offset, #9121) and on a Buf
             // (BufBytes' head offset, #9191).
             "shift" | "shift_s" | "shift_i" | "shift_n" => {
-                Self::nqp_shift(op, &args.first().cloned().unwrap_or(Value::NIL))
+                nqp_shift(op, &args.first().cloned().unwrap_or(Value::NIL))
             }
             // nqp::bindpos($list, $i, $value): store at an index, untyped,
             // growing the list when the index is past the end. nqp code builds
@@ -621,12 +342,12 @@ impl Interpreter {
                 if let Some(done) = self.nqp_code_do_attr(&obj, &attr, Some(&val)) {
                     return Some(done.map(|_| obj));
                 }
-                if let Some(adopted) = Self::adopt_raw_storage(&obj, &attr, &val)
-                    .or_else(|| Self::capture_with_storage(&obj, &attr, &val))
+                if let Some(adopted) = crate::runtime::boot_collection::adopt_raw_storage(&obj, &attr, &val)
+                    .or_else(|| crate::runtime::boot_collection::capture_with_storage(&obj, &attr, &val))
                 {
                     return Some(Ok(adopted));
                 }
-                match Self::nqp_bindattr_value(op, &obj, &attr, val) {
+                match crate::runtime::nqp_ops_builtin::nqp_bindattr_value(op, &obj, &attr, val) {
                     Ok(()) => Ok(obj),
                     Err(e) => Err(e),
                 }
@@ -636,6 +357,294 @@ impl Interpreter {
             _ => return self.call_nqp_op_multidim(op, args),
         })
     }
+}
+
+/// Remove the first element of a list-ish nqp value. A list goes through
+/// [`crate::value::ArrayData::shift_front`], which is amortized O(1)
+/// (#9121): JSON::Fast's `unjsonify-string` `shift_i`s every codepoint
+/// off a `Uni`, and `Vec::remove(0)` made that loop quadratic.
+fn nqp_shift_elem(op: &str, target: &Value) -> Result<Option<Value>, RuntimeError> {
+    let shifted = with_nqp_backing_array(target, |array| match array.as_array() {
+        Some((items, _)) => {
+            // SAFETY: audited aliased in-place container write (see
+            // `nqp_with_elems_mut`) — a pure element removal that never
+            // re-enters the interpreter.
+            let data = unsafe { crate::value::gc_contents_mut(&items) };
+            // A hole shifts out as the null it is (#17662).
+            let hole = data.initialized.is_some() && !data.is_empty() && data.hole_at(0);
+            Some(data.shift_front().map(|v| if hole { Value::NIL } else { v }))
+        }
+        _ => None,
+    })
+    .flatten();
+    if let Some(elem) = shifted {
+        return Ok(elem);
+    }
+    if let Some(code) = with_uni_codes_mut(target, |codes| codes.shift()) {
+        return Ok(code.map(uni_code_value));
+    }
+    if let Some((_, attrs)) = value_buf::buf_target(target)
+        && let Some(elem) = value_buf::shift_buf_elem(&attrs)
+    {
+        return Ok(elem);
+    }
+    crate::runtime::Interpreter::nqp_with_elems_mut(op, target, |elems| {
+        if elems.is_empty() {
+            None
+        } else {
+            Some(elems.remove(0))
+        }
+    })
+}
+
+/// `nqp::shift` and its typed twins: remove and return the first element.
+/// Shared by the dispatch table and TRIR's typed `ShiftIO`, so the two
+/// cannot drift.
+pub(crate) fn nqp_shift(op: &str, target: &Value) -> Result<Value, RuntimeError> {
+    // An `nqp::iterator` advances instead (`nqp_iter`).
+    if super::nqp_iter::is_boot_iter(target) {
+        return super::nqp_iter::iter_shift(target);
+    }
+    let elem = nqp_shift_elem(op, target)?;
+    Ok(coerce_like(op, elem))
+}
+
+/// `nqp::shift_i` as a native int: [`nqp_shift`]'s removal and
+/// `coerce_like`'s `_i` conversion (an empty list answers 0), with no
+/// boxing and no reading of the op's name.
+pub(crate) fn nqp_shift_int(target: &Value) -> Result<i64, RuntimeError> {
+    let elem = nqp_shift_elem("shift_i", target)?;
+    Ok(elem.map_or(0, |v| {
+        v.as_int().unwrap_or_else(|| crate::runtime::to_int(&v))
+    }))
+}
+
+/// How many elements a list-ish nqp value has, without materializing them.
+///
+/// `nqp::elems` is a loop *condition* in nqp code (`while $i < elems($a)`),
+/// so answering it via [`crate::runtime::nqp_ops_list::nqp_elems_of`]'s whole-vector copy
+/// made every such loop quadratic in its own length.
+pub(crate) fn nqp_elems_len_of(target: &Value) -> Option<usize> {
+    if let Some(len) = with_nqp_backing_array(target, |array| match array.as_array() {
+        Some((items, _)) => Some(items.len()),
+        _ => None,
+    }) {
+        return len;
+    }
+    if let Some(len) = with_uni_codes(target, |codes| codes.len()) {
+        return Some(len);
+    }
+    if let Some((_, attributes)) = crate::value::value_buf::buf_target(target) {
+        return crate::value::value_buf::buf_len(&attributes);
+    }
+    // An unmanaged CArray has no length; 0 makes a negative index an
+    // out-of-bounds error and leaves a non-negative one to the C memory.
+    crate::runtime::CArrayView::of(target).map(|_| 0)
+}
+
+/// One element of a list-ish nqp value, without materializing the rest —
+/// the O(1) read behind `nqp::atpos_i`, for the same reason as
+/// [`crate::runtime::nqp_ops_list::nqp_elems_len_of`].
+pub(crate) fn nqp_elem_at(target: &Value, idx: usize) -> Option<Value> {
+    // A slot of an Array's `$!reified` storage that was never assigned is
+    // null there (#12786).
+    let view = target.is_iteration_buffer_view();
+    if let Some(elem) = with_nqp_backing_array(target, |array| match array.as_array() {
+        Some((items, _)) => array_elem_at(&items, idx, view),
+        _ => None,
+    }) {
+        return elem;
+    }
+    if let Some(code) = with_uni_codes(target, |codes| codes.get(idx)) {
+        return code.map(uni_code_value);
+    }
+    if let Some((_, attributes)) = crate::value::value_buf::buf_target(target) {
+        return crate::value::value_buf::buf_elem_at(&attributes, idx);
+    }
+    crate::runtime::CArrayView::of(target).and_then(|view| view.elem_at(idx))
+}
+
+/// Element `idx` of a list's storage: `None` past the end, and null
+/// (`Value::NIL`) for a never-assigned slot of an Array's `$!reified`
+/// view (`view`; #12786).
+// Cost: O(1).
+pub(crate) fn array_elem_at(
+    items: &crate::value::ArrayData,
+    idx: usize,
+    view: bool,
+) -> Option<Value> {
+    // A hole is a null: a never-assigned slot of an Array's `$!reified`
+    // view (`view`), or a slot `nqp::setelems` / a bind past the end grew
+    // in a VM array's object storage (#17662).
+    if (view || items.initialized.is_some()) && idx < items.len() && items.hole_at(idx) {
+        return Some(Value::NIL);
+    }
+    items.get(idx).cloned()
+}
+
+/// The elements of a list-ish nqp value, read-only.
+pub(crate) fn nqp_elems_of(target: &Value) -> Option<Vec<Value>> {
+    if let Some(elems) = with_nqp_backing_array(target, |array| match array.as_array() {
+        Some((items, _)) => Some(items.to_vec()),
+        _ => None,
+    }) {
+        return elems;
+    }
+    if let Some(elems) =
+        with_uni_codes(target, |codes| codes.as_slice().iter().map(|&c| uni_code_value(c)).collect())
+    {
+        return Some(elems);
+    }
+    if let Some((_, attributes)) = crate::value::value_buf::buf_target(target) {
+        return crate::value::value_buf::with_buf_elems(&attributes, |e| e.to_vec());
+    }
+    None
+}
+
+/// `nqp::bindattr($container, List, '$!reified', $storage)` and its Map
+/// `'$!storage'` twin: rakudo's List and Map are thin wrappers around a
+/// *separate* storage object, and nqp code installs one into the wrapper.
+/// mutsu has no wrapper — an Array/Hash IS its storage, which is already
+/// what `nqp_attr_value` answers a `'$!storage'` *read* with — so
+/// installing means the two values have to become ONE store: the container
+/// takes the storage's current contents and records the storage's type
+/// (ADR-12700 §3.2), and the compiler rebinds the handle variable to the
+/// container's own storage view afterwards (ADR-12666 §9), so later writes
+/// through either are seen by both.
+///
+/// Both halves are load-bearing, because nqp code does it in both orders.
+/// `JSON::Fast`'s `hllize-list` installs an already-filled buffer into a
+/// fresh `List` (needs the contents copied in); its `parse-array` installs
+/// an *empty* buffer into `@result` and only then pushes onto the buffer
+/// (needs the rebind, or every element would land somewhere nothing
+/// reads).
+///
+/// `true` when this was such a bind and it has been handled.
+pub(crate) fn nqp_bind_container_storage(
+    attr_key: &str,
+    container: &Value,
+    storage: &Value,
+) -> bool {
+    if !matches!(attr_key, "reified" | "storage") {
+        return false;
+    }
+    match container.view() {
+        ValueView::Array(items, _) => {
+            let Some(elems) = nqp_elems_of(storage) else {
+                return false;
+            };
+            // SAFETY: audited aliased in-place container write (see
+            // value::aliased_mut) — a plain element replacement with no
+            // other borrow into the node live across it.
+            let data = unsafe { crate::value::gc_contents_mut(&items) };
+            data.replace_items_raw(elems);
+            // The node is now the storage that was bound: it reads as that
+            // storage's type, whatever wraps it (ADR-12700 §3.2).
+            if let Some(kind) = crate::runtime::reified_kind::bound_storage_reified_kind(storage) {
+                data.reified = kind;
+            }
+            // ... and holds the kind of elements that storage held: an
+            // Array bound over a fresh buffer has no Scalars (#20121).
+            if let Some(bare) = crate::runtime::reified_kind::bound_storage_bare_slots(storage) {
+                data.bare_slots
+                    .store(bare, std::sync::atomic::Ordering::Relaxed);
+            }
+            true
+        }
+        ValueView::Hash(hash) => {
+            let ValueView::Hash(src) = storage.view() else {
+                return false;
+            };
+            if crate::gc::Gc::ptr_eq(&hash, &src) {
+                // Already one store (the `'$!storage'` read handed the
+                // hash itself back) — nothing to install.
+                return true;
+            }
+            let entries: Vec<(String, Value)> =
+                src.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            // SAFETY: audited aliased in-place container write (see
+            // value::aliased_mut); no borrow into the hash is live.
+            let data = unsafe { crate::value::gc_contents_mut(&hash) };
+            for (k, v) in entries {
+                data.map.insert(k, v);
+            }
+            // A capture's `%!hash` installed here follows the map's node.
+            crate::runtime::capture_storage::capture_hash_follow_bind(storage, container);
+            true
+        }
+        // An `is List` / `is Array` subclass instance keeps its elements in
+        // the reserved backing array, which `.elems` and indexing read; a
+        // `'$!reified'` bind has to land there (Hash2Class::List, #15138).
+        ValueView::Instance { attributes, .. }
+            if attributes.as_map().contains_key(crate::symbol::wk::array_storage()) =>
+        {
+            let Some(elems) = nqp_elems_of(storage) else {
+                return false;
+            };
+            let kind = match attributes.as_map().get(crate::symbol::wk::array_storage()) {
+                Some(old) => match old.view() {
+                    ValueView::Array(_, kind) => Some(kind),
+                    _ => None,
+                },
+                None => None,
+            };
+            let fresh = match kind {
+                Some(kind) => Value::array_with_kind(crate::gc::Gc::new(elems.into()), kind),
+                None => Value::real_array(elems),
+            };
+            attributes.bind_attr_through("__mutsu_array_storage", fresh);
+            true
+        }
+        ValueView::Instance { attributes, .. }
+            if attributes.as_map().contains_key(crate::symbol::wk::hash_storage()) =>
+        {
+            let ValueView::Hash(_) = storage.view() else {
+                return false;
+            };
+            // `nqp::create` allocates the typed instance without running
+            // its constructor. Installing `'$!storage'` must therefore
+            // replace the reserved backing value directly, just as the
+            // ordinary Map/Hash wrapper path installs into its store.
+            attributes.bind_attr_through("__mutsu_hash_storage", storage.clone());
+            true
+        }
+        _ => false,
+    }
+}
+
+/// `nqp::splice($target, $source, $offset, $count)` over an ELEMENT store
+/// rather than a Buf's bytes. `None` when the target has no element store,
+/// leaving the byte path in `nqp_ops.rs` to answer.
+///
+/// nqp code escapes text by splicing one native int list into another
+/// (`JSON::Fast`'s `str-escape` replaces a quote codepoint with the two
+/// codepoints `\` `"`), which the byte path cannot express.
+pub(crate) fn nqp_splice_elems(
+    op: &str,
+    target: &Value,
+    source: &Value,
+    offset: usize,
+    count: usize,
+) -> Option<Result<Value, RuntimeError>> {
+    if with_uni_codes(target, |_| ()).is_none() {
+        nqp_backing_array(target)?;
+    }
+    let Some(src) = nqp_elems_of(source) else {
+        return Some(Err(RuntimeError::new(format!(
+            "nqp::{op}: expected a list source, got {}",
+            crate::runtime::value_type_name(source)
+        ))));
+    };
+    Some(
+        crate::runtime::Interpreter::nqp_with_elems_mut(op, target, |elems| {
+            if elems.len() < offset {
+                elems.resize(offset, Value::int(0));
+            }
+            let upper = (offset + count).min(elems.len());
+            elems.splice(offset..upper, src);
+        })
+        .map(|()| target.clone()),
+    )
 }
 
 /// Coerce a popped/shifted element to the flavour the op name asks for. A

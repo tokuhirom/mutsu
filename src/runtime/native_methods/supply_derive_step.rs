@@ -281,10 +281,10 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         if name == "repeated" {
-            return Some(Ok(Self::make_on_demand_repeated_supply(
+            return Some(Ok(crate::runtime::native_methods::supply_derive_dedup::make_on_demand_repeated_supply(
                 source.clone(),
-                Self::named_value(args, "as"),
-                Self::named_value(args, "with"),
+                crate::runtime::call_helpers::named_value(args, "as"),
+                crate::runtime::call_helpers::named_value(args, "with"),
             )));
         }
         // `stable` / `delayed` (a positive window) and `migrate` over a recipe: the
@@ -375,7 +375,7 @@ impl Interpreter {
             }
             StepState::MinMax { by, min, max } => {
                 // rakudo: `val.throw` for a Failure.
-                if let Some(err) = Self::failure_exception_from_value(&value) {
+                if let Some(err) = crate::runtime::builtins_collection_extrema::failure_exception_from_value(&value) {
                     return Err(RuntimeError::from_exception_value(err));
                 }
                 if !crate::runtime::types::value_is_defined(&value) {
@@ -492,7 +492,7 @@ impl Interpreter {
     // Cost: O(1) plus the downstream quit.
     pub(super) fn buffer_stage_quit(&mut self, id: u64, err: RuntimeError, emitter: &Value) -> Result<bool, RuntimeError> {
         super::supply_derive_buffer::buffer_retire(id);
-        let reason = Self::supply_stage_quit_reason(err)?;
+        let reason = crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(err)?;
         self.call_method_with_values(emitter.clone(), "quit", vec![reason])?;
         Ok(true)
     }

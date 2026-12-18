@@ -46,21 +46,6 @@ impl Interpreter {
         }
     }
 
-    /// The `X::OutOfRange` raku throws for a `rotor`/`batch` sublist length
-    /// outside `1..^Inf`. A length of 0 (or negative) is rejected eagerly because
-    /// a zero-length batch never advances the cursor and would loop forever.
-    fn rotor_count_out_of_range(count: i64) -> RuntimeError {
-        let msg =
-            format!("Batching sublist length is out of range. Is: {count}, should be in 1..^Inf");
-        let mut attrs = HashMap::new();
-        attrs.insert("got".to_string(), Value::int(count));
-        attrs.insert("range".to_string(), Value::str("1..^Inf".to_string()));
-        attrs.insert("message".to_string(), Value::str(msg.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
-        let mut err = RuntimeError::new(format!("X::OutOfRange: {msg}"));
-        err.exception = Some(Box::new(ex));
-        err
-    }
 
     /// Cost: O(1) per call on a non-shaped Array whose specs cannot step before
     /// the start (a lazy Seq, `ListGen::Rotor`), then O(n) per sublist of n
@@ -141,7 +126,7 @@ impl Interpreter {
                     // infinite-loop case (a full spec cycle that never advances the
                     // cursor, e.g. a lone `rotor(0)`) is caught in the loop below.
                     if count < 0 {
-                        return Err(Self::rotor_count_out_of_range(count));
+                        return Err(rotor_count_out_of_range(count));
                     }
                     rotor_specs.push(RotorSpec {
                         count: RotorCount::Fixed(count as usize),
@@ -424,6 +409,22 @@ impl Interpreter {
 
         Ok(Value::seq(result))
     }
+}
+
+/// The `X::OutOfRange` raku throws for a `rotor`/`batch` sublist length
+/// outside `1..^Inf`. A length of 0 (or negative) is rejected eagerly because
+/// a zero-length batch never advances the cursor and would loop forever.
+fn rotor_count_out_of_range(count: i64) -> RuntimeError {
+    let msg =
+        format!("Batching sublist length is out of range. Is: {count}, should be in 1..^Inf");
+    let mut attrs = HashMap::new();
+    attrs.insert("got".to_string(), Value::int(count));
+    attrs.insert("range".to_string(), Value::str("1..^Inf".to_string()));
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
+    let mut err = RuntimeError::new(format!("X::OutOfRange: {msg}"));
+    err.exception = Some(Box::new(ex));
+    err
 }
 
 /// One of `.toggle`'s `*@conditions` arguments, consumed in order.

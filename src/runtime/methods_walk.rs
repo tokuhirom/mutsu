@@ -184,7 +184,7 @@ impl Interpreter {
                         }
                     }
                 }
-                candidates.push(Self::make_walk_candidate(owner, &method_name));
+                candidates.push(make_walk_candidate(owner, &method_name));
                 matched.push((kind.clone(), owner.clone()));
             }
         }
@@ -227,7 +227,7 @@ impl Interpreter {
         if !builtin_type_has_method(type_name, &method_name) {
             return None;
         }
-        let candidate = Self::make_walk_candidate(type_name, &method_name);
+        let candidate = make_walk_candidate(type_name, &method_name);
         Some(self.make_walk_list(
             vec![candidate],
             target.clone(),
@@ -237,36 +237,6 @@ impl Interpreter {
         ))
     }
 
-    /// Build a candidate closure that invokes `owner::method_name` on its first
-    /// argument, forwarding any additional arguments: `-> $inst, *@a { $inst.OWNER::name(|@a) }`.
-    fn make_walk_candidate(owner: &str, method_name: &str) -> Value {
-        let qualified =
-            Symbol::intern(crate::qualified::qualified_text(owner, method_name).as_str());
-        let body = vec![Stmt::Expr(Expr::MethodCall {
-            target: Box::new(Expr::Var("__walk_inst".to_string())),
-            name: qualified,
-            args: vec![Expr::Unary {
-                op: crate::token_kind::TokenKind::Pipe,
-                expr: Box::new(Expr::ArrayVar("__walk_args".to_string())), word: false,
-            }],
-            modifier: None,
-            quoted: false, sugar: false,
-        })];
-        let inst_param = walk_param("__walk_inst", false);
-        let slurpy_param = walk_param("@__walk_args", true);
-        Value::make_sub(
-            Symbol::intern(""),
-            // Each candidate behaves like the named method: `.name` returns the
-            // method name (e.g. `Grammar.WALK(:name<parse>)` → candidate `.name`
-            // is `parse`).
-            Symbol::intern(method_name),
-            vec!["__walk_inst".to_string(), "@__walk_args".to_string()],
-            vec![inst_param, slurpy_param],
-            body,
-            false,
-            Env::new(),
-        )
-    }
 
     /// Construct a `WalkList` instance. Stored as a built-in `WalkList` class
     /// instance so it can be both list-iterated (its candidate closures, for
@@ -603,6 +573,37 @@ impl Interpreter {
         }
     }
 
+}
+
+/// Build a candidate closure that invokes `owner::method_name` on its first
+/// argument, forwarding any additional arguments: `-> $inst, *@a { $inst.OWNER::name(|@a) }`.
+fn make_walk_candidate(owner: &str, method_name: &str) -> Value {
+    let qualified =
+        Symbol::intern(crate::qualified::qualified_text(owner, method_name).as_str());
+    let body = vec![Stmt::Expr(Expr::MethodCall {
+        target: Box::new(Expr::Var("__walk_inst".to_string())),
+        name: qualified,
+        args: vec![Expr::Unary {
+            op: crate::token_kind::TokenKind::Pipe,
+            expr: Box::new(Expr::ArrayVar("__walk_args".to_string())), word: false,
+        }],
+        modifier: None,
+        quoted: false, sugar: false,
+    })];
+    let inst_param = walk_param("__walk_inst", false);
+    let slurpy_param = walk_param("@__walk_args", true);
+    Value::make_sub(
+        Symbol::intern(""),
+        // Each candidate behaves like the named method: `.name` returns the
+        // method name (e.g. `Grammar.WALK(:name<parse>)` → candidate `.name`
+        // is `parse`).
+        Symbol::intern(method_name),
+        vec!["__walk_inst".to_string(), "@__walk_args".to_string()],
+        vec![inst_param, slurpy_param],
+        body,
+        false,
+        Env::new(),
+    )
 }
 
 /// Whether a built-in type (one with no user `class_def`) responds to a method

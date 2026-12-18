@@ -918,7 +918,7 @@ impl Interpreter {
         // A role's pun class composes exactly that role (#18233, see
         // `register_class_decl`).
         if self.is_self_named_builtin_role_parent(child_name, parent, does_parents)
-            || Self::plain_role_pun_source(child_name) == Some(parent)
+            || crate::runtime::role_plain_pun::plain_role_pun_source(child_name) == Some(parent)
         {
             parent.to_string()
         } else {

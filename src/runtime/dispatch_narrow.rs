@@ -178,7 +178,7 @@ impl Interpreter {
         let mut max = 0usize;
         let mut variadic = false;
         for pd in &positional_params {
-            if Self::param_is_variadic_slot(pd) {
+            if param_is_variadic_slot(pd) {
                 variadic = true;
                 continue;
             }
@@ -204,7 +204,7 @@ impl Interpreter {
             let Some(arg) = positional_args.get(slot) else {
                 break;
             };
-            if Self::param_is_variadic_slot(pd) {
+            if param_is_variadic_slot(pd) {
                 break;
             }
             // A `::T` capture is *bound* before the nominal check at the same
@@ -229,13 +229,6 @@ impl Interpreter {
         false
     }
 
-    /// A positional slot that absorbs an unbounded number of arguments.
-    fn param_is_variadic_slot(pd: &ParamDef) -> bool {
-        pd.is_variadic()
-            || pd.name == "_capture"
-            || (pd.slurpy && pd.sigilless)
-            || pd.is_capture_subsignature()
-    }
 
 
 
@@ -255,6 +248,14 @@ impl Interpreter {
             .as_deref()
             .is_some_and(|tc| self.type_constraint_is_value_dependent(tc))
     }
+}
+
+/// A positional slot that absorbs an unbounded number of arguments.
+fn param_is_variadic_slot(pd: &ParamDef) -> bool {
+    pd.is_variadic()
+        || pd.name == "_capture"
+        || (pd.slurpy && pd.sigilless)
+        || pd.is_capture_subsignature()
 }
 
 impl crate::runtime::type_state::TypeState {

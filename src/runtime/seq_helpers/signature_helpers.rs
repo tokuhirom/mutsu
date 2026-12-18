@@ -6,14 +6,6 @@ use crate::value::signature::{SigInfo, SigParam};
 use std::collections::HashMap;
 
 impl Interpreter {
-    pub(in crate::runtime) fn parse_parametric_spec(spec: &str) -> (String, Vec<String>) {
-        if let Some((base, rest)) = spec.split_once('[') {
-            let inner = rest.strip_suffix(']').unwrap_or(rest);
-            (base.to_string(), split_balanced_comma_list(inner))
-        } else {
-            (spec.to_string(), Vec::new())
-        }
-    }
 
     pub(in crate::runtime) fn role_parent_args_for(
         &self,
@@ -49,7 +41,7 @@ impl Interpreter {
             } else {
                 parent.clone()
             };
-            let (parent_base, parent_arg_specs) = Self::parse_parametric_spec(&resolved_parent);
+            let (parent_base, parent_arg_specs) = parse_parametric_spec(&resolved_parent);
             if parent_base != target_base {
                 continue;
             }
@@ -210,9 +202,6 @@ impl Interpreter {
         ok
     }
 
-    pub(in crate::runtime) fn sig_param_optional(p: &SigParam) -> bool {
-        p.has_default || p.optional_marker
-    }
 
     pub(in crate::runtime) fn sig_param_matches_value(
         &mut self,
@@ -402,7 +391,7 @@ impl Interpreter {
                         .ok();
                 }
                 let Some(candidate) = candidate else {
-                    if Self::sig_param_optional(param) {
+                    if sig_param_optional(param) {
                         continue;
                     }
                     return false;
@@ -433,7 +422,7 @@ impl Interpreter {
             }
 
             let Some(candidate) = positional.get(pos_idx).cloned() else {
-                if Self::sig_param_optional(param) {
+                if sig_param_optional(param) {
                     continue;
                 }
                 return false;
@@ -456,4 +445,17 @@ impl Interpreter {
         }
         true
     }
+}
+
+pub(in crate::runtime) fn parse_parametric_spec(spec: &str) -> (String, Vec<String>) {
+    if let Some((base, rest)) = spec.split_once('[') {
+        let inner = rest.strip_suffix(']').unwrap_or(rest);
+        (base.to_string(), split_balanced_comma_list(inner))
+    } else {
+        (spec.to_string(), Vec::new())
+    }
+}
+
+pub(in crate::runtime) fn sig_param_optional(p: &SigParam) -> bool {
+    p.has_default || p.optional_marker
 }

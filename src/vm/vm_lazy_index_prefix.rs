@@ -30,10 +30,9 @@ impl Interpreter {
                 Ok(items) => items,
                 Err(e) => return Some(Err(e)),
             };
-            if let Some(p) = items[seen..]
-                .iter()
-                .position(|v| Self::index_to_usize(v).is_none_or(|i| i >= len))
-            {
+            if let Some(p) = items[seen..].iter().position(|v| {
+                crate::vm::vm_var_multidim_helpers::index_to_usize(v).is_none_or(|i| i >= len)
+            }) {
                 let mut items = items;
                 items.truncate(seen + p + 1);
                 return Some(Ok(items));

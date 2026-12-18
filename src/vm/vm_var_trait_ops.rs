@@ -3,47 +3,6 @@ use super::*;
 use crate::value::ValueMap;
 
 impl Interpreter {
-    /// The single positional argument a custom container's `STORE` receives for
-    /// a declaration initializer (`my @a is DNA = 'GAATCC'`).
-    ///
-    /// Raku hands `STORE` the RHS *as written*: a plain scalar stays a scalar
-    /// (`STORE('GAATCC', :INITIALIZE)`), a comma list or an array arrives as one
-    /// list (`STORE(('x','y'), :INITIALIZE)`). `SetLocal`'s Array/Hash coercion
-    /// erases that distinction, so `StashVarDeclInit` keeps the raw RHS for
-    /// `ApplyVarTrait { raw_init: true }` and it is preferred here; `coerced` (the value read back out of the slot) is
-    /// the fallback for declarations that reach this op without a stash.
-    ///
-    /// Returns `None` when there was no initializer at all — `my @a is DNA;`
-    /// binds the instance and never calls `STORE`.
-    fn custom_container_store_arg(raw: Option<Value>, coerced: Option<Value>) -> Option<Value> {
-        let value = raw.or(coerced)?;
-        match value.view() {
-            ValueView::Nil => None,
-            ValueView::Array(a, _) if a.is_empty() => None,
-            ValueView::Seq(s) if s.is_empty() => None,
-            ValueView::Slip(s) if s.is_empty() => None,
-            ValueView::Hash(h) if h.is_empty() => None,
-            // A Hash RHS is delivered as its Pairs, which is what raku's
-            // `(:a(1), :b(2))` list is; every other shape passes through with
-            // its own identity so a typed single-positional `STORE(Str $x)`
-            // binds the scalar rather than a 1-element list.
-            // An object hash (`:{ $obj => 1 }`) keeps its key objects.
-            ValueView::Hash(h) => Some(Value::array(
-                h.iter()
-                    .map(
-                        |(k, v)| match h.original_keys.as_ref().and_then(|o| o.get(k.as_str())) {
-                            Some(key) => Value::value_pair(key.clone(), v.clone()),
-                            None => Value::pair(k.clone(), v.clone()),
-                        },
-                    )
-                    .collect(),
-            )),
-            ValueView::Seq(s) => Some(Value::array(s.iter().cloned().collect())),
-            ValueView::Slip(s) => Some(Value::array(s.iter().cloned().collect())),
-            _ => Some(value),
-        }
-    }
-
     /// The declared value an `is <Type>` trait is about to coerce, read
     /// THROUGH a capture cell.
     ///
@@ -129,12 +88,12 @@ impl Interpreter {
         slot: Option<u32>,
     ) -> Result<(), RuntimeError> {
         use crate::opcode::VarTraitCtl;
-        let name = Self::const_str(code, name_idx).to_string();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         match ctl {
             VarTraitCtl::Site(site) => {
                 self.control.var_trait_site = site.map(|(site, owner)| crate::ast::VarTraitSite {
-                    site: Self::const_str(code, site).to_string(),
-                    owner: Self::const_str(code, owner).to_string(),
+                    site: crate::vm::vm_value_helpers::const_str(code, site).to_string(),
+                    owner: crate::vm::vm_value_helpers::const_str(code, owner).to_string(),
                 });
             }
             VarTraitCtl::SeedStash => {
@@ -155,12 +114,12 @@ impl Interpreter {
                 from_idx,
                 from_slot,
             } => {
-                let from = Self::const_str(code, from_idx);
+                let from = crate::vm::vm_value_helpers::const_str(code, from_idx);
                 self.clone_static_descriptor(code, from, from_slot, &name, slot);
             }
             VarTraitCtl::Replay { site_idx, kind_idx } => {
-                let site = Self::const_str(code, site_idx).to_string();
-                let kind = Self::const_str(code, kind_idx).to_string();
+                let site = crate::vm::vm_value_helpers::const_str(code, site_idx).to_string();
+                let kind = crate::vm::vm_value_helpers::const_str(code, kind_idx).to_string();
                 if let Some(written) = self.replay_var_trait_phasers(&site, &kind, &name)?
                     && !self.write_var_trait_target(code, slot, &name, written.clone())
                 {
@@ -180,9 +139,12 @@ impl Interpreter {
         slot: Option<u32>,
         stashed_init: Option<Value>,
     ) -> Result<(), RuntimeError> {
-        let name = Self::const_str(code, name_idx);
-        let trait_name =
-            crate::ast::unescape_user_trait(Self::const_str(code, trait_name_idx)).to_string();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let trait_name = crate::ast::unescape_user_trait(crate::vm::vm_value_helpers::const_str(
+            code,
+            trait_name_idx,
+        ))
+        .to_string();
         // `is TraitName` names its target class/role as WRITTEN in the source
         // (a constant string baked at compile time), but a lexical class
         // registers under a mangled storage name (ADR-0047 P1:
@@ -914,7 +876,7 @@ impl Interpreter {
             let init_source = self
                 .read_var_trait_target(code, slot, &name_str)
                 .or_else(|| self.get_env_with_main_alias(&name_str));
-            let store_arg = Self::custom_container_store_arg(stashed_init, init_source.clone());
+            let store_arg = custom_container_store_arg(stashed_init, init_source.clone());
             let is_array_subclass = self
                 .types
                 .class_mro(&trait_name)
@@ -944,7 +906,7 @@ impl Interpreter {
                     // The user STORE may bind a captured-outer lexical by name
                     // (`$list := values.List`); pull that back into the caller slot.
                     self.drain_and_reconcile_after_cached_call(code);
-                    let bound = if Self::is_tie_bindable(&stored) {
+                    let bound = if crate::vm::vm_var_assign_local::is_tie_bindable(&stored) {
                         stored
                     } else {
                         instance
@@ -1016,7 +978,7 @@ impl Interpreter {
             let init_source = self
                 .read_var_trait_target(code, slot, &name_str)
                 .or_else(|| self.get_env_with_main_alias(&name_str));
-            let store_arg = Self::custom_container_store_arg(stashed_init, init_source);
+            let store_arg = custom_container_store_arg(stashed_init, init_source);
             let type_obj = Value::package(crate::symbol::Symbol::intern(&trait_name));
             // A role whose type parameters all have defaults (`role R[::T = Int]`)
             // is punned with those defaults bound, as `R.new` does; `new` on the
@@ -1068,7 +1030,7 @@ impl Interpreter {
                     // The user STORE may bind a captured-outer lexical by name
                     // (`$list := values.List`); pull that back into the caller slot.
                     self.drain_and_reconcile_after_cached_call(code);
-                    let bound = if Self::is_tie_bindable(&stored) {
+                    let bound = if crate::vm::vm_var_assign_local::is_tie_bindable(&stored) {
                         stored
                     } else {
                         instance
@@ -1306,7 +1268,7 @@ impl Interpreter {
         // The user STORE may bind a captured-outer lexical by name
         // (`$list := values.List`); pull that back into the caller slot.
         self.drain_and_reconcile_after_cached_call(code);
-        if Self::is_tie_bindable(&stored) {
+        if crate::vm::vm_var_assign_local::is_tie_bindable(&stored) {
             let name_owned = name.to_string();
             if !self.write_var_trait_target(code, eff_slot, &name_owned, stored.clone()) {
                 self.set_env_with_main_alias(&name_owned, stored);
@@ -1416,5 +1378,46 @@ impl Interpreter {
         (self.types.registry().classes.contains_key(&aliased)
             || self.types.registry().roles.contains_key(&aliased))
         .then_some(aliased)
+    }
+}
+
+/// The single positional argument a custom container's `STORE` receives for
+/// a declaration initializer (`my @a is DNA = 'GAATCC'`).
+///
+/// Raku hands `STORE` the RHS *as written*: a plain scalar stays a scalar
+/// (`STORE('GAATCC', :INITIALIZE)`), a comma list or an array arrives as one
+/// list (`STORE(('x','y'), :INITIALIZE)`). `SetLocal`'s Array/Hash coercion
+/// erases that distinction, so `StashVarDeclInit` keeps the raw RHS for
+/// `ApplyVarTrait { raw_init: true }` and it is preferred here; `coerced` (the value read back out of the slot) is
+/// the fallback for declarations that reach this op without a stash.
+///
+/// Returns `None` when there was no initializer at all — `my @a is DNA;`
+/// binds the instance and never calls `STORE`.
+fn custom_container_store_arg(raw: Option<Value>, coerced: Option<Value>) -> Option<Value> {
+    let value = raw.or(coerced)?;
+    match value.view() {
+        ValueView::Nil => None,
+        ValueView::Array(a, _) if a.is_empty() => None,
+        ValueView::Seq(s) if s.is_empty() => None,
+        ValueView::Slip(s) if s.is_empty() => None,
+        ValueView::Hash(h) if h.is_empty() => None,
+        // A Hash RHS is delivered as its Pairs, which is what raku's
+        // `(:a(1), :b(2))` list is; every other shape passes through with
+        // its own identity so a typed single-positional `STORE(Str $x)`
+        // binds the scalar rather than a 1-element list.
+        // An object hash (`:{ $obj => 1 }`) keeps its key objects.
+        ValueView::Hash(h) => Some(Value::array(
+            h.iter()
+                .map(
+                    |(k, v)| match h.original_keys.as_ref().and_then(|o| o.get(k.as_str())) {
+                        Some(key) => Value::value_pair(key.clone(), v.clone()),
+                        None => Value::pair(k.clone(), v.clone()),
+                    },
+                )
+                .collect(),
+        )),
+        ValueView::Seq(s) => Some(Value::array(s.iter().cloned().collect())),
+        ValueView::Slip(s) => Some(Value::array(s.iter().cloned().collect())),
+        _ => Some(value),
     }
 }

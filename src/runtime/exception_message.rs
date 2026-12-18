@@ -104,30 +104,6 @@ impl Interpreter {
         Value::write_back_sharing(&attributes, class_name, attrs, id)
     }
 
-    /// Cache the message computed at the throw site.  This is intentionally
-    /// separate from the public `message` attribute: user exception classes
-    /// may define a method with that name, and the cache is an interpreter
-    /// detail used only to avoid re-running it outside its dynamic scope.
-    ///
-    /// Only the renderer reads it ([`Self::exception_message_text`]); it
-    /// never answers a Raku-level `.message` call, which is an ordinary
-    /// method call on the exception (ADR-21132 D2).
-    pub(crate) fn stamp_thrown_exception_message(target: &Value, message: &str) -> Value {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            id,
-        } = target.view()
-        else {
-            return target.clone();
-        };
-        let mut attrs = attributes.as_map().clone();
-        attrs.insert(
-            "__mutsu_thrown_message".to_string(),
-            Value::str(message.to_string()),
-        );
-        Value::write_back_sharing(&attributes, class_name, attrs, id)
-    }
 
     fn call_message_with_thrown_dynamics(
         &mut self,
@@ -282,7 +258,7 @@ impl Interpreter {
         matches!(&stored, Some(v) if v.is_nil() || matches!(v.view(), ValueView::Package(_)))
             || self.has_user_method(cn, "message")
             // An object payload renders through its `Str` (#19083).
-            || (cn == "X::AdHoc" && Self::adhoc_object_payload(target).is_some())
+            || (cn == "X::AdHoc" && crate::runtime::exception_control::adhoc_object_payload(target).is_some())
     }
 
     /// [`Self::exception_message_text`] with raku's fallback for an exception
@@ -299,6 +275,31 @@ impl Interpreter {
             _ => target.to_string_value(),
         }
     }
+}
+
+/// Cache the message computed at the throw site.  This is intentionally
+/// separate from the public `message` attribute: user exception classes
+/// may define a method with that name, and the cache is an interpreter
+/// detail used only to avoid re-running it outside its dynamic scope.
+///
+/// Only the renderer reads it ([`crate::runtime::Interpreter::exception_message_text`]); it
+/// never answers a Raku-level `.message` call, which is an ordinary
+/// method call on the exception (ADR-21132 D2).
+pub(crate) fn stamp_thrown_exception_message(target: &Value, message: &str) -> Value {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        id,
+    } = target.view()
+    else {
+        return target.clone();
+    };
+    let mut attrs = attributes.as_map().clone();
+    attrs.insert(
+        "__mutsu_thrown_message".to_string(),
+        Value::str(message.to_string()),
+    );
+    Value::write_back_sharing(&attributes, class_name, attrs, id)
 }
 
 impl crate::runtime::type_state::TypeState {

@@ -42,7 +42,7 @@ impl Interpreter {
         // is the string it quotes, not a type named `'team'`: compared with
         // the `Str` a constraint `R['team']` evaluates to, the quoted
         // spelling never matched (#21979).
-        if let Some(text) = Self::plain_quoted_literal(trimmed) {
+        if let Some(text) = plain_quoted_literal(trimmed) {
             return Value::str_from(text);
         }
         if let Some((base, args)) = Self::parse_parametric_type_name(trimmed)
@@ -58,47 +58,8 @@ impl Interpreter {
         Value::package(Symbol::intern(trimmed))
     }
 
-    /// The text of a string literal spelled `'...'` or `"..."` with nothing
-    /// that would need evaluating (no backslash; in double quotes no `$`,
-    /// `@`, `%`, `&` or `{`). `None` for anything else.
-    // Cost: O(n), n = length of the spelling.
-    fn plain_quoted_literal(spelling: &str) -> Option<&str> {
-        let inner = spelling
-            .strip_prefix('\'')
-            .and_then(|rest| rest.strip_suffix('\''))
-            .filter(|inner| !inner.contains(['\'', '\\']))
-            .or_else(|| {
-                spelling
-                    .strip_prefix('"')
-                    .and_then(|rest| rest.strip_suffix('"'))
-                    .filter(|inner| !inner.contains(['"', '\\', '$', '@', '%', '&', '{']))
-            })?;
-        Some(inner)
-    }
 
-    /// The class name behind an instance value, looking through a `but`/role
-    /// mixin wrapper. `None` for anything that is not an instance.
-    fn instance_class_name_of(value: &Value) -> Option<String> {
-        match value.view() {
-            ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
-            ValueView::Mixin(inner, _) => Self::instance_class_name_of(inner.as_ref()),
-            _ => None,
-        }
-    }
 
-    /// Does `class_name` (or anything in its MRO) compose `base[args...]` with
-    /// type arguments that satisfy `constraint_args`?
-    ///
-    /// `class_composed_roles` stores the *parameterised* spelling of each
-    /// composed role (`R[Int]`), which is what makes `$obj ~~ R[Int]` decidable
-    /// for a real instance — the role's type arguments are not recorded anywhere
-    /// on the instance itself.
-    /// Whether one argument of a curried role's recorded name is a named
-    /// argument (`:value-type`, `:v(1)`) rather than a positional type.
-    // Cost: O(1).
-    fn is_named_type_arg_spelling(arg: &str) -> bool {
-        arg.starts_with(':') || arg.contains('\t') || arg.contains("=>")
-    }
 
     pub(in crate::runtime) fn class_composes_parameterised_role(
         &mut self,
@@ -138,7 +99,7 @@ impl Interpreter {
             // constraint (Rake's tests do exactly this).
             let actual: Vec<Value> = role_args
                 .iter()
-                .filter(|arg| !Self::is_named_type_arg_spelling(arg))
+                .filter(|arg| !is_named_type_arg_spelling(arg))
                 .map(|arg| self.type_arg_value_from_name(arg))
                 .collect();
             // Either the composed role IS the constrained one, or it inherits
@@ -325,7 +286,7 @@ impl Interpreter {
         // disjunction (#8815) skips this function outright for a plain
         // constraint, but every other caller -- parameter binding, method
         // dispatch, the typed-store cascade -- arrives here directly.
-        if Self::any_type_capture_seen() {
+        if crate::runtime::types::any_type_capture_seen() {
             if self.has_type_capture_binding(constraint)
                 && let Some(value) = self.env.get(constraint).map(Value::deref_container)
             {
@@ -1130,7 +1091,7 @@ impl Interpreter {
             {
                 let class = plain.trim_end_matches(":D").trim_end_matches(":U");
                 if class == "PseudoStash"
-                    && let Some(is_6e) = Self::pseudo_stash_revision(value)
+                    && let Some(is_6e) = crate::runtime::methods_call_dispatch::pseudo_stash_revision(value)
                     && is_6e != (revision == "CORE::v6e::")
                 {
                     return false;
@@ -1234,20 +1195,6 @@ impl Interpreter {
     }
 
 
-    /// Whether `value` is a plain `Int`, `Num`, `Str` or `Rat` and `constraint`
-    /// names a different one of those four classes. They are unrelated classes
-    /// in Raku, so no coercion, mixin or role can make one accept the other.
-    // Cost: O(1).
-    fn core_scalar_classes_are_disjoint(value: &Value, constraint: &str) -> bool {
-        let own = match value.view() {
-            ValueView::Int(_) => "Int",
-            ValueView::Num(_) => "Num",
-            ValueView::Str(_) => "Str",
-            ValueView::Rat(..) => "Rat",
-            _ => return false,
-        };
-        own != constraint && matches!(constraint, "Int" | "Num" | "Str" | "Rat")
-    }
 
     pub(crate) fn type_matches_value_resolved(&mut self, constraint: &str, value: &Value) -> bool {
         self.type_matches_value_resolved_why(constraint, value, &mut None)
@@ -1285,7 +1232,7 @@ impl Interpreter {
         // same "nothing to do" verdict on every invocation.
         if (constraint.starts_with("::(")
             || constraint.contains('[')
-            || Self::any_type_capture_seen()
+            || crate::runtime::types::any_type_capture_seen()
             || !self.types.package_type_aliases.is_empty()
             || !self.module.world.module_scope_lexicals.read().is_empty())
             && let Some(resolved_constraint) = self.try_resolved_type_capture_name(constraint)
@@ -1430,7 +1377,7 @@ impl Interpreter {
         // core classes is a miss, and the general checker below reaches it only
         // after its whole gauntlet (~6k instructions): the common outcome of
         // every non-matching candidate of a multi (#12942).
-        if Self::core_scalar_classes_are_disjoint(value_for_tag, constraint)
+        if core_scalar_classes_are_disjoint(value_for_tag, constraint)
             && !self.types.is_subset_type_name(constraint)
         {
             return false;
@@ -1748,12 +1695,12 @@ impl Interpreter {
         };
         if let ValueView::Package(package_name) = value.view()
             && let Some((lhs_base, lhs_inner)) =
-                Self::parse_generic_constraint(&package_name.resolve())
-            && let Some((rhs_base, rhs_inner)) = Self::parse_generic_constraint(constraint)
+                crate::runtime::types::parse_generic_constraint(&package_name.resolve())
+            && let Some((rhs_base, rhs_inner)) = crate::runtime::types::parse_generic_constraint(constraint)
             && Self::type_matches(rhs_base, lhs_base)
         {
-            let lhs_args = Self::split_generic_args(lhs_inner);
-            let rhs_args = Self::split_generic_args(rhs_inner);
+            let lhs_args = split_generic_args(lhs_inner);
+            let rhs_args = split_generic_args(rhs_inner);
             if lhs_args.len() != rhs_args.len() {
                 return false;
             }
@@ -1869,7 +1816,7 @@ impl Interpreter {
         {
             return false;
         }
-        if let Some((base, inner)) = Self::parse_generic_constraint(constraint) {
+        if let Some((base, inner)) = crate::runtime::types::parse_generic_constraint(constraint) {
             match base {
                 "array" => {
                     if let ValueView::Array(..) = value.view()
@@ -2035,7 +1982,7 @@ impl Interpreter {
                         return self.parametric_arg_subtypes(&type_args[0], &expected);
                     }
                     if let ValueView::Instance { class_name, .. } = value.view() {
-                        return Self::parametric_blob_buf_instance_matches(
+                        return crate::runtime::types::type_matching_static::parametric_blob_buf_instance_matches(
                             base,
                             inner,
                             class_name.as_str(),
@@ -2153,7 +2100,7 @@ impl Interpreter {
         if let Some((constraint_base, constraint_args)) =
             Self::parse_parametric_type_name(constraint)
             && self.types.is_role_type_name(&constraint_base)
-            && let Some(class_name) = Self::instance_class_name_of(value)
+            && let Some(class_name) = instance_class_name_of(value)
         {
             let expected: Vec<Value> = constraint_args
                 .iter()
@@ -2195,7 +2142,7 @@ impl Interpreter {
             }
             let constraint_base = Self::parse_parametric_type_name(constraint)
                 .map(|(base, _)| base)
-                .unwrap_or_else(|| Self::optional_type_object_name(constraint));
+                .unwrap_or_else(|| crate::runtime::types::optional_type_object_name(constraint));
             if base_name.resolve() == constraint_base
                 || self.types.role_is_subtype(&base_name.resolve(), &constraint_base)
                 || self
@@ -2798,24 +2745,82 @@ impl Interpreter {
             .any(|t| Self::type_matches(constraint, t.as_str()))
     }
 
-    fn split_generic_args(inner: &str) -> Vec<&str> {
-        let mut args = Vec::new();
-        let mut start = 0;
-        let mut depth: usize = 0;
-        for (index, byte) in inner.bytes().enumerate() {
-            match byte {
-                b'[' => depth += 1,
-                b']' => depth = depth.saturating_sub(1),
-                b',' if depth == 0 => {
-                    args.push(inner[start..index].trim());
-                    start = index + 1;
-                }
-                _ => {}
-            }
-        }
-        args.push(inner[start..].trim());
-        args
+}
+
+/// The text of a string literal spelled `'...'` or `"..."` with nothing
+/// that would need evaluating (no backslash; in double quotes no `$`,
+/// `@`, `%`, `&` or `{`). `None` for anything else.
+// Cost: O(n), n = length of the spelling.
+fn plain_quoted_literal(spelling: &str) -> Option<&str> {
+    let inner = spelling
+        .strip_prefix('\'')
+        .and_then(|rest| rest.strip_suffix('\''))
+        .filter(|inner| !inner.contains(['\'', '\\']))
+        .or_else(|| {
+            spelling
+                .strip_prefix('"')
+                .and_then(|rest| rest.strip_suffix('"'))
+                .filter(|inner| !inner.contains(['"', '\\', '$', '@', '%', '&', '{']))
+        })?;
+    Some(inner)
+}
+
+/// The class name behind an instance value, looking through a `but`/role
+/// mixin wrapper. `None` for anything that is not an instance.
+fn instance_class_name_of(value: &Value) -> Option<String> {
+    match value.view() {
+        ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
+        ValueView::Mixin(inner, _) => instance_class_name_of(inner.as_ref()),
+        _ => None,
     }
+}
+
+/// Does `class_name` (or anything in its MRO) compose `base[args...]` with
+/// type arguments that satisfy `constraint_args`?
+///
+/// `class_composed_roles` stores the *parameterised* spelling of each
+/// composed role (`R[Int]`), which is what makes `$obj ~~ R[Int]` decidable
+/// for a real instance — the role's type arguments are not recorded anywhere
+/// on the instance itself.
+/// Whether one argument of a curried role's recorded name is a named
+/// argument (`:value-type`, `:v(1)`) rather than a positional type.
+// Cost: O(1).
+fn is_named_type_arg_spelling(arg: &str) -> bool {
+    arg.starts_with(':') || arg.contains('\t') || arg.contains("=>")
+}
+
+/// Whether `value` is a plain `Int`, `Num`, `Str` or `Rat` and `constraint`
+/// names a different one of those four classes. They are unrelated classes
+/// in Raku, so no coercion, mixin or role can make one accept the other.
+// Cost: O(1).
+fn core_scalar_classes_are_disjoint(value: &Value, constraint: &str) -> bool {
+    let own = match value.view() {
+        ValueView::Int(_) => "Int",
+        ValueView::Num(_) => "Num",
+        ValueView::Str(_) => "Str",
+        ValueView::Rat(..) => "Rat",
+        _ => return false,
+    };
+    own != constraint && matches!(constraint, "Int" | "Num" | "Str" | "Rat")
+}
+
+fn split_generic_args(inner: &str) -> Vec<&str> {
+    let mut args = Vec::new();
+    let mut start = 0;
+    let mut depth: usize = 0;
+    for (index, byte) in inner.bytes().enumerate() {
+        match byte {
+            b'[' => depth += 1,
+            b']' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                args.push(inner[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    args.push(inner[start..].trim());
+    args
 }
 
 /// Record in `why` the exception raised by a subset `where` predicate that

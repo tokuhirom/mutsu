@@ -38,9 +38,9 @@ pub(super) fn site_method_sym(
     let name = code.const_sym(name_idx);
     match modifier_idx {
         None => Some(name),
-        Some(idx) if code.const_sym(idx) == crate::sym!("!") => {
-            Some(Interpreter::modified_method_sym(Some("!"), name))
-        }
+        Some(idx) if code.const_sym(idx) == crate::sym!("!") => Some(
+            crate::vm::vm_call_helpers::modified_method_sym(Some("!"), name),
+        ),
         // `.?name` dispatches `name` itself; only a miss differs, and an
         // entry is recorded from a call that found the method
         // ([`Interpreter::try_method_site_ic`] still maps a miss to `Nil`).

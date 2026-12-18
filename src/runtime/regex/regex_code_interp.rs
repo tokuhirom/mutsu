@@ -104,11 +104,11 @@ impl Interpreter {
                 self.park_regex_code_error(e);
                 return None;
             }
-            let alts = Self::regex_alternation_sources(&value, as_regex);
+            let alts = regex_alternation_sources(&value, as_regex);
             crate::runtime::regex_parser::RegexParser::push_regex_interpolated_alternation(&mut pattern, &alts);
         } else if let ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) = value.view() {
             // A `Regex` value is matched as a pattern, as `<$re>` does.
-            pattern.push_str(&Self::regex_alternation_sources(&value, as_regex)[0]);
+            pattern.push_str(&regex_alternation_sources(&value, as_regex)[0]);
         } else if as_regex {
             pattern.push_str(&value.to_string_value());
         } else {
@@ -118,33 +118,12 @@ impl Interpreter {
             if text.is_empty() {
                 pattern.push_str("''");
             } else {
-                pattern.push_str(&Self::escape_regex_scalar_literal(&text));
+                pattern.push_str(&crate::runtime::regex_parse_modifier::escape_regex_scalar_literal(&text));
             }
         }
         Some(pattern)
     }
 
-    /// The alternatives an interpolated list contributes to a regex: a
-    /// `Regex` element as its own source, anything else as an escaped
-    /// literal (or, under `as_regex`, as its own text, which the assertion
-    /// forms `<@x>` / `<$x>` parse as regex source). A non-list value is a
-    /// one-element list.
-    ///
-    /// Cost: O(k + r), k = the elements, r = their rendered length.
-    pub(in crate::runtime) fn regex_alternation_sources(value: &Value, as_regex: bool) -> Vec<String> {
-        let render = |elt: &Value| match elt.view() {
-            ValueView::Regex(pat) => pat.to_string(),
-            ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
-            _ if as_regex => elt.to_string_value(),
-            _ => Self::escape_regex_scalar_literal(&elt.to_string_value()),
-        };
-        match value.view() {
-            ValueView::Array(arr, _) => arr.iter().map(render).collect(),
-            ValueView::Seq(items) => items.iter().map(render).collect(),
-            ValueView::Slip(items) => items.iter().map(render).collect(),
-            _ => vec![render(value)],
-        }
-    }
 
     /// The pattern a [`RegexAtom::CodeInterp`] atom matches at `pos`: its code
     /// run once, where the cursor reaches it ([`Self::regex_code_interp_pattern`]),
@@ -233,5 +212,27 @@ impl Interpreter {
             return Vec::new();
         };
         self.regex_code_interp_pattern_ends(&parsed, chars, pos, pkg)
+    }
+}
+
+/// The alternatives an interpolated list contributes to a regex: a
+/// `Regex` element as its own source, anything else as an escaped
+/// literal (or, under `as_regex`, as its own text, which the assertion
+/// forms `<@x>` / `<$x>` parse as regex source). A non-list value is a
+/// one-element list.
+///
+/// Cost: O(k + r), k = the elements, r = their rendered length.
+pub(in crate::runtime) fn regex_alternation_sources(value: &Value, as_regex: bool) -> Vec<String> {
+    let render = |elt: &Value| match elt.view() {
+        ValueView::Regex(pat) => pat.to_string(),
+        ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
+        _ if as_regex => elt.to_string_value(),
+        _ => crate::runtime::regex_parse_modifier::escape_regex_scalar_literal(&elt.to_string_value()),
+    };
+    match value.view() {
+        ValueView::Array(arr, _) => arr.iter().map(render).collect(),
+        ValueView::Seq(items) => items.iter().map(render).collect(),
+        ValueView::Slip(items) => items.iter().map(render).collect(),
+        _ => vec![render(value)],
     }
 }

@@ -270,7 +270,7 @@ pub(crate) fn multidim_delete_pos(
         // The innermost level deletes like the single-dimension form, trailing
         // holes trimmed included (#10926).
         let shaped = kind == crate::value::ArrayKind::Shaped;
-        return Ok(Interpreter::delete_pos_in_array_data(data, i, shaped));
+        return Ok(crate::runtime::methods_subscript_protocol::delete_pos_in_array_data(data, i, shaped));
     }
     let child = multidim_level(&data[i]);
     multidim_delete_pos(&child, &indices[1..])

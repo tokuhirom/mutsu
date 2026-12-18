@@ -63,7 +63,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let count = if let Some(arg) = args.first() {
-            match Self::parse_out_buffer_size(arg) {
+            match crate::runtime::handle_io::parse_out_buffer_size(arg) {
                 Some(n) => Some(n),
                 None => {
                     return Err(RuntimeError::new(
@@ -263,7 +263,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let has_bin_arg = Self::named_bool(args, "bin");
+        let has_bin_arg = crate::runtime::call_helpers::named_bool(args, "bin");
         let (is_bin, handle_encoding) = self.with_handle_mut(target_val, |state| {
             let bin = has_bin_arg || state.bin || state.encoding == "bin";
             let enc = state.encoding.clone();
@@ -374,7 +374,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let target = Self::io_handle_attrs(target_val);
+        let target = crate::runtime::native_io::io_handle::io_handle_attrs(target_val);
         self.handle_supply(&target, args)
     }
 

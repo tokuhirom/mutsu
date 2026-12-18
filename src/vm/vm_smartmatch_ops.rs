@@ -234,7 +234,8 @@ impl Interpreter {
         // was removed in Stage 3 (the interpreter-bridge writes it covered, e.g.
         // EVAL modifying a `$GLOBAL::` variable, are now reconciled by precise
         // write-throughs at their own sites).
-        let rhs_names = Self::smartmatch_rhs_names(code, rhs_start, rhs_end);
+        let rhs_names =
+            crate::vm::vm_smartmatch_sync::smartmatch_rhs_names(code, rhs_start, rhs_end);
         // `$x ~~ / $needle /`: the literal's closure carries `$needle` from its
         // slot and the match installs it, so neither publish is observable.
         let closure_covers = rhs_names.adverb.is_empty()
@@ -308,7 +309,7 @@ impl Interpreter {
         // A covered lone literal's value names are its own pattern's, which
         // `closure_covers` already accounted for.
         if !closure_covers {
-            let value_names = Self::smartmatch_value_sync(&left, &right);
+            let value_names = crate::vm::vm_smartmatch_sync::smartmatch_value_sync(&left, &right);
             self.apply_smartmatch_sync(code, &value_names);
         }
         let native_lhs_match = self.direct_native_lhs_match(

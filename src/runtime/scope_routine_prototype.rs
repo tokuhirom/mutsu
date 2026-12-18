@@ -79,19 +79,9 @@ impl Interpreter {
     /// told apart from it when its chain is taken.
     // Cost: as `wrapped_sub_for_call`.
     pub(crate) fn routine_name_has_wrap_chain(&self, name: &str, package: Symbol) -> bool {
-        self.routine_is_wrapped(&Self::package_routine_spelling(name, package))
+        self.routine_is_wrapped(&package_routine_spelling(name, package))
     }
 
-    /// `name` as a call from `package` spells the routine: qualified for a
-    /// named package.
-    // Cost: O(n), n = length of the qualified name.
-    fn package_routine_spelling(name: &str, package: Symbol) -> String {
-        if crate::qualified::is_global_package(package) {
-            name.to_string()
-        } else {
-            crate::qualified::qualified_text(package.as_str(), name).as_str().to_string()
-        }
-    }
 
     /// Start the routine `routine`, which the declaration at `site` has just
     /// registered (or the loader installed for a parse-time `BEGIN`), from the
@@ -341,5 +331,16 @@ impl Interpreter {
                 wraps.site_prototypes.remove(&site);
             }
         });
+    }
+}
+
+/// `name` as a call from `package` spells the routine: qualified for a
+/// named package.
+// Cost: O(n), n = length of the qualified name.
+fn package_routine_spelling(name: &str, package: Symbol) -> String {
+    if crate::qualified::is_global_package(package) {
+        name.to_string()
+    } else {
+        crate::qualified::qualified_text(package.as_str(), name).as_str().to_string()
     }
 }

@@ -36,7 +36,7 @@ impl Interpreter {
         };
         let (current, _) = attributes.compare_and_swap(
             &key,
-            |cur| Self::cas_retry_matches(cur, expected),
+            |cur| crate::runtime::builtins_atomic::cas_retry_matches(cur, expected),
             new_val.clone(),
         );
         Ok(current)

@@ -867,7 +867,8 @@ impl Interpreter {
                             .filter(|slot| code.locals.get(*slot).is_some_and(|n| *n == name));
                         match slot {
                             Some(slot) => {
-                                let wrapped = Self::wrap_in_binding_cell(cell);
+                                let wrapped =
+                                    crate::vm::vm_register_ops::wrap_in_binding_cell(cell);
                                 self.locals[slot] = wrapped.clone();
                                 self.env_mut().insert(name.clone(), wrapped.clone());
                                 wrapped
@@ -1046,7 +1047,9 @@ impl Interpreter {
                     // rebinds the alias the declaring frame reads, not the
                     // package variable (#17508).
                     let our_alias = !code.my_declared_sym.contains(&sym);
-                    if our_alias && !Self::our_alias_of_frame(code, &name) {
+                    if our_alias
+                        && !crate::vm::vm_package_containers::our_alias_of_frame(code, &name)
+                    {
                         continue;
                     }
                     // A local slot of the DECLARING frame is required: `code`
@@ -1187,10 +1190,10 @@ impl Interpreter {
                         // A sibling sub that only reads the variable captures
                         // the cell first, so it must already be a binding cell
                         // when another sub of this frame rebinds the variable.
-                        || Self::frame_sub_rebinds_var(code, compiled_fns, sym))
+                        || crate::vm::vm_lexsub_aliases::frame_sub_rebinds_var(code, compiled_fns, sym))
                         && Self::binding_cell_of(&cell).is_none()
                     {
-                        cell = Self::wrap_in_binding_cell(cell);
+                        cell = crate::vm::vm_register_ops::wrap_in_binding_cell(cell);
                         self.locals[slot_idx] = cell.clone();
                         self.env_mut().insert(name.clone(), cell.clone());
                     }

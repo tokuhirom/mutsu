@@ -44,7 +44,7 @@ impl Interpreter {
         &mut self,
         items: &[Value],
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
-        if !items.iter().any(Self::may_hold_iterable_instance) {
+        if !items.iter().any(may_hold_iterable_instance) {
             return Ok(None);
         }
         let mut out = Vec::with_capacity(items.len());
@@ -144,7 +144,7 @@ impl Interpreter {
         }
         // The pure flattener reads a nested `.map`/`.grep` Seq's elements.
         self.reify_nested_map_grep_for_read_element(item)?;
-        if Self::may_hold_iterable_instance(item)
+        if may_hold_iterable_instance(item)
             && let Some(mut expanded) = self.expand_instance_items(std::slice::from_ref(item))?
             && let Some(expanded) = expanded.pop()
         {
@@ -161,29 +161,30 @@ impl Interpreter {
     pub(crate) fn flat_may_hold_iterable_instance(target: &Value) -> bool {
         match target.view() {
             ValueView::Array(items, ArrayKind::List | ArrayKind::ItemList) => {
-                items.iter().any(Self::may_hold_iterable_instance)
+                items.iter().any(may_hold_iterable_instance)
             }
-            ValueView::Seq(items) => items.iter().any(Self::may_hold_iterable_instance),
+            ValueView::Seq(items) => items.iter().any(may_hold_iterable_instance),
             _ => false,
         }
     }
 
-    /// Whether `item` is, or contains where `flat` descends, an instance.
-    // Cost: O(1) for a scalar, O(m) for a nested list of m elements.
-    fn may_hold_iterable_instance(item: &Value) -> bool {
-        // The tag settles every scalar element without decoding a view.
-        if let Some(settled) = item.flat_scan_class() {
-            return settled;
+}
+
+/// Whether `item` is, or contains where `flat` descends, an instance.
+// Cost: O(1) for a scalar, O(m) for a nested list of m elements.
+fn may_hold_iterable_instance(item: &Value) -> bool {
+    // The tag settles every scalar element without decoding a view.
+    if let Some(settled) = item.flat_scan_class() {
+        return settled;
+    }
+    match item.view() {
+        ValueView::Instance { .. } | ValueView::Mixin(..) => true,
+        // An on-demand pull list not yet read to its end (#17435).
+        ValueView::LazyList(ll) => ll.is_unfinished_pull(),
+        ValueView::Array(inner, ArrayKind::List) => {
+            inner.iter().any(may_hold_iterable_instance)
         }
-        match item.view() {
-            ValueView::Instance { .. } | ValueView::Mixin(..) => true,
-            // An on-demand pull list not yet read to its end (#17435).
-            ValueView::LazyList(ll) => ll.is_unfinished_pull(),
-            ValueView::Array(inner, ArrayKind::List) => {
-                inner.iter().any(Self::may_hold_iterable_instance)
-            }
-            ValueView::Slip(inner) => inner.iter().any(Self::may_hold_iterable_instance),
-            _ => false,
-        }
+        ValueView::Slip(inner) => inner.iter().any(may_hold_iterable_instance),
+        _ => false,
     }
 }

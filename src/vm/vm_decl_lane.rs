@@ -181,7 +181,7 @@ impl Interpreter {
             || (self.threads.shared_vars_active && !lean_term)
             || self.slot_holds_hoist_pending_cell(idx)
             || self.module.lexical_fatal_mode
-            || Self::atomic_name_possible(name)
+            || crate::runtime::atomic_names::atomic_name_possible(name)
         {
             return None;
         }
@@ -332,7 +332,7 @@ impl Interpreter {
         if !v.is_plain_scalar_store_payload() || !self.locals[idx].is_plain_scalar_store_slot() {
             return false;
         }
-        if Self::slot_type_constraint_possible(code, idx)
+        if crate::vm::vm_var_assign_set_local::slot_type_constraint_possible(code, idx)
             && !self.native_typed_store_is_identity(code, idx, v)
         {
             return false;

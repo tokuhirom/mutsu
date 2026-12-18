@@ -95,7 +95,7 @@ pub(super) fn local_read_unspoiled_for(code: &CompiledCode, idx: usize) -> bool 
             && code
                 .locals
                 .get(idx)
-                .is_some_and(|name| !Interpreter::atomic_name_possible(name)))
+                .is_some_and(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
 }
 
 /// The process latches every kernel container lane checks at entry: a

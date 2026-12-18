@@ -33,25 +33,23 @@
 
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
-use crate::runtime::Interpreter;
 use crate::value::RuntimeError;
 
-impl Interpreter {
-    /// Reject `&?ROUTINE` used outside a routine in an `EVAL`'d unit, the way
-    /// rakudo's compile-time lexical lookup does. Run alongside the other
-    /// `check_eval_*` passes, on the snippet's own parsed statements — the
-    /// caller's runtime routine stack is irrelevant (see the module docs).
-    pub(crate) fn check_eval_routine_magicals(stmts: &[Stmt]) -> Result<(), RuntimeError> {
-        // rakudo looks `&?ROUTINE` up as a routine named `ROUTINE`, and
-        // reports it as one (#20060).
-        match find_routine_magical_outside_routine(stmts) {
-            Some((name, line)) => Err(Interpreter::undeclared_routine_error(
-                name.trim_start_matches('?'),
-                line,
-                Vec::new(),
-            )),
-            None => Ok(()),
-        }
+
+/// Reject `&?ROUTINE` used outside a routine in an `EVAL`'d unit, the way
+/// rakudo's compile-time lexical lookup does. Run alongside the other
+/// `check_eval_*` passes, on the snippet's own parsed statements — the
+/// caller's runtime routine stack is irrelevant (see the module docs).
+pub(crate) fn check_eval_routine_magicals(stmts: &[Stmt]) -> Result<(), RuntimeError> {
+    // rakudo looks `&?ROUTINE` up as a routine named `ROUTINE`, and
+    // reports it as one (#20060).
+    match find_routine_magical_outside_routine(stmts) {
+        Some((name, line)) => Err(crate::runtime::undeclared_routines::undeclared_routine_error(
+            name.trim_start_matches('?'),
+            line,
+            Vec::new(),
+        )),
+        None => Ok(()),
     }
 }
 

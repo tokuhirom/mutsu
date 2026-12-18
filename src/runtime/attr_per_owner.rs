@@ -5,21 +5,6 @@ use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
 impl Interpreter {
-    /// Whether the scalar attribute `bare` of an instance is stored under
-    /// owner-qualified keys (`Owner\0x` / `Owner\0$x`), which happens when a
-    /// parent and a child both declare a private `$!x` (ADR-0121). A store by
-    /// the bare name then reaches neither copy; only the access's owner names
-    /// the right one.
-    // Cost: O(a), a = the instance's attributes.
-    pub(crate) fn attr_stored_per_owner(map: &crate::value::AttrMap, bare: &str) -> bool {
-        map.keys().any(|key| {
-            key.with_str(|key| {
-                key.split_once('\0')
-                    .is_some_and(|(_, name)| name.strip_prefix('$').unwrap_or(name) == bare)
-            })
-        })
-    }
-
     /// The attribute key an `is rw` method `method` of `class_name`, whose body
     /// is a bare `$!bare`, stores into on `target` (#18558):
     ///
@@ -39,7 +24,7 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = target.view() else {
             return Ok(None);
         };
-        if !Self::attr_stored_per_owner(&attributes.as_map(), bare) {
+        if !attr_stored_per_owner(&attributes.as_map(), bare) {
             return Ok(None);
         }
         let owner = self
@@ -53,4 +38,19 @@ impl Interpreter {
                 .map(|(key, owner)| (key.resolve(), owner.resolve()));
         Ok(Some(key))
     }
+}
+
+/// Whether the scalar attribute `bare` of an instance is stored under
+/// owner-qualified keys (`Owner\0x` / `Owner\0$x`), which happens when a
+/// parent and a child both declare a private `$!x` (ADR-0121). A store by
+/// the bare name then reaches neither copy; only the access's owner names
+/// the right one.
+// Cost: O(a), a = the instance's attributes.
+pub(crate) fn attr_stored_per_owner(map: &crate::value::AttrMap, bare: &str) -> bool {
+    map.keys().any(|key| {
+        key.with_str(|key| {
+            key.split_once('\0')
+                .is_some_and(|(_, name)| name.strip_prefix('$').unwrap_or(name) == bare)
+        })
+    })
 }

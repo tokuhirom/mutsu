@@ -49,30 +49,28 @@ impl Interpreter {
         }
         let start = self.stack.len() - arity;
         let raw_args: Vec<Value> = self.stack.drain(start..).collect();
-        let (args, _) = Self::spread_call_args_by_syntax(code, raw_args, arg_sources_idx, None);
-        let args: Vec<Value> = args.into_iter().map(Self::unwrap_var_ref_value).collect();
+        let (args, _) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
+            code,
+            raw_args,
+            arg_sources_idx,
+            None,
+        );
+        let args: Vec<Value> = args
+            .into_iter()
+            .map(crate::vm::vm_call_helpers::unwrap_var_ref_value)
+            .collect();
         // Unconditional, exactly as the general path: a `None` here clears a
         // marker line a preceding call left pending.
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
         loan_env!(self, set_pending_callsite_line(callsite_line));
         let args = self.auto_fetch_proxy_args(args)?;
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let op = name
             .strip_prefix(crate::symbol::NQP_OP_PREFIX)
             .expect("exec_nqp_call_op reached with a non-nqp:: callee");
         let result = self.dispatch_nqp_op(op, &args)?;
         self.stack.push(result);
         Ok(())
-    }
-
-    /// Whether op `id` is one of `nqp::bindlex{,_i,_n,_s}`, which writes a
-    /// lexical of the running frame by name.
-    // Cost: O(1).
-    pub(super) fn nqp_op_binds_lexical(id: u16) -> bool {
-        matches!(
-            crate::runtime::nqp_op_ids::nqp_op_name(id),
-            "bindlex" | "bindlex_i" | "bindlex_n" | "bindlex_s"
-        )
     }
 
     /// `OpCode::NqpOp` — an `nqp::` VALUE op whose identity and operand count
@@ -133,7 +131,11 @@ impl Interpreter {
         let mut args = std::mem::take(&mut self.nqp_arg_scratch);
         args.clear();
         let start = self.stack.len() - arity;
-        args.extend(self.stack.drain(start..).map(Self::unwrap_var_ref_value));
+        args.extend(
+            self.stack
+                .drain(start..)
+                .map(crate::vm::vm_call_helpers::unwrap_var_ref_value),
+        );
         loan_env!(self, set_pending_callsite_line(None));
         // Keep the `MUTSU_VM_STATS` dispatch tally comparable across this
         // change: an nqp op used to reach `exec_call_func_op_inner`, which
@@ -494,7 +496,7 @@ impl Interpreter {
             &[0, 1, 2]
         };
         for (&slot, v) in slots.iter().zip(self.stack.drain(start..)) {
-            ops[slot] = Self::unwrap_var_ref_value(v);
+            ops[slot] = crate::vm::vm_call_helpers::unwrap_var_ref_value(v);
         }
         if let Some(class) = &csite.class {
             // Only its effect is owed: a name that resolves to nothing fails.
@@ -572,4 +574,14 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Whether op `id` is one of `nqp::bindlex{,_i,_n,_s}`, which writes a
+/// lexical of the running frame by name.
+// Cost: O(1).
+pub(super) fn nqp_op_binds_lexical(id: u16) -> bool {
+    matches!(
+        crate::runtime::nqp_op_ids::nqp_op_name(id),
+        "bindlex" | "bindlex_i" | "bindlex_n" | "bindlex_s"
+    )
 }

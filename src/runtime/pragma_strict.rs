@@ -62,7 +62,7 @@ impl Interpreter {
     // Cost: O(1) expected: one env probe, then the name check (O(1) per
     // symbol) and one `our_vars` probe.
     pub(crate) fn no_strict_package_var(&self, name: &str, sym: Symbol) -> Option<Value> {
-        if Self::env_is_no_strict(self.env()) && Self::is_auto_declarable_name(name, sym) {
+        if Self::env_is_no_strict(self.env()) && is_auto_declarable_name(name, sym) {
             self.get_our_var(name)
         } else {
             None
@@ -87,7 +87,7 @@ impl Interpreter {
     // Cost: O(1) for the name check plus one `our_vars` insert.
     pub(crate) fn persist_no_strict_package_var(&mut self, key: Symbol, value: &Value) -> bool {
         let name = key.resolve();
-        if !Self::is_auto_declarable_name(&name, key) {
+        if !is_auto_declarable_name(&name, key) {
             return false;
         }
         self.set_our_var(name, value.clone());
@@ -102,32 +102,34 @@ impl Interpreter {
     // Cost: O(1) expected: one env probe, the name check, and at most one env
     // and one `our_vars` insert.
     pub(crate) fn no_strict_autovivify(&mut self, name: &str, sym: Symbol, empty: Value) -> Value {
-        if Self::env_is_no_strict(self.env()) && Self::is_auto_declarable_name(name, sym) {
+        if Self::env_is_no_strict(self.env()) && is_auto_declarable_name(name, sym) {
             self.env_mut().insert_sym(sym, empty.clone());
             self.set_our_var(name.to_string(), empty.clone());
         }
         empty
     }
 
-    /// Whether `name` (the compiler's name) is a variable `no strict`
-    /// auto-declares when nothing declares it (see
-    /// [`Self::is_auto_declarable_name`]).
-    // Cost: O(n), n = length of `name`, for its interning.
-    pub(crate) fn is_no_strict_auto_name(name: &str) -> bool {
-        Self::is_auto_declarable_name(name, Symbol::intern(name))
-    }
 
-    /// A user variable name `no strict` auto-declares: an identifier, after an
-    /// optional `@`/`%` sigil, with no twigil, no package qualifier, and not a
-    /// compiler-internal `__` temporary or the topic.
-    // Cost: O(1): a few leading-byte checks and a memoized symbol flag.
-    fn is_auto_declarable_name(name: &str, sym: Symbol) -> bool {
-        let bare = name.strip_prefix(['@', '%']).unwrap_or(name);
-        bare.chars()
-            .next()
-            .is_some_and(|c| c.is_alphabetic() || c == '_')
-            && bare != "_"
-            && !bare.starts_with("__")
-            && !crate::qualified::is_qualified(sym)
-    }
+}
+
+/// Whether `name` (the compiler's name) is a variable `no strict`
+/// auto-declares when nothing declares it (see
+/// [`is_auto_declarable_name`]).
+// Cost: O(n), n = length of `name`, for its interning.
+pub(crate) fn is_no_strict_auto_name(name: &str) -> bool {
+    is_auto_declarable_name(name, Symbol::intern(name))
+}
+
+/// A user variable name `no strict` auto-declares: an identifier, after an
+/// optional `@`/`%` sigil, with no twigil, no package qualifier, and not a
+/// compiler-internal `__` temporary or the topic.
+// Cost: O(1): a few leading-byte checks and a memoized symbol flag.
+fn is_auto_declarable_name(name: &str, sym: Symbol) -> bool {
+    let bare = name.strip_prefix(['@', '%']).unwrap_or(name);
+    bare.chars()
+        .next()
+        .is_some_and(|c| c.is_alphabetic() || c == '_')
+        && bare != "_"
+        && !bare.starts_with("__")
+        && !crate::qualified::is_qualified(sym)
 }

@@ -186,7 +186,7 @@ impl Interpreter {
         let candidates = match self.resolve_parsed_token_candidates_in_pkg(name, name_sym, pkg) {
             Some(candidates) => candidates,
             None if self.rule_body_edges_are_generation_stable(name, pkg) => {
-                let spec = Self::parse_named_regex_lookup_spec(name);
+                let spec = crate::runtime::regex::regex_resolve::parse_named_regex_lookup_spec(name);
                 self.parsed_subrule_candidates(&spec, pkg, &[]).0
             }
             None => return RuleBodies::Unknown,

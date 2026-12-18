@@ -35,20 +35,6 @@ pub(super) struct ParentValidation {
 
 impl Interpreter {
 
-    /// rakudo's error for inheriting from a package or module:
-    /// `package A {}; class B is A {}`.
-    // Cost: O(|parent| + |child|).
-    pub(crate) fn inheritance_unsupported_error(parent: &str, child: &str) -> RuntimeError {
-        let msg = format!("{parent} does not support inheritance, so {child} cannot inherit from it");
-        let mut attrs = ValueMap::default();
-        attrs.insert("child-typename".to_string(), Value::str(child.to_string()));
-        attrs.insert(
-            "parent".to_string(),
-            Value::package(crate::symbol::Symbol::intern(parent)),
-        );
-        attrs.insert("message".to_string(), Value::str(msg));
-        RuntimeError::typed("X::Inheritance::Unsupported", attrs)
-    }
 
 
     /// The registry name an `is` parent should be stored under.
@@ -311,7 +297,7 @@ impl Interpreter {
                 if self.module.is_declared_package_name(base_parent)
                     || self.module.is_declared_package_name(resolved_parent_name.as_str())
                 {
-                    return Err(Self::inheritance_unsupported_error(
+                    return Err(inheritance_unsupported_error(
                         resolved_parent_name.as_str(),
                         name.as_ref(),
                     ));
@@ -426,6 +412,21 @@ impl Interpreter {
             deferred_body_parents,
         })
     }
+}
+
+/// rakudo's error for inheriting from a package or module:
+/// `package A {}; class B is A {}`.
+// Cost: O(|parent| + |child|).
+pub(crate) fn inheritance_unsupported_error(parent: &str, child: &str) -> RuntimeError {
+    let msg = format!("{parent} does not support inheritance, so {child} cannot inherit from it");
+    let mut attrs = ValueMap::default();
+    attrs.insert("child-typename".to_string(), Value::str(child.to_string()));
+    attrs.insert(
+        "parent".to_string(),
+        Value::package(crate::symbol::Symbol::intern(parent)),
+    );
+    attrs.insert("message".to_string(), Value::str(msg));
+    RuntimeError::typed("X::Inheritance::Unsupported", attrs)
 }
 
 impl crate::runtime::module_state::ModuleState {

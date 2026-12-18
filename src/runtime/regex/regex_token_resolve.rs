@@ -122,29 +122,16 @@ impl Interpreter {
 
     /// [`Self::resolve_parsed_token_candidates_in_pkg`] for a written
     /// `<subrule>` call: a dotted `<.name>` resolves without the body-lexical
-    /// rules, under its own memo key (see [`Self::spec_resolution_key`]).
+    /// rules, under its own memo key (see [`crate::runtime::regex::regex_token_resolve::spec_resolution_key`]).
     pub(super) fn resolve_parsed_spec_candidates_in_pkg(
         &mut self,
         spec: &NamedRegexLookupSpec,
         pkg: Symbol,
     ) -> Option<std::sync::Arc<TokenCandidates>> {
-        let (key, hide) = Self::spec_resolution_key(spec);
+        let (key, hide) = spec_resolution_key(spec);
         self.resolve_parsed_token_candidates_keyed(&spec.lookup_name, key, hide, pkg)
     }
 
-    /// The memo key a spec's candidates are cached under, and whether its
-    /// resolution hides the body-lexical rules. A dotted `<.name>` is a method
-    /// call in rakudo and never reaches a `my token name` (#22244), so once a
-    /// lexical rule exists it resolves apart from `<name>`, keyed by its
-    /// silent marker (a spelling no rule name produces).
-    // Cost: one relaxed load.
-    pub(super) fn spec_resolution_key(spec: &NamedRegexLookupSpec) -> (Symbol, bool) {
-        if spec.silent && crate::runtime::lexical_tokens::lexical_tokens_exist() {
-            (spec.silent_marker_sym, true)
-        } else {
-            (spec.lookup_sym, false)
-        }
-    }
 
     fn resolve_parsed_token_candidates_keyed(
         &mut self,
@@ -273,20 +260,6 @@ impl Interpreter {
         parsed
     }
 
-    /// Is `name` in `pkg` resolved by the argument-less memo
-    /// ([`PARSED_TOKEN_CANDIDATES`]) under the current token generation? Only a
-    /// fully static rule is, so a caller may keep a verdict derived from the
-    /// candidates exactly when this holds.
-    // Cost: O(1) expected (one hash probe).
-    pub(super) fn parsed_candidates_are_memoized(name_sym: Symbol, pkg: Symbol) -> bool {
-        let tok_gen =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
-        PARSED_TOKEN_CANDIDATES.with(|c| {
-            c.borrow()
-                .get(&(pkg, name_sym))
-                .is_some_and(|(cached_gen, _)| *cached_gen == tok_gen)
-        })
-    }
 
     /// Parsed candidates for a subrule reference: memoized fast path for the
     /// argument-less case, per-call resolution + parse otherwise (candidates
@@ -323,12 +296,12 @@ impl Interpreter {
         // value rather than a registry rule. That resolution reads the
         // caller's scope, so it runs ahead of — and never enters — the memos
         // below, which are keyed by name alone.
-        if Self::may_name_lexical_regex(spec)
+        if crate::runtime::regex::regex_lexical_ref::may_name_lexical_regex(spec)
             && let Some(hit) = self.lexical_regex_subrule_candidates(spec, pkg, arg_values)
         {
             return (hit, false);
         }
-        let (memo_sym, _) = Self::spec_resolution_key(spec);
+        let (memo_sym, _) = spec_resolution_key(spec);
         if arg_values.is_empty()
             && !self.argless_call_needs_binding(&spec.lookup_name, pkg)
             && let Some(hit) = self.resolve_parsed_spec_candidates_in_pkg(spec, pkg)
@@ -351,7 +324,7 @@ impl Interpreter {
                 } else {
                     'b'
                 });
-                Self::push_named_regex_arg_value(&mut fp, v);
+                push_named_regex_arg_value(&mut fp, v);
             }
             Some(fp)
         };
@@ -456,7 +429,7 @@ impl Interpreter {
             let (qual_pkg, token_name) = (qual_pkg.as_str(), token_name.as_str());
             let mut seen: std::collections::HashSet<String> = out
                 .iter()
-                .map(|d| Self::token_def_identity(&d.name.resolve(), token_name))
+                .map(|d| crate::runtime::resolution::token_def_identity(&d.name.resolve(), token_name))
                 .collect();
             for ancestor in self.types.mro_readonly(qual_pkg) {
                 if ancestor == qual_pkg {
@@ -557,7 +530,7 @@ impl Interpreter {
                 // Likewise the body: a constant one (the usual `token
                 // t($p) { … }`, whose body is the regex literal itself)
                 // evaluates to itself, anything else runs code.
-                if !Self::body_is_constant(&def.body) {
+                if !body_is_constant(&def.body) {
                     super::regex_arg_purity::note_opaque_read();
                 }
                 self.resolve_one_token_pattern_with_args(&def, arg_values, runtime_params.as_deref())
@@ -601,18 +574,6 @@ impl Interpreter {
         out
     }
 
-    /// True when `body` evaluates to a constant — every statement is a line
-    /// marker or a literal, so running it reads nothing. `Expr::Literal` is
-    /// exactly what the compiler turns into a `LoadConst`.
-    fn body_is_constant(body: &[crate::ast::Stmt]) -> bool {
-        body.iter().all(|stmt| {
-            matches!(
-                stmt,
-                crate::ast::Stmt::SetLine(..)
-                    | crate::ast::Stmt::Expr(crate::ast::Expr::Literal(_) | crate::ast::Expr::Host(_))
-            )
-        })
-    }
 
     /// One candidate of [`Self::resolve_token_patterns_with_args_in_pkg`]: bind
     /// the arguments over an isolated copy of the env
@@ -671,7 +632,7 @@ impl Interpreter {
                     _ => value.to_string_value(),
                 };
                 if let Some(names) = runtime_params {
-                    let sym_val = Self::extract_sym_adverb(&def.name.resolve());
+                    let sym_val = crate::runtime::regex::regex_resolve::extract_sym_adverb(&def.name.resolve());
                     out.push((
                         super::regex_rule_params::mark_rule_params(names, &pattern),
                         def.package,
@@ -700,7 +661,7 @@ impl Interpreter {
                     interp.bake_bound_params_into_regex_code_blocks(&pattern, &param_names);
                 let pattern = interp.interpolate_bound_regex_scalars(&pattern);
                 let instantiated = interp.bake_bound_params_into_regex_arguments(&pattern, &param_names);
-                let sym_val = Self::extract_sym_adverb(&def.name.resolve());
+                let sym_val = crate::runtime::regex::regex_resolve::extract_sym_adverb(&def.name.resolve());
                 out.push((instantiated, def.package, def.package, sym_val));
             }
             Ok(out)
@@ -735,7 +696,7 @@ impl Interpreter {
         arg_values: &[Value],
     ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
         let _hidden =
-            crate::runtime::lexical_tokens::hide_lexical_tokens(Self::spec_resolution_key(spec).1);
+            crate::runtime::lexical_tokens::hide_lexical_tokens(spec_resolution_key(spec).1);
         if arg_values.is_empty() && !self.argless_call_needs_binding(&spec.lookup_name, pkg) {
             let list = self.resolve_token_patterns_static_in_pkg(&spec.lookup_name, pkg);
             match self.narrow_protoless_static(&spec.lookup_name, pkg, &list) {
@@ -764,33 +725,77 @@ impl Interpreter {
             )
     }
 
-    /// [`Self::format_named_regex_arg_value`] appended to `out`, without the
-    /// intermediate `String` for the common integer argument
-    /// (`<block-node($indent)>`).
-    // Cost: O(r), r = the rendering's length.
-    fn push_named_regex_arg_value(out: &mut String, value: &Value) {
-        use std::fmt::Write;
-        match value.view() {
-            ValueView::Int(i) => {
-                let _ = write!(out, "{i}");
-            }
-            _ => out.push_str(&Self::format_named_regex_arg_value(value)),
-        }
-    }
 
-    pub(super) fn format_named_regex_arg_value(value: &Value) -> String {
-        match value.view() {
-            // Rendered back into the pattern text as `<rule("…")>` and
-            // re-parsed, so every interpolation trigger has to be escaped —
-            // not just the backslash and the closing quote.
-            ValueView::Str(s) => {
-                format!("\"{}\"", Self::escape_for_double_quoted(&s))
-            }
-            ValueView::Bool(true) => "True".to_string(),
-            ValueView::Bool(false) => "False".to_string(),
-            ValueView::Nil => "Nil".to_string(),
-            _ => value.to_string_value(),
+}
+
+/// The memo key a spec's candidates are cached under, and whether its
+/// resolution hides the body-lexical rules. A dotted `<.name>` is a method
+/// call in rakudo and never reaches a `my token name` (#22244), so once a
+/// lexical rule exists it resolves apart from `<name>`, keyed by its
+/// silent marker (a spelling no rule name produces).
+// Cost: one relaxed load.
+pub(super) fn spec_resolution_key(spec: &NamedRegexLookupSpec) -> (Symbol, bool) {
+    if spec.silent && crate::runtime::lexical_tokens::lexical_tokens_exist() {
+        (spec.silent_marker_sym, true)
+    } else {
+        (spec.lookup_sym, false)
+    }
+}
+
+/// Is `name` in `pkg` resolved by the argument-less memo
+/// ([`PARSED_TOKEN_CANDIDATES`]) under the current token generation? Only a
+/// fully static rule is, so a caller may keep a verdict derived from the
+/// candidates exactly when this holds.
+// Cost: O(1) expected (one hash probe).
+pub(super) fn parsed_candidates_are_memoized(name_sym: Symbol, pkg: Symbol) -> bool {
+    let tok_gen =
+        crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+    PARSED_TOKEN_CANDIDATES.with(|c| {
+        c.borrow()
+            .get(&(pkg, name_sym))
+            .is_some_and(|(cached_gen, _)| *cached_gen == tok_gen)
+    })
+}
+
+/// True when `body` evaluates to a constant — every statement is a line
+/// marker or a literal, so running it reads nothing. `Expr::Literal` is
+/// exactly what the compiler turns into a `LoadConst`.
+fn body_is_constant(body: &[crate::ast::Stmt]) -> bool {
+    body.iter().all(|stmt| {
+        matches!(
+            stmt,
+            crate::ast::Stmt::SetLine(..)
+                | crate::ast::Stmt::Expr(crate::ast::Expr::Literal(_) | crate::ast::Expr::Host(_))
+        )
+    })
+}
+
+/// [`format_named_regex_arg_value`] appended to `out`, without the
+/// intermediate `String` for the common integer argument
+/// (`<block-node($indent)>`).
+// Cost: O(r), r = the rendering's length.
+fn push_named_regex_arg_value(out: &mut String, value: &Value) {
+    use std::fmt::Write;
+    match value.view() {
+        ValueView::Int(i) => {
+            let _ = write!(out, "{i}");
         }
+        _ => out.push_str(&format_named_regex_arg_value(value)),
+    }
+}
+
+pub(super) fn format_named_regex_arg_value(value: &Value) -> String {
+    match value.view() {
+        // Rendered back into the pattern text as `<rule("…")>` and
+        // re-parsed, so every interpolation trigger has to be escaped —
+        // not just the backslash and the closing quote.
+        ValueView::Str(s) => {
+            format!("\"{}\"", crate::runtime::regex::regex_interpolate::escape_for_double_quoted(&s))
+        }
+        ValueView::Bool(true) => "True".to_string(),
+        ValueView::Bool(false) => "False".to_string(),
+        ValueView::Nil => "Nil".to_string(),
+        _ => value.to_string_value(),
     }
 }
 

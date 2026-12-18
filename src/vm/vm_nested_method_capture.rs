@@ -48,7 +48,7 @@ impl Interpreter {
             let type_keys: rustc_hash::FxHashSet<Symbol> = reads
                 .iter()
                 .filter(|sym| env.contains_key_sym(**sym))
-                .map(|sym| Interpreter::type_meta_key_for_sym(*sym))
+                .map(|sym| crate::runtime::runtime_var_meta::type_meta_key_for_sym(*sym))
                 .collect();
             env.retain(|sym, _| {
                 type_keys.contains(sym)

@@ -62,7 +62,7 @@ impl Interpreter {
             return None;
         }
         let i = idx_i as usize;
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // A scalar is keyed without its sigil; `@`/`%`/`&`/`\` names, `$_`,
         // `self`, twigils and system names are all excluded here.
         if var_name.starts_with(['@', '%', '&', '\\', '$'])
@@ -149,7 +149,7 @@ impl Interpreter {
             // Read the marker in place: `split_bind_index_marker` copies the
             // source names into a fresh `Vec<Option<String>>`, an allocation
             // per bind this lane exists to avoid.
-            let (value, source) = Self::peek_bind_index_marker(rhs)?;
+            let (value, source) = peek_bind_index_marker(rhs)?;
             if let ValueView::ContainerRef(cell) = value.view() {
                 // An element (or otherwise already promoted) source: the
                 // destination becomes that very container.
@@ -235,38 +235,36 @@ impl Interpreter {
         self.stack.push(Self::itemize_value(result));
         Some(Ok(()))
     }
+}
 
-    /// The bound value of a [`Self::bind_index_marker`] and its first
-    /// source's name (a non-empty `Str`), read without copying: the store
-    /// only ever consults the first source (`split_bind_index_marker`'s
-    /// callers). `None` for a value that is no marker or whose payload is not
-    /// the `[value, sources]` list the marker builds.
-    // Cost: O(1).
-    fn peek_bind_index_marker(val: &Value) -> Option<(Value, Option<Value>)> {
-        let payload = match val.view() {
-            ValueView::Pair(name, payload)
-                if name == super::vm_var_assign_ops::BIND_INDEX_MARKER =>
-            {
-                payload.clone()
-            }
-            ValueView::ValuePair(name, payload)
-                if name.as_str() == Some(super::vm_var_assign_ops::BIND_INDEX_MARKER) =>
-            {
-                payload.clone()
-            }
-            _ => return None,
-        };
-        let ValueView::Array(items, ..) = payload.view() else {
-            return None;
-        };
-        let value = items.first().cloned().unwrap_or(Value::NIL);
-        let source = match items.get(1).map(Value::view) {
-            Some(ValueView::Array(sources, ..)) => sources
-                .first()
-                .filter(|src| matches!(src.view(), ValueView::Str(s) if !s.is_empty()))
-                .cloned(),
-            _ => None,
-        };
-        Some((value, source))
-    }
+/// The bound value of a [`crate::vm::vm_var_assign_ops::bind_index_marker`] and its first
+/// source's name (a non-empty `Str`), read without copying: the store
+/// only ever consults the first source (`split_bind_index_marker`'s
+/// callers). `None` for a value that is no marker or whose payload is not
+/// the `[value, sources]` list the marker builds.
+// Cost: O(1).
+fn peek_bind_index_marker(val: &Value) -> Option<(Value, Option<Value>)> {
+    let payload = match val.view() {
+        ValueView::Pair(name, payload) if name == super::vm_var_assign_ops::BIND_INDEX_MARKER => {
+            payload.clone()
+        }
+        ValueView::ValuePair(name, payload)
+            if name.as_str() == Some(super::vm_var_assign_ops::BIND_INDEX_MARKER) =>
+        {
+            payload.clone()
+        }
+        _ => return None,
+    };
+    let ValueView::Array(items, ..) = payload.view() else {
+        return None;
+    };
+    let value = items.first().cloned().unwrap_or(Value::NIL);
+    let source = match items.get(1).map(Value::view) {
+        Some(ValueView::Array(sources, ..)) => sources
+            .first()
+            .filter(|src| matches!(src.view(), ValueView::Str(s) if !s.is_empty()))
+            .cloned(),
+        _ => None,
+    };
+    Some((value, source))
 }

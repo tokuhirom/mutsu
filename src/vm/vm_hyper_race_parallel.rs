@@ -13,20 +13,6 @@ type HyperBatchOut = (
 );
 
 impl Interpreter {
-    /// Worker count for a hyper/race op over `n` iterations: one worker per
-    /// item for tiny lists (so inter-item `await` still sees a peer thread),
-    /// otherwise `available_parallelism` (at least 1).
-    fn hyper_worker_degree(n: usize) -> usize {
-        if n == 0 {
-            return 1;
-        }
-        let cores = std::thread::available_parallelism()
-            .map(|c| c.get())
-            .unwrap_or(4)
-            .max(1);
-        n.min(cores)
-    }
-
     /// Give every plain scalar lexical the body of a threaded `for` names a
     /// shared cell before the batch threads copy the frame's locals
     /// (ADR-16595 rule 2). Without one each batch writes its own copy of the
@@ -123,7 +109,7 @@ impl Interpreter {
         }
         let arity = spec.arity.max(1) as usize;
         let n_iters = items.len().div_ceil(arity);
-        let degree = Self::hyper_worker_degree(n_iters);
+        let degree = hyper_worker_degree(n_iters);
         let iters_per_batch = n_iters.div_ceil(degree);
         let batch_size = iters_per_batch.saturating_mul(arity).max(arity);
         let batches: Vec<Vec<Value>> = items
@@ -259,7 +245,7 @@ impl Interpreter {
         let degree = if items.len() <= 64 {
             items.len()
         } else {
-            Self::hyper_worker_degree(items.len())
+            hyper_worker_degree(items.len())
         };
         let batch_size = match user_batch {
             Some(b) => usize::try_from(b).unwrap_or(1).max(1),
@@ -527,4 +513,18 @@ impl Interpreter {
         }
         Ok(results)
     }
+}
+
+/// Worker count for a hyper/race op over `n` iterations: one worker per
+/// item for tiny lists (so inter-item `await` still sees a peer thread),
+/// otherwise `available_parallelism` (at least 1).
+fn hyper_worker_degree(n: usize) -> usize {
+    if n == 0 {
+        return 1;
+    }
+    let cores = std::thread::available_parallelism()
+        .map(|c| c.get())
+        .unwrap_or(4)
+        .max(1);
+    n.min(cores)
 }

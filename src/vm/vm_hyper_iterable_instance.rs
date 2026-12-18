@@ -40,7 +40,7 @@ impl Interpreter {
     /// that does `Iterable`.
     // Cost: O(1), plus one `Iterable` type check for an instance.
     pub(super) fn hyper_operand_is_iterable(&mut self, operand: &Value) -> bool {
-        Self::is_listy(operand)
+        crate::vm::vm_hyper_ops::is_listy(operand)
             || (matches!(operand.view(), ValueView::Instance { .. })
                 && self.type_matches_value("Iterable", operand))
     }
@@ -78,7 +78,7 @@ impl Interpreter {
                 }
                 // A built-in list-like base (an `is Array` subclass, a `Buf`)
                 // sums the elements it stores, as its `.sum` does (#21479).
-                Ok(None) => Self::builtin_list_instance_items(only).and_then(|items| {
+                Ok(None) => builtin_list_instance_items(only).and_then(|items| {
                     crate::builtins::native_function(name_sym, &[Value::seq(items)])
                 }),
                 Err(e) => Some(Err(e)),
@@ -97,20 +97,20 @@ impl Interpreter {
         }
         crate::builtins::native_function(name_sym, &addends)
     }
+}
 
-    /// The elements an instance of a built-in list-like type stores: the
-    /// backing array of an `is Array` / `is List` subclass, the elements of a
-    /// `Buf`/`Blob`. `None` for any other value.
-    // Cost: O(n), n = elements copied out.
-    fn builtin_list_instance_items(value: &Value) -> Option<Vec<Value>> {
-        let ValueView::Instance { attributes, .. } = value.view() else {
-            return None;
-        };
-        if let Some(storage) = attributes.as_map().get(crate::symbol::wk::array_storage()) {
-            return Some(crate::runtime::utils::value_to_list(
-                &storage.deref_container(),
-            ));
-        }
-        crate::value::value_buf::buf_elems(&attributes)
+/// The elements an instance of a built-in list-like type stores: the
+/// backing array of an `is Array` / `is List` subclass, the elements of a
+/// `Buf`/`Blob`. `None` for any other value.
+// Cost: O(n), n = elements copied out.
+fn builtin_list_instance_items(value: &Value) -> Option<Vec<Value>> {
+    let ValueView::Instance { attributes, .. } = value.view() else {
+        return None;
+    };
+    if let Some(storage) = attributes.as_map().get(crate::symbol::wk::array_storage()) {
+        return Some(crate::runtime::utils::value_to_list(
+            &storage.deref_container(),
+        ));
     }
+    crate::value::value_buf::buf_elems(&attributes)
 }

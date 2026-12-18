@@ -27,13 +27,6 @@ use super::regex_helpers::NamedRegexLookupSpec;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// Could this subrule reference name a lexical Regex? `<&x…>` sets
-    /// `token_lookup`; `<&$x…>` additionally keeps the sigil on the name. A
-    /// pure string test, so the overwhelmingly common `<rule>` reference pays
-    /// nothing.
-    pub(super) fn may_name_lexical_regex(spec: &NamedRegexLookupSpec) -> bool {
-        spec.token_lookup || spec.lookup_name.starts_with(['$', '{'])
-    }
 
     /// The Regex value this reference resolves to, or `None` when it does not
     /// name a lexical Regex — or when a registry rule of the same name exists,
@@ -41,7 +34,7 @@ impl Interpreter {
     /// path. The single decision point: both the candidate resolution and the
     /// closure-scope install must agree on whether the lexical is in play.
     fn resolve_lexical_regex(&mut self, spec: &NamedRegexLookupSpec, pkg: Symbol) -> Option<Value> {
-        if !Self::may_name_lexical_regex(spec) {
+        if !may_name_lexical_regex(spec) {
             return None;
         }
         if spec.lookup_name.starts_with('{') {
@@ -94,7 +87,7 @@ impl Interpreter {
                 .cloned()
                 .or_else(|| self.regex_package_chain_var_fallback(lookup_name))?
                 .into_deref();
-            return Some(Self::interp_call_value(value, case));
+            return Some(crate::runtime::regex::regex_alias_var_call::interp_call_value(value, case));
         }
         let value = match self.env.get(&key) {
             Some(value) => value.clone().into_deref(),
@@ -160,7 +153,7 @@ impl Interpreter {
             ValueView::Str(s) => Some(Value::regex(s.to_string())),
             // `<x=@(@w)>` / `<x={ @w }>`: an array is an alternation of its
             // elements, each a pattern; an empty one never matches.
-            ValueView::Array(items, _) => Some(Value::regex(Self::alternation_pattern(
+            ValueView::Array(items, _) => Some(Value::regex(alternation_pattern(
                 items.iter().map(|elt| match elt.view() {
                     ValueView::Regex(pat) => pat.to_string(),
                     ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
@@ -171,23 +164,13 @@ impl Interpreter {
         }
     }
 
-    /// `[a|b|…]` over already-rendered patterns; `<!>` for none.
-    // Cost: O(total pattern length).
-    fn alternation_pattern(patterns: impl Iterator<Item = String>) -> String {
-        let patterns = patterns.collect::<Vec<_>>();
-        if patterns.is_empty() {
-            "<!>".to_string()
-        } else {
-            format!("[{}]", patterns.join("|"))
-        }
-    }
 
     /// Whether this reference actually resolves to a caller-scope Regex.
     /// Unqualified names are eligible for the lexical fallback because
     /// `my regex name` uses that spelling, but a normal package token/rule
     /// must still remain eligible for regex prefilter analysis.
     pub(super) fn lexical_regex_is_in_scope(&self, spec: &NamedRegexLookupSpec) -> bool {
-        Self::may_name_lexical_regex(spec)
+        may_name_lexical_regex(spec)
             && self
                 .lookup_lexical_regex(spec)
                 .is_some()
@@ -346,7 +329,26 @@ impl Interpreter {
             return None;
         }
         self.frame_lexical_regex(&spec.lookup_name)?;
-        let amp = Self::parse_named_regex_lookup_spec(&format!("&{}", spec.lookup_name));
+        let amp = crate::runtime::regex::regex_resolve::parse_named_regex_lookup_spec(&format!("&{}", spec.lookup_name));
         amp.token_lookup.then_some(amp)
+    }
+}
+
+/// Could this subrule reference name a lexical Regex? `<&x…>` sets
+/// `token_lookup`; `<&$x…>` additionally keeps the sigil on the name. A
+/// pure string test, so the overwhelmingly common `<rule>` reference pays
+/// nothing.
+pub(super) fn may_name_lexical_regex(spec: &NamedRegexLookupSpec) -> bool {
+    spec.token_lookup || spec.lookup_name.starts_with(['$', '{'])
+}
+
+/// `[a|b|…]` over already-rendered patterns; `<!>` for none.
+// Cost: O(total pattern length).
+fn alternation_pattern(patterns: impl Iterator<Item = String>) -> String {
+    let patterns = patterns.collect::<Vec<_>>();
+    if patterns.is_empty() {
+        "<!>".to_string()
+    } else {
+        format!("[{}]", patterns.join("|"))
     }
 }

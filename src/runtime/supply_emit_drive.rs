@@ -58,7 +58,7 @@ impl Interpreter {
         for action in actions {
             match action {
                 SupplierEmitAction::Call(tap, emitted, delay_seconds) => {
-                    Self::sleep_for_supply_delay(delay_seconds);
+                    crate::runtime::native_methods::sleep_for_supply_delay(delay_seconds);
                     self.call_supply_tap(tap, vec![emitted])?;
                 }
                 SupplierEmitAction::UniqueCheck {
@@ -120,7 +120,7 @@ impl Interpreter {
                     if let Some(dsid) = downstream_supplier_id {
                         self.handle_supply_forward(dsid, new_acc)?;
                     } else if !callback.is_nil() {
-                        Self::sleep_for_supply_delay(delay_seconds);
+                        crate::runtime::native_methods::sleep_for_supply_delay(delay_seconds);
                         self.call_supply_callback(callback, vec![new_acc])?;
                     }
                 }

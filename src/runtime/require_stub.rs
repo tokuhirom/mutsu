@@ -15,7 +15,7 @@ impl Interpreter {
     /// registers over it without a clash, and a failed load leaves it as the
     /// only trace of the name.
     pub(crate) fn declare_require_stub(&mut self, name: &str) {
-        if !Self::is_unresolved_symbol(&self.resolve_indirect_type_name(name)) {
+        if !is_unresolved_symbol(&self.resolve_indirect_type_name(name)) {
             return;
         }
         self.save_lexical_type_binding_for_scope_exit(name);
@@ -26,12 +26,13 @@ impl Interpreter {
         self.register_lexical_class(name.to_string());
     }
 
-    /// Whether `value` is the `Failure` `::('Name')` yields for a name that
-    /// resolves to nothing.
-    fn is_unresolved_symbol(value: &Value) -> bool {
-        matches!(
-            value.view(),
-            ValueView::Instance { class_name, .. } if crate::value::failure_class::is_failure_class(class_name)
-        )
-    }
+}
+
+/// Whether `value` is the `Failure` `::('Name')` yields for a name that
+/// resolves to nothing.
+fn is_unresolved_symbol(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Instance { class_name, .. } if crate::value::failure_class::is_failure_class(class_name)
+    )
 }

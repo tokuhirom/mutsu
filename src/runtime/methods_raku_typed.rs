@@ -57,7 +57,7 @@ impl Interpreter {
                     crate::builtins::methods_0arg::raku_repr::raku_value(v)
                 }
             }
-            let shape = Self::infer_array_shape(target).unwrap_or_default();
+            let shape = crate::runtime::methods_signature_shaped::infer_array_shape(target).unwrap_or_default();
             let shape_str = if shape.len() == 1 {
                 format!("{},", shape[0])
             } else {

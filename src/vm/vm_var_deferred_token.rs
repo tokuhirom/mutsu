@@ -3,7 +3,7 @@
 //! A `:=` bind (or a `return-rw` operand) that reaches a not-yet-existent hash
 //! key hands out a deferred `HashEntryRef` token instead of creating anything.
 //! This module holds the two halves that turn a subscript into a step on that
-//! token's path: [`Interpreter::deferred_path_step`], which classifies one
+//! token's path: [`crate::vm::vm_var_deferred_token::deferred_path_step`], which classifies one
 //! subscript, and [`Interpreter::try_deferred_token_index_assign`], which
 //! materializes a whole element assignment made through a variable that still
 //! holds a token.
@@ -74,7 +74,7 @@ impl Interpreter {
             // walk-create builds there.
             if *positional && matches!(idx.view(), ValueView::Sub(_)) {
                 idx = self.resolve_whatever_index_for_target(idx, None);
-                Self::index_to_usize(&idx)?;
+                crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)?;
             }
             // A slice / junction subscript names several elements at once; the
             // deferred path addresses exactly one.
@@ -93,7 +93,7 @@ impl Interpreter {
             ) {
                 return None;
             }
-            steps.push(Self::deferred_path_step(&idx, *positional));
+            steps.push(deferred_path_step(&idx, *positional));
         }
 
         // Extend the token's path by the whole chain and write through it: the
@@ -120,16 +120,6 @@ impl Interpreter {
         }
         self.stack.push(Self::itemize_value(raw_val));
         Some(Ok(()))
-    }
-
-    /// The array index a subscript addresses, when it is positional (`[...]`)
-    /// *and* the index converts to one. A positional subscript whose index is
-    /// not a usable position (a negative, a `Whatever`, a slice, a
-    /// `WhateverCode`) has no array slot to name, so it falls back to the
-    /// associative treatment the path had before steps were typed rather than
-    /// inventing an index.
-    pub(crate) fn positional_step(index: &Value, is_positional: bool) -> Option<usize> {
-        is_positional.then(|| Self::index_to_usize(index)).flatten()
     }
 
     /// `.AT-KEY(k)` on a missing element's DEFERRED vivification token
@@ -165,18 +155,27 @@ impl Interpreter {
             return None;
         }
         let mut extended_path = path.clone();
-        extended_path.push(Self::deferred_path_step(key, false));
+        extended_path.push(deferred_path_step(key, false));
         Some(Value::hash_entry_ref(root.clone(), extended_path))
     }
+}
 
-    /// The deferred-path step a subscript contributes.
-    pub(crate) fn deferred_path_step(
-        index: &Value,
-        is_positional: bool,
-    ) -> crate::value::EntryStep {
-        match Self::positional_step(index, is_positional) {
-            Some(i) => crate::value::EntryStep::Index(i),
-            None => crate::value::EntryStep::Key(Value::hash_key_encode(index)),
-        }
+/// The array index a subscript addresses, when it is positional (`[...]`)
+/// *and* the index converts to one. A positional subscript whose index is
+/// not a usable position (a negative, a `Whatever`, a slice, a
+/// `WhateverCode`) has no array slot to name, so it falls back to the
+/// associative treatment the path had before steps were typed rather than
+/// inventing an index.
+pub(crate) fn positional_step(index: &Value, is_positional: bool) -> Option<usize> {
+    is_positional
+        .then(|| crate::vm::vm_var_multidim_helpers::index_to_usize(index))
+        .flatten()
+}
+
+/// The deferred-path step a subscript contributes.
+pub(crate) fn deferred_path_step(index: &Value, is_positional: bool) -> crate::value::EntryStep {
+    match positional_step(index, is_positional) {
+        Some(i) => crate::value::EntryStep::Index(i),
+        None => crate::value::EntryStep::Key(Value::hash_key_encode(index)),
     }
 }

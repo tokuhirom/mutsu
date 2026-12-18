@@ -44,9 +44,12 @@ impl Interpreter {
             }
             // A `:=`-bound non-Scalar keeps its binding (see below, #21428),
             // read as `ItemizeVar` reads it (`itemize_var_reads_bound_decont`).
-            if let Some(current) = self.env().get(source).cloned().filter(|v| {
-                Self::binding_reads_bound_decont(v) && Self::given_source_holds(v, topic)
-            }) {
+            if let Some(current) = self
+                .env()
+                .get(source)
+                .cloned()
+                .filter(|v| Self::binding_reads_bound_decont(v) && given_source_holds(v, topic))
+            {
                 return Some(current);
             }
             if self.name_is_readonly_binding_for(source, crate::symbol::Symbol::lookup(source)) {
@@ -57,7 +60,7 @@ impl Interpreter {
             // shared cell in place (as `substr-rw` on a captured outer does).
             if !self
                 .get_env_with_main_alias(source)
-                .is_some_and(|v| Self::given_source_holds(&v, topic))
+                .is_some_and(|v| given_source_holds(&v, topic))
             {
                 return None;
             }
@@ -80,7 +83,7 @@ impl Interpreter {
         // topic takes that binding, so `my @a = $_` flattens it as it does
         // `$y` (#21428). Boxing it into a shared cell would make `$_` a
         // Scalar; the holder keeps the binding's own read-only refusal.
-        if Self::given_source_holds(&self.locals[slot as usize], topic)
+        if given_source_holds(&self.locals[slot as usize], topic)
             && Self::binding_reads_bound_decont(&self.locals[slot as usize])
         {
             return Some(self.locals[slot as usize].clone());
@@ -94,7 +97,7 @@ impl Interpreter {
             return None;
         }
         // The tag must describe this topic (see `given_source_holds`).
-        if !Self::given_source_holds(&self.locals[slot as usize], topic) {
+        if !given_source_holds(&self.locals[slot as usize], topic) {
             return None;
         }
         // A sigilless binding (`\o`) is a container exactly when its slot
@@ -111,27 +114,27 @@ impl Interpreter {
         let cell = self.capture_rw_arg_cell(code, source, topic.clone(), Some(slot));
         cell.is_container_ref().then_some(cell)
     }
+}
 
-    /// Whether the source variable's current content is the topic value
-    /// itself: the `TagContainerRef` names where the topic was read from, and
-    /// a tag that does not describe this topic (a Proxy, or a stale tag from
-    /// an earlier expression) must not redirect `$_` to that variable.
-    // Cost: O(1) for an identical allocation or immediate; a value type's
-    // structural comparison otherwise.
-    fn given_source_holds(current: &Value, topic: &Value) -> bool {
-        if current.is_proxy_value() {
-            return false;
-        }
-        let current = if current.is_container_ref() {
-            current.deref_container()
-        } else {
-            current.clone()
-        };
-        let topic = if topic.is_container_ref() {
-            topic.deref_container()
-        } else {
-            topic.clone()
-        };
-        current.same_binding(&topic) || crate::value::identity::values_identical(&current, &topic)
+/// Whether the source variable's current content is the topic value
+/// itself: the `TagContainerRef` names where the topic was read from, and
+/// a tag that does not describe this topic (a Proxy, or a stale tag from
+/// an earlier expression) must not redirect `$_` to that variable.
+// Cost: O(1) for an identical allocation or immediate; a value type's
+// structural comparison otherwise.
+fn given_source_holds(current: &Value, topic: &Value) -> bool {
+    if current.is_proxy_value() {
+        return false;
     }
+    let current = if current.is_container_ref() {
+        current.deref_container()
+    } else {
+        current.clone()
+    };
+    let topic = if topic.is_container_ref() {
+        topic.deref_container()
+    } else {
+        topic.clone()
+    };
+    current.same_binding(&topic) || crate::value::identity::values_identical(&current, &topic)
 }

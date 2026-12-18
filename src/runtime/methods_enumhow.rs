@@ -93,7 +93,7 @@ impl Interpreter {
         if self.types.is_how_enum(&name) {
             Ok(name)
         } else {
-            Err(Self::enum_how_method_missing(method, &args[0]))
+            Err(enum_how_method_missing(method, &args[0]))
         }
     }
 
@@ -102,7 +102,7 @@ impl Interpreter {
     // Cost: O(n), n = number of enum values.
     pub(crate) fn enum_how_enum_values(&mut self, first: &Value) -> Result<Value, RuntimeError> {
         let Some(members) = self.enum_how_value_list(first) else {
-            return Err(Self::enum_how_method_missing("enum_values", first));
+            return Err(enum_how_method_missing("enum_values", first));
         };
         let mut map = ValueMap::default();
         for member in &members {
@@ -138,7 +138,7 @@ impl Interpreter {
         value: &Value,
     ) -> Result<Value, RuntimeError> {
         let Some(members) = self.enum_how_value_list(first) else {
-            return Err(Self::enum_how_method_missing("enum_from_value", first));
+            return Err(enum_how_method_missing("enum_from_value", first));
         };
         let wanted = value.to_string_value();
         for member in members {
@@ -225,20 +225,21 @@ impl Interpreter {
     }
 
 
-    /// The error a non-enum HOW answers for an EnumHOW-only method. Raku
-    /// reports these as an unresolvable caller on the HOW itself (e.g.
-    /// `elems(Perl6::Metamodel::ClassHOW:D: C:U)`); mutsu reports the
-    /// equivalent missing-method error, naming the HOW that lacks it.
-    pub(crate) fn enum_how_method_missing(method: &str, type_value: &Value) -> RuntimeError {
-        let owner = match type_value.view() {
-            ValueView::Package(name) => name.resolve(),
-            _ => crate::runtime::utils::value_type_name(type_value).to_string(),
-        };
-        RuntimeError::new(format!(
-            "Cannot resolve caller {method}({owner}.HOW: {owner}); \
-             {method} is only defined on Metamodel::EnumHOW"
-        ))
-    }
+}
+
+/// The error a non-enum HOW answers for an EnumHOW-only method. Raku
+/// reports these as an unresolvable caller on the HOW itself (e.g.
+/// `elems(Perl6::Metamodel::ClassHOW:D: C:U)`); mutsu reports the
+/// equivalent missing-method error, naming the HOW that lacks it.
+pub(crate) fn enum_how_method_missing(method: &str, type_value: &Value) -> RuntimeError {
+    let owner = match type_value.view() {
+        ValueView::Package(name) => name.resolve(),
+        _ => crate::runtime::utils::value_type_name(type_value).to_string(),
+    };
+    RuntimeError::new(format!(
+        "Cannot resolve caller {method}({owner}.HOW: {owner}); \
+         {method} is only defined on Metamodel::EnumHOW"
+    ))
 }
 
 impl crate::runtime::type_state::TypeState {

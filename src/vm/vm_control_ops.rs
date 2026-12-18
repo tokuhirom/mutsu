@@ -22,99 +22,6 @@ pub(super) struct CStyleLoopSpec {
 }
 
 impl Interpreter {
-    pub(super) fn collect_loop_value(coll: &mut Vec<Value>, value: Value) {
-        match value.view() {
-            ValueView::Slip(items) => coll.extend(items.iter().cloned()),
-            _ => coll.push(value),
-        }
-    }
-
-    /// The value a caught `last` / `next` signal carries (v6.e's
-    /// `last VALUE` / `next VALUE`, `return_value`): the iteration's
-    /// contribution to a collecting loop's result. A plain `last` / `next`
-    /// carries none and contributes nothing.
-    // Cost: O(1) (O(k) for a Slip value, k = its elements).
-    pub(super) fn collect_loop_control_value(
-        collected: &mut Option<Vec<Value>>,
-        value: Option<Value>,
-    ) {
-        if let (Some(coll), Some(value)) = (collected.as_mut(), value) {
-            Self::collect_loop_value(coll, value);
-        }
-    }
-
-    /// `for` over a non-itemized Blob/Buf iterates its bytes (raku: a `Blob`
-    /// value, a `Blob:D`-typed param, or a `:=`-bound Blob yields its bytes).
-    /// Returns the byte items when `iterable` is such a Blob, else `None` (so
-    /// the caller falls back to `value_to_list`).
-    ///
-    /// Two shapes reach this point:
-    /// - a bare Blob value (`for Blob.new(...)`), possibly behind a
-    ///   `ContainerRef`;
-    /// - the compiler's `for $scalar` → `[$scalar]` wrap, a single-element
-    ///   `List`-kind array whose lone element is a Blob (this is how a Blob
-    ///   *param* — the MIME::Base64 case — arrives).
-    ///
-    /// mutsu has no itemization marker for Blobs, so an *itemized* Blob
-    /// (`my $b = Blob.new(...)`, `($blob,)`) is indistinguishable from a
-    /// non-itemized one and also expands here — a divergence from raku (should
-    /// be one item) that no roast Buf/Blob test exercises.
-    pub(super) fn for_blob_byte_items(iterable: &Value) -> Option<Vec<Value>> {
-        let deref = iterable.deref_container();
-        if let Some(bytes) = crate::runtime::Interpreter::buf_as_byte_items(&deref) {
-            return Some(bytes);
-        }
-        if let ValueView::Array(items, ArrayKind::List) = deref.view()
-            && items.len() == 1
-        {
-            let elem = items[0].deref_container();
-            return crate::runtime::Interpreter::buf_as_byte_items(&elem);
-        }
-        None
-    }
-
-    /// Expand a plain (non-itemized) `Hash` into the `Pair` items a `for %h`
-    /// loop iterates, but with each pair's value bound to an *eager*
-    /// `HashEntryRef` into the shared hash node (rather than a decontainerized
-    /// snapshot). Raku's hash-iteration pairs are live: a `%h{$p.key} = X` in
-    /// the loop body is observable through `$p.value` on a later read (zef's
-    /// `Zef::Config::parse-file` chains `%config{k} = $node.value.subst(...)`
-    /// this way). The ref reads the current node value on each access; hash
-    /// element writes mutate the same `Gc` node in place, so the read tracks
-    /// them. Falls back to the plain snapshot pairs (`typed_pair`) for an
-    /// itemized hash, which iterates as a single element.
-    pub(super) fn hash_live_pairs(
-        gc: &crate::gc::Gc<crate::value::HashData>,
-        itemized: bool,
-    ) -> Vec<Value> {
-        if itemized {
-            return vec![Value::hash_with_data_itemized(gc.clone(), true)];
-        }
-        // A bare-valued Hash (slurpy `*%_`, Match captures) and an immutable
-        // Map hold their values without Scalar containers, so the iteration
-        // Pair's value is the stored value itself, exactly as rakudo's
-        // `nqp::iterval` hands it out. A live `HashEntryRef` there reads as a
-        // container: `for %_ { for .value { ... } }` then iterated a Hash
-        // value once as an item instead of over its pairs (#19814). A slot
-        // that does hold a `:=`-bound cell keeps it, as it is a container.
-        if gc.bare_values || gc.declared_type.as_deref() == Some("Map") {
-            return gc
-                .iter()
-                .map(|(k, v)| Value::value_pair(gc.typed_key(k), v.clone()))
-                .collect();
-        }
-        // ADR-0021 I2: data-minted pairs default positional.
-        gc.keys()
-            .map(|k| {
-                let vref = Value::hash_entry_ref_eager(
-                    crate::value::EntryRoot::Hash(gc.clone()),
-                    vec![crate::value::EntryStep::Key(k.clone())],
-                );
-                Value::value_pair(gc.typed_key(k), vref)
-            })
-            .collect()
-    }
-
     pub(crate) fn control_signal_topic_value(signal: &RuntimeError) -> Option<Value> {
         // User-defined classes doing X::Control carry their original
         // exception instance. Surface it directly so CONTROL blocks see the
@@ -380,7 +287,8 @@ impl Interpreter {
                 let declared_record = |k: &Symbol| {
                     k.shadow_meta_subject().is_some_and(|subject| {
                         block_declared.contains(&subject)
-                            && Interpreter::type_meta_key_for_sym(subject) == *k
+                            && crate::runtime::runtime_var_meta::type_meta_key_for_sym(subject)
+                                == *k
                     })
                 };
                 for (k, v) in overlay.iter() {
@@ -462,7 +370,9 @@ impl Interpreter {
             // `exec_block_scope_op` already does for genuine `{ ... }`
             // blocks.
             self.env_mut()
-                .remove_sym(Interpreter::type_meta_key_for_sym(*sym));
+                .remove_sym(crate::runtime::runtime_var_meta::type_meta_key_for_sym(
+                    *sym,
+                ));
             for &idx in owned_slots {
                 if idx < self.locals.len() && code.local_sym(idx) == Some(*sym) {
                     self.locals[idx] = Value::NIL;
@@ -622,7 +532,8 @@ impl Interpreter {
         // A DESTROY exists: the body's scalars die at each iteration end
         // (`vm_loop_body_release`), which a native kernel would skip. The
         // condition's own declarations are enclosing-scoped and stay.
-        let release = Self::loop_body_release_slots(code, body_start, loop_end);
+        let release =
+            crate::vm::vm_loop_body_release::loop_body_release_slots(code, body_start, loop_end);
 
         // ADR-19288 D5: a loop of closed Int/Num arithmetic runs natively from
         // this iteration boundary on; a bail reruns its iteration from here.
@@ -775,7 +686,7 @@ impl Interpreter {
                         if let Some(ref mut coll) = collected
                             && self.stack.len() > stack_base
                         {
-                            Self::collect_loop_value(coll, self.stack.pop().unwrap());
+                            collect_loop_value(coll, self.stack.pop().unwrap());
                         }
                         self.stack.truncate(stack_base);
                         // Process pending DESTROY submethods at loop iteration boundaries,
@@ -794,7 +705,7 @@ impl Interpreter {
                         if let Some(ref mut coll) = collected
                             && let Some(v) = e.return_value.clone()
                         {
-                            Self::collect_loop_value(coll, v);
+                            collect_loop_value(coll, v);
                         }
                         if let Some(saved_topic) = &topic_before_body {
                             if let Some(v) = saved_topic.clone() {
@@ -805,7 +716,10 @@ impl Interpreter {
                         }
                         break 'body_redo;
                     }
-                    Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
+                    Err(e)
+                        if e.is_redo()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
+                    {
                         self.stack.truncate(stack_base);
                         if let Some(saved_topic) = &topic_before_body {
                             if let Some(v) = saved_topic.clone() {
@@ -820,26 +734,32 @@ impl Interpreter {
                         if e.is_leave
                             && e.leave_callable_id().is_none()
                             && e.leave_routine().is_none()
-                            && Self::label_matches(&e.label, &spec.label) =>
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
                     {
                         self.stack.truncate(stack_base);
                         if let Some(v) = e.return_value {
                             if let Some(ref mut coll) = collected {
-                                Self::collect_loop_value(coll, v);
+                                collect_loop_value(coll, v);
                             } else {
                                 self.env_mut().insert("_".to_string(), v);
                             }
                         }
                         break 'while_loop;
                     }
-                    Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
+                    Err(e)
+                        if e.is_last()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
+                    {
                         self.stack.truncate(stack_base);
-                        Self::collect_loop_control_value(&mut collected, e.return_value);
+                        collect_loop_control_value(&mut collected, e.return_value);
                         break 'while_loop;
                     }
-                    Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
+                    Err(e)
+                        if e.is_next()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
+                    {
                         self.stack.truncate(stack_base);
-                        Self::collect_loop_control_value(&mut collected, e.return_value);
+                        collect_loop_control_value(&mut collected, e.return_value);
                         if let Some(saved_topic) = &topic_before_body {
                             if let Some(v) = saved_topic.clone() {
                                 self.env_mut().insert("_".to_string(), v);
@@ -891,6 +811,96 @@ impl Interpreter {
         *ip = loop_end;
         Ok(())
     }
+}
+
+pub(super) fn collect_loop_value(coll: &mut Vec<Value>, value: Value) {
+    match value.view() {
+        ValueView::Slip(items) => coll.extend(items.iter().cloned()),
+        _ => coll.push(value),
+    }
+}
+
+/// The value a caught `last` / `next` signal carries (v6.e's
+/// `last VALUE` / `next VALUE`, `return_value`): the iteration's
+/// contribution to a collecting loop's result. A plain `last` / `next`
+/// carries none and contributes nothing.
+// Cost: O(1) (O(k) for a Slip value, k = its elements).
+pub(super) fn collect_loop_control_value(collected: &mut Option<Vec<Value>>, value: Option<Value>) {
+    if let (Some(coll), Some(value)) = (collected.as_mut(), value) {
+        collect_loop_value(coll, value);
+    }
+}
+
+/// `for` over a non-itemized Blob/Buf iterates its bytes (raku: a `Blob`
+/// value, a `Blob:D`-typed param, or a `:=`-bound Blob yields its bytes).
+/// Returns the byte items when `iterable` is such a Blob, else `None` (so
+/// the caller falls back to `value_to_list`).
+///
+/// Two shapes reach this point:
+/// - a bare Blob value (`for Blob.new(...)`), possibly behind a
+///   `ContainerRef`;
+/// - the compiler's `for $scalar` → `[$scalar]` wrap, a single-element
+///   `List`-kind array whose lone element is a Blob (this is how a Blob
+///   *param* — the MIME::Base64 case — arrives).
+///
+/// mutsu has no itemization marker for Blobs, so an *itemized* Blob
+/// (`my $b = Blob.new(...)`, `($blob,)`) is indistinguishable from a
+/// non-itemized one and also expands here — a divergence from raku (should
+/// be one item) that no roast Buf/Blob test exercises.
+pub(super) fn for_blob_byte_items(iterable: &Value) -> Option<Vec<Value>> {
+    let deref = iterable.deref_container();
+    if let Some(bytes) = crate::runtime::Interpreter::buf_as_byte_items(&deref) {
+        return Some(bytes);
+    }
+    if let ValueView::Array(items, ArrayKind::List) = deref.view()
+        && items.len() == 1
+    {
+        let elem = items[0].deref_container();
+        return crate::runtime::Interpreter::buf_as_byte_items(&elem);
+    }
+    None
+}
+
+/// Expand a plain (non-itemized) `Hash` into the `Pair` items a `for %h`
+/// loop iterates, but with each pair's value bound to an *eager*
+/// `HashEntryRef` into the shared hash node (rather than a decontainerized
+/// snapshot). Raku's hash-iteration pairs are live: a `%h{$p.key} = X` in
+/// the loop body is observable through `$p.value` on a later read (zef's
+/// `Zef::Config::parse-file` chains `%config{k} = $node.value.subst(...)`
+/// this way). The ref reads the current node value on each access; hash
+/// element writes mutate the same `Gc` node in place, so the read tracks
+/// them. Falls back to the plain snapshot pairs (`typed_pair`) for an
+/// itemized hash, which iterates as a single element.
+pub(super) fn hash_live_pairs(
+    gc: &crate::gc::Gc<crate::value::HashData>,
+    itemized: bool,
+) -> Vec<Value> {
+    if itemized {
+        return vec![Value::hash_with_data_itemized(gc.clone(), true)];
+    }
+    // A bare-valued Hash (slurpy `*%_`, Match captures) and an immutable
+    // Map hold their values without Scalar containers, so the iteration
+    // Pair's value is the stored value itself, exactly as rakudo's
+    // `nqp::iterval` hands it out. A live `HashEntryRef` there reads as a
+    // container: `for %_ { for .value { ... } }` then iterated a Hash
+    // value once as an item instead of over its pairs (#19814). A slot
+    // that does hold a `:=`-bound cell keeps it, as it is a container.
+    if gc.bare_values || gc.declared_type.as_deref() == Some("Map") {
+        return gc
+            .iter()
+            .map(|(k, v)| Value::value_pair(gc.typed_key(k), v.clone()))
+            .collect();
+    }
+    // ADR-0021 I2: data-minted pairs default positional.
+    gc.keys()
+        .map(|k| {
+            let vref = Value::hash_entry_ref_eager(
+                crate::value::EntryRoot::Hash(gc.clone()),
+                vec![crate::value::EntryStep::Key(k.clone())],
+            );
+            Value::value_pair(gc.typed_key(k), vref)
+        })
+        .collect()
 }
 
 impl crate::runtime::async_state::AsyncState {

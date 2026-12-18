@@ -239,7 +239,7 @@ impl Interpreter {
             // An imported type name or enum value is the same object on every
             // run. Any other env alias the import wrote (an exported variable,
             // a term, a `&name` hook value) is not replayed.
-            if !Self::replayable_import_value(&value) {
+            if !replayable_import_value(&value) {
                 return None;
             }
             let noted = self.env_key_imported_here(key);
@@ -288,16 +288,6 @@ impl Interpreter {
         })
     }
 
-    /// Whether an imported env binding to `value` is the same on every run
-    /// of the `use`: a type object (a class, role, subset or package), a
-    /// parametric role or an enum value.
-    // Cost: O(1).
-    fn replayable_import_value(value: &Value) -> bool {
-        matches!(
-            value.view(),
-            ValueView::Package(_) | ValueView::Enum { .. } | ValueView::ParametricRole { .. }
-        )
-    }
 
     /// Replay the recorded effects of the `use` filling set `id` instead of
     /// importing again. `false`, having done nothing, without a record or
@@ -381,4 +371,15 @@ impl Interpreter {
         }
         true
     }
+}
+
+/// Whether an imported env binding to `value` is the same on every run
+/// of the `use`: a type object (a class, role, subset or package), a
+/// parametric role or an enum value.
+// Cost: O(1).
+fn replayable_import_value(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Package(_) | ValueView::Enum { .. } | ValueView::ParametricRole { .. }
+    )
 }

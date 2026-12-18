@@ -78,7 +78,7 @@ impl Interpreter {
                     f.name.resolve()
                 }
             });
-        Err(Self::no_dispatcher_error(
+        Err(crate::runtime::builtins_dispatch_next::no_dispatcher_error(
             routine.as_deref().unwrap_or("<unit>"),
         ))
     }

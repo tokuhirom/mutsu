@@ -30,7 +30,7 @@ impl Interpreter {
             .cloned()
             .expect("method_decls misaligned with class body walk");
         self.validate_private_access_in_stmts(cx.name, &decl.body, &cx.type_aliases)?;
-        Self::validate_attr_declared_in_class(&cx.attr_ctx(), &decl.body)?;
+        crate::runtime::registration_class_attr::validate_attr_declared_in_class(&cx.attr_ctx(), &decl.body)?;
         let deprecated_message = self.declared_deprecated_message(
             decl.deprecated_message.as_ref(),
             &decl.custom_traits,
@@ -45,7 +45,7 @@ impl Interpreter {
                     if pd.name.starts_with('!') && pd.name != "!" {
                         let attr_name = &pd.name[1..]; // strip '!'
                         if !cx.class_own_attrs.contains(attr_name) {
-                            let err = Self::undeclared_attr_error(&cx.attr_ctx(), attr_name, "!");
+                            let err = crate::runtime::registration_class_attr::undeclared_attr_error(&cx.attr_ctx(), attr_name, "!");
                             self.set_current_package(cx.saved_package.clone());
                             self.env = cx.saved_env.clone();
                             return Err(err);
@@ -425,7 +425,7 @@ impl Interpreter {
                 is_raw: decl.is_raw,
                 declarator: crate::ast::RoutineDeclarator::Method,
                 empty_sig: false,
-                is_stub: Self::is_stub_routine_body(&decl.body),
+                is_stub: crate::runtime::registration::is_stub_routine_body(&decl.body),
                 return_type: None,
                 is_default: decl.is_default_candidate,
                 deprecated_message: None,
@@ -471,7 +471,7 @@ impl Interpreter {
                 is_raw: decl.is_raw,
                 declarator: crate::ast::RoutineDeclarator::Method,
                 empty_sig: false,
-                is_stub: Self::is_stub_routine_body(&decl.body),
+                is_stub: crate::runtime::registration::is_stub_routine_body(&decl.body),
                 return_type: None,
                 is_default: decl.is_default_candidate,
                 deprecated_message: None,

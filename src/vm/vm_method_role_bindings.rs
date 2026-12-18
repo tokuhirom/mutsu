@@ -107,7 +107,7 @@ impl Interpreter {
             let memo = self.method_role_bindings(owner_class, receiver_class_name);
             let own = method_def.role_binding_syms();
             if (own.is_some() || method_def.role_param_bindings.is_none())
-                && Self::role_bindings_unobservable(
+                && crate::vm::vm_role_binding_observers::role_bindings_unobservable(
                     method_def,
                     cc,
                     memo.pairs

@@ -5,20 +5,7 @@ use super::state::*;
 use crate::value::AttrMap;
 
 impl Interpreter {
-    /// The id of a TCP connection's stream, `None` for a UDP socket.
-    // Cost: O(1).
-    fn async_conn_id(attributes: &AttrMap) -> Option<u64> {
-        attributes
-            .get("conn-id")
-            .and_then(|v| v.as_int().map(|i| i as u64))
-    }
 
-    /// Whether an `IO::Socket::Async` receiver is a UDP socket (made by
-    /// `bind-udp` / `udp`).
-    // Cost: O(1).
-    pub(crate) fn async_socket_is_udp(attributes: &AttrMap) -> bool {
-        attributes.get("is-udp").and_then(Value::as_bool) == Some(true)
-    }
 
     /// `IO::Socket::Async.native-descriptor`: the OS-level file descriptor of
     /// the underlying TCP stream, used by NativeCall consumers
@@ -26,7 +13,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn async_socket_native_descriptor(attributes: &AttrMap) -> Value {
         #[cfg(unix)]
-        if let Some(id) = Self::async_conn_id(attributes)
+        if let Some(id) = async_conn_id(attributes)
             && let Some(stream) = get_tcp_stream(id)
             && let Ok(s) = stream.lock()
         {
@@ -41,9 +28,9 @@ impl Interpreter {
     /// `IO::Socket::Async.close`.
     // Cost: O(1), plus O(s) for a UDP socket, s = its supplies.
     pub(crate) fn async_socket_close(&mut self, attributes: &AttrMap) -> Value {
-        if Self::async_socket_is_udp(attributes) {
+        if async_socket_is_udp(attributes) {
             self.udp_socket_close(attributes);
-        } else if let Some(id) = Self::async_conn_id(attributes) {
+        } else if let Some(id) = async_conn_id(attributes) {
             if let Some(stream) = get_tcp_stream(id)
                 && let Ok(s) = stream.lock()
             {
@@ -61,10 +48,10 @@ impl Interpreter {
         attributes: &AttrMap,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if Self::async_socket_is_udp(attributes) {
+        if async_socket_is_udp(attributes) {
             return self.udp_socket_supply(attributes, args);
         }
-        self.async_socket_supply_real_tcp(Self::async_conn_id(attributes), args, attributes)
+        self.async_socket_supply_real_tcp(async_conn_id(attributes), args, attributes)
     }
 
     /// `IO::Socket::Async.write($buf)` / `.print($str)` on a TCP connection.
@@ -76,25 +63,15 @@ impl Interpreter {
         text: bool,
     ) -> Result<Value, RuntimeError> {
         let method = if text { "print" } else { "write" };
-        if Self::async_socket_is_udp(attributes) {
+        if async_socket_is_udp(attributes) {
             return Err(crate::runtime::did_you_mean::method_not_found(
                 method,
                 "IO::Socket::Async",
             ));
         }
-        self.async_socket_write_real_tcp(Self::async_conn_id(attributes), method, args, attributes)
+        self.async_socket_write_real_tcp(async_conn_id(attributes), method, args, attributes)
     }
 
-    /// The socket's text encoding: `.Supply(:enc(...))` / `.print(:enc(...))`
-    /// wins over the `:enc` the socket was created with, which defaults to
-    /// UTF-8.
-    fn socket_encoding(args: &[Value], attributes: &AttrMap) -> String {
-        Self::named_value(args, "enc")
-            .map(|v| v.to_string_value())
-            .or_else(|| attributes.get("enc").map(Value::to_string_value))
-            .unwrap_or_else(|| "utf-8".to_string())
-            .to_lowercase()
-    }
 
     fn async_socket_supply_real_tcp(
         &mut self,
@@ -106,8 +83,8 @@ impl Interpreter {
         // `.Supply(:bin)` must emit `Buf[uint8]` chunks (raw bytes), not decoded
         // `Str`. This is the exact point HTTP::Server::Tiny's handler needs: it
         // feeds the emitted value to `parse-http-request`, which expects a Blob.
-        let is_bin = Self::named_bool(args, "bin");
-        let enc = Self::socket_encoding(args, attributes);
+        let is_bin = crate::runtime::call_helpers::named_bool(args, "bin");
+        let enc = socket_encoding(args, attributes);
         let supply_id = next_supply_id();
         let (tx, rx) = super::supply_channel::supply_event_channel();
         // A connection's read Supply is NOT a broadcast point: rakudo hands
@@ -151,7 +128,7 @@ impl Interpreter {
                 get_tcp_stream(id).ok_or_else(|| RuntimeError::new("TCP stream not found"))?;
             let bytes = if method == "write" {
                 args.last()
-                    .and_then(Self::extract_bytes)
+                    .and_then(crate::runtime::native_methods::socket_helpers::extract_bytes)
                     .unwrap_or_else(|| {
                         args.last()
                             .map(Value::to_string_value)
@@ -165,7 +142,7 @@ impl Interpreter {
                     .unwrap_or_default();
                 // `.print` encodes with the socket's `:enc`, so a latin-1 socket
                 // puts one byte per codepoint on the wire rather than UTF-8.
-                let enc = Self::socket_encoding(args, attributes);
+                let enc = socket_encoding(args, attributes);
                 if enc == "utf-8" || enc == "utf8" {
                     text.into_bytes()
                 } else {
@@ -173,7 +150,7 @@ impl Interpreter {
                 }
             };
             if bytes.is_empty() {
-                return Ok(Self::async_socket_kept(Value::TRUE));
+                return Ok(crate::runtime::native_methods::socket_async::async_socket_kept(Value::TRUE));
             }
             let mut stream = stream_arc
                 .lock()
@@ -185,16 +162,42 @@ impl Interpreter {
             stream
                 .flush()
                 .map_err(|e| RuntimeError::new(format!("flush failed: {}", e)))?;
-            Ok(Self::async_socket_kept(Value::TRUE))
+            Ok(crate::runtime::native_methods::socket_async::async_socket_kept(Value::TRUE))
         })();
         match result {
             Ok(v) => promise.keep(v, String::new(), String::new()),
             Err(e) => promise.keep(
-                Self::async_socket_broken(Value::str(e.message.into_owned())),
+                crate::runtime::native_methods::socket_async::async_socket_broken(Value::str(e.message.into_owned())),
                 String::new(),
                 String::new(),
             ),
         }
         Ok(Value::promise(promise))
     }
+}
+
+/// The id of a TCP connection's stream, `None` for a UDP socket.
+// Cost: O(1).
+fn async_conn_id(attributes: &AttrMap) -> Option<u64> {
+    attributes
+        .get("conn-id")
+        .and_then(|v| v.as_int().map(|i| i as u64))
+}
+
+/// Whether an `IO::Socket::Async` receiver is a UDP socket (made by
+/// `bind-udp` / `udp`).
+// Cost: O(1).
+pub(crate) fn async_socket_is_udp(attributes: &AttrMap) -> bool {
+    attributes.get("is-udp").and_then(Value::as_bool) == Some(true)
+}
+
+/// The socket's text encoding: `.Supply(:enc(...))` / `.print(:enc(...))`
+/// wins over the `:enc` the socket was created with, which defaults to
+/// UTF-8.
+fn socket_encoding(args: &[Value], attributes: &AttrMap) -> String {
+    crate::runtime::call_helpers::named_value(args, "enc")
+        .map(|v| v.to_string_value())
+        .or_else(|| attributes.get("enc").map(Value::to_string_value))
+        .unwrap_or_else(|| "utf-8".to_string())
+        .to_lowercase()
 }

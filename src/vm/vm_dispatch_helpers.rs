@@ -25,10 +25,10 @@ impl Interpreter {
         // operand still wins first, as it does for the numeric family.
         let canonical = op.canonical();
         if Self::is_comparison_family_op(canonical) {
-            if Self::value_needs_stringy_bridge(left)
-                || Self::value_needs_stringy_bridge(right)
-                || Self::value_needs_numeric_bridge(left)
-                || Self::value_needs_numeric_bridge(right)
+            if value_needs_stringy_bridge(left)
+                || value_needs_stringy_bridge(right)
+                || value_needs_numeric_bridge(left)
+                || value_needs_numeric_bridge(right)
             {
                 let infix_name = format!("infix:<{canonical}>");
                 if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
@@ -82,7 +82,7 @@ impl Interpreter {
         // wins first, mirroring the `reduction_op_is_numeric` bridge below —
         // `num_eq_values` et al. know nothing about user-declared candidates.
         if matches!(normalized_op, "==" | "!=" | "<" | ">" | "<=" | ">=" | "<=>") {
-            if Self::value_needs_numeric_bridge(left) || Self::value_needs_numeric_bridge(right) {
+            if value_needs_numeric_bridge(left) || value_needs_numeric_bridge(right) {
                 let infix_name = format!("infix:<{}>", normalized_op);
                 if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
                     return Ok(v);
@@ -170,7 +170,7 @@ impl Interpreter {
         // `coerce_numeric_bridge_value`'s decont: an aliased cell numified to
         // `0` rather than reading through to the value it holds.
         if Interpreter::reduction_op_is_numeric(normalized_op)
-            && (Self::value_needs_numeric_bridge(left) || Self::value_needs_numeric_bridge(right))
+            && (value_needs_numeric_bridge(left) || value_needs_numeric_bridge(right))
         {
             let infix_name = format!("infix:<{}>", normalized_op);
             if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
@@ -185,7 +185,7 @@ impl Interpreter {
         // the operand's user `Stringy`/`Str` through `coerce_stringy_operand`.
         // As above, a user `infix:<op>` candidate wins over the coercion.
         if Interpreter::reduction_op_is_stringy(normalized_op)
-            && (Self::value_needs_stringy_bridge(left) || Self::value_needs_stringy_bridge(right))
+            && (value_needs_stringy_bridge(left) || value_needs_stringy_bridge(right))
         {
             let infix_name = format!("infix:<{}>", normalized_op);
             if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
@@ -204,7 +204,7 @@ impl Interpreter {
         // the right operand is a repeat COUNT and must stay numeric, so unlike
         // the symmetric string ops above it must NOT be coerced. Mirrors
         // `exec_string_repeat_op` / `call_repeat_infix`.
-        if normalized_op == "x" && Self::value_needs_stringy_bridge(left) {
+        if normalized_op == "x" && value_needs_stringy_bridge(left) {
             let infix_name = "infix:<x>";
             if let Some(v) = self.try_user_infix(infix_name, left, right)? {
                 return Ok(v);
@@ -336,28 +336,6 @@ impl Interpreter {
         r
     }
 
-    /// Whether `coerce_numeric_bridge_value` would do anything to this operand
-    /// — i.e. whether it is an object that must be numified through a method
-    /// (`Numeric`/`Bridge`, or a `Match`'s matched text) or a container cell
-    /// that must be read through first. Every other operand (the hot
-    /// `Int`/`Num`/`Rat` path) the bridge hands straight back.
-    pub(super) fn value_needs_numeric_bridge(value: &Value) -> bool {
-        matches!(
-            value.view(),
-            ValueView::Instance { .. } | ValueView::ContainerRef(_) | ValueView::Package(_)
-        )
-    }
-
-    /// The string-context counterpart: an object whose class may define a user
-    /// `Stringy`/`Str`. `coerce_stringy_operand` hands every other shape back
-    /// untouched, so there is nothing to gain by routing them through it.
-    pub(super) fn value_needs_stringy_bridge(value: &Value) -> bool {
-        matches!(
-            value.view(),
-            ValueView::Instance { .. } | ValueView::Package(_)
-        )
-    }
-
     pub(super) fn coerce_numeric_bridge_pair(
         &mut self,
         left: Value,
@@ -388,12 +366,12 @@ impl Interpreter {
             if left_real {
                 l
             } else {
-                Self::bridge_builtin_numeric(l)
+                bridge_builtin_numeric(l)
             },
             if right_real {
                 r
             } else {
-                Self::bridge_builtin_numeric(r)
+                bridge_builtin_numeric(r)
             },
         ))
     }
@@ -453,21 +431,6 @@ impl Interpreter {
             && !Self::is_buf_value(value)
             && value.match_str_value().is_none()
             && self.type_matches_value("Real", value)
-    }
-
-    /// `Real.Bridge` for the built-in numeric types is `self.Num`; `Num.Bridge`
-    /// is `self`. Anything that is not a built-in real number is handed back
-    /// untouched (it has already been through the operand bridge).
-    fn bridge_builtin_numeric(value: Value) -> Value {
-        match value.view() {
-            ValueView::Int(_)
-            | ValueView::BigInt(_)
-            | ValueView::Rat(..)
-            | ValueView::FatRat(..)
-            | ValueView::BigRat(..)
-            | ValueView::Bool(_) => Value::num(value.to_f64()),
-            _ => value,
-        }
     }
 
     /// Like [`Self::coerce_numeric_bridge_pair`], but a non-numeric string
@@ -1539,5 +1502,42 @@ impl Interpreter {
         }
         let normalized_op = if op == "\u{2218}" { "o" } else { op };
         Interpreter::apply_reduction_op(normalized_op, &left, &right)
+    }
+}
+
+/// Whether `coerce_numeric_bridge_value` would do anything to this operand
+/// — i.e. whether it is an object that must be numified through a method
+/// (`Numeric`/`Bridge`, or a `Match`'s matched text) or a container cell
+/// that must be read through first. Every other operand (the hot
+/// `Int`/`Num`/`Rat` path) the bridge hands straight back.
+pub(super) fn value_needs_numeric_bridge(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Instance { .. } | ValueView::ContainerRef(_) | ValueView::Package(_)
+    )
+}
+
+/// The string-context counterpart: an object whose class may define a user
+/// `Stringy`/`Str`. `coerce_stringy_operand` hands every other shape back
+/// untouched, so there is nothing to gain by routing them through it.
+pub(super) fn value_needs_stringy_bridge(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Instance { .. } | ValueView::Package(_)
+    )
+}
+
+/// `Real.Bridge` for the built-in numeric types is `self.Num`; `Num.Bridge`
+/// is `self`. Anything that is not a built-in real number is handed back
+/// untouched (it has already been through the operand bridge).
+fn bridge_builtin_numeric(value: Value) -> Value {
+    match value.view() {
+        ValueView::Int(_)
+        | ValueView::BigInt(_)
+        | ValueView::Rat(..)
+        | ValueView::FatRat(..)
+        | ValueView::BigRat(..)
+        | ValueView::Bool(_) => Value::num(value.to_f64()),
+        _ => value,
     }
 }

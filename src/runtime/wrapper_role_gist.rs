@@ -87,60 +87,8 @@ fn role_mixin_keys(role: &str) -> [String; 3] {
 }
 
 impl Interpreter {
-    /// The wrapper role composed into `target` most recently (the outermost
-    /// rethrow), or `None` when it carries none of them. The `gist` row that
-    /// reaches [`Self::wrapper_role_gist`] was found like any mixed-in
-    /// role's (`method_table::mixin_role_owners_of`); this picks the wrapper
-    /// among the roles for the header and the peeled-back base.
-    fn outermost_wrapper_role(target: &Value) -> Option<&'static WrapperRole> {
-        let ValueView::Mixin(_, mixins) = target.view() else {
-            return None;
-        };
-        WRAPPER_ROLES
-            .iter()
-            .filter(|w| mixins.contains_key(&MetaNs::Role.owned_key_for_str(w.role)))
-            .max_by_key(|w| {
-                mixins
-                    .get(&MetaNs::RoleSeq.owned_key_for_str(w.role))
-                    .and_then(Value::as_int)
-                    .unwrap_or(0)
-            })
-    }
 
-    /// The same value with `wrapper`'s role (and its attribute) peeled back
-    /// off. Any *other* mixed-in role is kept -- only this one is removed, so
-    /// the re-dispatch below is `callsame()` rather than "drop every mixin".
-    fn wrapper_mixin_base(target: &Value, wrapper: &WrapperRole) -> Option<Value> {
-        let ValueView::Mixin(inner, mixins) = target.view() else {
-            return None;
-        };
-        let mut remaining = (**mixins).clone();
-        for k in &role_mixin_keys(wrapper.role) {
-            remaining.remove(k);
-        }
-        if let Some(attr) = wrapper.header_backtrace_attr {
-            remaining.remove(&MetaNs::Attr.owned_key_for_str(attr));
-        }
-        let inner = inner.as_ref().clone();
-        Some(if remaining.is_empty() {
-            inner
-        } else {
-            Value::mixin_with_state(inner, remaining)
-        })
-    }
 
-    /// The `.text` of the `Backtrace` held in a mixin's role attribute.
-    fn mixin_attr_backtrace_text(target: &Value, attr: &str) -> Option<String> {
-        let ValueView::Mixin(_, mixins) = target.view() else {
-            return None;
-        };
-        let bt = mixins.get(&MetaNs::Attr.owned_key_for_str(attr))?;
-        let ValueView::Instance { attributes, .. } = bt.view() else {
-            return None;
-        };
-        let text = attributes.as_map().get("text")?.to_string_value();
-        (!text.is_empty()).then_some(text)
-    }
 
     /// `.gist` for an exception carrying a wrapper role, or `None` when
     /// `target` carries none (the ordinary dispatch path applies).
@@ -148,8 +96,8 @@ impl Interpreter {
         &mut self,
         target: &Value,
     ) -> Option<Result<Value, RuntimeError>> {
-        let wrapper = Self::outermost_wrapper_role(target)?;
-        let base = Self::wrapper_mixin_base(target, wrapper)?;
+        let wrapper = outermost_wrapper_role(target)?;
+        let base = wrapper_mixin_base(target, wrapper)?;
         // Rakudo's `callsame()`. The peeled value no longer carries this
         // role, so this cannot recurse back into the same wrapper.
         // TODO: compile to bytecode -- `callsame` into the base exception's
@@ -160,7 +108,7 @@ impl Interpreter {
         };
         let header_bt = wrapper
             .header_backtrace_attr
-            .and_then(|attr| Self::mixin_attr_backtrace_text(target, attr))
+            .and_then(|attr| mixin_attr_backtrace_text(target, attr))
             .or_else(|| Self::exception_backtrace_text(target));
         Some(Ok(Value::str(render_wrapper_gist(
             wrapper,
@@ -168,6 +116,61 @@ impl Interpreter {
             &inner,
         ))))
     }
+}
+
+/// The wrapper role composed into `target` most recently (the outermost
+/// rethrow), or `None` when it carries none of them. The `gist` row that
+/// reaches [`crate::runtime::Interpreter::wrapper_role_gist`] was found like any mixed-in
+/// role's (`method_table::mixin_role_owners_of`); this picks the wrapper
+/// among the roles for the header and the peeled-back base.
+fn outermost_wrapper_role(target: &Value) -> Option<&'static WrapperRole> {
+    let ValueView::Mixin(_, mixins) = target.view() else {
+        return None;
+    };
+    WRAPPER_ROLES
+        .iter()
+        .filter(|w| mixins.contains_key(&MetaNs::Role.owned_key_for_str(w.role)))
+        .max_by_key(|w| {
+            mixins
+                .get(&MetaNs::RoleSeq.owned_key_for_str(w.role))
+                .and_then(Value::as_int)
+                .unwrap_or(0)
+        })
+}
+
+/// The same value with `wrapper`'s role (and its attribute) peeled back
+/// off. Any *other* mixed-in role is kept -- only this one is removed, so
+/// the re-dispatch below is `callsame()` rather than "drop every mixin".
+fn wrapper_mixin_base(target: &Value, wrapper: &WrapperRole) -> Option<Value> {
+    let ValueView::Mixin(inner, mixins) = target.view() else {
+        return None;
+    };
+    let mut remaining = (**mixins).clone();
+    for k in &role_mixin_keys(wrapper.role) {
+        remaining.remove(k);
+    }
+    if let Some(attr) = wrapper.header_backtrace_attr {
+        remaining.remove(&MetaNs::Attr.owned_key_for_str(attr));
+    }
+    let inner = inner.as_ref().clone();
+    Some(if remaining.is_empty() {
+        inner
+    } else {
+        Value::mixin_with_state(inner, remaining)
+    })
+}
+
+/// The `.text` of the `Backtrace` held in a mixin's role attribute.
+fn mixin_attr_backtrace_text(target: &Value, attr: &str) -> Option<String> {
+    let ValueView::Mixin(_, mixins) = target.view() else {
+        return None;
+    };
+    let bt = mixins.get(&MetaNs::Attr.owned_key_for_str(attr))?;
+    let ValueView::Instance { attributes, .. } = bt.view() else {
+        return None;
+    };
+    let text = attributes.as_map().get("text")?.to_string_value();
+    (!text.is_empty()).then_some(text)
 }
 
 /// Lay out a wrapper role's gist: header, header backtrace, a blank line,

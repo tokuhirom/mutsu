@@ -8,15 +8,6 @@ use crate::meta_ns::MetaNs;
 use crate::runtime::shared_store::atomic_lane_str_key;
 
 impl Interpreter {
-    /// Box `v` into a fresh element cell unless it already is one (Track B
-    /// slice 1 — ADR-0001 layer 3a's element-cell companion).
-    pub(super) fn boxed_elem_cell(v: Value) -> Value {
-        if v.is_container_ref() {
-            v
-        } else {
-            Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(v)))
-        }
-    }
 
     /// Ensure the `__mutsu_atomic_hash::`/`__mutsu_atomic_arr::` store node
     /// for `name` exists with EVERY element value boxed into a `ContainerRef`
@@ -59,7 +50,7 @@ impl Interpreter {
                 let mut data = h.as_ref().clone();
                 for v in data.map.values_mut() {
                     let taken = std::mem::replace(v, Value::NIL);
-                    *v = Self::boxed_elem_cell(taken);
+                    *v = boxed_elem_cell(taken);
                 }
                 Value::hash_with_data(crate::gc::Gc::new(data))
             }
@@ -68,7 +59,7 @@ impl Interpreter {
                 data.clear_native_storage();
                 data.rewrite_items_raw(|_, v| {
                     let taken = std::mem::replace(v, Value::NIL);
-                    *v = Self::boxed_elem_cell(taken);
+                    *v = boxed_elem_cell(taken);
                 });
                 Value::array_with_kind(crate::gc::Gc::new(data), kind)
             }
@@ -227,7 +218,7 @@ impl Interpreter {
             ),
         };
         while data.items().len() <= idx {
-            data.push(Self::boxed_elem_cell(Value::int(0)));
+            data.push(boxed_elem_cell(Value::int(0)));
         }
         let seed = {
             let v = &data.items()[idx];
@@ -615,14 +606,14 @@ impl Interpreter {
             let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
             if inner_dims.is_empty() {
                 current = guard.clone();
-                if Self::cas_retry_matches(&current, expected) {
+                if crate::runtime::builtins_atomic::cas_retry_matches(&current, expected) {
                     *guard = new_val;
                     did_swap = true;
                 }
             } else {
-                current = Self::multidim_get(&guard, inner_dims);
-                if Self::cas_retry_matches(&current, expected) {
-                    *guard = Self::multidim_set(&guard, inner_dims, new_val);
+                current = multidim_get(&guard, inner_dims);
+                if crate::runtime::builtins_atomic::cas_retry_matches(&current, expected) {
+                    *guard = multidim_set(&guard, inner_dims, new_val);
                     did_swap = true;
                 }
             }
@@ -637,63 +628,7 @@ impl Interpreter {
         Ok(current)
     }
 
-    /// Get an element from a multi-dimensional array by navigating nested
-    /// arrays. Reads through `ContainerRef` element cells transparently.
-    pub(super) fn multidim_get(arr: &Value, dims: &[i64]) -> Value {
-        let mut current = arr.deref_container();
-        for &dim in dims {
-            if let ValueView::Array(elements, ..) = current.view() {
-                let idx = if dim < 0 {
-                    (elements.len() as i64 + dim) as usize
-                } else {
-                    dim as usize
-                };
-                let next = elements.get(idx).cloned().unwrap_or(Value::int(0));
-                current = next.into_deref();
-            } else {
-                return Value::int(0);
-            }
-        }
-        current
-    }
 
-    /// Set an element in a multi-dimensional array by navigating nested arrays.
-    /// Returns the updated top-level array. Writes *through* a `ContainerRef`
-    /// element cell where one exists (every snapshot holder shares the cell),
-    /// COW-rebuilding only the plain nesting levels.
-    pub(super) fn multidim_set(arr: &Value, dims: &[i64], value: Value) -> Value {
-        if dims.is_empty() {
-            return value;
-        }
-        if let ValueView::ContainerRef(c) = arr.view() {
-            let cell = c.clone();
-            let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
-            let updated = Self::multidim_set(&guard, dims, value);
-            *guard = updated;
-            drop(guard);
-            return arr.clone();
-        }
-        if let ValueView::Array(elements, kind) = arr.view() {
-            let idx = if dims[0] < 0 {
-                (elements.len() as i64 + dims[0]) as usize
-            } else {
-                dims[0] as usize
-            };
-            let mut new_elements = (**elements).clone();
-            while new_elements.len() <= idx {
-                new_elements.push(Value::int(0));
-            }
-            if dims.len() == 1 {
-                new_elements.assign_elem_through_raw(idx, value);
-            } else {
-                let row = Self::multidim_set(&new_elements[idx], &dims[1..], value);
-                new_elements.replace_elem_raw(idx, row);
-            }
-            Value::array_with_kind(crate::gc::Gc::new(new_elements), kind)
-        } else {
-            arr.clone()
-        }
-    }
 
     /// After CAS updates an attribute variable (`!attr_name`), update the
     /// corresponding Instance object in env ("self") and store the updated
@@ -761,7 +696,7 @@ impl Interpreter {
     /// short-circuits it for every variable that never was
     /// (`Interpreter::atomic_name_possible`).
     pub(crate) fn legacy_atomic_lane_owns(&self, bare: &str) -> bool {
-        if !Self::atomic_name_possible(bare) {
+        if !crate::runtime::atomic_names::atomic_name_possible(bare) {
             return false;
         }
         // The lane is keyed by the canonical atomic name, which may or may not
@@ -773,7 +708,7 @@ impl Interpreter {
     /// The value the legacy name-keyed atomic lane currently holds for `name`,
     /// if it has an entry at all.
     pub(super) fn legacy_atomic_value(&self, name: &str) -> Option<Value> {
-        if !Self::atomic_name_possible(name) {
+        if !crate::runtime::atomic_names::atomic_name_possible(name) {
             return None;
         }
         let name_key = MetaNs::AtomicName.key_for_str(name);
@@ -885,6 +820,74 @@ impl Interpreter {
         // enforcement (shared with the array code form — see
         // `builtins_atomic_cas_code.rs`).
         self.cas_cell_code_loop(&hash_name, &cell, &code)
+    }
+}
+
+/// Box `v` into a fresh element cell unless it already is one (Track B
+/// slice 1 — ADR-0001 layer 3a's element-cell companion).
+pub(super) fn boxed_elem_cell(v: Value) -> Value {
+    if v.is_container_ref() {
+        v
+    } else {
+        Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(v)))
+    }
+}
+
+/// Get an element from a multi-dimensional array by navigating nested
+/// arrays. Reads through `ContainerRef` element cells transparently.
+pub(super) fn multidim_get(arr: &Value, dims: &[i64]) -> Value {
+    let mut current = arr.deref_container();
+    for &dim in dims {
+        if let ValueView::Array(elements, ..) = current.view() {
+            let idx = if dim < 0 {
+                (elements.len() as i64 + dim) as usize
+            } else {
+                dim as usize
+            };
+            let next = elements.get(idx).cloned().unwrap_or(Value::int(0));
+            current = next.into_deref();
+        } else {
+            return Value::int(0);
+        }
+    }
+    current
+}
+
+/// Set an element in a multi-dimensional array by navigating nested arrays.
+/// Returns the updated top-level array. Writes *through* a `ContainerRef`
+/// element cell where one exists (every snapshot holder shares the cell),
+/// COW-rebuilding only the plain nesting levels.
+pub(super) fn multidim_set(arr: &Value, dims: &[i64], value: Value) -> Value {
+    if dims.is_empty() {
+        return value;
+    }
+    if let ValueView::ContainerRef(c) = arr.view() {
+        let cell = c.clone();
+        let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+        let updated = multidim_set(&guard, dims, value);
+        *guard = updated;
+        drop(guard);
+        return arr.clone();
+    }
+    if let ValueView::Array(elements, kind) = arr.view() {
+        let idx = if dims[0] < 0 {
+            (elements.len() as i64 + dims[0]) as usize
+        } else {
+            dims[0] as usize
+        };
+        let mut new_elements = (**elements).clone();
+        while new_elements.len() <= idx {
+            new_elements.push(Value::int(0));
+        }
+        if dims.len() == 1 {
+            new_elements.assign_elem_through_raw(idx, value);
+        } else {
+            let row = multidim_set(&new_elements[idx], &dims[1..], value);
+            new_elements.replace_elem_raw(idx, row);
+        }
+        Value::array_with_kind(crate::gc::Gc::new(new_elements), kind)
+    } else {
+        arr.clone()
     }
 }
 

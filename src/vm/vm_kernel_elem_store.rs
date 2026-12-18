@@ -100,7 +100,7 @@ unsafe fn store_element(nodes: *const StoreNode, slot: u32, index: i64, value: V
     // SAFETY: a used entry points to a handle the run's `StoreNodes` owns and
     // keeps in place for the whole run (contract).
     let items: &Gc<ArrayData> = unsafe { &*entry.node };
-    if !Interpreter::element_slot_takes_plain_store(items, i) {
+    if !crate::vm::vm_var_assign_element_fast_shared::element_slot_takes_plain_store(items, i) {
         return KERNEL_ELEM_DECLINE;
     }
     // SAFETY: audited aliased in-place container write (see

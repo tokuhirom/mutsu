@@ -126,7 +126,7 @@ impl Interpreter {
                 continue;
             }
             let mut phaser_data = data.clone();
-            Self::compile_phaser_body(&mut phaser_data, body.clone());
+            crate::runtime::methods_block_phaser_rows::compile_phaser_body(&mut phaser_data, body.clone());
             let phaser = Value::sub_value(crate::gc::Gc::new(phaser_data));
             self.call_sub_value(phaser, args.clone())?;
         }

@@ -223,7 +223,7 @@ impl Interpreter {
         };
         if arity > 2
             && self
-                .infix_associativity(Self::const_str(code, name_idx))
+                .infix_associativity(crate::vm::vm_value_helpers::const_str(code, name_idx))
                 .is_some_and(|assoc| assoc == "chain")
         {
             return Ok(false);
@@ -245,7 +245,7 @@ impl Interpreter {
         if arity > 2
             && let crate::runtime::lexical_imports::LexicalImport::Code(value) = &target
         {
-            if !Self::is_builtin_operator_dispatcher(value) {
+            if !crate::runtime::lexical_imports::is_builtin_operator_dispatcher(value) {
                 return Ok(false);
             }
             self.dispatch.lexical_operator_scopes.push(
