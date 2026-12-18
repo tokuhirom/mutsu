@@ -739,6 +739,12 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         if let Some(parsed) = param_with_leading_type_capture(r2, &tc, named, slurpy) {
             return parsed;
         }
+        // `Int [$a, $b]`: an array sub-signature after a type. rakudo builds
+        // the same anonymous `@` parameter as the bare `[$a, $b]` and drops the
+        // type (`:(@ (Any $a, Any $b))`), so `f([1, 2])` binds.
+        if r2.starts_with('[') && !named && !slurpy {
+            return parse_single_param_inner(r2);
+        }
         if r2.starts_with('$')
             || r2.starts_with('@')
             || r2.starts_with('%')
