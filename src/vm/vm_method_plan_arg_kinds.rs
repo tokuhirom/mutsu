@@ -51,8 +51,8 @@ pub(super) fn plan_arg_kind_ok(arg: &Value) -> bool {
 /// by its type key: a plain `@x`/`%x` parameter shares it as it is
 /// (`light_aggregate_arg_admitted`), and a `$` parameter binds the container
 /// itself, whatever variable it came from (`method_shares_container_into_scalar_param`).
-/// A typed container (`my Int %h`), whose reading depends on its source, has
-/// no lane key ([`Interpreter::plain_lane_arg_keys_into`]).
+/// A typed container (`my Int %h`) is keyed by its type metadata too
+/// ([`Interpreter::plain_lane_arg_keys_into`]).
 // Cost: O(1).
 fn plan_aggregate_kind_ok(arg: &Value) -> bool {
     match arg.view() {
@@ -96,6 +96,33 @@ fn container_arg_marker(position: usize) -> Option<Symbol> {
     // A NUL cannot occur in a Raku type name, so the marker never reads as
     // the key of an argument.
     Some(*cell.get_or_init(|| Symbol::intern(&format!("\u{0}container-arg\u{0}{position}"))))
+}
+
+/// The marker a lane key carries for a typed `Array`/`Hash` argument: its
+/// value, key and declared type names, so two typed containers share a key
+/// only when their type metadata is the same. `None` for an untyped one.
+// Cost: O(t) for the type names, one intern.
+fn typed_aggregate_marker(arg: &Value) -> Option<Symbol> {
+    fn marker(value: &Option<String>, key: &Option<String>, declared: &Option<String>) -> Symbol {
+        // A NUL cannot occur in a Raku type name (see `container_arg_marker`).
+        Symbol::intern(&format!(
+            "\u{0}typed-aggregate\u{0}{}\u{0}{}\u{0}{}",
+            value.as_deref().unwrap_or(""),
+            key.as_deref().unwrap_or(""),
+            declared.as_deref().unwrap_or("")
+        ))
+    }
+    match arg.view() {
+        ValueView::Array(items, _) if items.has_type_meta() => Some(marker(
+            &items.value_type,
+            &items.key_type,
+            &items.declared_type,
+        )),
+        ValueView::Hash(map) if map.has_type_meta() => {
+            Some(marker(&map.value_type, &map.key_type, &map.declared_type))
+        }
+        _ => None,
+    }
 }
 
 /// A positional value whose gate reading is fixed by its type key.
@@ -145,10 +172,17 @@ impl Interpreter {
             // reading differs from a plain one's has no key: a typed
             // container (its element type binds with it), an object hash, a
             // shaped array (`plan_aggregate_kind_ok`).
-            if matches!(arg.view(), ValueView::Array(..) | ValueView::Hash(..))
-                && (!plan_aggregate_kind_ok(arg) || self.types.has_container_type_metadata(arg))
-            {
-                return false;
+            if matches!(arg.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+                if !plan_aggregate_kind_ok(arg) {
+                    return false;
+                }
+                // A typed container (`has C %.children`, `my Int @a`) is
+                // keyed by its exact element/key/declared types as well, so
+                // a plan decided for it replays only for a container whose
+                // type metadata, and so whose gate reading, is the same.
+                if let Some(marker) = typed_aggregate_marker(arg) {
+                    keys.push(marker);
+                }
             }
             if arg.is_container_ref() {
                 let Some(marker) = container_arg_marker(position) else {
