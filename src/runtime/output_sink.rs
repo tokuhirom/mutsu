@@ -48,7 +48,17 @@ pub(crate) struct OutputSink {
     /// handle's own `print` (`$*OUT = $object`): the routine answers that value,
     /// as `$*OUT.print(...)` is its tail in Rakudo. `None` for a real handle.
     pub(crate) last_handle_result: Option<crate::value::Value>,
+    /// An embedder's output callback (`mutsu::embed::RakuBuilder::output`):
+    /// when set, the main interpreter hands every stdout and stderr write to
+    /// it (`true` marks stderr) instead of buffering or printing it. A thread
+    /// clone never holds it: its output reaches the callback when the main
+    /// interpreter drains the shared buffers, so the callback only ever runs
+    /// on the thread that drives the interpreter.
+    pub(crate) callback: Option<OutputCallback>,
 }
+
+/// The type of [`OutputSink::callback`].
+pub type OutputCallback = Arc<Mutex<dyn FnMut(&str, bool) + Send>>;
 
 impl OutputSink {
     pub(crate) fn new() -> Self {
@@ -61,6 +71,21 @@ impl OutputSink {
             shared_thread_output: None,
             shared_thread_stderr: None,
             last_handle_result: None,
+            callback: None,
+        }
+    }
+
+    /// Hand `text` to the embedder's callback, if there is one. Returns
+    /// whether it took the text.
+    // Cost: O(1) plus the callback.
+    pub(crate) fn hand_to_callback(&self, text: &str, is_err: bool) -> bool {
+        match self.callback.as_ref() {
+            Some(callback) => {
+                let mut callback = callback.lock().unwrap_or_else(|e| e.into_inner());
+                (*callback)(text, is_err);
+                true
+            }
+            None => false,
         }
     }
 
@@ -69,6 +94,9 @@ impl OutputSink {
     /// identical to the former `Interpreter::emit_output` body.
     pub(crate) fn emit(&mut self, text: &str) {
         self.output_emitted = true;
+        if self.hand_to_callback(text, false) {
+            return;
+        }
         // On wasm the process stdout goes nowhere the page can read: the
         // playground shows what this sink buffers and hands back. So the
         // immediate-flush path (used by `Thread.start` workers, which want
@@ -96,6 +124,9 @@ impl OutputSink {
     /// `write_to_handle_value_trying` (no `output_emitted` flag, no Stdout-style
     /// thread-clone interleaving — stderr buffers per interpreter).
     pub(crate) fn emit_stderr(&mut self, text: &str) {
+        if self.hand_to_callback(text, true) {
+            return;
+        }
         // Buffered on wasm for the same reason as `emit`.
         if self.immediate_stdout && !cfg!(target_arch = "wasm32") {
             use std::io::Write;

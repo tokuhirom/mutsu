@@ -34,7 +34,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use super::{IoHandleState, IoHandleTarget};
 
@@ -53,6 +53,10 @@ pub(crate) struct IoHandleTable {
     /// creates. Output accounting (`emit_output`) and `nqp::getstdout` and kin
     /// reach them without scanning the table.
     std_ids: [AtomicUsize; 3],
+    /// Text an embedder gave as standard input (`mutsu::embed::Raku::set_input`):
+    /// `$*IN` reads it and then reaches end of file, instead of reading the
+    /// process's stdin. `None` reads the process's stdin.
+    stdin_input: Mutex<Option<std::io::Cursor<Vec<u8>>>>,
 }
 
 impl Default for IoHandleTable {
@@ -61,6 +65,7 @@ impl Default for IoHandleTable {
             map: RwLock::new(HashMap::new()),
             next_id: AtomicUsize::new(1),
             std_ids: [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)],
+            stdin_input: Mutex::new(None),
         }
     }
 }
@@ -86,6 +91,27 @@ pub(crate) type HandleWriteGuard<'a> =
     crate::runtime::lock_reentry::ReentrantWriteGuard<'a, IoHandleState>;
 
 impl IoHandleTable {
+    /// Make `$*IN` read `bytes` and then end, or the process's stdin again
+    /// when `None`.
+    // Cost: O(1).
+    pub(crate) fn set_stdin_input(&self, bytes: Option<Vec<u8>>) {
+        *self.stdin_input.lock().unwrap_or_else(|e| e.into_inner()) =
+            bytes.map(std::io::Cursor::new);
+    }
+
+    /// Run `f` on the program's standard input: the embedder's text when one
+    /// was set, otherwise the process's stdin (locked for the call).
+    // Cost: O(1) plus `f`.
+    pub(crate) fn with_stdin<R>(&self, f: impl FnOnce(&mut dyn std::io::BufRead) -> R) -> R {
+        let mut input = self.stdin_input.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cursor) = input.as_mut() {
+            return f(cursor);
+        }
+        drop(input);
+        let mut stdin = super::exit_aware_read::StdinReader::lock();
+        f(&mut stdin)
+    }
+
     /// The handle registered under `id`, if any.
     // Cost: O(1), one uncontended read lock and an `Arc` clone.
     pub(crate) fn get(&self, id: usize) -> Option<SharedIoHandle> {
