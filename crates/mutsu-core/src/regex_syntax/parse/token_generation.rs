@@ -7,8 +7,8 @@
 //!
 //! - [`token_generation_any`] is the generation of the whole token table. It
 //!   moves on every change, local ones included.
-//! - [`token_generation`] is the generation as seen from one package: the
-//!   global counter plus the package's own local count.
+//! - [`token_generation`] is the generation as seen from one package: it
+//!   moves with the global counter and the package's own local count.
 //!
 //! A change is local only while a [`FreshPackageScope`] for its package is
 //! open: the composition of a mixin type that did not exist before, whose
@@ -46,8 +46,25 @@ fn local_enabled() -> bool {
 // Cost: O(1).
 #[inline]
 pub fn token_generation_any() -> u64 {
-    TOKEN_DEFS_GEN.load(Ordering::Relaxed) + LOCAL_SUM.with(Cell::get)
+    pack(
+        TOKEN_DEFS_GEN.load(Ordering::Relaxed),
+        LOCAL_SUM.with(Cell::get),
+    )
 }
+
+/// One cache key from the global counter and a local count. The two stay
+/// apart (a sum could let one thread's local count stand in for another
+/// thread's global changes on a cache two threads share): the global counter
+/// in the high bits, the local count in the low [`LOCAL_BITS`]. A local
+/// count wraps after 2^24 changes of one package, and the global counter
+/// overflows after 2^40 changes; neither is reachable.
+// Cost: O(1).
+#[inline]
+fn pack(global: u64, local: u64) -> u64 {
+    (global << LOCAL_BITS) | (local & ((1 << LOCAL_BITS) - 1))
+}
+
+const LOCAL_BITS: u32 = 24;
 
 /// The generation of the token table as seen from `pkg`: a cache whose
 /// entries are keyed by `pkg`, and whose answer depends only on what a lookup
@@ -56,7 +73,7 @@ pub fn token_generation_any() -> u64 {
 #[inline]
 pub fn token_generation(pkg: Symbol) -> u64 {
     let local = LOCAL.with(|local| local.borrow().get(pkg.id() as usize).copied().unwrap_or(0));
-    TOKEN_DEFS_GEN.load(Ordering::Relaxed) + local
+    pack(TOKEN_DEFS_GEN.load(Ordering::Relaxed), local)
 }
 
 /// Record a change to the token tables that any package may see: every

@@ -14,14 +14,17 @@ pub(in crate::runtime::regex) type ParsedTokenCandidate =
     (std::sync::Arc<RegexPattern>, Symbol, Symbol, Option<String>);
 
 /// Cache slot: the `TOKEN_DEFS_GEN` the entry was built under + the candidates.
-type CachedCandidates = (u64, std::sync::Arc<TokenCandidates>);
+/// Cache slot: the package's token generation, the whole table's generation
+/// (for ADR-22695 D5's debug check) and the parsed candidates.
+type CachedCandidates = (u64, u64, std::sync::Arc<TokenCandidates>);
 
 /// A raw candidate: pattern text, dispatch package, declaration package and
 /// `:sym<...>` key, before staticness checks and parsing.
 type RawTokenCandidate = (String, Symbol, Symbol, Option<String>);
 
-/// Cache slot: the `TOKEN_DEFS_GEN` the entry was built under + the raw candidates.
-type CachedRawCandidates = (u64, std::sync::Arc<Vec<RawTokenCandidate>>);
+/// Cache slot: the package's token generation the entry was built under, the
+/// whole table's generation then (ADR-22695 D5) and the raw candidates.
+type CachedRawCandidates = (u64, u64, std::sync::Arc<Vec<RawTokenCandidate>>);
 
 thread_local! {
     /// Memoized argument-less subrule resolution: (pkg, name) → candidates
@@ -140,15 +143,19 @@ impl Interpreter {
         hide_lexicals: bool,
         pkg: Symbol,
     ) -> Option<std::sync::Arc<TokenCandidates>> {
-        let tok_gen =
-            crate::regex_syntax::parse::token_generation::token_generation_any();
+        // The candidates of `name` are those a lookup from `pkg` finds: they
+        // depend on `pkg`'s generation (ADR-22695).
+        let tok_gen = crate::regex_syntax::parse::token_generation::token_generation(pkg);
         let cache_key = (pkg, name_sym);
-        if let Some(hit) = PARSED_TOKEN_CANDIDATES.with(|c| {
+        if let Some((hit, any)) = PARSED_TOKEN_CANDIDATES.with(|c| {
             c.borrow()
                 .get(&cache_key)
-                .filter(|(cached_gen, _)| *cached_gen == tok_gen)
-                .map(|(_, v)| std::sync::Arc::clone(v))
+                .filter(|(cached_gen, _, _)| *cached_gen == tok_gen)
+                .map(|(_, any, v)| (std::sync::Arc::clone(v), *any))
         }) {
+            #[cfg(debug_assertions)]
+            self.check_reused_candidates(name, pkg, any, &hit);
+            let _ = any;
             return Some(hit);
         }
         let (raw, dispatch_failed) = {
@@ -170,12 +177,48 @@ impl Interpreter {
             TokenCandidates::new(parsed_list)
         });
         if all_static {
+            let any = crate::regex_syntax::parse::token_generation::token_generation_any();
             PARSED_TOKEN_CANDIDATES.with(|c| {
                 c.borrow_mut()
-                    .insert(cache_key, (tok_gen, std::sync::Arc::clone(&arc)));
+                    .insert(cache_key, (tok_gen, any, std::sync::Arc::clone(&arc)));
             });
         }
         Some(arc)
+    }
+
+    /// ADR-22695 D5: the candidates of `name` in `pkg`, reused under `pkg`'s
+    /// own token generation though the whole table changed since (`any`),
+    /// must be the ones a resolution from scratch finds.
+    // Cost: one uncached resolution when the table changed since the entry
+    // was made; debug builds only.
+    #[cfg(debug_assertions)]
+    fn check_reused_candidates(
+        &mut self,
+        name: &str,
+        pkg: Symbol,
+        any: u64,
+        hit: &TokenCandidates,
+    ) {
+        if any == crate::regex_syntax::parse::token_generation::token_generation_any() {
+            return;
+        }
+        let fresh = self.resolve_token_patterns_static_in_pkg(name, pkg);
+        let fresh = match self.narrow_protoless_static(name, pkg, &fresh) {
+            Ok(narrowed) => narrowed.unwrap_or(fresh),
+            Err(_) => fresh,
+        };
+        let reused: Vec<_> = hit
+            .iter()
+            .map(|(_, sub_pkg, owner_pkg, sym)| (*sub_pkg, *owner_pkg, sym.clone()))
+            .collect();
+        let fresh: Vec<_> = fresh
+            .into_iter()
+            .map(|(_, sub_pkg, owner_pkg, sym)| (sub_pkg, owner_pkg, sym))
+            .collect();
+        debug_assert_eq!(
+            reused, fresh,
+            "ADR-22695 D5: the candidates of <{name}> reused in {pkg} under its own token generation differ from a fresh resolution"
+        );
     }
 
     /// The raw (pre-parse) candidate list behind
@@ -197,8 +240,8 @@ impl Interpreter {
         if let Some(hit) = RAW_TOKEN_CANDIDATES.with(|c| {
             c.borrow()
                 .get(&cache_key)
-                .filter(|(cached_gen, _)| *cached_gen == tok_gen)
-                .map(|(_, v)| std::sync::Arc::clone(v))
+                .filter(|(cached_gen, _, _)| *cached_gen == tok_gen)
+                .map(|(_, _, v)| std::sync::Arc::clone(v))
         }) {
             crate::vm::vm_stats::record_regex_raw_token_candidates(true);
             return (hit, false);
@@ -212,8 +255,14 @@ impl Interpreter {
         let raw = std::sync::Arc::new(list);
         if !failed {
             RAW_TOKEN_CANDIDATES.with(|c| {
-                c.borrow_mut()
-                    .insert(cache_key, (tok_gen, std::sync::Arc::clone(&raw)));
+                c.borrow_mut().insert(
+                    cache_key,
+                    (
+                        tok_gen,
+                        crate::regex_syntax::parse::token_generation::token_generation_any(),
+                        std::sync::Arc::clone(&raw),
+                    ),
+                );
             });
         }
         (raw, failed)
@@ -335,8 +384,8 @@ impl Interpreter {
                 c.borrow()
                     .get(&(pkg, memo_sym))
                     .and_then(|by_args| by_args.get(fp.as_str()))
-                    .filter(|(cached_gen, _)| *cached_gen == tok_gen)
-                    .map(|(_, v)| std::sync::Arc::clone(v))
+                    .filter(|(cached_gen, _, _)| *cached_gen == tok_gen)
+                    .map(|(_, _, v)| std::sync::Arc::clone(v))
             })
         {
             let raw_empty = hit.is_empty();
@@ -378,7 +427,7 @@ impl Interpreter {
                 if by_args.len() >= crate::runtime::regex_parse::SUBPATTERN_PARSE_CACHE_MAX {
                     by_args.clear();
                 }
-                by_args.insert(fp, (tok_gen, std::sync::Arc::clone(&arc)));
+                by_args.insert(fp, (tok_gen, tok_gen, std::sync::Arc::clone(&arc)));
             });
         }
         (arc, raw_empty)
@@ -748,12 +797,11 @@ pub(super) fn spec_resolution_key(spec: &NamedRegexLookupSpec) -> (Symbol, bool)
 /// candidates exactly when this holds.
 // Cost: O(1) expected (one hash probe).
 pub(super) fn parsed_candidates_are_memoized(name_sym: Symbol, pkg: Symbol) -> bool {
-    let tok_gen =
-        crate::regex_syntax::parse::token_generation::token_generation_any();
+    let tok_gen = crate::regex_syntax::parse::token_generation::token_generation(pkg);
     PARSED_TOKEN_CANDIDATES.with(|c| {
         c.borrow()
             .get(&(pkg, name_sym))
-            .is_some_and(|(cached_gen, _)| *cached_gen == tok_gen)
+            .is_some_and(|(cached_gen, _, _)| *cached_gen == tok_gen)
     })
 }
 

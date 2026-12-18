@@ -132,6 +132,17 @@ pub(crate) struct LtmNfa {
 }
 
 impl LtmNfa {
+    /// Whether `other` has this NFA's shape: the same nodes, start and
+    /// roots. What a debug build compares a reused NFA with a rebuild by
+    /// (ADR-22695 D5); the nodes themselves have no equality.
+    // Cost: O(1).
+    #[cfg(debug_assertions)]
+    pub(super) fn same_shape(&self, other: &LtmNfa) -> bool {
+        self.nodes.len() == other.nodes.len()
+            && self.start == other.start
+            && self.roots.len() == other.roots.len()
+    }
+
     /// An NFA of `nodes`, with the guards its nodes have.
     // Cost: O(s), s = nodes.
     pub(super) fn new(nodes: Vec<NfaNode>, start: u32, roots: Vec<NfaRoot>) -> Self {
@@ -213,7 +224,11 @@ pub(crate) type LtmNfaSlots = std::sync::Mutex<Vec<LtmNfaSlot>>;
 pub(crate) struct LtmNfaSlot {
     pkg: Symbol,
     ignore_case: bool,
+    /// `pkg`'s token generation the NFA was built under.
     generation: u64,
+    /// The whole table's generation then: a debug build checks a reuse the
+    /// global generation alone would have refused (ADR-22695 D5).
+    any: u64,
     nfa: Arc<LtmNfa>,
 }
 
@@ -311,43 +326,73 @@ impl Interpreter {
         pkg: Symbol,
         ignore_case: bool,
     ) -> Arc<LtmNfa> {
-        let generation = token_generation();
-        if let Some(nfa) = cached_ltm_nfa(&pattern.engine().ltm_nfa, pkg, ignore_case, generation) {
+        self.ltm_nfa_cached(&pattern.engine().ltm_nfa, pkg, ignore_case, |interp| {
+            super::regex_ltm_nfa_build::NfaBuilder::new(interp, 0).build(pattern, pkg, ignore_case)
+        })
+    }
+
+    /// The NFA in `slots` for (`pkg`, `ignore_case`) under `pkg`'s current
+    /// token generation, made by `build` on a miss. An NFA is walked in `pkg`
+    /// and only calls rules a lookup from `pkg` finds, so `pkg`'s generation
+    /// is the one it depends on (ADR-22695).
+    // Cost: O(k) for a hit, k = the slots; a miss costs one build.
+    pub(super) fn ltm_nfa_cached(
+        &mut self,
+        slots: &LtmNfaSlots,
+        pkg: Symbol,
+        ignore_case: bool,
+        build: impl Fn(&mut Self) -> LtmNfa,
+    ) -> Arc<LtmNfa> {
+        let generation = token_generation_of(pkg);
+        if let Some((nfa, any)) = cached_ltm_nfa(slots, pkg, ignore_case, generation) {
+            #[cfg(debug_assertions)]
+            if any != token_generation() {
+                let fresh = build(self);
+                debug_assert!(
+                    nfa.same_shape(&fresh),
+                    "ADR-22695 D5: the LTM NFA reused in {pkg} under its own token generation differs from a rebuild"
+                );
+            }
+            let _ = any;
             return nfa;
         }
-        let nfa = Arc::new(super::regex_ltm_nfa_build::NfaBuilder::new(self, 0).build(
-            pattern,
-            pkg,
-            ignore_case,
-        ));
-        store_ltm_nfa(&pattern.engine().ltm_nfa, pkg, ignore_case, generation, &nfa);
+        let nfa = Arc::new(build(self));
+        store_ltm_nfa(slots, pkg, ignore_case, generation, &nfa);
         nfa
     }
 }
 
-/// The token-definition generation an NFA is built under.
+/// The token-definition generation of the whole table.
 // Cost: O(1).
 pub(super) fn token_generation() -> u64 {
     crate::regex_syntax::parse::token_generation::token_generation_any()
 }
 
-/// The NFA in `slots` for (`pkg`, `ignore_case`) built under `generation`. A
-/// slot of another generation is stale and is dropped.
+/// The token-definition generation as seen from `pkg`.
+// Cost: O(1).
+pub(super) fn token_generation_of(pkg: Symbol) -> u64 {
+    crate::regex_syntax::parse::token_generation::token_generation(pkg)
+}
+
+/// The NFA in `slots` for (`pkg`, `ignore_case`) built under `generation`,
+/// with the whole table's generation it was built under. A slot of another
+/// generation is stale and is dropped.
 // Cost: O(k), k = the slots.
 pub(super) fn cached_ltm_nfa(
     slots: &LtmNfaSlots,
     pkg: Symbol,
     ignore_case: bool,
     generation: u64,
-) -> Option<Arc<LtmNfa>> {
+) -> Option<(Arc<LtmNfa>, u64)> {
     let mut slots = slots.lock().ok()?;
-    if slots.iter().any(|slot| slot.generation != generation) {
-        slots.clear();
-    }
-    slots
+    let at = slots
         .iter()
-        .find(|slot| slot.pkg == pkg && slot.ignore_case == ignore_case)
-        .map(|slot| slot.nfa.clone())
+        .position(|slot| slot.pkg == pkg && slot.ignore_case == ignore_case)?;
+    if slots[at].generation != generation {
+        slots.swap_remove(at);
+        return None;
+    }
+    Some((slots[at].nfa.clone(), slots[at].any))
 }
 
 /// Keep `nfa` in `slots` for the next measurement.
@@ -364,6 +409,7 @@ pub(super) fn store_ltm_nfa(
             pkg,
             ignore_case,
             generation,
+            any: token_generation(),
             nfa: nfa.clone(),
         });
     }

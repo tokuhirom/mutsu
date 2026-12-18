@@ -14,7 +14,7 @@
 
 use super::super::*;
 use super::regex_ltm_nfa::{
-    LtmMeasure, LtmNfa, LtmNfaSlots, cached_ltm_nfa, store_ltm_nfa, token_generation,
+    LtmMeasure, LtmNfa, LtmNfaSlots, token_generation,
 };
 use super::regex_ltm_nfa_build::NfaBuilder;
 use super::regex_token_candidates::TokenCandidates;
@@ -83,15 +83,9 @@ impl Interpreter {
         order: &mut Vec<(usize, (usize, usize))>,
     ) {
         order.clear();
-        let generation = token_generation();
-        let nfa = match cached_ltm_nfa(slots, pkg, false, generation) {
-            Some(nfa) => nfa,
-            None => {
-                let nfa = Arc::new(NfaBuilder::new(self, 0).build_alternation(branches, pkg));
-                store_ltm_nfa(slots, pkg, false, generation, &nfa);
-                nfa
-            }
-        };
+        let nfa = self.ltm_nfa_cached(slots, pkg, false, |interp| {
+            NfaBuilder::new(interp, 0).build_alternation(branches, pkg)
+        });
         // The character in front of the ranking decides it on its own when
         // at most one branch can begin with it (`LtmNfa::gated_ranking`).
         if let Some(winner) = nfa.gated_ranking(chars, pos) {
