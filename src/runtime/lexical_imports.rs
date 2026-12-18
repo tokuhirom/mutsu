@@ -507,10 +507,10 @@ impl Interpreter {
                 // Neither the `&name` env key nor the proto's plain key may
                 // answer instead: a call through either re-dispatches by name.
                 let dispatcher =
-                    self.sub_value_from_multi_candidates(&name.resolve(), candidates.clone());
+                    self.sub_value_from_multi_candidates(name.as_str(), candidates.clone());
                 // A built-in operator's user candidates add to the built-in:
                 // a call none of them accepts is the operator's own.
-                let dispatcher = if extends_builtin_operator(&name.resolve()) {
+                let dispatcher = if extends_builtin_operator(name.as_str()) {
                     self.module.note_lexical_operator_candidate_defs(&dispatcher, candidates);
                     let dispatcher = Self::with_builtin_operator_fallback(dispatcher);
                     if capture.declared_protos.contains(&name) {
@@ -518,7 +518,7 @@ impl Interpreter {
                     } else {
                         dispatcher
                     }
-                } else if Self::is_builtin_routine_name(&name.resolve())
+                } else if Self::is_builtin_routine_name(name.as_str())
                     && !capture.declared_protos.contains(&name)
                 {
                     // A proto-less `multi` named like a core routine adds
@@ -546,7 +546,7 @@ impl Interpreter {
                 // An earlier `use` of the scope that bound the operator's family
                 // as a dispatcher keeps it; this set binds that dispatcher
                 // extended by the hook's candidates (#17828).
-                if extends_builtin_operator(&name.resolve()) {
+                if extends_builtin_operator(name.as_str()) {
                     self.extend_earlier_family_with_hook(name, &earlier_sets, self.env.get_sym(amp))
                 } else {
                     self.env
@@ -652,7 +652,7 @@ impl Interpreter {
     /// [`Self::import_env_insert`]).
     // Cost: O(1).
     pub(crate) fn note_lexical_import_env_key(&mut self, key: Symbol) {
-        if !key.resolve().starts_with('&') {
+        if !key.as_str().starts_with('&') {
             return;
         }
         let importer = self.executing_unit_sym_for_module_load();

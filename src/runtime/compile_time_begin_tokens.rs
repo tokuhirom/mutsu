@@ -24,7 +24,7 @@ impl Interpreter {
             .iter()
             .filter_map(|stmt| match stmt {
                 Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => {
-                    let key = super::dispatch_key::qualified_intern(&package, &name.resolve());
+                    let key = super::dispatch_key::qualified_intern(&package, name.as_str());
                     Some((key, self.types.routines().token_defs.get(&key).cloned()))
                 }
                 _ => None,

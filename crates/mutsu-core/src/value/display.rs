@@ -854,7 +854,7 @@ impl Value {
                 type_args,
             } => format!(
                 "({})",
-                crate::value::parametric_role_display_name(&base_name.resolve(), type_args)
+                crate::value::parametric_role_display_name(base_name.as_str(), type_args)
             ),
             // Rakudo: Code stringifies to its bare name (`~&say` is "say",
             // with a coercion warning mutsu does not emit).
@@ -968,7 +968,7 @@ impl Value {
                 class_name,
                 attributes,
                 ..
-            } if crate::value::buf_class_names::is_buf_or_blob_class(&class_name.resolve()) => {
+            } if crate::value::buf_class_names::is_buf_or_blob_class(class_name.as_str()) => {
                 crate::value::value_buf::with_buf_elems(&attributes, |bytes| {
                     if bytes.is_empty() {
                         // An empty Blob/Buf *instance* gists as `Blob:0x<>` (the
@@ -977,7 +977,7 @@ impl Value {
                         // `(Blob)` via a separate path.
                         format!("{}:0x<>", class_name)
                     } else {
-                        let width = crate::value::value_buf::buf_elem_width(&class_name.resolve());
+                        let width = crate::value::value_buf::buf_elem_width(class_name.as_str());
                         let hex: Vec<String> = bytes
                             .iter()
                             .map(|b| crate::value::value_buf::elem_hex(b, width))

@@ -1400,11 +1400,11 @@ impl Interpreter {
             .and_then(|v| {
                 let instance = v.deref_container();
                 if let ValueView::Instance { class_name, .. } = instance.view()
-                && self.is_container_subclass(&class_name.resolve())
+                && self.is_container_subclass(class_name.as_str())
                 // SetHash/BagHash/MixHash subclasses use their own element
                 // representation; their existing assignment path deliberately
                 // projects them to the corresponding builtin container.
-                && !self.class_inherits_from_immutable_setty(&class_name.resolve())
+                && !self.class_inherits_from_immutable_setty(class_name.as_str())
                 {
                     Some(instance)
                 } else {

@@ -20,7 +20,7 @@ impl Interpreter {
             return;
         }
         let is_role_target = match self.stack[len - 2].view() {
-            ValueView::Package(name) => self.types.is_role(&name.resolve()),
+            ValueView::Package(name) => self.types.is_role(name.as_str()),
             _ => false,
         };
         if is_role_target && !matches!(self.stack[len - 1].view(), ValueView::Slip(_)) {

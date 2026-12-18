@@ -602,7 +602,7 @@ impl Interpreter {
                 .into_iter()
                 .flat_map(|name| {
                     registry
-                        .user_method_overloads(class, &name.resolve())
+                        .user_method_overloads(class, name.as_str())
                         .into_iter()
                         .flatten()
                         .filter_map(|def| {

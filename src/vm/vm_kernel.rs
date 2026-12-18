@@ -181,11 +181,12 @@ impl Interpreter {
                 || crate::parser::static_outer_latch::static_outer_observed()
                 || self
                     .env()
-                    .frame_activation_binds_routine(&self_name.resolve()))
+                    .frame_activation_binds_routine(self_name.as_str()))
         {
             return None;
         }
-        if super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0 || self.dispatch.any_routine_wrapped()
+        if super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
+            || self.dispatch.any_routine_rewrapped()
         {
             return None;
         }

@@ -258,7 +258,7 @@ impl crate::runtime::type_state::TypeState {
     /// (`R.^pun.^candidates` throws; `R.^candidates` answers `((R))`).
     pub(crate) fn is_role_reference_value(&self, value: &Value) -> bool {
         match value.view() {
-            ValueView::Package(name) => self.is_role_type_name(&name.resolve()),
+            ValueView::Package(name) => self.is_role_type_name(name.as_str()),
             ValueView::ParametricRole { .. } => true,
             ValueView::Instance { attributes, .. } => {
                 attributes.as_map().contains_key("__mutsu_role_base_name")

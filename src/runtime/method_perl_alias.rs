@@ -82,7 +82,7 @@ impl Interpreter {
         let owner = match target.view() {
             ValueView::Instance { class_name, .. } => class_name,
             ValueView::Package(name) => name,
-            _ => Symbol::intern(crate::runtime::utils::value_type_name(target)),
+            _ => Symbol::intern_static(crate::runtime::utils::value_type_name(target)),
         };
         let owner = owner.resolve();
         if self.has_user_method_sym(&owner, method) {

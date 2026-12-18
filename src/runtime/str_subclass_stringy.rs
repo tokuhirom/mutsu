@@ -72,7 +72,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = value.view() else {
             return None;
         };
-        if self.has_user_method(&class_name.resolve(), "Stringy") {
+        if self.has_user_method(class_name.as_str(), "Stringy") {
             return None;
         }
         Some(payload)

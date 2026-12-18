@@ -104,7 +104,7 @@ impl Value {
         // when both sides alias the SAME cell (e.g. two pairs built from the same
         // `key => $var`), holding the lock across the recursive `eqv` would lock
         // the same non-reentrant Mutex twice and deadlock.
-        if matches!(self.view(), ValueView::ContainerRef(_)) {
+        if self.0.is_container_ref() {
             return self.deref_container().eqv_inner(other, seen);
         }
         if matches!(other.view(), ValueView::ContainerRef(_)) {
@@ -114,7 +114,7 @@ impl Value {
         // multi-dim subscript whose path does not exist yet) is a container
         // wrapper like the two above, not a value: compare the hole value it
         // reads back as, never the token itself.
-        if matches!(self.view(), ValueView::HashEntryRef { .. }) {
+        if self.0.is_hash_entry_ref() {
             return self.hash_entry_read().eqv_inner(other, seen);
         }
         if matches!(other.view(), ValueView::HashEntryRef { .. }) {

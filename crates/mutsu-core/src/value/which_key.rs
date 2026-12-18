@@ -64,7 +64,7 @@ pub fn value_which_key(value: &Value) -> String {
             id,
         } => match value.user_which_memo() {
             Some(which) => which.to_string(),
-            None => match class_name.resolve().as_str() {
+            None => match class_name.as_str() {
                 "Date" => {
                     let (year, month, day) =
                         crate::value::temporal_core::date_attrs(&attributes.as_map());

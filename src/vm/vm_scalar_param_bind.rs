@@ -79,7 +79,8 @@ impl Interpreter {
         match method_def.param_defs.get(idx) {
             Some(pd) => {
                 let mode = method_def.param_binds()[idx];
-                apply_scalar_param_bind(self.resolve_param_bind(mode, pd), val)
+                let nominal = method_def.param_nominal_syms()[idx];
+                apply_scalar_param_bind(self.resolve_param_bind_sym(mode, pd, nominal), val)
             }
             None => val,
         }
@@ -151,8 +152,30 @@ impl Interpreter {
         mode: ScalarParamBind,
         pd: &crate::ast::ParamDef,
     ) -> ScalarParamBind {
+        self.resolve_param_bind_sym(mode, pd, None)
+    }
+
+    /// [`Self::resolve_param_bind`] with the parameter's nominal type already
+    /// interned (`MethodDef::param_nominal_syms`), when the caller has it:
+    /// the registry is asked by symbol, with no lookup of the type's text.
+    // Cost: O(1) for a mode that needs no resolution; otherwise the memoized
+    // `class_does_role` probe, once per subset link.
+    #[inline]
+    pub(crate) fn resolve_param_bind_sym(
+        &self,
+        mode: ScalarParamBind,
+        pd: &crate::ast::ParamDef,
+        nominal: Option<crate::symbol::Symbol>,
+    ) -> ScalarParamBind {
         if mode != ScalarParamBind::Nominal {
             return mode;
+        }
+        if let Some(sym) = nominal {
+            return if self.user_type_skips_item_wrap_sym(sym) {
+                ScalarParamBind::Decont
+            } else {
+                ScalarParamBind::Itemize
+            };
         }
         match pd.type_constraint.as_deref() {
             Some(tc) if self.user_type_skips_item_wrap(nominal_base(tc)) => ScalarParamBind::Decont,
@@ -189,7 +212,7 @@ impl Interpreter {
                 return *hit;
             }
         }
-        let answer = self.user_type_skips_item_wrap_uncached(&sym.resolve());
+        let answer = self.user_type_skips_item_wrap_uncached(sym.as_str());
         if self.types.registry_write_generation() == generation {
             self.types
                 .nominal_bind_memo

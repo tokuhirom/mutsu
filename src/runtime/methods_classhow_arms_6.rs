@@ -128,7 +128,7 @@ impl Interpreter {
         let type_args: Vec<Value> = match args[0].view() {
             ValueView::ParametricRole { type_args, .. } => type_args.to_vec(),
             ValueView::Package(name) => {
-                match Self::parse_parametric_type_name(&name.resolve()) {
+                match Self::parse_parametric_type_name(name.as_str()) {
                     Some((_, names)) => names
                         .iter()
                         .map(|arg| {

@@ -101,7 +101,7 @@ impl Interpreter {
                     class_name,
                     attributes,
                     ..
-                } if class_name.resolve() == "Instant" => {
+                } if class_name.as_str() == "Instant" => {
                     // Instant stores TAI time; convert back to POSIX
                     attributes
                         .as_map()
@@ -113,7 +113,7 @@ impl Interpreter {
                     class_name,
                     attributes,
                     ..
-                } if class_name.resolve() == "DateTime" => {
+                } if class_name.as_str() == "DateTime" => {
                     // Compute posix from DateTime attributes
                     use crate::builtins::methods_0arg::temporal::{
                         datetime_attrs, datetime_to_posix,

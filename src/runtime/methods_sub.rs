@@ -74,8 +74,8 @@ impl Interpreter {
                 ..
             } => self.dispatch_routine_method(
                 target,
-                &name.resolve(),
-                &package.resolve(),
+                name.as_str(),
+                package.as_str(),
                 method,
                 args.to_vec(),
                 is_regex,
@@ -145,7 +145,7 @@ impl Interpreter {
                 class_name,
                 attributes,
                 ..
-            } if self.types.is_method_object_class(&class_name.resolve()) => {
+            } if self.types.is_method_object_class(class_name.as_str()) => {
                 let info = attributes
                     .as_map()
                     .get("signature")
@@ -163,7 +163,7 @@ impl Interpreter {
         package: Symbol,
         which: ArityCount,
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(sig) = self.dispatcher_signature(&package.resolve(), &name.resolve()) {
+        if let Some(sig) = self.dispatcher_signature(package.as_str(), name.as_str()) {
             return Some(Ok(Self::signature_arity_or_count(&sig, which)));
         }
 
@@ -236,7 +236,7 @@ impl Interpreter {
             data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
         {
             let name_based =
-                self.routine_candidate_subs(&data.package.resolve(), disp_name.as_str());
+                self.routine_candidate_subs(data.package.as_str(), disp_name.as_str());
             if !name_based.is_empty()
                 && let Some(result) = self.multi_candidate_arity_count(&name_based, which)
             {
@@ -264,7 +264,7 @@ impl Interpreter {
         match target.view() {
             ValueView::Routine { name, package, .. } => {
                 let target = target.clone();
-                self.routine_signature(&target, &name.resolve(), &package.resolve())
+                self.routine_signature(&target, name.as_str(), package.as_str())
             }
             ValueView::Sub(data) => {
                 let data = data.clone();
@@ -355,7 +355,7 @@ impl Interpreter {
             data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
         {
             let name_based =
-                self.routine_candidate_subs(&data.package.resolve(), disp_name.as_str());
+                self.routine_candidate_subs(data.package.as_str(), disp_name.as_str());
             if !name_based.is_empty() {
                 let sigs: Vec<Value> = name_based
                     .iter()
@@ -405,7 +405,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         match target.view() {
             ValueView::Routine { name, package, .. } => {
-                self.routine_line_file(&name.resolve(), &package.resolve(), method)
+                self.routine_line_file(name.as_str(), package.as_str(), method)
             }
             ValueView::Sub(data) => {
                 let data = data.clone();
@@ -458,7 +458,7 @@ impl Interpreter {
         let (line, file) = if data.source_line.is_some() || data.source_file.is_some() {
             (data.source_line, data.source_file.clone())
         } else {
-            self.routine_decl_location(&data.package.resolve(), &data.name.resolve())
+            self.routine_decl_location(data.package.as_str(), data.name.as_str())
         };
         Some(Ok(if method == "line" {
             line.map(|l| Value::int(l as i64)).unwrap_or(Value::NIL)

@@ -350,7 +350,7 @@ impl Walker<'_> {
         }
         let body = [Stmt::Expr(expr.clone())];
         let reads_cell = Scan::of(&body).free().iter().any(|sym| {
-            self.find_binding(&sym.resolve(), None)
+            self.find_binding(sym.as_str(), None)
                 .is_some_and(|(f, b)| {
                     matches!(
                         self.frames[f].bindings[b].kind,

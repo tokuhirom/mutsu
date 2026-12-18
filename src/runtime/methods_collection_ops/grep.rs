@@ -349,7 +349,7 @@ impl Interpreter {
                 self.eval_grep_with_adverb(args.first().cloned(), items, &grep_adverb)
             }
             ValueView::Instance { class_name, .. }
-                if crate::value::types::is_stash_class_name(&class_name.resolve()) =>
+                if crate::value::types::is_stash_class_name(class_name.as_str()) =>
             {
                 let items = crate::runtime::utils::value_to_list(&target);
                 self.eval_grep_with_adverb(args.first().cloned(), items, &grep_adverb)

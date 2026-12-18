@@ -1856,7 +1856,7 @@ pub(in crate::runtime) fn callable_signature_info(
             } else {
                 let return_type = interpreter
                     .callable_return_type(&callable)
-                    .or_else(|| interpreter.routine_return_spec_by_name(&data.name.resolve()));
+                    .or_else(|| interpreter.routine_return_spec_by_name(data.name.as_str()));
                 Some(param_defs_to_sig_info(&data.param_defs, return_type))
             }
         }
@@ -1899,7 +1899,7 @@ pub(in crate::runtime) fn callable_signature_info(
                     })
                     .collect::<Vec<_>>()
             };
-            let return_type = interpreter.routine_return_spec_by_name(&name.resolve());
+            let return_type = interpreter.routine_return_spec_by_name(name.as_str());
             Some(param_defs_to_sig_info(&defs, return_type))
         }
         _ => {

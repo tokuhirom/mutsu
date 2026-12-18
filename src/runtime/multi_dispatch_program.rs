@@ -143,7 +143,7 @@ impl Interpreter {
             let simple = !has_named
                 && def.param_defs.len() == args.len()
                 && !(def.param_defs.is_empty() && !def.params.is_empty())
-                && def.param_defs.iter().all(Self::is_simple_positional_param)
+                && def.param_defs.iter().all(is_simple_stage_param)
                 && Self::simple_where_reads_no_parameter(&def.param_defs);
             if simple {
                 let (nominal_ok, checks) =
@@ -452,6 +452,47 @@ impl Interpreter {
     }
 }
 
+/// A `{*}` proto's own signature gate for one argument type key, when its
+/// value half is only integer comparisons (`UInt:D $k`, a `subset` of one
+/// comparison): its nominal half passed for the key, and these checks run per
+/// call. Pure, so a failing gate can fall back to the generic path, which
+/// checks the proto again (#22600).
+pub(crate) struct ProtoGate {
+    checks: Vec<ValueCheck>,
+}
+
+impl Interpreter {
+    /// The [`ProtoGate`] of `proto` for a call with these arguments, or `None`
+    /// when its signature is not plain positionals of such checks, or its
+    /// nominal half refuses this key.
+    // Cost: O(p) type checks, p = the proto's parameters; once per key.
+    pub(crate) fn proto_gate(
+        &mut self,
+        args: &[Value],
+        proto: &FunctionDef,
+        site: &CallSite,
+    ) -> Option<ProtoGate> {
+        if proto.param_defs.len() != args.len()
+            || !proto.param_defs.iter().all(is_simple_stage_param)
+            || proto.param_defs.iter().any(|pd| pd.where_constraint.is_some())
+        {
+            return None;
+        }
+        let (nominal_ok, checks) = self.with_candidate_package(Some(proto.package), |this| {
+            this.split_candidate_checks(args, &proto.param_defs, site)
+        })?;
+        (nominal_ok && checks.iter().all(|c| matches!(c, ValueCheck::IntCompare { .. })))
+            .then_some(ProtoGate { checks })
+    }
+
+    /// Whether `gate` admits these arguments.
+    // Cost: O(c), c = the gate's comparisons.
+    pub(crate) fn proto_gate_holds(&mut self, gate: &ProtoGate, args: &[Value]) -> bool {
+        self.run_value_checks(args, &[], &gate.checks)
+            .unwrap_or(false)
+    }
+}
+
 /// Whether `tc` names a native array type, `array[T]` with a native
 /// element type `T` (a `:D`/`:U` smiley allowed): an argument matches
 /// it only through its own declared native-array type.
@@ -506,4 +547,26 @@ fn arity_excludes(def: &FunctionDef, positionals: usize) -> bool {
         }
     }
     required > positionals || count < positionals
+}
+
+/// [`Interpreter::is_simple_positional_param`] that also takes a `:D`/`:U`
+/// smiley on the type: the definedness half is in the argument type key,
+/// and [`Interpreter::split_candidate_checks`] answers it once per key (for a
+/// subset as for a nominal type). Without it a `UInt:D` or `Int:D` family
+/// (`Math::Polynomial::Chebyshev`, #22600) had no program and ranked its
+/// candidates on every call.
+// Cost: O(1); a copy of the parameter when it has a smiley, once per key.
+fn is_simple_stage_param(pd: &ParamDef) -> bool {
+    match pd
+        .type_constraint
+        .as_deref()
+        .and_then(|tc| tc.strip_suffix(":D").or_else(|| tc.strip_suffix(":U")))
+    {
+        Some(base) => {
+            let mut plain = pd.clone();
+            plain.type_constraint = Some(base.to_string());
+            Interpreter::is_simple_positional_param(&plain)
+        }
+        None => Interpreter::is_simple_positional_param(pd),
+    }
 }

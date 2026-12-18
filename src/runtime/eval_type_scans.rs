@@ -163,7 +163,7 @@ impl TypeDecls<'_> {
                                 package,
                                 crate::symbol::Symbol::intern(&name),
                             );
-                            insert_declared_name(&mut out.types, &qualified.resolve());
+                            insert_declared_name(&mut out.types, qualified.as_str());
                         }
                     }
                 }
@@ -173,19 +173,19 @@ impl TypeDecls<'_> {
                 // it with `[T]`/`of T` is X::NotParametric); roles ARE parametric.
                 // So is a class with its own `method ^parameterize` (upstream
                 // NativeCall's `CArray`), whose `C[T]` calls that meta-method.
-                insert_declared_name(&mut out.types, &name.resolve());
+                insert_declared_name(&mut out.types, name.as_str());
                 let parametric = body.iter().any(
                     |s| matches!(s, Stmt::MethodDecl { name, .. } if *name == crate::sym!("^parameterize")),
                 );
                 if !parametric {
-                    insert_declared_name(&mut out.classes, &name.resolve());
+                    insert_declared_name(&mut out.classes, name.as_str());
                 }
             }
             Stmt::RoleDecl { name, .. } | Stmt::SubsetDecl { name, .. } => {
-                insert_declared_name(&mut out.types, &name.resolve());
+                insert_declared_name(&mut out.types, name.as_str());
             }
             Stmt::EnumDecl { name, variants, .. } => {
-                insert_declared_name(&mut out.types, &name.resolve());
+                insert_declared_name(&mut out.types, name.as_str());
                 // Enum values are valid value-params (`sub f(SomeEnumValue)`),
                 // and serve as suggestions for a mistyped one.
                 // A computed body (`(:30SLA, slip <SLB>)`) holds its values in the
@@ -201,9 +201,9 @@ impl TypeDecls<'_> {
                     kind,
                     crate::ast::PackageKind::Module | crate::ast::PackageKind::Package
                 ) {
-                    insert_declared_name(&mut out.packages, &name.resolve());
+                    insert_declared_name(&mut out.packages, name.as_str());
                 } else {
-                    insert_declared_name(&mut out.types, &name.resolve());
+                    insert_declared_name(&mut out.types, name.as_str());
                 }
             }
             // `constant HANDLE = uint32;` aliases a type, and the alias is usable
@@ -409,7 +409,7 @@ impl<'ast> Visit<'ast> for CaptureInheritance {
             return;
         }
         if let Stmt::ClassDecl { name, parents, .. } = stmt {
-            self.check_parents(&name.resolve(), parents);
+            self.check_parents(name.as_str(), parents);
             if self.error.is_some() {
                 return;
             }

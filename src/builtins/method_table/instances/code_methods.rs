@@ -361,8 +361,8 @@ fn prec_by_kind(
     }
     match target.view() {
         ValueView::Routine { name, package, .. } => Some(Ok(interp.routine_handle_prec(
-            &name.resolve(),
-            &package.resolve(),
+            name.as_str(),
+            package.as_str(),
             query,
         ))),
         ValueView::Sub(data) => {

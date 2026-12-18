@@ -77,7 +77,7 @@ impl Interpreter {
         !class_name.contains('[')
             && !self.types.registry().classes.contains_key(class_name)
             && crate::builtin_types::catalog::builtin_type_mro_syms(class_name)
-                .is_some_and(|mro| mro.iter().any(|n| Self::is_associative_base(&n.resolve())))
+                .is_some_and(|mro| mro.iter().any(|n| Self::is_associative_base(n.as_str())))
     }
 
     fn hash_storage_delegate_mut_inner(

@@ -5,7 +5,7 @@ use Test;
 # next call with the same types goes straight to the winner (#22600). The
 # cache must keep every dispatch answer the uncached path gives.
 
-plan 11;
+plan 16;
 
 multi sub b(Int $k, Numeric $x) { "int:" ~ ($k + $x) }
 multi sub b(Str $k, Numeric $x) { "str:" ~ $k ~ $x }
@@ -79,4 +79,46 @@ multi sub q(Str $k) { "str" }
     is @got.join(","), "int,int,int", 'a proto with a nominal gate dispatches through the cache';
     my $str = "x";
     is q($str), "str", 'a later argument type re-dispatches past the cached winner, as in rakudo';
+}
+
+multi sub u(UInt:D $k) { "uint" }
+multi sub u(Int:D $k) { "int" }
+{
+    my @got;
+    for -2..2 -> $k { @got.push: u($k) }
+    for 2...-2 -> $k { @got.push: u($k) }
+    is @got.join(","), "int,int,uint,uint,uint,uint,uint,uint,int,int",
+        'a UInt candidate is re-checked on each call through the cached plan';
+}
+
+multi sub v(Int $k where * > 10) { "big" }
+multi sub v(Int $k) { "small" }
+{
+    my @got;
+    for 9..12 -> $k { @got.push: v($k) }
+    is @got.join(","), "small,small,big,big", 'a where candidate picks per value through the cached plan';
+}
+
+proto sub g(UInt:D $k) {*}
+multi sub g(UInt:D $k) { "g$k" }
+{
+    my @got;
+    for ^3 -> $k { @got.push: g($k) }
+    is @got.join(","), "g0,g1,g2", 'a UInt:D proto gate is checked per call through the cache';
+    my $neg = -1;
+    dies-ok { g($neg) }, 'a value the UInt:D proto refuses still dies after caching';
+}
+
+proto sub nd($k, $x, :$m = 1) {*}
+multi sub nd(Int $k, $x, :$m = 1) { "i" ~ ($k + $x * $m) }
+multi sub nd(Str $k, $x, :$m is copy = 2) { $m++; "s" ~ $k ~ $m }
+{
+    my @got;
+    for ^3 -> $k { @got.push: nd($k, 1) }
+    @got.push: nd("a", 1);
+    @got.push: nd(1, 1, :m(5));
+    @got.push: nd("a", 1, :m(7));
+    @got.push: nd(2, 1);
+    is @got.join(","), "i1,i2,i3,sa3,i6,sa8,i3",
+        'a winner with a named default is reused and still binds defaults and named arguments';
 }

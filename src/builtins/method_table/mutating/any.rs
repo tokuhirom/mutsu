@@ -74,7 +74,7 @@ fn splice_row(
     }
     // A type object of a user class that declares `splice` answers itself.
     if let ValueView::Package(class_name) = inner.view()
-        && interp.has_user_method(&class_name.resolve(), "splice")
+        && interp.has_user_method(class_name.as_str(), "splice")
     {
         return None;
     }

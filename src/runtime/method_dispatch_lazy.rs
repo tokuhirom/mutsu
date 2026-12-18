@@ -309,7 +309,7 @@ impl Interpreter {
             let receiver_class = call.receiver_class.resolve();
             let built = self.build_method_dispatch_frame(
                 &receiver_class,
-                &call.method_name.resolve(),
+                call.method_name.as_str(),
                 call.args.to_vec(),
                 call.invocant,
                 entry.dispatch_token,

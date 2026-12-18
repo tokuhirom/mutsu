@@ -210,7 +210,7 @@ impl Interpreter {
         let code = operand(args, 1);
         let spec = match code.view() {
             ValueView::Sub(_) => self.callable_return_type(&code),
-            ValueView::Routine { name, .. } => self.routine_return_spec_by_name(&name.resolve()),
+            ValueView::Routine { name, .. } => self.routine_return_spec_by_name(name.as_str()),
             _ => {
                 return Err(RuntimeError::new(format!(
                     "p6typecheckrv expects a Code object, got {}",

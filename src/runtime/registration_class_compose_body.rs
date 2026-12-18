@@ -795,7 +795,7 @@ impl Interpreter {
             {
                 if self
                     .types.registry()
-                    .method_entry_proto(cx.name, &name.resolve())
+                    .method_entry_proto(cx.name, name.as_str())
                     .is_none()
                 {
                     self.register_proto_method_decl(cx.name, base_role_name, &op.raw, None)?;
@@ -835,7 +835,7 @@ impl Interpreter {
                     .token_defs
                     .contains_key(&crate::runtime::dispatch_key::qualified_intern(
                         cx.name,
-                        &name.resolve(),
+                        name.as_str(),
                     ))
             {
                 continue;

@@ -67,7 +67,7 @@ fn dispatch_keys_same(seen: &Value, key: &Value) -> bool {
             && key_id == 0
             && seen_class == key_class
             && !is_stash_class_name(seen_class.as_str())
-            && seen_class.resolve() != "Supply"
+            && seen_class.as_str() != "Supply"
         {
             return false;
         }

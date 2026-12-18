@@ -53,7 +53,7 @@ impl Interpreter {
         if !pairs.is_empty() {
             rendered.push_str(&format!("{{{}}}", pairs.join(", ")));
         }
-        let is_table = class_name.resolve() == "Pod::Block::Table";
+        let is_table = class_name.as_str() == "Pod::Block::Table";
         if let Some(contents) = attrs.get("contents").and_then(Value::as_list_items) {
             for content in contents {
                 rendered.push('\n');
@@ -99,7 +99,7 @@ impl Interpreter {
             || self
                 .types.class_mro(&self_cls)
                 .iter()
-                .any(|s| s.resolve() == resolved_owner)
+                .any(|s| s.as_str() == resolved_owner)
     }
 
     /// The strict sibling of [`Interpreter::lexical_self_allows_private`], for a
@@ -117,7 +117,7 @@ impl Interpreter {
     /// denied.
     fn lexical_self_is_private_owner(&mut self, resolved_owner: &str) -> bool {
         self.lexical_self_class()
-            .is_some_and(|self_cls| self_cls.resolve() == resolved_owner)
+            .is_some_and(|self_cls| self_cls.as_str() == resolved_owner)
     }
 
     /// The class of the env `self`: an instance's class, or the type object
@@ -194,9 +194,9 @@ impl Interpreter {
             && (target.does_check("Real")
                 || target.does_check("Numeric")
                 || target.does_check("Stringy")
-                || self.has_user_method(&class_name.resolve(), "Bridge"));
+                || self.has_user_method(class_name.as_str(), "Bridge"));
         let is_callable_instance = matches!(
-            class_name.resolve().as_str(),
+            class_name.as_str(),
             "Method"
                 | "Submethod"
                 | "Sub"
@@ -242,7 +242,7 @@ impl Interpreter {
         }
         if let Some(payload) = crate::builtins::native_base::numeric_payload_of(&attributes) {
             if let Some(rendered) =
-                self.numeric_subclass_repr(target, &class_name.resolve(), &payload, method)
+                self.numeric_subclass_repr(target, class_name.as_str(), &payload, method)
             {
                 return Some(rendered);
             }
@@ -270,7 +270,7 @@ impl Interpreter {
             {
                 return Some(Ok(Value::str(
                     crate::value::raku_repr::rename_map_subclass_repr(
-                        &class_name.resolve(),
+                        class_name.as_str(),
                         &storage,
                         text.to_string_value(),
                     ),
@@ -339,11 +339,11 @@ impl Interpreter {
                 return Some(Ok(Value::str(which.unwrap_or_default())));
             }
             return Some(Ok(Value::str(crate::value::raku_repr::objat_raku(
-                &class_name.resolve(),
+                class_name.as_str(),
                 which,
             ))));
         }
-        if class_name.resolve() == "X::AdHoc"
+        if class_name.as_str() == "X::AdHoc"
             && (method == "raku")
             && let attr_map = attributes.as_map()
             && let Some(payload) = attr_map
@@ -372,7 +372,7 @@ impl Interpreter {
         {
             return Some(Ok(Value::str(self.pod_gist(target, 0))));
         }
-        match class_name.resolve().as_str() {
+        match class_name.as_str() {
             cls @ ("ThreadPoolScheduler" | "CurrentThreadScheduler") => {
                 return Some(Ok(Value::str(
                     crate::builtins::methods_0arg::raku_repr::scheduler_raku_repr(cls),
@@ -698,7 +698,7 @@ impl Interpreter {
             // `Duration` does `Real`: delegate numeric methods (e.g.
             // `(now - now).abs`) to its underlying numeric value. `.Str` / `.gist`
             // / `.raku` and other identity methods keep Duration's own behaviour.
-            if class_name.resolve() == "Duration"
+            if class_name.as_str() == "Duration"
                 && matches!(
                     method,
                     "abs"
@@ -763,7 +763,7 @@ impl Interpreter {
                         pm_name,
                         Some(canonical_owner.clone()),
                         self.resolve_private_method_with_owner(
-                            &class_name.resolve(),
+                            class_name.as_str(),
                             &canonical_owner,
                             pm_name,
                             &args,
@@ -774,7 +774,7 @@ impl Interpreter {
                         private_rest,
                         None,
                         self.resolve_private_method_any_owner(
-                            &class_name.resolve(),
+                            class_name.as_str(),
                             private_rest,
                             &args,
                         )?,
@@ -793,7 +793,7 @@ impl Interpreter {
                     Some(r) => Some(r),
                     None => {
                         let mut candidates = self.private_method_candidates_by_name(
-                            &class_name.resolve(),
+                            class_name.as_str(),
                             owner_only.as_deref(),
                             pm_name,
                         );
@@ -823,14 +823,14 @@ impl Interpreter {
                         if was_qualified {
                             return Err(make_private_permission_error(
                                 pm_name,
-                                &class_name.resolve(),
+                                class_name.as_str(),
                                 caller_class.as_deref().unwrap_or("GLOBAL"),
                             ));
                         }
                         return Err(make_private_unqualified_error(pm_name));
                     }
                     let (result, updated) = self.run_resolved_method_compiled_or_treewalk(
-                        &class_name.resolve(),
+                        class_name.as_str(),
                         &resolved_owner,
                         pm_name,
                         method_def,
@@ -851,7 +851,7 @@ impl Interpreter {
                 }
                 return Err(make_method_not_found_error(
                     pm_name,
-                    &class_name.resolve(),
+                    class_name.as_str(),
                     true,
                 ));
             }
@@ -869,17 +869,17 @@ impl Interpreter {
             // The compile-time resolver `$*R` and its attach targets
             // (`runtime::attach_target`).
             if matches!(
-                class_name.resolve().as_str(),
+                class_name.as_str(),
                 crate::runtime::attach_target::RESOLVER_CLASS
                     | crate::runtime::attach_target::ATTACH_TARGET_CLASS
             ) && let Some(result) =
-                self.dispatch_attach_target_method(&class_name.resolve(), &target, method, &args)
+                self.dispatch_attach_target_method(class_name.as_str(), &target, method, &args)
             {
                 return result;
             }
             // The `Block` a variable trait handler reaches through `Variable.block`.
             if matches!(
-                class_name.resolve().as_str(),
+                class_name.as_str(),
                 "Block" | "Sub" | "Method" | "Submethod"
             ) && attributes.as_map().contains_key(crate::runtime::attach_target::VARIABLE_BLOCK_MARK)
                 && let Some(result) = self.dispatch_variable_block_method(method, &args)
@@ -891,7 +891,7 @@ impl Interpreter {
             if crate::runtime::slang_activation::is_slang_handle_class(class_name.as_str())
                 && let Some(result) =
                     self.dispatch_slang_comp_lang_method(
-                        &class_name.resolve(),
+                        class_name.as_str(),
                         method,
                         &args,
                         attributes
@@ -907,7 +907,7 @@ impl Interpreter {
             // §9.128, §9.130, §9.132, §9.133, §9.157).
             // A method the subclass declares itself wins over the row.
             if let Some(owners) = self.carried_state_owners_of(&target)
-                && !self.has_user_method(&class_name.resolve(), method)
+                && !self.has_user_method(class_name.as_str(), method)
                 && let Some(result) = crate::builtins::method_table::invoke_owner(
                     self,
                     owners,
@@ -926,8 +926,8 @@ impl Interpreter {
             // this gate, `~$fh` on a Text::IO::String stringified through the
             // native IO::Handle `Str` ("IO::Handle()") instead of the user
             // `method Str` (Text::CSV 46_eol_si).
-            if self.is_native_method(&class_name.resolve(), method)
-                && !self.grammar_has_user_method(&class_name.resolve(), method)
+            if self.is_native_method(class_name.as_str(), method)
+                && !self.grammar_has_user_method(class_name.as_str(), method)
             {
                 let cls = class_name.resolve();
                 if crate::runtime::native_methods::native_method_blocks_on_other_thread(&cls, method) {
@@ -962,7 +962,7 @@ impl Interpreter {
             // The rendering names (`gist`/`Str`/`message`) answered above.
             if args.is_empty()
                 && crate::builtins::method_table::exception::exception_declares(method)
-                && !self.has_user_method(&class_name.resolve(), method)
+                && !self.has_user_method(class_name.as_str(), method)
                 && self.types.value_is_exception_instance(&target)
                 && let Some(result) =
                     crate::builtins::method_table::exception::subclass_answer(&target, method)
@@ -978,8 +978,8 @@ impl Interpreter {
             // A public attribute of the same name (`has $.gist`) is an
             // accessor method of the class, which wins over `Mu`'s as it does
             // in Rakudo.
-            if !self.has_user_method(&class_name.resolve(), method)
-                && !self.types.has_public_accessor(&class_name.resolve(), method)
+            if !self.has_user_method(class_name.as_str(), method)
+                && !self.types.has_public_accessor(class_name.as_str(), method)
                 && let Some(result) = self.default_instance_repr(&target, method, &args)
             {
                 return result;
@@ -988,8 +988,8 @@ impl Interpreter {
             // built-in base such as `IO::Path`, a wrapped `clone`), unless the
             // class declares `clone` as a method or a public attribute.
             if method == "clone"
-                && !self.has_user_method(&class_name.resolve(), method)
-                && !self.types.has_public_accessor(&class_name.resolve(), method)
+                && !self.has_user_method(class_name.as_str(), method)
+                && !self.types.has_public_accessor(class_name.as_str(), method)
                 && let Some(result) = self.native_instance_clone_value(&target, &args)
             {
                 return result;
@@ -1023,13 +1023,13 @@ impl Interpreter {
                     let result = result?;
                     let updated = attributes.to_map();
                     if result.is_proxy_value()
-                        && self.should_fetch_returned_proxy(&class_name.resolve(), method)
+                        && self.should_fetch_returned_proxy(class_name.as_str(), method)
                         && matches!(result.view(), ValueView::Proxy { .. })
                     {
                         return self.proxy_fetch(
                             &result,
                             None,
-                            &class_name.resolve(),
+                            class_name.as_str(),
                             &updated,
                             target_id,
                         );
@@ -1038,7 +1038,7 @@ impl Interpreter {
                 }
                 let (result, updated) = self.run_instance_method_at(
                     "instanceops",
-                    &class_name.resolve(),
+                    class_name.as_str(),
                     attributes.to_map(),
                     method,
                     args,
@@ -1047,13 +1047,13 @@ impl Interpreter {
                 attributes.commit_attrs(updated.clone());
                 // Auto-FETCH if the method returned a Proxy
                 if result.is_proxy_value()
-                    && self.should_fetch_returned_proxy(&class_name.resolve(), method)
+                    && self.should_fetch_returned_proxy(class_name.as_str(), method)
                     && matches!(result.view(), ValueView::Proxy { .. })
                 {
                     return self.proxy_fetch(
                         &result,
                         None,
-                        &class_name.resolve(),
+                        class_name.as_str(),
                         &updated,
                         target_id,
                     );
@@ -1082,7 +1082,7 @@ impl Interpreter {
             if args.is_empty() {
                 if let Some(owner) = self.attribute_accessor_owner(&cn_resolved, method)
                     && let Some(chain) =
-                        self.types.get_method_wrap_chain(owner.resolve().as_str(), method, 0)
+                        self.types.get_method_wrap_chain(owner.as_str(), method, 0)
                 {
                     return self.dispatch_wrapped_attribute_accessor(
                         target,
@@ -1255,7 +1255,7 @@ impl Interpreter {
                 && let Some(enum_names) = self
                     .types.registry()
                     .class_enum_roles
-                    .get(&class_name.resolve())
+                    .get(class_name.as_str())
                     .cloned()
             {
                 for enum_name in &enum_names {
@@ -1266,7 +1266,7 @@ impl Interpreter {
                         let map = attributes.as_map();
                         let stored = map.get(enum_name);
                         if let Some(ValueView::Enum { key, .. }) = stored.map(Value::view) {
-                            return Ok(Value::truth(key.resolve() == method));
+                            return Ok(Value::truth(key.as_str() == method));
                         }
                         // No enum value set
                         return Ok(Value::FALSE);
@@ -1303,7 +1303,7 @@ impl Interpreter {
         if let ValueView::Instance { class_name, .. } = target.view()
             && let Some(payload) = crate::builtins::native_base::redirect(&target, method)
             && self
-                .resolve_user_method_or_accessor(&class_name.resolve(), method)
+                .resolve_user_method_or_accessor(class_name.as_str(), method)
                 .is_none()
         {
             // A `Seq` subclass whose `is-lazy` answers True (ParaSeq over `^Inf`)
@@ -1320,7 +1320,7 @@ impl Interpreter {
             let payload_type = crate::runtime::value_type_name(&payload);
             // A name the base type does not have either goes on to the class's
             // own `handles *` / `FALLBACK` (EEL's `Event is Capture`, #16888).
-            let has_fallback = self.class_has_wildcard_handles_or_fallback(&class_name.resolve());
+            let has_fallback = self.class_has_wildcard_handles_or_fallback(class_name.as_str());
             let payload_args = if has_fallback { args.clone() } else { std::mem::take(&mut args) };
             match self.call_method_with_values(payload, method, payload_args) {
                 // The payload has no such method either: the error names the
@@ -1332,7 +1332,7 @@ impl Interpreter {
                     if !has_fallback {
                         return Err(make_method_not_found_error(
                             method,
-                            &class_name.resolve(),
+                            class_name.as_str(),
                             false,
                         ));
                     }
@@ -1365,7 +1365,7 @@ impl Interpreter {
             // (ADR-11276 §9.196). Its other methods are attribute accessors that
             // legitimately need an instance, and keep that error.
             if let Some(owners) =
-                crate::builtins::method_table::opaque_class_owners(name.resolve().as_str())
+                crate::builtins::method_table::opaque_class_owners(name.as_str())
                 && owners.iter().any(|owner| {
                     crate::builtins::method_table::owner_row(
                         Symbol::intern(owner),
@@ -1422,7 +1422,7 @@ impl Interpreter {
                         ));
                     }
                     let resolved = self.resolve_private_method_with_owner(
-                        &name.resolve(),
+                        name.as_str(),
                         &canonical_owner,
                         pm_name,
                         &args,
@@ -1431,7 +1431,7 @@ impl Interpreter {
                 } else {
                     (
                         private_rest,
-                        self.resolve_private_method_any_owner(&name.resolve(), private_rest, &args)?,
+                        self.resolve_private_method_any_owner(name.as_str(), private_rest, &args)?,
                         None,
                     )
                 };
@@ -1442,7 +1442,7 @@ impl Interpreter {
                     Some(r) => Some(r),
                     None => {
                         let mut candidates = self.private_method_candidates_by_name(
-                            &name.resolve(),
+                            name.as_str(),
                             owner_only.as_deref(),
                             pm_name,
                         );
@@ -1463,13 +1463,13 @@ impl Interpreter {
                     if !caller_allowed {
                         return Err(make_private_permission_error(
                             pm_name,
-                            &name.resolve(),
+                            name.as_str(),
                             caller_class.as_deref().unwrap_or("GLOBAL"),
                         ));
                     }
                     let attrs = AttrMap::new();
                     let (result, _updated) = self.run_resolved_method_compiled_or_treewalk(
-                        &name.resolve(),
+                        name.as_str(),
                         &resolved_owner,
                         pm_name,
                         method_def,
@@ -1479,7 +1479,7 @@ impl Interpreter {
                     )?;
                     return Ok(result);
                 }
-                return Err(make_method_not_found_error(pm_name, &name.resolve(), true));
+                return Err(make_method_not_found_error(pm_name, name.as_str(), true));
             }
             // Package (type object) dispatch -- check user-defined methods.
             // Not while a no-match of the user's candidates is running the
@@ -1488,7 +1488,7 @@ impl Interpreter {
             // there, and re-entering the user candidates would only repeat
             // the no-match.
             if !self.dispatch.native_base_bypass_hit(&target, crate::symbol::Symbol::intern(method))
-                && (self.grammar_has_user_method(&name.resolve(), method)
+                && (self.grammar_has_user_method(name.as_str(), method)
                     || self.package_has_applicable_user_method(&target, method, &args)?)
             {
                 // ADR-0019 F6: VM-level direct-dispatch path first (see
@@ -1501,7 +1501,7 @@ impl Interpreter {
                 let attrs = AttrMap::new();
                 let (result, _updated) = self.run_instance_method_at(
                     "instanceops",
-                    &name.resolve(),
+                    name.as_str(),
                     attrs,
                     method,
                     args,
@@ -1591,7 +1591,7 @@ impl Interpreter {
             )
             && let ValueView::Instance { class_name, .. } = target.view()
             && self
-                .types.class_mro(&class_name.resolve())
+                .types.class_mro(class_name.as_str())
                 .iter()
                 .any(|s| *s == crate::sym!("Range"))
         {
@@ -1660,7 +1660,7 @@ impl Interpreter {
                 // by invoking a method on `target` (`method inner() handles
                 // *` — registered as `"&inner"`, mirroring
                 // `forward_resolved_delegation`'s explicit-list handling).
-                let wildcard_attrs = self.types.collect_wildcard_handles(&class_name.resolve());
+                let wildcard_attrs = self.types.collect_wildcard_handles(class_name.as_str());
                 if let ValueView::Instance { attributes, .. } = target.view() {
                     for attr_var in &wildcard_attrs {
                         // Check for regex delegation pattern: "attr_var:regex:pattern"
@@ -1735,7 +1735,7 @@ impl Interpreter {
                 // setup does `self.package.REPR` on a class with a FALLBACK).
                 if method != "FALLBACK"
                     && !(method == "REPR" && args.is_empty())
-                    && self.has_user_method(&class_name.resolve(), "FALLBACK")
+                    && self.has_user_method(class_name.as_str(), "FALLBACK")
                 {
                     let mut fallback_args = vec![Value::str(method.to_string())];
                     fallback_args.extend(args);
@@ -1751,7 +1751,7 @@ impl Interpreter {
                     && !matches!(
                         target.view(),
                         ValueView::Instance { class_name, .. }
-                            if !Self::is_builtin_type(class_name.resolve().as_str())
+                            if !Self::is_builtin_type(class_name.as_str())
                     ) =>
             {
                 match target.view() {
@@ -1771,7 +1771,7 @@ impl Interpreter {
                     // divert when the class actually has a `name` attribute; otherwise
                     // keep the type-name introspection behaviour.
                     ValueView::Package(name)
-                        if self.types.has_public_accessor(&name.resolve(), "name") =>
+                        if self.types.has_public_accessor(name.as_str(), "name") =>
                     {
                         Err(RuntimeError::new(format!(
                             "Cannot look up attributes in a {} type object. Did you forget a '.new'?",
@@ -1790,7 +1790,7 @@ impl Interpreter {
                     // object does not have.
                     ValueView::Package(name)
                         if matches!(
-                            name.resolve().as_str(),
+                            name.as_str(),
                             "Code"
                                 | "Block"
                                 | "Routine"
@@ -1825,7 +1825,7 @@ impl Interpreter {
             "new_type"
                 if matches!(target.view(), ValueView::Package(n)
                     if n.as_str().starts_with("Metamodel::")
-                        || self.is_metamodel_how_class(&n.resolve())) =>
+                        || self.is_metamodel_how_class(n.as_str())) =>
             {
                 let how_class = match target.view() {
                     ValueView::Package(sym) => sym.resolve(),
@@ -1840,7 +1840,7 @@ impl Interpreter {
                 if matches!(target.view(), ValueView::Mixin(inner, _)
                     if matches!(inner.view(), ValueView::Package(n)
                         if n.as_str().starts_with("Metamodel::")
-                            || self.is_metamodel_how_class(&n.resolve()))) =>
+                            || self.is_metamodel_how_class(n.as_str()))) =>
             {
                 let ValueView::Mixin(inner, mixins) = target.view() else {
                     return Ok(Value::NIL);
@@ -1848,7 +1848,7 @@ impl Interpreter {
                 let ValueView::Package(sym) = inner.view() else {
                     return Ok(Value::NIL);
                 };
-                let minted = self.metamodel_new_type(&sym.resolve(), &args)?;
+                let minted = self.metamodel_new_type(sym.as_str(), &args)?;
                 if let ValueView::Package(name) = minted.view() {
                     // The metaclass object the role is mixed into: an instance
                     // of the builtin metaclass, so its native metamethods
@@ -1865,8 +1865,8 @@ impl Interpreter {
             // mints the same type its type object does.
             "new_type"
                 if matches!(target.view(), ValueView::Instance { class_name, .. }
-                    if crate::runtime::accessors_state::is_metamodel_class_name(&class_name.resolve())
-                        || self.is_metamodel_how_class(&class_name.resolve())) =>
+                    if crate::runtime::accessors_state::is_metamodel_class_name(class_name.as_str())
+                        || self.is_metamodel_how_class(class_name.as_str())) =>
             {
                 let how_class = match target.view() {
                     ValueView::Instance { class_name, .. } => class_name.resolve(),
@@ -1937,7 +1937,7 @@ impl Interpreter {
                 // in a custom `compose` — `advent2011-day14` AOP).
                 if let ValueView::Instance { class_name, .. } = target.view()
                     && crate::runtime::methods_native_bypass::is_classhow_method(method)
-                    && self.is_metamodel_how_class(&class_name.resolve())
+                    && self.is_metamodel_how_class(class_name.as_str())
                 {
                     let mut how_args = args.to_vec();
                     // `$how.archetypes` takes the type optionally: a metaobject
@@ -1990,7 +1990,7 @@ impl Interpreter {
                 // type-name-introspection meaning).
                 if let ValueView::Package(name) = target.view()
                     && args.is_empty()
-                    && self.types.has_public_accessor(&name.resolve(), method)
+                    && self.types.has_public_accessor(name.as_str(), method)
                 {
                     // A `.wrap`ped accessor runs its wrapper first, as for an
                     // instance (`dispatch_instance_and_fallback`): the wrapper
@@ -1999,7 +1999,7 @@ impl Interpreter {
                     let class_name = name.resolve();
                     if let Some(owner) = self.attribute_accessor_owner(&class_name, method)
                         && let Some(chain) =
-                            self.types.get_method_wrap_chain(owner.resolve().as_str(), method, 0)
+                            self.types.get_method_wrap_chain(owner.as_str(), method, 0)
                     {
                         return self.dispatch_wrapped_attribute_accessor(
                             target.clone(),
@@ -2117,7 +2117,7 @@ impl Interpreter {
                 // Rakudo words a `Str` invocant's miss `for string 'abc'`.
                 let text = match target.view() {
                     ValueView::Str(s) => Some(s.to_string()),
-                    ValueView::Package(name) if name.resolve() == "Str" => Some(String::new()),
+                    ValueView::Package(name) if name.as_str() == "Str" => Some(String::new()),
                     _ => None,
                 };
                 // A `.?` call's own miss becomes `Nil`: nobody reads the
@@ -2329,7 +2329,7 @@ impl Interpreter {
             // they must not outrank the shared-role fallbacks the caller
             // appends (`(DateTime.now, Date.today).are` is `Dateish`).
             ValueView::Instance { class_name, .. } => self
-                .types.class_mro(&class_name.resolve())
+                .types.class_mro(class_name.as_str())
                 .iter()
                 .enumerate()
                 .filter(|(i, s)| *i == 0 || (**s != crate::sym!("Any") && **s != crate::sym!("Mu")))
@@ -2457,8 +2457,8 @@ impl crate::runtime::type_state::TypeState {
         let ValueView::Instance { class_name, .. } = value.view() else {
             return false;
         };
-        self.class_mro(&class_name.resolve())
+        self.class_mro(class_name.as_str())
             .iter()
-            .any(|name| name.resolve() == "Pod::Block")
+            .any(|name| name.as_str() == "Pod::Block")
     }
 }

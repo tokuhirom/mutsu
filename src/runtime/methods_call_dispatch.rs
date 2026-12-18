@@ -428,11 +428,11 @@ impl Interpreter {
             && let ValueView::Instance { class_name, .. } = target.view()
             && {
                 let resolution =
-                    self.resolve_user_method_or_accessor(&class_name.resolve(), method);
+                    self.resolve_user_method_or_accessor(class_name.as_str(), method);
                 let role_accessor = self
                     .types.registry()
                     .roles
-                    .get(&class_name.resolve())
+                    .get(class_name.as_str())
                     .is_some_and(|role| {
                         role.attributes
                             .iter()
@@ -571,7 +571,7 @@ impl Interpreter {
             // for the original code's discarded `updated` map to propagate —
             // matches the plain `Value` this returns.
             let class_sym =
-                crate::symbol::Symbol::intern(crate::runtime::utils::value_type_name(&target));
+                crate::symbol::Symbol::intern_static(crate::runtime::utils::value_type_name(&target));
             if let Some(result) =
                 self.try_dispatch_compiled_method_direct_as(class_sym, &target, method, &args)
             {
@@ -835,7 +835,7 @@ impl Interpreter {
                 ..
             } = target.view()
             && self
-                .types.class_mro(&class_name.resolve())
+                .types.class_mro(class_name.as_str())
                 .iter()
                 .any(|name| *name == crate::sym!("DateTime") || *name == crate::sym!("Date"))
             && let Some(formatter) = attributes.as_map().get("formatter")
@@ -1124,7 +1124,7 @@ impl Interpreter {
                 type_args,
             } = target.view()
                 && let Some((role, _)) =
-                    self.resolve_parametric_role_runtime(&base_name.resolve(), type_args)
+                    self.resolve_parametric_role_runtime(base_name.as_str(), type_args)
             {
                 let base = base_name.resolve();
                 let has_public_accessor = args.is_empty()
@@ -1175,7 +1175,7 @@ impl Interpreter {
                 ValueView::Nil | ValueView::Package(_) | ValueView::ParametricRole { .. }
             )
             && !matches!(target.view(), ValueView::Package(name) if self
-                .types.class_has_user_method(&name.resolve(), method))
+                .types.class_has_user_method(name.as_str(), method))
         {
             return Err(RuntimeError::new(
                 "Cannot set attribute values when cloning a type object",
@@ -1601,7 +1601,7 @@ impl Interpreter {
             attributes,
             ..
         } = target.view()
-            && class_name.resolve() == "Promise::Vow"
+            && class_name.as_str() == "Promise::Vow"
             && let Some(result) =
                 self.promise_vow_method(&(attributes).as_map(), method, args.clone())
         {
@@ -1720,12 +1720,12 @@ impl Interpreter {
             if matches!(method, "gist" | "raku") && args.is_empty() {
                 let composed = self.mixin_instance_type_name(&target, inner, mixins)?;
                 if let ValueView::Instance { class_name, .. } = inner.view()
-                    && !self.has_user_method(&class_name.resolve(), method)
+                    && !self.has_user_method(class_name.as_str(), method)
                     // Exception gist is supplied by its native/role dispatch,
                     // even when the underlying class declares no user method.
                     && !(method == "gist"
                         && (inner.instance_is_exception_by_name()
-                            || self.types.class_mro(&class_name.resolve()).iter().any(|owner| {
+                            || self.types.class_mro(class_name.as_str()).iter().any(|owner| {
                                 *owner == crate::sym!("Exception") || *owner == crate::sym!("Failure")
                             })))
                     && let Some(result) = self.default_instance_repr_with_mixin(
@@ -1906,7 +1906,7 @@ fn is_method_not_found_for(err: &RuntimeError, method: &str) -> bool {
     else {
         return false;
     };
-    if class_name.resolve() != "X::Method::NotFound" {
+    if class_name.as_str() != "X::Method::NotFound" {
         return false;
     }
     let map = attributes.as_map();

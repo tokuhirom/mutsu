@@ -185,7 +185,7 @@ impl Interpreter {
         }
         if self
             .types
-            .class_attribute_deprecated(&class_name.resolve(), method)
+            .class_attribute_deprecated(class_name.as_str(), method)
             .is_some()
         {
             return;

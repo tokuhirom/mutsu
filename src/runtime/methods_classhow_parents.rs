@@ -196,7 +196,7 @@ impl Interpreter {
             ValueView::ParametricRole {
                 base_name,
                 type_args,
-            } => crate::value::parametric_role_display_name(&base_name.resolve(), type_args),
+            } => crate::value::parametric_role_display_name(base_name.as_str(), type_args),
             _ => self.mop_receiver_owner(&args[0]),
         };
         let local = args[1..]

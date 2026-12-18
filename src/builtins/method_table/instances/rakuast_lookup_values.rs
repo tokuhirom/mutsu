@@ -27,7 +27,7 @@ pub(super) fn resolution_value(
     resolution: &Value,
 ) -> Option<Result<Value, RuntimeError>> {
     match resolution.view() {
-        ValueView::Instance { class_name, .. } => match class_name.resolve().as_str() {
+        ValueView::Instance { class_name, .. } => match class_name.as_str() {
             "RakuAST::Declaration::External::Setting"
             | "RakuAST::Declaration::External::Constant"
             | "RakuAST::Declaration::Import"

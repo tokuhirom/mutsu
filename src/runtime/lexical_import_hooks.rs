@@ -229,7 +229,7 @@ impl Interpreter {
             .flat_map(|values| values.keys().copied().collect::<Vec<_>>())
             .filter(|key| !self.env.frame_hides_unit_name(*key))
             .filter_map(|key| {
-                crate::runtime::term_names::term_spelling(&key.resolve()).map(str::to_string)
+                crate::runtime::term_names::term_spelling(key.as_str()).map(str::to_string)
             })
             .collect()
     }
@@ -262,7 +262,7 @@ impl crate::runtime::module_state::ModuleState {
             .filter_map(|id| self.lexical_imports.read().hook_values.get(&id).cloned())
             .flat_map(|values| values.keys().copied().collect::<Vec<_>>())
             .filter_map(|key| {
-                crate::runtime::term_names::term_spelling(&key.resolve()).map(str::to_string)
+                crate::runtime::term_names::term_spelling(key.as_str()).map(str::to_string)
             })
             .collect()
     }

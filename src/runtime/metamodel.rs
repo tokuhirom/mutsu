@@ -188,10 +188,10 @@ impl Interpreter {
         // its `HOW`-based check on this).
         if let (ValueView::Package(o), ValueView::Package(t)) = (obj.view(), type_check.view())
             && let Some(role) = crate::runtime::types::metamodel_how_roles::metarole_bare_name(
-                &o.resolve(),
+                o.as_str(),
             )
         {
-            let same = crate::runtime::types::metamodel_how_roles::metarole_bare_name(&t.resolve())
+            let same = crate::runtime::types::metamodel_how_roles::metarole_bare_name(t.as_str())
                 == Some(role);
             return Ok(Value::truth(same));
         }
@@ -286,7 +286,7 @@ impl Interpreter {
                     return true;
                 }
                 if let ValueView::Package(type_name) = cached_type.view()
-                    && lhs.isa_check(&type_name.resolve())
+                    && lhs.isa_check(type_name.as_str())
                 {
                     return true;
                 }
@@ -362,7 +362,7 @@ impl Interpreter {
         // is H`): it is punned into a class that inherits the HOW it names,
         // so its `.new` is the metaobject.
         let role_how = !matches!(how_type.view(), ValueView::Package(sym)
-            if self.types.registry().classes.contains_key(&sym.resolve()))
+            if self.types.registry().classes.contains_key(sym.as_str()))
             && self.is_role_application(&how_type);
         let how_class = match how_type.view() {
             _ if role_how => String::new(),
@@ -988,7 +988,7 @@ impl crate::runtime::type_state::TypeState {
         else {
             return false;
         };
-        self.class_mro(&how_class.resolve()).iter().any(|c| {
+        self.class_mro(how_class.as_str()).iter().any(|c| {
             self.registry()
                 .user_method_overloads(c.as_str(), method_name)
                 .is_some()

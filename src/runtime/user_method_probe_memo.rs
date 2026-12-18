@@ -258,18 +258,18 @@ impl Interpreter {
     /// return-spec path decides. Pure in the registry and the spec, so it is
     /// memoized per `(owner, spec)`; a `::T` capture anywhere in the process
     /// turns the answer off (the capture could be what `T` names).
-    // Cost: O(1) on a hit (one interned-name lookup and one probe); a miss
+    // Cost: O(1) on a hit (one probe); a miss
     // costs the spec classification and one `resolve_method_type_name`.
     pub(crate) fn method_return_fast(
         &mut self,
         owner_sym: Symbol,
-        spec: &str,
         spec_sym: Symbol,
     ) -> Option<(FastParamType, Symbol)> {
         if crate::runtime::types::any_type_capture_seen() {
             return None;
         }
         let owner = owner_sym.as_str();
+        let spec = spec_sym.as_str();
         self.probe_memo::<MethodReturnFast>(owner_sym, spec_sym, |this| {
             if this.is_definite_return_spec(spec)
                 || this.resolve_method_type_name(owner, spec) != spec

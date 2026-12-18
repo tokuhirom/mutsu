@@ -222,7 +222,7 @@ impl Interpreter {
                 // Convert binding type-check errors to X::TypeCheck::Argument for proto calls
                 let is_binding_param = e.exception.as_ref().is_some_and(|ex| {
                     if let ValueView::Instance { class_name, .. } = ex.as_ref().view() {
-                        class_name.resolve() == "X::TypeCheck::Binding::Parameter"
+                        class_name.as_str() == "X::TypeCheck::Binding::Parameter"
                     } else {
                         false
                     }

@@ -22,7 +22,7 @@ impl Interpreter {
             return None;
         };
         // Build sigil map from class attributes to coerce values properly
-        let class_attrs_info = self.types.collect_class_attributes(&class_name.resolve());
+        let class_attrs_info = self.types.collect_class_attributes(class_name.as_str());
         let initialized: std::collections::HashSet<&str> = class_attrs_info
             .iter()
             .filter(|attr| attr.default.is_some() && matches!(attr.sigil, '@' | '%'))

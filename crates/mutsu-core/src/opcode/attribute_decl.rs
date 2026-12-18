@@ -263,7 +263,7 @@ fn attr_declared_shape(default: Option<&Expr>) -> (Option<Vec<usize>>, bool) {
     else {
         return (None, false);
     };
-    if name.resolve() != "new" {
+    if name.as_str() != "new" {
         return (None, false);
     }
     if !matches!(target.as_ref(), Expr::BareWord(s) if s == "Array") {

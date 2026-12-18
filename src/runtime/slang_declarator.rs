@@ -193,7 +193,7 @@ impl<'ast> Visit<'ast> for DeclaratorFacts<'_> {
             target, name, args, ..
         } = expr
             && matches!(&**target, Expr::Var(v) if v == "*LANG")
-            && name.resolve() == "set_how"
+            && name.as_str() == "set_how"
             && args.len() == 2
             && let (Some(k), Some(how)) = (literal_str(&args[0]), type_name(&args[1]))
         {

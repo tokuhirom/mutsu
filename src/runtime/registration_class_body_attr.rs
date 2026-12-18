@@ -151,7 +151,7 @@ impl Interpreter {
         let bare_type = match default {
             Some(crate::opcode::DeclTraitArg::Compiled(chunk)) => chunk
                 .bare_word()
-                .filter(|name| name.resolve().as_str() != "Mu" && self.names_type(name.resolve().as_str()))
+                .filter(|name| name.as_str() != "Mu" && self.names_type(name.as_str()))
                 .map(Value::package),
             Some(crate::opcode::DeclTraitArg::Ast(expr)) => match &**expr {
                 crate::ast::Expr::BareWord(name) if name != "Mu" && self.names_type(name) => {

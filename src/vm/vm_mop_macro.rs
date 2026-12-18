@@ -64,7 +64,7 @@ impl Interpreter {
                 } = target.view()
                     && class_name.as_str() == crate::parser::COMP_LANG_CLASS
                     && let Some(answer) = self.dispatch_slang_comp_lang_method(
-                        &class_name.resolve(),
+                        class_name.as_str(),
                         "WHAT",
                         &[],
                         attributes
@@ -80,7 +80,7 @@ impl Interpreter {
             MopMacroKind::Who => match target.view() {
                 // A pseudo-package's stash lists the scope the call is made in.
                 ValueView::Package(name) if Self::is_pseudo_package_name(name.as_str()) => {
-                    Ok(self.build_pseudo_stash(code, &name.resolve()))
+                    Ok(self.build_pseudo_stash(code, name.as_str()))
                 }
                 _ => self.dispatch_who(&target),
             },

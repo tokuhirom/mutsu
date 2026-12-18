@@ -267,7 +267,7 @@ impl Interpreter {
             .unwrap_or(Value::NIL);
         if let Some(constraint) = self.var_type_constraint(name) {
             let is_untyped_placeholder = matches!(current.view(), ValueView::Nil)
-                || matches!(current.view(), ValueView::Package(sym) if sym.resolve() == "Any");
+                || matches!(current.view(), ValueView::Package(sym) if sym.as_str() == "Any");
             if is_untyped_placeholder {
                 return Value::package(Symbol::intern(&constraint));
             }

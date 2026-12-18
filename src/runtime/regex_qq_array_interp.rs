@@ -142,7 +142,7 @@ impl Interpreter {
         // (`RegexInterpClosureScopeGuard`) holds its thunk there, unevaluated;
         // a result in `env` under the same key belongs to the enclosing match.
         let own_scope_thunk =
-            super::regex::regex_helpers::interp_closure_scope_get(&key.resolve()).is_some();
+            super::regex::regex_helpers::interp_closure_scope_get(key.as_str()).is_some();
         let result = (!own_scope_thunk)
             .then(|| self.env.get_sym(key))
             .flatten()

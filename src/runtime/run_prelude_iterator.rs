@@ -84,6 +84,10 @@ role GLOBAL::PredictiveIterator does Iterator {
 pub(super) fn inject_iterator_role_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
     // `PredictiveIterator` is `role PredictiveIterator does Iterator`, so a
     // class composing it gets the same defaults (`skip-one`, ...).
+    // Every spelling below names an `Iterator` role.
+    if !source.contains("Iterator") {
+        return;
+    }
     let composes = source.contains_name("does Iterator")
         || source.contains_name("but Iterator")
         || source.contains_name("does PredictiveIterator")

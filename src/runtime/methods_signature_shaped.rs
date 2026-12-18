@@ -80,7 +80,7 @@ impl Interpreter {
                         None => owner_class.to_string(),
                     };
                     self.resolve_private_method_with_owner(
-                        &class_name.resolve(),
+                        class_name.as_str(),
                         &canonical_owner,
                         pm_name,
                         &args,
@@ -88,7 +88,7 @@ impl Interpreter {
                     .map(|r| (r, pm_name))
                 } else {
                     self.resolve_private_method_any_owner(
-                        &class_name.resolve(),
+                        class_name.as_str(),
                         private_rest,
                         &args,
                     )?
@@ -100,12 +100,12 @@ impl Interpreter {
                     if !caller_allowed {
                         return Err(make_private_permission_error(
                             pm_name,
-                            &class_name.resolve(),
+                            class_name.as_str(),
                             caller_class.as_deref().unwrap_or("GLOBAL"),
                         ));
                     }
                     let (result, updated) = self.run_resolved_method_compiled_or_treewalk(
-                        &class_name.resolve(),
+                        class_name.as_str(),
                         &resolved_owner,
                         pm_name,
                         method_def,
@@ -119,14 +119,14 @@ impl Interpreter {
                     // Private method not found -- return structured X::Method::NotFound
                     return Err(make_method_not_found_error(
                         private_rest,
-                        &class_name.resolve(),
+                        class_name.as_str(),
                         true,
                     ));
                 }
             }
 
             let (candidates, any_failed) =
-                self.resolve_methods_per_mro_level(&class_name.resolve(), method, &args)?;
+                self.resolve_methods_per_mro_level(class_name.as_str(), method, &args)?;
             if !candidates.is_empty() {
                 let mut attrs = attributes.to_map();
                 let mut out = Vec::with_capacity(candidates.len());
@@ -141,7 +141,7 @@ impl Interpreter {
                         target_id,
                     );
                     let (result, updated) = self.run_resolved_method_compiled_or_treewalk(
-                        &class_name.resolve(),
+                        class_name.as_str(),
                         resolved_owner.as_str(),
                         method,
                         method_def,
@@ -157,7 +157,7 @@ impl Interpreter {
                 // matching Rakudo); only now report the level(s) that
                 // couldn't resolve a matching candidate for these args.
                 if any_failed {
-                    return Err(self.user_method_no_match(&target, &class_name.resolve(), method, &args));
+                    return Err(self.user_method_no_match(&target, class_name.as_str(), method, &args));
                 }
                 return Ok(out);
             }
@@ -348,7 +348,7 @@ impl crate::runtime::type_state::TypeState {
                 ValueView::Num(_) | ValueView::Rat(_, _) => vec![shape_val.clone()],
                 ValueView::Package(name) => {
                     // Enum type as shape: use the number of enum variants
-                    if let Some(variants) = self.registry().enum_types.get(&name.resolve()) {
+                    if let Some(variants) = self.registry().enum_types.get(name.as_str()) {
                         vec![Value::int(variants.len() as i64)]
                     } else if name == crate::sym!("Bool") {
                         // Bool is a builtin enum with 2 values (False, True)
@@ -397,7 +397,7 @@ impl crate::runtime::type_state::TypeState {
                     return Err(RuntimeError::illegal_dimension_in_shape_bigint(n.as_ref()));
                 }
                 ValueView::Package(name) => {
-                    if let Some(variants) = self.registry().enum_types.get(&name.resolve()) {
+                    if let Some(variants) = self.registry().enum_types.get(name.as_str()) {
                         variants.len()
                     } else if name == crate::sym!("Bool") {
                         2

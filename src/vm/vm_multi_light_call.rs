@@ -98,10 +98,8 @@ impl Interpreter {
         };
         // A winner resolved through a `{*}` proto stands only while that proto
         // is the visible one: an inner scope's proto shadows it.
-        if let Some(proto) = &hit.proto
-            && !self
-                .resolve_proto_function_memoized(name)
-                .is_some_and(|current| Arc::ptr_eq(&current, proto))
+        if let Some(guard) = &hit.proto
+            && !self.proto_guard_holds(name, guard, &args)
         {
             return Ok(false);
         }
@@ -109,6 +107,7 @@ impl Interpreter {
         // table); it runs light only inside the caller's own compilation unit,
         // as `compile_and_call_function_def_named`'s light branch requires.
         let owned = hit.body.as_ref();
+        let caller_fns = compiled_fns;
         let Some(cf) = (match owned {
             Some(body) => (self.io.unit_of_source_sym(body.source_file_sym()) == self.current_unit)
                 .then_some(body),
@@ -122,6 +121,11 @@ impl Interpreter {
             Some(body) => body.compiled_fns.as_deref().unwrap_or(compiled_fns),
             None => compiled_fns,
         };
+        if loan_env!(self, routine_is_test_assertion_by_name(name, &args))
+            || self.routine_is_wrapped(name)
+        {
+            return Ok(false);
+        }
         if !self.is_positional_light_call_eligible_where(
             cf,
             name,
@@ -129,10 +133,30 @@ impl Interpreter {
             &args,
             Some(code),
             trust,
-        ) || loan_env!(self, routine_is_test_assertion_by_name(name, &args))
-            || self.routine_is_wrapped(name)
-        {
-            return Ok(false);
+        ) {
+            // A registry-resolved winner the light bind does not take (a
+            // named parameter, a default, `is copy`) still skips the
+            // resolution: it enters through the by-definition call the
+            // generic path would make with it (#22600).
+            if owned.is_none() || !Self::def_binds_without_arg_sources(&hit.def) {
+                return Ok(false);
+            }
+            self.stack.truncate(start);
+            loan_env!(self, set_pending_callsite_line(cl));
+            let fetches_proxy = Self::def_fetches_returned_proxy(&hit.def);
+            let result = self.compile_and_call_function_def_named(
+                &hit.def, args, caller_fns, None, name_sym, site,
+            );
+            let result = match result {
+                Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, fetches_proxy))?,
+                Err(e) => {
+                    self.apply_pending_rw_writeback(code);
+                    return Err(e);
+                }
+            };
+            self.stack.push(result);
+            self.drain_and_reconcile_after_cached_call(code);
+            return Ok(true);
         }
         self.stack.truncate(start);
         loan_env!(self, set_pending_callsite_line(cl));
@@ -257,7 +281,7 @@ impl Interpreter {
         (name, name_sym): (&str, Symbol),
         args: &[Value],
         def: &Arc<crate::ast::FunctionDef>,
-        proto: Option<Arc<crate::ast::FunctionDef>>,
+        proto: Option<Arc<crate::runtime::resolution_caches::ProtoGuard>>,
         site: &crate::runtime::CallSite,
     ) {
         if self.in_lvalue_assignment || self.module.operator_has_import_scope_sym(name_sym) {
@@ -265,6 +289,9 @@ impl Interpreter {
         }
         let pkg_sym = self.current_package_sym();
         if !self.func_multi_dispatch_type_cacheable(pkg_sym, name_sym, name) {
+            // A value-dependent family: its keyed plan picks the winner per
+            // call (ADR-18580), once the light bind admits every candidate.
+            self.note_multi_plan_light_def_call((name, name_sym), args, def, proto, site);
             return;
         }
         let Some(keys) = self.multi_arg_type_keys_at(args, site) else {
@@ -290,14 +317,14 @@ impl Interpreter {
             None => self.otf_compile_function_def(def),
         };
         if self.io.unit_of_source_sym(cf.source_file_sym()) != self.current_unit
-            || !self.is_positional_light_call_eligible_where(
+            || !(self.is_positional_light_call_eligible_where(
                 &cf,
                 name,
                 Self::positional_light_argc(args),
                 args,
                 Some(code),
                 super::vm_call_eligibility::LightBindTrust::None,
-            )
+            ) || Self::def_binds_without_arg_sources(def))
             || loan_env!(self, routine_is_test_assertion_by_name(name, args))
             || self.routine_is_wrapped(name)
         {
@@ -317,6 +344,35 @@ impl Interpreter {
             key,
             Some(entry),
         );
+    }
+
+    /// Whether `def`'s binder never reads the call site's argument sources
+    /// (which only the generic path hands over): no `is raw`/`is rw`
+    /// parameter and no sigilless one, which bind the caller's variable.
+    // Cost: O(p), p = parameters.
+    fn def_binds_without_arg_sources(def: &crate::ast::FunctionDef) -> bool {
+        def.param_defs
+            .iter()
+            .all(|pd| !pd.sigilless && !pd.traits.iter().any(|t| t == "raw" || t == "rw"))
+    }
+
+    /// Whether a cached winner's `{*}` proto still stands for this call: it is
+    /// the visible proto of `name` (an inner scope's proto shadows it without
+    /// moving the family's generation), and its value gate, if any, admits
+    /// the arguments.
+    // Cost: O(1) expected (the proto memo) plus the gate's comparisons.
+    pub(super) fn proto_guard_holds(
+        &mut self,
+        name: &str,
+        guard: &crate::runtime::resolution_caches::ProtoGuard,
+        args: &[Value],
+    ) -> bool {
+        self.resolve_proto_function_memoized(name)
+            .is_some_and(|current| Arc::ptr_eq(&current, &guard.proto))
+            && guard
+                .gate
+                .as_ref()
+                .is_none_or(|gate| self.proto_gate_holds(gate, args))
     }
 
     /// Whether the closure's captured `&name` binding (upvalue `index`) is a

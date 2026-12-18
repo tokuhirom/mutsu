@@ -361,7 +361,7 @@ impl Interpreter {
             &id_text,
             crate::runtime::lexical_imports::BLOCK_VARS_MARK,
         ) {
-            self.note_block_bound_import(&name.resolve());
+            self.note_block_bound_import(name.as_str());
         }
         if !replay.block_bound.is_empty()
             && let Some(top) = self.module.import_scope_stack.last_mut()

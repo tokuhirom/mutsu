@@ -63,7 +63,7 @@ impl Interpreter {
         };
         let does_tappable = match tappable.view() {
             ValueView::Instance { class_name, .. } => {
-                self.class_does_role(&class_name.resolve(), "Tappable")
+                self.class_does_role(class_name.as_str(), "Tappable")
             }
             _ => false,
         };

@@ -42,7 +42,7 @@ impl crate::runtime::Interpreter {
         };
         let has_user_defined = class_name
             .as_ref()
-            .is_some_and(|cn| self.has_user_method(&cn.resolve(), "defined"));
+            .is_some_and(|cn| self.has_user_method(cn.as_str(), "defined"));
         if !has_user_defined {
             return Ok((Value::truth(runtime::types::value_is_defined(&val)), false));
         }
@@ -56,7 +56,7 @@ impl crate::runtime::Interpreter {
         // method call: answering the built-in definedness instead swallowed
         // it, and the enclosing CATCH resumed after the call (EEL).
         let (result, _) =
-            self.vm_run_instance_method(&cn.resolve(), attrs, "defined", Vec::new(), Some(val))?;
+            self.vm_run_instance_method(cn.as_str(), attrs, "defined", Vec::new(), Some(val))?;
         Ok((result, true))
     }
 }

@@ -52,7 +52,7 @@ impl Interpreter {
             );
         };
         let is_blob = matches!(buf.view(), ValueView::Instance { class_name, .. }
-            if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()));
+            if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()));
         if !is_blob {
             return Err(crate::runtime::utils::typecheck_binding_parameter_with_hint(
                 "$buf",
