@@ -55,9 +55,9 @@ pub(crate) use mutsu_syntax::unit_source_text;
 pub(crate) use mutsu_syntax::with_desugar;
 pub(crate) use mutsu_syntax::word_wrap;
 pub use mutsu_syntax::{sym, sym_in};
-mod ascii_scan;
 #[doc(hidden)]
 pub mod alloc_stats;
+mod ascii_scan;
 #[doc(hidden)]
 pub mod binding_desc;
 #[doc(hidden)]

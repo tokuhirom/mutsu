@@ -6,7 +6,10 @@
 // Cost: O(n·m), n = `hay` bytes, m = `needle` bytes.
 pub(crate) fn has_ascii(hay: &str, needle: &str) -> bool {
     let (hay, needle) = (hay.as_bytes(), needle.as_bytes());
-    hay.len() >= needle.len() && hay.windows(needle.len()).any(|w| w[0] == needle[0] && w == needle)
+    hay.len() >= needle.len()
+        && hay
+            .windows(needle.len())
+            .any(|w| w[0] == needle[0] && w == needle)
 }
 
 #[cfg(test)]
