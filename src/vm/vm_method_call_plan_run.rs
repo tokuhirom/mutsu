@@ -204,6 +204,7 @@ impl Interpreter {
     /// `lean_args` is `lean_args_ok` for these very arguments when the
     /// kernel attempt already asked it.
     // Cost: O(1) beyond the method body and its binding.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_planned_method_frame(
         &mut self,
         class_sym: Symbol,
