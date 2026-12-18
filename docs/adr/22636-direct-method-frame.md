@@ -1,6 +1,6 @@
 # ADR-22636: A planned method frame runs on its caller's env when its body names nothing the frame owns
 
-- **Status**: Proposed (2026-12-18)
+- **Status**: Accepted (2026-12-18)
 - Date: 2026-12-18
 - Issue: [#22636](https://github.com/tokuhirom/mutsu/issues/22636), for the floor of
   [#18267](https://github.com/tokuhirom/mutsu/issues/18267) (O2: method `$o.m` ≤ 3k Ir per call)
