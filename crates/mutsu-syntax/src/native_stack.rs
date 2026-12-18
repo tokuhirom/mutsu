@@ -151,9 +151,9 @@ pub fn headroom_bytes() -> Option<usize> {
 /// after the view (sink context, fragment origins, `walk`, dropping the tree;
 /// about 500 bytes, and the JSON dump, about 1.2 KiB). A debug frame is about
 /// ten times a release one.
-#[cfg(not(debug_assertions))]
+#[cfg(all(not(debug_assertions), not(target_arch = "wasm32")))]
 const LEVEL_BYTES: [usize; 2] = [512, 1536];
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
 const LEVEL_BYTES: [usize; 2] = [8 * 1024, 24 * 1024];
 
 /// Which passes a tree is about to go through (see [`room_for_tree_levels`]).
