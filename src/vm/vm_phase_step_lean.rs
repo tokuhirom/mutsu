@@ -221,6 +221,7 @@ impl Interpreter {
             can_skip_merge: plan.can_skip_merge,
             slot_body: None,
             slot_overlay: false,
+            slot_marks_params: false,
             attr_slots,
         };
         let result = self.call_compiled_method_lean(&call, args.to_vec(), inv.clone());

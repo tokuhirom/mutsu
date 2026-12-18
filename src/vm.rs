@@ -581,6 +581,7 @@ pub(crate) mod vm_method_site_ic_kernel;
 mod vm_method_site_ic_late;
 mod vm_method_site_ic_proxy;
 pub(crate) mod vm_method_slot_frame;
+pub(crate) mod vm_method_slot_replay;
 mod vm_method_straight;
 pub(crate) mod vm_misc_assign;
 pub(crate) mod vm_misc_block;

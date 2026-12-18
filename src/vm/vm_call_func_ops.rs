@@ -759,6 +759,7 @@ impl Interpreter {
                         // them into a single scan.
                         let stack_args = &self.stack[self.stack.len() - arity_usize..];
                         let mut has_junction = false;
+                        let mut has_proxy = false;
                         let mut cl: Option<i64> = None;
                         // Both are tag probes first: an argument decodes
                         // its view only when it is a Pair (#20099).
@@ -769,6 +770,14 @@ impl Interpreter {
                             }
                             if cl.is_none() && v.is_any_pair_value() {
                                 cl = Self::callsite_line_of_view(&v.view());
+                            }
+                            // A `Proxy` argument (a `CArray` element ref) is
+                            // FETCHed by the general binder; the positional
+                            // light bind would type-check the Proxy itself.
+                            // The first call is refused by the eligibility
+                            // check, but this cache serves every later one.
+                            if !has_proxy && super::vm_call_helpers::bound_proxy(v).is_some() {
+                                has_proxy = true;
                             }
                         }
                         // ADR-19288: a closed-int-arithmetic routine runs as
@@ -879,6 +888,7 @@ impl Interpreter {
                         }
                         if !zero_param
                             && !has_junction
+                            && !has_proxy
                             && !call_has_slip
                             && !call_has_named
                             // This cache is keyed by NAME, so one entry serves

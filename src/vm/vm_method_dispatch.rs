@@ -1418,8 +1418,8 @@ impl Interpreter {
     /// parameter (`$^a`) is stored under a `^`-prefixed key, and dropping that
     /// latch would leave `placeholder_var_possible()` reading false while such
     /// a key is live.
-    // Cost: O(p), p = bound parameters, when they are one per parameter;
-    // O(p * (q + l)) otherwise, q = the method's parameters, l = local slots.
+    // Cost: O(p * q), p = bound parameters, q = the method's parameters (a
+    // symbol compare each); O(p) when they are one per parameter.
     pub(super) fn insert_fast_param_values_by_name(
         &mut self,
         param_values: &super::vm_param_values::ParamValues<'_>,
@@ -1428,16 +1428,21 @@ impl Interpreter {
         names_by_string: bool,
     ) {
         let by_index = param_values.len() == method_def.param_defs.len();
-        let mask = if by_index {
-            Some(fast_param_env_mask(method_def, cc))
-        } else {
-            None
-        };
+        let mask = fast_param_env_mask(method_def, cc);
+        // A call that bound fewer values than the method has parameters (a
+        // skipped slurpy, such as a method's implicit `*%_`) finds each value's
+        // parameter by its symbol, which the binder pushed from the same list.
+        let param_syms = method_def.param_syms();
         let in_env = |env: &crate::env::Env, i: usize, name: &str, sym: Symbol| -> bool {
-            match &mask {
-                Some(mask) => {
+            let idx = if by_index {
+                Some(i)
+            } else {
+                param_syms.iter().position(|s| *s == sym)
+            };
+            match idx.and_then(|idx| mask.get(idx)) {
+                Some(&needs) => {
                     !sym.is_frame_fixture()
-                        && (mask[i] || names_by_string || env.contains_key_own_tier_sym(sym))
+                        && (needs || names_by_string || env.contains_key_own_tier_sym(sym))
                 }
                 None => fast_param_in_env(env, name, sym, method_def, cc, names_by_string),
             }
@@ -2351,7 +2356,7 @@ impl Interpreter {
                     LocalInit::Role => role_context.map_or(Value::NIL, Value::package),
                     // `unbound_param` never plans a parameter, so `Param`
                     // cannot reach here; it would read as `Nil`.
-                    LocalInit::Nil | LocalInit::Param(_) => Value::NIL,
+                    LocalInit::Nil | LocalInit::Declared | LocalInit::Param(_) => Value::NIL,
                     LocalInit::Topic => any_val.clone(),
                     LocalInit::AttrPrivate { qualified, bare } => attr_get(qualified)
                         .or_else(|| attr_get(bare))
