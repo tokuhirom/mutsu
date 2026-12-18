@@ -19,92 +19,88 @@
   "dist": "CSS::Properties",
   "files": [
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "code sample",
-        "nok": 1,
-        "ok": 0,
+        "nok": 0,
+        "ok": 12,
         "plan": 12,
-        "secs": 1.82,
+        "secs": 3.35,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/00-readme.t",
       "raku": {
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 28.84,
+        "secs": 25.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 13,
+        "ok": 21,
         "plan": 21,
-        "secs": 1.38,
+        "secs": 1.35,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/01-property-basic.t",
       "raku": {
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 5.92,
+        "secs": 6.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 12,
+        "ok": 15,
         "plan": 15,
-        "secs": 1.26,
+        "secs": 1.04,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/02-style-basic.t",
       "raku": {
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 1.99,
+        "secs": 1.45,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 2,
+        "ok": 4,
         "plan": 4,
-        "secs": 0.82,
+        "secs": 0.7,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/ast.t",
       "raku": {
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 1.67,
+        "secs": 1.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -116,7 +112,7 @@
         "nok": 0,
         "ok": 30,
         "plan": 30,
-        "secs": 1.16,
+        "secs": 0.81,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -126,30 +122,29 @@
         "nok": 0,
         "ok": 30,
         "plan": 30,
-        "secs": 1.84,
+        "secs": 1.52,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 0,
+        "ok": 5,
         "plan": 5,
-        "secs": 1.13,
+        "secs": 1.87,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/box-fonts.t",
       "raku": {
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 3.47,
+        "secs": 2.76,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -161,7 +156,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 1.05,
+        "secs": 0.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -171,7 +166,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 2.58,
+        "secs": 1.76,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -183,7 +178,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 20,
-        "secs": 0.97,
+        "secs": 0.76,
         "skip": 0,
         "todo": 1,
         "verdict": "pass"
@@ -193,191 +188,183 @@
         "nok": 0,
         "ok": 19,
         "plan": 20,
-        "secs": 2.14,
+        "secs": 1.69,
         "skip": 0,
         "todo": 1,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 0,
+        "ok": 4,
         "plan": 4,
-        "secs": 0.82,
+        "secs": 1.1,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/calc.t",
       "raku": {
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 2.37,
+        "secs": 1.74,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 2,
+        "ok": 33,
         "plan": 33,
-        "secs": 0.72,
+        "secs": 1.28,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/colors.t",
       "raku": {
         "nok": 0,
         "ok": 33,
         "plan": 33,
-        "secs": 2.54,
+        "secs": 1.97,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 1,
+        "ok": 4,
         "plan": 4,
-        "secs": 0.86,
+        "secs": 4.36,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/css-fonts.t",
       "raku": {
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 3.39,
+        "secs": 2.98,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 12,
+        "ok": 47,
         "plan": 47,
-        "secs": 0.78,
+        "secs": 1.37,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/declarations.t",
       "raku": {
         "nok": 0,
         "ok": 47,
         "plan": 47,
-        "secs": 3.05,
+        "secs": 2.48,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 0,
+        "ok": 6,
         "plan": 6,
-        "secs": 0.79,
+        "secs": 0.75,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/errors.t",
       "raku": {
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 1.42,
+        "secs": 1.21,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 13,
+        "ok": 22,
         "plan": 22,
-        "secs": 0.77,
+        "secs": 1.11,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/extend.t",
       "raku": {
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 1.75,
+        "secs": 1.85,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 4,
+        "ok": 14,
         "plan": 14,
-        "secs": 0.84,
+        "secs": 0.7,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/important.t",
       "raku": {
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 1.33,
+        "secs": 1.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 16,
+        "ok": 23,
         "plan": 23,
-        "secs": 1.17,
+        "secs": 2.16,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/inherit.t",
       "raku": {
         "nok": 0,
         "ok": 23,
         "plan": 23,
-        "secs": 2.84,
+        "secs": 2.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -389,7 +376,7 @@
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 1.65,
+        "secs": 1.18,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -399,7 +386,7 @@
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 2.72,
+        "secs": 2.31,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -411,7 +398,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 1.88,
+        "secs": 1.25,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -421,99 +408,95 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 1.61,
+        "secs": 1.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 0,
+        "ok": 16,
         "plan": 16,
-        "secs": 0.99,
+        "secs": 2.03,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/optimize.t",
       "raku": {
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 2.21,
+        "secs": 1.95,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 3,
+        "ok": 19,
         "plan": 19,
-        "secs": 1.3,
+        "secs": 1.95,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/page-box.t",
       "raku": {
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 3.33,
+        "secs": 2.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.93,
+        "ok": 58,
+        "plan": 58,
+        "secs": 3.71,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/svg-properties.t",
       "raku": {
         "nok": 0,
         "ok": 58,
         "plan": 58,
-        "secs": 2.77,
+        "secs": 2.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "info",
-        "nok": 2,
-        "ok": 2,
+        "nok": 0,
+        "ok": 4,
         "plan": 4,
-        "secs": 15.93,
+        "secs": 18.69,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/threads.t",
       "raku": {
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 20.16,
+        "secs": 18.41,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -525,7 +508,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 0.24,
+        "secs": 0.12,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -535,53 +518,51 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 1.37,
+        "secs": 1.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 1,
+        "ok": 6,
         "plan": 6,
-        "secs": 0.9,
+        "secs": 0.78,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/vivify.t",
       "raku": {
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 1.82,
+        "secs": 1.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 1,
+        "ok": 25,
         "plan": 25,
-        "secs": 0.92,
+        "secs": 2.84,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/write.t",
       "raku": {
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 2.99,
+        "secs": 2.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -607,7 +588,7 @@
     "date": "2026-12-18",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "fb423859",
+    "mutsu_commit": "79bde40f",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -618,13 +599,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/C/SS/CSS_PROPERTIES/931001677fa7464a7ef2dbbedffe38d84fe8df21.tar.gz"
   },
-  "status": "partial",
+  "status": "green",
   "totals": {
     "baseline_assertions": 467,
     "baseline_files": 25,
-    "mutsu_assertions": 211,
-    "parity_files": 6,
-    "regressed_files": 19
+    "mutsu_assertions": 467,
+    "parity_files": 25,
+    "regressed_files": 0
   },
   "version": "0.10.11"
 }

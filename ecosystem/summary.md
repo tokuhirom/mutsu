@@ -7,18 +7,17 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.6%** (1357/1362) |
-| file parity | 99.4% (5327/5358) |
-| assertion parity | 99.8% |
-| accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
+| **dist parity** (published headline) | **99.9%** (1362/1363) |
+| file parity | 100.0% (5357/5358) |
+| assertion parity | 100.0% |
+| accepted divergences (out of the KPI, ADR-0130) | 14 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 17 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `green` | 1357 |
-| `no_baseline` | 335 |
-| `partial` | 4 |
+| `green` | 1362 |
+| `no_baseline` | 334 |
 | `red` | 1 |
 | out of scope (`exclude.txt`, any status) | 17 |
 
@@ -31,11 +30,7 @@ distributions whose new release is not green. Every failing
 distribution, regressed or not, also has an `eco-sweep` issue
 (scripts/ecosystem-sweep-issues.py).
 
-- `CSS::Properties` 0.10.11: green → partial (19 files lost parity: `t/00-readme.t`, `t/01-property-basic.t`, `t/02-style-basic.t`, …)
-- `CSS::Stylesheet` 0.1.5: green → partial (7 files lost parity: `t/at-font-face.t`, `t/at-page.t`, `t/import.t`, …)
-- `CSS::TagSet` 0.1.4: green → red (3 files lost parity: `t/tag-set-pango.t`, `t/tag-set-pdf.t`, `t/tag-set-xhtml.t`)
-- `Math::Sequences` 0.1.2: green → partial (1 file lost parity: `t/OEIS.rakutest`)
-- `Mux` 0.0.4: green → partial (1 file lost parity: `t/02-good-drain.t`)
+- `hide-methods` 0.0.8: green → red (1 file lost parity: `t/01-basic.rakutest`)
 
 ## Distributions
 
@@ -281,11 +276,11 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Compress::Zlib` | 2.0.0 | green | 4/4 |
 | `Compress::Zlib::Raw` | 2.0.0 | green | 2/2 |
 | `CompUnit::Util` | 0.7.0 | green | 8/8 |
-| `Concurrent::BoundedChannel` | 0.4.1 | no_baseline | — |
+| `Concurrent::BoundedChannel` | 0.4.1 | green | 1/1 |
 | `Concurrent::Iterator` | 1.1 | green | 3/3 |
 | `Concurrent::PChannel` | 0.0.4 | no_baseline | — |
 | `Concurrent::PriorityQueue` | 0.0.2 | green | 2/2 |
-| `Concurrent::Progress` | 1.2 | green | 2/2 |
+| `Concurrent::Progress` | 1.2 | green | 1/1 |
 | `Concurrent::Queue` | 1.2 | green | 2/2 |
 | `Concurrent::Stack` | 1.3 | green | 2/2 |
 | `Concurrent::Trie` | 1.2 | green | 2/2 |
@@ -347,12 +342,12 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `CSS::Module` | 0.7.8 | green | 16/16 |
 | `CSS::Module::CSS3::Selectors` | 0.0.7 | green | 1/1 |
 | `CSS::Nested` | 0.0.1 | green | 1/1 |
-| `CSS::Properties` | 0.10.11 | partial | 6/25 |
+| `CSS::Properties` | 0.10.11 | green | 25/25 |
 | `CSS::Selector::To::XPath` | 0.0.9 | green | 4/4 |
 | `CSS::Specification` | 0.6.0 | green | 2/2 |
 | `CSS::Specification::Compiler` | 0.0.2 | green | 2/2 |
-| `CSS::Stylesheet` | 0.1.5 | partial | 2/9 |
-| `CSS::TagSet` | 0.1.4 | red | 0/3 |
+| `CSS::Stylesheet` | 0.1.5 | green | 9/9 |
+| `CSS::TagSet` | 0.1.4 | green | 3/3 |
 | `CSS::Writer` | 0.3.4 | green | 5/5 |
 | `CSV-AutoClass` | 0.1.0 | green | 2/2 |
 | `CSV-Autoclass` | 0.2.0 | green | 1/1 |
@@ -370,7 +365,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Data::Dump` | 0.0.18 | green | 9/9 |
 | `Data::Dump::Tree` | 2.9.4 | green | 16/16 |
 | `Data::ExampleDatasets` | 0.2.4 | green | 2/2 |
-| `Data::Generators` | 0.1.11 | green | 9/9 |
+| `Data::Generators` | 0.1.11 | green | 8/8 |
 | `Data::Geographics` | 0.1.5 | no_baseline | — |
 | `Data::Importers` | 0.1.8 | green | 1/1 |
 | `Data::MessagePack` | 0.1.4 | green | 26/26 |
@@ -691,7 +686,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Heap` | 0.0.1 | green | 2/2 |
 | `HexDump::Tiny` | 0.6 | green | 1/1 |
 | `Hey` | 1.0.0-beta.9 | green | 1/1 |
-| `hide-methods` | 0.0.8 | green | 1/1 |
+| `hide-methods` | 0.0.8 | red | 0/1 |
 | `Highlight::Terminal` | 0.0.2 | green | 1/1 |
 | `highlighter` | 0.0.23 | green | 5/5 |
 | `Hiker` | 0.1.3 | no_baseline | — |
@@ -985,7 +980,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Math::Libgsl::Constants` | 0.0.14 | no_baseline | — |
 | `Math::Libgsl::DigitalFiltering` | 0.0.2 | green | 1/1 |
 | `Math::Libgsl::Eigensystem` | 0.0.3 | green | 1/1 |
-| `Math::Libgsl::Elementary` | 0.0.4 | green | 1/1 |
+| `Math::Libgsl::Elementary` | 0.0.5 | no_baseline | — |
 | `Math::Libgsl::Function` | 0.0.3 | green | 1/1 |
 | `Math::Libgsl::Histogram` | 0.1.1 | green | 1/1 |
 | `Math::Libgsl::Interpolation` | 0.1.1 | green | 1/1 |
@@ -1017,7 +1012,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Math::Regressionizer` | 0.0.4 | green | 1/1 |
 | `Math::Root` | 0.0.4 | green | 3/3 |
 | `Math::SalvoCombatModeling` | 0.0.1 | green | 1/1 |
-| `Math::Sequences` | 0.1.2 | partial | 8/9 |
+| `Math::Sequences` | 0.1.2 | green | 9/9 |
 | `Math::SparseMatrix` | 0.0.17 | green | 20/20 |
 | `Math::SparseMatrix::Native` | 0.0.10 | no_baseline | — |
 | `Math::SpecialFunctions` | 0.1.1 | green | 4/4 |
@@ -1030,7 +1025,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Mathematica::Serializer` | 0.2.1 | green | 3/3 |
 | `MCP` | 0.33.6 | green | 10/10 |
 | `MCP::Client` | 0.6.2 | green | 25/25 |
-| `MCP::Server` | 0.7.2 | green | 24/24 |
+| `MCP::Server` | 0.7.2 | green | 23/23 |
 | `MCP::Server::Tool::Ask` | 0.1.5 | green | 5/5 |
 | `MCP::Server::Tool::FileSystem` | 0.3.6 | no_baseline | — |
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
@@ -1089,7 +1084,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `MUGS::UI::CLI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::TUI` | 0.1.4 | no_baseline | — |
 | `MUGS::UI::WebSimple` | 0.1.4 | no_baseline | — |
-| `Mux` | 0.0.4 | partial | 1/2 |
+| `Mux` | 0.0.4 | green | 2/2 |
 | `mv2d` | 0.1.333 | green | 1/1 |
 | `MVC::Keayl` | 0.9.4 | green | 35/35 |
 | `MVC::Keayl::Admin` | 0.9.3 | green | 3/3 |
@@ -1205,7 +1200,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.5 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | green | 46/46 |
+| `ParaSeq` | 0.2.7 | green | 48/48 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | no_baseline | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
@@ -1224,7 +1219,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `PDF::Document` | 0.0.10 | no_baseline | — |
 | `PDF::Extract` | 0.0.4 | no_baseline | — |
 | `PDF::Font::Loader` | 0.8.15 | green | 4/4 |
-| `PDF::Font::Loader::CSS` | 0.0.1 | no_baseline | — |
+| `PDF::Font::Loader::CSS` | 0.0.1 | green | 1/1 |
 | `PDF::Font::Loader::HarfBuzz` | 0.0.2 | no_baseline | — |
 | `PDF::Grammar` | 0.3.6 | green | 10/10 |
 | `PDF::ISO_32000` | 0.0.13 | green | 2/2 |
@@ -1459,9 +1454,9 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `static` | 0.0.1 | green | 14/14 |
 | `Staticish` | 0.0.9 | green | 4/4 |
 | `Statistics` | 0.0.6 | no_baseline | — |
-| `Statistics::Distributions` | 0.1.8 | green | 3/3 |
+| `Statistics::Distributions` | 0.1.8 | green | 4/4 |
 | `Statistics::LinearRegression` | 1.1.2 | green | 1/1 |
-| `Stomp` | 0.1.0 | green | 5/5 |
+| `Stomp` | 0.1.0 | green | 4/4 |
 | `Storable::Lite` | 0.0.2 | green | 2/2 |
 | `String::Color` | 0.0.11 | green | 1/1 |
 | `String::Fields` | 0.0.7 | green | 1/1 |

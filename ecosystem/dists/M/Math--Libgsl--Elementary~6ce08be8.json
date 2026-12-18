@@ -3,42 +3,37 @@
   "deps": {
     "bundled_would_supply": [],
     "mode": "flat-closure",
-    "resolved": [],
+    "resolved": [
+      "Math::Libgsl::Constants",
+      "NativeLibs"
+    ],
     "unresolved": []
   },
   "dist": "Math::Libgsl::Elementary",
   "files": [
     {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 0.39,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
+      "cmp": "no_baseline",
       "path": "t/00-use.rakutest",
       "raku": {
-        "nok": 0,
-        "ok": 2,
+        "first_failure": "Math::Libgsl::Raw::Elementary module can be use-d ok",
+        "nok": 2,
+        "ok": 0,
         "plan": 2,
-        "secs": 0.63,
+        "secs": 2.03,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       }
     },
     {
       "cmp": "no_baseline",
-      "path": "t/01-elementary.rakutest",
+      "path": "t/01-raw-elementary.rakutest",
       "raku": {
-        "first_failure": "Cannot locate symbol 'gsl_log1p' in native library ''",
+        "first_failure": "Must specify a non-empty string as a path",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.88,
+        "secs": 1.21,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -46,13 +41,13 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/01-raw-elementary.rakutest",
+      "path": "t/02-elementary.rakutest",
       "raku": {
-        "first_failure": "Cannot locate symbol 'gsl_isnan' in native library ''",
+        "first_failure": "Must specify a non-empty string as a path",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.1,
+        "secs": 1.38,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -60,15 +55,15 @@
     }
   ],
   "load": {
-    "Math::Libgsl::Elementary": "ok",
-    "Math::Libgsl::Raw::Elementary": "ok"
+    "Math::Libgsl::Elementary": "raku_also_fails",
+    "Math::Libgsl::Raw::Elementary": "raku_also_fails"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-18",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "fb423859",
+    "mutsu_commit": "79bde40f",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -77,15 +72,15 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/M/AT/MATH_LIBGSL_ELEMENTARY/b09d96ad59890e97d46df6d7f1120bf886758fb0.tar.gz"
+    "url": "https://360.zef.pm/M/AT/MATH_LIBGSL_ELEMENTARY/2a62a5a7ba197d2853e407351c078f724c6bc836.tar.gz"
   },
-  "status": "green",
+  "status": "no_baseline",
   "totals": {
-    "baseline_assertions": 2,
-    "baseline_files": 1,
-    "mutsu_assertions": 2,
-    "parity_files": 1,
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
     "regressed_files": 0
   },
-  "version": "0.0.4"
+  "version": "0.0.5"
 }
