@@ -131,13 +131,66 @@ result is the same table state; only the no-op parts are skipped. Thread safety 
 the restore still merges under one write guard when it writes ([ADR-17216](17216-one-program-world-shared-by-every-thread.md)), and a table another
 thread wrote during the unit is not "unchanged", so it takes the full path.
 
+### D4. Correctness of the rollback when the unit does declare
+
+The fast paths change only what happens when nothing was written; a unit that declares, augments
+or fails takes the full restore it takes today. What keeps that true:
+
+- **The decision is made from the tables, never from the source.** D1 does not ask "did the
+  snippet contain `class`?"; it asks whether each snapshotted table is still the very table it
+  was. Any write through `DerefMut` (a declaration, an `augment`, a `BEGIN`, a module the unit
+  loads, another thread) replaces the `Arc` and sends that table down the full path. A class
+  whose declaration died (`eval_failed_classes` non-empty) or an `EVAL`-local role
+  (`__mutsu_eval_role::*` in the environment) forces the full path for every table.
+- **A switch back to the old behavior.** `MUTSU_EVAL_FULL_RESTORE=1` (read once per process)
+  disables D1's skip and D2's sharing: every `EVAL` takes the full restore and the eager name
+  copies, exactly as before. It exists to bisect a suspected regression in one command, and is
+  removed by a later PR once the fast paths have been on `main` for a release.
+- **A debug-build equivalence check.** In `debug_assertions` builds, when D1 decides a table is
+  unchanged, the full path's result for that table is computed too and asserted equal (same key
+  set, same entries); when D2 hands the parser a `CallerNames`, its name set is asserted equal to
+  the vectors the eager collection would have built. `cargo test` and the gate's debug `prove`
+  runs therefore exercise both paths on every `EVAL` in `t/` and roast.
+- **A focused test file** (`t/` under the `EVAL` category) pins the rollback cases, each followed
+  by a second `EVAL` and a caller-side check that the declaration did or did not leak, and run
+  once more under `MUTSU_EVAL_FULL_RESTORE=1` with the same expected output: a class, a role, an
+  enum, a subset and a `sub` declared in the snippet; `my class` in the snippet; `augment class`
+  of a caller class; a class whose trait or `BEGIN` dies; a role returned from the `EVAL`
+  (`EVAL 'role R {}; R'`); a nested `EVAL` that declares inside one that does not; an `EVAL` that
+  `use`s a module; and an `EVAL` that declares nothing between two that do (the stale-cache
+  case for D2's world layer).
+- The existing `EVAL`-heavy suites stay the regression net: roast S04, S12, S32-exceptions,
+  `t/modules`, and CI's `rakuast-frontend.sh eval-check`.
+
+### D5. The goal: Brute-force faster than both rakudo and Raku++
+
+#22586 closes when `Brute-force-expressions-search.raku` runs faster on mutsu than on both
+rakudo and Raku++ on the same machine (Raku++ 5.12: 0.32 s; rakudo 60.4 s), which needs a
+per-`EVAL` cost at or below Raku++'s, about 110k Ir for the arithmetic string. D1-D3 reach about
+0.6M; the rest is fixed per-unit setup that does not depend on the registry. The directions for
+it, each measured and designed in its own PR (or ADR, if it turns out to change a decision):
+
+- **A lean path for a unit that is a pure expression.** Most benchmark and test `EVAL`s declare
+  nothing, `use` nothing and have no phaser. Such a unit needs none of the compunit machinery
+  `validate_and_run_eval_unit` sets up (phaser reordering, preludes, the CHECK-time scans over
+  the environment, Pod and doc tables, caller frames for `CALLER::`). The check that a unit
+  qualifies is made on the parsed tree; anything else takes the full path.
+- **Save and restore only what the unit can change.** The per-`EVAL` saves of the doc tables,
+  pragma flags and the `&name` shadow lists become O(1) guards or lazily taken copies.
+- **A parse and compile cache keyed on the source text** plus the identity of the caller names
+  and the language version, for units that qualify as pure expressions (no `BEGIN`, no
+  declarations, no `use`): a repeated string skips the parse and the compile. Whether
+  Brute-force repeats strings decides how much this buys there; `throws-like` / `is-deeply` loops
+  in test suites do repeat.
+- **A cheaper parser entry.** Resetting the parser's thread-local unit state is itself a fixed
+  cost per parse; a unit with no `BEGIN` can reuse a cleared state instead of rebuilding it.
+
 ## 3. Consequences
 
-- Expected per-`EVAL` cost for a snippet that declares nothing: the parse, the checks and the
-  run, plus O(lexical scope). From §1 that removes about 2.7M of 3.5M Ir. The first landing
-  target is ≤ 600k Ir for the arithmetic string; #22586's target (≤ 200k, Brute-force ≤ 0.32 s)
-  needs the remaining fixed costs of `validate_and_run_eval_unit` and the run setup, which are
-  measured again after D1-D3 and handled in the same issue.
+- Expected per-`EVAL` cost for a snippet that declares nothing after D1-D3: the parse, the
+  checks and the run, plus O(lexical scope). From §1 that removes about 2.7M of 3.5M Ir, leaving
+  roughly 0.6M. That is an intermediate stage, not the goal (see D5 for the goal and §5 for the
+  steps after it).
 - The cost no longer grows with the size of the program for the common `EVAL`, so a test file
   that loads several modules gains more than the benchmark.
 - New invariant to keep: a table that `isolated_eval_unit` snapshots must be a `CowTable` (or
@@ -165,8 +218,11 @@ thread wrote during the unit is not "unchanged", so it takes the full path.
    runtime.
 2. D2 + D3 (shared caller names): `CallerNames` in `mutsu-syntax`, the fall-through lookups,
    `NameScope` and the fold; the runtime builds and caches the world layer.
-3. Re-profile, and take the remaining fixed costs toward #22586's target.
+3. Re-profile, then the D5 directions in order of measured gain, until Brute-force beats
+   rakudo and Raku++.
 
-Each step lands as its own PR with the slope numbers, and runs the gate including
-`t/modules` and the `EVAL`-heavy roast directories (S04, S12, S32-exceptions), plus the
-`rakuast-frontend.sh eval-check` sample that CI runs.
+Steps 1 and 2 each carry D4's checks for what they change: the switch, the debug-build
+equivalence assertion and the focused test file land with step 1 and are extended by step 2.
+Each step lands as its own PR with the slope numbers, and runs the gate including `t/modules`
+and the `EVAL`-heavy roast directories (S04, S12, S32-exceptions), plus a sample of the
+`rakuast-frontend.sh eval-check` files that CI runs.
