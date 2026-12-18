@@ -11,5 +11,9 @@ twice per call: once at the TRIR door and once in the general call path.
 
 The `&mut` callers now fill the memo before they resolve. The `&self` probe
 also stops building the package chain and base-name keys when the memo
-already has the answer. #22667 has the numbers for Anton's Find-clusters
-benchmark.
+already has the answer. On top of that, the probe remembers which routine a
+plain bare name resolved to, under the same key the ordinary call-resolution
+memo uses plus the running frame's package and unit, so a native routine's
+name is resolved once rather than on every call. Whether that routine is
+wrapped is still read afresh on each call. #22667 has the numbers
+for Anton's Find-clusters benchmark.
