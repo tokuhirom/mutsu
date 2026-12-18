@@ -549,6 +549,10 @@ impl Interpreter {
         // for a later read. Tag-probed, so every other value pays one relaxed
         // check.
         let _ = self.reify_map_grep_prefix(val, 1);
+        // A Bool answers from its tag, without the general view (ADR-22594).
+        if let Some(b) = val.as_bool() {
+            return b;
+        }
         match val.view() {
             ValueView::Package(name) => {
                 let class_name = name.as_str();
