@@ -2,7 +2,7 @@
 
 - **Status**: Accepted (2026-09-02); S0 and S1 shipped 2026-09-03. See the phasing table
   and the S0/S1 findings sections below for what has actually been built. Amendment
-  (2026-12-19, #7547): Proposed; it replaces D6's span plan for `references` (S5b).
+  (2026-12-19, #7547): Accepted by the maintainer 2026-12-19; it replaces D6's span plan for `references` (S5b).
 - **Context**: The user asked for a language server built on mutsu, *for mutsu* — a tool
   for people (and agents) writing Raku that is meant to run on mutsu. This is a deliberate
   **new capability** direction with zero roast payoff, in the same category as ADR-0011
