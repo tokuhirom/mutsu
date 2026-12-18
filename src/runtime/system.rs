@@ -658,7 +658,7 @@ impl Interpreter {
         let eval_pre_lexicals: Option<HashSet<crate::symbol::Symbol>> =
             (!pure || cfg!(debug_assertions)).then(|| {
                 self.env
-                    .visible_keys_where(|s| {
+                    .visible_user_keys_where(|s| {
                         crate::env::is_plain_user_lexical(s) && !s.starts_with('&')
                     })
                     .iter()

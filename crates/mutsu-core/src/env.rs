@@ -3363,16 +3363,46 @@ impl Env {
     /// each name in place: only the accepted ones are copied out.
     // Cost: O(n), n = entries in every tier walked (the base tier included).
     pub fn visible_keys_where(&self, keep: impl Fn(&str) -> bool + Copy) -> HashSet<String> {
+        self.visible_keys_in(keep, false)
+    }
+
+    /// [`Self::visible_keys_where`] for a `keep` that accepts only names user
+    /// code can bind ([`crate::env_dyn_base::may_be_user_name`]): the base
+    /// tier, which holds built-in dynamics and constants, is read only for
+    /// its few such keys. Debug builds check `keep` against the rest.
+    // Cost: O(n), n = entries in the overlay tiers walked, plus the base
+    // tier's user-name keys (usually none).
+    pub fn visible_user_keys_where(&self, keep: impl Fn(&str) -> bool + Copy) -> HashSet<String> {
+        self.visible_keys_in(keep, true)
+    }
+
+    // Cost: as `visible_keys_where`.
+    fn visible_keys_in(
+        &self,
+        keep: impl Fn(&str) -> bool + Copy,
+        user_only: bool,
+    ) -> HashSet<String> {
         let kept = |k: &Symbol| k.with_str(keep).then(|| k.resolve());
         let mut out: HashSet<String> = match &self.parent {
-            Some(parent) => parent.visible_keys_where(keep),
+            Some(parent) => parent.visible_keys_in(keep, user_only),
             None => {
                 let tier = match self.dyn_base.as_deref() {
                     Some(base) => Some(base),
                     None => global_base(),
                 };
-                tier.map(|b| b.keys().filter_map(kept).collect::<HashSet<String>>())
-                    .unwrap_or_default()
+                tier.map(|b| {
+                    if !user_only {
+                        return b.keys().filter_map(kept).collect::<HashSet<String>>();
+                    }
+                    debug_assert!(
+                        b.keys()
+                            .all(|k| k.with_str(crate::env_dyn_base::may_be_user_name)
+                                || !k.with_str(keep)),
+                        "visible_user_keys_where: the filter accepts a system name"
+                    );
+                    b.user_name_keys().iter().filter_map(kept).collect()
+                })
+                .unwrap_or_default()
             }
         };
         if let Some(fb) = &self.fallback {
