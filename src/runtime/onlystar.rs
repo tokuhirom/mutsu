@@ -15,47 +15,7 @@
 use super::*;
 
 impl Interpreter {
-    /// Enter a proto body: push the frame its `{*}` dispatches from, stamped
-    /// with the current dispatch token and method-call depth so a `{*}` can
-    /// tell whether a dispatcher-bearing routine was entered since (#10746).
-    /// `method_ctx` is `Some` for a `proto method` body.
-    // Cost: O(1).
-    pub(crate) fn push_proto_dispatch_frame(
-        &mut self,
-        name: String,
-        args: Vec<Value>,
-        method_ctx: Option<ProtoMethodCtx>,
-        literal_native_args: u32,
-    ) {
-        let dispatch_token = self.dispatch.next_dispatch_token();
-        self.dispatch.proto_dispatch_stack.push(ProtoDispatchFrame {
-            name,
-            args,
-            method_ctx,
-            dispatch_token,
-            method_depth: self.dispatch.method_call_depth,
-            dispatcher: None,
-            bodyless: false,
-            literal_native_args,
-        });
-        self.dispatch.capture_handoff = Some(dispatch_token);
-    }
 
-    /// [`Self::push_proto_dispatch_frame`] for a proto a captured-candidate
-    /// dispatcher value runs: its `{*}` redispatches to `dispatcher`'s
-    /// candidates (ADR-8751 stage 2).
-    // Cost: O(1).
-    pub(crate) fn push_proto_dispatch_frame_over(
-        &mut self,
-        name: String,
-        args: Vec<Value>,
-        dispatcher: Value,
-    ) {
-        self.push_proto_dispatch_frame(name, args, None, 0);
-        if let Some(frame) = self.dispatch.proto_dispatch_stack.last_mut() {
-            frame.dispatcher = Some(dispatcher);
-        }
-    }
 
 
     /// Run `f` as a method call: a `{*}` reached from inside it finds this
@@ -118,7 +78,7 @@ impl Interpreter {
                     f.name.resolve()
                 }
             });
-        Err(Self::no_dispatcher_error(
+        Err(crate::runtime::builtins_dispatch_next::no_dispatcher_error(
             routine.as_deref().unwrap_or("<unit>"),
         ))
     }
@@ -144,5 +104,49 @@ impl crate::runtime::dispatch_state::DispatchState {
     #[inline]
     pub(crate) fn leave_method_call(&mut self) {
         self.method_call_depth -= 1;
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Enter a proto body: push the frame its `{*}` dispatches from, stamped
+    /// with the current dispatch token and method-call depth so a `{*}` can
+    /// tell whether a dispatcher-bearing routine was entered since (#10746).
+    /// `method_ctx` is `Some` for a `proto method` body.
+    // Cost: O(1).
+    pub(crate) fn push_proto_dispatch_frame(
+        &mut self,
+        name: String,
+        args: Vec<Value>,
+        method_ctx: Option<ProtoMethodCtx>,
+        literal_native_args: u32,
+    ) {
+        let dispatch_token = self.next_dispatch_token();
+        self.proto_dispatch_stack.push(ProtoDispatchFrame {
+            name,
+            args,
+            method_ctx,
+            dispatch_token,
+            method_depth: self.method_call_depth,
+            dispatcher: None,
+            bodyless: false,
+            literal_native_args,
+        });
+        self.capture_handoff = Some(dispatch_token);
+    }
+
+    /// [`Self::push_proto_dispatch_frame`] for a proto a captured-candidate
+    /// dispatcher value runs: its `{*}` redispatches to `dispatcher`'s
+    /// candidates (ADR-8751 stage 2).
+    // Cost: O(1).
+    pub(crate) fn push_proto_dispatch_frame_over(
+        &mut self,
+        name: String,
+        args: Vec<Value>,
+        dispatcher: Value,
+    ) {
+        self.push_proto_dispatch_frame(name, args, None, 0);
+        if let Some(frame) = self.proto_dispatch_stack.last_mut() {
+            frame.dispatcher = Some(dispatcher);
+        }
     }
 }

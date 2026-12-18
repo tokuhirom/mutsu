@@ -331,7 +331,7 @@ impl Interpreter {
         Ok(Value::seq(rounds))
     }
 
-    /// [`Self::single_item_as_list`] for the method forms, which also see a
+    /// [`crate::runtime::builtins_collection_deepmap::single_item_as_list`] for the method forms, which also see a
     /// type object: it is one item too, wrapped in an `Array` when the type is
     /// `Array` or a subclass of it and in a `List` otherwise, as Rakudo's
     /// `Array.deepmap(&op)` is `[op(Array)]` and `Int.deepmap(&op)` is
@@ -340,40 +340,16 @@ impl Interpreter {
     pub(crate) fn single_item_result(&mut self, target: &Value, mapped: Value) -> Value {
         if let ValueView::Package(name) = target.descalarize().view() {
             let array = Symbol::intern("Array");
-            let is_array = name == crate::sym!("Array") || self.class_mro(&name.resolve()).contains(&array);
+            let is_array = name == crate::sym!("Array") || self.types.class_mro(&name.resolve()).contains(&array);
             return if is_array {
                 Value::real_array(vec![mapped])
             } else {
                 Value::array(vec![mapped])
             };
         }
-        Self::single_item_as_list(target, mapped)
+        single_item_as_list(target, mapped)
     }
 
-    /// `deepmap`/`duckmap` on a receiver that is not an aggregate answer a
-    /// one-item list (Rakudo's `Any.deepmap` is `self.list.deepmap`):
-    /// `42.deepmap(* + 1)` is `(43)`.
-    // Cost: O(1).
-    pub(crate) fn single_item_as_list(target: &Value, mapped: Value) -> Value {
-        let target = target.descalarize();
-        let aggregate = matches!(
-            target.view(),
-            ValueView::Array(..)
-                | ValueView::Seq(..)
-                | ValueView::Slip(..)
-                | ValueView::Hash(..)
-                | ValueView::LazyList(..)
-                | ValueView::Package(..)
-        ) || range_as_list(target).is_some()
-            // A `Buf`/`Blob` is mapped over its elements (#21538).
-            || matches!(target.view(), ValueView::Instance { class_name, .. }
-                if crate::value::buf_class_names::is_buf_or_blob_class(&class_name.resolve()));
-        if aggregate {
-            mapped
-        } else {
-            Value::array(vec![mapped])
-        }
-    }
 
     /// `duckmap(&block, \obj)` — apply block to each element; on type mismatch
     /// descend recursively into iterables, or return the element unchanged.
@@ -633,7 +609,7 @@ impl Interpreter {
                 // if they do, the result keeps the source's parameterization
                 // (rakudo#5778: `Str @a` deepmaps to an `Array[Str]`).
                 let mut type_info = None;
-                if use_real_array && let Some(info) = self.container_type_metadata(target) {
+                if use_real_array && let Some(info) = self.types.container_type_metadata(target) {
                     let vt = &info.value_type;
                     if !vt.is_empty() && result.iter().any(|v| !v.isa_check(vt)) {
                         use_real_array = false;
@@ -938,6 +914,31 @@ impl Interpreter {
                 }
             }
         }
+    }
+}
+
+/// `deepmap`/`duckmap` on a receiver that is not an aggregate answer a
+/// one-item list (Rakudo's `Any.deepmap` is `self.list.deepmap`):
+/// `42.deepmap(* + 1)` is `(43)`.
+// Cost: O(1).
+pub(crate) fn single_item_as_list(target: &Value, mapped: Value) -> Value {
+    let target = target.descalarize();
+    let aggregate = matches!(
+        target.view(),
+        ValueView::Array(..)
+            | ValueView::Seq(..)
+            | ValueView::Slip(..)
+            | ValueView::Hash(..)
+            | ValueView::LazyList(..)
+            | ValueView::Package(..)
+    ) || range_as_list(target).is_some()
+        // A `Buf`/`Blob` is mapped over its elements (#21538).
+        || matches!(target.view(), ValueView::Instance { class_name, .. }
+            if crate::value::buf_class_names::is_buf_or_blob_class(&class_name.resolve()));
+    if aggregate {
+        mapped
+    } else {
+        Value::array(vec![mapped])
     }
 }
 

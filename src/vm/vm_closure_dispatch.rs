@@ -49,10 +49,6 @@ pub(crate) struct TopicArgSite {
 }
 
 impl Interpreter {
-    fn is_forced_outer_scalar_param(cc: &CompiledCode, sym: crate::symbol::Symbol) -> bool {
-        cc.forced_free_var_syms.contains(&sym) && cc.param_locals.contains(&sym)
-    }
-
     fn restore_forced_outer_scalar_params(
         &mut self,
         data: &crate::gc::Gc<crate::value::SubData>,
@@ -63,7 +59,7 @@ impl Interpreter {
                 continue;
             }
             let sym = crate::symbol::Symbol::intern(&pd.name);
-            if !Self::is_forced_outer_scalar_param(cc, sym) {
+            if !is_forced_outer_scalar_param(cc, sym) {
                 continue;
             }
             let Some(&slot) = cc.local_slots_of(sym).first() else {
@@ -75,16 +71,6 @@ impl Interpreter {
             }
             self.locals[slot as usize] = parameter;
         }
-    }
-
-    /// Extract nominal type from a coercion-type string (e.g. `"Bool(Mu)"` → `"Mu"`).
-    fn nominal_type_for_closure(tc: &str) -> &str {
-        if let Some(inner_start) = tc.find('(')
-            && tc.ends_with(')')
-        {
-            return &tc[inner_start + 1..tc.len() - 1];
-        }
-        tc
     }
 
     /// Find the first positional argument that is a Junction and whose corresponding
@@ -140,7 +126,7 @@ impl Interpreter {
                     // inner type (Mu) — autothreading is based on the nominal type.
                     // `Junction:D` / `Mu:U` bind a Junction whole like the bare type.
                     let constraint = crate::runtime::types::strip_type_smiley(
-                        Self::nominal_type_for_closure(constraint_raw),
+                        nominal_type_for_closure(constraint_raw),
                     )
                     .0;
                     // Mu and Junction accept junctions directly
@@ -148,7 +134,7 @@ impl Interpreter {
                         // No auto-threading needed
                     } else {
                         // Check if constraint is a subset with Mu/Junction base
-                        let resolved_base = self.resolve_subset_base_type(constraint);
+                        let resolved_base = self.types.resolve_subset_base_type(constraint);
                         if resolved_base != "Mu" && resolved_base != "Junction" {
                             return Some(i);
                         }
@@ -162,34 +148,6 @@ impl Interpreter {
             positional_idx += 1;
         }
         None
-    }
-
-    /// Whether a captured free variable's binding CHANGED across a closure call,
-    /// comparing its value at entry with its value at exit.
-    ///
-    /// Plain `!=` is the wrong test. `Value`'s equality is Raku's *semantic*
-    /// equality, and a `does` mixin is equal to the value it wraps — so
-    /// `$x does R` inside the closure left `entry=Hash now=Mixin` reported as
-    /// **unchanged**, the name landed in `unchanged_free`, and the writeback
-    /// skipped it. `lives-ok { $a does role { has $.cool } }` therefore never
-    /// reached the caller (`roast/S14-roles/anonymous.t`,
-    /// `S14-roles/parameterized-mixin.t`).
-    ///
-    /// A change of *representation* is a change even when the two compare equal,
-    /// so the discriminant is checked first. That only ever adds writebacks the
-    /// old test missed, and each of them is a genuine mutation.
-    fn free_var_changed(entry: Option<&Value>, now: Option<&Value>) -> bool {
-        match (entry, now) {
-            (None, None) => false,
-            // The same binding is unchanged; checking it first also keeps a
-            // lazy Match (a substitution block's `$0`) unforced, as `view()`
-            // would materialize it.
-            (Some(a), Some(b)) if a.same_binding(b) => false,
-            (Some(a), Some(b)) => {
-                std::mem::discriminant(&a.view()) != std::mem::discriminant(&b.view()) || a != b
-            }
-            _ => true,
-        }
     }
 
     /// Call a compiled closure (a `Sub` value with compiled_code).
@@ -264,7 +222,7 @@ impl Interpreter {
         topic: ClosureTopic,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
-        let unit = self.unit_of_source_sym(data.source_file_sym());
+        let unit = self.io.unit_of_source_sym(data.source_file_sym());
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         // The body's `exec_one` points `current_code` at `cc`, which the
         // caller may free as soon as this returns (a `where * > 3` WhateverCode
@@ -372,7 +330,7 @@ impl Interpreter {
             .source
             .as_ref()
             .and_then(|source| Symbol::lookup(source))
-            .and_then(|sym| self.readonly_kind_sym(sym));
+            .and_then(|sym| self.lexicals.readonly_kind_sym(sym));
         let topic_alias_source = site
             .source
             .filter(|_| !cc.is_routine && explicit_topic.is_none() && !capture_rw_topic);
@@ -462,8 +420,8 @@ impl Interpreter {
                 // are its composer's, so that is not a foreign method.
                 let is_foreign = method_pkg != class
                     && (crate::qualified::is_global_package(data.package)
-                        || (!self.has_class(&method_pkg)
-                            && !self.registry().roles.contains_key(&method_pkg)));
+                        || (!self.types.has_class(&method_pkg)
+                            && !self.types.registry().roles.contains_key(&method_pkg)));
                 if is_foreign {
                     return Err(RuntimeError::new(format!(
                         "Cannot access private attribute from outside class {}",
@@ -784,7 +742,8 @@ impl Interpreter {
         // state those variables had where the closure was created. The call
         // frame pushed above journals the change, so the caller's marks come
         // back on return (#10389).
-        self.reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);
+        self.lexicals
+            .reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);
 
         // Push Sub value to block_stack for callframe().code
         // Also set &?BLOCK as a weak self-reference (mirrors resolution.rs).
@@ -983,7 +942,7 @@ impl Interpreter {
         // native map/grep/first loops that execute the body without a call
         // frame.
         self.adopt_function_invocant(&data.param_defs, &data.params, &args);
-        self.mark_placeholder_params_readonly(&data.params);
+        self.lexicals.mark_placeholder_params_readonly(&data.params);
 
         // A plain `$`-sigiled single pointy-block parameter (`-> $v { }`,
         // `cc.pointy_alias_param`) reached `bind_function_args_values`'s
@@ -1005,7 +964,7 @@ impl Interpreter {
             // every call, and a single-`$`-param pointy block is exactly the
             // shape a hot `.map`/`$block(...)` loop calls a hundred thousand
             // times.
-            self.mark_readonly_sym(sym);
+            self.lexicals.mark_readonly_sym(sym);
         }
 
         // Handle implicit $_ for bare blocks (no explicit params, single arg)
@@ -1173,15 +1132,16 @@ impl Interpreter {
                 && explicit_topic.is_none()
                 && !first.is_container_ref()
             {
-                self.mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
+                self.lexicals
+                    .mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
             } else if let Some(kind) = topic_source_readonly
                 && !capture_rw_topic
                 && explicit_topic.is_none()
                 && !first.is_container_ref()
             {
-                self.mark_readonly_with("_", kind);
+                self.lexicals.mark_readonly_with("_", kind);
             } else {
-                self.unmark_readonly_topic();
+                self.lexicals.unmark_readonly_topic();
             }
         }
         // A block called with no argument reads the `$_` of its creation
@@ -1237,7 +1197,7 @@ impl Interpreter {
             // "Cannot assign to an immutable value". `push_call_frame` above
             // journals the unmark, so the caller's marking is restored on
             // return.
-            self.unmark_readonly_topic();
+            self.lexicals.unmark_readonly_topic();
         }
 
         // Raku: $! is scoped per routine — fresh Nil on entry. A routine's
@@ -1352,7 +1312,7 @@ impl Interpreter {
         // (state_scope_id is set to data.id above, so scoped_state_key
         // will generate closure-instance-specific keys automatically).
         for (slot, key) in &cc.state_locals {
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
             }
@@ -1387,7 +1347,7 @@ impl Interpreter {
         // `ControlState::inline_env_write_gen`.
         let inline_control_writes_at_entry = self.control.inline_env_write_gen;
 
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         // Package-scoped name resolution: run the body under the closure's
         // declaring package so nested-class short names and `our`-vars resolve
         // when the Sub value is invoked from a foreign frame (mirrors
@@ -1604,13 +1564,13 @@ impl Interpreter {
                     break;
                 }
             }
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
         self.current_code = frame_caller_code;
         if task_frame {
-            self.leave_task_frame(&result);
+            self.async_state.leave_task_frame(&result);
         }
 
         // Explicit drop (not left to fall out of scope) to restore
@@ -1692,7 +1652,7 @@ impl Interpreter {
                     .cloned()
                     .unwrap_or_else(|| self.locals[*slot].clone())
             };
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             loan_env!(self, sync_state_var(scoped_key, val));
         }
 
@@ -1927,7 +1887,7 @@ impl Interpreter {
             .free_var_syms
             .iter()
             .zip(free_at_entry.iter())
-            .any(|(k, old)| Self::free_var_changed(old.as_ref(), self.env().get_sym(*k)));
+            .any(|(k, old)| free_var_changed(old.as_ref(), self.env().get_sym(*k)));
         // A writable parameter (sigilless `\a`, `is rw`, or `is raw`) bound to a
         // caller-provided container writes the mutation into this frame's env
         // under the *source container's* name (e.g. the synthetic `__mutsu_*`
@@ -1983,7 +1943,7 @@ impl Interpreter {
                         && *k != at_underscore_sym
                         && !param_names.contains(k)
                         && restored_env.contains_key_sym_through_callers(*k)
-                        && Self::free_var_changed(old.as_ref(), self.env().get_sym(*k))
+                        && free_var_changed(old.as_ref(), self.env().get_sym(*k))
                     {
                         self.coherence
                             .pending_rw_writeback_sources
@@ -2016,17 +1976,21 @@ impl Interpreter {
                 // `env::sigilless_readonly_key_possible_for` and
                 // `sigilless_alias_index`, #21149).
                 if crate::env::sigilless_readonly_key_possible_for(*captured_sym) {
-                    let readonly_key = Self::sigilless_readonly_key_for_sym(*captured_sym);
+                    let readonly_key =
+                        crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(
+                            *captured_sym,
+                        );
                     if let Some(v) = self.env().get_sym(readonly_key).cloned() {
                         restored_env.insert_sym(readonly_key, v);
                     }
                 }
-                let alias_key = Self::sigilless_alias_key_for_sym(*captured_sym);
+                let alias_key =
+                    crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(*captured_sym);
                 if crate::sigilless_alias_index::alias_key_possible(alias_key)
                     && let Some(v) = self.env().get_sym(alias_key).cloned()
                 {
                     restored_env.insert_sym(alias_key, v);
-                    self.mark_sigilless_alias_seen();
+                    self.lexicals.mark_sigilless_alias_seen();
                 }
             }
             self.merge_sigilless_alias_writes(&mut restored_env, self.env());
@@ -2043,7 +2007,7 @@ impl Interpreter {
             // maps the variable name to its state storage key (set by
             // StateVarInit in the declaring scope).
             for k in &cc.free_var_syms {
-                let meta_key = Self::state_meta_key_for_sym(*k);
+                let meta_key = crate::runtime::runtime_var_meta::state_meta_key_for_sym(*k);
                 let state_key = self.env().get_sym(meta_key).and_then(|v| match v.view() {
                     ValueView::Str(s) => Some(Self::state_key_from_display(&s)),
                     _ => None,
@@ -2225,6 +2189,48 @@ impl Interpreter {
             }
             Err(e) => Err(e),
         }
+    }
+}
+
+fn is_forced_outer_scalar_param(cc: &CompiledCode, sym: crate::symbol::Symbol) -> bool {
+    cc.forced_free_var_syms.contains(&sym) && cc.param_locals.contains(&sym)
+}
+
+/// Extract nominal type from a coercion-type string (e.g. `"Bool(Mu)"` → `"Mu"`).
+fn nominal_type_for_closure(tc: &str) -> &str {
+    if let Some(inner_start) = tc.find('(')
+        && tc.ends_with(')')
+    {
+        return &tc[inner_start + 1..tc.len() - 1];
+    }
+    tc
+}
+
+/// Whether a captured free variable's binding CHANGED across a closure call,
+/// comparing its value at entry with its value at exit.
+///
+/// Plain `!=` is the wrong test. `Value`'s equality is Raku's *semantic*
+/// equality, and a `does` mixin is equal to the value it wraps — so
+/// `$x does R` inside the closure left `entry=Hash now=Mixin` reported as
+/// **unchanged**, the name landed in `unchanged_free`, and the writeback
+/// skipped it. `lives-ok { $a does role { has $.cool } }` therefore never
+/// reached the caller (`roast/S14-roles/anonymous.t`,
+/// `S14-roles/parameterized-mixin.t`).
+///
+/// A change of *representation* is a change even when the two compare equal,
+/// so the discriminant is checked first. That only ever adds writebacks the
+/// old test missed, and each of them is a genuine mutation.
+fn free_var_changed(entry: Option<&Value>, now: Option<&Value>) -> bool {
+    match (entry, now) {
+        (None, None) => false,
+        // The same binding is unchanged; checking it first also keeps a
+        // lazy Match (a substitution block's `$0`) unforced, as `view()`
+        // would materialize it.
+        (Some(a), Some(b)) if a.same_binding(b) => false,
+        (Some(a), Some(b)) => {
+            std::mem::discriminant(&a.view()) != std::mem::discriminant(&b.view()) || a != b
+        }
+        _ => true,
     }
 }
 

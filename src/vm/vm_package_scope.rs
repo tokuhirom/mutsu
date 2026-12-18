@@ -20,7 +20,7 @@ impl Interpreter {
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let name = Self::const_str(code, name_idx).to_string();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let name_sym = code.const_sym(name_idx);
         let body_end = body_end as usize;
         let saved = self.current_package();
@@ -41,7 +41,7 @@ impl Interpreter {
         };
         self.set_current_package(name.clone());
         let lexicals = (lexicals_idx != crate::opcode::NO_PACKAGE_LEXICALS)
-            .then(|| Self::const_str(code, lexicals_idx));
+            .then(|| crate::vm::vm_value_helpers::const_str(code, lexicals_idx));
         let class_scope =
             lexicals.and_then(|lexicals| self.bind_package_body_lexicals(&name, lexicals));
         // The names the body's own scope declares are its bindings, never a
@@ -68,7 +68,7 @@ impl Interpreter {
             .flat_map(|lexicals| lexicals.split('\n').map(Symbol::intern))
             .chain(declared.iter().copied())
             .filter(|decl| decl.as_str().starts_with(['@', '%']))
-            .map(Self::type_meta_key_for_sym)
+            .map(crate::runtime::runtime_var_meta::type_meta_key_for_sym)
             .collect();
         let outer_lanes: Vec<(Symbol, Option<Value>)> = body_lanes
             .iter()
@@ -268,7 +268,7 @@ impl Interpreter {
                     t.entry(name.clone()).or_default().insert(bare.clone());
                 });
                 let sym = Symbol::intern(bare);
-                lane_keys.push(Self::type_meta_key_for_sym(sym));
+                lane_keys.push(crate::runtime::runtime_var_meta::type_meta_key_for_sym(sym));
             }
         }
         if !lane_keys.is_empty() {

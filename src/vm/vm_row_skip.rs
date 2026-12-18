@@ -46,7 +46,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<bool, RuntimeError> {
         let skip = self.user_shadows_builtin(target, method_sym, args)?
-            || Self::carried_state_owner_declares(target, method_sym);
+            || carried_state_owner_declares(target, method_sym);
         Ok(skip)
     }
 
@@ -76,7 +76,7 @@ impl Interpreter {
             || (reads_declared_key_type(method)
                 && target_name.starts_with('%')
                 && loan_env!(self, var_hash_key_constraint(target_name)).is_some())
-            || Self::carried_state_owner_declares(target, method_sym);
+            || carried_state_owner_declares(target, method_sym);
         Ok(skip)
     }
 
@@ -95,21 +95,21 @@ impl Interpreter {
         let cn = class_name.as_str();
         let base = cn.split_once('[').map_or(cn, |(base, _)| base);
         let is_pun = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             (registry.role_parents.contains_key(cn) || registry.role_parents.contains_key(base))
                 && registry.role_associative_base(cn).is_some()
         };
         is_pun && self.has_user_method_including_role(class_name.as_str(), method)
     }
+}
 
-    /// `Proc::Async`'s rows answer through the interpreter's owner lookup
-    /// (ADR-11276 §9.128); the cascades must not. Tag-probed, so a lazy
-    /// `Match` receiver is not materialized (#12917).
-    fn carried_state_owner_declares(target: &Value, method_sym: Symbol) -> bool {
-        crate::builtins::method_table::carried_state_owners_of(target).is_some_and(|owners| {
-            owners
-                .iter()
-                .any(|owner| crate::builtins::method_table::owner_declares(owner, method_sym))
-        })
-    }
+/// `Proc::Async`'s rows answer through the interpreter's owner lookup
+/// (ADR-11276 §9.128); the cascades must not. Tag-probed, so a lazy
+/// `Match` receiver is not materialized (#12917).
+fn carried_state_owner_declares(target: &Value, method_sym: Symbol) -> bool {
+    crate::builtins::method_table::carried_state_owners_of(target).is_some_and(|owners| {
+        owners
+            .iter()
+            .any(|owner| crate::builtins::method_table::owner_declares(owner, method_sym))
+    })
 }

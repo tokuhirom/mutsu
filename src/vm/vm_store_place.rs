@@ -102,7 +102,7 @@ impl Interpreter {
         let Some((_, slot)) = self.store_decl(code, target_slot, aliased) else {
             return StorePlace::Named;
         };
-        let lane_may_answer = self.is_thread_clone()
+        let lane_may_answer = self.io.is_thread_clone()
             || (name.starts_with(['@', '%'])
                 && crate::runtime::shared_store::atomic_lane_entries_exist());
         if lane_may_answer || !crate::env::is_plain_user_lexical(name) {
@@ -278,7 +278,9 @@ impl Interpreter {
                 // borrows while the returned reference is held; a cell the
                 // slot holds is edited through `PlaceMut` (see
                 // `value::cell_edit`).
-                Some(unsafe { Self::place_mut_from_root(root, cell_addr) })
+                Some(unsafe {
+                    crate::vm::vm_var_assign_index_named::place_mut_from_root(root, cell_addr)
+                })
             }
             StorePlace::Named if name == "self" && self.frame_invocant_ref().is_some() => {
                 let root = self.frame_invocant_mut()? as *mut Value;
@@ -286,7 +288,9 @@ impl Interpreter {
                 // which nothing else borrows while the returned reference is
                 // held; a descended pointer points into a cell the record's
                 // value keeps alive (see `place_mut_from_root`).
-                Some(unsafe { Self::place_mut_from_root(root, cell_addr) })
+                Some(unsafe {
+                    crate::vm::vm_var_assign_index_named::place_mut_from_root(root, cell_addr)
+                })
             }
             StorePlace::Named => self.env_root_descended_mut_tracked(name, cell_addr),
         }
@@ -526,7 +530,7 @@ impl Interpreter {
             return None;
         }
         // A scalar variable's name is stored without its `$`.
-        if !Self::const_str(code, name_idx)
+        if !crate::vm::vm_value_helpers::const_str(code, name_idx)
             .as_bytes()
             .first()
             .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')

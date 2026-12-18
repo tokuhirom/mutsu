@@ -15,28 +15,6 @@
 use super::*;
 
 impl Interpreter {
-    /// The descriptor of a slot whose plain stores this lane may serve: a
-    /// plain scalar lexical (`BindingFlags::simple_scalar_local`), or the
-    /// compiler-named slot of an anonymous `state` scalar (`$ = ...`,
-    /// `__ANON_STATE#<n>__`). The anonymous name is kept off the plain lane
-    /// only because its slot never holds a plain value; the name-derived
-    /// branches of the cascade that exclude `__ANON` names act on `@`/`%`
-    /// containers, which this lane never sees.
-    // Cost: O(1).
-    #[inline]
-    fn cell_scalar_store_desc(
-        code: &CompiledCode,
-        idx: usize,
-    ) -> Option<&crate::binding_desc::BindingDesc> {
-        code.simple_scalar_local_desc(idx).or_else(|| {
-            code.locals
-                .get(idx)
-                .is_some_and(|name| name.starts_with(crate::ast::ANON_SCALAR_PARAM))
-                .then(|| code.binding_descs.get(idx))
-                .flatten()
-        })
-    }
-
     /// `SetLocal`'s store into a slot holding a plain (non-itemized)
     /// `ContainerRef` cell, for an inert scalar payload: write the value
     /// through the cell, exactly as the general store's "write through
@@ -64,10 +42,12 @@ impl Interpreter {
         idx: u32,
     ) -> Result<bool, RuntimeError> {
         let idx = idx as usize;
-        let Some(desc) = Self::cell_scalar_store_desc(code, idx) else {
+        let Some(desc) = cell_scalar_store_desc(code, idx) else {
             return Ok(false);
         };
-        if !self.mark_ctx.store_flags_clear() || Self::slot_type_constraint_possible(code, idx) {
+        if !self.mark_ctx.store_flags_clear()
+            || crate::vm::vm_var_assign_set_local::slot_type_constraint_possible(code, idx)
+        {
             return Ok(false);
         }
         if !self
@@ -135,4 +115,26 @@ impl Interpreter {
         self.flush_local_to_env(code, idx);
         Ok(true)
     }
+}
+
+/// The descriptor of a slot whose plain stores this lane may serve: a
+/// plain scalar lexical (`BindingFlags::simple_scalar_local`), or the
+/// compiler-named slot of an anonymous `state` scalar (`$ = ...`,
+/// `__ANON_STATE#<n>__`). The anonymous name is kept off the plain lane
+/// only because its slot never holds a plain value; the name-derived
+/// branches of the cascade that exclude `__ANON` names act on `@`/`%`
+/// containers, which this lane never sees.
+// Cost: O(1).
+#[inline]
+fn cell_scalar_store_desc(
+    code: &CompiledCode,
+    idx: usize,
+) -> Option<&crate::binding_desc::BindingDesc> {
+    code.simple_scalar_local_desc(idx).or_else(|| {
+        code.locals
+            .get(idx)
+            .is_some_and(|name| name.starts_with(crate::ast::ANON_SCALAR_PARAM))
+            .then(|| code.binding_descs.get(idx))
+            .flatten()
+    })
 }

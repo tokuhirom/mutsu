@@ -474,7 +474,7 @@ impl Interpreter {
             // cross-thread dirty copy or a container request first, so any
             // of those keeps the lean frame.
             && !self.rw_return_context
-            && !self.shared_vars_dirty_any()
+            && !self.threads.shared_vars_dirty_any()
     }
 
     /// `GetLocal` of a scalar attribute in a slot frame (`slot_attr_read`):
@@ -521,7 +521,7 @@ impl Interpreter {
         args: Vec<Value>,
         base: Value,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
-        let unit = self.unit_of_source_sym(call.cc.source_file);
+        let unit = self.io.unit_of_source_sym(call.cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let result = self.call_compiled_method_slot_in_unit(call, args, base);
         self.current_unit = saved_unit;
@@ -555,31 +555,67 @@ impl Interpreter {
         let entry_env = self.env().clone();
         self.push_slot_call_frame();
         let saved_stack_depth = self.stack.len();
-        self.push_method_class_sym(owner_sym, Some(false));
+        self.types.push_method_class_sym(owner_sym, Some(false));
 
         // Bind into slots: the invocant, then each positional argument.
         let class_val = Value::package(owner_sym);
-        self.discard_pending_call_arg_sources();
+        self.dispatch.discard_pending_call_arg_sources();
         self.locals.refill_slots(cc.locals.len());
         {
             // Lean parameters are the plain invocant, positional `$`
-            // scalars in order, and the implicit `*%_` (`lean_param_ok`).
+            // scalars in order, and the implicit `*%_` (`lean_param_ok_where`).
             let inv_pd = method_def.param_defs.iter().find(|pd| pd.is_invocant);
             // An arrival from the raw-invocant channel, else the receiver
             // itself, borrowed: each slot it seeds takes its own copy.
-            let arrival = inv_pd
-                .and_then(|pd| self.take_implicit_self_invocant_arrival_sym(method_sym, Some(pd)));
+            let arrival = inv_pd.and_then(|pd| {
+                self.dispatch
+                    .take_implicit_self_invocant_arrival_sym(method_sym, Some(pd))
+            });
             let invocant: &Value = arrival.as_ref().unwrap_or(&base);
-            let inv_offset = usize::from(inv_pd.is_some());
+            // A plain named parameter (`lean_plain_named_ok`) is bound by the
+            // fast binders' shared named arm, before the positional
+            // arguments are moved into their slots.
+            let mut named_values: Vec<(usize, Value)> = Vec::new();
+            for (idx, pd) in method_def.param_defs.iter().enumerate() {
+                if pd.named && !pd.slurpy {
+                    let (val, _) =
+                        self.bind_named_param_fast(owner_sym, method_def, idx, pd, &args, None);
+                    named_values.push((idx, val));
+                }
+            }
+            // The positional parameters take the positional arguments in
+            // order; a named argument (a `Pair`) binds by name.
+            let mut positional_of: Vec<Option<usize>> = vec![None; method_def.param_defs.len()];
+            let mut next_positional = 0usize;
+            for (idx, pd) in method_def.param_defs.iter().enumerate() {
+                if !pd.is_invocant && !pd.slurpy && !pd.named {
+                    positional_of[idx] = Some(next_positional);
+                    next_positional += 1;
+                }
+            }
             // Each parameter seeds exactly one slot (`slot_frame_body_ok`), so
             // its argument is moved into it rather than cloned and dropped.
-            let mut args = args;
+            let mut args: Vec<Value> = if !args.iter().any(Value::is_string_pair_value) {
+                args
+            } else {
+                args.into_iter()
+                    .filter(|a| !a.is_string_pair_value())
+                    .collect()
+            };
             let mut param_value = |this: &Self, idx: usize| -> Value {
                 match method_def.param_defs.get(idx) {
                     Some(pd) if pd.is_invocant => invocant.clone(),
                     Some(pd) if pd.slurpy => Value::NIL,
-                    _ => args
-                        .get_mut(idx - inv_offset)
+                    Some(pd) if pd.named => named_values
+                        .iter_mut()
+                        .find(|(i, _)| *i == idx)
+                        .map(|(_, v)| std::mem::replace(v, Value::NIL))
+                        .unwrap_or(Value::NIL),
+                    _ => positional_of
+                        .get(idx)
+                        .copied()
+                        .flatten()
+                        .and_then(|pos| args.get_mut(pos))
                         .map(|v| {
                             this.itemize_method_param(
                                 method_def,
@@ -634,7 +670,7 @@ impl Interpreter {
         );
         let saved_lexical_fatal_mode =
             std::mem::replace(&mut self.module.lexical_fatal_mode, cc.method_fatal_pragma);
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         let super::vm_method_body_run::MethodBodyOutcome {
             result,
             explicit_return,
@@ -663,7 +699,7 @@ impl Interpreter {
         };
         self.stack.truncate(saved_stack_depth);
         self.pop_routine();
-        self.pop_method_class();
+        self.types.pop_method_class();
         self.dispatch.method_dispatch_pure = true;
         // The env handle was never replaced, so there is nothing to restore.
         let _frame = self.pop_call_frame();
@@ -688,7 +724,12 @@ impl Interpreter {
         } else {
             self.finalize_method_result_fast(cc, final_result, None, None, None)
         };
-        final_result.map(|v| (Self::method_frame_result_sharing(&base, v), None))
+        final_result.map(|v| {
+            (
+                crate::vm::vm_method_body_run::method_frame_result_sharing(&base, v),
+                None,
+            )
+        })
     }
 
     /// Push a slot frame's slim record (ADR-18393 D1): the env handle (an

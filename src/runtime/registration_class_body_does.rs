@@ -37,7 +37,7 @@ impl Interpreter {
             .split_once('[')
             .map(|(base, _)| base)
             .unwrap_or(role_name_str.as_str());
-        if !self.registry().roles.contains_key(base_role_name)
+        if !self.types.registry().roles.contains_key(base_role_name)
             && crate::runtime::types::is_builtin_role_name(base_role_name)
         {
             if !cx.class_def.parents.iter().any(|p| p == &role_name_str) {
@@ -71,13 +71,13 @@ impl Interpreter {
             .ok_or_else(|| RuntimeError::new(format!("Unknown role: {}", role_name_str)))?;
 
         let old_composed = self
-            .registry()
+            .types.registry()
             .class_composed_roles
             .get(cx.name)
             .cloned()
             .unwrap_or_default();
         let old_direct = self
-            .registry()
+            .types.registry()
             .class_direct_composed_roles
             .get(cx.name)
             .cloned()
@@ -109,12 +109,12 @@ impl Interpreter {
         );
         outcome.composed_roles_list.splice(0..0, old_composed);
         outcome.direct_composed_roles.splice(0..0, old_direct);
-        self.registry_mut()
+        self.types.registry_mut()
             .class_role_param_bindings
             .entry(cx.name.to_string())
             .or_default()
             .extend(outcome.class_role_param_bindings);
-        self.record_class_composed_roles(
+        self.types.record_class_composed_roles(
             cx.name,
             &mut cx.class_def,
             &outcome.composed_roles_list,
@@ -145,7 +145,7 @@ impl Interpreter {
                 continue;
             }
             let Some(obj) = self
-                .registry()
+                .types.registry()
                 .class_attribute_trait_objects
                 .get(&(cx.name.to_string(), attr.name.clone()))
                 .cloned()

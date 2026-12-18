@@ -121,13 +121,6 @@ impl Interpreter {
             .map(|v| v.deref_container())
     }
 
-    pub(super) fn restore_topic_readonly(&mut self, saved: Option<crate::ast::ReadonlyKind>) {
-        match saved {
-            Some(kind) => self.mark_readonly_sym_with(crate::symbol::wk::topic(), kind),
-            None => self.unmark_readonly_sym(crate::symbol::wk::topic()),
-        }
-    }
-
     /// Bind the loop's implicit topic: `env["_"]` plus the frame's topic slot
     /// when it has one (see [`Interpreter::save_loop_topic_local`]).
     ///
@@ -163,37 +156,6 @@ impl Interpreter {
         // Symbol-keyed for the same reason as `restore_loop_topic`: this is the
         // per-item topic bind, the hottest `"_"` write in the VM.
         self.env_mut().insert_sym(crate::symbol::wk::topic(), val);
-    }
-
-    /// The `'$name'`-quoted form a loop parameter's bare env-key name
-    /// (sigil-stripped for scalars, sigil-kept for `@`/`%`/`&`) appears as in
-    /// a `X::TypeCheck::Binding::Parameter` message, matching how routine
-    /// parameter binding errors display a parameter name elsewhere.
-    fn for_param_display_name(name: &str) -> String {
-        if name.starts_with(['@', '%', '&']) {
-            name.to_string()
-        } else {
-            format!("${}", name)
-        }
-    }
-
-    /// Whether the value a loop iteration is about to bind already **is** (or
-    /// contains) an element container handed out by a container-aware producer.
-    ///
-    /// A single-parameter loop binds the item itself, so the item is the cell.
-    /// A multi-parameter loop binds out of a chunk — `for @a.kv -> $i, $v is rw`
-    /// gets `[index, cell]` — and the bind-prefix `Stmt::Assign`s hand `$v` the
-    /// cell, so the chunk carrying one anywhere is equally a reason to retire
-    /// the writeback: writing a cell back over the source element would replace
-    /// the element with a container instead of assigning into it.
-    pub(super) fn binding_carries_element_cell(item: &Value) -> bool {
-        if item.is_container_ref() {
-            return true;
-        }
-        // A tag probe, not `view()`: viewing a lazy Match item (`for @$0`)
-        // would build the attribute map it defers.
-        item.as_array_data()
-            .is_some_and(|chunk| chunk.items().iter().any(Value::is_container_ref))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -267,7 +229,8 @@ impl Interpreter {
         // iteration it could not finish (`vm_for_loop_list_kernel`).
         // A DESTROY exists: the body's scalars die at each iteration end
         // (`vm_loop_body_release`), which a native kernel would skip.
-        let release = Self::loop_body_release_slots(code, body_start, loop_end);
+        let release =
+            crate::vm::vm_loop_body_release::loop_body_release_slots(code, body_start, loop_end);
         #[cfg(feature = "jit")]
         let resume_index = if resume_index == 0 && stream.is_none() && release.is_none() {
             let ran = match live {
@@ -336,7 +299,7 @@ impl Interpreter {
             });
         let saved_param_readonly = param_name
             .as_deref()
-            .and_then(|name| self.readonly_kind(name));
+            .and_then(|name| self.lexicals.readonly_kind(name));
 
         // The loop parameter's env key and readonly-set name: the chunk's
         // pre-interned constant, so no iteration interns the name (the
@@ -599,7 +562,7 @@ impl Interpreter {
             .enumerate()
             .map(|(i, name)| {
                 let val = self.env().get(name).cloned();
-                let was_readonly = self.readonly_kind(name);
+                let was_readonly = self.lexicals.readonly_kind(name);
                 let sigilless_key = crate::runtime::sigilless_readonly_key(name);
                 let sigilless_ro = self.env().get_sym(sigilless_key).cloned();
                 let saved_local = spec
@@ -777,7 +740,7 @@ impl Interpreter {
         // must therefore clear that mark, not merely refrain from setting one:
         // `for 1, 2 { for @b { $_ = 1 } }` wrongly threw "Cannot assign to an
         // immutable value". Saved and restored on every exit path below.
-        let saved_topic_readonly = binds_implicit_topic.then(|| self.readonly_kind("_"));
+        let saved_topic_readonly = binds_implicit_topic.then(|| self.lexicals.readonly_kind("_"));
         // An IMMUTABLE QuantHash source is readonly all the way down: nothing
         // reachable through the topic may be written.
         let topic_deep_readonly = !spec.is_rw && binds_implicit_topic && source_immutable_quant;
@@ -923,7 +886,10 @@ impl Interpreter {
                 rw_writeback = false;
                 writes_back_loop_var = false;
                 self.topic_state.topic_source_var = None;
-                Self::set_quanthash_bind_params(&mut self.topic_state, &quanthash_bind_params);
+                crate::vm::vm_for_loop_slot_bind::set_quanthash_bind_params(
+                    &mut self.topic_state,
+                    &quanthash_bind_params,
+                );
                 bind_error = self
                     .set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())
                     .err();
@@ -1037,7 +1003,7 @@ impl Interpreter {
                         && let Some((target, source)) =
                             crate::runtime::types::parse_coercion_type(tc)
                     {
-                        let display = Self::for_param_display_name(name);
+                        let display = for_param_display_name(name);
                         match self.bind_coercion_param_value(&display, tc, target, source, item) {
                             Ok(coerced) => item = coerced,
                             Err(
@@ -1051,7 +1017,7 @@ impl Interpreter {
                     } else if let Some(tc) = spec.param_type_constraint.as_deref()
                         && !self.type_matches_value(tc, &item)
                     {
-                        let display = Self::for_param_display_name(name);
+                        let display = for_param_display_name(name);
                         return Err(self.typecheck_binding_parameter_failure(&display, tc, &item));
                     }
                 } else if !spec.multi_param_type_constraints.is_empty()
@@ -1066,7 +1032,7 @@ impl Interpreter {
                             let display = spec
                                 .multi_param_names
                                 .get(i)
-                                .map(|n| Self::for_param_display_name(n))
+                                .map(|n| for_param_display_name(n))
                                 .unwrap_or_default();
                             return Err(self.typecheck_binding_parameter_failure(&display, tc, v));
                         }
@@ -1093,7 +1059,7 @@ impl Interpreter {
                     && let Some(ref name) = param_name
                     && !name.starts_with(['@', '%', '&'])
                 {
-                    let display = Self::for_param_display_name(name);
+                    let display = for_param_display_name(name);
                     return Err(crate::runtime::utils::parameter_rw_not_container(
                         &display, &item,
                     ));
@@ -1120,12 +1086,12 @@ impl Interpreter {
                         let Some(slot) = chunk.items().get(i) else {
                             continue;
                         };
-                        if Self::binding_carries_element_cell(slot)
+                        if binding_carries_element_cell(slot)
                             || matches!(slot.view(), ValueView::Proxy { .. })
                         {
                             continue;
                         }
-                        let display = Self::for_param_display_name(name);
+                        let display = for_param_display_name(name);
                         return Err(crate::runtime::utils::parameter_rw_not_container(
                             &display, slot,
                         ));
@@ -1153,7 +1119,7 @@ impl Interpreter {
                 // `container_reversed` correct-by-construction for `.reverse`
                 // instead of a mirror-image index to compute, and what gives `.sort`
                 // an alias at all when it has no index to reconstruct.
-                let item_carries_cell = Self::binding_carries_element_cell(&item);
+                let item_carries_cell = binding_carries_element_cell(&item);
                 // Both writebacks are retired for exactly the iterations whose
                 // element was promoted (here or at the producer). An iteration that
                 // fell back to a plain value bind — a `Proxy` element, or a body
@@ -1188,7 +1154,7 @@ impl Interpreter {
                     && let Some(ref name) = param_name
                     && !name.starts_with(['@', '%', '&'])
                 {
-                    let display = Self::for_param_display_name(name);
+                    let display = for_param_display_name(name);
                     return Err(crate::runtime::utils::parameter_rw_not_container(
                         &display, &item,
                     ));
@@ -1322,11 +1288,11 @@ impl Interpreter {
                     } else {
                         crate::ast::ReadonlyKind::Immutable
                     };
-                    self.mark_readonly_with("_", kind);
+                    self.lexicals.mark_readonly_with("_", kind);
                 } else if binds_implicit_topic {
                     // See `saved_topic_readonly`: this loop's topic is writable, so
                     // an enclosing construct's mark must not carry into the body.
-                    self.unmark_readonly("_");
+                    self.lexicals.unmark_readonly("_");
                 }
                 // Mark named params readonly when not in rw mode.
                 // Skip @-sigil and %-sigil params: they bind to a mutable
@@ -1342,7 +1308,7 @@ impl Interpreter {
                 // This iteration's binding shadows any same-named readonly
                 // binding outside the loop, including an `is copy` loop param.
                 if let Some(ref name) = param_name {
-                    self.unmark_readonly(name);
+                    self.lexicals.unmark_readonly(name);
                 }
                 if (!spec.is_rw || ((bare_buffer_item || bare_sigilless_source) && !param_is_copy))
                     && !spec.param_slot_only
@@ -1352,9 +1318,10 @@ impl Interpreter {
                 {
                     let sym = param_sym.unwrap_or_else(|| Symbol::intern(name));
                     if (bare_buffer_item || bare_sigilless_source) && spec.param_sigilless {
-                        self.mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::ImmutableValue);
+                        self.lexicals
+                            .mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::ImmutableValue);
                     } else {
-                        self.mark_readonly_sym(sym);
+                        self.lexicals.mark_readonly_sym(sym);
                     }
                 }
                 // `%`-sigil for-loop bindings preserve a QuantHash value (and keep
@@ -1380,7 +1347,7 @@ impl Interpreter {
                 // re-bind variables that may be readonly from an outer scope.
                 for mp_name in &spec.multi_param_names {
                     // Clear regular readonly flag
-                    self.unmark_readonly(mp_name);
+                    self.lexicals.unmark_readonly(mp_name);
                     // Clear sigilless readonly flag
                     let key = crate::runtime::sigilless_readonly_key(mp_name);
                     self.env_mut().insert_sym_noting(key, Value::FALSE);
@@ -1406,7 +1373,7 @@ impl Interpreter {
                 let buffer_chunk_bare = !multi_slots
                     && !spec.multi_param_names.is_empty()
                     && matches!(item.view(), ValueView::Array(chunk, ..)
-                    if !chunk.items().iter().any(Self::binding_carries_element_cell)
+                    if !chunk.items().iter().any(binding_carries_element_cell)
                         && (source_value_buffer
                             || (spec.source_items_are_bare
                                 && chunk.items().iter().all(|v| {
@@ -1551,7 +1518,7 @@ impl Interpreter {
                                 let val = self.stack.pop().unwrap();
                                 let deferred_ref = self.take_container_ref_for(code);
                                 let coll_start_len = coll.len();
-                                Self::collect_loop_value(coll, val);
+                                crate::vm::vm_control_ops::collect_loop_value(coll, val);
                                 if let Some((name, slot)) = deferred_ref
                                     && coll.len() == coll_start_len + 1
                                     && let Some(container) =
@@ -1583,7 +1550,7 @@ impl Interpreter {
                             if let Some(ref mut coll) = collected
                                 && let Some(v) = e.return_value.clone()
                             {
-                                Self::collect_loop_value(coll, v);
+                                crate::vm::vm_control_ops::collect_loop_value(coll, v);
                             }
                             if writes_back_loop_var {
                                 self.write_back_for_topic_item(
@@ -1613,7 +1580,13 @@ impl Interpreter {
                             self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
                             break 'body_redo;
                         }
-                        Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
+                        Err(e)
+                            if e.is_redo()
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
+                        {
                             // The iteration restarts from the top; anything the
                             // abandoned pass pushed is not part of the retry.
                             self.stack.truncate(stack_base);
@@ -1639,7 +1612,10 @@ impl Interpreter {
                             if e.is_leave
                                 && e.leave_callable_id().is_none()
                                 && e.leave_routine().is_none()
-                                && Self::label_matches(&e.label, &spec.label) =>
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
                         {
                             // `leave` ends the loop; its value comes from the signal
                             // (pushed below), not from the abandoned body's stack.
@@ -1672,7 +1648,7 @@ impl Interpreter {
                             self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
                             if let Some(v) = e.return_value {
                                 if let Some(ref mut coll) = collected {
-                                    Self::collect_loop_value(coll, v);
+                                    crate::vm::vm_control_ops::collect_loop_value(coll, v);
                                 } else {
                                     self.set_loop_topic(topic_local, chunk_mode, v.clone());
                                     // Push return value on stack so enclosing compiled
@@ -1683,9 +1659,18 @@ impl Interpreter {
                             completed_all = false;
                             break 'for_loop;
                         }
-                        Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
+                        Err(e)
+                            if e.is_last()
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
+                        {
                             self.stack.truncate(stack_base);
-                            Self::collect_loop_control_value(&mut collected, e.return_value);
+                            crate::vm::vm_control_ops::collect_loop_control_value(
+                                &mut collected,
+                                e.return_value,
+                            );
                             if writes_back_loop_var {
                                 self.write_back_for_topic_item(
                                     code,
@@ -1715,9 +1700,18 @@ impl Interpreter {
                             completed_all = false;
                             break 'for_loop;
                         }
-                        Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
+                        Err(e)
+                            if e.is_next()
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
+                        {
                             self.stack.truncate(stack_base);
-                            Self::collect_loop_control_value(&mut collected, e.return_value);
+                            crate::vm::vm_control_ops::collect_loop_control_value(
+                                &mut collected,
+                                e.return_value,
+                            );
                             if writes_back_loop_var {
                                 self.write_back_for_topic_item(
                                     code,
@@ -1829,10 +1823,10 @@ impl Interpreter {
                                     inner: nested.map(Box::new),
                                 });
                             if let Some(saved) = saved_topic_readonly {
-                                self.restore_topic_readonly(saved);
+                                self.lexicals.restore_topic_readonly(saved);
                             }
                             if let Some(ref name) = param_name {
-                                self.restore_readonly(name, saved_param_readonly);
+                                self.lexicals.restore_readonly(name, saved_param_readonly);
                             }
                             self.topic_state.topic_source_var = saved_topic_source;
                             self.topic_state.quanthash_bind_params = saved_quanthash_bind;
@@ -1843,10 +1837,10 @@ impl Interpreter {
                         Err(e) => {
                             // Restore the topic marking before propagating error
                             if let Some(saved) = saved_topic_readonly {
-                                self.restore_topic_readonly(saved);
+                                self.lexicals.restore_topic_readonly(saved);
                             }
                             if let Some(ref name) = param_name {
-                                self.restore_readonly(name, saved_param_readonly);
+                                self.lexicals.restore_readonly(name, saved_param_readonly);
                             }
                             // Restore the loop param's prior binding on abnormal exit
                             // (`return`, an exception, an outer loop's `last`/`next`):
@@ -1868,17 +1862,17 @@ impl Interpreter {
                 }
             }
             self.release_loop_body_slots(release.as_deref());
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
         // Restore the topic marking after loop completion
         if let Some(saved) = saved_topic_readonly {
-            self.restore_topic_readonly(saved);
+            self.lexicals.restore_topic_readonly(saved);
         }
         // Restore the shadowed binding's readonly state after loop completion.
         if let Some(ref name) = param_name {
-            self.restore_readonly(name, saved_param_readonly);
+            self.lexicals.restore_readonly(name, saved_param_readonly);
         }
         // Restore saved multi-param values and readonly state
         for (name, saved_val, was_readonly, sigilless_ro, saved_local) in saved_multi_params {
@@ -1926,7 +1920,7 @@ impl Interpreter {
                 // variable of the enclosing scope.
                 self.locals[slot] = Value::NIL;
             }
-            self.restore_readonly(&name, was_readonly);
+            self.lexicals.restore_readonly(&name, was_readonly);
             let sigilless_key = crate::runtime::sigilless_readonly_key(&name);
             if let Some(ro_val) = sigilless_ro {
                 self.env_mut().insert_sym_noting(sigilless_key, ro_val);
@@ -2069,6 +2063,37 @@ impl Interpreter {
     }
 }
 
+/// The `'$name'`-quoted form a loop parameter's bare env-key name
+/// (sigil-stripped for scalars, sigil-kept for `@`/`%`/`&`) appears as in
+/// a `X::TypeCheck::Binding::Parameter` message, matching how routine
+/// parameter binding errors display a parameter name elsewhere.
+fn for_param_display_name(name: &str) -> String {
+    if name.starts_with(['@', '%', '&']) {
+        name.to_string()
+    } else {
+        format!("${}", name)
+    }
+}
+
+/// Whether the value a loop iteration is about to bind already **is** (or
+/// contains) an element container handed out by a container-aware producer.
+///
+/// A single-parameter loop binds the item itself, so the item is the cell.
+/// A multi-parameter loop binds out of a chunk — `for @a.kv -> $i, $v is rw`
+/// gets `[index, cell]` — and the bind-prefix `Stmt::Assign`s hand `$v` the
+/// cell, so the chunk carrying one anywhere is equally a reason to retire
+/// the writeback: writing a cell back over the source element would replace
+/// the element with a container instead of assigning into it.
+pub(super) fn binding_carries_element_cell(item: &Value) -> bool {
+    if item.is_container_ref() {
+        return true;
+    }
+    // A tag probe, not `view()`: viewing a lazy Match item (`for @$0`)
+    // would build the attribute map it defers.
+    item.as_array_data()
+        .is_some_and(|chunk| chunk.items().iter().any(Value::is_container_ref))
+}
+
 /// The current length of a live Array loop source.
 // Cost: O(1).
 fn live_array_len(array: &Value) -> usize {
@@ -2080,5 +2105,14 @@ fn live_array_len(array: &Value) -> usize {
             items.len()
         }
         _ => 0,
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    pub(super) fn restore_topic_readonly(&mut self, saved: Option<crate::ast::ReadonlyKind>) {
+        match saved {
+            Some(kind) => self.mark_readonly_sym_with(crate::symbol::wk::topic(), kind),
+            None => self.unmark_readonly_sym(crate::symbol::wk::topic()),
+        }
     }
 }

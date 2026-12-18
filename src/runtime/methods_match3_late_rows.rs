@@ -21,7 +21,7 @@ impl Interpreter {
             return None;
         };
         let seq_id = items.identity();
-        if let Some(iter) = self.predictive_seq_iter_for(seq_id) {
+        if let Some(iter) = self.types.predictive_seq_iter_for(seq_id) {
             return Some(self.call_method_with_values(iter, "count-only", vec![]));
         }
         Some(Ok(Value::int(items.len() as i64)))

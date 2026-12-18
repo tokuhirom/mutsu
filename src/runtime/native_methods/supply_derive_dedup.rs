@@ -155,25 +155,26 @@ impl Interpreter {
         with_fn: Option<Value>,
         expires: Option<f64>,
     ) -> Value {
-        Self::make_on_demand_derived_supply_named(
+        crate::runtime::native_methods::supply_derive::make_on_demand_derived_supply_named(
             source,
             if squish { "squish" } else { "unique" },
             dedup_callable(as_fn, with_fn, expires),
         )
     }
 
-    /// The derived per-tap Supply for `source.repeated(:as, :with)` over a
-    /// live source: the values `unique` would drop (ADR-18443).
-    // Cost: O(1).
-    pub(in crate::runtime) fn make_on_demand_repeated_supply(
-        source: Value,
-        as_fn: Option<Value>,
-        with_fn: Option<Value>,
-    ) -> Value {
-        Self::mark_live_recipe(Self::make_on_demand_derived_supply_named(
-            source,
-            "repeated",
-            dedup_callable(as_fn, with_fn, None),
-        ))
-    }
+}
+
+/// The derived per-tap Supply for `source.repeated(:as, :with)` over a
+/// live source: the values `unique` would drop (ADR-18443).
+// Cost: O(1).
+pub(in crate::runtime) fn make_on_demand_repeated_supply(
+    source: Value,
+    as_fn: Option<Value>,
+    with_fn: Option<Value>,
+) -> Value {
+    crate::runtime::Interpreter::mark_live_recipe(crate::runtime::native_methods::supply_derive::make_on_demand_derived_supply_named(
+        source,
+        "repeated",
+        dedup_callable(as_fn, with_fn, None),
+    ))
 }

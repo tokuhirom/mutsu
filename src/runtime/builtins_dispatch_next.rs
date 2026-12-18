@@ -52,28 +52,8 @@ enum DispatchFrameKind {
 }
 
 impl Interpreter {
-    /// Return the built-in implementation of an infix operator for the final
-    /// leg of a `callsame` chain.  Core operators are not represented as
-    /// `FunctionDef`s in the multi-dispatch list, but Raku still exposes that
-    /// native candidate after a user-defined operator candidate.  Calling the
-    /// ordinary infix dispatcher here would select the user candidate again,
-    /// so use the pure native reduction implementation directly.
-    fn native_infix_next_candidate(
-        name: &str,
-        args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        let op = name.strip_prefix("infix:<")?.strip_suffix('>')?;
-        if args.len() != 2 {
-            return None;
-        }
-        match Self::apply_reduction_op(op, &args[0], &args[1]) {
-            Ok(value) => Some(Ok(value)),
-            Err(error) if error.message.starts_with("Unsupported reduction operator:") => None,
-            Err(error) => Some(Err(error)),
-        }
-    }
 
-    /// The prefix counterpart of [`Self::native_infix_next_candidate`]: the
+    /// The prefix counterpart of [`crate::runtime::builtins_dispatch_next::native_infix_next_candidate`]: the
     /// core `prefix:<op>` is the implicit final candidate after a user one.
     fn native_prefix_next_candidate(
         &mut self,
@@ -104,21 +84,6 @@ impl Interpreter {
     }
 
 
-    pub(super) fn no_dispatcher_error(func_name: &str) -> RuntimeError {
-        let mut attrs = HashMap::new();
-        attrs.insert(
-            "message".to_string(),
-            Value::str(format!(
-                "{func_name} is not in the dynamic scope of a dispatcher"
-            )),
-        );
-        let msg = format!("{func_name} is not in the dynamic scope of a dispatcher");
-        let ex = Value::make_instance(Symbol::intern("X::NoDispatcher"), attrs);
-        RuntimeError {
-            exception: Some(Box::new(ex)),
-            ..RuntimeError::new(msg)
-        }
-    }
 
     /// Trim the candidate list so that the current call is the final candidate.
     /// After lastcall, callsame/nextsame from the same dispatch context return Nil.
@@ -170,30 +135,6 @@ impl Interpreter {
         self.dispatch_next_candidate("nextwith", Some(args.to_vec()), true)
     }
 
-    /// Re-dispatch to the same multi/method from the top with new arguments.
-    /// Whether `method_name` on `invocant`'s class resolves only to non-multi
-    /// candidates (and at least one exists). Raku's `samewith` re-calls such a
-    /// routine with the invocant spelled out as the first argument, unlike a
-    /// multi method, whose dispatcher supplies it.
-    // Cost: O(m + c), m = MRO length, c = overloads of the name along the MRO.
-    fn method_name_is_only_routine(&mut self, invocant: &Value, method_name: &str) -> bool {
-        let class_name = crate::value::what_type_name(invocant);
-        let bare = method_name.trim_start_matches('!');
-        let mro = self.class_mro(&class_name);
-        let mut found = false;
-        for cn in mro.iter() {
-            let overloads = self
-                .registry()
-                .get_method_overloads_with_role_fallback(cn.as_str(), bare);
-            for def in overloads.into_iter().flatten() {
-                if def.is_multi {
-                    return false;
-                }
-                found = true;
-            }
-        }
-        found
-    }
 
     pub(super) fn builtin_samewith(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // Use the samewith context stack to find the enclosing multi sub/method.
@@ -213,7 +154,7 @@ impl Interpreter {
                     ));
                 }
                 let proto = self
-                    .registry()
+                    .types.registry()
                     .method_entry_proto_sym(owner, crate::symbol::Symbol::intern(&ctx.name))
                     .ok_or_else(|| RuntimeError::new("samewith lost its proto method"))?;
                 let invocant = invocant.deref_container();
@@ -235,7 +176,7 @@ impl Interpreter {
                 // invocant, but a lone `method` is re-called like a sub: the
                 // invocant is the first argument (`samewith(self, $x)`).
                 if let Some((first, rest)) = args.split_first()
-                    && self.method_name_is_only_routine(&inv, &ctx.name)
+                    && self.types.method_name_is_only_routine(&inv, &ctx.name)
                 {
                     return self.call_method_with_values(first.clone(), &ctx.name, rest.to_vec());
                 }
@@ -251,43 +192,7 @@ impl Interpreter {
     }
 
 
-    /// Re-push the samewith context `env` captured (see
-    /// [`crate::runtime::dispatch_state::DispatchState::capture_samewith_context_into`]) for the duration of a lazy
-    /// `gather` body's execution, so `samewith` written in that body resolves
-    /// to the routine the body was written in. Returns whether a frame was
-    /// pushed; the caller must then `pop_captured_samewith_context`.
-    ///
-    /// Pushing (rather than consulting the env at the `samewith` call) keeps
-    /// ordinary stack semantics: a routine *called from* the body pushes its
-    /// own frame on top and its `samewith` still means itself.
-    pub(crate) fn push_captured_samewith_context(&mut self, env: &crate::env::Env) -> bool {
-        // Pre-interned keys: this runs on every gather pull (#19680).
-        let Some(name) = env.get_sym(crate::symbol::wk::samewith_lexical_name()) else {
-            return false;
-        };
-        let name = name.to_string_value();
-        let invocant = env
-            .get_sym(crate::symbol::wk::samewith_lexical_invocant())
-            .cloned();
-        self.push_samewith_context(&name, invocant, None);
-        if let Some(context) = self.dispatch.samewith_context_stack.last_mut() {
-            context.proto_method_owner = match env
-                .get_sym(crate::symbol::wk::samewith_lexical_proto_owner())
-                .map(Value::view)
-            {
-                Some(ValueView::Package(owner)) => Some(owner),
-                _ => None,
-            };
-        }
-        true
-    }
 
-    /// Undo a [`Self::push_captured_samewith_context`] that returned `true`.
-    pub(crate) fn pop_captured_samewith_context(&mut self, pushed: bool) {
-        if pushed {
-            self.dispatch.pop_samewith_context();
-        }
-    }
 
     /// When a user method on a subclass of a builtin metamodel class
     /// (Metamodel::ClassHOW / Metamodel::GrammarHOW) exhausts the user-defined
@@ -335,7 +240,7 @@ impl Interpreter {
             // `add_attribute`, `attributes`, ...) is the final base candidate
             // when the user MRO is exhausted — same routing as the direct
             // native fallback for methods a user HOW does not override.
-            _ if Self::is_classhow_method(method_name) => {
+            _ if crate::runtime::methods_native_bypass::is_classhow_method(method_name) => {
                 Some(self.dispatch_classhow_method(method_name, args))
             }
             _ => None,
@@ -396,7 +301,7 @@ impl Interpreter {
                 ValueView::Instance { class_name, .. } => class_name.resolve(),
                 _ => crate::runtime::value_type_name(&invocant).to_string(),
             };
-            let mro = self.class_mro(&class_name);
+            let mro = self.types.class_mro(&class_name);
             // A subclass of a RakuAST node class: rakudo's next
             // candidate is the node class's own `new`, which takes the
             // node's positional fields. mutsu does not yet build that
@@ -408,7 +313,7 @@ impl Interpreter {
                 .iter()
                 .any(|n| crate::rakuast::is_registered_type_object(&n.resolve()));
             if !rakuast_parent
-                && !self.class_does_baggy_or_setty(&class_name)
+                && !self.types.class_does_baggy_or_setty(&class_name)
                 && !super::methods_object_dispatch_new::default_new_accepts_positionals(
                     &mro,
                 )
@@ -444,7 +349,7 @@ impl Interpreter {
             _ => None,
         };
         if let Some(name) = num_name {
-            if self.registry().roles.contains_key(&name) {
+            if self.types.registry().roles.contains_key(&name) {
                 Ok(Value::int(0))
             } else {
                 let msg = format!(
@@ -481,48 +386,6 @@ impl Interpreter {
         }
     }
 
-    /// When a user BUILDALL/POPULATE/clone method (typically installed by a
-    /// custom HOW's `add_method` — OO::Monitors) exhausts the user MRO via
-    /// `callsame`/`nextsame`, provide the NATIVE Mu base behavior as the final
-    /// candidate: the already-built instance for BUILDALL/POPULATE (mutsu's
-    /// native build ran before the user hook — see `run_user_buildall_hook`),
-    /// and the native attribute-copying clone for `clone`.
-    ///
-    /// `new` is the same shape and by far the most common one: `Mu.new
-    /// (*%attrinit)` is always the final candidate of a user `method new`'s
-    /// MRO, but mutsu implements it natively (`bless`), so it never appears
-    /// among the `MethodDef` candidates. `push_method_dispatch_frame`'s
-    /// `new_base_override` is what guarantees the frame this leg exhausts.
-    /// Whether `invocant`'s class derives from a core type
-    /// whose constructor accepts positionals. Its subclass's `new` defers to
-    /// that native constructor rather than `Mu.new` (`dispatch_native_new`
-    /// builds the payload).
-    // Cost: O(m), m = the class's MRO length.
-    fn package_has_native_ctor_base(&self, invocant: &Value) -> bool {
-        let class_name = match invocant.view() {
-            ValueView::Package(name) => name,
-            ValueView::Instance { class_name, .. } => class_name,
-            _ => return false,
-        };
-        let name = class_name.resolve();
-        let mro = self.class_mro(&name);
-        mro.iter()
-            .skip(1)
-            .any(|c| {
-                *c == crate::sym!("Range")
-                    || *c == crate::sym!("Pair")
-                    || *c == crate::sym!("Seq")
-                    // A QuantHash's `new` takes its elements positionally
-                    // (Clifford's `class MultiVector is Mix` `callwith`s it).
-                    || matches!(
-                        c.as_str(),
-                        "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
-                    )
-            })
-            || crate::runtime::methods_object_dispatch_new::default_new_accepts_positionals(
-                mro.get(1..).unwrap_or_default(),
-            )
-    }
 
     pub(super) fn native_mu_base(
         &mut self,
@@ -537,7 +400,7 @@ impl Interpreter {
             // A user `new` deferring on a type object reaches the base
             // constructor of its native ancestor (`class R is Range`'s
             // `nextwith $min, $max`), which is not a `Mu.new` call.
-            "new" if self.package_has_native_ctor_base(&invocant) => {
+            "new" if self.types.package_has_native_ctor_base(&invocant) => {
                 let ctor_target = match invocant.view() {
                     ValueView::Instance { class_name, .. } => Value::package(class_name),
                     _ => invocant,
@@ -595,7 +458,7 @@ impl Interpreter {
         // An `is List` subclass reads through its storage as an `is Array`
         // one does; only an `Array` writes to it.
         let (is_array, is_list) = {
-            let mro = self.mro_readonly(&class_name.resolve());
+            let mro = self.types.mro_readonly(&class_name.resolve());
             (
                 mro.iter().any(|n| n == "Array"),
                 mro.iter().any(|n| n == "List"),
@@ -639,7 +502,7 @@ impl Interpreter {
         if is_array
             && method_name == "BIND-POS"
             && let Some(outcome) = attributes.with_attr_mut("__mutsu_array_storage", |storage| {
-                Self::array_pos_late(
+                crate::runtime::methods_array_pos_rows::array_pos_late(
                     storage,
                     crate::runtime::methods_array_pos_rows::ArrayPosMethod::Bind,
                     args,
@@ -691,11 +554,11 @@ impl Interpreter {
         };
         if !InstanceBacking::Hash.is_in(&attributes)
             || !self
-                .mro_readonly(&class_name.resolve())
+                .types.mro_readonly(&class_name.resolve())
                 .iter()
                 .any(|n| Self::is_associative_base(n))
                 && self
-                    .registry()
+                    .types.registry()
                     .role_associative_base(&class_name.resolve())
                     .is_none()
         {
@@ -827,51 +690,8 @@ impl Interpreter {
         self.try_native_method(inner, Symbol::intern(method_name), args)
     }
 
-    /// Whether `class` is one of the native handle classes, whose methods are
-    /// rows rather than `MethodDef`s: `IO::Handle`, `IO::CatHandle` and
-    /// `IO::ArgFiles`.
-    // Cost: O(1), a fixed-length string compare.
-    pub(crate) fn is_native_io_handle_class(class: &str) -> bool {
-        matches!(class, "IO::Handle" | "IO::CatHandle" | "IO::ArgFiles")
-    }
 
-    /// `value` itself when it is a plain native handle instance (the inner
-    /// value of a mixin wrapper), else `None`.
-    // Cost: O(1).
-    fn plain_io_handle_instance(value: &Value) -> Option<Value> {
-        match value.view() {
-            ValueView::Instance { class_name, .. }
-                if Self::is_native_io_handle_class(class_name.as_str()) =>
-            {
-                Some(value.clone())
-            }
-            _ => None,
-        }
-    }
 
-    /// A plain view (same cell) of an instance whose class is an `IO::*` handle
-    /// class with roles mixed in (`IO::Handle+{R}`, `IO::CatHandle+{R}`): the
-    /// view has the base class, without the mixin. `None` for anything else.
-    // Cost: O(1).
-    pub(crate) fn plain_io_handle_view(value: &Value) -> Option<Value> {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = value.view()
-        else {
-            return None;
-        };
-        let name = class_name.as_str();
-        let (base, _) = name.split_once("+{")?;
-        base.starts_with("IO::").then(|| {
-            Value::instance_sharing_cell(
-                &attributes,
-                Symbol::intern(base),
-                attributes.instance_id(),
-            )
-        })
-    }
 
     /// The default `gist`/`raku`/`Str` of an instance, the last candidate of a
     /// user override's deferral chain (`DeferralEntry::Native`).
@@ -910,7 +730,7 @@ impl Interpreter {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             _ => return None,
         };
-        let mro = self.class_mro(&class_name);
+        let mro = self.types.class_mro(&class_name);
         for cn in mro.iter() {
             let name = cn.resolve();
             if name == "Any" || name == "Mu" {
@@ -960,44 +780,13 @@ impl Interpreter {
                 // already the ones the native constructor computed.
                 let receiver = *cn;
                 return Some(
-                    res.map(|v| Self::rebless_native_ctor_result(v, receiver, &class_name)),
+                    res.map(|v| rebless_native_ctor_result(v, receiver, &class_name)),
                 );
             }
         }
         None
     }
 
-    /// Re-tag an `Instance` produced by a builtin ancestor's native constructor
-    /// with the subclass the caller actually asked for. Native *scalar* results
-    /// (`Version`, `Int`, `Num`, ...) carry no class tag and pass through.
-    fn rebless_native_ctor_result(
-        result: Value,
-        builtin_class: Symbol,
-        target_class_name: &str,
-    ) -> Value {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            id,
-        } = result.view()
-        else {
-            return result;
-        };
-        if class_name != builtin_class {
-            return result;
-        }
-        let target = Symbol::intern(target_class_name);
-        Value::instance_parts(
-            target,
-            crate::gc::Gc::new(crate::value::InstanceAttrs::new(
-                target,
-                attributes.to_map(),
-                id,
-                true,
-            )),
-            id,
-        )
-    }
 
     /// When a user-overridden grammar `parse`/`subparse`/`parsefile` calls
     /// `nextsame`/`nextwith` (or `callsame`/`callwith`) and the user MRO is
@@ -1070,7 +859,7 @@ impl Interpreter {
                 let frame_arg_sources = frame.arg_sources.clone();
                 let restore_sources = !is_override && frame_arg_sources.is_some();
                 if restore_sources {
-                    self.set_pending_call_arg_sources(frame_arg_sources);
+                    self.dispatch.set_pending_call_arg_sources(frame_arg_sources);
                 }
                 if let ValueView::Sub(data) = next.view() {
                     self.dispatch.wrap_skip_once = Some(data.id);
@@ -1121,7 +910,7 @@ impl Interpreter {
                         ..
                     })
                 );
-                if !is_unspliced_candidate || is_override || !self.has_any_wrap_chains() {
+                if !is_unspliced_candidate || is_override || !self.types.has_any_wrap_chains() {
                     break;
                 }
                 let method_name_now = self
@@ -1143,12 +932,12 @@ impl Interpreter {
                 };
                 let owner_class = owner.resolve();
                 let Some(cand_idx) =
-                    self.find_method_candidate_index(&owner_class, &method_name_now, &def)
+                    self.types.find_method_candidate_index(&owner_class, &method_name_now, &def)
                 else {
                     break;
                 };
                 let Some(chain) =
-                    self.get_method_wrap_chain(&owner_class, &method_name_now, cand_idx)
+                    self.types.get_method_wrap_chain(&owner_class, &method_name_now, cand_idx)
                 else {
                     break;
                 };
@@ -1238,8 +1027,8 @@ impl Interpreter {
                     let frame_arg_sources = frame.arg_sources.clone();
                     let restore_sources = !is_override && frame_arg_sources.is_some();
                     if restore_sources {
-                        self.set_pending_call_arg_sources(frame_arg_sources);
-                        self.shift_arg_sources_for_wrap_invocant();
+                        self.dispatch.set_pending_call_arg_sources(frame_arg_sources);
+                        self.dispatch.shift_arg_sources_for_wrap_invocant();
                     }
                     if let ValueView::Sub(data) = code.view() {
                         self.dispatch.wrap_skip_once = Some(data.id);
@@ -1402,7 +1191,7 @@ impl Interpreter {
                     };
                     let result = if let Some(res) = bridge {
                         res?
-                    } else if let Some(plain) = Self::plain_io_handle_view(&invocant) {
+                    } else if let Some(plain) = plain_io_handle_view(&invocant) {
                         // A role mixed into an open handle (`$*ARGFILES does R`,
                         // reblessed to `IO::Handle+{R}`): the base behind the
                         // role's `callsame` is the native `IO::Handle` method on
@@ -1413,7 +1202,7 @@ impl Interpreter {
                         // (`Storage` handled it above): the default rendering.
                         self.any_base_native_entry(&invocant, &name, &args)?
                     } else if let ValueView::Mixin(inner, _) = invocant.view()
-                        && let Some(plain) = Self::plain_io_handle_instance(inner)
+                        && let Some(plain) = plain_io_handle_instance(inner)
                     {
                         // A parameterized role mixed into an open handle or a
                         // cat (`$*ARGFILES does R[:reset]`) stays a mixin
@@ -1469,7 +1258,7 @@ impl Interpreter {
                             .arg_sources
                             .clone()
                     {
-                        self.set_pending_call_arg_sources(Some(sources));
+                        self.dispatch.set_pending_call_arg_sources(Some(sources));
                     }
                     let result = self.redispatch_after_dispatcher_wrap(invocant, &name, args)?;
                     if tail_call {
@@ -1584,7 +1373,7 @@ impl Interpreter {
             // keep their synthesized empty body uncompiled.
             if method_def.compiled_code.is_none() && method_def.delegation.is_none() {
                 let dist = self.module.resolve_package_distribution(&owner_class);
-                Self::compile_method_def_in_place_with_dist(std::sync::Arc::make_mut(&mut method_def), &owner_class, dist);
+                crate::runtime::accessors_resolve::compile_method_def_in_place_with_dist(std::sync::Arc::make_mut(&mut method_def), &owner_class, dist);
             }
             // ADR-0019 E9b-2: a candidate freshly reached right after a
             // Wrapper group (the former by-name "original" re-entry, or a
@@ -1601,7 +1390,7 @@ impl Interpreter {
                 came_from_wrapper && frame_wrap_arg_sources.is_some() && !is_override;
             let mut have_rw_source = false;
             if use_wrap_sources {
-                self.set_pending_call_arg_sources(frame_wrap_arg_sources);
+                self.dispatch.set_pending_call_arg_sources(frame_wrap_arg_sources);
             } else {
                 // nextsame/callsame+rw chaining for methods (§D capstone): the stored
                 // method args are plain values (no varref), so without an arg source the
@@ -1625,14 +1414,14 @@ impl Interpreter {
                     }
                 }
                 if have_rw_source {
-                    self.set_pending_call_arg_sources(Some(rw_sources));
+                    self.dispatch.set_pending_call_arg_sources(Some(rw_sources));
                 }
             }
             // A candidate whose match runs a predicate joined the frame
             // unmatched: match it now, against the arguments it is called
             // with, and defer past it when it does not bind (#20076).
             // A match made here lets the candidate's bind trust it.
-            let deferral_matched = self.deferral_match_runs_predicate(&method_def);
+            let deferral_matched = self.types.deferral_match_runs_predicate(&method_def);
             if deferral_matched
                 && !self.deferred_method_candidate_binds(
                     &receiver_class,
@@ -1641,7 +1430,7 @@ impl Interpreter {
                     &invocant,
                 )?
             {
-                self.set_pending_call_arg_sources(None);
+                self.dispatch.set_pending_call_arg_sources(None);
                 return self.dispatch_next_candidate(func_name, None, tail_call);
             }
             // The first method candidate runs as compiled bytecode (VM slots), so
@@ -1770,7 +1559,7 @@ impl Interpreter {
                 }
             };
             if use_wrap_sources || have_rw_source {
-                self.set_pending_call_arg_sources(None);
+                self.dispatch.set_pending_call_arg_sources(None);
             }
             let (result, updated_invocant) = dispatch_result?;
             // Write the chain's final value (now in env under each first-candidate
@@ -1877,7 +1666,7 @@ impl Interpreter {
                 // Core infix operators are implicit final candidates: they do
                 // not occur in `candidates`, but `callsame` from a user
                 // `infix:<op>` must still reach them.
-                let native_op = Self::native_infix_next_candidate(&_name, &call_args)
+                let native_op = native_infix_next_candidate(&_name, &call_args)
                     .or_else(|| self.native_prefix_next_candidate(&_name, &call_args));
                 if let Some(result) = native_op {
                     let result = result?;
@@ -1904,7 +1693,7 @@ impl Interpreter {
                 dispatch_token,
             );
             if have_rw_source {
-                self.set_pending_call_arg_sources(Some(rw_sources));
+                self.dispatch.set_pending_call_arg_sources(Some(rw_sources));
             }
             // Run the next candidate as bytecode — the body the declaration plan
             // compiled, or one on-the-fly compile memoized per candidate — instead
@@ -1937,7 +1726,7 @@ impl Interpreter {
                 let trusted = next_def
                     .param_defs
                     .iter()
-                    .any(|pd| self.param_runs_constraint_predicate(pd));
+                    .any(|pd| self.types.param_runs_constraint_predicate(pd));
                 self.call_compiled_function_named(
                     &cf,
                     call_args.clone(),
@@ -1948,7 +1737,7 @@ impl Interpreter {
                 )
             };
             if have_rw_source {
-                self.set_pending_call_arg_sources(None);
+                self.dispatch.set_pending_call_arg_sources(None);
             }
             let result = result?;
             // Write the chain's final value (now in env under each caller source)
@@ -2057,7 +1846,7 @@ impl Interpreter {
             return Ok(Value::NIL);
         }
         // Not in any dispatch context
-        Err(Self::no_dispatcher_error(func_name))
+        Err(no_dispatcher_error(func_name))
     }
 
     /// The method candidate `def` of `owner` as a routine taking the invocant
@@ -2200,8 +1989,8 @@ impl Interpreter {
             {
                 frame.remaining.remove(0);
                 let receiver_class = frame.receiver_class.clone();
-                let mro = self.class_mro(&receiver_class);
-                if let Some(owner) = Self::builtin_method_level(&mro, &name).map(|i| mro[i]) {
+                let mro = self.types.class_mro(&receiver_class);
+                if let Some(owner) = crate::runtime::resolution_method_rank::builtin_method_level(&mro, &name).map(|i| mro[i]) {
                     return Ok(self.make_native_method_object(&name, owner.as_str()));
                 }
             }
@@ -2265,6 +2054,121 @@ impl Interpreter {
     }
 }
 
+/// Return the built-in implementation of an infix operator for the final
+/// leg of a `callsame` chain.  Core operators are not represented as
+/// `FunctionDef`s in the multi-dispatch list, but Raku still exposes that
+/// native candidate after a user-defined operator candidate.  Calling the
+/// ordinary infix dispatcher here would select the user candidate again,
+/// so use the pure native reduction implementation directly.
+fn native_infix_next_candidate(
+    name: &str,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    let op = name.strip_prefix("infix:<")?.strip_suffix('>')?;
+    if args.len() != 2 {
+        return None;
+    }
+    match crate::runtime::Interpreter::apply_reduction_op(op, &args[0], &args[1]) {
+        Ok(value) => Some(Ok(value)),
+        Err(error) if error.message.starts_with("Unsupported reduction operator:") => None,
+        Err(error) => Some(Err(error)),
+    }
+}
+
+pub(super) fn no_dispatcher_error(func_name: &str) -> RuntimeError {
+    let mut attrs = HashMap::new();
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!(
+            "{func_name} is not in the dynamic scope of a dispatcher"
+        )),
+    );
+    let msg = format!("{func_name} is not in the dynamic scope of a dispatcher");
+    let ex = Value::make_instance(Symbol::intern("X::NoDispatcher"), attrs);
+    RuntimeError {
+        exception: Some(Box::new(ex)),
+        ..RuntimeError::new(msg)
+    }
+}
+
+/// Whether `class` is one of the native handle classes, whose methods are
+/// rows rather than `MethodDef`s: `IO::Handle`, `IO::CatHandle` and
+/// `IO::ArgFiles`.
+// Cost: O(1), a fixed-length string compare.
+pub(crate) fn is_native_io_handle_class(class: &str) -> bool {
+    matches!(class, "IO::Handle" | "IO::CatHandle" | "IO::ArgFiles")
+}
+
+/// `value` itself when it is a plain native handle instance (the inner
+/// value of a mixin wrapper), else `None`.
+// Cost: O(1).
+fn plain_io_handle_instance(value: &Value) -> Option<Value> {
+    match value.view() {
+        ValueView::Instance { class_name, .. }
+            if is_native_io_handle_class(class_name.as_str()) =>
+        {
+            Some(value.clone())
+        }
+        _ => None,
+    }
+}
+
+/// A plain view (same cell) of an instance whose class is an `IO::*` handle
+/// class with roles mixed in (`IO::Handle+{R}`, `IO::CatHandle+{R}`): the
+/// view has the base class, without the mixin. `None` for anything else.
+// Cost: O(1).
+pub(crate) fn plain_io_handle_view(value: &Value) -> Option<Value> {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = value.view()
+    else {
+        return None;
+    };
+    let name = class_name.as_str();
+    let (base, _) = name.split_once("+{")?;
+    base.starts_with("IO::").then(|| {
+        Value::instance_sharing_cell(
+            &attributes,
+            Symbol::intern(base),
+            attributes.instance_id(),
+        )
+    })
+}
+
+/// Re-tag an `Instance` produced by a builtin ancestor's native constructor
+/// with the subclass the caller actually asked for. Native *scalar* results
+/// (`Version`, `Int`, `Num`, ...) carry no class tag and pass through.
+fn rebless_native_ctor_result(
+    result: Value,
+    builtin_class: Symbol,
+    target_class_name: &str,
+) -> Value {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        id,
+    } = result.view()
+    else {
+        return result;
+    };
+    if class_name != builtin_class {
+        return result;
+    }
+    let target = Symbol::intern(target_class_name);
+    Value::instance_parts(
+        target,
+        crate::gc::Gc::new(crate::value::InstanceAttrs::new(
+            target,
+            attributes.to_map(),
+            id,
+            true,
+        )),
+        id,
+    )
+}
+
 impl crate::runtime::dispatch_state::DispatchState {
     /// ADR-0019 E9b-0: `wrap_dispatch_stack`, `method_dispatch_stack`, and
     /// `multi_dispatch_stack` are independent stacks, each stamped with a
@@ -2318,6 +2222,116 @@ impl crate::runtime::dispatch_state::DispatchState {
             );
         } else {
             env.remove_sym(crate::symbol::wk::samewith_lexical_proto_owner());
+        }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Re-dispatch to the same multi/method from the top with new arguments.
+    /// Whether `method_name` on `invocant`'s class resolves only to non-multi
+    /// candidates (and at least one exists). Raku's `samewith` re-calls such a
+    /// routine with the invocant spelled out as the first argument, unlike a
+    /// multi method, whose dispatcher supplies it.
+    // Cost: O(m + c), m = MRO length, c = overloads of the name along the MRO.
+    fn method_name_is_only_routine(&mut self, invocant: &Value, method_name: &str) -> bool {
+        let class_name = crate::value::what_type_name(invocant);
+        let bare = method_name.trim_start_matches('!');
+        let mro = self.class_mro(&class_name);
+        let mut found = false;
+        for cn in mro.iter() {
+            let overloads = self
+                .registry()
+                .get_method_overloads_with_role_fallback(cn.as_str(), bare);
+            for def in overloads.into_iter().flatten() {
+                if def.is_multi {
+                    return false;
+                }
+                found = true;
+            }
+        }
+        found
+    }
+
+    /// When a user BUILDALL/POPULATE/clone method (typically installed by a
+    /// custom HOW's `add_method` — OO::Monitors) exhausts the user MRO via
+    /// `callsame`/`nextsame`, provide the NATIVE Mu base behavior as the final
+    /// candidate: the already-built instance for BUILDALL/POPULATE (mutsu's
+    /// native build ran before the user hook — see `run_user_buildall_hook`),
+    /// and the native attribute-copying clone for `clone`.
+    ///
+    /// `new` is the same shape and by far the most common one: `Mu.new
+    /// (*%attrinit)` is always the final candidate of a user `method new`'s
+    /// MRO, but mutsu implements it natively (`bless`), so it never appears
+    /// among the `MethodDef` candidates. `push_method_dispatch_frame`'s
+    /// `new_base_override` is what guarantees the frame this leg exhausts.
+    /// Whether `invocant`'s class derives from a core type
+    /// whose constructor accepts positionals. Its subclass's `new` defers to
+    /// that native constructor rather than `Mu.new` (`dispatch_native_new`
+    /// builds the payload).
+    // Cost: O(m), m = the class's MRO length.
+    fn package_has_native_ctor_base(&self, invocant: &Value) -> bool {
+        let class_name = match invocant.view() {
+            ValueView::Package(name) => name,
+            ValueView::Instance { class_name, .. } => class_name,
+            _ => return false,
+        };
+        let name = class_name.resolve();
+        let mro = self.class_mro(&name);
+        mro.iter()
+            .skip(1)
+            .any(|c| {
+                *c == crate::sym!("Range")
+                    || *c == crate::sym!("Pair")
+                    || *c == crate::sym!("Seq")
+                    // A QuantHash's `new` takes its elements positionally
+                    // (Clifford's `class MultiVector is Mix` `callwith`s it).
+                    || matches!(
+                        c.as_str(),
+                        "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
+                    )
+            })
+            || crate::runtime::methods_object_dispatch_new::default_new_accepts_positionals(
+                mro.get(1..).unwrap_or_default(),
+            )
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Re-push the samewith context `env` captured (see
+    /// [`crate::runtime::dispatch_state::DispatchState::capture_samewith_context_into`]) for the duration of a lazy
+    /// `gather` body's execution, so `samewith` written in that body resolves
+    /// to the routine the body was written in. Returns whether a frame was
+    /// pushed; the caller must then `pop_captured_samewith_context`.
+    ///
+    /// Pushing (rather than consulting the env at the `samewith` call) keeps
+    /// ordinary stack semantics: a routine *called from* the body pushes its
+    /// own frame on top and its `samewith` still means itself.
+    pub(crate) fn push_captured_samewith_context(&mut self, env: &crate::env::Env) -> bool {
+        // Pre-interned keys: this runs on every gather pull (#19680).
+        let Some(name) = env.get_sym(crate::symbol::wk::samewith_lexical_name()) else {
+            return false;
+        };
+        let name = name.to_string_value();
+        let invocant = env
+            .get_sym(crate::symbol::wk::samewith_lexical_invocant())
+            .cloned();
+        self.push_samewith_context(&name, invocant, None);
+        if let Some(context) = self.samewith_context_stack.last_mut() {
+            context.proto_method_owner = match env
+                .get_sym(crate::symbol::wk::samewith_lexical_proto_owner())
+                .map(Value::view)
+            {
+                Some(ValueView::Package(owner)) => Some(owner),
+                _ => None,
+            };
+        }
+        true
+    }
+
+    /// Undo a [`Self::push_captured_samewith_context`] that returned `true`.
+    pub(crate) fn pop_captured_samewith_context(&mut self, pushed: bool) {
+        if pushed {
+            self.pop_samewith_context();
         }
     }
 }

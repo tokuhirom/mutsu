@@ -141,7 +141,7 @@ impl Interpreter {
         {
             return;
         }
-        let plan = if self.is_unit_scoped_routine_name(name) {
+        let plan = if self.module.is_unit_scoped_routine_name(name) {
             None
         } else {
             self.light_bare_multi_plan(name, args, &key.2)
@@ -156,7 +156,7 @@ impl Interpreter {
             );
             return;
         };
-        let candidates = Self::plan_program_candidates(&plan);
+        let candidates = crate::runtime::multi_dispatch_plan::plan_program_candidates(&plan);
         if !candidates.iter().any(|c| Arc::ptr_eq(c, winner)) {
             return;
         }
@@ -185,6 +185,7 @@ impl Interpreter {
                 def: Arc::clone(candidate),
                 key: *body_key,
                 fingerprint: body.fingerprint,
+                body: None,
             });
         }
         self.caches.multi_plan_light_cache.insert(

@@ -13,7 +13,7 @@ impl Interpreter {
         include_private: bool,
         result: &mut Vec<Value>,
     ) {
-        let registry = self.registry();
+        let registry = self.types.registry();
         let Some(class_def) = registry.classes.get(class_name) else {
             return;
         };
@@ -112,8 +112,8 @@ impl Interpreter {
             }
             return table;
         }
-        let registry = self.registry();
-        let routines = self.routines();
+        let registry = self.types.registry();
+        let routines = self.types.routines();
         let Some(class_def) = registry.classes.get(class_name) else {
             // A core type with no registry ClassDef (Int, Str, Num, ...): its
             // methods are the built-in catalog entries, the same source
@@ -222,7 +222,7 @@ impl Interpreter {
         include_private: bool,
         result: &mut Vec<Value>,
     ) {
-        if let Some(role_def) = self.registry().roles.get(role_name) {
+        if let Some(role_def) = self.types.registry().roles.get(role_name) {
             // Add accessor methods for public attributes
             for attr in &role_def.attributes {
                 if attr.is_public && !role_def.methods.contains_key(&attr.name) {
@@ -337,7 +337,7 @@ impl Interpreter {
         // `:(G $:: |)` where rakudo answers `:(G $:: $x, *%_)` (#8318).
         let signature = match declared_params {
             Some(params) => crate::value::signature::make_signature_value(
-                Self::regex_routine_sig_info(owner, params),
+                crate::runtime::methods_regex_routine::regex_routine_sig_info(owner, params),
                 Some(self),
             ),
             None => crate::value::signature::native_signature_value(owner, self),
@@ -389,7 +389,7 @@ impl Interpreter {
         // G.^lookup("X").^name'` -> `Regex`) -- verified for all three
         // declarators, which are otherwise indistinguishable at this point.
         let class_name = if is_regex { "Regex" } else { "Method" };
-        if is_regex && let Some(src) = self.token_declaration_source(owner, name) {
+        if is_regex && let Some(src) = self.types.token_declaration_source(owner, name) {
             attrs.insert("__mutsu_regex_source".to_string(), Value::str(src));
         }
         // Like a user's single method, a native one is its own sole candidate
@@ -401,38 +401,6 @@ impl Interpreter {
         method_obj
     }
 
-    // Cost: O(n), n = size of the declaration's source tree.
-    /// The `.gist` of a grammar `token`/`rule`/`regex` method object: the
-    /// declarator, its name and the braced body, e.g. `token love { '<3' | love }`
-    /// (Rakudo prints the declaration source). The body is re-rendered from the
-    /// source-level regex tree, so its spacing is normalized rather than verbatim.
-    fn token_declaration_source(&self, owner: &str, name: &str) -> Option<String> {
-        let registry = self.routines();
-        let key =
-            crate::qualified::qualified(Symbol::intern(owner), Symbol::intern(name)).resolve();
-        let Some(first) = registry
-            .token_defs
-            .get(&Symbol::intern(&key))
-            .and_then(|defs| defs.first())
-        else {
-            // A `proto token name {*}` has no body of its own.
-            return registry
-                .proto_tokens
-                .contains(&key)
-                .then(|| format!("token {name} {{*}}"));
-        };
-        let lit = first.body.first().and_then(crate::ast::Stmt::expr_constant)?;
-        if let Some(src) = lit.regex_declared_source() {
-            return Some(src.to_string());
-        }
-        let tree = lit.regex_source_tree()?;
-        let kind = match tree.declaration_kind? {
-            crate::regex_tree::RegexDeclKind::Token => "token",
-            crate::regex_tree::RegexDeclKind::Rule => "rule",
-            crate::regex_tree::RegexDeclKind::Regex => "regex",
-        };
-        Some(format!("{kind} {name} {{ {} }}", tree.to_source().trim()))
-    }
 
     /// Records the owning class/role so a `.wrap` on the returned Method
     /// object (e.g. from `.^methods(:local)` in a custom metaclass `compose`,
@@ -527,7 +495,7 @@ impl Interpreter {
         // `z`, verified against `raku`); the `!` is call syntax, not part of
         // the name.
         let reported_name = owner_class
-            .and_then(|owner| self.registry().method_candidate_rename(owner, name, candidate_idx))
+            .and_then(|owner| self.types.registry().method_candidate_rename(owner, name, candidate_idx))
             .unwrap_or_else(|| name.to_string());
         attrs.insert("name".to_string(), Value::str(reported_name));
         // Privacy is recorded separately, since the name no longer says it:
@@ -541,7 +509,7 @@ impl Interpreter {
         // `Routine.yada`: the body is a bare `...` (`method m { ... }`).
         attrs.insert(
             "yada".to_string(),
-            Value::truth(!is_dispatcher && Self::sub_body_is_yada_stub(&method_def.body)),
+            Value::truth(!is_dispatcher && crate::runtime::methods_instance_ops::sub_body_is_yada_stub(&method_def.body)),
         );
         // rakudo's `is raw` sets the same `rw` flag as `is rw`.
         let rw = method_def.is_rw || method_def.is_raw;
@@ -623,7 +591,7 @@ impl Interpreter {
             attrs.insert("package".to_string(), Value::package(Symbol::intern(owner)));
             attrs.insert(
                 "__mutsu_method_callable".to_string(),
-                Self::method_def_callable(owner, name, method_def),
+                crate::runtime::methods_classhow_lookup::method_def_callable(owner, name, method_def),
             );
         }
 
@@ -645,7 +613,7 @@ impl Interpreter {
         if let Some(owner) = owner_class
             && !has_explicit_invocant
         {
-            full_param_defs.push(Self::make_invocant_param(owner));
+            full_param_defs.push(crate::runtime::methods_classhow_lookup::make_invocant_param(owner));
         }
         full_param_defs.extend(method_def.param_defs.iter().cloned());
         // Cache the materialized Signature under a stable per-(owner, name,
@@ -771,38 +739,9 @@ impl Interpreter {
             // The method itself, not a copy: `$m.candidates[0] === $m`.
             attributes.insert("candidates", Value::array(vec![method_obj.clone()]));
         }
-        self.method_object_with_routine_mixins(method_obj, method_def, name, owner_class, is_dispatcher)
+        self.types.method_object_with_routine_mixins(method_obj, method_def, name, owner_class, is_dispatcher)
     }
 
-    /// A role composed onto a method at declaration (`multi sub
-    /// trait_mod:<is>(Method $m, :$tag!) { $m does Tag }`) belongs to the
-    /// method itself, so every method object the metaclass hands out for it
-    /// (`.^methods`, `.^find_method`, `.^lookup`) carries it:
-    /// `C.^methods.grep(Tag)` finds the tagged methods (Tinky's
-    /// `is before-apply-workflow` callbacks).
-    fn method_object_with_routine_mixins(
-        &self,
-        method_obj: Value,
-        method_def: &MethodDef,
-        name: &str,
-        owner_class: Option<&str>,
-        is_dispatcher: bool,
-    ) -> Value {
-        // A dispatcher is the `proto method` itself: its traits ran on the
-        // proto's cell, not on any candidate's.
-        // The dispatcher of a plain `multi` is generated, so it carries none.
-        let cell = if is_dispatcher {
-            owner_class
-                .and_then(|owner| self.registry().method_entry_proto(owner, name))
-                .map(|proto| proto.routine_cell().clone())
-        } else {
-            Some(method_def.routine_cell.clone())
-        };
-        match cell {
-            Some(cell) => cell.composed_view(method_obj.clone()).unwrap_or(method_obj),
-            None => method_obj,
-        }
-    }
 
     pub(super) fn classhow_methods_tree(
         &self,
@@ -815,7 +754,7 @@ impl Interpreter {
         self.collect_class_methods(class_name, include_private, &mut result);
 
         // Then: each parent's tree as a nested array
-        if let Some(class_def) = self.registry().classes.get(class_name) {
+        if let Some(class_def) = self.types.registry().classes.get(class_name) {
             for parent in &class_def.parents {
                 let subtree = self.classhow_methods_tree(parent, include_private)?;
                 result.push(subtree);
@@ -834,7 +773,7 @@ impl Interpreter {
     /// inherited method of the name behind them.
     // Cost: O(d), d = the class's MRO depth.
     pub(super) fn can_hides_pending_multi(&mut self, target: &Value, method_name: &str) -> bool {
-        if self.registry().pending_multi_methods.is_empty() {
+        if self.types.registry().pending_multi_methods.is_empty() {
             return false;
         }
         let class = match target.view() {
@@ -843,7 +782,7 @@ impl Interpreter {
             _ => return false,
         };
         if !self
-            .registry()
+            .types.registry()
             .pending_multi_methods
             .contains(&(class.clone(), method_name.to_string()))
         {
@@ -852,13 +791,13 @@ impl Interpreter {
         let owner = Symbol::intern(&class);
         let name = Symbol::intern(method_name);
         if self
-            .registry()
+            .types.registry()
             .user_methods(owner, name)
             .is_some_and(|defs| defs.iter().any(|def| !def.is_multi))
         {
             return false;
         }
-        let mro = self.class_mro(&class);
+        let mro = self.types.class_mro(&class);
         let inherited: Vec<String> = mro.iter().skip(1).map(|c| c.resolve()).collect();
         // A probe: `^can` asks whether a method exists, which rakudo answers
         // without running a `where` clause, so a dying one reads as absent.
@@ -904,7 +843,7 @@ impl Interpreter {
             }
             // The type object of `Class.^mixin(R)` has a registered class of
             // its own: the methods installed on it (`^add_method`) count.
-            if let Some(mixin_class) = self.mixin_class_of_type_object(target) {
+            if let Some(mixin_class) = self.types.mixin_class_of_type_object(target) {
                 let found = self.collect_can_methods(
                     &Value::package(Symbol::intern(&mixin_class)),
                     method_name,
@@ -928,7 +867,7 @@ impl Interpreter {
                 key.strip_prefix("__mutsu_role__")
                     .map(|name| name.to_string())
             }) {
-                if let Some(role) = self.registry().roles.get(&role_name)
+                if let Some(role) = self.types.registry().roles.get(&role_name)
                     && let Some(defs) = role.methods.get(method_name)
                 {
                     for def in defs {
@@ -1019,10 +958,10 @@ impl Interpreter {
             // `sync_user_method_entries` keeps the two in lockstep, verified
             // with zero mismatches across a full `t/`+roast sweep by the
             // shadow check this cutover retires (#6402).
-            let defs = if self.registry().classes.contains_key(cn) {
-                self.registry().user_method_overloads(cn, method_name)
+            let defs = if self.types.registry().classes.contains_key(cn) {
+                self.types.registry().user_method_overloads(cn, method_name)
             } else {
-                self.registry()
+                self.types.registry()
                     .get_method_overloads_with_role_fallback(cn, method_name)
             };
             // Rakudo flattens a role's methods into the class that does it
@@ -1053,7 +992,7 @@ impl Interpreter {
                 // invocation (see sub_multi_method_dispatcher_name).
                 if visible.len() > 1 || visible.iter().any(|d| d.is_multi) {
                     if let Some(def) = visible.first() {
-                        let mut full_param_defs = vec![Self::make_invocant_param(cn)];
+                        let mut full_param_defs = vec![crate::runtime::methods_classhow_lookup::make_invocant_param(cn)];
                         full_param_defs.extend(
                             def.param_defs
                                 .iter()
@@ -1126,7 +1065,7 @@ impl Interpreter {
                     } else {
                         let mut params = vec!["self".to_string()];
                         params.extend(def.params.iter().filter(|p| p.as_str() != "self").cloned());
-                        let mut param_defs = vec![Self::make_invocant_param(cn)];
+                        let mut param_defs = vec![crate::runtime::methods_classhow_lookup::make_invocant_param(cn)];
                         param_defs.extend(
                             def.param_defs
                                 .iter()
@@ -1178,12 +1117,12 @@ impl Interpreter {
         }
         // Check for auto-generated attribute accessors (has $.x creates an accessor method).
         if results.is_empty() {
-            let mut class_attrs = self.collect_class_attributes(&class_name);
+            let mut class_attrs = self.types.collect_class_attributes(&class_name);
             // A role type object answers `.can` as its pun: a public attribute
             // the role declares has its accessor there (`R.can('request')`,
             // WebService::FootballData).
             if class_attrs.is_empty()
-                && let Some(role) = self.registry().roles.get(&class_name)
+                && let Some(role) = self.types.registry().roles.get(&class_name)
             {
                 class_attrs = role.attributes.clone();
             }
@@ -1211,7 +1150,7 @@ impl Interpreter {
         // instance attributes at all — see `collect_class_methods`'s matching
         // comment), so probe `class_level_attrs` (with its own MRO walk)
         // directly.
-        if results.is_empty() && self.has_class_level_attr(&class_name, method_name) {
+        if results.is_empty() && self.types.has_class_level_attr(&class_name, method_name) {
             results.push(Value::routine_parts(
                 Symbol::intern(&class_name),
                 Symbol::intern(method_name),
@@ -1252,7 +1191,7 @@ impl Interpreter {
                 // MRO. A proto with no candidates has no user overload row,
                 // but its marker is still an introspectable method.
                 || mro.iter().any(|owner| {
-                    self.registry()
+                    self.types.registry()
                         .method_entry_proto(owner, method_name)
                         .is_some()
                 })
@@ -1262,7 +1201,7 @@ impl Interpreter {
                 // also matches a ClassHOW meta-method (Distro.^can('name')
                 // must describe the instance's native accessor).
                 || mro.iter().any(|owner| {
-                    self.registry()
+                    self.types.registry()
                         .classes
                         .get(owner)
                         .is_some_and(|class_def| class_def.native_methods.contains(method_name))
@@ -1311,7 +1250,7 @@ impl Interpreter {
                 ..
             } = target.view()
             && self
-                .class_mro(&cn.resolve())
+                .types.class_mro(&cn.resolve())
                 .iter()
                 .any(|parent| *parent == crate::sym!("Exception"))
             && attributes.contains_key(method_name)
@@ -1325,7 +1264,7 @@ impl Interpreter {
         // For enum values, also check enum-specific methods (key, value, Int, Str, etc.)
         if results.is_empty()
             && matches!(target.view(), ValueView::Enum { .. })
-            && Self::enum_member_has_method(target, method_name)
+            && crate::runtime::methods_enum_dispatch::enum_member_has_method(target, method_name)
         {
             results.push(Value::routine_parts(
                 Symbol::intern(&class_name),
@@ -1334,5 +1273,70 @@ impl Interpreter {
             ));
         }
         results
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    // Cost: O(n), n = size of the declaration's source tree.
+    /// The `.gist` of a grammar `token`/`rule`/`regex` method object: the
+    /// declarator, its name and the braced body, e.g. `token love { '<3' | love }`
+    /// (Rakudo prints the declaration source). The body is re-rendered from the
+    /// source-level regex tree, so its spacing is normalized rather than verbatim.
+    fn token_declaration_source(&self, owner: &str, name: &str) -> Option<String> {
+        let registry = self.routines();
+        let key =
+            crate::qualified::qualified(Symbol::intern(owner), Symbol::intern(name)).resolve();
+        let Some(first) = registry
+            .token_defs
+            .get(&Symbol::intern(&key))
+            .and_then(|defs| defs.first())
+        else {
+            // A `proto token name {*}` has no body of its own.
+            return registry
+                .proto_tokens
+                .contains(&key)
+                .then(|| format!("token {name} {{*}}"));
+        };
+        let lit = first.body.first().and_then(crate::ast::Stmt::expr_constant)?;
+        if let Some(src) = lit.regex_declared_source() {
+            return Some(src.to_string());
+        }
+        let tree = lit.regex_source_tree()?;
+        let kind = match tree.declaration_kind? {
+            crate::regex_tree::RegexDeclKind::Token => "token",
+            crate::regex_tree::RegexDeclKind::Rule => "rule",
+            crate::regex_tree::RegexDeclKind::Regex => "regex",
+        };
+        Some(format!("{kind} {name} {{ {} }}", tree.to_source().trim()))
+    }
+
+    /// A role composed onto a method at declaration (`multi sub
+    /// trait_mod:<is>(Method $m, :$tag!) { $m does Tag }`) belongs to the
+    /// method itself, so every method object the metaclass hands out for it
+    /// (`.^methods`, `.^find_method`, `.^lookup`) carries it:
+    /// `C.^methods.grep(Tag)` finds the tagged methods (Tinky's
+    /// `is before-apply-workflow` callbacks).
+    fn method_object_with_routine_mixins(
+        &self,
+        method_obj: Value,
+        method_def: &MethodDef,
+        name: &str,
+        owner_class: Option<&str>,
+        is_dispatcher: bool,
+    ) -> Value {
+        // A dispatcher is the `proto method` itself: its traits ran on the
+        // proto's cell, not on any candidate's.
+        // The dispatcher of a plain `multi` is generated, so it carries none.
+        let cell = if is_dispatcher {
+            owner_class
+                .and_then(|owner| self.registry().method_entry_proto(owner, name))
+                .map(|proto| proto.routine_cell().clone())
+        } else {
+            Some(method_def.routine_cell.clone())
+        };
+        match cell {
+            Some(cell) => cell.composed_view(method_obj.clone()).unwrap_or(method_obj),
+            None => method_obj,
+        }
     }
 }

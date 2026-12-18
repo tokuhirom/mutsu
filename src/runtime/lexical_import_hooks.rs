@@ -63,7 +63,7 @@ impl Interpreter {
     pub(crate) fn bind_hook_routine_lexically(&mut self, name: &str, value: &Value) -> bool {
         let subscript_dispatcher = name.starts_with("postcircumfix:<")
             && crate::lexical_builtin_op::binds_lexically(name)
-            && Self::is_builtin_operator_dispatcher(value);
+            && crate::runtime::lexical_imports::is_builtin_operator_dispatcher(value);
         // `&MAIN` is read by name when the program ends, not through a call
         // site, so it stays an env binding.
         if (name.contains(':') && !subscript_dispatcher)
@@ -112,7 +112,7 @@ impl Interpreter {
         // The chunk that is running names its own unit: a callback recompiled
         // from the importer's source runs under the caller's frames.
         let unit = match self.running_code().and_then(|code| code.source_file) {
-            Some(file) => self.unit_of_source_sym(Some(file)),
+            Some(file) => self.io.unit_of_source_sym(Some(file)),
             None => self.executing_unit_sym(),
         };
         self.module
@@ -139,7 +139,7 @@ impl Interpreter {
                     .first()
                     .is_some_and(|mark| mark.with_str(|m| m == LATE_IMPORT_MARK))
             })
-            .find_map(|chain| self.lexical_import_binding(&chain[1..], name))
+            .find_map(|chain| self.module.lexical_import_binding(&chain[1..], name))
     }
 
 

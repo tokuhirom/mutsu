@@ -4,13 +4,6 @@
 use super::*;
 
 impl Interpreter {
-    /// `sym`'s slot in the layout a kernel's template uses.
-    // Cost: O(1).
-    fn kernel_slot(plan: &NativeCtorPlan, sym: Symbol) -> Option<u32> {
-        plan.layout
-            .slot_of(sym)
-            .and_then(|slot| u32::try_from(slot).ok())
-    }
 
     /// Build the kernel for one key set, or `None` when an attribute or
     /// argument needs something the kernel does not express.
@@ -27,7 +20,7 @@ impl Interpreter {
         let mut steps = Vec::with_capacity(keys.len());
         // Definedness smileys (`Str:D $.x`): checked per call for a provided
         // value, and once here for an unprovided attribute's seed.
-        let smileys = self.plan_smiley_rules(cn, plan);
+        let smileys = self.types.plan_smiley_rules(cn, plan);
         let definite_of = |attr: &crate::runtime::ClassAttributeDef| {
             smileys
                 .smileys
@@ -59,9 +52,9 @@ impl Interpreter {
                 None => false,
                 Some(_) if attr.sigil != '$' => return None,
                 Some(tc)
-                    if Self::native_scalar_default(tc).is_some()
+                    if crate::runtime::methods_object::native_scalar_default(tc).is_some()
                         || crate::runtime::types::is_coercion_constraint(tc)
-                        || Self::is_native_coercion_ctor_constraint(tc)
+                        || crate::runtime::methods_object::is_native_coercion_ctor_constraint(tc)
                         || tc.contains(['[', ':', '(']) =>
                 {
                     return None;
@@ -87,7 +80,7 @@ impl Interpreter {
             steps.push(ArgStep::Store {
                 attr_idx: i as u32,
                 sym: plan.attr_syms[i],
-                slot: Self::kernel_slot(plan, plan.attr_syms[i]),
+                slot: kernel_slot(plan, plan.attr_syms[i]),
                 sigil: attr.sigil,
                 check: StoreCheck {
                     typed,
@@ -110,7 +103,7 @@ impl Interpreter {
                     if plan.attr_constraints[i].is_some() {
                         return None;
                     }
-                    fresh.push((i as u32, sym, attr.sigil, Self::kernel_slot(plan, sym)));
+                    fresh.push((i as u32, sym, attr.sigil, kernel_slot(plan, sym)));
                 }
                 None => {
                     let seed = match plan.attr_seeds[i] {
@@ -125,7 +118,7 @@ impl Interpreter {
                 Some(_) if attr.sigil != '$' => return None,
                 Some(_) if attr.default_is_seed => {
                     let seed = plan.seed_defaults.get(i)?.get()?.clone();
-                    let seed = Self::coerce_attr_value_by_sigil(seed, '$');
+                    let seed = crate::runtime::methods_signature::coerce_attr_value_by_sigil(seed, '$');
                     template.insert_seed(sym, Self::itemize_attr_store_value('$', seed));
                 }
                 Some(arg) => {
@@ -133,7 +126,7 @@ impl Interpreter {
                     if lit.is_nil() || !lit.is_inert_scalar_store_payload() {
                         return None;
                     }
-                    let val = Self::coerce_attr_value_by_sigil(lit, '$');
+                    let val = crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit, '$');
                     template.insert(sym, Self::itemize_attr_store_value('$', val));
                 }
             }
@@ -158,4 +151,12 @@ impl Interpreter {
         })
     }
 
+}
+
+/// `sym`'s slot in the layout a kernel's template uses.
+// Cost: O(1).
+fn kernel_slot(plan: &NativeCtorPlan, sym: Symbol) -> Option<u32> {
+    plan.layout
+        .slot_of(sym)
+        .and_then(|slot| u32::try_from(slot).ok())
 }

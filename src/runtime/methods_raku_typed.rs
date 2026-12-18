@@ -17,7 +17,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         // .raku/.perl on constrained Hash
         if matches!(target.view(), ValueView::Hash(_))
-            && let Some(info) = self.container_type_metadata(target)
+            && let Some(info) = self.types.container_type_metadata(target)
             && let ValueView::Hash(map) = target.view()
         {
             return Some(self.dispatch_constrained_hash_raku(&map, &info, target.hash_is_itemized()));
@@ -27,7 +27,7 @@ impl Interpreter {
                 target.view(),
                 ValueView::Array(_, crate::value::ArrayKind::Shaped)
             )
-            && let Some(info) = self.container_type_metadata(target)
+            && let Some(info) = self.types.container_type_metadata(target)
             && info.value_type != "Any"
             && info.value_type != "Mu"
         {
@@ -57,7 +57,7 @@ impl Interpreter {
                     crate::builtins::methods_0arg::raku_repr::raku_value(v)
                 }
             }
-            let shape = Self::infer_array_shape(target).unwrap_or_default();
+            let shape = crate::runtime::methods_signature_shaped::infer_array_shape(target).unwrap_or_default();
             let shape_str = if shape.len() == 1 {
                 format!("{},", shape[0])
             } else {
@@ -82,7 +82,7 @@ impl Interpreter {
         }
         // .raku/.perl on constrained regular Array (e.g. Array[Int])
         if matches!(target.view(), ValueView::Array(_, kind) if kind != crate::value::ArrayKind::Shaped)
-            && let Some(info) = self.container_type_metadata(target)
+            && let Some(info) = self.types.container_type_metadata(target)
             && info.value_type != "Any"
             && info.value_type != "Mu"
             && let ValueView::Array(items, kind) = target.view()

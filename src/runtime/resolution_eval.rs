@@ -30,31 +30,6 @@ impl CarrierBody {
 }
 
 impl Interpreter {
-    pub(crate) fn composed_result_to_args(value: Value, prefer_single: bool) -> Vec<Value> {
-        if prefer_single {
-            if let ValueView::Seq(items) = value.view() {
-                return vec![Value::array(items.to_vec())];
-            }
-            if let ValueView::Slip(items) = value.view() {
-                return vec![Value::array(items.to_vec())];
-            }
-            return vec![value];
-        }
-        let converted = match value.view() {
-            ValueView::Array(items, _) => Some(items.to_vec()),
-            ValueView::Seq(items) => Some(items.to_vec()),
-            ValueView::Slip(items) => Some(items.to_vec()),
-            ValueView::Capture { positional, named } => {
-                let mut args = positional.clone();
-                for (k, v) in named {
-                    args.push(Value::pair(k.clone(), v.clone()));
-                }
-                Some(args)
-            }
-            _ => None,
-        };
-        converted.unwrap_or_else(|| vec![value])
-    }
 
     /// ADR-0037 §2.3: `in_routine` for an EVAL unit's mainline. Prefers the
     /// classification `builtin_eval` derived from an explicit `context => `
@@ -308,7 +283,7 @@ impl Interpreter {
             let version = unit_version
                 .clone()
                 .unwrap_or_else(crate::parser::current_language_version);
-            Self::set_shared_raku_language_version(&version);
+            crate::runtime::io_sysinfo::set_shared_raku_language_version(&version);
         }
         let (mut code, mut fns) = compiler.compile(body);
         if !eval_routine_names.is_empty() {
@@ -575,30 +550,6 @@ impl Interpreter {
         (code, fns)
     }
 
-    /// Whether `sym` is a code-env entry this block's own compiled chunk
-    /// declares — a `my &f` / `my sub f`, a `sub f`, or the
-    /// `__mutsu_callable_id::` marker that accompanies one. Consulted only on
-    /// the rare path where undoing the block's code-var writes would leave the
-    /// name unresolvable, so the walk over `sub_decl_plans` costs nothing in
-    /// the common case.
-    fn block_declares_code_name(code: &crate::opcode::CompiledCode, sym: Symbol) -> bool {
-        if code.my_declared_sym.contains(&sym) {
-            return true;
-        }
-        let name = sym.resolve();
-        let bare = name
-            .strip_prefix('&')
-            .or_else(|| {
-                crate::qualified::split_qualified(crate::qualified::known_symbol(&name))
-                    .map(|(head, tail)| (head.as_str(), tail.as_str()))
-                    .filter(|(head, _)| head.starts_with("__mutsu_callable_id::"))
-                    .map(|(_, tail)| tail)
-            })
-            .unwrap_or(&name);
-        code.sub_decl_plans
-            .iter()
-            .any(|plan| plan.name.resolve() == bare)
-    }
 
     fn eval_block_value_inner(
         &mut self,
@@ -613,7 +564,7 @@ impl Interpreter {
         if body.is_empty() && precompiled.is_none() {
             return Ok(Value::NIL);
         }
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         // All five snapshots are refcount bumps, not copies: every one of these
         // tables is a copy-on-write `Arc` (`Registry::functions`,
         // `Registry::proto_functions`, `Registry::proto_subs`, and the two
@@ -623,9 +574,9 @@ impl Interpreter {
         // which cost 3% of a grammar-action workload's instructions in
         // `RawTable::clone` alone, all of it thrown away unused by the
         // declaration-free block the guarded restore below describes (#7887).
-        let mut saved_functions = self.routines().functions.clone();
-        let saved_proto_subs = self.routines().proto_subs_snapshot();
-        let saved_proto_functions = self.routines().proto_functions.clone();
+        let mut saved_functions = self.types.routines().functions.clone();
+        let saved_proto_subs = self.types.routines().proto_subs_snapshot();
+        let saved_proto_functions = self.types.routines().proto_functions.clone();
         let saved_operator_assoc = self.dispatch.operator_assoc.clone();
         let saved_user_declared_infix_ops = self.dispatch.user_declared_infix_ops.clone();
         // Sub/proto/operator declarations in block scope are lexical, so the
@@ -836,7 +787,7 @@ impl Interpreter {
             // So do the EXPORT stash aliases an EVAL unit declared (#17944).
             if is_eval_unit {
                 let kept = super::our_scoped_restore::export_stash_entries(
-                    &self.routines().functions,
+                    &self.types.routines().functions,
                     &saved_functions,
                 );
                 if !kept.is_empty() {
@@ -891,7 +842,7 @@ impl Interpreter {
                 // evaluated re-entrantly (`sub h($x, @k = $x.keys) { f() }`).
                 // So put a still-needed binding back unless this block is the
                 // one that declared the name.
-                if self.env.get_sym(*k).is_none() && !Self::block_declares_code_name(&code, *k) {
+                if self.env.get_sym(*k).is_none() && !block_declares_code_name(&code, *k) {
                     self.env.insert_sym(*k, dropped);
                 }
             }
@@ -899,7 +850,7 @@ impl Interpreter {
                 // A code variable of an enclosing scope the body assigned
                 // (`EVAL q[&h = { ... }]` on the caller's `my &h`) keeps the
                 // new value (#13657).
-                if code.free_var_writes.contains(&k) && !Self::block_declares_code_name(&code, k) {
+                if code.free_var_writes.contains(&k) && !block_declares_code_name(&code, k) {
                     continue;
                 }
                 self.env.insert_sym(k, v);
@@ -935,7 +886,7 @@ impl Interpreter {
             if let Some(name) = code.locals.get(*slot)
                 && let Some(val) = self.env().get(name).cloned()
             {
-                let scoped_key = self.scoped_state_key(*key);
+                let scoped_key = self.lexicals.scoped_state_key(*key);
                 self.sync_state_var(scoped_key, val);
             }
         }
@@ -1036,13 +987,13 @@ impl Interpreter {
                 .or_insert_with(|| {
                     (
                         compiled.clone(),
-                        std::sync::Arc::new(Self::scan_protect_block_ops(&compiled)),
+                        std::sync::Arc::new(scan_protect_block_ops(&compiled)),
                     )
                 })
                 .1
                 .clone()
         } else {
-            std::sync::Arc::new(Self::scan_protect_block_ops(&compiled))
+            std::sync::Arc::new(scan_protect_block_ops(&compiled))
         };
         // The part that does depend on this closure: which of those names its
         // captured env holds. A function of (body, set of names held), so a
@@ -1121,54 +1072,6 @@ impl Interpreter {
         )
     }
 
-    /// See [`ProtectBlockOps`].
-    // Cost: O(n), n = ops of the block.
-    fn scan_protect_block_ops(compiled: &crate::opcode::CompiledCode) -> ProtectBlockOps {
-        let mut assigned_slots = std::collections::HashSet::new();
-        let mut global_names: Vec<String> = Vec::new();
-        for op in &compiled.ops {
-            match op {
-                crate::opcode::OpCode::SetLocal(slot)
-                | crate::opcode::OpCode::AssignExprLocal(slot) => {
-                    assigned_slots.insert(*slot as usize);
-                }
-                // Inc/dec carry (name_idx, slot); keep the pre-existing field-0
-                // behavior for this EVAL-writeback detection (unchanged by the
-                // 1.5 inc/dec slot-baking slices).
-                crate::opcode::OpCode::PreIncrement(name_idx, _)
-                | crate::opcode::OpCode::PreDecrement(name_idx, _)
-                | crate::opcode::OpCode::PostIncrement(name_idx, _)
-                | crate::opcode::OpCode::PostDecrement(name_idx, _) => {
-                    assigned_slots.insert(*name_idx as usize);
-                }
-                _ => {}
-            }
-            let name_idx = match op {
-                crate::opcode::OpCode::GetGlobal(idx)
-                | crate::opcode::OpCode::GetLexFree { name_idx: idx, .. }
-                | crate::opcode::OpCode::SetGlobal(idx)
-                | crate::opcode::OpCode::SetUpvalue { name_idx: idx, .. }
-                | crate::opcode::OpCode::GetArrayVar(idx)
-                | crate::opcode::OpCode::GetHashVar(idx)
-                | crate::opcode::OpCode::CheckReadOnly(idx)
-                | crate::opcode::OpCode::CheckReadOnlyModify(idx) => Some(*idx as usize),
-                _ => None,
-            };
-            let Some(idx) = name_idx else {
-                continue;
-            };
-            let Some(ValueView::Str(name)) = compiled.constants.get(idx).map(Value::view) else {
-                continue;
-            };
-            if !global_names.iter().any(|seen| seen == name.as_str()) {
-                global_names.push(name.to_string());
-            }
-        }
-        ProtectBlockOps {
-            assigned_slots,
-            global_names,
-        }
-    }
 
     /// Run pre-compiled bytecode and return the `$_` topic value.
     fn run_compiled_block(
@@ -1183,7 +1086,7 @@ impl Interpreter {
             if let Some(name) = code.locals.get(*slot)
                 && let Some(val) = self.env().get(name).cloned()
             {
-                let scoped_key = self.scoped_state_key(*key);
+                let scoped_key = self.lexicals.scoped_state_key(*key);
                 self.sync_state_var(scoped_key, val);
             }
         }
@@ -1191,6 +1094,106 @@ impl Interpreter {
         result.map(|last_value| last_value.unwrap_or(value))
     }
 
+}
+
+pub(crate) fn composed_result_to_args(value: Value, prefer_single: bool) -> Vec<Value> {
+    if prefer_single {
+        if let ValueView::Seq(items) = value.view() {
+            return vec![Value::array(items.to_vec())];
+        }
+        if let ValueView::Slip(items) = value.view() {
+            return vec![Value::array(items.to_vec())];
+        }
+        return vec![value];
+    }
+    let converted = match value.view() {
+        ValueView::Array(items, _) => Some(items.to_vec()),
+        ValueView::Seq(items) => Some(items.to_vec()),
+        ValueView::Slip(items) => Some(items.to_vec()),
+        ValueView::Capture { positional, named } => {
+            let mut args = positional.clone();
+            for (k, v) in named {
+                args.push(Value::pair(k.clone(), v.clone()));
+            }
+            Some(args)
+        }
+        _ => None,
+    };
+    converted.unwrap_or_else(|| vec![value])
+}
+
+/// Whether `sym` is a code-env entry this block's own compiled chunk
+/// declares — a `my &f` / `my sub f`, a `sub f`, or the
+/// `__mutsu_callable_id::` marker that accompanies one. Consulted only on
+/// the rare path where undoing the block's code-var writes would leave the
+/// name unresolvable, so the walk over `sub_decl_plans` costs nothing in
+/// the common case.
+fn block_declares_code_name(code: &crate::opcode::CompiledCode, sym: Symbol) -> bool {
+    if code.my_declared_sym.contains(&sym) {
+        return true;
+    }
+    let name = sym.resolve();
+    let bare = name
+        .strip_prefix('&')
+        .or_else(|| {
+            crate::qualified::split_qualified(crate::qualified::known_symbol(&name))
+                .map(|(head, tail)| (head.as_str(), tail.as_str()))
+                .filter(|(head, _)| head.starts_with("__mutsu_callable_id::"))
+                .map(|(_, tail)| tail)
+        })
+        .unwrap_or(&name);
+    code.sub_decl_plans
+        .iter()
+        .any(|plan| plan.name.resolve() == bare)
+}
+
+/// See [`ProtectBlockOps`].
+// Cost: O(n), n = ops of the block.
+fn scan_protect_block_ops(compiled: &crate::opcode::CompiledCode) -> ProtectBlockOps {
+    let mut assigned_slots = std::collections::HashSet::new();
+    let mut global_names: Vec<String> = Vec::new();
+    for op in &compiled.ops {
+        match op {
+            crate::opcode::OpCode::SetLocal(slot)
+            | crate::opcode::OpCode::AssignExprLocal(slot) => {
+                assigned_slots.insert(*slot as usize);
+            }
+            // Inc/dec carry (name_idx, slot); keep the pre-existing field-0
+            // behavior for this EVAL-writeback detection (unchanged by the
+            // 1.5 inc/dec slot-baking slices).
+            crate::opcode::OpCode::PreIncrement(name_idx, _)
+            | crate::opcode::OpCode::PreDecrement(name_idx, _)
+            | crate::opcode::OpCode::PostIncrement(name_idx, _)
+            | crate::opcode::OpCode::PostDecrement(name_idx, _) => {
+                assigned_slots.insert(*name_idx as usize);
+            }
+            _ => {}
+        }
+        let name_idx = match op {
+            crate::opcode::OpCode::GetGlobal(idx)
+            | crate::opcode::OpCode::GetLexFree { name_idx: idx, .. }
+            | crate::opcode::OpCode::SetGlobal(idx)
+            | crate::opcode::OpCode::SetUpvalue { name_idx: idx, .. }
+            | crate::opcode::OpCode::GetArrayVar(idx)
+            | crate::opcode::OpCode::GetHashVar(idx)
+            | crate::opcode::OpCode::CheckReadOnly(idx)
+            | crate::opcode::OpCode::CheckReadOnlyModify(idx) => Some(*idx as usize),
+            _ => None,
+        };
+        let Some(idx) = name_idx else {
+            continue;
+        };
+        let Some(ValueView::Str(name)) = compiled.constants.get(idx).map(Value::view) else {
+            continue;
+        };
+        if !global_names.iter().any(|seen| seen == name.as_str()) {
+            global_names.push(name.to_string());
+        }
+    }
+    ProtectBlockOps {
+        assigned_slots,
+        global_names,
+    }
 }
 
 impl Interpreter {

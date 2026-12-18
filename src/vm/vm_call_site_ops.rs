@@ -29,7 +29,7 @@ impl Interpreter {
         e: &RuntimeError,
     ) {
         if !e.is_resume() && self.resume_ip.is_none() {
-            self.resume_ip = Some((Self::resume_code_fp(code), ip + 1));
+            self.resume_ip = Some((crate::vm::vm_run_loop::resume_code_fp(code), ip + 1));
         }
     }
 
@@ -122,9 +122,9 @@ impl Interpreter {
     /// native array retypes (see [`Self::retype_answer`]).
     // Cost: O(1), a name scan.
     fn retype_receiver(&self, code: &CompiledCode, name_idx: u32, arity: u32) -> Option<Value> {
-        if !crate::builtins::method_table::native_array_result::retypes(Self::const_str(
-            code, name_idx,
-        )) {
+        if !crate::builtins::method_table::native_array_result::retypes(
+            crate::vm::vm_value_helpers::const_str(code, name_idx),
+        ) {
             return None;
         }
         let base = self.stack.len().checked_sub(arity as usize + 1)?;
@@ -140,7 +140,7 @@ impl Interpreter {
             self.stack
                 .push(crate::builtins::method_table::native_array_result::retype(
                     &receiver,
-                    Self::const_str(code, name_idx),
+                    crate::vm::vm_value_helpers::const_str(code, name_idx),
                     answer,
                 ));
         }
@@ -236,7 +236,8 @@ impl Interpreter {
                 }
                 Err(e) => {
                     if self.resume_ip.is_none() {
-                        self.resume_ip = Some((Self::resume_code_fp(code), ip + 1));
+                        self.resume_ip =
+                            Some((crate::vm::vm_run_loop::resume_code_fp(code), ip + 1));
                     }
                     return Err(e);
                 }
@@ -305,7 +306,7 @@ impl Interpreter {
             modifier_idx: None,
             ..
         } = code.ops[ip]
-            && Self::const_str(code, name_idx) == "VAR"
+            && crate::vm::vm_value_helpers::const_str(code, name_idx) == "VAR"
             && (self.readonly_term_holds_value(code, slot)
                 || self.given_topic_slot_holds_value(code, slot))
         {
@@ -353,7 +354,9 @@ impl Interpreter {
                 arg_sources_idx,
                 ..
             } => {
-                let publication = if *arity == 0 && Self::const_str(code, *name_idx) == "VAR" {
+                let publication = if *arity == 0
+                    && crate::vm::vm_value_helpers::const_str(code, *name_idx) == "VAR"
+                {
                     self.publish_reflected_binding(code, *target_name_idx, *target_slot)
                 } else {
                     None
@@ -399,7 +402,10 @@ impl Interpreter {
                             }
                             Err(e) => {
                                 if self.resume_ip.is_none() {
-                                    self.resume_ip = Some((Self::resume_code_fp(code), ip + 1));
+                                    self.resume_ip = Some((
+                                        crate::vm::vm_run_loop::resume_code_fp(code),
+                                        ip + 1,
+                                    ));
                                 }
                                 Err(e)
                             }
@@ -454,7 +460,7 @@ impl Interpreter {
         // rebind is the slot's, which the epilogue stores (ADR-18356 D2).
         let receiver_before: Option<Option<Value>> =
             (!matches!(pre, super::vm_attr_aggregate_slot::AttrOpPre::Slot { .. })
-                && !Self::const_str(code, target_name_idx).is_empty())
+                && !crate::vm::vm_value_helpers::const_str(code, target_name_idx).is_empty())
             .then(|| self.env().get_sym(code.const_sym(target_name_idx)).cloned());
         crate::alloc_scope_end!(_sc_cmm_pre);
         crate::alloc_scope_named!(_sc_cmm_disp, "op:CallMethodMut:dispatch");
@@ -501,9 +507,9 @@ impl Interpreter {
                 _ => true,
             };
             if rebound {
-                self.coherence
-                    .pending_rw_writeback_sources
-                    .push(Self::const_str(code, target_name_idx).to_string());
+                self.coherence.pending_rw_writeback_sources.push(
+                    crate::vm::vm_value_helpers::const_str(code, target_name_idx).to_string(),
+                );
             }
         }
         self.apply_pending_rw_writeback(code);
@@ -634,7 +640,7 @@ impl Interpreter {
         jump_to: usize,
         can_skip: bool,
     ) -> u32 {
-        let scoped_key = self.scoped_state_key(base_key);
+        let scoped_key = self.lexicals.scoped_state_key(base_key);
         let Some(stored) = self.lexicals.get_state_var(scoped_key) else {
             return GUARD_RUN_INIT;
         };
@@ -643,8 +649,8 @@ impl Interpreter {
             && *key == base_key
             && self.lean_state_steady(code, *slot as usize, stored)
         {
-            let name_sym = Self::state_slot_name_sym(code, *slot as usize);
-            self.unmark_readonly_sym(name_sym);
+            let name_sym = crate::vm::vm_misc_scope::state_slot_name_sym(code, *slot as usize);
+            self.lexicals.unmark_readonly_sym(name_sym);
             return GUARD_PAST_INIT;
         }
         self.stack.push(Value::NIL);

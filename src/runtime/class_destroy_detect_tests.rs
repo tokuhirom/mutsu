@@ -7,7 +7,7 @@ use super::*;
 fn has_destroy_after(code: &str) -> bool {
     let mut interp = Interpreter::new();
     interp.run(code).expect("program runs");
-    interp.registry_has_destroy_methods()
+    interp.types.registry_has_destroy_methods()
 }
 
 #[test]

@@ -291,7 +291,7 @@ impl Interpreter {
             .filter(|scope| scope.unit == importer && scope.region.is_some())?;
         let opened = scope.decl_order_at_open;
         let family = crate::qualified::qualified(self.current_package_sym(), Symbol::intern(name));
-        let registry = self.routines();
+        let registry = self.types.routines();
         let own: Vec<_> = registry
             .functions
             .family_keys(family.as_str())
@@ -299,7 +299,7 @@ impl Interpreter {
             .filter_map(|key| registry.functions.get(key))
             .filter(|def| {
                 def.decl_order >= opened
-                    && self.unit_of_source_sym(def.source_file.as_deref().map(Symbol::intern))
+                    && self.io.unit_of_source_sym(def.source_file.as_deref().map(Symbol::intern))
                         == importer
             })
             .cloned()
@@ -410,19 +410,6 @@ impl Interpreter {
         true
     }
 
-    /// Whether the operator routine `name` binds in a lexical import set
-    /// instead of the registry: an `infix:<op>` that is not a built-in
-    /// operator, whose every use site reads the set (`LexImportInfix`,
-    /// `LexImportMeta`, `LexImportCall` for `&infix:<op>`), or a `prefix`,
-    /// `postfix` or `circumfix` operator that is not a built-in one: the
-    /// parser turns each use of one into a bareword call of its full name,
-    /// which reads the set through `LexImportCall`. A built-in operator's
-    /// opcode finds user candidates in the registry, so it keeps the alias,
-    /// as does `postcircumfix` (its uses compile to subscript ops).
-    // Cost: O(m), m = bytes of `name`.
-    pub(crate) fn lexically_bindable_operator(name: &str) -> bool {
-        crate::lexical_builtin_op::lexically_bindable_operator(name)
-    }
 
     /// Finish the capture [`Self::begin_lexical_import_capture`] started and
     /// bind the imported routines into the set `id`. `outer` is the capture
@@ -527,7 +514,7 @@ impl Interpreter {
                     self.module.note_lexical_operator_candidate_defs(&dispatcher, candidates);
                     let dispatcher = Self::with_builtin_operator_fallback(dispatcher);
                     if capture.declared_protos.contains(&name) {
-                        Self::with_proto_shadowing_core(dispatcher)
+                        crate::runtime::accessors_resolve::with_proto_shadowing_core(dispatcher)
                     } else {
                         dispatcher
                     }
@@ -539,12 +526,12 @@ impl Interpreter {
                     // `multi await(Future $f) is export`): a call none of
                     // them accepts is the core routine's own. The family
                     // still hides an outer user family (#19950).
-                    Self::with_lexical_family_marker(Self::with_builtin_operator_fallback(
+                    crate::runtime::accessors_resolve::with_lexical_family_marker(Self::with_builtin_operator_fallback(
                         dispatcher,
                     ))
                 } else {
                     // The family is the import's candidates alone (#19950).
-                    Self::with_lexical_family_marker(dispatcher)
+                    crate::runtime::accessors_resolve::with_lexical_family_marker(dispatcher)
                 };
                 Some(LexicalImport::Code(match capture.protos.get(&name) {
                     Some(proto) => self.with_dispatch_proto(dispatcher, proto),
@@ -571,7 +558,7 @@ impl Interpreter {
             } else if capture.core_extending.contains(&name) {
                 None
             } else {
-                self.routines()
+                self.types.routines()
                     .function_def(crate::qualified::qualified(package, name))
                     .map(LexicalImport::Routine)
             };
@@ -596,7 +583,7 @@ impl Interpreter {
         }
         let binds_operator = set
             .values()
-            .any(|b| matches!(b, LexicalImport::Code(v) if Self::is_builtin_operator_dispatcher(v)));
+            .any(|b| matches!(b, LexicalImport::Code(v) if is_builtin_operator_dispatcher(v)));
         // One world write: the `LexImportCall` site memos are keyed by the
         // table's generation, which it moves (#18137).
         if binds_operator {
@@ -766,7 +753,7 @@ impl Interpreter {
             .rev()
             .copied()
             .collect();
-        match self.lexical_import_binding(&chain, Symbol::intern(name))? {
+        match self.module.lexical_import_binding(&chain, Symbol::intern(name))? {
             LexicalImport::Code(value) => Some(value),
             LexicalImport::Routine(def) => Some(self.sub_value_from_function_def((*def).clone())),
         }
@@ -965,7 +952,7 @@ impl Interpreter {
         let chain = self.active_lexical_import_chain();
         !chain.is_empty()
             && self
-                .lexical_import_binding(&chain, Symbol::intern(name))
+                .module.lexical_import_binding(&chain, Symbol::intern(name))
                 .is_some()
     }
 
@@ -976,7 +963,7 @@ impl Interpreter {
         let anchor = self.current_unit;
         self.resolve_function(name).is_some_and(|def| {
             def.source_file.is_some()
-                && self.unit_of_declaring_file(def.source_file.as_deref()) == anchor
+                && self.io.unit_of_declaring_file(def.source_file.as_deref()) == anchor
         })
     }
 
@@ -1011,13 +998,13 @@ impl Interpreter {
         if chain.is_empty() {
             return None;
         }
-        Some(match self.lexical_import_binding(&chain, Symbol::intern(name))? {
+        Some(match self.module.lexical_import_binding(&chain, Symbol::intern(name))? {
             LexicalImport::Code(value) => value,
             LexicalImport::Routine(def) => self.sub_value_from_function_def((*def).clone()),
         })
     }
 
-    /// [`Self::lexical_import_binding`] for the user candidates of a built-in
+    /// [`crate::runtime::module_state::ModuleState::lexical_import_binding`] for the user candidates of a built-in
     /// operator: every import set of `chain` that binds `name` adds its
     /// candidates, as two `use`s of modules that both extend `+` add both
     /// modules' candidates to the block's `+` (roast `S11-modules/export.t`).
@@ -1030,18 +1017,18 @@ impl Interpreter {
     ) -> Option<LexicalImport> {
         // No set binds a built-in operator's dispatcher: nothing to merge.
         if self.module.lexical_imports.read().operator_sets.is_empty() {
-            return self.lexical_import_binding(chain, name);
+            return self.module.lexical_import_binding(chain, name);
         }
         let mut found = chain.iter().filter_map(|id| {
             match self.module.lexical_imports.read().sets.get(id)?.get(&name)? {
-                LexicalImport::Code(value) if Self::is_builtin_operator_dispatcher(value) => {
+                LexicalImport::Code(value) if is_builtin_operator_dispatcher(value) => {
                     Some(value.clone())
                 }
                 _ => None,
             }
         });
         let Some(first) = found.next() else {
-            return self.lexical_import_binding(chain, name);
+            return self.module.lexical_import_binding(chain, name);
         };
         let rest: Vec<Value> = found.collect();
         if rest.is_empty() {
@@ -1071,18 +1058,11 @@ impl Interpreter {
         Some(LexicalImport::Code(Value::sub_value(crate::gc::Gc::new(merged))))
     }
 
-    /// Whether `value` is a dispatcher over user candidates of a built-in
-    /// operator (`Interpreter::with_builtin_operator_fallback`).
-    // Cost: O(1).
-    pub(crate) fn is_builtin_operator_dispatcher(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Sub(data)
-            if data.env.get_sym(crate::symbol::wk::multi_dispatch_builtin_fallback()).is_some())
-    }
 
     /// Whether one of the import sets `chain` binds the bare word `name`:
     /// as a term a `sub EXPORT` hook bound
     /// ([`Self::lexical_import_hook_term`]) or as a routine
-    /// ([`Self::lexical_import_binding`]). One read of the tables for both
+    /// ([`crate::runtime::module_state::ModuleState::lexical_import_binding`]). One read of the tables for both
     /// questions: the smartmatch type lane asks it on every `$v ~~ T` under a
     /// block or unit `use` (#17876).
     ///
@@ -1121,21 +1101,28 @@ impl Interpreter {
         (routine_bound, !routine_hit)
     }
 
-    /// The routine `name` is bound to in the first of the import sets
-    /// `chain` (innermost first) that binds it.
-    // Cost: O(c), c = enclosing `use`-blocks (usually 1).
-    pub(crate) fn lexical_import_binding(
-        &self,
-        chain: &[Symbol],
-        name: Symbol,
-    ) -> Option<LexicalImport> {
-        if self.module.builtin_op_fallback_depth > 0 && name.with_str(|n| n.contains(":<")) {
-            return None;
-        }
-        chain
-            .iter()
-            .find_map(|id| self.module.lexical_imports.read().sets.get(id)?.get(&name).cloned())
-    }
+}
+
+/// Whether the operator routine `name` binds in a lexical import set
+/// instead of the registry: an `infix:<op>` that is not a built-in
+/// operator, whose every use site reads the set (`LexImportInfix`,
+/// `LexImportMeta`, `LexImportCall` for `&infix:<op>`), or a `prefix`,
+/// `postfix` or `circumfix` operator that is not a built-in one: the
+/// parser turns each use of one into a bareword call of its full name,
+/// which reads the set through `LexImportCall`. A built-in operator's
+/// opcode finds user candidates in the registry, so it keeps the alias,
+/// as does `postcircumfix` (its uses compile to subscript ops).
+// Cost: O(m), m = bytes of `name`.
+pub(crate) fn lexically_bindable_operator(name: &str) -> bool {
+    crate::lexical_builtin_op::lexically_bindable_operator(name)
+}
+
+/// Whether `value` is a dispatcher over user candidates of a built-in
+/// operator (`Interpreter::with_builtin_operator_fallback`).
+// Cost: O(1).
+pub(crate) fn is_builtin_operator_dispatcher(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Sub(data)
+        if data.env.get_sym(crate::symbol::wk::multi_dispatch_builtin_fallback()).is_some())
 }
 
 /// Whether `name` is a built-in operator (`prefix:<->`, `infix:<+>`) that a
@@ -1148,7 +1135,7 @@ pub(crate) fn extends_builtin_operator(name: &str) -> bool {
     name.contains(":<")
         && !is_trait_mod_family(name)
         && (crate::lexical_builtin_op::binds_lexically(name)
-            || !Interpreter::lexically_bindable_operator(name))
+            || !lexically_bindable_operator(name))
 }
 
 /// Whether `name` is a trait handler family (`trait_mod:<is>`,
@@ -1204,5 +1191,23 @@ impl crate::runtime::module_state::ModuleState {
                 table.insert(cand.id, std::sync::Arc::clone(def));
             }
         }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The routine `name` is bound to in the first of the import sets
+    /// `chain` (innermost first) that binds it.
+    // Cost: O(c), c = enclosing `use`-blocks (usually 1).
+    pub(crate) fn lexical_import_binding(
+        &self,
+        chain: &[Symbol],
+        name: Symbol,
+    ) -> Option<LexicalImport> {
+        if self.builtin_op_fallback_depth > 0 && name.with_str(|n| n.contains(":<")) {
+            return None;
+        }
+        chain
+            .iter()
+            .find_map(|id| self.lexical_imports.read().sets.get(id)?.get(&name).cloned())
     }
 }

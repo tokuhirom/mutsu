@@ -133,108 +133,14 @@ impl Interpreter {
         }
     }
 
-    /// Check if a range endpoint is invalid (Range, Complex, Seq, etc.) and return
-    /// X::Range::InvalidArg if so.
-    pub(super) fn check_range_invalid_arg(left: &Value, right: &Value) -> Option<RuntimeError> {
-        fn is_invalid_endpoint(v: &Value) -> bool {
-            matches!(
-                v.view(),
-                ValueView::Range(..)
-                    | ValueView::RangeExcl(..)
-                    | ValueView::RangeExclStart(..)
-                    | ValueView::RangeExclBoth(..)
-                    | ValueView::GenericRange { .. }
-                    | ValueView::Complex(..)
-                    | ValueView::Seq(_)
-            )
-        }
-        fn invalid_value(v: &Value) -> Option<&Value> {
-            if is_invalid_endpoint(v) {
-                Some(v)
-            } else {
-                None
-            }
-        }
-        let got = invalid_value(left).or_else(|| invalid_value(right));
-        got.map(|v| {
-            let type_name = crate::runtime::value_type_name(v);
-            let mut ex_attrs = std::collections::HashMap::new();
-            ex_attrs.insert(
-                "message".to_string(),
-                Value::str(format!(
-                    "{} objects are not valid endpoints for Ranges",
-                    type_name
-                )),
-            );
-            // For Seq endpoints, store the type object (Raku behavior); for others,
-            // store the actual value.
-            let got_val = if matches!(v.view(), ValueView::Seq(_)) {
-                Value::package(Symbol::intern(type_name))
-            } else {
-                v.clone()
-            };
-            ex_attrs.insert("got".to_string(), got_val);
-            let exception = Value::make_instance(Symbol::intern("X::Range::InvalidArg"), ex_attrs);
-            RuntimeError::from_exception_value(exception)
-        })
-    }
-
-    pub(super) fn scalarize_range_endpoint(value: Value) -> Value {
-        let coerce = match value.view() {
-            ValueView::Scalar(inner) => {
-                return Self::scalarize_range_endpoint(inner.clone());
-            }
-            // A container an `is rw` accessor handed back (`W[1]` of a tied
-            // array): the endpoint is what it holds.
-            ValueView::ContainerRef(_) => {
-                return Self::scalarize_range_endpoint(value.deref_container());
-            }
-            ValueView::Instance { .. } if value.is_match_instance() => {
-                return runtime::coerce_to_numeric(Value::str(value.to_string_value()));
-            }
-            ValueView::Array(..)
-            | ValueView::Slip(..)
-            | ValueView::LazyList(..)
-            | ValueView::Hash(..)
-            | ValueView::Set(..)
-            | ValueView::Bag(..)
-            | ValueView::Mix(..) => true,
-            // An allomorph (IntStr/RatStr/NumStr/…) as a Range endpoint coerces
-            // to its numeric value, so `0..<5>` is `0..5` (not a degenerate
-            // single-element range over the un-numified Mixin).
-            ValueView::Mixin(inner, mixins)
-                if crate::value::types::allomorph_type_name(inner, mixins).is_some() =>
-            {
-                true
-            }
-            // Seq is NOT scalarized here — it must be caught by check_range_invalid_arg
-            ValueView::Seq(..) => false,
-            _ => false,
-        };
-        if coerce {
-            runtime::coerce_to_numeric(value)
-        } else {
-            value
-        }
-    }
-
-    pub(super) fn parse_range_string_endpoint(text: &str) -> Result<Value, RuntimeError> {
-        if let Some(value) = crate::value::str_numeric::parse_raku_str_to_numeric(text) {
-            return Ok(value);
-        }
-        let (pos, reason) = crate::value::str_numeric::str_numeric_failure(text)
-            .expect("a string that failed numeric parsing has a failure reason");
-        Err(runtime::utils::str_numeric_error(text, pos, &reason))
-    }
-
     fn range_endpoints(&self, left: Value, right: Value) -> Result<(Value, Value), RuntimeError> {
-        let left = Self::scalarize_range_endpoint(left);
-        let mut right = Self::scalarize_range_endpoint(right);
+        let left = scalarize_range_endpoint(left);
+        let mut right = scalarize_range_endpoint(right);
         if (left.is_numeric() && !matches!(left.view(), ValueView::Whatever)
             || matches!(left.view(), ValueView::Bool(_)))
             && let ValueView::Str(text) = right.view()
         {
-            let parsed = Self::parse_range_string_endpoint(&text)?;
+            let parsed = parse_range_string_endpoint(&text)?;
             right = if let ValueView::Complex(re, im) = parsed.view() {
                 if !self.complex_im_is_negligible(im) {
                     return Err(crate::builtins::methods_0arg::complex_not_real_error(
@@ -246,7 +152,7 @@ impl Interpreter {
                 parsed
             };
         }
-        if let Some(err) = Self::check_range_invalid_arg(&left, &right) {
+        if let Some(err) = check_range_invalid_arg(&left, &right) {
             return Err(err);
         }
         Ok((left, right))
@@ -424,4 +330,98 @@ impl Interpreter {
         self.stack.push(result);
         Ok(())
     }
+}
+
+/// Check if a range endpoint is invalid (Range, Complex, Seq, etc.) and return
+/// X::Range::InvalidArg if so.
+pub(super) fn check_range_invalid_arg(left: &Value, right: &Value) -> Option<RuntimeError> {
+    fn is_invalid_endpoint(v: &Value) -> bool {
+        matches!(
+            v.view(),
+            ValueView::Range(..)
+                | ValueView::RangeExcl(..)
+                | ValueView::RangeExclStart(..)
+                | ValueView::RangeExclBoth(..)
+                | ValueView::GenericRange { .. }
+                | ValueView::Complex(..)
+                | ValueView::Seq(_)
+        )
+    }
+    fn invalid_value(v: &Value) -> Option<&Value> {
+        if is_invalid_endpoint(v) {
+            Some(v)
+        } else {
+            None
+        }
+    }
+    let got = invalid_value(left).or_else(|| invalid_value(right));
+    got.map(|v| {
+        let type_name = crate::runtime::value_type_name(v);
+        let mut ex_attrs = std::collections::HashMap::new();
+        ex_attrs.insert(
+            "message".to_string(),
+            Value::str(format!(
+                "{} objects are not valid endpoints for Ranges",
+                type_name
+            )),
+        );
+        // For Seq endpoints, store the type object (Raku behavior); for others,
+        // store the actual value.
+        let got_val = if matches!(v.view(), ValueView::Seq(_)) {
+            Value::package(Symbol::intern(type_name))
+        } else {
+            v.clone()
+        };
+        ex_attrs.insert("got".to_string(), got_val);
+        let exception = Value::make_instance(Symbol::intern("X::Range::InvalidArg"), ex_attrs);
+        RuntimeError::from_exception_value(exception)
+    })
+}
+
+pub(super) fn scalarize_range_endpoint(value: Value) -> Value {
+    let coerce = match value.view() {
+        ValueView::Scalar(inner) => {
+            return scalarize_range_endpoint(inner.clone());
+        }
+        // A container an `is rw` accessor handed back (`W[1]` of a tied
+        // array): the endpoint is what it holds.
+        ValueView::ContainerRef(_) => {
+            return scalarize_range_endpoint(value.deref_container());
+        }
+        ValueView::Instance { .. } if value.is_match_instance() => {
+            return runtime::coerce_to_numeric(Value::str(value.to_string_value()));
+        }
+        ValueView::Array(..)
+        | ValueView::Slip(..)
+        | ValueView::LazyList(..)
+        | ValueView::Hash(..)
+        | ValueView::Set(..)
+        | ValueView::Bag(..)
+        | ValueView::Mix(..) => true,
+        // An allomorph (IntStr/RatStr/NumStr/…) as a Range endpoint coerces
+        // to its numeric value, so `0..<5>` is `0..5` (not a degenerate
+        // single-element range over the un-numified Mixin).
+        ValueView::Mixin(inner, mixins)
+            if crate::value::types::allomorph_type_name(inner, mixins).is_some() =>
+        {
+            true
+        }
+        // Seq is NOT scalarized here — it must be caught by check_range_invalid_arg
+        ValueView::Seq(..) => false,
+        _ => false,
+    };
+    if coerce {
+        runtime::coerce_to_numeric(value)
+    } else {
+        value
+    }
+}
+
+pub(super) fn parse_range_string_endpoint(text: &str) -> Result<Value, RuntimeError> {
+    if let Some(value) = crate::value::str_numeric::parse_raku_str_to_numeric(text) {
+        return Ok(value);
+    }
+    let (pos, reason) = crate::value::str_numeric::str_numeric_failure(text)
+        .expect("a string that failed numeric parsing has a failure reason");
+    Err(runtime::utils::str_numeric_error(text, pos, &reason))
 }

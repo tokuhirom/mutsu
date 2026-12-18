@@ -29,7 +29,7 @@ impl Interpreter {
         let ValueView::Sub(proto) = proto.view() else {
             return None;
         };
-        Self::proto_params_arity_refusal(&proto.param_defs, args)
+        proto_params_arity_refusal(&proto.param_defs, args)
     }
 
     /// The by-name form of [`Self::proto_arity_refusal`]: the arity error the
@@ -38,50 +38,51 @@ impl Interpreter {
     // Cost: O(p + a) plus one proto lookup by name.
     pub(super) fn named_proto_arity_refusal(&self, name: &str, args: &[Value]) -> Option<RuntimeError> {
         let proto = self.resolve_proto_function(name)?;
-        Self::proto_params_arity_refusal(&proto.param_defs, args)
+        proto_params_arity_refusal(&proto.param_defs, args)
     }
 
-    /// The "Too few/many positionals" error a proto with parameters `params`
-    /// gives `args`, or `None` when its positional arity accepts them.
-    // Cost: O(p + a), p = proto parameters, a = arguments.
-    fn proto_params_arity_refusal(
-        params: &[crate::ast::ParamDef],
-        args: &[Value],
-    ) -> Option<RuntimeError> {
-        // A proto declared without a parameter list (`proto f {*}`) has no
-        // arity of its own here.
-        if params.is_empty() {
-            return None;
-        }
-        // A capture parameter (`|`) takes any arguments.
-        if params.iter().any(|p| p.onearg || (p.slurpy && p.sigilless)) {
-            return None;
-        }
-        let positional = |p: &&crate::ast::ParamDef| {
-            !p.named && !p.slurpy && !p.double_slurpy && !p.name.starts_with(':')
-        };
-        let required = params
-            .iter()
-            .filter(positional)
-            .filter(|p| p.default.is_none() && !p.optional_marker)
-            .count();
-        let max = (!params
-            .iter()
-            .any(|p| p.slurpy && !p.name.starts_with('%')))
-        .then(|| params.iter().filter(positional).count());
-        let got = args
-            .iter()
-            .filter(|a| !a.unwrap_varref().is_any_pair_value())
-            .count();
-        let message = if got < required {
-            super::types::arity_message::too_few_positionals(required, max, got)
-        } else if let Some(max) = max
-            && got > max
-        {
-            super::types::arity_message::too_many_positionals(required, max, got)
-        } else {
-            return None;
-        };
-        Some(RuntimeError::new(message))
+}
+
+/// The "Too few/many positionals" error a proto with parameters `params`
+/// gives `args`, or `None` when its positional arity accepts them.
+// Cost: O(p + a), p = proto parameters, a = arguments.
+fn proto_params_arity_refusal(
+    params: &[crate::ast::ParamDef],
+    args: &[Value],
+) -> Option<RuntimeError> {
+    // A proto declared without a parameter list (`proto f {*}`) has no
+    // arity of its own here.
+    if params.is_empty() {
+        return None;
     }
+    // A capture parameter (`|`) takes any arguments.
+    if params.iter().any(|p| p.onearg || (p.slurpy && p.sigilless)) {
+        return None;
+    }
+    let positional = |p: &&crate::ast::ParamDef| {
+        !p.named && !p.slurpy && !p.double_slurpy && !p.name.starts_with(':')
+    };
+    let required = params
+        .iter()
+        .filter(positional)
+        .filter(|p| p.default.is_none() && !p.optional_marker)
+        .count();
+    let max = (!params
+        .iter()
+        .any(|p| p.slurpy && !p.name.starts_with('%')))
+    .then(|| params.iter().filter(positional).count());
+    let got = args
+        .iter()
+        .filter(|a| !a.unwrap_varref().is_any_pair_value())
+        .count();
+    let message = if got < required {
+        super::types::arity_message::too_few_positionals(required, max, got)
+    } else if let Some(max) = max
+        && got > max
+    {
+        super::types::arity_message::too_many_positionals(required, max, got)
+    } else {
+        return None;
+    };
+    Some(RuntimeError::new(message))
 }

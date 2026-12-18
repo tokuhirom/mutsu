@@ -17,14 +17,14 @@ impl Interpreter {
         roles: &[Value],
     ) -> Result<(), RuntimeError> {
         if let ValueView::Package(base) = base.view()
-            && self.registry().classes.contains_key(base.as_str())
+            && self.types.registry().classes.contains_key(base.as_str())
         {
             let mut role_names = Vec::new();
             let mut applications = Vec::new();
             for role in roles {
-                match self.extract_role_application(&self.normalize_role_type_object(role)) {
+                match self.extract_role_application(&self.types.normalize_role_type_object(role)) {
                     Some((name, role_args, _))
-                        if role_args.is_empty() && self.registry().roles.contains_key(&name) =>
+                        if role_args.is_empty() && self.types.registry().roles.contains_key(&name) =>
                     {
                         applications.push((name.clone(), Vec::new()));
                         role_names.push(name)
@@ -40,7 +40,7 @@ impl Interpreter {
                     // composing the role onto each one (#21074).
                     Some((name, role_args, _))
                         if !role_args.is_empty()
-                            && self.registry().roles.contains_key(&name)
+                            && self.types.registry().roles.contains_key(&name)
                             && role_args
                                 .iter()
                                 .all(|a| matches!(a.view(), ValueView::Package(_))) =>
@@ -83,7 +83,7 @@ impl Interpreter {
             } = args[0].view()
                 && crate::runtime::slang_activation::is_slang_handle_class(class_name.as_str())
             {
-                return Ok(Self::slang_handle_mixin(
+                return Ok(crate::runtime::slang_activation::slang_handle_mixin(
                     &class_name.resolve(),
                     &attributes.as_map(),
                     &args[1..],
@@ -99,7 +99,7 @@ impl Interpreter {
             if let ValueView::Package(sym) = args[0].view()
                 && crate::runtime::slang_activation::is_slang_handle_class(sym.as_str())
             {
-                return Ok(Self::slang_handle_mixin(
+                return Ok(crate::runtime::slang_activation::slang_handle_mixin(
                     crate::runtime::slang_activation::GRAMMAR_HANDLE_CLASS,
                     &crate::value::AttrMap::default(),
                     &args[1..],
@@ -131,7 +131,7 @@ impl Interpreter {
                 && Self::var_target_from_meta_value(reflection)
                     .is_some_and(|name| name.starts_with(['@', '%']))
             {
-                let role = self.normalize_role_type_object(role);
+                let role = self.types.normalize_role_type_object(role);
                 return self.apply_trait_mod_does(reflection.clone(), role);
             }
             let mut result = args[0].clone();
@@ -141,7 +141,7 @@ impl Interpreter {
             self.ensure_type_object_mixin_class(&args[0], &args[1..])?;
             for role in &args[1..] {
                 // `role { ... }` evaluates to one candidate of its group.
-                let role = &self.normalize_role_type_object(role);
+                let role = &self.types.normalize_role_type_object(role);
                 result = if self.is_role_application(role) {
                     self.eval_does_values_mutating(result, role.clone())?
                 } else {
@@ -207,7 +207,7 @@ impl Interpreter {
                     // tagged with that class, so the rename lands there too.
                     // Its type object (`$instance.WHAT`) displays the new
                     // name as well, as a renamed class's does.
-                    if let Some(mixin_class) = self.mixin_class_of_type_object(&args[0]) {
+                    if let Some(mixin_class) = self.types.mixin_class_of_type_object(&args[0]) {
                         crate::value::note_type_rename(&mixin_class, &new_name);
                         self.types.type_metadata_mut(mixin_class)
                             .insert("__set_name__".to_string(), Value::str(new_name.clone()));
@@ -293,11 +293,6 @@ impl Interpreter {
             Ok(Value::int(i64::from(is_rw)))
     }
 
-    /// Whether `rw` applies to these arguments (the arm's own guard).
-    // Cost: O(1).
-    pub(crate) fn mop_rw_applies(&self, args: &[Value]) -> bool {
-        !self.is_role_reference_value(&args[0])
-    }
 
         // `Metamodel::Documenting`: `.^set_why` attaches a pod object to
         // the METACLASS, so unlike an attribute write it is not blocked
@@ -355,7 +350,7 @@ impl Interpreter {
             }
             let name = self.mop_receiver_owner(&args[0]);
             let trusted = self
-                .registry()
+                .types.registry()
                 .class_trusts
                 .get(&name)
                 .cloned()
@@ -452,7 +447,7 @@ impl Interpreter {
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_set_array_type(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             let owner = self.mop_receiver_owner(&args[0]);
-            self.set_array_type(&owner, args[1].clone());
+            self.types.set_array_type(&owner, args[1].clone());
             Ok(Value::NIL)
     }
 
@@ -475,7 +470,7 @@ impl Interpreter {
                 // declaration site to build the callable from.
                 return self.eval_eval_string("-> $_ { $_ >= 0 }");
             }
-            let Some(def) = self.registry().subsets.get(&name).cloned() else {
+            let Some(def) = self.types.registry().subsets.get(&name).cloned() else {
                 let how = self.dispatch_how(&args[0], &[])?;
                 let how_name = match how.view() {
                     ValueView::Instance { class_name, .. } => class_name.resolve(),
@@ -490,5 +485,13 @@ impl Interpreter {
                 .refinement
                 .clone()
                 .unwrap_or_else(|| Value::package(Symbol::intern("Mu"))))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `rw` applies to these arguments (the arm's own guard).
+    // Cost: O(1).
+    pub(crate) fn mop_rw_applies(&self, args: &[Value]) -> bool {
+        !self.is_role_reference_value(&args[0])
     }
 }

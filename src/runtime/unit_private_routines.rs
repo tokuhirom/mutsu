@@ -25,7 +25,7 @@
 //! which [`Interpreter::hide_toplevel_global_routines`] makes exact: it empties
 //! the package-less single-routine namespace before the body runs, so whatever
 //! is in it afterwards came from that body. On top of that, the same predicate
-//! the hide uses ([`Interpreter::is_toplevel_global_routine_key`]) excludes:
+//! the hide uses ([`crate::runtime::builtins_system_require::is_toplevel_global_routine_key`]) excludes:
 //!
 //! - **`sub EXPORT`** (`GLOBAL::EXPORT`), a per-load magic name that
 //!   `apply_module_export` calls and deletes *after* the load
@@ -152,12 +152,12 @@ impl Interpreter {
         module: Option<&str>,
     ) {
         let candidates: Vec<(Symbol, String)> = self
-            .routines()
+            .types.routines()
             .functions
             .keys_materialized()
             .filter_map(|k| {
                 let ks = k.resolve();
-                let name = Self::toplevel_global_routine_name(&ks)?;
+                let name = toplevel_global_routine_name(&ks)?;
                 Some((*k, name.to_string()))
             })
             .collect();
@@ -285,13 +285,13 @@ impl Interpreter {
             .iter()
             .filter_map(|key| {
                 let ks = key.resolve();
-                let name = Self::toplevel_global_routine_name(&ks)?;
+                let name = toplevel_global_routine_name(&ks)?;
                 // Operators (`infix:<op>` ...) are secluded like any routine:
                 // left in `GLOBAL::`, the alias is dropped when the loading
                 // scope's own entries come back and the importer's bodies lose
                 // the operator once its load returns. The other categorical
                 // names (`trait_mod:<is>`) are additive multis and stay put.
-                if name == "MAIN" || (name.contains(":<") && !Self::is_operator_routine_name(name))
+                if name == "MAIN" || (name.contains(":<") && !is_operator_routine_name(name))
                 {
                     return None;
                 }
@@ -299,19 +299,19 @@ impl Interpreter {
             })
             // Only package-less `GLOBAL::` keys, which never defer
             // (ADR-21203 §2.2): the materialized entries are all of them.
-            .filter(|(key, _)| self.routines().functions.materialized_contains(*key))
+            .filter(|(key, _)| self.types.routines().functions.materialized_contains(*key))
             .collect();
         if candidates.is_empty() {
             return;
         }
         let multi_names: std::collections::HashSet<String> = self
-            .routines()
+            .types.routines()
             .functions
             .keys_materialized()
             .filter_map(|k| {
                 let ks = k.resolve();
                 let (head, _) = ks.split_once('/')?;
-                Self::toplevel_global_routine_name(head).map(str::to_string)
+                toplevel_global_routine_name(head).map(str::to_string)
             })
             .collect();
         let unit = self.io.unit_of_source(Some(source_path));
@@ -332,7 +332,7 @@ impl Interpreter {
             // other scope the load happened to run inside) left the importer's
             // bodies with "Unknown function" (#10232).
             let def = if self.module.world.module_registered_functions.read().contains(&key) {
-                let Some(def) = self.routines().functions.get_materialized(key).cloned() else {
+                let Some(def) = self.types.routines().functions.get_materialized(key).cloned() else {
                     continue;
                 };
                 def
@@ -356,27 +356,9 @@ impl Interpreter {
         }
     }
 
-    /// Whether `name` spells an operator routine (`infix:<+>`, `circumfix:<[ ]>`).
-    // Cost: O(1).
-    fn is_operator_routine_name(name: &str) -> bool {
-        matches!(
-            name.split_once(":<").map(|(category, _)| category),
-            Some("prefix" | "postfix" | "infix" | "circumfix" | "postcircumfix")
-        )
-    }
 
 
 
-    /// The bare routine name of a package-less top-level registry key, or
-    /// `None` when `key` is not one. See
-    /// [`Self::is_toplevel_global_routine_key`], whose predicate this is.
-    pub(crate) fn toplevel_global_routine_name(key: &str) -> Option<&str> {
-        key.strip_prefix("GLOBAL::").filter(|tail| {
-            !crate::qualified::is_qualified_str(tail)
-                && !has_candidate_separator(tail)
-                && *tail != "EXPORT"
-        })
-    }
 
     /// A compunit-private routine named `name` visible to the code running
     /// right now, if any. Visible means: declared by the unit currently
@@ -488,28 +470,27 @@ impl Interpreter {
     }
 
 
-    /// True when `name` resolves differently depending on which compilation
-    /// unit is asking, and therefore must not be answered from (or written to)
-    /// the name-keyed resolution caches, which are not keyed by unit.
-    #[inline]
-    pub(crate) fn is_unit_scoped_routine_name(&self, name: &str) -> bool {
-        if self.module.world.unit_private_names.read().is_empty()
-            && self
-                .module
-                .world.module_visibility.read()
-                .module_routine_providers
-                .is_empty()
-            && self
-                .module
-                .world.module_visibility.read()
-                .main_shadowing_routines
-                .is_empty()
-        {
-            return false;
-        }
-        Symbol::lookup(name).is_some_and(|s| self.module.is_unit_scoped_routine_sym(s))
-    }
 
+}
+
+/// Whether `name` spells an operator routine (`infix:<+>`, `circumfix:<[ ]>`).
+// Cost: O(1).
+fn is_operator_routine_name(name: &str) -> bool {
+    matches!(
+        name.split_once(":<").map(|(category, _)| category),
+        Some("prefix" | "postfix" | "infix" | "circumfix" | "postcircumfix")
+    )
+}
+
+/// The bare routine name of a package-less top-level registry key, or
+/// `None` when `key` is not one. See
+/// [`crate::runtime::builtins_system_require::is_toplevel_global_routine_key`], whose predicate this is.
+pub(crate) fn toplevel_global_routine_name(key: &str) -> Option<&str> {
+    key.strip_prefix("GLOBAL::").filter(|tail| {
+        !crate::qualified::is_qualified_str(tail)
+            && !has_candidate_separator(tail)
+            && *tail != "EXPORT"
+    })
 }
 
 /// Whether the registry key tail `tail` names a multi candidate
@@ -579,7 +560,7 @@ impl crate::runtime::module_state::ModuleState {
         None
     }
 
-    /// [`Interpreter::is_unit_scoped_routine_name`] for an already-interned name. A
+    /// [`crate::runtime::module_state::ModuleState::is_unit_scoped_routine_name`] for an already-interned name. A
     /// module's own `our sub` counts too: whether it resolves depends on where
     /// the module is merged (ADR-11136).
     #[inline]
@@ -599,5 +580,27 @@ impl crate::runtime::module_state::ModuleState {
         }
         let private = self.world.unit_private_names.read();
         !private.is_empty() && private.contains(&name)
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// True when `name` resolves differently depending on which compilation
+    /// unit is asking, and therefore must not be answered from (or written to)
+    /// the name-keyed resolution caches, which are not keyed by unit.
+    #[inline]
+    pub(crate) fn is_unit_scoped_routine_name(&self, name: &str) -> bool {
+        if self.world.unit_private_names.read().is_empty()
+            && self
+                .world.module_visibility.read()
+                .module_routine_providers
+                .is_empty()
+            && self
+                .world.module_visibility.read()
+                .main_shadowing_routines
+                .is_empty()
+        {
+            return false;
+        }
+        Symbol::lookup(name).is_some_and(|s| self.is_unit_scoped_routine_sym(s))
     }
 }

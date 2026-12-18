@@ -44,23 +44,6 @@ impl Interpreter {
         }
     }
 
-    /// Seal a declaration's wrapper snapshot before any initializer clones it.
-    // Cost: O(w), w = wrappers installed on this declaration.
-    pub(super) fn finish_method_value_prototype(
-        &self, prototype: Option<&crate::value::RoutinePrototype>,
-        owner: &str, name: &str, candidate: usize,
-    ) -> Result<(), RuntimeError> {
-        if let Some(prototype) = prototype {
-            // The declaration's own cell holds what its traits wrapped
-            // (ADR-21055 M1); a role's method is in no table yet.
-            let wrappers = match prototype.cell.wrappers() {
-                Some(chain) => chain,
-                None => self.registry().method_wrap_chain(owner, name, candidate).unwrap_or_default(),
-            };
-            prototype.finish(wrappers).map_err(|_| RuntimeError::new("Method prototype completed twice"))?;
-        }
-        Ok(())
-    }
 
     /// Apply every user (non-marker) trait of a method declared in package
     /// `pkg` by calling `trait_mod:<is>(Method $m, ...)`, with `$*PACKAGE`
@@ -88,9 +71,9 @@ impl Interpreter {
         // definite return value (`--> Nil`, `--> 42`), #18990.
         if let Some(spec) = return_type
             && self.is_definite_return_spec(spec)
-            && Self::body_contains_non_nil_return(body)
+            && crate::runtime::registration::body_contains_non_nil_return(body)
         {
-            return Err(Self::malformed_return_value_compile_error(spec));
+            return Err(crate::runtime::registration::malformed_return_value_compile_error(spec));
         }
         if !traits.iter().any(|(t, _)| !is_parser_marker(t)) {
             return Ok(());
@@ -128,7 +111,7 @@ impl Interpreter {
         // A role's attribute traits run at its first composition, after the
         // declaration: its own definition then names the candidate.
         let package_name = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             match registry.declaring_role_ids.get(pkg) {
                 Some(role_id) => crate::runtime::types::role_candidate_type_name(pkg, *role_id),
                 None => match registry.roles.get(pkg) {
@@ -183,7 +166,7 @@ impl Interpreter {
         let key = crate::compiler::method_body_key(role_name, &name.resolve(), param_defs, body);
         if let Some(cf) = compiled_fns.get(&key) {
             let compiled = (cf.code.clone(), cf.compiled_fns.clone());
-            self.registry_mut()
+            self.types.registry_mut()
                 .set_proto_compiled(role_name, &name.resolve(), compiled);
         }
         let effective_param_defs =
@@ -277,7 +260,7 @@ impl Interpreter {
             names.push(String::new());
             names.extend_from_slice(params);
             let mut defs = Vec::with_capacity(param_defs.len() + 1);
-            defs.push(Self::make_invocant_param(pkg));
+            defs.push(crate::runtime::methods_classhow_lookup::make_invocant_param(pkg));
             defs.extend_from_slice(param_defs);
             (names, defs)
         };
@@ -342,6 +325,26 @@ impl Interpreter {
         // decides what a call of the method runs.
         if !dynamics.is_proto() && cell.get().is_some() {
             self.bind_method_call_me_body(pkg, method_name, candidate_idx, &sub_val)?;
+        }
+        Ok(())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Seal a declaration's wrapper snapshot before any initializer clones it.
+    // Cost: O(w), w = wrappers installed on this declaration.
+    pub(super) fn finish_method_value_prototype(
+        &self, prototype: Option<&crate::value::RoutinePrototype>,
+        owner: &str, name: &str, candidate: usize,
+    ) -> Result<(), RuntimeError> {
+        if let Some(prototype) = prototype {
+            // The declaration's own cell holds what its traits wrapped
+            // (ADR-21055 M1); a role's method is in no table yet.
+            let wrappers = match prototype.cell.wrappers() {
+                Some(chain) => chain,
+                None => self.registry().method_wrap_chain(owner, name, candidate).unwrap_or_default(),
+            };
+            prototype.finish(wrappers).map_err(|_| RuntimeError::new("Method prototype completed twice"))?;
         }
         Ok(())
     }

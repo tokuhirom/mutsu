@@ -32,7 +32,7 @@
 //!   `token part { \w+ { $n++ } }` shape stays analyzable;
 //! - a reference that names a *lexical* `Regex` (`<&$re>`, `<&re>`) resolves
 //!   against the caller's scope, which the key does not carry at all
-//!   ([`Interpreter::may_name_lexical_regex`]).
+//!   ([`crate::runtime::regex::regex_lexical_ref::may_name_lexical_regex`]).
 //!
 //! # Declines, and why each is unsound rather than merely imprecise
 //!
@@ -76,7 +76,7 @@ impl Interpreter {
         atom_text: &str,
         pkg: Symbol,
     ) -> Option<ResolvedSubrule> {
-        let spec = Self::parse_named_regex_lookup_spec(atom_text);
+        let spec = crate::runtime::regex::regex_resolve::parse_named_regex_lookup_spec(atom_text);
         // Both resolve per call against something the memo key does not carry:
         // the argument values, and the symbol the indirection evaluates to.
         if !spec.arg_exprs.is_empty() || spec.lookup_name == "::" {
@@ -102,7 +102,7 @@ impl Interpreter {
         // one the engine would pick is exactly the second definition
         // constraint 1 forbids.
         if self
-            .registry()
+            .types.registry()
             .user_method_overloads(pkg.as_str(), &spec.lookup_name)
             .is_some()
         {
@@ -110,7 +110,7 @@ impl Interpreter {
         }
         Some(ResolvedSubrule {
             // A dotted call resolves apart from `<name>` (#22244).
-            node: (pkg, Self::spec_resolution_key(&spec).0),
+            node: (pkg, crate::runtime::regex::regex_token_resolve::spec_resolution_key(&spec).0),
             candidates,
         })
     }

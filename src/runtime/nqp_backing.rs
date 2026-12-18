@@ -332,7 +332,7 @@ pub(crate) fn elem_at(target: &Value, idx: i64) -> Result<Option<Value>, Runtime
     let view = target.is_iteration_buffer_view();
     if let Some(answer) = with_nqp_backing_array(target, |array| match array.as_array() {
         Some((items, _)) => Some(
-            resolve_index(idx, items.len()).map(|i| Interpreter::array_elem_at(&items, i, view)),
+            resolve_index(idx, items.len()).map(|i| crate::runtime::nqp_ops_list::array_elem_at(&items, i, view)),
         ),
         _ => None,
     })
@@ -340,11 +340,11 @@ pub(crate) fn elem_at(target: &Value, idx: i64) -> Result<Option<Value>, Runtime
     {
         return answer;
     }
-    let Some(len) = Interpreter::nqp_elems_len_of(target) else {
+    let Some(len) = crate::runtime::nqp_ops_list::nqp_elems_len_of(target) else {
         return Ok(None);
     };
     let i = resolve_index(idx, len)?;
-    Ok(Interpreter::nqp_elem_at(target, i))
+    Ok(crate::runtime::nqp_ops_list::nqp_elem_at(target, i))
 }
 
 /// What a growth slot of a typed nqp list holds (#9235): `nqp::list_i`,
@@ -388,7 +388,7 @@ pub(crate) fn bind_elem(
 ) -> Result<Value, RuntimeError> {
     reject_high_level_array(target)?;
     check_native_register(op, target)?;
-    let len = Interpreter::nqp_elems_len_of(target).unwrap_or(0);
+    let len = crate::runtime::nqp_ops_list::nqp_elems_len_of(target).unwrap_or(0);
     let i = resolve_index(idx, len)?;
     if with_uni_codes_mut(target, |codes| codes.set(i, uni_code_of(crate::runtime::to_int(&val))))
         .is_some()

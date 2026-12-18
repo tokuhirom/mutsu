@@ -2,31 +2,6 @@ use crate::value::LiteralValueExt;
 use super::*;
 use crate::meta_ns::MetaNs;
 impl Interpreter {
-    /// Whether the role attribute backing a mixin override key
-    /// (`__mutsu_attr__{method}`) is declared `is rw`. Scans the mixin's
-    /// `__mutsu_role__*` entries for a role that declares the attribute; an
-    /// ad-hoc mixin with no declaring role stays writable (matching the
-    /// lenient ad-hoc branch of the Instance mixin path).
-    fn mixin_attr_is_rw(&self, mixins: &crate::value::MixinOverrides, method: &str) -> bool {
-        let mut found_attr = false;
-        for role_name in mixins
-            .keys()
-            .filter_map(|k| k.strip_prefix("__mutsu_role__"))
-        {
-            let base = role_name.split('[').next().unwrap_or(role_name);
-            for candidate in [role_name, base] {
-                for attr in self.collect_role_attributes_for_class(candidate) {
-                    if attr.name == method && attr.is_public {
-                        if attr.is_rw || attr.sigil == '@' || attr.sigil == '%' {
-                            return true;
-                        }
-                        found_attr = true;
-                    }
-                }
-            }
-        }
-        !found_attr
-    }
 
     /// An `is rw` lvalue call (`$obj.method = value`) found no matching
     /// method overload, no attribute accessor, and no native method for
@@ -42,26 +17,13 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> RuntimeError {
-        if self.class_has_user_method(class_name, method) {
+        if self.types.class_has_user_method(class_name, method) {
             self.user_method_no_match(target, class_name, method, args)
         } else {
             super::methods_signature_errors::make_method_not_found_error(method, class_name, false)
         }
     }
 
-    fn mixin_has_public_attr(&self, mixins: &crate::value::MixinOverrides, method: &str) -> bool {
-        mixins
-            .keys()
-            .filter_map(|key| key.strip_prefix("__mutsu_role__"))
-            .any(|role_name| {
-                let base = role_name.split('[').next().unwrap_or(role_name);
-                [role_name, base].iter().any(|candidate| {
-                    self.collect_role_attributes_for_class(candidate)
-                        .iter()
-                        .any(|attr| attr.name == method && attr.is_public)
-                })
-            })
-    }
 
     /// Write `value` into element `idx` of the array `target` for an
     /// rw-method lvalue (`@a.head = v`, `@a.tail ~= 'x'`, `@a.first(…) = v`).
@@ -106,19 +68,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether an `ArrayKind` names a container whose elements can be assigned
-    /// to. `List`/`ItemList` are raku's immutable list types: `my $l = (1, 2);
-    /// $l.pairs[0].value = 3` raises "Cannot modify an immutable Int (1)",
-    /// while the `Array` kinds write through (`my $l = [1, 2]` gives `[3 2]`).
-    /// The Pair `.value` lvalue path uses this to decide whether an Array-valued
-    /// pair may be assigned INTO; a `List` may not, and the write falls through
-    /// to the read-only guard instead.
-    pub(super) fn array_kind_is_mutable(kind: crate::value::ArrayKind) -> bool {
-        !matches!(
-            kind,
-            crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
-        )
-    }
 
     pub(crate) fn assign_method_lvalue_with_values(
         &mut self,
@@ -136,7 +85,7 @@ impl Interpreter {
         // `__mutsu_deep_readonly::<name>` env probe — see `ReadonlyKind`'s
         // doc comment.
         if let Some(var_name) = target_var
-            && self.readonly_kind(var_name) == Some(crate::ast::ReadonlyKind::ImmutableDeep)
+            && self.lexicals.readonly_kind(var_name) == Some(crate::ast::ReadonlyKind::ImmutableDeep)
         {
             let repr = value.to_string_value();
             return Err(RuntimeError::assignment_ro_typename(
@@ -276,7 +225,7 @@ impl Interpreter {
             if matches!(inner.view(), ValueView::Hash(_) | ValueView::Nil)
                 || matches!(inner.view(), ValueView::Package(n) if matches!(n.resolve().as_str(), "Any" | "Mu"))
             {
-                let old_meta = self.container_type_metadata(inner);
+                let old_meta = self.types.container_type_metadata(inner);
                 // Enforce the declared element type, so
                 // `my Str %a; %a.AT-KEY("K") = 1` raises X::TypeCheck::Assignment
                 // just like `%a<K> = 1` does.
@@ -410,10 +359,10 @@ impl Interpreter {
                 _ => None,
             };
             if let Some(cn) = class_name_for_lookup
-                && self.has_class_level_attr(&cn, method)
+                && self.types.has_class_level_attr(&cn, method)
             {
                 let stored = self.class_scoped_attr_store_value(&cn, method, value)?;
-                self.set_class_level_attr(&cn, method, stored.clone());
+                self.types.set_class_level_attr(&cn, method, stored.clone());
                 return Ok(stored);
             }
         }
@@ -507,7 +456,7 @@ impl Interpreter {
                     )));
                 }
                 if let Some((attr_name, attr_sigil)) =
-                    Self::rw_method_attribute_target(&method_def.body)
+                    crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(&method_def.body)
                 {
                     let mut updated = attributes.to_map();
                     let current = if method_args.is_empty() {
@@ -517,7 +466,7 @@ impl Interpreter {
                         None
                     };
                     let mut assigned_value = if method_args.is_empty() {
-                        Self::normalize_rw_accessor_assignment(
+                        crate::runtime::methods_mut::normalize_rw_accessor_assignment(
                             current,
                             value,
                             preserve_hash_entries,
@@ -539,7 +488,7 @@ impl Interpreter {
                         assigned_value = def;
                     }
                     let cn = class_name;
-                    self.store_qualified_attr(
+                    self.types.store_qualified_attr(
                         &mut updated,
                         &cn.resolve(),
                         qualifier,
@@ -574,7 +523,7 @@ impl Interpreter {
                 }
             } else {
                 // No explicit method found — try auto-accessor for public `is rw` attributes
-                let class_attrs = self.collect_class_attributes(qualifier);
+                let class_attrs = self.types.collect_class_attributes(qualifier);
                 let mut found_rw = false;
                 let mut found_sigil = '$';
                 for attr in &class_attrs {
@@ -599,7 +548,7 @@ impl Interpreter {
                         None
                     };
                     let mut assigned_value = if method_args.is_empty() {
-                        Self::normalize_rw_accessor_assignment(
+                        crate::runtime::methods_mut::normalize_rw_accessor_assignment(
                             current,
                             value,
                             preserve_hash_entries,
@@ -621,7 +570,7 @@ impl Interpreter {
                         assigned_value = def;
                     }
                     let cn = class_name;
-                    self.store_qualified_attr(
+                    self.types.store_qualified_attr(
                         &mut updated,
                         &cn.resolve(),
                         qualifier,
@@ -695,7 +644,7 @@ impl Interpreter {
             if let ValueView::Mixin(minner, mixins) = inner.view() {
                 let mixin_attr_key = MetaNs::Attr.owned_key_for_str(method);
                 if mixins.contains_key(&mixin_attr_key) {
-                    if !self.mixin_attr_is_rw(mixins, method) {
+                    if !self.types.mixin_attr_is_rw(mixins, method) {
                         return Err(RuntimeError::new(format!(
                             "X::Assignment::RO: method '{}' is not rw",
                             method
@@ -738,8 +687,8 @@ impl Interpreter {
         // the mixin attribute entry directly.
         if let ValueView::Mixin(inner, mixins) = target.view() {
             let mixin_attr_key = MetaNs::Attr.owned_key_for_str(method);
-            if mixins.contains_key(&mixin_attr_key) && self.mixin_has_public_attr(mixins, method) {
-                if !self.mixin_attr_is_rw(mixins, method) {
+            if mixins.contains_key(&mixin_attr_key) && self.types.mixin_has_public_attr(mixins, method) {
+                if !self.types.mixin_attr_is_rw(mixins, method) {
                     return Err(RuntimeError::new(format!(
                         "X::Assignment::RO: method '{}' is not rw",
                         method
@@ -847,7 +796,7 @@ impl Interpreter {
                 let saved_sources = self.dispatch.take_pending_call_arg_sources();
                 let result =
                     self.call_method_with_values(target.clone(), method, method_args.clone());
-                self.set_pending_call_arg_sources(saved_sources);
+                self.dispatch.set_pending_call_arg_sources(saved_sources);
                 self.in_lvalue_assignment = was_lvalue;
                 let result = result?;
                 // An `is rw` accessor on a type object hands back a Proxy
@@ -872,7 +821,7 @@ impl Interpreter {
                 self.in_lvalue_assignment = true;
                 let saved_sources = self.dispatch.take_pending_call_arg_sources();
                 let result = self.call_method_with_values(target.clone(), method, method_args);
-                self.set_pending_call_arg_sources(saved_sources);
+                self.dispatch.set_pending_call_arg_sources(saved_sources);
                 self.in_lvalue_assignment = was_lvalue;
                 let result = result?;
                 if let Some(assigned) = self.assign_lvalue_container(&result, value.clone()) {
@@ -926,7 +875,7 @@ impl Interpreter {
                 self.in_lvalue_assignment = true;
                 let saved_sources = self.dispatch.take_pending_call_arg_sources();
                 let result = self.call_method_with_values(target.clone(), method, method_args);
-                self.set_pending_call_arg_sources(saved_sources);
+                self.dispatch.set_pending_call_arg_sources(saved_sources);
                 self.in_lvalue_assignment = was_lvalue;
                 let result = result?;
                 if let Some(assigned) = self.assign_lvalue_container(&result, value.clone()) {
@@ -966,7 +915,7 @@ impl Interpreter {
                 .resolve_method(&class_name.resolve(), method, &method_args, &target)?
                 .is_none()
             && !self
-                .collect_class_attributes(&class_name.resolve())
+                .types.collect_class_attributes(&class_name.resolve())
                 .iter()
                 .any(|attr| attr.name == method && attr.is_public)
             && let Some((attr_key, delegate)) =
@@ -1008,7 +957,7 @@ impl Interpreter {
                 .resolve_method(&class_name.resolve(), method, &method_args, &target)?
                 .is_none()
             && !self
-                .collect_class_attributes(&class_name.resolve())
+                .types.collect_class_attributes(&class_name.resolve())
                 .iter()
                 .any(|attr| attr.name == method && attr.is_public)
             && let Some(fallback) = self.resolve_method(
@@ -1028,7 +977,7 @@ impl Interpreter {
                 "FALLBACK",
                 vec![Value::str(method.to_string())],
             );
-            self.set_pending_call_arg_sources(saved_sources);
+            self.dispatch.set_pending_call_arg_sources(saved_sources);
             self.in_lvalue_assignment = was_lvalue;
             return self.assign_through_rw_result(result?, value);
         }
@@ -1043,7 +992,7 @@ impl Interpreter {
             // attribute definition of the MRO: `$obj.attr = v` on an `is rw`
             // accessor paid ~15k instructions for that clone and its drop
             // (Timezones::ZoneInfo's `$tmp.year = ...`, #15079).
-            let public_attr = self.find_public_class_attribute(&class_name.resolve(), method);
+            let public_attr = self.types.find_public_class_attribute(&class_name.resolve(), method);
             let mut found_public_rw = false;
             let mut attr_sigil = '$';
             if let Some(attr) = public_attr {
@@ -1085,7 +1034,7 @@ impl Interpreter {
                                 let type_name = match held.view() {
                                     ValueView::Package(sym) => sym.resolve(),
                                     _ => self
-                                        .collect_class_attributes(&class_name.resolve())
+                                        .types.collect_class_attributes(&class_name.resolve())
                                         .into_iter()
                                         .find(|a| a.name == method && a.is_public)
                                         .and_then(|a| a.type_constraint)
@@ -1224,7 +1173,7 @@ impl Interpreter {
                 // to the accessor write: normalize against the inner value and
                 // (below) write through the cell instead of replacing it.
                 let current = updated.get(&attr_key).cloned().map(|v| v.deref_container());
-                let mut assigned_value = Self::normalize_rw_accessor_assignment(
+                let mut assigned_value = crate::runtime::methods_mut::normalize_rw_accessor_assignment(
                     current,
                     value.clone(),
                     preserve_hash_entries,
@@ -1303,7 +1252,7 @@ impl Interpreter {
                     // preserves destination metadata, so tagging only the incoming
                     // value would lose the declaration when the destination is
                     // still plain (`has CSV::Field @.fields` is one example).
-                    let existing = if !self.has_container_type_metadata(&existing)
+                    let existing = if !self.types.has_container_type_metadata(&existing)
                         && let Some(tc) =
                             self.get_attr_type_constraint(&class_name.resolve(), method)
                         && !matches!(tc.as_str(), "Mu" | "Any")
@@ -1469,8 +1418,8 @@ impl Interpreter {
         // that container via its own STORE/element-assignment, which needs no
         // `is rw` on the accessor (only a *scalar* `$!attr` needs `is rw` to
         // expose the container for rebinding).
-        let rw_attr_target = Self::rw_method_attribute_target(&method_def.body);
-        if Self::method_refuses_lvalue_store(&method_def) {
+        let rw_attr_target = crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(&method_def.body);
+        if method_refuses_lvalue_store(&method_def) {
             return Err(RuntimeError::new(format!(
                 "X::Assignment::RO: method '{}' is not rw",
                 method
@@ -1531,7 +1480,7 @@ impl Interpreter {
             // reads it through a differently-sigiled alias.
             let resolved_sigil = if attr_sigil == '%'
                 || self
-                    .collect_class_attributes(&class_name.resolve())
+                    .types.collect_class_attributes(&class_name.resolve())
                     .iter()
                     .any(|attr| attr.name == attr_name && attr.sigil == '%')
             {
@@ -1550,7 +1499,7 @@ impl Interpreter {
                 None
             };
             let mut assigned_value = if method_args.is_empty() {
-                Self::normalize_rw_accessor_assignment(
+                crate::runtime::methods_mut::normalize_rw_accessor_assignment(
                     current,
                     value,
                     preserve_hash_entries,
@@ -1596,7 +1545,7 @@ impl Interpreter {
             if matches!(attr_sigil, '@' | '%')
                 && !detaches
                 && let Some(existing) = updated.get(&attr_name).cloned()
-                && Self::store_into_attr_container(&existing, &assigned_value)
+                && crate::runtime::methods_mut_rw_attr::store_into_attr_container(&existing, &assigned_value)
             {
                 return Ok(assigned_value);
             }
@@ -1644,7 +1593,7 @@ impl Interpreter {
         // the invocant's backing array storage element. The index is a literal
         // or a positional parameter of the method.
         if attributes.contains_key(crate::symbol::wk::array_storage())
-            && let Some((index_expr, is_pos)) = Self::rw_method_self_index_target(&method_def.body)
+            && let Some((index_expr, is_pos)) = crate::runtime::methods_mut_rw_attr::rw_method_self_index_target(&method_def.body)
         {
             let idx_val = match &index_expr {
                 Expr::Literal(v) => v.to_value().clone(),
@@ -1730,7 +1679,7 @@ impl Interpreter {
         // half of the same lvalue return, which already does this.
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let method_result = self.call_method_with_values(target.clone(), method, method_args);
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         let method_result = method_result?;
         if matches!(method_result.view(), ValueView::Proxy { .. }) {
@@ -1761,11 +1710,6 @@ impl Interpreter {
         )))
     }
 
-    /// The variable name (with sigil) a target expression assigns through, or
-    /// `None` for a non-variable target. `%!hash` -> `Some("%!hash")`.
-    fn expr_lvalue_var_name(expr: &Expr) -> Option<String> {
-        expr.sigiled_var_name()
-    }
 
     /// Assign through an `is raw` container-accessor method whose body is a
     /// single `EXPR.AT-KEY(...)` / `EXPR.AT-POS(...)` call: bind the method's
@@ -1865,7 +1809,7 @@ impl Interpreter {
                 }
             }
         };
-        let inner_var = Self::expr_lvalue_var_name(inner_target);
+        let inner_var = expr_lvalue_var_name(inner_target);
         let recur = (|| {
             let inner_target_val = self.eval_block_value(&[Stmt::Expr((*inner_target).clone())])?;
             let mut inner_arg_vals = Vec::with_capacity(inner_args.len());
@@ -1886,21 +1830,84 @@ impl Interpreter {
         Ok(Some(recur?))
     }
 
-    /// Whether a store through `method_def`'s return is refused as
-    /// `X::Assignment::RO: method 'm' is not rw`: it is not rw-capable and
-    /// its body does not hand back an `@!`/`%!` attribute or `return-rw` one.
-    // Cost: O(b), b = statements of the method body.
-    pub(crate) fn method_refuses_lvalue_store(method_def: &MethodDef) -> bool {
-        let returns_rw_attr = Self::rw_method_attribute_target(&method_def.body)
-            .as_ref()
-            .is_some_and(|(_, sigil)| {
-                *sigil == '@'
-                    || *sigil == '%'
-                    || method_def
-                        .body
+}
+
+/// Whether an `ArrayKind` names a container whose elements can be assigned
+/// to. `List`/`ItemList` are raku's immutable list types: `my $l = (1, 2);
+/// $l.pairs[0].value = 3` raises "Cannot modify an immutable Int (1)",
+/// while the `Array` kinds write through (`my $l = [1, 2]` gives `[3 2]`).
+/// The Pair `.value` lvalue path uses this to decide whether an Array-valued
+/// pair may be assigned INTO; a `List` may not, and the write falls through
+/// to the read-only guard instead.
+pub(super) fn array_kind_is_mutable(kind: crate::value::ArrayKind) -> bool {
+    !matches!(
+        kind,
+        crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
+    )
+}
+
+/// The variable name (with sigil) a target expression assigns through, or
+/// `None` for a non-variable target. `%!hash` -> `Some("%!hash")`.
+fn expr_lvalue_var_name(expr: &Expr) -> Option<String> {
+    expr.sigiled_var_name()
+}
+
+/// Whether a store through `method_def`'s return is refused as
+/// `X::Assignment::RO: method 'm' is not rw`: it is not rw-capable and
+/// its body does not hand back an `@!`/`%!` attribute or `return-rw` one.
+// Cost: O(b), b = statements of the method body.
+pub(crate) fn method_refuses_lvalue_store(method_def: &MethodDef) -> bool {
+    let returns_rw_attr = crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(&method_def.body)
+        .as_ref()
+        .is_some_and(|(_, sigil)| {
+            *sigil == '@'
+                || *sigil == '%'
+                || method_def
+                    .body
+                    .iter()
+                    .any(crate::runtime::methods_mut_rw_attr::stmt_contains_return_rw_call)
+        });
+    !crate::runtime::Interpreter::method_is_rw_capable(method_def) && !returns_rw_attr
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether the role attribute backing a mixin override key
+    /// (`__mutsu_attr__{method}`) is declared `is rw`. Scans the mixin's
+    /// `__mutsu_role__*` entries for a role that declares the attribute; an
+    /// ad-hoc mixin with no declaring role stays writable (matching the
+    /// lenient ad-hoc branch of the Instance mixin path).
+    fn mixin_attr_is_rw(&self, mixins: &crate::value::MixinOverrides, method: &str) -> bool {
+        let mut found_attr = false;
+        for role_name in mixins
+            .keys()
+            .filter_map(|k| k.strip_prefix("__mutsu_role__"))
+        {
+            let base = role_name.split('[').next().unwrap_or(role_name);
+            for candidate in [role_name, base] {
+                for attr in self.collect_role_attributes_for_class(candidate) {
+                    if attr.name == method && attr.is_public {
+                        if attr.is_rw || attr.sigil == '@' || attr.sigil == '%' {
+                            return true;
+                        }
+                        found_attr = true;
+                    }
+                }
+            }
+        }
+        !found_attr
+    }
+
+    fn mixin_has_public_attr(&self, mixins: &crate::value::MixinOverrides, method: &str) -> bool {
+        mixins
+            .keys()
+            .filter_map(|key| key.strip_prefix("__mutsu_role__"))
+            .any(|role_name| {
+                let base = role_name.split('[').next().unwrap_or(role_name);
+                [role_name, base].iter().any(|candidate| {
+                    self.collect_role_attributes_for_class(candidate)
                         .iter()
-                        .any(Self::stmt_contains_return_rw_call)
-            });
-        !Self::method_is_rw_capable(method_def) && !returns_rw_attr
+                        .any(|attr| attr.name == method && attr.is_public)
+                })
+            })
     }
 }

@@ -19,7 +19,7 @@ impl Interpreter {
     pub(super) fn drop_foreign_global_main_candidates(&mut self, program_path: Option<Symbol>) -> Vec<Symbol> {
         // The routine table this check last found clean is still the one
         // installed: versions are never reused, so nothing was added since.
-        let version = self.routines().functions.version();
+        let version = self.types.routines().functions.version();
         if self.module.foreign_main_clean_version == Some(version) {
             return Vec::new();
         }
@@ -27,7 +27,7 @@ impl Interpreter {
         let mut keys = crate::qualified_tail_index::names_in_family("GLOBAL::MAIN");
         keys.push(main);
         let foreign: Vec<Symbol> = {
-            let reg = self.routines();
+            let reg = self.types.routines();
             keys.into_iter()
                 .filter(|key| {
                     reg.functions.get(key).is_some_and(|def| {
@@ -46,14 +46,17 @@ impl Interpreter {
                 functions.remove(key);
             }
         }
-        let version = self.routines().functions.version();
+        let version = self.types.routines().functions.version();
         self.module.foreign_main_clean_version = Some(version);
         foreign
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Remove a `proto MAIN` a module (not the program) declared from the
     /// `GLOBAL::MAIN` slot, for the same reason as
-    /// [`Self::drop_foreign_global_main_candidates`]: left behind, its body
+    /// [`crate::runtime::Interpreter::drop_foreign_global_main_candidates`]: left behind, its body
     /// ran in front of the program's own `sub MAIN` when the program ended
     /// (rakudoc's `t/01-cmd.t`, whose `run-test` sub does `use Rakudoc::CMD`).
     /// Returns the removed key.
@@ -72,7 +75,7 @@ impl Interpreter {
         if !foreign {
             return None;
         }
-        let mut routines = self.types.routines_mut();
+        let mut routines = self.routines_mut();
         routines.proto_functions_mut().remove(&main);
         let marker = main.resolve();
         routines.proto_subs_retain(|key| *key != marker);

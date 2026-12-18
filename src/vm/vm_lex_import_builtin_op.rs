@@ -21,30 +21,6 @@ use super::*;
 use crate::runtime::dispatch_state::LexicalOperatorScope;
 
 impl Interpreter {
-    /// Whether the operator site is known to run as built in: no import set
-    /// in the process binds an operator's candidates (#13906), or this site
-    /// already found the operator unbound under the current import-set
-    /// generation (#7817). A lookup under a built-in operator fallback answers
-    /// differently (`lexical_import_binding`), so it is never memoized.
-    // Cost: O(1), three atomic loads.
-    #[inline]
-    pub(super) fn lex_import_site_known_absent(
-        &self,
-        code: &CompiledCode,
-        chain_idx: u32,
-        name_idx: u32,
-    ) -> bool {
-        !crate::runtime::lexical_operator_import_flag::operator_import_possible()
-            || self.module.lexical_imports.read().operator_sets.is_empty()
-            || (self.module.builtin_op_fallback_depth == 0
-                && code.lex_import_sites.operator_absent(
-                    code.constants.len(),
-                    name_idx as usize,
-                    self.module.lexical_imports.generation(),
-                    chain_idx,
-                ))
-    }
-
     /// Run the op at `ip + 1` with the user candidates of the built-in
     /// operator `name_idx` that one of the import sets of chain `chain_idx`
     /// binds, or as it is when none binds them. Returns the ip after that op.
@@ -59,7 +35,10 @@ impl Interpreter {
         name_idx: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<usize, RuntimeError> {
-        if self.lex_import_site_known_absent(code, chain_idx, name_idx) {
+        if self
+            .module
+            .lex_import_site_known_absent(code, chain_idx, name_idx)
+        {
             return Ok(ip + 1);
         }
         let sites = code.constants.len();
@@ -72,7 +51,7 @@ impl Interpreter {
             .and_then(|chain| self.lexical_import_operator_binding(chain, name))
             .and_then(|binding| match binding {
                 crate::runtime::lexical_imports::LexicalImport::Code(value)
-                    if Self::is_builtin_operator_dispatcher(&value) =>
+                    if crate::runtime::lexical_imports::is_builtin_operator_dispatcher(&value) =>
                 {
                     Some(value)
                 }
@@ -95,7 +74,7 @@ impl Interpreter {
         // folds with the dispatcher itself, as one over a user operator does:
         // with the candidates merely in scope, the fold's native path never
         // asks them (`[**] 2, 3` stayed `8`, #17771).
-        if Self::dispatcher_shadows_core(&dispatcher)
+        if dispatcher_shadows_core(&dispatcher)
             && matches!(
                 code.ops.get(ip + 1),
                 Some(OpCode::Reduction(_) | OpCode::HyperOp { .. })
@@ -162,7 +141,7 @@ impl Interpreter {
         let name_sym = Symbol::intern(name);
         let dispatcher = match self.lexical_import_operator_binding(&chain, name_sym)? {
             crate::runtime::lexical_imports::LexicalImport::Code(value)
-                if Self::is_builtin_operator_dispatcher(&value) =>
+                if crate::runtime::lexical_imports::is_builtin_operator_dispatcher(&value) =>
             {
                 value
             }
@@ -180,14 +159,6 @@ impl Interpreter {
         result
     }
 
-    /// Whether `dispatcher`, a bound family of a built-in operator, replaces
-    /// the operator rather than adding to it (`with_proto_shadowing_core`).
-    // Cost: O(1).
-    fn dispatcher_shadows_core(dispatcher: &Value) -> bool {
-        matches!(dispatcher.view(), ValueView::Sub(data)
-            if data.env.contains_key_sym(crate::symbol::wk::multi_dispatch_proto_shadows_core()))
-    }
-
     /// Whether the family of the operator `name` that a lexical import or a
     /// `sub EXPORT` hook bound for the running code carries a user `proto`,
     /// which shadows the core routine's candidates.
@@ -195,13 +166,13 @@ impl Interpreter {
     pub(crate) fn imported_operator_family_shadows_core(&self, name: &str) -> bool {
         if self
             .lexical_operator_dispatcher(name)
-            .is_some_and(Self::dispatcher_shadows_core)
+            .is_some_and(dispatcher_shadows_core)
         {
             return true;
         }
         Symbol::lookup(name)
             .and_then(|sym| self.unit_visible_captured_family(sym))
-            .is_some_and(|family| Self::dispatcher_shadows_core(&family))
+            .is_some_and(|family| dispatcher_shadows_core(&family))
     }
 
     /// Whether [`Self::lexical_operator_dispatcher`] has an answer for `name`.
@@ -240,5 +211,39 @@ impl Interpreter {
             return Some(Err(self.multi_no_match_error(name, &args)));
         }
         Some(result)
+    }
+}
+
+/// Whether `dispatcher`, a bound family of a built-in operator, replaces
+/// the operator rather than adding to it (`with_proto_shadowing_core`).
+// Cost: O(1).
+fn dispatcher_shadows_core(dispatcher: &Value) -> bool {
+    matches!(dispatcher.view(), ValueView::Sub(data)
+        if data.env.contains_key_sym(crate::symbol::wk::multi_dispatch_proto_shadows_core()))
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Whether the operator site is known to run as built in: no import set
+    /// in the process binds an operator's candidates (#13906), or this site
+    /// already found the operator unbound under the current import-set
+    /// generation (#7817). A lookup under a built-in operator fallback answers
+    /// differently (`lexical_import_binding`), so it is never memoized.
+    // Cost: O(1), three atomic loads.
+    #[inline]
+    pub(super) fn lex_import_site_known_absent(
+        &self,
+        code: &CompiledCode,
+        chain_idx: u32,
+        name_idx: u32,
+    ) -> bool {
+        !crate::runtime::lexical_operator_import_flag::operator_import_possible()
+            || self.lexical_imports.read().operator_sets.is_empty()
+            || (self.builtin_op_fallback_depth == 0
+                && code.lex_import_sites.operator_absent(
+                    code.constants.len(),
+                    name_idx as usize,
+                    self.lexical_imports.generation(),
+                    chain_idx,
+                ))
     }
 }

@@ -1,14 +1,6 @@
 use super::*;
 
 impl Interpreter {
-    /// Shared replacement policy for `Str.encode` and builtin encoders.
-    pub(super) fn encoding_replacement(value: Option<&Value>) -> Option<String> {
-        match value.map(Value::view) {
-            Some(ValueView::Bool(false)) | None => None,
-            Some(ValueView::Bool(true)) => Some("?".to_string()),
-            _ => value.map(Value::to_string_value),
-        }
-    }
 
     /// Encode to a buffer whose element width matches the encoding's contract.
     // Cost: O(n + p + r), n = input bytes, p = replacement bytes, r = output bytes.
@@ -19,7 +11,7 @@ impl Interpreter {
         replacement: Option<&str>,
     ) -> Result<Value, RuntimeError> {
         let encoding = self
-            .find_encoding(encoding)
+            .io.find_encoding(encoding)
             .map(|e| e.name.as_str())
             .unwrap_or(encoding)
             .to_lowercase();
@@ -42,7 +34,7 @@ impl Interpreter {
         replacement: Option<&str>,
     ) -> Result<Vec<u8>, RuntimeError> {
         let encoding = self
-            .find_encoding(encoding_name)
+            .io.find_encoding(encoding_name)
             .map(|e| e.name.as_str())
             .unwrap_or(encoding_name)
             .to_lowercase();
@@ -87,12 +79,12 @@ impl Interpreter {
                         .collect());
                 }
                 _ => {
-                    if let Some(enc) = Self::lookup_encoding_rs_codec(&encoding) {
+                    if let Some(enc) = crate::runtime::methods_string_codec::lookup_encoding_rs_codec(&encoding) {
                         let mut result = Vec::new();
                         for ch in input.chars() {
                             let s = ch.to_string();
                             let (encoded, _enc, had_errors) = enc.encode(&s);
-                            if had_errors || !Self::char_is_encodable(ch, &encoded, enc) {
+                            if had_errors || !crate::runtime::methods_string_codec::char_is_encodable(ch, &encoded, enc) {
                                 result.extend_from_slice(&repl_encoded);
                             } else {
                                 result.extend_from_slice(&encoded);
@@ -106,26 +98,7 @@ impl Interpreter {
         self.encode_with_encoding(input, encoding_name)
     }
 
-    /// Raku's human-readable name for an encoding, used in encode error
-    /// messages (e.g. `ascii` -> `ASCII`, `windows-1252` -> `Windows-1252`).
-    fn encoding_display_name(enc: &str) -> String {
-        match enc {
-            "ascii" => "ASCII".to_string(),
-            "iso-8859-1" | "latin1" => "Latin-1".to_string(),
-            _ if enc.starts_with("windows-") => format!("Windows-{}", &enc["windows-".len()..]),
-            _ if enc.starts_with("utf") => enc.to_uppercase(),
-            _ => enc.to_string(),
-        }
-    }
 
-    /// The `X::AdHoc` message Raku raises when a codepoint cannot be encoded.
-    fn encode_codepoint_error(enc: &str, ch: char) -> RuntimeError {
-        RuntimeError::new(format!(
-            "Error encoding {} string: could not encode codepoint {}",
-            Self::encoding_display_name(enc),
-            ch as u32
-        ))
-    }
 
     // Cost: O(n + e), n = input bytes, e = encoding registry name bytes.
     pub(super) fn encode_with_encoding(
@@ -134,7 +107,7 @@ impl Interpreter {
         encoding_name: &str,
     ) -> Result<Vec<u8>, RuntimeError> {
         let encoding = self
-            .find_encoding(encoding_name)
+            .io.find_encoding(encoding_name)
             .map(|e| e.name.as_str())
             .unwrap_or(encoding_name)
             .to_lowercase();
@@ -152,7 +125,7 @@ impl Interpreter {
             "ascii" => {
                 for ch in input.chars() {
                     if (ch as u32) > 0x7F {
-                        return Err(Self::encode_codepoint_error("ascii", ch));
+                        return Err(encode_codepoint_error("ascii", ch));
                     }
                 }
                 Ok(input.bytes().collect())
@@ -160,7 +133,7 @@ impl Interpreter {
             "iso-8859-1" => {
                 for ch in input.chars() {
                     if (ch as u32) > 0xFF {
-                        return Err(Self::encode_codepoint_error("iso-8859-1", ch));
+                        return Err(encode_codepoint_error("iso-8859-1", ch));
                     }
                 }
                 Ok(input.chars().map(|c| c as u8).collect())
@@ -170,16 +143,16 @@ impl Interpreter {
             }
             "utf16be" | "utf-16be" => Ok(input.encode_utf16().flat_map(|u| u.to_be_bytes()).collect()),
             _ => {
-                if let Some(enc) = Self::lookup_encoding_rs_codec(&encoding) {
+                if let Some(enc) = crate::runtime::methods_string_codec::lookup_encoding_rs_codec(&encoding) {
                     for ch in input.chars() {
                         let s = ch.to_string();
                         let (encoded, _, had_errors) = enc.encode(&s);
-                        if had_errors || !Self::char_is_encodable(ch, &encoded, enc) {
-                            return Err(Self::encode_codepoint_error(&encoding, ch));
+                        if had_errors || !crate::runtime::methods_string_codec::char_is_encodable(ch, &encoded, enc) {
+                            return Err(encode_codepoint_error(&encoding, ch));
                         }
                     }
                     if matches!(encoding.as_str(), "windows-1251" | "windows-1252") {
-                        return Ok(Self::encode_single_byte_with_encoding_rs(input, enc));
+                        return Ok(crate::runtime::methods_string_codec::encode_single_byte_with_encoding_rs(input, enc));
                     }
                     let (encoded, _used_encoding, _had_errors) = enc.encode(input);
                     return Ok(encoded.into_owned());
@@ -189,28 +162,6 @@ impl Interpreter {
         }
     }
 
-    /// Strict ASCII decode: every byte must be <= 0x7F, otherwise Raku throws
-    /// `X::Str::Encode`-style "Will not decode invalid ASCII" rather than
-    /// silently substituting a replacement character.
-    /// Decode UTF-16 code units. Without a `replacement`, an unpaired surrogate
-    /// is malformed and throws (matching Rakudo, which strictly rejects invalid
-    /// UTF-16); with one, each invalid unit becomes the replacement string.
-    fn decode_utf16_units(
-        units: &[u16],
-        replacement: Option<&str>,
-    ) -> Result<String, RuntimeError> {
-        match replacement {
-            Some(repl) => Ok(char::decode_utf16(units.iter().copied())
-                .map(|r| r.map(String::from).unwrap_or_else(|_| repl.to_string()))
-                .collect()),
-            None => char::decode_utf16(units.iter().copied())
-                .map(|r| r.map_err(|_| ()))
-                .collect::<Result<String, ()>>()
-                .map_err(|()| {
-                    RuntimeError::new("Malformed UTF-16 string: unpaired surrogate (line 1)")
-                }),
-        }
-    }
 
     /// Decode `bytes` for an IO read, a socket, a `Proc` or `.decode`: the
     /// label is first resolved through the user encoding registry, then decoded
@@ -226,7 +177,7 @@ impl Interpreter {
         encoding_name: &str,
     ) -> Result<String, RuntimeError> {
         let encoding = self
-            .find_encoding(encoding_name)
+            .io.find_encoding(encoding_name)
             .map(|e| e.name.as_str())
             .unwrap_or(encoding_name)
             .to_lowercase();
@@ -235,7 +186,7 @@ impl Interpreter {
         }
         // A label the builtin table does not know: an encoding_rs codec, else
         // lossy UTF-8 (an IO handle opened with an unrecognised name).
-        if let Some(enc) = Self::lookup_encoding_rs_codec(&encoding) {
+        if let Some(enc) = crate::runtime::methods_string_codec::lookup_encoding_rs_codec(&encoding) {
             let (decoded, _used_encoding, _had_errors) = enc.decode(bytes);
             return Ok(crate::grapheme_break::escape_literal_marker_owned(crate::builtins::nfc(
                 decoded.into_owned(),
@@ -261,7 +212,7 @@ impl Interpreter {
             return self.decode_with_encoding(bytes, encoding_name);
         };
         let c8 = self
-            .find_encoding(encoding_name)
+            .io.find_encoding(encoding_name)
             .map_or(encoding_name, |e| e.name.as_str())
             .eq_ignore_ascii_case("utf8-c8");
         // utf8-c8 escapes its own valid codepoints beside its synthetics;
@@ -283,7 +234,7 @@ impl Interpreter {
     ) -> Result<String, RuntimeError> {
         let replacement = Some(repl);
         let encoding = self
-            .find_encoding(encoding_name)
+            .io.find_encoding(encoding_name)
             .map(|e| e.name.as_str())
             .unwrap_or(encoding_name)
             .to_lowercase();
@@ -326,7 +277,7 @@ impl Interpreter {
                         }
                     })
                     .collect();
-                Self::decode_utf16_units(&units, replacement)
+                decode_utf16_units(&units, replacement)
             }
             "utf-16le" | "utf16le" => {
                 if !bytes.len().is_multiple_of(2) {
@@ -340,7 +291,7 @@ impl Interpreter {
                     .iter()
                     .map(|&c| u16::from_le_bytes(c))
                     .collect();
-                Self::decode_utf16_units(&units, replacement)
+                decode_utf16_units(&units, replacement)
             }
             "utf-16be" | "utf16be" => {
                 if !bytes.len().is_multiple_of(2) {
@@ -354,18 +305,71 @@ impl Interpreter {
                     .iter()
                     .map(|&c| u16::from_be_bytes(c))
                     .collect();
-                Self::decode_utf16_units(&units, replacement)
+                decode_utf16_units(&units, replacement)
             }
             "utf-8" | "utf8" => match std::str::from_utf8(bytes) {
                 Ok(s) => Ok(s.strip_prefix('\u{FEFF}').unwrap_or(s).to_string()),
-                Err(_) => Ok(Self::decode_utf8_with_replacement(bytes, repl)),
+                Err(_) => Ok(crate::runtime::methods_string_codec::decode_utf8_with_replacement(bytes, repl)),
             },
             _ => {
-                if let Some(enc) = Self::lookup_encoding_rs_codec(&encoding) {
+                if let Some(enc) = crate::runtime::methods_string_codec::lookup_encoding_rs_codec(&encoding) {
                     return Self::decode_encoding_rs(enc, bytes, replacement);
                 }
                 Ok(String::from_utf8_lossy(bytes).into_owned())
             }
         }
+    }
+}
+
+/// Shared replacement policy for `Str.encode` and builtin encoders.
+pub(super) fn encoding_replacement(value: Option<&Value>) -> Option<String> {
+    match value.map(Value::view) {
+        Some(ValueView::Bool(false)) | None => None,
+        Some(ValueView::Bool(true)) => Some("?".to_string()),
+        _ => value.map(Value::to_string_value),
+    }
+}
+
+/// Raku's human-readable name for an encoding, used in encode error
+/// messages (e.g. `ascii` -> `ASCII`, `windows-1252` -> `Windows-1252`).
+fn encoding_display_name(enc: &str) -> String {
+    match enc {
+        "ascii" => "ASCII".to_string(),
+        "iso-8859-1" | "latin1" => "Latin-1".to_string(),
+        _ if enc.starts_with("windows-") => format!("Windows-{}", &enc["windows-".len()..]),
+        _ if enc.starts_with("utf") => enc.to_uppercase(),
+        _ => enc.to_string(),
+    }
+}
+
+/// The `X::AdHoc` message Raku raises when a codepoint cannot be encoded.
+fn encode_codepoint_error(enc: &str, ch: char) -> RuntimeError {
+    RuntimeError::new(format!(
+        "Error encoding {} string: could not encode codepoint {}",
+        encoding_display_name(enc),
+        ch as u32
+    ))
+}
+
+/// Strict ASCII decode: every byte must be <= 0x7F, otherwise Raku throws
+/// `X::Str::Encode`-style "Will not decode invalid ASCII" rather than
+/// silently substituting a replacement character.
+/// Decode UTF-16 code units. Without a `replacement`, an unpaired surrogate
+/// is malformed and throws (matching Rakudo, which strictly rejects invalid
+/// UTF-16); with one, each invalid unit becomes the replacement string.
+fn decode_utf16_units(
+    units: &[u16],
+    replacement: Option<&str>,
+) -> Result<String, RuntimeError> {
+    match replacement {
+        Some(repl) => Ok(char::decode_utf16(units.iter().copied())
+            .map(|r| r.map(String::from).unwrap_or_else(|_| repl.to_string()))
+            .collect()),
+        None => char::decode_utf16(units.iter().copied())
+            .map(|r| r.map_err(|_| ()))
+            .collect::<Result<String, ()>>()
+            .map_err(|()| {
+                RuntimeError::new("Malformed UTF-16 string: unpaired surrogate (line 1)")
+            }),
     }
 }

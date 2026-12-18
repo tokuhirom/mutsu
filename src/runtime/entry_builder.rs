@@ -33,12 +33,12 @@ impl Interpreter {
         let mut interpreter = Interpreter::new();
         match entry {
             Entry::Program => {
-                interpreter.set_immediate_stdout(true);
+                interpreter.io.set_immediate_stdout(true);
                 interpreter.control.adopt_worker_exits();
             }
             Entry::Repl => {
                 interpreter.set_program_path("<repl>");
-                interpreter.set_immediate_stdout(true);
+                interpreter.io.set_immediate_stdout(true);
             }
             Entry::ReplSession => interpreter.set_program_path("<repl>"),
             Entry::DocInit | Entry::Library => {}

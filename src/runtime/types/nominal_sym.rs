@@ -16,7 +16,7 @@ impl Interpreter {
     // Cost: O(|constraint|) for a plain spelling (one env probe, at most two
     // registry probes); otherwise as `nominal_type_object_name_for_constraint`.
     pub(crate) fn nominal_type_object_sym_for_constraint(&self, constraint: &str) -> Symbol {
-        if Self::is_plain_type_name_spelling(constraint) {
+        if is_plain_type_name_spelling(constraint) {
             let sym = Symbol::intern(constraint);
             let rebound = crate::symbol::maybe_env_key(sym)
                 && matches!(
@@ -26,37 +26,38 @@ impl Interpreter {
             let reanchored = !crate::qualified::is_qualified(sym)
                 && !self.has_type_direct(constraint)
                 && !Self::is_builtin_type(constraint);
-            if !rebound && !reanchored && !self.is_subset_type_name(constraint) {
+            if !rebound && !reanchored && !self.types.is_subset_type_name(constraint) {
                 return sym;
             }
         }
         Symbol::intern(&self.nominal_type_object_name_for_constraint(constraint))
     }
 
-    /// Identifier characters and `::` separators only, not starting with
-    /// `::` (a type capture) or `CORE::` (a pin the general function strips).
-    // Cost: O(|name|).
-    fn is_plain_type_name_spelling(name: &str) -> bool {
-        let bytes = name.as_bytes();
-        if bytes.is_empty() || name.starts_with("CORE::") {
-            return false;
-        }
-        let mut i = 0;
-        while i < bytes.len() {
-            let b = bytes[i];
-            if b == b':' {
-                if i == 0 || bytes.get(i + 1) != Some(&b':') || i + 2 >= bytes.len() {
-                    return false;
-                }
-                i += 2;
-                continue;
-            }
-            if !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'\'' || b >= 0x80)
-            {
+}
+
+/// Identifier characters and `::` separators only, not starting with
+/// `::` (a type capture) or `CORE::` (a pin the general function strips).
+// Cost: O(|name|).
+fn is_plain_type_name_spelling(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || name.starts_with("CORE::") {
+        return false;
+    }
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b':' {
+            if i == 0 || bytes.get(i + 1) != Some(&b':') || i + 2 >= bytes.len() {
                 return false;
             }
-            i += 1;
+            i += 2;
+            continue;
         }
-        true
+        if !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'\'' || b >= 0x80)
+        {
+            return false;
+        }
+        i += 1;
     }
+    true
 }

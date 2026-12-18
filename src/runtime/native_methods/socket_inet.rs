@@ -14,6 +14,81 @@ fn inet_handle(attributes: &AttrMap) -> Result<usize, RuntimeError> {
 /// The methods of an `IO::Socket::INET`, each the handler of one row
 /// (ADR-11276 §9.158).
 impl Interpreter {
+
+
+
+
+    /// `write($buf)`: send the bytes.
+    // Cost: O(n), n = bytes sent.
+    pub(crate) fn inet_write(&mut self, attributes: &AttrMap, args: &[Value]) -> Result<Value, RuntimeError> {
+        let id = inet_handle(attributes)?;
+        let buf_data = if let Some(arg) = args.first() {
+            crate::runtime::native_methods::socket_helpers::extract_bytes(arg)
+                .ok_or_else(|| RuntimeError::new("write expects a Buf argument"))?
+        } else {
+            return Err(RuntimeError::new("write expects a Buf argument"));
+        };
+        let handle = self
+            .io.io_handles()
+            .get(id)
+            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
+        let mut guard = io_handles::write(&handle);
+        let state = &mut *guard;
+        if let Some(ref mut stream) = state.socket {
+            use std::io::Write;
+            stream
+                .write_all(&buf_data)
+                .map_err(|e| RuntimeError::new(format!("write failed: {}", e)))?;
+            stream
+                .flush()
+                .map_err(|e| RuntimeError::new(format!("flush failed: {}", e)))?;
+            Ok(Value::TRUE)
+        } else {
+            Err(RuntimeError::new("Socket not connected"))
+        }
+    
+    }
+
+    /// `recv($limit?, :bin)`.
+    // Cost: O(n), n = bytes received.
+    pub(crate) fn inet_recv(&mut self, attributes: &AttrMap, args: &[Value]) -> Result<Value, RuntimeError> {
+        let id = inet_handle(attributes)?;
+        // Check for :bin named arg
+        let mut bin_mode = false;
+        let mut max_chars: Option<usize> = None;
+        for arg in args {
+            match arg.view() {
+                ValueView::Int(n) => max_chars = Some(n as usize),
+                ValueView::Pair(key, value) if key.as_str() == "bin" => {
+                    bin_mode = value.truthy();
+                }
+                _ => {}
+            }
+        }
+        self.socket_recv(id, max_chars, bin_mode)
+    
+    }
+
+    /// `read($bytes)`.
+    // Cost: O(n), n = bytes read.
+    pub(crate) fn inet_read(&mut self, attributes: &AttrMap, args: &[Value]) -> Result<Value, RuntimeError> {
+        let id = inet_handle(attributes)?;
+        let nbytes = args
+            .first()
+            .map(|v| match v.view() {
+                ValueView::Int(i) => i as usize,
+                _ => 0,
+            })
+            .unwrap_or(0);
+        self.socket_read_bytes(id, nbytes)
+    
+    }
+
+
+
+}
+
+impl crate::runtime::io_state::IoState {
     /// `getpeername`: the peer address of a connected socket.
     // Cost: O(1).
     pub(crate) fn inet_getpeername(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
@@ -78,7 +153,7 @@ impl Interpreter {
             target: super::super::IoHandleTarget::Socket,
             mode: super::super::IoHandleMode::ReadWrite,
             path: None,
-            line_separators: self.io.default_line_separators(),
+            line_separators: self.default_line_separators(),
             line_chomp: true,
             encoding: "utf-8".to_string(),
             file: None,
@@ -98,7 +173,7 @@ impl Interpreter {
             close_on_exhaust: false,
             seq_reader: None,
         };
-        let new_id = self.io.insert_handle_state(state);
+        let new_id = self.insert_handle_state(state);
         let mut attrs = HashMap::new();
         attrs.insert("handle".to_string(), Value::int(new_id as i64));
         Ok(Value::make_instance(
@@ -137,72 +212,6 @@ impl Interpreter {
         } else {
             Err(RuntimeError::new("Socket not connected"))
         }
-    
-    }
-
-    /// `write($buf)`: send the bytes.
-    // Cost: O(n), n = bytes sent.
-    pub(crate) fn inet_write(&mut self, attributes: &AttrMap, args: &[Value]) -> Result<Value, RuntimeError> {
-        let id = inet_handle(attributes)?;
-        let buf_data = if let Some(arg) = args.first() {
-            Self::extract_bytes(arg)
-                .ok_or_else(|| RuntimeError::new("write expects a Buf argument"))?
-        } else {
-            return Err(RuntimeError::new("write expects a Buf argument"));
-        };
-        let handle = self
-            .io_handles()
-            .get(id)
-            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
-        let mut guard = io_handles::write(&handle);
-        let state = &mut *guard;
-        if let Some(ref mut stream) = state.socket {
-            use std::io::Write;
-            stream
-                .write_all(&buf_data)
-                .map_err(|e| RuntimeError::new(format!("write failed: {}", e)))?;
-            stream
-                .flush()
-                .map_err(|e| RuntimeError::new(format!("flush failed: {}", e)))?;
-            Ok(Value::TRUE)
-        } else {
-            Err(RuntimeError::new("Socket not connected"))
-        }
-    
-    }
-
-    /// `recv($limit?, :bin)`.
-    // Cost: O(n), n = bytes received.
-    pub(crate) fn inet_recv(&mut self, attributes: &AttrMap, args: &[Value]) -> Result<Value, RuntimeError> {
-        let id = inet_handle(attributes)?;
-        // Check for :bin named arg
-        let mut bin_mode = false;
-        let mut max_chars: Option<usize> = None;
-        for arg in args {
-            match arg.view() {
-                ValueView::Int(n) => max_chars = Some(n as usize),
-                ValueView::Pair(key, value) if key.as_str() == "bin" => {
-                    bin_mode = value.truthy();
-                }
-                _ => {}
-            }
-        }
-        self.socket_recv(id, max_chars, bin_mode)
-    
-    }
-
-    /// `read($bytes)`.
-    // Cost: O(n), n = bytes read.
-    pub(crate) fn inet_read(&mut self, attributes: &AttrMap, args: &[Value]) -> Result<Value, RuntimeError> {
-        let id = inet_handle(attributes)?;
-        let nbytes = args
-            .first()
-            .map(|v| match v.view() {
-                ValueView::Int(i) => i as usize,
-                _ => 0,
-            })
-            .unwrap_or(0);
-        self.socket_read_bytes(id, nbytes)
     
     }
 

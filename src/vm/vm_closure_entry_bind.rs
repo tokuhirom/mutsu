@@ -62,6 +62,7 @@ impl Interpreter {
             return false;
         }
         let sources = self
+            .dispatch
             .pending_call_arg_sources()
             .filter(|sources| sources.len() == args.len());
         for (i, (param, arg)) in params.iter().zip(args).enumerate() {
@@ -87,7 +88,7 @@ impl Interpreter {
                     if from_variable
                         && (raw
                             || matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
-                            || !Self::entry_source_untyped(arg))
+                            || !entry_source_untyped(arg))
                     {
                         return false;
                     }
@@ -121,10 +122,10 @@ impl Interpreter {
 
         // The one-shot channels the general binder consumes on every call
         // (see `closure_light_def_bind`).
-        self.discard_pending_call_arg_sources();
+        self.dispatch.discard_pending_call_arg_sources();
         self.dispatch.call_arg_source_slots.clear();
 
-        if Self::call_owns_args_array(data) {
+        if crate::vm::vm_closure_light_bind::call_owns_args_array(data) {
             let plain: Vec<Value> = args.iter().map(|a| a.unwrap_varref().clone()).collect();
             self.env_mut()
                 .insert_sym(crate::symbol::wk::positional_slurpy(), Value::array(plain));
@@ -140,7 +141,7 @@ impl Interpreter {
                     } else {
                         ScalarParamBind::Itemize
                     };
-                    let val = Self::apply_scalar_param_bind(bind, arg);
+                    let val = crate::vm::vm_scalar_param_bind::apply_scalar_param_bind(bind, arg);
                     if matches!(
                         val.view(),
                         ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
@@ -149,11 +150,14 @@ impl Interpreter {
                             .insert(format!("&{}", param.name), val.clone());
                     }
                     self.env_mut().insert_sym_noting(param.storage, val);
-                    if Self::env_type_constraint_seen_for(param.storage) {
-                        self.env_mut()
-                            .remove_sym(Self::type_meta_key_for_sym(param.storage));
+                    if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(param.storage)
+                    {
+                        self.env_mut().remove_sym(
+                            crate::runtime::runtime_var_meta::type_meta_key_for_sym(param.storage),
+                        );
                     }
-                    self.mark_readonly_sym_with(param.storage, readonly);
+                    self.lexicals
+                        .mark_readonly_sym_with(param.storage, readonly);
                 }
                 EntryParamKind::Sigilless {
                     alias_key,
@@ -171,23 +175,25 @@ impl Interpreter {
                     env.remove_sym(alias_key);
                     env.insert_sym_noting(readonly_key, Value::TRUE);
                     env.insert_sym_noting(param.storage, val);
-                    if Self::env_type_constraint_seen_for(param.storage) {
-                        self.env_mut()
-                            .remove_sym(Self::type_meta_key_for_sym(param.storage));
+                    if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(param.storage)
+                    {
+                        self.env_mut().remove_sym(
+                            crate::runtime::runtime_var_meta::type_meta_key_for_sym(param.storage),
+                        );
                     }
                 }
             }
         }
         true
     }
+}
 
-    /// Whether a caller variable handed to a plain `$` parameter carries no
-    /// type constraint the parameter would take over.
-    // Cost: O(1).
-    fn entry_source_untyped(arg: &Value) -> bool {
-        match arg.varref_declared() {
-            Some(crate::value::VarRefDeclared::Resolved(declared)) => declared.is_none(),
-            _ => !Self::env_type_constraint_seen(),
-        }
+/// Whether a caller variable handed to a plain `$` parameter carries no
+/// type constraint the parameter would take over.
+// Cost: O(1).
+fn entry_source_untyped(arg: &Value) -> bool {
+    match arg.varref_declared() {
+        Some(crate::value::VarRefDeclared::Resolved(declared)) => declared.is_none(),
+        _ => !crate::runtime::runtime_var_meta::env_type_constraint_seen(),
     }
 }

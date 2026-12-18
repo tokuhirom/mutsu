@@ -23,36 +23,35 @@ multi sub trait_mod:<is>(Routine:D \r, :$export!, :$SYMBOL) is export {
 }
 "#;
 
-impl Interpreter {
-    /// Prepend [`TRAIT_MOD_IS_EXPORT_PRELUDE`] to a compunit that calls
-    /// `trait_mod:<is>` with an `:export(...)` argument itself.
-    ///
-    /// Gated like [`Interpreter::inject_trait_mod_is_default_prelude`], and for
-    /// the same reason: adding a candidate at all turns `trait_mod:<is>` into
-    /// a multi-candidate routine, which changes how a file that merely
-    /// declares or re-exports its own handler resolves `&trait_mod:<is>`. The
-    /// `:export(` call-site spelling is what a re-dispatch to CORE's
-    /// candidate writes; a declaration's own `is export(...)` never needs it,
-    /// because mutsu applies that natively.
-    pub(super) fn inject_trait_mod_is_export_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-        if !source.contains("trait_mod:<is>") || !source.contains(":export(") {
-            return;
-        }
-        use std::sync::OnceLock;
-        static TRAIT_MOD_IS_EXPORT_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
-        let prelude = TRAIT_MOD_IS_EXPORT_STMTS.get_or_init(|| {
-            let mut stmts =
-                crate::runtime::prelude_source::parse_prelude_source(TRAIT_MOD_IS_EXPORT_PRELUDE)
-                    .map(|(s, _)| s)
-                    .unwrap_or_default();
-            Self::mark_prelude_subs(&mut stmts);
-            stmts
-        });
-        if prelude.is_empty() {
-            return;
-        }
-        let mut combined = prelude.clone();
-        combined.append(stmts);
-        *stmts = combined;
+
+/// Prepend [`TRAIT_MOD_IS_EXPORT_PRELUDE`] to a compunit that calls
+/// `trait_mod:<is>` with an `:export(...)` argument itself.
+///
+/// Gated like [`crate::runtime::run_prelude::inject_trait_mod_is_default_prelude`], and for
+/// the same reason: adding a candidate at all turns `trait_mod:<is>` into
+/// a multi-candidate routine, which changes how a file that merely
+/// declares or re-exports its own handler resolves `&trait_mod:<is>`. The
+/// `:export(` call-site spelling is what a re-dispatch to CORE's
+/// candidate writes; a declaration's own `is export(...)` never needs it,
+/// because mutsu applies that natively.
+pub(super) fn inject_trait_mod_is_export_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
+    if !source.contains("trait_mod:<is>") || !source.contains(":export(") {
+        return;
     }
+    use std::sync::OnceLock;
+    static TRAIT_MOD_IS_EXPORT_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+    let prelude = TRAIT_MOD_IS_EXPORT_STMTS.get_or_init(|| {
+        let mut stmts =
+            crate::runtime::prelude_source::parse_prelude_source(TRAIT_MOD_IS_EXPORT_PRELUDE)
+                .map(|(s, _)| s)
+                .unwrap_or_default();
+        crate::runtime::run_prelude::mark_prelude_subs(&mut stmts);
+        stmts
+    });
+    if prelude.is_empty() {
+        return;
+    }
+    let mut combined = prelude.clone();
+    combined.append(stmts);
+    *stmts = combined;
 }

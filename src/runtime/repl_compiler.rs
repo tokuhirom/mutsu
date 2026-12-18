@@ -118,28 +118,15 @@ pub(crate) struct ReplCompilerState {
 
 impl Interpreter {
 
-    fn eval_context_id(value: &Value) -> Option<usize> {
-        match value.view() {
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if class_name == crate::sym!(CONTEXT_CLASS) => attributes
-                .as_map()
-                .get(CONTEXT_ID_ATTR)
-                .map(|v| crate::runtime::to_int(v) as usize),
-            _ => None,
-        }
-    }
 
     /// Register the `Perl6::Compiler` and `REPL` classes, once.
     pub(crate) fn ensure_repl_compiler_prelude(&mut self) -> Result<(), RuntimeError> {
-        if self.has_class("Perl6::Compiler") {
+        if self.types.has_class("Perl6::Compiler") {
             return Ok(());
         }
         // The core `REPL` class is skipped when the program declared its own
         // `REPL` (a `role REPL` in the REPL distribution): that name is theirs.
-        let own_repl = self.has_class("REPL") || self.registry().roles.contains_key("REPL");
+        let own_repl = self.types.has_class("REPL") || self.types.registry().roles.contains_key("REPL");
         let sources: &[&str] = if own_repl {
             &[REPL_COMPILER_PRELUDE]
         } else {
@@ -236,7 +223,7 @@ impl Interpreter {
             .first()
             .map(|v| v.to_string_value())
             .unwrap_or_default();
-        let outer = args.get(1).and_then(Self::eval_context_id);
+        let outer = args.get(1).and_then(eval_context_id);
         let saver = args.get(2).cloned().unwrap_or(Value::NIL);
         // The compiler's `parsegrammar`: the language the unit is parsed in.
         let slangs = args
@@ -297,7 +284,7 @@ impl Interpreter {
             self.install_context_routines(ctx);
         }
         let base = (
-            Arc::clone(&self.routines().functions),
+            Arc::clone(&self.types.routines().functions),
             Arc::clone(&self.dispatch.user_declared_infix_ops),
         );
         let saved_base = self.eval.repl_compiler.capture_base.replace(base);
@@ -426,7 +413,7 @@ impl Interpreter {
             return;
         };
         let routines: Vec<(Symbol, Arc<FunctionDef>)> = self
-            .routines()
+            .types.routines()
             .functions
             .iter_materialized()
             .filter(|(key, def)| {
@@ -457,6 +444,20 @@ impl Interpreter {
             routines,
             infix_ops,
         });
+    }
+}
+
+fn eval_context_id(value: &Value) -> Option<usize> {
+    match value.view() {
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if class_name == crate::sym!(CONTEXT_CLASS) => attributes
+            .as_map()
+            .get(CONTEXT_ID_ATTR)
+            .map(|v| crate::runtime::to_int(v) as usize),
+        _ => None,
     }
 }
 

@@ -55,7 +55,7 @@ impl Interpreter {
                 let fh = args.first().cloned().unwrap_or(Value::NIL);
                 let size = args
                     .get(1)
-                    .and_then(Self::parse_out_buffer_size)
+                    .and_then(crate::runtime::handle_io::parse_out_buffer_size)
                     .unwrap_or(0);
                 match self.with_handle_mut(&fh, |state| state.out_buffer_setting(Some(Some(size))))
                 {
@@ -68,13 +68,13 @@ impl Interpreter {
             // the epoch (MoarVM's `time`, which replaced the older float-valued
             // `time_n`).
             // Cost: O(1).
-            "time" => Ok(Value::int(Self::epoch_nanos())),
+            "time" => Ok(Value::int(epoch_nanos())),
 
             // nqp::time_i / nqp::time_n — the wall clock as whole seconds
             // (int) and as fractional seconds (num) since the epoch.
             // Cost: O(1).
-            "time_i" => Ok(Value::int(Self::epoch_nanos().div_euclid(1_000_000_000))),
-            "time_n" => Ok(Value::num(Self::epoch_nanos() as f64 / 1e9)),
+            "time_i" => Ok(Value::int(epoch_nanos().div_euclid(1_000_000_000))),
+            "time_n" => Ok(Value::num(epoch_nanos() as f64 / 1e9)),
 
             // nqp::eqaddr($a, $b) — object identity as an int 0/1: the same
             // object, never a `.WHICH` comparison (`values_same_object`).
@@ -135,7 +135,7 @@ impl Interpreter {
                 {
                     return Some(Ok(Value::str(joined)));
                 }
-                let parts = args.get(1).map(Self::nqp_list_strings).unwrap_or_default();
+                let parts = args.get(1).map(nqp_list_strings).unwrap_or_default();
                 Ok(Value::str(crate::builtins::str_prim::join(&parts, &sep)))
             }
             // Cost: O(n * m), n = chars of $str, m = chars of $sep (grapheme-boundary hits only, str_prim::split); plus O(k) values produced.
@@ -317,7 +317,7 @@ impl Interpreter {
             // plus the wait for the lock.
             "lock" => {
                 let lock = args.first().cloned().unwrap_or(Value::NIL);
-                if let Some(attrs) = Self::nqp_lock_attrs(&lock) {
+                if let Some(attrs) = nqp_lock_attrs(&lock) {
                     return Some(self.lock_lock(&attrs));
                 }
                 self.call_method_with_values(lock, "lock", Vec::new())
@@ -325,8 +325,8 @@ impl Interpreter {
             // Cost: O(a), as `lock` above.
             "unlock" => {
                 let lock = args.first().cloned().unwrap_or(Value::NIL);
-                if let Some(attrs) = Self::nqp_lock_attrs(&lock) {
-                    return Some(self.lock_unlock(&attrs));
+                if let Some(attrs) = nqp_lock_attrs(&lock) {
+                    return Some(self.threads.lock_unlock(&attrs));
                 }
                 self.call_method_with_values(lock, "unlock", Vec::new())
             }
@@ -419,16 +419,13 @@ impl Interpreter {
         })
     }
 
-    fn epoch_nanos() -> i64 {
-        crate::builtins::epoch_nanos()
-    }
 
     /// The process-level handle for one of the standard streams: the handle
     /// registered by `init_io_environment`, found by target rather than by the
     /// `$*OUT`/`$*ERR`/`$*IN` dynamic variables (which a caller may have
     /// rebound). Lowest id wins, so it is the one created at startup.
     pub(super) fn std_handle(&mut self, target: IoHandleTarget) -> Value {
-        let existing = self.io_handles().std_id(target);
+        let existing = self.io.io_handles().std_id(target);
         match existing {
             Some(id) => self.make_handle_instance(id),
             // No startup handle (a bare embedding of the interpreter): make one
@@ -443,30 +440,36 @@ impl Interpreter {
         }
     }
 
-    /// The elements of an nqp list as strings. nqp's `join` takes a VM list;
-    /// mutsu represents one as an ordinary `Array`/`List` value, and a single
-    /// non-list value counts as a one-element list.
-    /// A snapshot of `value`'s attributes when it is a lock object (a
-    /// `Lock`-family instance carrying its `lock-id`), for `nqp::lock` /
-    /// `nqp::unlock`. A snapshot, as the `Lock` rows take: acquiring may
-    /// block, and no attribute guard may be held across it.
-    // Cost: O(a), a = the instance's attributes.
-    fn nqp_lock_attrs(value: &Value) -> Option<crate::value::AttrMap> {
-        let value = value.deref_container();
-        match value.view() {
-            ValueView::Instance { attributes, .. } => {
-                let attrs = attributes.as_map();
-                attrs.contains_key("lock-id").then(|| attrs.clone())
-            }
-            _ => None,
-        }
-    }
 
-    fn nqp_list_strings(value: &Value) -> Vec<String> {
-        match value.view() {
-            ValueView::Array(items, _) => items.iter().map(|v| v.to_string_value()).collect(),
-            ValueView::Slip(items) => items.iter().map(|v| v.to_string_value()).collect(),
-            _ => vec![value.to_string_value()],
+}
+
+fn epoch_nanos() -> i64 {
+    crate::builtins::epoch_nanos()
+}
+
+/// The elements of an nqp list as strings. nqp's `join` takes a VM list;
+/// mutsu represents one as an ordinary `Array`/`List` value, and a single
+/// non-list value counts as a one-element list.
+/// A snapshot of `value`'s attributes when it is a lock object (a
+/// `Lock`-family instance carrying its `lock-id`), for `nqp::lock` /
+/// `nqp::unlock`. A snapshot, as the `Lock` rows take: acquiring may
+/// block, and no attribute guard may be held across it.
+// Cost: O(a), a = the instance's attributes.
+fn nqp_lock_attrs(value: &Value) -> Option<crate::value::AttrMap> {
+    let value = value.deref_container();
+    match value.view() {
+        ValueView::Instance { attributes, .. } => {
+            let attrs = attributes.as_map();
+            attrs.contains_key("lock-id").then(|| attrs.clone())
         }
+        _ => None,
+    }
+}
+
+fn nqp_list_strings(value: &Value) -> Vec<String> {
+    match value.view() {
+        ValueView::Array(items, _) => items.iter().map(|v| v.to_string_value()).collect(),
+        ValueView::Slip(items) => items.iter().map(|v| v.to_string_value()).collect(),
+        _ => vec![value.to_string_value()],
     }
 }

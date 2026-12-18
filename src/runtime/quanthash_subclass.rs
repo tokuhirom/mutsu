@@ -14,7 +14,7 @@
 //! ones) and the mutability: a `BagHash` subclass must be backed by a MUTABLE
 //! bag so `%b<a> = 5` works, while a `Bag` subclass keeps the immutable one so
 //! the same assignment still raises, exactly as
-//! [`Interpreter::positional_base_storage`] picks `List` over `Array`.
+//! [`crate::runtime::type_state::TypeState::positional_base_storage`] picks `List` over `Array`.
 
 use super::Interpreter;
 use crate::symbol::Symbol;
@@ -45,7 +45,7 @@ impl Interpreter {
         class_key: &str,
         seen: &mut Vec<String>,
     ) -> Option<&'static str> {
-        let (key, parents) = self.resolved_class_parents_for_quanthash(class_key)?;
+        let (key, parents) = self.types.resolved_class_parents_for_quanthash(class_key)?;
         if seen.contains(&key) {
             return None;
         }
@@ -53,7 +53,7 @@ impl Interpreter {
         for parent in &parents {
             // A user-declared parent is the shadowing case: recurse into ITS
             // own parents rather than reading its name as a builtin.
-            if self.resolved_class_parents_for_quanthash(parent).is_some() {
+            if self.types.resolved_class_parents_for_quanthash(parent).is_some() {
                 if let Some(found) = self.quanthash_base_kind_seen(parent, seen) {
                     return Some(found);
                 }
@@ -97,7 +97,7 @@ impl Interpreter {
         }
         // Pure class shape, memoized on a registered class's plan: the parent
         // walk costs more than the rest of a plain `.new` (#12917).
-        let base = if self.registry().classes.contains_key(class_key) {
+        let base = if self.types.registry().classes.contains_key(class_key) {
             let plan = self.native_ctor_plan(class_sym);
             match plan.quanthash_base.get() {
                 Some(base) => *base,

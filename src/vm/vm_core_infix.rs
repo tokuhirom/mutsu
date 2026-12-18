@@ -32,8 +32,12 @@ impl Interpreter {
         ) {
             return Ok(None);
         }
-        let left = self.fetch_proxy_for_store(Self::unwrap_var_ref_value(left.clone()))?;
-        let right = self.fetch_proxy_for_store(Self::unwrap_var_ref_value(right.clone()))?;
+        let left = self.fetch_proxy_for_store(crate::vm::vm_call_helpers::unwrap_var_ref_value(
+            left.clone(),
+        ))?;
+        let right = self.fetch_proxy_for_store(
+            crate::vm::vm_call_helpers::unwrap_var_ref_value(right.clone()),
+        )?;
         let direct = match name {
             "<=>" => Some(self.spaceship_values(left.clone(), right.clone())),
             "=~=" => Some(self.approx_eq_values(left.clone(), right.clone())),

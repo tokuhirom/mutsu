@@ -56,12 +56,12 @@ impl Interpreter {
         // the source keeps whatever it holds now, including a `:=` rebind
         // made inside the block.
         if let Some(entry) = pointy_entry_value
-            && Self::loop_var_unchanged(&current, entry)
+            && loop_var_unchanged(&current, entry)
         {
             return;
         }
         if let Some(orig) = self.get_env_with_main_alias(source)
-            && Self::loop_var_unchanged(&current, &orig)
+            && loop_var_unchanged(&current, &orig)
         {
             return;
         }
@@ -113,7 +113,7 @@ impl Interpreter {
         // autovivify a fresh Hash and destroy the whole `$cc`. `given %h<k>`
         // still writes back whenever `$_` was actually reassigned.
         if let Some(orig) = orig
-            && Self::loop_var_unchanged(&current, orig)
+            && loop_var_unchanged(&current, orig)
         {
             return;
         }
@@ -136,184 +136,18 @@ impl Interpreter {
         // unconditional `set_env` re-store below still clobbered `$cc` (via the
         // element/topic scope bookkeeping). Skip the whole writeback for such a
         // container; its elements were never assignable in the first place.
-        if !Self::is_writable_element_container(&cval) {
+        if !is_writable_element_container(&cval) {
             return;
         }
         // The element indices are already-resolved existing slots, so the
         // autoviv reservation cannot realistically fail; this writeback
         // teardown has no error channel, so discard the Result.
-        Self::assign_element_source_path(&mut cval, path, current);
+        assign_element_source_path(&mut cval, path, current);
         if is_attr {
             self.write_self_attr_cell(container, cval.clone());
         }
         self.set_env_with_main_alias(container, cval.clone());
         self.update_local_if_exists(code, container, &cval);
-    }
-
-    fn assign_element_source_path(target: &mut Value, path: &[(Value, bool)], value: Value) {
-        let Some((index, _positional)) = path.first() else {
-            return;
-        };
-        let key = Self::element_source_key(index);
-        if path.len() == 1 {
-            let _ = Self::assign_into_nested_container(target, &key, value);
-            return;
-        }
-        // A missing (or undefined) intermediate element autovivifies, shaped by
-        // the next subscript, like `%f<a>[0] = 7` does.
-        let existing = Self::read_element_source_child(target, index)
-            .filter(Self::is_writable_element_container);
-        let mut child = existing.unwrap_or_else(|| {
-            if path[1].1 {
-                Value::real_array(Vec::new())
-            } else {
-                Value::hash(crate::value::HashData::default())
-            }
-        });
-        // An intermediate element that is a shared `ContainerRef` cell (a
-        // binding cell left by `%h{$k} = ...` over a captured hash) is written
-        // THROUGH: the deeper store reaches the cell's content and the cell
-        // stays where it is. Storing the cell back under its own key placed it
-        // inside itself, a cyclic chain every later read recursed through until
-        // the stack overflowed (LLM::Graph's `with %!nodes{$n}<test-function>`).
-        if matches!(child.view(), ValueView::ContainerRef(_)) {
-            Self::assign_element_source_path(&mut child, &path[1..], value);
-            return;
-        }
-        Self::assign_element_source_path(&mut child, &path[1..], value);
-        let _ = Self::assign_into_nested_container(target, &key, child);
-    }
-
-    fn read_element_source_child(target: &Value, index: &Value) -> Option<Value> {
-        let target = target.deref_container();
-        let key = Self::element_source_key(index);
-        match target.view() {
-            ValueView::Hash(map) => map.get(&key).cloned(),
-            ValueView::Array(items, _) => key
-                .parse::<usize>()
-                .ok()
-                .and_then(|i| items.items().get(i).cloned()),
-            // A container reference should already be dereferenced above,
-            // but treating a residual cell as a missing child keeps an
-            // ill-shaped runtime value from becoming a Rust panic.
-            ValueView::ContainerRef(_) => None,
-            _ => None,
-        }
-    }
-
-    fn element_source_key(index: &Value) -> String {
-        match index.view() {
-            ValueView::Int(i) => i.to_string(),
-            ValueView::Str(s) => s.to_string(),
-            _ => index.to_string_value(),
-        }
-    }
-
-    /// Whether `v` is a container whose element can be assigned through the
-    /// `given $x<k>` / `given @a[i]` element-source writeback: a plain mutable
-    /// Array or Hash, or a `ContainerRef` cell wrapping one. A Match subcapture,
-    /// a type object, or any other `Instance` is read-only here.
-    fn is_writable_element_container(v: &Value) -> bool {
-        match v.view() {
-            ValueView::Array(..) | ValueView::Hash(..) => true,
-            ValueView::ContainerRef(cell) => {
-                let inner = cell.load();
-                Self::is_writable_element_container(&inner)
-            }
-            _ => false,
-        }
-    }
-
-    /// Whether the loop variable still holds the same binding as the source
-    /// element, so writing it back would be a no-op. Conservative: returns
-    /// `true` only when provably unchanged (same container `Arc`, so in-place
-    /// mutation already reached the source; or an equal immutable scalar).
-    /// Anything else returns `false` and falls through to the full writeback.
-    pub(super) fn loop_var_unchanged(current: &Value, source_elem: &Value) -> bool {
-        use std::sync::Arc;
-        match (current.view(), source_elem.view()) {
-            (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
-            (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
-            (ValueView::Str(a), ValueView::Str(b)) => Arc::ptr_eq(&a, &b) || *a == *b,
-            (ValueView::Int(a), ValueView::Int(b)) => a == b,
-            (ValueView::Num(a), ValueView::Num(b)) => a == b,
-            (ValueView::Bool(a), ValueView::Bool(b)) => a == b,
-            // Same instance object (same `Gc<InstanceAttrs>`): attribute
-            // mutations write through the shared cell, so the source element
-            // already observes them — the O(n) array rebuild would only re-store
-            // the identical handle. A rebound loop var (`$_ = Other.new`) holds
-            // a different Gc and still falls through to the writeback. Without
-            // this arm, a read-only `for @instances { .method }` cloned the
-            // whole backing array every iteration (O(n^2) — the dominant cost
-            // of bench-class's polymorphism loop).
-            (
-                ValueView::Instance {
-                    class_name: ca,
-                    attributes: a,
-                    id: ia,
-                },
-                ValueView::Instance {
-                    class_name: cb,
-                    attributes: b,
-                    id: ib,
-                },
-            ) => ca == cb && ia == ib && crate::gc::Gc::ptr_eq(&a, &b),
-            // Immutable-by-value variants: equal means the writeback is a no-op.
-            (ValueView::Package(a), ValueView::Package(b)) => a == b,
-            (ValueView::Rat(a, b), ValueView::Rat(c, d)) => a == c && b == d,
-            (
-                ValueView::Enum {
-                    enum_type: ta,
-                    key: ka,
-                    index: ia,
-                    ..
-                },
-                ValueView::Enum {
-                    enum_type: tb,
-                    key: kb,
-                    index: ib,
-                    ..
-                },
-            ) => ta == tb && ka == kb && ia == ib,
-            (ValueView::Nil, ValueView::Nil) => true,
-            // A `Pair` is a by-value variant, so the item vector holds a clone
-            // of the source element and there is no pointer identity to test —
-            // but equal key AND equal value means writing it back would store
-            // the same thing, exactly like the `Str`/`Int`/`Rat` arms above.
-            //
-            // Without this arm every read-only `for` over an array of `Pair`s
-            // rebuilt the whole backing `ArrayData` once per iteration (O(n²);
-            // measured at 1.87s for 8 000 elements against raku's flat 0.02s),
-            // AND — because `items_are_source_elements` consults this same
-            // predicate — the topic was never promoted to the element container
-            // in the first place, so ADR-0045's alias did not apply to a `Pair`
-            // element at all. This was the single largest surviving consumer of
-            // the writeback family: 137 808 of the 140 251 stores a slice-6
-            // sweep of the whole roast whitelist recorded.
-            //
-            // A body that rebinds the topic (`$_ = other-pair`) or mutates
-            // `.value` on the clone leaves the two unequal, so it still falls
-            // through to the full writeback.
-            (ValueView::Pair(ak, av), ValueView::Pair(bk, bv)) => ak == bk && av == bv,
-            (ValueView::ValuePair(ak, av), ValueView::ValuePair(bk, bv)) => ak == bk && av == bv,
-            // A shared `ContainerRef` element (the rw-alias cell `.grep` leaves
-            // in its source array, or a `:=`-bound element): mutations through
-            // the alias write through the cell itself, so the source element
-            // already observes them. The loop var holds either the same cell
-            // (Gc identity) or a dereferenced plain value — compare against the
-            // cell's current content in that case. Without these arms every
-            // iteration of a read-only `for` over a cell-holding array fell
-            // through to the O(n) source rebuild (O(n^2) overall; a 20k-element
-            // array took seconds instead of milliseconds).
-            (ValueView::ContainerRef(a), ValueView::ContainerRef(b)) => {
-                crate::gc::Gc::ptr_eq(&a, &b)
-            }
-            (_, ValueView::ContainerRef(cell)) => {
-                let inner = cell.load();
-                Self::loop_var_unchanged(current, &inner)
-            }
-            _ => false,
-        }
     }
 
     /// When iterating an immutable Mix/Set/Bag via `.values`/`.kv`/`.pairs` with
@@ -470,7 +304,7 @@ impl Interpreter {
                 crate::gc::Gc::as_ptr(&items) as usize,
             );
             if actual_idx >= items.len()
-                || Self::loop_var_unchanged(&current_topic, &items[actual_idx])
+                || loop_var_unchanged(&current_topic, &items[actual_idx])
                 // A Proxy element mediates its own STORE; replacing it with the
                 // topic (its FETCHed value on a read-only pass) would destroy
                 // the Proxy.
@@ -543,8 +377,11 @@ impl Interpreter {
         };
         // A multi-dimensional shaped array iterates its leaves (#14248).
         if kind == crate::value::ArrayKind::Shaped
-            && let Some(updated) =
-                Self::shaped_leaf_writeback(raw_source.as_ref(), actual_idx, &current_topic)
+            && let Some(updated) = crate::vm::vm_loop_writeback_shaped::shaped_leaf_writeback(
+                raw_source.as_ref(),
+                actual_idx,
+                &current_topic,
+            )
         {
             if let Some(updated_value) = updated {
                 self.write_back_container_source(
@@ -572,7 +409,7 @@ impl Interpreter {
         // making the loop O(n^2). When the value is the same (same container
         // Arc, so any in-place mutation is already visible in the source, or an
         // equal immutable scalar), the writeback is a no-op.
-        if Self::loop_var_unchanged(&current_topic, &items[actual_idx]) {
+        if loop_var_unchanged(&current_topic, &items[actual_idx]) {
             return;
         }
         // Clone the original ArrayData (carrying its element-type / declared-type
@@ -586,5 +423,169 @@ impl Interpreter {
         new_data.replace_elem_raw(actual_idx, current_topic);
         let updated_value = Value::array_with_kind(crate::gc::Gc::new(new_data), kind);
         self.write_back_container_source(code, source, source_slot, &raw_source, updated_value);
+    }
+}
+
+fn assign_element_source_path(target: &mut Value, path: &[(Value, bool)], value: Value) {
+    let Some((index, _positional)) = path.first() else {
+        return;
+    };
+    let key = element_source_key(index);
+    if path.len() == 1 {
+        let _ =
+            crate::vm::vm_var_assign_index_named::assign_into_nested_container(target, &key, value);
+        return;
+    }
+    // A missing (or undefined) intermediate element autovivifies, shaped by
+    // the next subscript, like `%f<a>[0] = 7` does.
+    let existing = read_element_source_child(target, index).filter(is_writable_element_container);
+    let mut child = existing.unwrap_or_else(|| {
+        if path[1].1 {
+            Value::real_array(Vec::new())
+        } else {
+            Value::hash(crate::value::HashData::default())
+        }
+    });
+    // An intermediate element that is a shared `ContainerRef` cell (a
+    // binding cell left by `%h{$k} = ...` over a captured hash) is written
+    // THROUGH: the deeper store reaches the cell's content and the cell
+    // stays where it is. Storing the cell back under its own key placed it
+    // inside itself, a cyclic chain every later read recursed through until
+    // the stack overflowed (LLM::Graph's `with %!nodes{$n}<test-function>`).
+    if matches!(child.view(), ValueView::ContainerRef(_)) {
+        assign_element_source_path(&mut child, &path[1..], value);
+        return;
+    }
+    assign_element_source_path(&mut child, &path[1..], value);
+    let _ = crate::vm::vm_var_assign_index_named::assign_into_nested_container(target, &key, child);
+}
+
+fn read_element_source_child(target: &Value, index: &Value) -> Option<Value> {
+    let target = target.deref_container();
+    let key = element_source_key(index);
+    match target.view() {
+        ValueView::Hash(map) => map.get(&key).cloned(),
+        ValueView::Array(items, _) => key
+            .parse::<usize>()
+            .ok()
+            .and_then(|i| items.items().get(i).cloned()),
+        // A container reference should already be dereferenced above,
+        // but treating a residual cell as a missing child keeps an
+        // ill-shaped runtime value from becoming a Rust panic.
+        ValueView::ContainerRef(_) => None,
+        _ => None,
+    }
+}
+
+fn element_source_key(index: &Value) -> String {
+    match index.view() {
+        ValueView::Int(i) => i.to_string(),
+        ValueView::Str(s) => s.to_string(),
+        _ => index.to_string_value(),
+    }
+}
+
+/// Whether `v` is a container whose element can be assigned through the
+/// `given $x<k>` / `given @a[i]` element-source writeback: a plain mutable
+/// Array or Hash, or a `ContainerRef` cell wrapping one. A Match subcapture,
+/// a type object, or any other `Instance` is read-only here.
+fn is_writable_element_container(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Array(..) | ValueView::Hash(..) => true,
+        ValueView::ContainerRef(cell) => {
+            let inner = cell.load();
+            is_writable_element_container(&inner)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the loop variable still holds the same binding as the source
+/// element, so writing it back would be a no-op. Conservative: returns
+/// `true` only when provably unchanged (same container `Arc`, so in-place
+/// mutation already reached the source; or an equal immutable scalar).
+/// Anything else returns `false` and falls through to the full writeback.
+pub(super) fn loop_var_unchanged(current: &Value, source_elem: &Value) -> bool {
+    use std::sync::Arc;
+    match (current.view(), source_elem.view()) {
+        (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
+        (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
+        (ValueView::Str(a), ValueView::Str(b)) => Arc::ptr_eq(&a, &b) || *a == *b,
+        (ValueView::Int(a), ValueView::Int(b)) => a == b,
+        (ValueView::Num(a), ValueView::Num(b)) => a == b,
+        (ValueView::Bool(a), ValueView::Bool(b)) => a == b,
+        // Same instance object (same `Gc<InstanceAttrs>`): attribute
+        // mutations write through the shared cell, so the source element
+        // already observes them — the O(n) array rebuild would only re-store
+        // the identical handle. A rebound loop var (`$_ = Other.new`) holds
+        // a different Gc and still falls through to the writeback. Without
+        // this arm, a read-only `for @instances { .method }` cloned the
+        // whole backing array every iteration (O(n^2) — the dominant cost
+        // of bench-class's polymorphism loop).
+        (
+            ValueView::Instance {
+                class_name: ca,
+                attributes: a,
+                id: ia,
+            },
+            ValueView::Instance {
+                class_name: cb,
+                attributes: b,
+                id: ib,
+            },
+        ) => ca == cb && ia == ib && crate::gc::Gc::ptr_eq(&a, &b),
+        // Immutable-by-value variants: equal means the writeback is a no-op.
+        (ValueView::Package(a), ValueView::Package(b)) => a == b,
+        (ValueView::Rat(a, b), ValueView::Rat(c, d)) => a == c && b == d,
+        (
+            ValueView::Enum {
+                enum_type: ta,
+                key: ka,
+                index: ia,
+                ..
+            },
+            ValueView::Enum {
+                enum_type: tb,
+                key: kb,
+                index: ib,
+                ..
+            },
+        ) => ta == tb && ka == kb && ia == ib,
+        (ValueView::Nil, ValueView::Nil) => true,
+        // A `Pair` is a by-value variant, so the item vector holds a clone
+        // of the source element and there is no pointer identity to test —
+        // but equal key AND equal value means writing it back would store
+        // the same thing, exactly like the `Str`/`Int`/`Rat` arms above.
+        //
+        // Without this arm every read-only `for` over an array of `Pair`s
+        // rebuilt the whole backing `ArrayData` once per iteration (O(n²);
+        // measured at 1.87s for 8 000 elements against raku's flat 0.02s),
+        // AND — because `items_are_source_elements` consults this same
+        // predicate — the topic was never promoted to the element container
+        // in the first place, so ADR-0045's alias did not apply to a `Pair`
+        // element at all. This was the single largest surviving consumer of
+        // the writeback family: 137 808 of the 140 251 stores a slice-6
+        // sweep of the whole roast whitelist recorded.
+        //
+        // A body that rebinds the topic (`$_ = other-pair`) or mutates
+        // `.value` on the clone leaves the two unequal, so it still falls
+        // through to the full writeback.
+        (ValueView::Pair(ak, av), ValueView::Pair(bk, bv)) => ak == bk && av == bv,
+        (ValueView::ValuePair(ak, av), ValueView::ValuePair(bk, bv)) => ak == bk && av == bv,
+        // A shared `ContainerRef` element (the rw-alias cell `.grep` leaves
+        // in its source array, or a `:=`-bound element): mutations through
+        // the alias write through the cell itself, so the source element
+        // already observes them. The loop var holds either the same cell
+        // (Gc identity) or a dereferenced plain value — compare against the
+        // cell's current content in that case. Without these arms every
+        // iteration of a read-only `for` over a cell-holding array fell
+        // through to the O(n) source rebuild (O(n^2) overall; a 20k-element
+        // array took seconds instead of milliseconds).
+        (ValueView::ContainerRef(a), ValueView::ContainerRef(b)) => crate::gc::Gc::ptr_eq(&a, &b),
+        (_, ValueView::ContainerRef(cell)) => {
+            let inner = cell.load();
+            loop_var_unchanged(current, &inner)
+        }
+        _ => false,
     }
 }

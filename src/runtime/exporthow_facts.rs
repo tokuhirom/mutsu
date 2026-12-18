@@ -9,80 +9,9 @@ use crate::ast::Stmt;
 const EXPORTHOW_UNIT_ATTR: &str = "exporthow-unit";
 
 impl Interpreter {
-    /// The `(directive, declarator)` pairs the unit's top-level
-    /// `package EXPORTHOW` declares: `package DECLARE { constant pokemon =
-    /// ... }` gives `("DECLARE", "pokemon")`, and a member spelled
-    /// `DECLARE::pokemon` the same.
-    // Cost: O(m), m = members of the unit's `EXPORTHOW` packages.
-    pub(crate) fn collect_exporthow_declares(stmts: &[Stmt]) -> Vec<(String, String)> {
-        let mut out = Vec::new();
-        for stmt in stmts {
-            let Stmt::Package { name, body, .. } = stmt else {
-                continue;
-            };
-            if name.resolve() != "EXPORTHOW" {
-                continue;
-            }
-            for member in body {
-                match member {
-                    Stmt::Package {
-                        name: directive,
-                        body: inner,
-                        ..
-                    } => {
-                        for decl in inner {
-                            if let Some(declarator) = Self::declared_member_name(decl) {
-                                out.push((directive.resolve(), declarator));
-                            }
-                        }
-                    }
-                    other => {
-                        if let Some(full) = Self::declared_member_name(other)
-                            && let Some((directive, declarator)) =
-                                crate::qualified::split_first(crate::qualified::known_symbol(&full))
-                        {
-                            out.push((directive.to_string(), declarator.to_string()));
-                        }
-                    }
-                }
-            }
-        }
-        out
-    }
 
 
-    /// Whether the HOW `how` (a declarator's `EXPORTHOW` entry) builds a
-    /// parametric role: it is `Metamodel::ParametricRoleHOW`, or a class that
-    /// inherits from it. rakudo's `package_def` takes a declaration's `[...]`
-    /// signature exactly when its HOW's `archetypes.parametric` is true, which
-    /// among the metaclasses a declarator can name is this one alone.
-    // Cost: O(m), m = the MRO length of the HOW's class.
-    pub(crate) fn how_builds_parametric_role(&mut self, how: &Value) -> bool {
-        let ValueView::Package(sym) = how.view() else {
-            return false;
-        };
-        let is_role_how = |name: &str| {
-            matches!(
-                name,
-                "Metamodel::ParametricRoleHOW" | "Perl6::Metamodel::ParametricRoleHOW"
-            )
-        };
-        let name = sym.resolve();
-        is_role_how(&name)
-            || (self.registry().classes.contains_key(&name)
-                && self
-                    .class_mro(&name)
-                    .iter()
-                    .any(|class| is_role_how(&class.resolve())))
-    }
 
-    fn declared_member_name(stmt: &Stmt) -> Option<String> {
-        match stmt {
-            Stmt::VarDecl { name, .. } => Some(name.clone()),
-            Stmt::ClassDecl { name, .. } | Stmt::RoleDecl { name, .. } => Some(name.resolve()),
-            _ => None,
-        }
-    }
 
     /// The `EXPORTHOW` stash of the loaded unit `unit`: one `DECLARE` /
     /// `SUPERSEDE` package per directive it declares; `None` when the unit
@@ -119,29 +48,54 @@ impl Interpreter {
         Some(stash)
     }
 
-    /// `$EXPORTHOW.WHO.merge-symbols($handle.export-how-package)` while a
-    /// module loads (CompUnit::Util's `re-exporthow`, #17557): the declarators
-    /// of the unit `source` stash carries become the loading module's own, so
-    /// its importers get them. `None` when `source` is no unit's `EXPORTHOW`
-    /// stash or no module is loading.
-    // Cost: O(d), d = declarators of the source unit.
-    pub(crate) fn merge_exporthow_symbols(&mut self, source: &Value) -> Option<Value> {
-        let ValueView::Instance { attributes, .. } = source.view() else {
-            return None;
+}
+
+/// The `(directive, declarator)` pairs the unit's top-level
+/// `package EXPORTHOW` declares: `package DECLARE { constant pokemon =
+/// ... }` gives `("DECLARE", "pokemon")`, and a member spelled
+/// `DECLARE::pokemon` the same.
+// Cost: O(m), m = members of the unit's `EXPORTHOW` packages.
+pub(crate) fn collect_exporthow_declares(stmts: &[Stmt]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for stmt in stmts {
+        let Stmt::Package { name, body, .. } = stmt else {
+            continue;
         };
-        let unit = attributes.as_map().get(EXPORTHOW_UNIT_ATTR)?.to_string_value();
-        let loading = self.module.module_load_stack.last()?.clone();
-        let declares = self.module.world.exporthow_declares.read().get(&unit).cloned()?;
-        let mut exporthow_declares_w = self.module.world.exporthow_declares.write_guard();
-        let mine = crate::runtime::cow_table_mut(&mut exporthow_declares_w)
-            .entry(loading)
-            .or_default();
-        for declare in declares {
-            if !mine.contains(&declare) {
-                mine.push(declare);
+        if name.resolve() != "EXPORTHOW" {
+            continue;
+        }
+        for member in body {
+            match member {
+                Stmt::Package {
+                    name: directive,
+                    body: inner,
+                    ..
+                } => {
+                    for decl in inner {
+                        if let Some(declarator) = declared_member_name(decl) {
+                            out.push((directive.resolve(), declarator));
+                        }
+                    }
+                }
+                other => {
+                    if let Some(full) = declared_member_name(other)
+                        && let Some((directive, declarator)) =
+                            crate::qualified::split_first(crate::qualified::known_symbol(&full))
+                    {
+                        out.push((directive.to_string(), declarator.to_string()));
+                    }
+                }
             }
         }
-        Some(Value::NIL)
+    }
+    out
+}
+
+fn declared_member_name(stmt: &Stmt) -> Option<String> {
+    match stmt {
+        Stmt::VarDecl { name, .. } => Some(name.clone()),
+        Stmt::ClassDecl { name, .. } | Stmt::RoleDecl { name, .. } => Some(name.resolve()),
+        _ => None,
     }
 }
 
@@ -191,5 +145,59 @@ impl crate::runtime::module_state::ModuleState {
             .entry(module.to_string())
             .or_default()
             .extend(found);
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether the HOW `how` (a declarator's `EXPORTHOW` entry) builds a
+    /// parametric role: it is `Metamodel::ParametricRoleHOW`, or a class that
+    /// inherits from it. rakudo's `package_def` takes a declaration's `[...]`
+    /// signature exactly when its HOW's `archetypes.parametric` is true, which
+    /// among the metaclasses a declarator can name is this one alone.
+    // Cost: O(m), m = the MRO length of the HOW's class.
+    pub(crate) fn how_builds_parametric_role(&mut self, how: &Value) -> bool {
+        let ValueView::Package(sym) = how.view() else {
+            return false;
+        };
+        let is_role_how = |name: &str| {
+            matches!(
+                name,
+                "Metamodel::ParametricRoleHOW" | "Perl6::Metamodel::ParametricRoleHOW"
+            )
+        };
+        let name = sym.resolve();
+        is_role_how(&name)
+            || (self.registry().classes.contains_key(&name)
+                && self
+                    .class_mro(&name)
+                    .iter()
+                    .any(|class| is_role_how(&class.resolve())))
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// `$EXPORTHOW.WHO.merge-symbols($handle.export-how-package)` while a
+    /// module loads (CompUnit::Util's `re-exporthow`, #17557): the declarators
+    /// of the unit `source` stash carries become the loading module's own, so
+    /// its importers get them. `None` when `source` is no unit's `EXPORTHOW`
+    /// stash or no module is loading.
+    // Cost: O(d), d = declarators of the source unit.
+    pub(crate) fn merge_exporthow_symbols(&mut self, source: &Value) -> Option<Value> {
+        let ValueView::Instance { attributes, .. } = source.view() else {
+            return None;
+        };
+        let unit = attributes.as_map().get(EXPORTHOW_UNIT_ATTR)?.to_string_value();
+        let loading = self.module_load_stack.last()?.clone();
+        let declares = self.world.exporthow_declares.read().get(&unit).cloned()?;
+        let mut exporthow_declares_w = self.world.exporthow_declares.write_guard();
+        let mine = crate::runtime::cow_table_mut(&mut exporthow_declares_w)
+            .entry(loading)
+            .or_default();
+        for declare in declares {
+            if !mine.contains(&declare) {
+                mine.push(declare);
+            }
+        }
+        Some(Value::NIL)
     }
 }

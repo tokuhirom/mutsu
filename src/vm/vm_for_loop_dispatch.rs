@@ -109,7 +109,11 @@ impl Interpreter {
                     self.async_state.gather_resume_body_stack = body_stack;
                     self.async_state.gather_resume_collected = Some(collected);
                     self.topic_state.container_ref_var = container_binding.map(|(name, slot)| {
-                        (Symbol::intern(&name), slot, Self::resume_code_fp(code))
+                        (
+                            Symbol::intern(&name),
+                            slot,
+                            crate::vm::vm_run_loop::resume_code_fp(code),
+                        )
                     });
                     let _ = self.exec_for_loop_body(
                         code,
@@ -283,7 +287,7 @@ impl Interpreter {
         // unless the mixin brings its own `iterator`.
         if let ValueView::Mixin(inner, _) = iterable.view()
             && matches!(inner.view(), ValueView::LazyList(_) | ValueView::Seq(_))
-            && !self.mixin_composes_method(&iterable, "iterator")
+            && !self.types.mixin_composes_method(&iterable, "iterator")
         {
             iterable = Value::clone(inner);
         }
@@ -373,8 +377,7 @@ impl Interpreter {
         // rather than reified up front, so the callback and the body
         // interleave and a `last` leaves the rest unmapped (#9936).
         if (self.for_streams_map_grep(code, spec)
-            || (Self::for_streams_cached_map_grep(spec)
-                && Self::is_cached_map_grep_list(&iterable)))
+            || (for_streams_cached_map_grep(spec) && is_cached_map_grep_list(&iterable)))
             && let Some(mut stream) = MapGrepStream::claim(&iterable)
         {
             let loop_end = spec.body_end as usize;
@@ -402,7 +405,7 @@ impl Interpreter {
         // or stores is seen when the loop gets there, as Rakudo's Array
         // iterator does. This subsumes the live-array continuation below for
         // these loops.
-        if Self::for_iterates_array_in_place(spec, &iterable) {
+        if for_iterates_array_in_place(spec, &iterable) {
             let body_start = *ip + 1;
             let loop_end = spec.body_end as usize;
             self.exec_for_loop_body(
@@ -453,7 +456,7 @@ impl Interpreter {
                 }
             }
             items
-        } else if let Some(bytes) = Self::for_blob_byte_items(&iterable) {
+        } else if let Some(bytes) = crate::vm::vm_control_ops::for_blob_byte_items(&iterable) {
             // A non-itemized Blob/Buf iterates its bytes (matches raku: a `Blob`
             // value or `Blob:D`-typed param yields its bytes — e.g. the
             // `for $data -> $b1, $b2?, $b3?` encoder loop in MIME::Base64).
@@ -470,9 +473,9 @@ impl Interpreter {
             // Building the pairs runs no user code, so holding it is safe.
             let _stripe =
                 crate::value::container_lock::ContainerStructGuard::acquire_for(None, &iterable);
-            Self::hash_live_pairs(&gc, iterable.hash_is_itemized())
+            crate::vm::vm_control_ops::hash_live_pairs(&gc, iterable.hash_is_itemized())
         } else if let Some((class, _)) = crate::value::value_buf::buf_target(&iterable)
-            && self.is_carray_repr_class(class.as_str())
+            && self.types.is_carray_repr_class(class.as_str())
         {
             // A non-itemized `CArray[T]` (`for $obj.edges`, `for f()`) iterates
             // its elements; `for $carray` stays one item like any `$` source.
@@ -490,7 +493,7 @@ impl Interpreter {
             // reaches here as a bare instance: `normalize_for_iterable` wraps it
             // into a one-element list, which keeps `for $obj` a single item.
             items
-        } else if let Some(cells) = Self::array_subclass_element_cells(&iterable) {
+        } else if let Some(cells) = array_subclass_element_cells(&iterable) {
             cells
         } else {
             runtime::value_to_list(&iterable)
@@ -644,43 +647,10 @@ impl Interpreter {
                 .topic_state
                 .container_ref_var
                 .as_ref()
-                .is_none_or(|(_, _, fp)| *fp != Self::resume_code_fp(code))
+                .is_none_or(|(_, _, fp)| *fp != crate::vm::vm_run_loop::resume_code_fp(code))
     }
 
-    /// [`Self::for_streams_map_grep`] for a cached `.map`/`.grep` List
-    /// (`$seq.list`, #21063). Its elements are the callback's values, not
-    /// containers of the source variable, and the List keeps what the loop
-    /// pulls, so a source-variable loop streams it too.
-    // Cost: O(1).
-    fn for_streams_cached_map_grep(spec: &ForLoopSpec) -> bool {
-        !spec.threaded && !spec.do_writeback && !spec.kv_mode && !spec.zero_positional_params
-    }
-
-    /// Whether `iterable` is a cached, not-yet-finished `.map`/`.grep` List.
-    // Cost: O(1).
-    fn is_cached_map_grep_list(iterable: &Value) -> bool {
-        matches!(iterable.view(), ValueView::Seq(body) if body.is_cached_map_grep_source())
-    }
-
-    /// Whether `for` iterates `iterable` in place (`ForItemIter::Live`): a
-    /// plain, non-itemized Array with ordinary storage, bound one element per
-    /// iteration by a sequential loop. Every other shape keeps the
-    /// materialized item list — a multi-parameter or threaded loop needs it,
-    /// an itemized Array is a single item, a shaped Array iterates its
-    /// leaves, a lazy one must stay lazy, and a native-storage one decodes.
-    // Cost: O(1).
-    fn for_iterates_array_in_place(spec: &ForLoopSpec, iterable: &Value) -> bool {
-        !spec.threaded
-            && !spec.chunks_items()
-            && spec.arity <= 1
-            && !spec.autothread_junctions
-            && !spec.zero_positional_params
-            && !spec.scalar_list_source
-            && spec.multi_param_names.is_empty()
-            && Self::for_source_reads_in_place(iterable)
-    }
-
-    /// The source half of [`Self::for_iterates_array_in_place`]: a plain,
+    /// The source half of [`crate::vm::vm_for_loop_dispatch::for_iterates_array_in_place`]: a plain,
     /// non-itemized `List` / `Array` with ordinary storage and no Blob to
     /// decode. Shared with TRIR's `ForInit`, which binds one element per
     /// iteration and so needs only this half. (A lazy-tailed Array never gets
@@ -695,7 +665,7 @@ impl Interpreter {
         )
             // A one-element List holding a Blob (a `Blob:D` parameter's
             // argument list) iterates the Blob's bytes.
-            && Self::for_blob_byte_items(iterable).is_none()
+            && crate::vm::vm_control_ops::for_blob_byte_items(iterable).is_none()
     }
 
     /// `for $obj` where `$obj` is an instance of a class that `does Iterable`
@@ -833,7 +803,7 @@ impl Interpreter {
                 }
                 _ => false,
             };
-            if self.mixin_composes_method(iterable, "iterator") || inner_iterable {
+            if self.types.mixin_composes_method(iterable, "iterator") || inner_iterable {
                 return self.drive_user_iterator_items(iterable).map(Some);
             }
             return Ok(None);
@@ -906,7 +876,7 @@ impl Interpreter {
                 ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
                 _ => None,
             };
-            if self.mixin_composes_method(iterable, "iterator")
+            if self.types.mixin_composes_method(iterable, "iterator")
                 || inner_class.is_some_and(|cn| self.has_user_method(&cn, "iterator"))
             {
                 return self.drive_user_iterator_items(iterable).map(Some);
@@ -943,25 +913,6 @@ impl Interpreter {
             return Ok(None);
         }
         self.drive_user_iterator_items(iterable).map(Some)
-    }
-
-    /// The element containers of an `is Array` subclass instance with no
-    /// `iterator` override of its own (#10350): its elements ARE the backing
-    /// `__mutsu_array_storage` array's slots, so `for` binds those slots —
-    /// `$_ = 5 for @f` writes `@f`, as the inherited `Array.iterator` does in
-    /// rakudo. The same promotion `@a.values` hands out; `None` for any other
-    /// value (and for an `is List` subclass, whose storage is not promotable).
-    // Cost: O(n), n = the storage's element count (one idempotent promotion
-    // per element).
-    fn array_subclass_element_cells(iterable: &Value) -> Option<Vec<Value>> {
-        let ValueView::Instance { attributes, .. } = iterable.view() else {
-            return None;
-        };
-        let storage = attributes
-            .as_map()
-            .get(crate::symbol::wk::array_storage())?
-            .deref_container();
-        Self::array_element_cells(&storage)
     }
 
     /// The elements of an instance of a `Seq` or `Range` subclass: the value
@@ -1020,7 +971,7 @@ impl Interpreter {
             {
                 self.call_user_iterator_on_mixin(iterable)?
             } else if matches!(iterable.view(), ValueView::Mixin(..))
-                && !self.mixin_composes_method(iterable, "iterator")
+                && !self.types.mixin_composes_method(iterable, "iterator")
             {
                 // Only the wrapped class declares `iterator` (`Q.new but role {...}`):
                 // run it with the mixed value as `self` (#15973).
@@ -1106,4 +1057,56 @@ impl Interpreter {
         result?;
         Ok((items, advanced))
     }
+}
+
+/// [`crate::runtime::Interpreter::for_streams_map_grep`] for a cached `.map`/`.grep` List
+/// (`$seq.list`, #21063). Its elements are the callback's values, not
+/// containers of the source variable, and the List keeps what the loop
+/// pulls, so a source-variable loop streams it too.
+// Cost: O(1).
+fn for_streams_cached_map_grep(spec: &ForLoopSpec) -> bool {
+    !spec.threaded && !spec.do_writeback && !spec.kv_mode && !spec.zero_positional_params
+}
+
+/// Whether `iterable` is a cached, not-yet-finished `.map`/`.grep` List.
+// Cost: O(1).
+fn is_cached_map_grep_list(iterable: &Value) -> bool {
+    matches!(iterable.view(), ValueView::Seq(body) if body.is_cached_map_grep_source())
+}
+
+/// Whether `for` iterates `iterable` in place (`ForItemIter::Live`): a
+/// plain, non-itemized Array with ordinary storage, bound one element per
+/// iteration by a sequential loop. Every other shape keeps the
+/// materialized item list — a multi-parameter or threaded loop needs it,
+/// an itemized Array is a single item, a shaped Array iterates its
+/// leaves, a lazy one must stay lazy, and a native-storage one decodes.
+// Cost: O(1).
+fn for_iterates_array_in_place(spec: &ForLoopSpec, iterable: &Value) -> bool {
+    !spec.threaded
+        && !spec.chunks_items()
+        && spec.arity <= 1
+        && !spec.autothread_junctions
+        && !spec.zero_positional_params
+        && !spec.scalar_list_source
+        && spec.multi_param_names.is_empty()
+        && crate::runtime::Interpreter::for_source_reads_in_place(iterable)
+}
+
+/// The element containers of an `is Array` subclass instance with no
+/// `iterator` override of its own (#10350): its elements ARE the backing
+/// `__mutsu_array_storage` array's slots, so `for` binds those slots —
+/// `$_ = 5 for @f` writes `@f`, as the inherited `Array.iterator` does in
+/// rakudo. The same promotion `@a.values` hands out; `None` for any other
+/// value (and for an `is List` subclass, whose storage is not promotable).
+// Cost: O(n), n = the storage's element count (one idempotent promotion
+// per element).
+fn array_subclass_element_cells(iterable: &Value) -> Option<Vec<Value>> {
+    let ValueView::Instance { attributes, .. } = iterable.view() else {
+        return None;
+    };
+    let storage = attributes
+        .as_map()
+        .get(crate::symbol::wk::array_storage())?
+        .deref_container();
+    crate::runtime::Interpreter::array_element_cells(&storage)
 }

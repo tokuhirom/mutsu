@@ -45,7 +45,7 @@ impl Interpreter {
         // The light bind is written for a callee of the running compunit, as
         // `compile_and_call_function_def` requires: a module's file-scope `my`
         // is lexical to its own unit.
-        if self.unit_of_source_sym(cf.source_file_sym()) != self.current_unit
+        if self.io.unit_of_source_sym(cf.source_file_sym()) != self.current_unit
             || !self.is_positional_light_call_eligible(
                 &cf,
                 name,
@@ -62,7 +62,7 @@ impl Interpreter {
             self,
             push_multi_dispatch_frame_with_winner_sym(name, name_sym, args, Some(def), site)
         );
-        self.push_samewith_context(name, None, None);
+        self.dispatch.push_samewith_context(name, None, None);
         // The winner's own nested-sub table, as `compile_and_call_function_def`
         // uses: a module routine called from the importing script resolves its
         // `my sub` keys there, not in the caller's table.

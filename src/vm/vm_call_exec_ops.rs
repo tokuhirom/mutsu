@@ -39,7 +39,7 @@ impl Interpreter {
         if !self.module.code_unit_imported_override(code, name_sym) {
             return self.own_import_of_amp(code, name, name_sym);
         }
-        if Self::callable_declared_in_unit_of(&installed, code) {
+        if crate::vm::vm_call_func_ops::callable_declared_in_unit_of(&installed, code) {
             // The calling unit's own import of `name`, whichever way it came:
             // its `is export` import (`use WrapA` handing it `greet`) never
             // reaches `unit_imported_callables`, and falling through to the

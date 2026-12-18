@@ -56,14 +56,6 @@ impl Interpreter {
         Ok(Value::NIL)
     }
 
-    /// `CompUnit::RepositoryRegistry.register-name($name, $repo)`: later
-    /// `repository-for-name($name)` calls answer `$repo`.
-    // Cost: O(1) amortized (the table is copy-on-write).
-    pub(crate) fn repo_registry_register_name(&mut self, name: &str, repo: Value) -> Value {
-        crate::runtime::cow_table_mut(&mut self.module.world.named_repositories.write_guard())
-            .insert(name.to_string(), repo);
-        Value::NIL
-    }
 
     /// `CompUnit::RepositoryRegistry.name-for-repository($repo)` /
     /// `Installation.name`: the name `$repo` was registered under
@@ -112,7 +104,7 @@ impl Interpreter {
             return self.new_repository("CompUnit::Repository::FileSystem", prefix, Vec::new());
         }
         // `CLASS#opt(v)#PATH`: a repository class the program defines (#21942).
-        if let Some(spec) = self.user_repo_spec(spec) {
+        if let Some(spec) = self.types.user_repo_spec(spec) {
             let options = spec
                 .options
                 .into_iter()
@@ -171,5 +163,16 @@ impl Interpreter {
             self.module.used_repositories.push(head);
         }
         Ok(repo)
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// `CompUnit::RepositoryRegistry.register-name($name, $repo)`: later
+    /// `repository-for-name($name)` calls answer `$repo`.
+    // Cost: O(1) amortized (the table is copy-on-write).
+    pub(crate) fn repo_registry_register_name(&mut self, name: &str, repo: Value) -> Value {
+        crate::runtime::cow_table_mut(&mut self.world.named_repositories.write_guard())
+            .insert(name.to_string(), repo);
+        Value::NIL
     }
 }

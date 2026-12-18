@@ -54,7 +54,7 @@ impl Interpreter {
     // Cost: O(p), p = `param_defs`, each as `param_value_constraint`.
     pub(crate) fn note_routine_value_constraints(&self, name: &str, param_defs: &[ParamDef]) {
         let key = crate::symbol::Symbol::intern(self.current_package_qualified(name));
-        if let Some(def) = self.routines().functions.get(&key) {
+        if let Some(def) = self.types.routines().functions.get(&key) {
             self.note_value_constraints_on(def.routine_cell(), param_defs, true);
         }
     }
@@ -87,14 +87,6 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn captured_value_constraint(env: &crate::env::Env, key: &str) -> Option<Value> {
-        if !key.contains(VALUE_CONSTRAINT_SUFFIX) {
-            return None;
-        }
-        env.get(key)
-            .filter(|value| matches!(value.view(), ValueView::Instance { .. }))
-            .cloned()
-    }
 
     /// The type a signature spelling denotes in the current (declaring) scope,
     /// when the spelling is an alias of another type: `Some("M::T::size_t:D")`
@@ -184,9 +176,9 @@ impl Interpreter {
         // subset's predicate and HOW live under its declaration-site key.
         // Other lexical types still resolve by their source spelling.
         if (target.contains('\u{0}')
-            && !(direct_subset && self.registry().subsets.contains_key(&target)))
+            && !(direct_subset && self.types.registry().subsets.contains_key(&target)))
             || !(self.has_type(&target)
-                || self.native_decl(&target).is_some()
+                || self.types.native_decl(&target).is_some()
                 || crate::runtime::utils::is_known_type_constraint(&target)
                 // `constant OidArray = CArray[Oid]` names a parameterization
                 // of a registered type.
@@ -283,4 +275,13 @@ impl Interpreter {
         }
         out
     }
+}
+
+pub(crate) fn captured_value_constraint(env: &crate::env::Env, key: &str) -> Option<Value> {
+    if !key.contains(VALUE_CONSTRAINT_SUFFIX) {
+        return None;
+    }
+    env.get(key)
+        .filter(|value| matches!(value.view(), ValueView::Instance { .. }))
+        .cloned()
 }

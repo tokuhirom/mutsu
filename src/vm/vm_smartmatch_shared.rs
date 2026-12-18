@@ -21,7 +21,11 @@ impl Interpreter {
         // the cell rather than replacing the binding with a plain value, and
         // leave the local slot alone (it holds that same cell).
         if let Some(arc) = topic_cell {
-            Self::cell_store_preserving_container_identity(var_name, &arc, &modified_topic);
+            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                var_name,
+                &arc,
+                &modified_topic,
+            );
         } else if let Some(ValueView::ContainerRef(cell)) =
             self.env().get(var_name).map(Value::view)
         {
@@ -30,7 +34,11 @@ impl Interpreter {
             // closure see the substitution (ADR-12529 §3, slice 33).
             // Replacing the env entry would cut this closure loose.
             let cell = Self::value_cell_of(&cell);
-            Self::cell_store_preserving_container_identity(var_name, &cell, &modified_topic);
+            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                var_name,
+                &cell,
+                &modified_topic,
+            );
         } else {
             self.env_mut()
                 .insert(var_name.to_string(), modified_topic.clone());

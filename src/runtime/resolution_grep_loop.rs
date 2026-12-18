@@ -96,6 +96,15 @@ impl<'a> LoopSource<'a> {
         true
     }
 
+    /// How many elements the loop is expected to read: those held, or for a
+    /// fed loop the count its pull asked for (its buffer starts empty).
+    // Cost: O(1).
+    pub(crate) fn expected_len(&self) -> usize {
+        self.feed
+            .as_ref()
+            .map_or(self.buf.len(), |feed| feed.limit.max(self.buf.len()))
+    }
+
     /// Whether a fed loop has what its pull asked for: `limit` elements
     /// produced since `produced_base`, or a lazy slip it cannot see the end
     /// of (the pull reads that before the callback runs again, #14295).
@@ -406,12 +415,11 @@ impl Interpreter {
                 // A closed integer predicate runs natively for a plain `Int`
                 // element (`vm_map_kernel`); anything else runs the body.
                 let mut kernel = topic_slot.filter(|_| topic_env_free).and_then(|slot| {
-                    crate::vm::vm_map_kernel::MapKernel::for_callback(
-                        code,
-                        slot,
-                        list_items.len(),
-                        true,
-                    )
+                    // A fed loop counts the matches its pull asked for: it
+                    // reads at least that many elements, and its held list
+                    // starts empty (so a chained `.grep` would never compile).
+                    let elements = feed.as_ref().map_or(list_items.len(), |f| f.limit);
+                    crate::vm::vm_map_kernel::MapKernel::for_callback(code, slot, elements, true)
                 });
                 let mut i = 0usize;
                 let mut stop = false;
@@ -550,7 +558,7 @@ impl Interpreter {
                         let _readonly_guard = (!lean_readonly).then(|| {
                             let guard =
                                 crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                            vm.mark_placeholder_params_readonly(&data.params);
+                            vm.lexicals.mark_placeholder_params_readonly(&data.params);
                             super::resolution_map_grep::set_loop_topic_readonly(
                                 vm,
                                 immutable_topic,

@@ -45,7 +45,7 @@ impl Interpreter {
         ip: usize,
     ) -> Option<Result<(), RuntimeError>> {
         use crate::value::DispatchShape as S;
-        let name_idx = Self::scalar_row_front_name(&code.ops[ip])?;
+        let name_idx = scalar_row_front_name(&code.ops[ip])?;
         let receiver = self.stack.last()?;
         let shape = receiver.dispatch_shape()?;
         if !matches!(
@@ -57,12 +57,12 @@ impl Interpreter {
         if !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || !Self::method_site_static_ok(code, ip)
-            || self.wrap_chains_may_reach(receiver)
+            || !crate::vm::vm_method_site_static::method_site_static_ok(code, ip)
+            || self.types.wrap_chains_may_reach(receiver)
         {
             return None;
         }
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let payload =
             code.method_sites
                 .cached(code.constants.len(), name_idx as usize, generation)?;
@@ -99,22 +99,22 @@ impl Interpreter {
         target: &Value,
         method_sym: crate::symbol::Symbol,
     ) -> Option<Result<Value, RuntimeError>> {
-        if !Self::is_inert_scalar_receiver(target)
+        if !is_inert_scalar_receiver(target)
             || !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.wrap_chains_may_reach(target)
+            || self.types.wrap_chains_may_reach(target)
         {
             return None;
         }
         let receiver = Receiver::of(target)?;
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let row = match memo.cached(sites, idx, generation) {
             Some(payload) if payload_matches(payload, receiver, 0) => payload_row(payload)?,
             _ => {
                 let method = method_sym.as_str();
-                let row = if Self::scalar_early_lane_skips(method)
-                    || Self::dispatch_branches_before_native_probe(method)
+                let row = if crate::vm::vm_call_method_mut_ops::scalar_early_lane_skips(method)
+                    || crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(method)
                     || self.native_lever_a_user_override_sym(target, method_sym)
                 {
                     None
@@ -144,57 +144,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether `receiver` is an inert scalar: a plain `Str`, `Int`, `Num`,
-    /// `Rat`, `FatRat`, `Complex` or `Bool` value, not a mixin, allomorph,
-    /// container or instance (the shapes the front answers for).
-    ///
-    /// A call on one ignores a pending accessor-ref request (an argument
-    /// bound to a sigilless or `is rw` parameter: `str-escape(.key.Str)`).
-    /// The request asks a user accessor, a wrapped accessor or a native
-    /// struct field for its container (`try_fast_accessor_read`,
-    /// `try_wrapped_accessor_container`), and a built-in row of an inert
-    /// scalar is none of those: the full path, too, consumes the request and
-    /// answers the row's value. A user method that replaces the row (an
-    /// augment) is a different row, which the site memo's registry write
-    /// generation rules out, and a wrap is asked separately
-    /// (`wrap_chains_may_reach`).
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn is_inert_scalar_receiver(receiver: &Value) -> bool {
-        use crate::value::DispatchShape as S;
-        matches!(
-            receiver.dispatch_shape(),
-            Some(S::Str | S::Int | S::Num | S::Rat | S::FatRat | S::Complex | S::Bool)
-        )
-    }
-
-    /// The method-name constant of a call the front may answer: a 0-arg
-    /// `CallMethodMut` or `CallMethod` with no modifier, no quoting and no
-    /// argument sources or out-of-band named arguments.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn scalar_row_front_name(op: &OpCode) -> Option<u32> {
-        match *op {
-            OpCode::CallMethodMut {
-                name_idx,
-                arity: 0,
-                modifier_idx: None,
-                quoted: false,
-                arg_sources_idx: None,
-                named_spec_idx: None,
-                ..
-            }
-            | OpCode::CallMethod {
-                name_idx,
-                arity: 0,
-                modifier_idx: None,
-                quoted: false,
-                arg_sources_idx: None,
-            } => Some(name_idx),
-            _ => None,
-        }
-    }
-
     /// Complete a call the front (or a JIT scalar-row arm) answered with
     /// `value`: the bookkeeping the full path performs for a native answer,
     /// then `value` in place of the receiver.
@@ -202,7 +151,7 @@ impl Interpreter {
     #[inline]
     pub(super) fn finish_scalar_row_front(&mut self, code: &CompiledCode, value: Value) {
         crate::vm::vm_stats::record_method_dispatch();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
         self.caches.ctor_lane_candidate = None;
         self.caches.method_site_ic_site = None;
@@ -217,5 +166,56 @@ impl Interpreter {
         // from earlier calls are claimed here, as the full path's post-call
         // drain claims them.
         self.apply_pending_caller_var_writeback(code);
+    }
+}
+
+/// Whether `receiver` is an inert scalar: a plain `Str`, `Int`, `Num`,
+/// `Rat`, `FatRat`, `Complex` or `Bool` value, not a mixin, allomorph,
+/// container or instance (the shapes the front answers for).
+///
+/// A call on one ignores a pending accessor-ref request (an argument
+/// bound to a sigilless or `is rw` parameter: `str-escape(.key.Str)`).
+/// The request asks a user accessor, a wrapped accessor or a native
+/// struct field for its container (`try_fast_accessor_read`,
+/// `try_wrapped_accessor_container`), and a built-in row of an inert
+/// scalar is none of those: the full path, too, consumes the request and
+/// answers the row's value. A user method that replaces the row (an
+/// augment) is a different row, which the site memo's registry write
+/// generation rules out, and a wrap is asked separately
+/// (`wrap_chains_may_reach`).
+// Cost: O(1).
+#[inline]
+pub(super) fn is_inert_scalar_receiver(receiver: &Value) -> bool {
+    use crate::value::DispatchShape as S;
+    matches!(
+        receiver.dispatch_shape(),
+        Some(S::Str | S::Int | S::Num | S::Rat | S::FatRat | S::Complex | S::Bool)
+    )
+}
+
+/// The method-name constant of a call the front may answer: a 0-arg
+/// `CallMethodMut` or `CallMethod` with no modifier, no quoting and no
+/// argument sources or out-of-band named arguments.
+// Cost: O(1).
+#[inline]
+pub(super) fn scalar_row_front_name(op: &OpCode) -> Option<u32> {
+    match *op {
+        OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+            named_spec_idx: None,
+            ..
+        }
+        | OpCode::CallMethod {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+        } => Some(name_idx),
+        _ => None,
     }
 }

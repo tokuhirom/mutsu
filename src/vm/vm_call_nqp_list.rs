@@ -119,8 +119,10 @@ impl Interpreter {
                     return false;
                 };
                 match with_buffer_items(&buffer, |items| {
-                    crate::runtime::nqp_backing::resolve_index(idx, items.len())
-                        .map(|i| Self::array_elem_at(items, i, view).unwrap_or(Value::NIL))
+                    crate::runtime::nqp_backing::resolve_index(idx, items.len()).map(|i| {
+                        crate::runtime::nqp_ops_list::array_elem_at(items, i, view)
+                            .unwrap_or(Value::NIL)
+                    })
                 }) {
                     Some(r) => r,
                     None => crate::runtime::nqp_backing::elem_at(&buffer, idx)
@@ -128,7 +130,7 @@ impl Interpreter {
                 }
             }
             ListOp::Elems => Ok(Value::int(
-                Self::nqp_elems_len_of(&buffer).unwrap_or(0) as i64
+                crate::runtime::nqp_ops_list::nqp_elems_len_of(&buffer).unwrap_or(0) as i64,
             )),
             ListOp::Push => {
                 let value = operands[1].clone();
@@ -146,7 +148,7 @@ impl Interpreter {
                     None => crate::runtime::nqp_backing::push_elem("push", &buffer, value),
                 }
             }
-            ListOp::Shift => Self::nqp_shift("shift", &buffer),
+            ListOp::Shift => crate::runtime::nqp_ops_list::nqp_shift("shift", &buffer),
             ListOp::SetElems => {
                 let ValueView::Int(n) = operands[1].deref_container().view() else {
                     return false;

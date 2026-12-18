@@ -376,30 +376,6 @@ fn itemize_if_descended(source: &Value, result: Value) -> Value {
 }
 
 impl Interpreter {
-    /// The container a hyper walks, with any itemization stripped.
-    ///
-    /// Itemization is a property of the container a value *sits in*, not of the
-    /// thing `>>` is walking, so Rakudo hypers straight through it: `$g>>.Str`
-    /// on `my $g = ${a => 1, b => 2}` is a Hash of stringified values, exactly
-    /// as `%h>>.Str` is. mutsu itemizes a non-Array container by wrapping it in
-    /// a `Scalar` (`Value::item`), which no container gate below matches — the
-    /// Hash-keys gate missed, the QuantHash arms missed, and the target fell
-    /// through to the generic element path, where an itemized value is a single
-    /// element. So the whole hash was stringified and wrapped in a one-element
-    /// list.
-    ///
-    /// The itemized-*list* twin needs nothing here: an itemized Array carries a
-    /// kind flag rather than a wrapper, and `hyper_source_items` already asks for
-    /// its own elements. Per-element itemization is likewise untouched —
-    /// `itemize_if_descended` restores it on each result.
-    /// Returns the unwrapped container and whether it *was* itemized, which a
-    /// mutating hyper needs to restore when it writes the result back to a
-    /// scalar-held target (`$q>>++` leaves `$q` itemized).
-    fn hyper_target(target: Value) -> (Value, bool) {
-        let was_itemized = matches!(target.view(), ValueView::Scalar(..));
-        (target.into_descalarized(), was_itemized)
-    }
-
     /// Write a mutating hyper's result back to its *named* `@`/`%` target
     /// variable precisely. If the variable is bound (holds a shared
     /// `ContainerRef` cell, e.g. `$b := @a`), write through the cell so all
@@ -559,9 +535,9 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let method_raw = name.raw;
         let quoted = name.quoted;
-        let target_var: Option<String> =
-            target_name_idx.map(|idx| Self::const_str(code, idx).to_string());
-        let modifier = modifier_idx.map(|idx| Self::const_str(code, idx));
+        let target_var: Option<String> = target_name_idx
+            .map(|idx| crate::vm::vm_value_helpers::const_str(code, idx).to_string());
+        let modifier = modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx));
         let arity = arity as usize;
         if self.stack.len() < arity + 1 {
             return Err(RuntimeError::new(
@@ -574,12 +550,16 @@ impl Interpreter {
         // never tracked rw-arg sources, so the decoded name list is
         // discarded (it exists solely to keep the slip-position decoder
         // in the shared helper).
-        let (args, _arg_sources) =
-            Self::spread_call_args_by_syntax(code, raw_args, arg_sources_idx, None);
+        let (args, _arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
+            code,
+            raw_args,
+            arg_sources_idx,
+            None,
+        );
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCall target")
         })?;
-        let (target, target_was_itemized) = Self::hyper_target(target);
+        let (target, target_was_itemized) = hyper_target(target);
         if arity == 0 && !quoted && method_raw == "__mutsu_hyper_zen" {
             let items = hyper_source_items(&target);
             let result = items.into_iter().map(Value::deitemize_element).collect();
@@ -704,7 +684,7 @@ impl Interpreter {
         let mut pending_warn: Option<RuntimeError> = None;
         // One spelling for the whole target: rewrite and intern it once, not
         // per element (#8998).
-        let method = Self::rewrite_method_name(method_raw, modifier);
+        let method = crate::vm::vm_call_helpers::rewrite_method_name(method_raw, modifier);
         let method_sym = if method == method_raw {
             name.sym
         } else {
@@ -1017,7 +997,7 @@ impl Interpreter {
                         None
                     };
                     if let Some(elems) = iterable_instance {
-                        let list = Self::iterable_instance_list(elems);
+                        let list = iterable_instance_list(elems);
                         let (sub_result, _) = self.hyper_method_apply_recursive(
                             &list,
                             &method,
@@ -1284,15 +1264,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// The elements an `Iterable` instance's `iterator` produced, as a List.
-    // Cost: O(n), n = elements.
-    fn iterable_instance_list(elems: Vec<Value>) -> Value {
-        Value::array_with_kind(
-            crate::gc::Gc::new(crate::value::ArrayData::new(elems)),
-            crate::value::ArrayKind::List,
-        )
-    }
-
     /// Recursively apply a (non-nodal) hyper method to a value, descending into
     /// nested Iterables and Hash values down to the leaves. Returns
     /// `(result, mutated)`: `result` mirrors the structure with the method
@@ -1441,7 +1412,7 @@ impl Interpreter {
                 // A user class that composes `Iterable` is walked through its
                 // `iterator`, like any nested list (`$adam.kids>>.kids>>.value`
                 // over Red's `ResultSeq`). The instance itself is not mutated.
-                let list = Self::iterable_instance_list(elems);
+                let list = iterable_instance_list(elems);
                 let (result, _) = self.hyper_method_apply_recursive(
                     &list,
                     method,
@@ -1559,23 +1530,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether a dynamic hyper call's name operand is a Callable (`>>.&f`,
-    /// `>>.$code`, a `CALL-ME` instance) rather than a method name, and the
-    /// callable's name when it is (empty for an anonymous one).
-    fn hyper_dynamic_callable_name(&mut self, name_val: &Value) -> Option<String> {
-        method_value_callable_name(name_val).or_else(|| {
-            // An instance that provides CALL-ME is callable even though it has
-            // no Sub/Routine name to extract. Keep it on the callable hyper
-            // path instead of stringifying the instance into a method name.
-            let ValueView::Instance { class_name, .. } = name_val.view() else {
-                return None;
-            };
-            let class_name = class_name.resolve();
-            self.class_has_method(&class_name, "CALL-ME")
-                .then(String::new)
-        })
-    }
-
     // Cost: O(n), n = elements of a deferred Seq source (reified once).
     /// Mark a Seq hyper target as consumed (single-use semantics), reifying a
     /// deferred source first if needed, so the static `hyper_source_items`
@@ -1615,7 +1569,7 @@ impl Interpreter {
             ));
         };
         let name_val = self.stack[name_pos].clone();
-        if let Some(callable_name) = self.hyper_dynamic_callable_name(&name_val) {
+        if let Some(callable_name) = self.types.hyper_dynamic_callable_name(&name_val) {
             return self.exec_hyper_callable_call(
                 code,
                 callable_name,
@@ -1647,7 +1601,7 @@ impl Interpreter {
         modifier_idx: Option<u32>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
-        let modifier = modifier_idx.map(|idx| Self::const_str(code, idx));
+        let modifier = modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx));
         let arity = arity as usize;
         if self.stack.len() < arity + 2 {
             return Err(RuntimeError::new(
@@ -1661,15 +1615,19 @@ impl Interpreter {
         // never spread a slip argument at all -- neither `|EXPR` nor a value
         // merely evaluating to a Slip -- so this also fixes the former
         // under-flattening of `@a>>.$method(|@x)`.
-        let (args, _arg_sources) =
-            Self::spread_call_args_by_syntax(code, raw_args, arg_sources_idx, None);
+        let (args, _arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
+            code,
+            raw_args,
+            arg_sources_idx,
+            None,
+        );
         let name_val = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCallDynamic name")
         })?;
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCallDynamic target")
         })?;
-        let (target, _target_was_itemized) = Self::hyper_target(target);
+        let (target, _target_was_itemized) = hyper_target(target);
         self.consume_hyper_seq_target(&target)?;
         // Force a not-yet-cached lazy list before reading its items (mirrors
         // the non-dynamic `exec_hyper_method_call_op`; see its comment).
@@ -1811,5 +1769,57 @@ impl Interpreter {
             result_kind,
         ));
         Ok(())
+    }
+}
+
+/// The container a hyper walks, with any itemization stripped.
+///
+/// Itemization is a property of the container a value *sits in*, not of the
+/// thing `>>` is walking, so Rakudo hypers straight through it: `$g>>.Str`
+/// on `my $g = ${a => 1, b => 2}` is a Hash of stringified values, exactly
+/// as `%h>>.Str` is. mutsu itemizes a non-Array container by wrapping it in
+/// a `Scalar` (`Value::item`), which no container gate below matches — the
+/// Hash-keys gate missed, the QuantHash arms missed, and the target fell
+/// through to the generic element path, where an itemized value is a single
+/// element. So the whole hash was stringified and wrapped in a one-element
+/// list.
+///
+/// The itemized-*list* twin needs nothing here: an itemized Array carries a
+/// kind flag rather than a wrapper, and `hyper_source_items` already asks for
+/// its own elements. Per-element itemization is likewise untouched —
+/// `itemize_if_descended` restores it on each result.
+/// Returns the unwrapped container and whether it *was* itemized, which a
+/// mutating hyper needs to restore when it writes the result back to a
+/// scalar-held target (`$q>>++` leaves `$q` itemized).
+fn hyper_target(target: Value) -> (Value, bool) {
+    let was_itemized = matches!(target.view(), ValueView::Scalar(..));
+    (target.into_descalarized(), was_itemized)
+}
+
+/// The elements an `Iterable` instance's `iterator` produced, as a List.
+// Cost: O(n), n = elements.
+fn iterable_instance_list(elems: Vec<Value>) -> Value {
+    Value::array_with_kind(
+        crate::gc::Gc::new(crate::value::ArrayData::new(elems)),
+        crate::value::ArrayKind::List,
+    )
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether a dynamic hyper call's name operand is a Callable (`>>.&f`,
+    /// `>>.$code`, a `CALL-ME` instance) rather than a method name, and the
+    /// callable's name when it is (empty for an anonymous one).
+    fn hyper_dynamic_callable_name(&mut self, name_val: &Value) -> Option<String> {
+        method_value_callable_name(name_val).or_else(|| {
+            // An instance that provides CALL-ME is callable even though it has
+            // no Sub/Routine name to extract. Keep it on the callable hyper
+            // path instead of stringifying the instance into a method name.
+            let ValueView::Instance { class_name, .. } = name_val.view() else {
+                return None;
+            };
+            let class_name = class_name.resolve();
+            self.class_has_method(&class_name, "CALL-ME")
+                .then(String::new)
+        })
     }
 }

@@ -15,7 +15,7 @@ impl Interpreter {
         name_idx: u32,
         local_idx: Option<u32>,
     ) {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let sym = local_idx.and_then(|idx| code.locals_sym.get(idx as usize).copied());
         self.exec_get_scalar_container_named(name, local_idx, sym);
     }
@@ -96,7 +96,8 @@ impl Interpreter {
             return Ok(());
         }
         let val = if !self.lexicals.escaping_our_lexical_names.is_empty()
-            && let Some(v) = self.escaping_our_read(Self::const_str(code, name_idx))
+            && let Some(v) =
+                self.escaping_our_read(crate::vm::vm_value_helpers::const_str(code, name_idx))
         {
             v
         } else {
@@ -122,7 +123,7 @@ impl Interpreter {
                     match memo {
                         Some(v) => v,
                         None => {
-                            let name = Self::const_str(code, name_idx);
+                            let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
                             // NB: a module sub's free read of its own compunit's
                             // file-scope `my` resolves inside `get_env_with_main_alias`,
                             // which does not consult `env` for such a name (`unit_lexicals`).
@@ -269,7 +270,7 @@ impl Interpreter {
         debug_assert!(
             code.locals
                 .get(idx)
-                .is_none_or(|name| !Self::atomic_name_possible(name)),
+                .is_none_or(|name| !crate::runtime::atomic_names::atomic_name_possible(name)),
             "GetLocal fast path taken for a name registered as atomic"
         );
         debug_assert!(
@@ -279,7 +280,7 @@ impl Interpreter {
         debug_assert!(
             code.locals
                 .get(idx)
-                .is_none_or(|name| self.resolve_binding(name).is_none()),
+                .is_none_or(|name| self.lexicals.resolve_binding(name).is_none()),
             "GetLocal fast path taken with a $CALLER:: binding alias live"
         );
         // ADR-0097 §15: a cell or `Proxy` no longer spoils the latch, so
@@ -400,7 +401,7 @@ impl Interpreter {
         if (unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
             && code.local_read_plain_aggregate(idx)
             && !crate::runtime::shared_store::atomic_lane_entries_exist()
-            && !self.is_thread_clone()
+            && !self.io.is_thread_clone()
             && let Some(val) = self.locals.get(idx)
             && (val.is_container_ref()
                 || matches!(val.view(), ValueView::Array(..) | ValueView::Hash(_)))
@@ -408,7 +409,7 @@ impl Interpreter {
                 || code
                     .locals
                     .get(idx)
-                    .is_none_or(|name| !Self::atomic_name_possible(name)))
+                    .is_none_or(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
         {
             debug_assert!(
                 self.local_cell_adoption_target(code, idx).is_none(),
@@ -428,7 +429,7 @@ impl Interpreter {
         // Borrow the name from the compiled code (it is independent of `self`),
         // avoiding a String clone on every GetLocal.
         let name: &str = code.locals.get(idx).map(|s| s.as_str()).unwrap_or("");
-        if let Some(bound_to) = self.resolve_binding(name) {
+        if let Some(bound_to) = self.lexicals.resolve_binding(name) {
             let bound_to = bound_to.to_string();
             if let Some(val) = self.env().get(&bound_to).cloned() {
                 self.stack.push(val);
@@ -438,7 +439,7 @@ impl Interpreter {
         // Attribute locals (!attr) modified by CAS: env holds the authoritative
         // value since sync_locals_from_env skips !-prefixed names for performance.
         if name.starts_with('!')
-            && self.is_shared_var_dirty(name)
+            && self.threads.is_shared_var_dirty(name)
             && let Some(val) = self.env().get(name).cloned()
         {
             self.locals[idx] = val.clone();
@@ -451,7 +452,9 @@ impl Interpreter {
         // path, whatever other variables of the program are atomic. The
         // interpreter's own flag stays the first half: a thread cloned before the
         // atomic was registered reads its own same-spelled variable directly.
-        if self.atomic_var_seen() && Self::atomic_name_possible(name) {
+        if self.lexicals.atomic_var_seen()
+            && crate::runtime::atomic_names::atomic_name_possible(name)
+        {
             let atomic_name = name.strip_prefix('$').unwrap_or(name);
             // Only use the scalar atomic fast path for scalar ($) variables.
             // Array (@) variables with `atomicint` constraint are element-wise
@@ -465,6 +468,7 @@ impl Interpreter {
                             .var_type_constraint_value_sym(Symbol::intern(atomic_name))
                             .is_some_and(|constraint| constraint.as_str() == Some("atomicint")))
                     || self
+                        .threads
                         .get_shared_var(&MetaNs::AtomicName.owned_key_for_str(atomic_name))
                         .is_some());
             if is_atomic_int {
@@ -519,7 +523,7 @@ impl Interpreter {
         // asked only when one of the two can use it.
         let aggregate_name = name.starts_with('@') || name.starts_with('%');
         let lane_probe = crate::runtime::shared_store::atomic_lane_entries_exist();
-        let clone_probe = aggregate_name && self.is_thread_clone();
+        let clone_probe = aggregate_name && self.io.is_thread_clone();
         let skip_name_keyed_store = (lane_probe || clone_probe) && {
             let slot_cell_is_env_binding = aggregate_name
                 && match self.locals[idx].view() {
@@ -543,14 +547,14 @@ impl Interpreter {
             // fall through to the local/env read
         } else if name.starts_with('@') {
             let atomic_key = atomic_lane_str_key(name, false);
-            if let Some(shared_val) = self.get_shared_var(atomic_key) {
+            if let Some(shared_val) = self.threads.get_shared_var(atomic_key) {
                 self.locals[idx] = shared_val.clone();
                 self.stack.push(shared_val);
                 return Ok(());
             }
         } else if name.starts_with('%') {
             let atomic_key = atomic_lane_str_key(name, true);
-            if let Some(shared_val) = self.get_shared_var(atomic_key) {
+            if let Some(shared_val) = self.threads.get_shared_var(atomic_key) {
                 self.locals[idx] = shared_val.clone();
                 self.stack.push(shared_val);
                 return Ok(());
@@ -579,10 +583,10 @@ impl Interpreter {
         // An attribute slot (`@!x`, ADR-18356 D2) reads `self`'s cell below:
         // the shared store holds at most a spawn-time snapshot of it (#8380).
         if !skip_name_keyed_store
-            && self.is_thread_clone()
+            && self.io.is_thread_clone()
             && (name.starts_with('@') || name.starts_with('%'))
             && code.local_attr_key(idx).is_none()
-            && let Some(shared_val) = self.get_shared_var(name)
+            && let Some(shared_val) = self.threads.get_shared_var(name)
         {
             self.stack.push(shared_val);
             return Ok(());
@@ -750,7 +754,7 @@ impl Interpreter {
             let is_param_slot = code
                 .local_sym(idx)
                 .is_some_and(|sym| code.param_locals.contains(&sym));
-            if !is_param_slot && let Some(shared_val) = self.get_shared_var(name) {
+            if !is_param_slot && let Some(shared_val) = self.threads.get_shared_var(name) {
                 self.stack.push(shared_val);
                 return Ok(());
             }
@@ -952,7 +956,7 @@ impl Interpreter {
         // A lexical this frame later rebinds (`$a := ...`) needs a binding
         // cell so the rebind reaches every sharer of the cell.
         if rebound {
-            container = Self::wrap_in_binding_cell(container);
+            container = crate::vm::vm_register_ops::wrap_in_binding_cell(container);
         }
         self.locals[idx] = container.clone();
         let nm = name.to_string();
@@ -1024,15 +1028,6 @@ impl Interpreter {
         })
     }
 
-    /// Whether an element type names a NATIVE representation — one whose
-    /// elements are raw machine slots rather than `Value`s, so a `ContainerRef`
-    /// in front of the container breaks native/atomic element access.
-    pub(super) fn is_native_element_type(constraint: &str) -> bool {
-        let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
-        crate::runtime::native_types::is_native_int_type(base)
-            || matches!(base, "num" | "num32" | "num64" | "str")
-    }
-
     pub(crate) fn box_decl_local_container_cell(
         &mut self,
         code: &CompiledCode,
@@ -1069,7 +1064,7 @@ impl Interpreter {
         // comment above).
         if self
             .container_element_type_constraint(&name)
-            .is_some_and(|t| Self::is_native_element_type(&t))
+            .is_some_and(|t| is_native_element_type(&t))
         {
             return;
         }
@@ -1079,7 +1074,7 @@ impl Interpreter {
         // before or after the rebind, shares the binding the rebind reseats
         // (ADR-12529 §3, slice 25; scalars: #9307).
         if rebound {
-            container = Self::wrap_in_binding_cell(container);
+            container = crate::vm::vm_register_ops::wrap_in_binding_cell(container);
         }
         self.locals[idx] = container.clone();
         self.env_mut().insert(name.clone(), container.clone());
@@ -1087,4 +1082,13 @@ impl Interpreter {
             loan_env!(self, set_shared_var(&name, container));
         }
     }
+}
+
+/// Whether an element type names a NATIVE representation — one whose
+/// elements are raw machine slots rather than `Value`s, so a `ContainerRef`
+/// in front of the container breaks native/atomic element access.
+pub(super) fn is_native_element_type(constraint: &str) -> bool {
+    let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
+    crate::runtime::native_types::is_native_int_type(base)
+        || matches!(base, "num" | "num32" | "num64" | "str")
 }

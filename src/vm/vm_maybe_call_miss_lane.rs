@@ -38,13 +38,15 @@ impl Interpreter {
         let Some(idx) = modifier_idx else {
             return false;
         };
-        if Self::const_str(code, idx) != "?" || !self.types.method_fallbacks.is_empty() {
+        if crate::vm::vm_value_helpers::const_str(code, idx) != "?"
+            || !self.types.method_fallbacks.is_empty()
+        {
             return false;
         }
-        let Some(class) = self.stack.last().and_then(Self::maybe_miss_class) else {
+        let Some(class) = self.stack.last().and_then(maybe_miss_class) else {
             return false;
         };
-        let generation = self.registry().method_generation;
+        let generation = self.types.registry().method_generation;
         if self.caches.maybe_call_misses_generation != generation {
             self.caches.maybe_call_misses.clear();
             self.caches.maybe_call_misses_generation = generation;
@@ -56,17 +58,6 @@ impl Interpreter {
         self.stack.pop();
         self.stack.push(Value::NIL);
         true
-    }
-
-    /// The class of a plain user-class instance, the only receiver the lane
-    /// serves.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn maybe_miss_class(target: &Value) -> Option<Symbol> {
-        match target.view() {
-            ValueView::Instance { class_name, .. } => Some(class_name),
-            _ => None,
-        }
     }
 
     /// Record that the argument-less `.?method` on an instance of `class`
@@ -102,11 +93,22 @@ impl Interpreter {
         if !names_this_type {
             return;
         }
-        let generation = self.registry().method_generation;
+        let generation = self.types.registry().method_generation;
         if self.caches.maybe_call_misses_generation != generation {
             self.caches.maybe_call_misses.clear();
             self.caches.maybe_call_misses_generation = generation;
         }
         self.caches.maybe_call_misses.insert((class, method_sym));
+    }
+}
+
+/// The class of a plain user-class instance, the only receiver the lane
+/// serves.
+// Cost: O(1).
+#[inline]
+pub(super) fn maybe_miss_class(target: &Value) -> Option<Symbol> {
+    match target.view() {
+        ValueView::Instance { class_name, .. } => Some(class_name),
+        _ => None,
     }
 }

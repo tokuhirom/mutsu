@@ -167,7 +167,7 @@ impl Interpreter {
         method: &str,
         method_args: &[Value],
     ) -> Result<bool, RuntimeError> {
-        let target = Self::unwrap_lvalue_invocant(target);
+        let target = unwrap_lvalue_invocant(target);
         if !matches!(target.view(), ValueView::Instance { .. }) {
             return Ok(false);
         }
@@ -184,7 +184,7 @@ impl Interpreter {
         method: &str,
         method_args: &[Value],
     ) -> Result<bool, RuntimeError> {
-        let Some(class_name) = Self::lvalue_invocant_class_name(target) else {
+        let Some(class_name) = lvalue_invocant_class_name(target) else {
             return Ok(false);
         };
         let Some(def) = self.resolve_method(&class_name, method, method_args, target)? else {
@@ -208,13 +208,13 @@ impl Interpreter {
             let Some(delegate) = delegate else {
                 return Ok(false);
             };
-            let delegate = Self::unwrap_lvalue_invocant(&delegate.deref_container());
+            let delegate = unwrap_lvalue_invocant(&delegate.deref_container());
             if !matches!(delegate.view(), ValueView::Instance { .. }) {
                 return Ok(false);
             }
             return self.method_lvalue_returns_container(&delegate, target_method, method_args);
         }
-        Ok(Self::method_is_rw_capable(&def) && Self::rw_method_attribute_target(&def.body).is_none())
+        Ok(Self::method_is_rw_capable(&def) && crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(&def.body).is_none())
     }
 
     /// The method-call half of the lvalue return: `$obj.m(args) = value` where
@@ -236,7 +236,7 @@ impl Interpreter {
         method_args: &[Value],
         value: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
-        let target = Self::unwrap_lvalue_invocant(target);
+        let target = unwrap_lvalue_invocant(target);
         // A metamethod call (`$obj.^model = v`) may also have an instance
         // invocant; every other shape here is a type-object call.
         if !matches!(target.view(), ValueView::Package(_))
@@ -294,7 +294,7 @@ impl Interpreter {
             // constructor.
             self.try_compiled_method_or_interpret(target.clone(), method, method_args.to_vec())
         };
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         // A method that fails when called is not necessarily a failed
         // assignment: the legacy attribute/setter conventions below may still
@@ -347,7 +347,7 @@ impl Interpreter {
         target: &Value,
         method: &str,
     ) -> Option<Result<Value, RuntimeError>> {
-        let class_name = Self::lvalue_invocant_class_name(target)?;
+        let class_name = lvalue_invocant_class_name(target)?;
         if !matches!(
             self.resolve_user_method_or_accessor_sym(
                 &class_name,
@@ -358,7 +358,7 @@ impl Interpreter {
             return None;
         }
         let owner = self.attribute_accessor_owner(&class_name, method)?;
-        let chain = self.get_method_wrap_chain(owner.resolve().as_str(), method, 0)?;
+        let chain = self.types.get_method_wrap_chain(owner.resolve().as_str(), method, 0)?;
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.dispatch_wrapped_attribute_accessor(
             target.clone(),
@@ -371,7 +371,7 @@ impl Interpreter {
                 want_container: true,
             },
         );
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         Some(result)
     }
 
@@ -391,7 +391,7 @@ impl Interpreter {
         if !method_args.is_empty() {
             return Ok(None);
         }
-        let target = Self::unwrap_lvalue_invocant(target);
+        let target = unwrap_lvalue_invocant(target);
         let target = if target.is_container_ref() {
             target.deref_container()
         } else {
@@ -423,13 +423,13 @@ impl Interpreter {
         method_args: &[Value],
         value: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
-        let target = Self::unwrap_lvalue_invocant(target);
+        let target = unwrap_lvalue_invocant(target);
         let target = if target.is_container_ref() {
             target.deref_container()
         } else {
             target
         };
-        let Some(class_name) = Self::lvalue_invocant_class_name(&target) else {
+        let Some(class_name) = lvalue_invocant_class_name(&target) else {
             return Ok(None);
         };
         if !self.user_method_call_is_wrapped(&class_name, method, method_args)? {
@@ -441,7 +441,7 @@ impl Interpreter {
         // names describe the enclosing `__mutsu_assign_method_lvalue` call.
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.call_method_with_values(target, method, method_args.to_vec());
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         self.assign_through_rw_result(result?, value.clone())
             .map(Some)
@@ -480,7 +480,7 @@ impl Interpreter {
         if method_args.is_empty() || matches!(method, "AT-KEY" | "AT-POS") {
             return Ok(None);
         }
-        let Some(class_name) = Self::lvalue_invocant_class_name(target) else {
+        let Some(class_name) = lvalue_invocant_class_name(target) else {
             return Ok(None);
         };
         let Some(def) = self.resolve_method(&class_name, method, method_args, target)? else {
@@ -488,7 +488,7 @@ impl Interpreter {
         };
         // rw-capable methods never reach here (the caller took the other
         // branch); an attribute accessor is excluded for the reason above.
-        if Self::rw_method_attribute_target(&def.body).is_some() {
+        if crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(&def.body).is_some() {
             return Ok(None);
         }
         let was_lvalue = self.in_lvalue_assignment;
@@ -500,7 +500,7 @@ impl Interpreter {
         // supplies values.
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.call_method_with_values(target.clone(), method, method_args.to_vec());
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         // A method that throws when called is not a failed *assignment*: leave
         // the existing chain to produce the diagnostic, exactly as the rw path
@@ -539,13 +539,13 @@ impl Interpreter {
         if !method.starts_with('!') {
             return Ok(None);
         }
-        let target = Self::unwrap_lvalue_invocant(target);
+        let target = unwrap_lvalue_invocant(target);
         let target = if target.is_container_ref() {
             target.deref_container()
         } else {
             target
         };
-        let Some(class_name) = Self::lvalue_invocant_class_name(&target) else {
+        let Some(class_name) = lvalue_invocant_class_name(&target) else {
             return Ok(None);
         };
         let Some((_, method_def)) =
@@ -553,7 +553,7 @@ impl Interpreter {
         else {
             return Ok(None);
         };
-        let attr_sigil = Self::rw_method_attribute_target(&method_def.body)
+        let attr_sigil = crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(&method_def.body)
             .map(|(_, sigil)| sigil);
         let was_lvalue = self.in_lvalue_assignment;
         self.in_lvalue_assignment = true;
@@ -561,7 +561,7 @@ impl Interpreter {
         // names describe the enclosing `__mutsu_assign_method_lvalue` call.
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.call_method_with_values(target, method, method_args.to_vec());
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         let result = result?;
         // A bare `@!attr`/`%!attr` method exposes the aggregate container,
@@ -584,27 +584,29 @@ impl Interpreter {
             .map(|assigned| Some(if is_proxy { value.clone() } else { assigned }))
     }
 
-    /// The assignment call site wraps the invocant in a `VarRef` (its source
-    /// name rides along for the attribute writeback paths). Dispatch on the
-    /// value itself: a `VarRef` invocant makes the method dispatcher treat the
-    /// call as a writable-variable receiver and re-derive its argument list,
-    /// which drops the real first positional.
-    fn unwrap_lvalue_invocant(target: &Value) -> Value {
-        match target.as_varref() {
-            Some((_, inner, _)) => inner.clone(),
-            None => target.clone(),
-        }
-    }
 
-    /// The class name to resolve a method against for an lvalue assignment.
-    /// Covers both a concrete instance and a type object used as an invocant
-    /// (`Crane::In.in(...) = $v` — a class-method lvalue), which the
-    /// instance-only paths reject outright.
-    fn lvalue_invocant_class_name(target: &Value) -> Option<String> {
-        match target.view() {
-            ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
-            ValueView::Package(name) => Some(name.resolve()),
-            _ => None,
-        }
+}
+
+/// The assignment call site wraps the invocant in a `VarRef` (its source
+/// name rides along for the attribute writeback paths). Dispatch on the
+/// value itself: a `VarRef` invocant makes the method dispatcher treat the
+/// call as a writable-variable receiver and re-derive its argument list,
+/// which drops the real first positional.
+fn unwrap_lvalue_invocant(target: &Value) -> Value {
+    match target.as_varref() {
+        Some((_, inner, _)) => inner.clone(),
+        None => target.clone(),
+    }
+}
+
+/// The class name to resolve a method against for an lvalue assignment.
+/// Covers both a concrete instance and a type object used as an invocant
+/// (`Crane::In.in(...) = $v` — a class-method lvalue), which the
+/// instance-only paths reject outright.
+fn lvalue_invocant_class_name(target: &Value) -> Option<String> {
+    match target.view() {
+        ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
+        ValueView::Package(name) => Some(name.resolve()),
+        _ => None,
     }
 }

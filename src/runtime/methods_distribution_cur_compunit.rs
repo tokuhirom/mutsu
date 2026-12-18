@@ -48,17 +48,17 @@ impl Interpreter {
             self.cur_fs_candidates(&prefix, &depspec)?
         };
         let best = match candidates.view() {
-            ValueView::Array(arr, _) => Self::best_candidate(&arr),
+            ValueView::Array(arr, _) => best_candidate(&arr),
             _ => None,
         };
         if let Some(distribution) = best {
             let (short_name, ..) = self.extract_depspec_fields(&depspec);
-            let repo_id = Self::compunit_repo_id(&prefix, &distribution, &short_name);
+            let repo_id = compunit_repo_id(&prefix, &distribution, &short_name);
             // Rakudo's FileSystem repository builds its CompUnit from the
             // short-name alone (version/auth/api stay type objects); an
             // Installation repository reports the installed distribution's.
             let from_meta = class_name == "CompUnit::Repository::Installation";
-            return Ok(Self::make_resolved_compunit(
+            return Ok(make_resolved_compunit(
                 repo.clone(),
                 short_name,
                 repo_id,
@@ -74,35 +74,7 @@ impl Interpreter {
         }
     }
 
-    /// The best of several matching distributions: the highest version, as
-    /// Rakudo's repositories sort their candidates before taking the head.
-    pub(crate) fn best_candidate(candidates: &[Value]) -> Option<Value> {
-        let version_of = |dist: &Value| -> Vec<crate::value::VersionPart> {
-            let ver = match dist.view() {
-                ValueView::Instance { attributes, .. } => {
-                    attributes.as_map().get("meta").and_then(|meta| {
-                        meta.hash_get_str("ver")
-                            .or_else(|| meta.hash_get_str("version"))
-                    })
-                }
-                _ => None,
-            };
-            let text = ver.map(|v| v.to_string_value()).unwrap_or_default();
-            Value::parse_version_string(text.trim_start_matches('v')).0
-        };
-        candidates
-            .iter()
-            .max_by(|a, b| crate::runtime::utils::version_cmp_parts(&version_of(a), &version_of(b)))
-            .cloned()
-    }
 
-    /// A compunit's `repo-id`. Rakudo computes
-    /// `CompUnit::PrecompilationId.new-from-string($dist.id ~ $name)`, an
-    /// uppercase SHA-1 -- stable for as long as the distribution is.
-    pub(crate) fn compunit_repo_id(prefix: &str, distribution: &Value, short_name: &str) -> String {
-        let dist_id = Self::resolved_dist_id(prefix, distribution);
-        crate::builtins::sha1::sha1_hex_uppercase(format!("{dist_id}{short_name}").as_bytes())
-    }
 
     /// A FileSystem repository's `id`: an uppercase SHA-1 identifying its
     /// canonical prefix.
@@ -113,57 +85,7 @@ impl Interpreter {
         crate::builtins::sha1::sha1_hex_uppercase(canonical.as_bytes())
     }
 
-    /// The identity of the distribution a compunit was resolved from, which
-    /// seeds its `repo-id`. An installed distribution carries its own
-    /// `dist-id` (the `dist/<id>.json` stem); a FileSystem repository has one
-    /// implicit distribution per prefix, so its canonical prefix identifies it.
-    fn resolved_dist_id(prefix: &str, distribution: &Value) -> String {
-        if let ValueView::Instance { attributes, .. } = distribution.view()
-            && let Some(id) = attributes.as_map().get("dist-id")
-        {
-            return id.to_string_value();
-        }
-        Self::cur_fs_id(prefix)
-    }
 
-    fn make_resolved_compunit(
-        repo: Value,
-        short_name: String,
-        repo_id: String,
-        distribution: Value,
-        from_meta: bool,
-    ) -> Value {
-        let meta = match distribution.view() {
-            ValueView::Instance { attributes, .. } if from_meta => {
-                attributes.as_map().get("meta").cloned()
-            }
-            _ => None,
-        };
-        let meta_field = |key: &str| meta.as_ref().and_then(|m| m.hash_get_str(key));
-        let version = meta_field("ver")
-            .or_else(|| meta_field("version"))
-            .map(Self::version_from_value)
-            .unwrap_or_else(|| Value::package(Symbol::intern("Version")));
-        let api = meta_field("api")
-            .map(Self::version_from_value)
-            .unwrap_or_else(|| Value::package(Symbol::intern("Version")));
-        let auth = meta_field("auth").unwrap_or_else(|| Value::package(Symbol::intern("Str")));
-        let mut attrs = HashMap::new();
-        attrs.insert("from".to_string(), Value::str_from("Perl6"));
-        attrs.insert("short-name".to_string(), Value::str(short_name));
-        attrs.insert("version".to_string(), version);
-        attrs.insert("auth".to_string(), auth);
-        attrs.insert("api".to_string(), api);
-        attrs.insert("repo".to_string(), repo);
-        attrs.insert("repo-id".to_string(), Value::str(repo_id));
-        attrs.insert(
-            "handle".to_string(),
-            Value::package(Symbol::intern("CompUnit::Handle")),
-        );
-        attrs.insert("precompiled".to_string(), Value::FALSE);
-        attrs.insert("distribution".to_string(), distribution);
-        Value::make_instance(Symbol::intern("CompUnit"), attrs)
-    }
 
     /// `$repo.loaded`: the CompUnits a repository has loaded, in load order.
     pub(crate) fn cur_repo_loaded(&self, prefix: &str) -> Vec<Value> {
@@ -208,6 +130,88 @@ impl Interpreter {
         loaded
     }
 
+}
+
+/// The best of several matching distributions: the highest version, as
+/// Rakudo's repositories sort their candidates before taking the head.
+pub(crate) fn best_candidate(candidates: &[Value]) -> Option<Value> {
+    let version_of = |dist: &Value| -> Vec<crate::value::VersionPart> {
+        let ver = match dist.view() {
+            ValueView::Instance { attributes, .. } => {
+                attributes.as_map().get("meta").and_then(|meta| {
+                    meta.hash_get_str("ver")
+                        .or_else(|| meta.hash_get_str("version"))
+                })
+            }
+            _ => None,
+        };
+        let text = ver.map(|v| v.to_string_value()).unwrap_or_default();
+        Value::parse_version_string(text.trim_start_matches('v')).0
+    };
+    candidates
+        .iter()
+        .max_by(|a, b| crate::runtime::utils::version_cmp_parts(&version_of(a), &version_of(b)))
+        .cloned()
+}
+
+/// A compunit's `repo-id`. Rakudo computes
+/// `CompUnit::PrecompilationId.new-from-string($dist.id ~ $name)`, an
+/// uppercase SHA-1 -- stable for as long as the distribution is.
+pub(crate) fn compunit_repo_id(prefix: &str, distribution: &Value, short_name: &str) -> String {
+    let dist_id = resolved_dist_id(prefix, distribution);
+    crate::builtins::sha1::sha1_hex_uppercase(format!("{dist_id}{short_name}").as_bytes())
+}
+
+/// The identity of the distribution a compunit was resolved from, which
+/// seeds its `repo-id`. An installed distribution carries its own
+/// `dist-id` (the `dist/<id>.json` stem); a FileSystem repository has one
+/// implicit distribution per prefix, so its canonical prefix identifies it.
+fn resolved_dist_id(prefix: &str, distribution: &Value) -> String {
+    if let ValueView::Instance { attributes, .. } = distribution.view()
+        && let Some(id) = attributes.as_map().get("dist-id")
+    {
+        return id.to_string_value();
+    }
+    crate::runtime::Interpreter::cur_fs_id(prefix)
+}
+
+fn make_resolved_compunit(
+    repo: Value,
+    short_name: String,
+    repo_id: String,
+    distribution: Value,
+    from_meta: bool,
+) -> Value {
+    let meta = match distribution.view() {
+        ValueView::Instance { attributes, .. } if from_meta => {
+            attributes.as_map().get("meta").cloned()
+        }
+        _ => None,
+    };
+    let meta_field = |key: &str| meta.as_ref().and_then(|m| m.hash_get_str(key));
+    let version = meta_field("ver")
+        .or_else(|| meta_field("version"))
+        .map(crate::runtime::Interpreter::version_from_value)
+        .unwrap_or_else(|| Value::package(Symbol::intern("Version")));
+    let api = meta_field("api")
+        .map(crate::runtime::Interpreter::version_from_value)
+        .unwrap_or_else(|| Value::package(Symbol::intern("Version")));
+    let auth = meta_field("auth").unwrap_or_else(|| Value::package(Symbol::intern("Str")));
+    let mut attrs = HashMap::new();
+    attrs.insert("from".to_string(), Value::str_from("Perl6"));
+    attrs.insert("short-name".to_string(), Value::str(short_name));
+    attrs.insert("version".to_string(), version);
+    attrs.insert("auth".to_string(), auth);
+    attrs.insert("api".to_string(), api);
+    attrs.insert("repo".to_string(), repo);
+    attrs.insert("repo-id".to_string(), Value::str(repo_id));
+    attrs.insert(
+        "handle".to_string(),
+        Value::package(Symbol::intern("CompUnit::Handle")),
+    );
+    attrs.insert("precompiled".to_string(), Value::FALSE);
+    attrs.insert("distribution".to_string(), distribution);
+    Value::make_instance(Symbol::intern("CompUnit"), attrs)
 }
 
 impl crate::runtime::module_state::ModuleState {

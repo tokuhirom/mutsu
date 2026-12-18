@@ -3,18 +3,6 @@ use crate::value::ValueMap;
 use crate::vm::vm_arith_ops::seed_meta_assign_identity;
 
 impl Interpreter {
-    /// Read a Hash element as a value for an increment/decrement operation.
-    /// Boolean values in ordinary Hash storage carry a Scalar marker for
-    /// `.raku`, but the RMW operation must dispatch on the contained Bool.
-    fn hash_element_value_for_incdec(value: Value) -> Value {
-        let value = value.deref_container();
-        if matches!(value.view(), ValueView::Scalar(_)) {
-            value.deitemize_element()
-        } else {
-            value
-        }
-    }
-
     /// Apply a fused compound-assignment base operator to `left OP right` by
     /// reusing the exact `exec_*_op` the plain `Binary` path runs (so operator
     /// semantics, coercions, and user-`infix` overloads are identical). The
@@ -111,7 +99,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let rhs = self.stack.pop().unwrap();
         self.resolve_pending_alias_binds(code);
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // The name's interned form, memoized per chunk: this op's tail probes it
         // against four Symbol-keyed stores (readonly registry, env, type
         // constraint, native-int constraint), each of which re-hashed the string.
@@ -317,7 +305,7 @@ impl Interpreter {
         return_new: bool,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
-        let name = Self::const_str(code, name_idx).to_string();
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // The variable's name as a `Symbol`, taken once from the chunk's
         // constant-symbol table rather than re-interned by each of the probes
         // below. `%h{$k}++` ran three separate `Symbol::intern`s of the same
@@ -338,7 +326,7 @@ impl Interpreter {
             .env()
             .get_sym(name_sym)
             .cloned()
-            .and_then(|v| self.container_type_metadata(&v))
+            .and_then(|v| self.types.container_type_metadata(&v))
             .and_then(|info| info.declared_type);
         let _target_is_mixhash_incdec = declared_type_incdec
             .as_deref()
@@ -393,7 +381,10 @@ impl Interpreter {
                     if crate::value::is_container_hole(
                         &cell.lock().unwrap_or_else(|e| e.into_inner()))))
             && let vivifies = !crate::runtime::types::value_is_defined(&raw.deref_container())
-            && let Some(base) = Self::lvalue_object_step_container(raw, is_positional)
+            && let Some(base) = crate::vm::vm_lvalue_object_subscript::lvalue_object_step_container(
+                raw,
+                is_positional,
+            )
         {
             // The variable is now bound to the container it vivified, as in
             // rakudo (`my $t := %h<a>; $t[0]++; $t` is `[1]`).
@@ -405,7 +396,8 @@ impl Interpreter {
             let old = match base.view() {
                 ValueView::Hash(map) => map.get(&idx_val.to_string_value()).cloned(),
                 ValueView::Array(items, ..) => {
-                    Self::index_to_usize(&idx_val).and_then(|i| items.get(i).cloned())
+                    crate::vm::vm_var_multidim_helpers::index_to_usize(&idx_val)
+                        .and_then(|i| items.get(i).cloned())
                 }
                 _ => None,
             }
@@ -427,7 +419,8 @@ impl Interpreter {
         // cell: `$stash<$v>++` steps the variable itself (#16920).
         if !is_positional
             && let Some(raw) = &container
-            && let Some(mut cell) = Self::stash_element_cell(&raw.deref_container(), &idx_val)
+            && let Some(mut cell) =
+                crate::vm::vm_index_var_ref::stash_element_cell(&raw.deref_container(), &idx_val)
         {
             let old = cell.deref_container();
             let effective =
@@ -508,7 +501,8 @@ impl Interpreter {
         };
         // An element `:=`-bound to a bare value has no container for `++` to
         // write: Raku's rw-only `postfix:<++>` candidates all reject it (#10984).
-        if Self::element_has_no_container(container.as_ref(), &idx_val) {
+        if crate::vm::vm_var_index_tracking::element_has_no_container(container.as_ref(), &idx_val)
+        {
             let is_positional = matches!(
                 container.as_ref().map(Value::view),
                 Some(ValueView::Array(..))
@@ -530,7 +524,10 @@ impl Interpreter {
         }
         // A QuantHash `.values` weight cell held in a list: the step is a
         // weight change of its QuantHash (#20890).
-        if let Some(cell) = Self::quanthash_weight_element(container.as_ref(), &idx_val) {
+        if let Some(cell) = crate::vm::vm_quanthash_weight_source::quanthash_weight_element(
+            container.as_ref(),
+            &idx_val,
+        ) {
             let effective = Self::normalize_incdec_source(cell.load().deref_container());
             let new_val = if increment {
                 self.increment_value_smart(&effective)?
@@ -593,7 +590,7 @@ impl Interpreter {
         // for an attribute or a parameter.
         let element_constraint_incdec: Option<String> = container
             .as_ref()
-            .and_then(|c| self.container_type_metadata(c))
+            .and_then(|c| self.types.container_type_metadata(c))
             .map(|info| info.value_type)
             .filter(|t| !t.is_empty() && t != "Any" && t != "Mu")
             .or_else(|| {
@@ -607,7 +604,9 @@ impl Interpreter {
             element_constraint_incdec
                 .as_deref()
                 .map_or(value.clone(), |constraint| {
-                    Self::wrap_native_int_arithmetic_for_constraint(constraint, value)
+                    crate::vm::vm_value_helpers::wrap_native_int_arithmetic_for_constraint(
+                        constraint, value,
+                    )
                 })
         };
         let (key, quanthash_elem) = if quanthash_target {
@@ -776,7 +775,7 @@ impl Interpreter {
                 ValueView::Hash(map) => map
                     .get(&key)
                     .cloned()
-                    .map(Self::hash_element_value_for_incdec)
+                    .map(hash_element_value_for_incdec)
                     .unwrap_or(Value::NIL),
                 _ => Value::NIL,
             };
@@ -826,7 +825,10 @@ impl Interpreter {
                 };
                 let new_val =
                     if let Some(constraint) = crate::value::lookup_container_constraint(&arc) {
-                        Self::wrap_native_int_arithmetic_for_constraint(&constraint, new_val)
+                        crate::vm::vm_value_helpers::wrap_native_int_arithmetic_for_constraint(
+                            &constraint,
+                            new_val,
+                        )
                     } else {
                         wrap_element_result(new_val)
                     };
@@ -883,7 +885,7 @@ impl Interpreter {
                 ValueView::Hash(h) => h
                     .get(&key)
                     .cloned()
-                    .map(Self::hash_element_value_for_incdec)
+                    .map(hash_element_value_for_incdec)
                     .unwrap_or(Value::NIL),
                 ValueView::Array(arr, ..) => key
                     .parse::<usize>()
@@ -924,7 +926,12 @@ impl Interpreter {
                     if object_hash_key_type.is_some() {
                         data.original_keys
                             .get_or_insert_with(ValueMap::default)
-                            .insert(key.clone(), Self::object_hash_key_value(&idx_val));
+                            .insert(
+                                key.clone(),
+                                crate::vm::vm_var_assign_index_named::object_hash_key_value(
+                                    &idx_val,
+                                ),
+                            );
                     }
                     Value::hash_insert_through(&mut data.map, key.clone(), new_val.clone());
                 })
@@ -989,7 +996,7 @@ impl Interpreter {
                 ValueView::Hash(h) => h
                     .get(&key)
                     .cloned()
-                    .map(Self::hash_element_value_for_incdec)
+                    .map(hash_element_value_for_incdec)
                     .unwrap_or(Value::NIL),
                 ValueView::Array(arr, ..) => {
                     if let Ok(i) = key.parse::<usize>() {
@@ -1001,9 +1008,9 @@ impl Interpreter {
                         Value::NIL
                     }
                 }
-                ValueView::Mix(mix, _) => mix
-                    .get(&key)
-                    .map_or(Value::int(0), |w| Self::mix_weight_as_value(w.clone())),
+                ValueView::Mix(mix, _) => mix.get(&key).map_or(Value::int(0), |w| {
+                    crate::vm::vm_var_delete_ops::mix_weight_as_value(w.clone())
+                }),
                 ValueView::Set(set, _) => {
                     if set.contains(&key) {
                         Value::TRUE
@@ -1055,7 +1062,7 @@ impl Interpreter {
                     // it with `Int` 0 both produced the wrong value and failed
                     // the element type check (`my Bool:D %h; %h<a>++`).
                     _ => match element_constraint_incdec.as_deref() {
-                        Some(c) => Self::incdec_seed_for_constraint(c),
+                        Some(c) => crate::vm::vm_value_helpers::incdec_seed_for_constraint(c),
                         None => Value::int(0),
                     },
                 }
@@ -1160,7 +1167,10 @@ impl Interpreter {
                     // the key rakudo hands back from `.keys` / `.kv` / `.raku`.
                     data.original_keys
                         .get_or_insert_with(ValueMap::default)
-                        .insert(key.clone(), Self::object_hash_key_value(&idx_val));
+                        .insert(
+                            key.clone(),
+                            crate::vm::vm_var_assign_index_named::object_hash_key_value(&idx_val),
+                        );
                 }
                 Value::hash_insert_through(&mut data.map, key.clone(), new_val.clone());
                 true
@@ -1437,5 +1447,17 @@ impl Interpreter {
             self.stack.push(effective);
         }
         Ok(())
+    }
+}
+
+/// Read a Hash element as a value for an increment/decrement operation.
+/// Boolean values in ordinary Hash storage carry a Scalar marker for
+/// `.raku`, but the RMW operation must dispatch on the contained Bool.
+fn hash_element_value_for_incdec(value: Value) -> Value {
+    let value = value.deref_container();
+    if matches!(value.view(), ValueView::Scalar(_)) {
+        value.deitemize_element()
+    } else {
+        value
     }
 }

@@ -155,13 +155,13 @@ impl Interpreter {
                     break;
                 }
             }
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
         self.current_code = frame_caller_code;
         if task_frame {
-            self.leave_task_frame(&result);
+            self.async_state.leave_task_frame(&result);
         }
         MethodBodyOutcome {
             result,
@@ -170,23 +170,21 @@ impl Interpreter {
             fail_bypass,
         }
     }
+}
 
-    /// The value a finished method frame hands back for `base`: a result
-    /// that is the invocant itself shares the invocant's live cell.
-    // Cost: O(1).
-    pub(super) fn method_frame_result_sharing(base: &Value, v: Value) -> Value {
-        match (base.view(), v.view()) {
-            (
-                ValueView::Instance {
-                    class_name,
-                    attributes: base_attrs,
-                    id: base_id,
-                },
-                ValueView::Instance { id: ret_id, .. },
-            ) if base_id == ret_id => {
-                Value::instance_sharing_cell(&base_attrs, class_name, base_id)
-            }
-            _ => v,
-        }
+/// The value a finished method frame hands back for `base`: a result
+/// that is the invocant itself shares the invocant's live cell.
+// Cost: O(1).
+pub(super) fn method_frame_result_sharing(base: &Value, v: Value) -> Value {
+    match (base.view(), v.view()) {
+        (
+            ValueView::Instance {
+                class_name,
+                attributes: base_attrs,
+                id: base_id,
+            },
+            ValueView::Instance { id: ret_id, .. },
+        ) if base_id == ret_id => Value::instance_sharing_cell(&base_attrs, class_name, base_id),
+        _ => v,
     }
 }

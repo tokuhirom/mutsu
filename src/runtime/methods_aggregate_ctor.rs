@@ -39,7 +39,7 @@ impl Interpreter {
                 "Must use a native array with a type parameter (e.g. array[int].new)",
             ));
         }
-        if let Some(shape) = self.jagged_dims_from_new_args(args)? {
+        if let Some(shape) = self.types.jagged_dims_from_new_args(args)? {
             let data = args.iter().find_map(|arg| match arg.view() {
                 ValueView::Pair(name, value) if name == "data" => Some(value.clone()),
                 _ => None,
@@ -54,7 +54,7 @@ impl Interpreter {
             });
             return self.construct_jagged_array(&shape, data, type_args);
         }
-        if let Some(dims) = self.shaped_dims_from_new_args(args)? {
+        if let Some(dims) = self.types.shaped_dims_from_new_args(args)? {
             // Check for :data argument to populate the shaped array
             let data = args.iter().find_map(|arg| match arg.view() {
                 ValueView::Pair(name, value) if name == "data" => Some(value.clone()),
@@ -81,7 +81,7 @@ impl Interpreter {
             let seed = Self::native_fill_for_constraint(
                 type_args.as_ref().and_then(|ta| ta.first()).map(|s| &**s),
             );
-            let mut shaped = Self::make_shaped_array_seeded(&dims, &seed)?;
+            let mut shaped = crate::runtime::methods_signature_shaped::make_shaped_array_seeded(&dims, &seed)?;
             if let Some(ref data_val) = data
                 && let Some(source_shape) = crate::runtime::utils::shaped_array_shape(data_val)
                 && source_shape != dims
@@ -372,19 +372,6 @@ impl Interpreter {
         Ok(result)
     }
 
-    // Cost: O(n), n = total number of nested items.
-    /// Append `items` to `out`, recursively expanding plain `List` items (the
-    /// way a `*@` slurpy flattens); itemized lists and real Arrays stay whole.
-    pub(crate) fn extend_flatten_plain_lists(out: &mut Vec<Value>, items: Vec<Value>) {
-        for item in items {
-            match item.view() {
-                ValueView::Array(inner, crate::value::ArrayKind::List) => {
-                    Self::extend_flatten_plain_lists(out, inner.to_vec());
-                }
-                _ => out.push(item),
-            }
-        }
-    }
 
     /// Construct a `Hash`/`Map` from `.new` arguments.
     ///
@@ -453,7 +440,7 @@ impl Interpreter {
             } else {
                 // `*@args` flattens nested non-itemized Lists too, so
                 // `Hash.new(((0,1),(1,2)))` is `{0 => 1, 1 => 2}`.
-                Self::extend_flatten_plain_lists(&mut flat, Self::value_to_list(arg));
+                extend_flatten_plain_lists(&mut flat, Self::value_to_list(arg));
             }
         }
         let mut map = ValueMap::default();
@@ -563,33 +550,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Register `Foo[T]` as a class whose only parent is `Foo`, so an instance
-    /// named `Foo[T]` dispatches like a `Foo` (the MRO is `Foo[T]`, then `Foo`'s).
-    // Cost: O(m), m = length of `Foo`'s MRO (once per distinct `Foo[T]`).
-    fn register_parameterized_subclass(&mut self, base: &str, name: &str) {
-        if self.registry().classes.contains_key(name) {
-            return;
-        }
-        let mut mro = vec![Symbol::intern(name)];
-        mro.extend(self.class_mro(base).iter().copied());
-        self.registry_mut().classes.insert(
-            name.to_string(),
-            super::ClassDef {
-                parents: vec![base.to_string()],
-                attributes: Default::default(),
-                attribute_types: HashMap::new(),
-                attribute_smileys: HashMap::new(),
-                attribute_built: HashMap::new(),
-                embedded_attributes: super::HashSet::new(),
-                alias_attributes: super::HashSet::new(),
-                native_methods: super::HashSet::new(),
-                mro: mro.into(),
-                wildcard_handles: vec![],
-                class_level_attrs: ValueMap::default(),
-            }
-            .into(),
-        );
-    }
 
     /// `Foo[T].new(...)` on a user class that inherits `Array`: construct the
     /// class's own instance, check the elements against `T`, tag its backing
@@ -604,8 +564,8 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let resolved = name.resolve();
         let (base, type_args) = Self::parse_parametric_type_name(&resolved)?;
-        if !self.registry().classes.contains_key(&base)
-            || !self.class_mro(&base).iter().any(|n| *n == crate::sym!("Array"))
+        if !self.types.registry().classes.contains_key(&base)
+            || !self.types.class_mro(&base).iter().any(|n| *n == crate::sym!("Array"))
         {
             return None;
         }
@@ -629,7 +589,7 @@ impl Interpreter {
             if constraint.starts_with(char::is_uppercase) {
                 self.check_typed_array_items(&constraint, &crate::runtime::utils::value_to_list(&storage))?;
             }
-            self.register_parameterized_subclass(&base, &resolved);
+            self.types.register_parameterized_subclass(&base, &resolved);
             let tagged = self.tag_container_metadata(
                 storage,
                 crate::runtime::ContainerTypeInfo {
@@ -673,5 +633,49 @@ impl Interpreter {
             "Hash" | "Map" => Some(self.try_native_hash_construct(class_name, &type_args, args)),
             _ => None,
         }
+    }
+}
+
+// Cost: O(n), n = total number of nested items.
+/// Append `items` to `out`, recursively expanding plain `List` items (the
+/// way a `*@` slurpy flattens); itemized lists and real Arrays stay whole.
+pub(crate) fn extend_flatten_plain_lists(out: &mut Vec<Value>, items: Vec<Value>) {
+    for item in items {
+        match item.view() {
+            ValueView::Array(inner, crate::value::ArrayKind::List) => {
+                extend_flatten_plain_lists(out, inner.to_vec());
+            }
+            _ => out.push(item),
+        }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Register `Foo[T]` as a class whose only parent is `Foo`, so an instance
+    /// named `Foo[T]` dispatches like a `Foo` (the MRO is `Foo[T]`, then `Foo`'s).
+    // Cost: O(m), m = length of `Foo`'s MRO (once per distinct `Foo[T]`).
+    fn register_parameterized_subclass(&mut self, base: &str, name: &str) {
+        if self.registry().classes.contains_key(name) {
+            return;
+        }
+        let mut mro = vec![Symbol::intern(name)];
+        mro.extend(self.class_mro(base).iter().copied());
+        self.registry_mut().classes.insert(
+            name.to_string(),
+            super::ClassDef {
+                parents: vec![base.to_string()],
+                attributes: Default::default(),
+                attribute_types: HashMap::new(),
+                attribute_smileys: HashMap::new(),
+                attribute_built: HashMap::new(),
+                embedded_attributes: super::HashSet::new(),
+                alias_attributes: super::HashSet::new(),
+                native_methods: super::HashSet::new(),
+                mro: mro.into(),
+                wildcard_handles: vec![],
+                class_level_attrs: ValueMap::default(),
+            }
+            .into(),
+        );
     }
 }

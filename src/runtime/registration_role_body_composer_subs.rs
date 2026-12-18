@@ -31,17 +31,20 @@ impl Interpreter {
     /// methods run; the class's own methods keep calling the class's (#14177).
     /// `params` are the composition's value parameters (`:$prefix`), bound in
     /// the env as well so a `sub` that reads one sees this composition's value
-    /// (#15100).
+    /// (#15100). With `traited` false (the composition's parameters are only
+    /// type captures), a sub with custom traits is left to the role's one
+    /// routine, and only the untraited subs are re-declared with this
+    /// composition's types bound (#22604).
     // Cost: O(s + v + p), s = the body's statements, v = `declared`, p = `params`; plus one
     // sub registration per re-declared sub.
     pub(super) fn register_role_body_subs_per_composer(
         &mut self,
         class: &str,
         class_body: &[crate::opcode::ClassBodyOp],
-        role_name: &str,
-        role: &RoleDef,
+        (role_name, role): (&str, &RoleDef),
         declared: &HashSet<String>,
         params: &[(String, Value)],
+        traited: bool,
     ) -> Result<(), RuntimeError> {
         let class_sym = Symbol::intern(class);
         let scope = crate::runtime::registration_role_composition_scope::role_composition_scope(
@@ -61,7 +64,7 @@ impl Interpreter {
                     custom_traits,
                     ..
                 } if custom_traits.is_empty()
-                    || self.role_body_sub_reclosable(role_name, &name.resolve()) =>
+                    || (traited && self.role_body_sub_reclosable(role_name, &name.resolve())) =>
                 {
                     Some((op, *name))
                 }
@@ -81,7 +84,7 @@ impl Interpreter {
             .into_iter()
             .filter(|(_, name)| {
                 !self
-                    .routines()
+                    .types.routines()
                     .functions
                     .contains_key(&crate::qualified::qualified(package, *name))
             })
@@ -118,8 +121,8 @@ impl Interpreter {
             return Ok(());
         }
         if shadowed {
-            self.registry_mut().role_composition_scopes.insert(scope);
-            self.share_role_body_statics_with_scope(class, scope.as_str(), declared);
+            self.types.registry_mut().role_composition_scopes.insert(scope);
+            self.lexicals.share_role_body_statics_with_scope(class, scope.as_str(), declared);
         }
         // A sub declaration also binds `&name` in the env, where the class's
         // own same-named sub is bound; that binding is put back afterwards.
@@ -166,7 +169,7 @@ impl Interpreter {
         self.leave_source_file(saved_file);
         self.set_current_package(saved_package);
         for (name, prior) in saved {
-            Self::restore_env_entry(&mut self.env, &name, prior);
+            crate::runtime::registration_class_compose_body::restore_env_entry(&mut self.env, &name, prior);
         }
         // The composition happens once per class but can run inside a routine
         // that declares inner routines. That routine's exit restores the
@@ -180,7 +183,7 @@ impl Interpreter {
                 let key = Symbol::intern(
                     crate::qualified::qualified_text(package.as_str(), name).as_str(),
                 );
-                let def = self.routines().functions.get(&key).cloned();
+                let def = self.types.routines().functions.get(&key).cloned();
                 if let Some(def) = def {
                     std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                         .insert(key, def);
@@ -202,6 +205,9 @@ impl Interpreter {
         result
     }
 
+}
+
+impl crate::runtime::lexical_state::LexicalState {
     /// Make the role body's lexicals that `class` holds as statics (`declared`)
     /// statics of the composition scope `scope` too, sharing the same cells: a
     /// role method or sub running in the scope reads and writes the body's
@@ -213,7 +219,7 @@ impl Interpreter {
         scope: &str,
         declared: &HashSet<String>,
     ) {
-        let shared: Vec<(String, Value)> = match self.lexicals.package_lexicals.read().get(class) {
+        let shared: Vec<(String, Value)> = match self.package_lexicals.read().get(class) {
             Some(statics) => declared
                 .iter()
                 .filter_map(|name| {
@@ -227,13 +233,13 @@ impl Interpreter {
         if shared.is_empty() {
             return;
         }
-        self.lexicals.class_body_static_names.write(|t| {
+        self.class_body_static_names.write(|t| {
     let marks = t.entry(scope.to_string()).or_default();
     for (name, _) in &shared {
         marks.insert(name.clone());
     }
 });
-        self.lexicals.package_lexicals_write(|table| {
+        self.package_lexicals_write(|table| {
             let store = table.entry(scope.to_string()).or_default();
             for (name, value) in shared {
                 store.insert(name, value);

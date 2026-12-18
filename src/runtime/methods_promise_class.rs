@@ -9,7 +9,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let cls = self.promise_class_name(target)?;
+        let cls = self.types.promise_class_name(target)?;
         // The block is the first positional, wherever the named argument sits.
         let block = args
             .iter()
@@ -19,28 +19,10 @@ impl Interpreter {
         if let Err(e) = self.bind_callable_param("&code", &block) {
             return Some(Err(e));
         }
-        let scheduler = self.promise_scheduler_binding(Self::named_value(args, "scheduler"));
+        let scheduler = self.promise_scheduler_binding(crate::runtime::call_helpers::named_value(args, "scheduler"));
         Some(self.start_callable_promise(block, Symbol::intern(&cls), scheduler))
     }
 
-    /// Keep `promise` with True once `secs` have elapsed, via the shared
-    /// deadline-heap timer — no per-timer OS thread. `keep` never runs user
-    /// code on the resolver (waiters dispatch to their own thread), so it is
-    /// safe on the timer driver. `+Inf` means the promise never resolves.
-    /// A refused timer driver thread is a catchable X::AdHoc, as for
-    /// `Promise.allof` (ADR-0123, #9401).
-    fn keep_promise_after(promise: SharedPromise, secs: f64) -> Result<(), RuntimeError> {
-        if secs == f64::INFINITY {
-            return Ok(());
-        }
-        super::native_methods::interval_timer::register_once(
-            super::native_methods::interval_timer::clamp_delay_secs(secs),
-            Box::new(move || {
-                promise.keep(Value::TRUE, String::new(), String::new());
-            }),
-        )
-        .map_err(crate::runtime::builtins_system::refused_thread_error)
-    }
 
     /// Hand `promise` to a user `$*SCHEDULER` via `.cue(&keeper, :$in)`, where
     /// `&keeper` is a synthesized zero-arg block whose body is
@@ -53,21 +35,11 @@ impl Interpreter {
         delay_key: &str,
         delay: Value,
     ) -> Result<Value, RuntimeError> {
-        let keeper = Self::promise_keeper_block(promise);
+        let keeper = promise_keeper_block(promise);
         let named = Value::pair(delay_key.to_string(), delay);
         self.call_method_with_values(scheduler, "cue", vec![keeper, named])
     }
 
-    /// A zero-arg block that keeps `promise` with `True`, as a first-class
-    /// `Callable` a user scheduler can store and invoke later.
-    ///
-    /// It keeps through the promise's **vow**, not through `$promise.keep`:
-    /// `Promise.in`/`.at` hand the runtime the right to resolve the promise
-    /// (`mark_vowed`), so the user-facing `.keep` on it is X::Promise::Vowed
-    /// by design. Rakudo's own cued closure closes over the vow the same way.
-    fn promise_keeper_block(promise: &SharedPromise) -> Value {
-        Self::vow_method_thunk(promise, "keep", Value::TRUE)
-    }
 
     /// Promise.in dispatch
     pub(crate) fn dispatch_promise_in(
@@ -75,7 +47,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             // The delay is handed to a custom scheduler's `cue(:in)` as given
             // (an Int stays an Int, as in Rakudo): coercing it to a Num would
             // make `Instant + $delay` on a virtual clock pick up f64 noise.
@@ -85,7 +57,7 @@ impl Interpreter {
                 .cloned();
             let secs = delay_arg.as_ref().map(|v| v.to_f64()).unwrap_or(0.0);
             let promise =
-                self.new_bound_promise(Symbol::intern(&cls), Self::named_value(args, "scheduler"));
+                self.new_bound_promise(Symbol::intern(&cls), crate::runtime::call_helpers::named_value(args, "scheduler"));
             // mutsu resolves this promise itself (the timer keeps it), so it
             // is vowed: user `.keep`/`.break`/`.vow` on it is X::Promise::Vowed.
             promise.mark_vowed();
@@ -101,7 +73,7 @@ impl Interpreter {
                 }
                 return Some(Ok(ret));
             }
-            if let Err(e) = Self::keep_promise_after(promise, secs) {
+            if let Err(e) = keep_promise_after(promise, secs) {
                 return Some(Err(e));
             }
             return Some(Ok(ret));
@@ -115,7 +87,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             // at_time may be an Instant (TAI) or a plain numeric (POSIX).
             // Convert Instant values to POSIX for delay calculation.
             let at_time = match args
@@ -144,7 +116,7 @@ impl Interpreter {
             let now = crate::value::current_time_secs_f64();
             let delay = at_time - now;
             let promise =
-                self.new_bound_promise(Symbol::intern(&cls), Self::named_value(args, "scheduler"));
+                self.new_bound_promise(Symbol::intern(&cls), crate::runtime::call_helpers::named_value(args, "scheduler"));
             promise.mark_vowed();
             let ret = Value::promise(promise.clone());
             if let Some(scheduler) = promise.scheduler() {
@@ -157,7 +129,7 @@ impl Interpreter {
                 }
                 return Some(Ok(ret));
             }
-            if let Err(e) = Self::keep_promise_after(promise, delay) {
+            if let Err(e) = keep_promise_after(promise, delay) {
                 return Some(Err(e));
             }
             return Some(Ok(ret));
@@ -171,7 +143,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             let value = args.first().cloned().unwrap_or(Value::TRUE);
             let promise = self.new_bound_promise(Symbol::intern(&cls), None);
             promise.keep(value, String::new(), String::new());
@@ -186,7 +158,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             let reason_val = args
                 .first()
                 .cloned()
@@ -204,7 +176,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             let promise = self.new_bound_promise(Symbol::intern(&cls), None);
             promise.mark_vowed();
             let ret = Value::promise(promise.clone());
@@ -250,7 +222,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             let promise = self.new_bound_promise(Symbol::intern(&cls), None);
             promise.mark_vowed();
             let ret = Value::promise(promise.clone());
@@ -284,4 +256,34 @@ impl Interpreter {
         }
         None
     }
+}
+
+/// Keep `promise` with True once `secs` have elapsed, via the shared
+/// deadline-heap timer — no per-timer OS thread. `keep` never runs user
+/// code on the resolver (waiters dispatch to their own thread), so it is
+/// safe on the timer driver. `+Inf` means the promise never resolves.
+/// A refused timer driver thread is a catchable X::AdHoc, as for
+/// `Promise.allof` (ADR-0123, #9401).
+fn keep_promise_after(promise: SharedPromise, secs: f64) -> Result<(), RuntimeError> {
+    if secs == f64::INFINITY {
+        return Ok(());
+    }
+    super::native_methods::interval_timer::register_once(
+        super::native_methods::interval_timer::clamp_delay_secs(secs),
+        Box::new(move || {
+            promise.keep(Value::TRUE, String::new(), String::new());
+        }),
+    )
+    .map_err(crate::runtime::builtins_system::refused_thread_error)
+}
+
+/// A zero-arg block that keeps `promise` with `True`, as a first-class
+/// `Callable` a user scheduler can store and invoke later.
+///
+/// It keeps through the promise's **vow**, not through `$promise.keep`:
+/// `Promise.in`/`.at` hand the runtime the right to resolve the promise
+/// (`mark_vowed`), so the user-facing `.keep` on it is X::Promise::Vowed
+/// by design. Rakudo's own cued closure closes over the vow the same way.
+fn promise_keeper_block(promise: &SharedPromise) -> Value {
+    crate::runtime::methods_promise_scheduler::vow_method_thunk(promise, "keep", Value::TRUE)
 }

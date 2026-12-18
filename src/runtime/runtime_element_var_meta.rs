@@ -29,7 +29,7 @@ impl Interpreter {
         // key -- not the variable holding the stash -- is the element
         // container's name (#16923).
         if let Some(c) = &container
-            && let Some(key) = Self::stash_key_of_element(c, &element)
+            && let Some(key) = stash_key_of_element(c, &element)
         {
             return self.element_var_meta(element, None, &key, None);
         }
@@ -46,37 +46,6 @@ impl Interpreter {
         self.element_var_meta(element, container, &source_name, subscript)
     }
 
-    /// The key under which `container`, when it is a package stash, holds
-    /// `element` itself (the shared cell of an `our` scalar, or the very
-    /// Array/Hash of an `our @a`/`our %h`); `None` for anything else.
-    // Cost: O(s), s = symbols of the stash (one identity probe per symbol).
-    fn stash_key_of_element(container: &Value, element: &Value) -> Option<String> {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = container.view()
-        else {
-            return None;
-        };
-        if !crate::value::types::is_stash_class_name(class_name.as_str()) {
-            return None;
-        }
-        let map = attributes.as_map();
-        let ValueView::Hash(symbols) = map.get("symbols")?.view() else {
-            return None;
-        };
-        let same = |entry: &Value| match (entry.view(), element.view()) {
-            (ValueView::ContainerRef(a), ValueView::ContainerRef(b)) => crate::gc::Gc::ptr_eq(&a, &b),
-            (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
-            (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
-            _ => false,
-        };
-        symbols
-            .iter()
-            .find(|(_, entry)| same(entry))
-            .map(|(key, _)| key.to_string())
-    }
 
     /// `.VAR` on a subscript whose source container has NO NAME: a chained
     /// subscript (`%d<a><b>`, `@g[0][1]` -- the parent is the intermediate
@@ -96,7 +65,7 @@ impl Interpreter {
         let subscript = args.get(2);
         // `Pkg::<$v>.VAR`: the parent is the package's stash, which names its
         // symbols by key (#16923).
-        if let Some(key) = Self::stash_key_of_element(&container, &element) {
+        if let Some(key) = stash_key_of_element(&container, &element) {
             // An `@`/`%` symbol is the Array/Hash itself (a stash is a Map of
             // symbols, mutsu#10757): its `.VAR` is that aggregate, named by
             // its own descriptor, not a `Scalar` element descriptor.
@@ -176,7 +145,7 @@ impl Interpreter {
             // Keys and Pair records remain ordinary values.
             let producer_seq =
                 matches!(c.view(), ValueView::Seq(body) if body.has_element_containers());
-            if !self.container_elements_are_containers(c, source_name)
+            if !self.types.container_elements_are_containers(c, source_name)
                 || (producer_seq && !matches!(element.view(), ValueView::ContainerRef(_)))
             {
                 // A List has no element containers of its own, but an element
@@ -235,7 +204,7 @@ impl Interpreter {
         };
         // An element that does not exist yet is an autovivifying container,
         // which rakudo names after its subscript: `@b[5]`, `%h{'a'}`.
-        let descriptor_name = match Self::missing_element_suffix(container.as_ref(), subscript) {
+        let descriptor_name = match missing_element_suffix(container.as_ref(), subscript) {
             Some(suffix) => format!("{base}{suffix}"),
             None => base.to_string(),
         };
@@ -272,7 +241,7 @@ impl Interpreter {
         attributes.insert("default".to_string(), default_val);
         let of_type = container
             .as_ref()
-            .and_then(|c| self.container_type_metadata(c))
+            .and_then(|c| self.types.container_type_metadata(c))
             .map(|info| info.value_type)
             .filter(|t| !t.is_empty())
             .or_else(|| self.var_type_constraint(source_name))
@@ -286,7 +255,7 @@ impl Interpreter {
         // Dropping those attributes is what makes them throw: they are
         // descriptor-owned (never delegated), so an absent attribute falls
         // through to ordinary dispatch and reports no such method.
-        let Some(pos_ref_class) = Self::native_element_pos_ref_class(&of_type) else {
+        let Some(pos_ref_class) = native_element_pos_ref_class(&of_type) else {
             return Ok(Value::make_instance(Symbol::intern("Scalar"), attributes));
         };
         for key in ["name", "dynamic", "default", "of"] {
@@ -298,42 +267,80 @@ impl Interpreter {
         ))
     }
 
-    /// The subscript suffix of a `.VAR` element name (`[5]`, `{'a'}`) when
-    /// `subscript` addresses an element `container` does not hold yet; `None`
-    /// for an existing element or a subscript other than one `Int` / `Str`.
-    // Cost: O(1) (one hash probe).
-    fn missing_element_suffix(container: Option<&Value>, subscript: Option<&Value>) -> Option<String> {
-        let subscript = subscript?.descalarize();
-        let container = container?;
-        match (container.view(), subscript.view()) {
-            (ValueView::Array(items, kind), ValueView::Int(i)) if kind.is_real_array() => {
-                (i >= 0 && i as usize >= items.len()).then(|| format!("[{i}]"))
-            }
-            (ValueView::Package(name), ValueView::Int(i)) if name == crate::symbol::wk::any() => {
-                (i >= 0).then(|| format!("[{i}]"))
-            }
-            (ValueView::Hash(map), ValueView::Str(_) | ValueView::Int(_)) if map.key_type.is_none() => {
-                let key = subscript.to_string_value();
-                (!map.contains_key(key.as_str())).then(|| format!("{{'{key}'}}"))
-            }
-            _ => None,
-        }
-    }
 
-    /// The positional-ref type raku uses for one element of a NATIVE array,
-    /// or `None` when `element_type` is not a native type. Every width maps to
-    /// the same class (`int8`/`int64` are both `IntPosRef`); `uint*` has its
-    /// own (`UIntPosRef`).
-    fn native_element_pos_ref_class(element_type: &str) -> Option<&'static str> {
-        match element_type {
-            "int" | "int8" | "int16" | "int32" | "int64" => Some("IntPosRef"),
-            "uint" | "uint8" | "uint16" | "uint32" | "uint64" => Some("UIntPosRef"),
-            "num" | "num32" | "num64" => Some("NumPosRef"),
-            "str" => Some("StrPosRef"),
-            _ => None,
-        }
-    }
 
+
+}
+
+/// The key under which `container`, when it is a package stash, holds
+/// `element` itself (the shared cell of an `our` scalar, or the very
+/// Array/Hash of an `our @a`/`our %h`); `None` for anything else.
+// Cost: O(s), s = symbols of the stash (one identity probe per symbol).
+fn stash_key_of_element(container: &Value, element: &Value) -> Option<String> {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = container.view()
+    else {
+        return None;
+    };
+    if !crate::value::types::is_stash_class_name(class_name.as_str()) {
+        return None;
+    }
+    let map = attributes.as_map();
+    let ValueView::Hash(symbols) = map.get("symbols")?.view() else {
+        return None;
+    };
+    let same = |entry: &Value| match (entry.view(), element.view()) {
+        (ValueView::ContainerRef(a), ValueView::ContainerRef(b)) => crate::gc::Gc::ptr_eq(&a, &b),
+        (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
+        (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
+        _ => false,
+    };
+    symbols
+        .iter()
+        .find(|(_, entry)| same(entry))
+        .map(|(key, _)| key.to_string())
+}
+
+/// The subscript suffix of a `.VAR` element name (`[5]`, `{'a'}`) when
+/// `subscript` addresses an element `container` does not hold yet; `None`
+/// for an existing element or a subscript other than one `Int` / `Str`.
+// Cost: O(1) (one hash probe).
+fn missing_element_suffix(container: Option<&Value>, subscript: Option<&Value>) -> Option<String> {
+    let subscript = subscript?.descalarize();
+    let container = container?;
+    match (container.view(), subscript.view()) {
+        (ValueView::Array(items, kind), ValueView::Int(i)) if kind.is_real_array() => {
+            (i >= 0 && i as usize >= items.len()).then(|| format!("[{i}]"))
+        }
+        (ValueView::Package(name), ValueView::Int(i)) if name == crate::symbol::wk::any() => {
+            (i >= 0).then(|| format!("[{i}]"))
+        }
+        (ValueView::Hash(map), ValueView::Str(_) | ValueView::Int(_)) if map.key_type.is_none() => {
+            let key = subscript.to_string_value();
+            (!map.contains_key(key.as_str())).then(|| format!("{{'{key}'}}"))
+        }
+        _ => None,
+    }
+}
+
+/// The positional-ref type raku uses for one element of a NATIVE array,
+/// or `None` when `element_type` is not a native type. Every width maps to
+/// the same class (`int8`/`int64` are both `IntPosRef`); `uint*` has its
+/// own (`UIntPosRef`).
+fn native_element_pos_ref_class(element_type: &str) -> Option<&'static str> {
+    match element_type {
+        "int" | "int8" | "int16" | "int32" | "int64" => Some("IntPosRef"),
+        "uint" | "uint8" | "uint16" | "uint32" | "uint64" => Some("UIntPosRef"),
+        "num" | "num32" | "num64" => Some("NumPosRef"),
+        "str" => Some("StrPosRef"),
+        _ => None,
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// [`Value::elements_are_containers`] plus the two distinctions a bare
     /// `Value` cannot make.
     ///
@@ -371,5 +378,4 @@ impl Interpreter {
             _ => container.elements_are_containers(),
         }
     }
-
 }

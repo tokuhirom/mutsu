@@ -30,7 +30,7 @@ impl Interpreter {
             .cloned()
             .expect("method_decls misaligned with class body walk");
         self.validate_private_access_in_stmts(cx.name, &decl.body, &cx.type_aliases)?;
-        Self::validate_attr_declared_in_class(&cx.attr_ctx(), &decl.body)?;
+        crate::runtime::registration_class_attr::validate_attr_declared_in_class(&cx.attr_ctx(), &decl.body)?;
         let deprecated_message = self.declared_deprecated_message(
             decl.deprecated_message.as_ref(),
             &decl.custom_traits,
@@ -45,7 +45,7 @@ impl Interpreter {
                     if pd.name.starts_with('!') && pd.name != "!" {
                         let attr_name = &pd.name[1..]; // strip '!'
                         if !cx.class_own_attrs.contains(attr_name) {
-                            let err = Self::undeclared_attr_error(&cx.attr_ctx(), attr_name, "!");
+                            let err = crate::runtime::registration_class_attr::undeclared_attr_error(&cx.attr_ctx(), attr_name, "!");
                             self.set_current_package(cx.saved_package.clone());
                             self.env = cx.saved_env.clone();
                             return Err(err);
@@ -260,7 +260,7 @@ impl Interpreter {
             source_file: self.current_source_file(),
             role_param_bindings: None,
             nested_capture_index: decl.nested_capture_index,
-            captured_readonly: Some(self.capture_declaring_readonly_state()),
+            captured_readonly: Some(self.lexicals.capture_declaring_readonly_state()),
             routine_cell: method_cell.clone(),
             augment_epoch: 0,
         };
@@ -284,7 +284,7 @@ impl Interpreter {
             let owner = Symbol::intern(cx.name);
             let method_sym = Symbol::intern(&resolved_method_name);
             if decl.multi {
-                candidate_idx = self.registry_mut().push_user_method(owner, method_sym, def);
+                candidate_idx = self.types.registry_mut().push_user_method(owner, method_sym, def);
             } else {
                 // Check for duplicate non-multi method definition.
                 // Only error if the existing method was defined in
@@ -295,7 +295,7 @@ impl Interpreter {
                 // on `is_private`).
                 let new_is_private = def.is_private;
                 if let Some(existing) = self
-                    .registry()
+                    .types.registry()
                     .user_method_overloads(cx.name, &resolved_method_name)
                 {
                     let conflicts = existing
@@ -311,9 +311,9 @@ impl Interpreter {
                 // A non-multi method replaces prior same-privacy
                 // candidates but must preserve methods of the OTHER
                 // privacy stored under the same name.
-                self.registry_mut()
+                self.types.registry_mut()
                     .retain_user_methods(owner, method_sym, |m| m.is_private != new_is_private);
-                candidate_idx = self.registry_mut().push_user_method(owner, method_sym, def);
+                candidate_idx = self.types.registry_mut().push_user_method(owner, method_sym, def);
             }
         }
         // A method declared `is export` is importable as a *sub* whose
@@ -355,7 +355,7 @@ impl Interpreter {
             &method_cell,
             candidate_idx,
         )?;
-        self.finish_method_value_prototype(prototype.as_deref(), cx.name, &resolved_method_name, candidate_idx)?;
+        self.types.finish_method_value_prototype(prototype.as_deref(), cx.name, &resolved_method_name, candidate_idx)?;
         // `handles` on a method: synthesize forwarder methods that
         // delegate to the return value of this method. E.g.
         //   method Str() handles 'uc' { 'x' }
@@ -371,7 +371,7 @@ impl Interpreter {
                 match spec {
                     HandleSpec::Name(target) => {
                         let delegation = make_delegation_method(&source_attr_marker, target);
-                        self.registry_mut().push_user_method(
+                        self.types.registry_mut().push_user_method(
                             Symbol::intern(cx.name),
                             Symbol::intern(target),
                             delegation,
@@ -379,7 +379,7 @@ impl Interpreter {
                     }
                     HandleSpec::Rename { exposed, target } => {
                         let delegation = make_delegation_method(&source_attr_marker, target);
-                        self.registry_mut().push_user_method(
+                        self.types.registry_mut().push_user_method(
                             Symbol::intern(cx.name),
                             Symbol::intern(exposed),
                             delegation,
@@ -425,7 +425,7 @@ impl Interpreter {
                 is_raw: decl.is_raw,
                 declarator: crate::ast::RoutineDeclarator::Method,
                 empty_sig: false,
-                is_stub: Self::is_stub_routine_body(&decl.body),
+                is_stub: crate::runtime::registration::is_stub_routine_body(&decl.body),
                 return_type: None,
                 is_default: decl.is_default_candidate,
                 deprecated_message: None,
@@ -471,7 +471,7 @@ impl Interpreter {
                 is_raw: decl.is_raw,
                 declarator: crate::ast::RoutineDeclarator::Method,
                 empty_sig: false,
-                is_stub: Self::is_stub_routine_body(&decl.body),
+                is_stub: crate::runtime::registration::is_stub_routine_body(&decl.body),
                 return_type: None,
                 is_default: decl.is_default_candidate,
                 deprecated_message: None,

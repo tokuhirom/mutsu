@@ -14,7 +14,7 @@ impl Interpreter {
     pub(crate) fn mu_rakuseen(&mut self, id: &Value, code: &Value) -> Result<Value, RuntimeError> {
         let id = id.to_string_value();
         if self.raku_cycle_guards.rakuseen.revisit(&id) {
-            return Ok(Value::str(Self::rakuseen_backref_name(&id)));
+            return Ok(Value::str(rakuseen_backref_name(&id)));
         }
         self.raku_cycle_guards.rakuseen.enter(id.clone());
         let result = self.call_sub_value(code.clone(), vec![]);
@@ -23,28 +23,29 @@ impl Interpreter {
         if cycle_hit {
             return Ok(Value::str(format!(
                 "(my \\{} = {})",
-                Self::rakuseen_backref_name(&id),
+                rakuseen_backref_name(&id),
                 rendered.to_string_value()
             )));
         }
         Ok(rendered)
     }
 
-    /// A `.raku`-legal identifier derived from a `rakuseen` id, used for the
-    /// `(my \NAME = ...)` cycle backreference. Non-identifier characters (`::`,
-    /// `|`, spaces, …) are folded to `_` so the emitted binding parses.
-    // Cost: O(n), n = chars of the id.
-    fn rakuseen_backref_name(id: &str) -> String {
-        let sanitized: String = id
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-        format!("{}_backref", sanitized)
-    }
+}
+
+/// A `.raku`-legal identifier derived from a `rakuseen` id, used for the
+/// `(my \NAME = ...)` cycle backreference. Non-identifier characters (`::`,
+/// `|`, spaces, …) are folded to `_` so the emitted binding parses.
+// Cost: O(n), n = chars of the id.
+fn rakuseen_backref_name(id: &str) -> String {
+    let sanitized: String = id
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("{}_backref", sanitized)
 }

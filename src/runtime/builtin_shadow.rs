@@ -38,7 +38,7 @@ impl Interpreter {
         let name = method.as_str();
         // A deferral (`nextsame`/`callsame`) into the built-in method runs it
         // for exactly this receiver: nothing shadows it there.
-        if self.native_base_bypass_hit(target, method) {
+        if self.dispatch.native_base_bypass_hit(target, method) {
             return Ok(false);
         }
         // A lazy Match dispatches under its cursor's class (a grammar's own
@@ -91,7 +91,7 @@ impl Interpreter {
             // An enum member: a role its enum composes (`enum E does R`)
             // comes before the enumeration roles' own rows.
             ValueView::Enum { .. } => {
-                return Ok(self.enum_composes_role_method(target, name)
+                return Ok(self.types.enum_composes_role_method(target, name)
                     || self.native_lever_a_user_override_sym(target, method));
             }
             // A plain built-in receiver (`Array`, `Str`, a `Range`, ...): only
@@ -105,7 +105,7 @@ impl Interpreter {
                 });
             }
         }
-        Ok(self.mixin_role_has_method(target, name)
+        Ok(self.types.mixin_role_has_method(target, name)
             || self.mixin_wrapped_instance_has_method(target, name))
     }
 
@@ -125,16 +125,16 @@ impl Interpreter {
         ((self.grammar_has_user_method_memo(class, method)
             || self.resolve_user_method_or_accessor_of(class, method).is_some())
             && !self.user_candidates_all_outranked_by_builtin_sym(class, method))
-            || self.class_scoped_accessor_shadows(cn, name, args)
+            || self.types.class_scoped_accessor_shadows(cn, name, args)
             // A `Cool`-only name (`.uc`, `.flip`, ...) is not resolvable on a
             // plain `Any`-derived instance, so `handles *` / `FALLBACK` gets
             // it; name-gated first so the MRO walk runs only for those names.
             // A class that IS `Cool` (a grammar, whose matches are `Match`
             // objects, or `class C is Cool`) has those methods itself, so
             // they never reach its `FALLBACK` (Grammar::ABNF's `$/[0].comb`).
-            || (Self::cool_only_builtin_method(name)
+            || (crate::runtime::methods_native_bypass::cool_only_builtin_method(name)
                 && self.class_has_wildcard_handles_or_fallback(cn)
-                && !self.class_mro(cn).iter().any(|c| *c == crate::sym!("Cool")))
+                && !self.types.class_mro(cn).iter().any(|c| *c == crate::sym!("Cool")))
     }
 
     /// [`Self::user_shadows_builtin`] for the type object `class`. A type
@@ -158,10 +158,13 @@ impl Interpreter {
                 || self
                     .resolve_method_with_owner_invocant(cn, name, args, target)?
                     .is_some()))
-            || self.class_scoped_accessor_shadows(cn, name, args)
-            || self.role_type_object_puns_for(cn, name))
+            || self.types.class_scoped_accessor_shadows(cn, name, args)
+            || self.types.role_type_object_puns_for(cn, name))
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Whether a call of `name` on the role type object `cn` puns the role:
     /// the role (or a role it does) declares `name`, and `name` is none of
     /// the methods rakudo keeps on `Mu` for a role type object. A built-in

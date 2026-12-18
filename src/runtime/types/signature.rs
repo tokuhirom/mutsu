@@ -171,7 +171,7 @@ pub(crate) fn wrap_native_int_for_binding(
     use num_traits::ToPrimitive;
 
     let (base, _) = strip_type_smiley(constraint);
-    let Some(native_type) = interpreter.native_int_binding_type(constraint) else {
+    let Some(native_type) = interpreter.types.native_int_binding_type(constraint) else {
         return Ok(val);
     };
     // A native parameter binds the bare value, never an item: an anonymous
@@ -636,14 +636,14 @@ fn where_constraint_matches(
             }
             for key in &ph_keys {
                 interpreter.env.insert(key.clone(), candidate.clone());
-                interpreter.mark_readonly(key);
+                interpreter.lexicals.mark_readonly(key);
             }
             let r = {
                 let ev = interpreter.eval_param_where_value(pd, false);
                 interpreter.where_truthy(ev)
             };
             for key in &ph_keys {
-                interpreter.unmark_readonly(key);
+                interpreter.lexicals.unmark_readonly(key);
             }
             r
         }
@@ -1086,9 +1086,9 @@ pub(in crate::runtime) fn bind_named_rename_sub_signature(
             return;
         }
         if leaf_has_mutable_trait {
-            interpreter.unmark_readonly(bind_name);
+            interpreter.lexicals.unmark_readonly(bind_name);
         } else {
-            interpreter.mark_readonly(bind_name);
+            interpreter.lexicals.mark_readonly(bind_name);
         }
     };
     for sub_pd in sub_params {
@@ -1663,9 +1663,9 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                     .iter()
                     .any(|t| t == "rw" || t == "copy" || t == "raw");
                 if has_mutable_trait {
-                    interpreter.unmark_readonly(&sub_pd.name);
+                    interpreter.lexicals.unmark_readonly(&sub_pd.name);
                 } else {
-                    interpreter.mark_readonly(&sub_pd.name);
+                    interpreter.lexicals.mark_readonly(&sub_pd.name);
                 }
             }
         }

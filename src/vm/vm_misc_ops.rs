@@ -151,16 +151,6 @@ pub(crate) fn minmax_bounds_of_value(v: &Value) -> (Value, Value) {
 }
 
 impl Interpreter {
-    /// Whether `op` names a builtin infix the reduction / hyper / meta
-    /// machinery implements itself.
-    ///
-    /// The table lives in [`crate::compiled_operator`] because the compiler
-    /// consults it too, to decide a `[R op]` reduction's reverse parity at
-    /// compile time.
-    pub(super) fn is_builtin_reduction_op(op: &str) -> bool {
-        crate::compiled_operator::is_builtin_infix(op)
-    }
-
     pub(super) fn reduction_op_associativity(&self, op: &str) -> ReductionAssoc {
         let names = crate::compiled_operator::infix_names(op);
         if let Some(assoc) = self.infix_associativity(names.infix.as_str()) {
@@ -207,7 +197,7 @@ impl Interpreter {
                 return Some(callable);
             }
         }
-        if Self::is_builtin_reduction_op(op) {
+        if is_builtin_reduction_op(op) {
             return None;
         }
         // `infix:<op>` / `&infix:<op>` / `&op` are derived from `op`, so they
@@ -273,9 +263,7 @@ impl Interpreter {
         // plain left-associative callable it is: rakudo answers
         // `my &l = &infix:<leg>; [[&l]] 10, 9` with `Less`. Unwrapping it
         // into the operator handed it to the chaining-comparison fold (#9464).
-        if Self::is_builtin_reduction_op(op)
-            && !matches!(op, "leg" | "cmp" | "<=>" | "coll" | "unicmp")
-        {
+        if is_builtin_reduction_op(op) && !matches!(op, "leg" | "cmp" | "<=>" | "coll" | "unicmp") {
             Some(Symbol::intern(op))
         } else {
             None
@@ -335,7 +323,7 @@ impl Interpreter {
                     && let Some(routine_op) = name
                         .strip_prefix("infix:<")
                         .and_then(|rest| rest.strip_suffix('>'))
-                    && Self::is_builtin_reduction_op(routine_op)
+                    && is_builtin_reduction_op(routine_op)
                 {
                     // A different operator from `op`: it comes from the
                     // routine's own name, so it is decoded here.
@@ -367,4 +355,14 @@ impl Interpreter {
             None => self.eval_infix_shape(op, left, right),
         }
     }
+}
+
+/// Whether `op` names a builtin infix the reduction / hyper / meta
+/// machinery implements itself.
+///
+/// The table lives in [`crate::compiled_operator`] because the compiler
+/// consults it too, to decide a `[R op]` reduction's reverse parity at
+/// compile time.
+pub(super) fn is_builtin_reduction_op(op: &str) -> bool {
+    crate::compiled_operator::is_builtin_infix(op)
 }

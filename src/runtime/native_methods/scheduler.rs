@@ -31,99 +31,10 @@ impl Interpreter {
         Value::make_instance(Symbol::intern("Cancellation"), attrs)
     }
 
-    fn scheduler_times_arg(args: &[Value]) -> Result<Option<usize>, RuntimeError> {
-        let Some(value) = Self::named_value(args, "times") else {
-            return Ok(None);
-        };
-        let count = match value.view() {
-            ValueView::Int(i) => i,
-            ValueView::Num(f) if f.is_finite() => f as i64,
-            ValueView::Bool(b) => i64::from(b),
-            ValueView::Str(s) => s.trim().parse::<i64>().map_err(|_| {
-                RuntimeError::new(format!(
-                    "Scheduler.cue: :times must be numeric, got '{}'",
-                    *s
-                ))
-            })?,
-            _ => {
-                return Err(RuntimeError::new(format!(
-                    "Scheduler.cue: :times must be numeric, got '{}'",
-                    value.to_string_value()
-                )));
-            }
-        };
-        Ok(Some(count.max(0) as usize))
-    }
 
-    /// Compute the delay in seconds from `:in` and `:at` named args.
-    /// `:in` is a relative delay in seconds, `:at` is an absolute time (Instant).
-    /// Returns the delay in seconds (clamped to >= 0 for negative results).
-    fn scheduler_delay(args: &[Value]) -> Result<f64, RuntimeError> {
-        if let Some(in_val) = Self::named_value(args, "in") {
-            let v = in_val.to_f64();
-            if v.is_nan() {
-                return Err(Self::cue_nan_error());
-            }
-            return Ok(v);
-        }
-        if let Some(at_val) = Self::named_value(args, "at") {
-            let at_f64 = at_val.to_f64();
-            if at_f64.is_nan() {
-                return Err(Self::cue_nan_error());
-            }
-            if at_f64.is_infinite() {
-                return Ok(at_f64); // propagate Inf/-Inf
-            }
-            // :at is an absolute TAI time; compute delay = at - now
-            let now_posix = crate::value::current_time_secs_f64();
-            let now_tai = crate::builtins::methods_0arg::temporal::posix_to_instant(now_posix);
-            let delay = at_f64 - now_tai;
-            return Ok(if delay < 0.0 { 0.0 } else { delay });
-        }
-        Ok(0.0)
-    }
 
-    /// Check if `:every` value is NaN and return error if so.
-    fn scheduler_every(args: &[Value]) -> Result<Option<f64>, RuntimeError> {
-        let Some(val) = Self::named_value(args, "every") else {
-            return Ok(None);
-        };
-        let v = val.to_f64();
-        if v.is_nan() {
-            return Err(Self::cue_nan_error());
-        }
-        Ok(Some(v))
-    }
 
-    fn cue_nan_error() -> RuntimeError {
-        let mut attrs = HashMap::new();
-        attrs.insert(
-            "message".to_string(),
-            Value::str_from("Cannot pass NaN as a number of seconds"),
-        );
-        let ex = Value::make_instance(Symbol::intern("X::Scheduler::CueInNaNSeconds"), attrs);
-        RuntimeError {
-            exception: Some(Box::new(ex)),
-            ..RuntimeError::new("Cannot pass NaN as a number of seconds")
-        }
-    }
 
-    /// Helper: sleep for the given delay, handling Inf (don't run) and -Inf/negative (immediate).
-    /// Returns true if we should proceed with execution, false if we should skip (Inf delay).
-    fn scheduler_sleep(delay: f64) -> bool {
-        if delay == f64::INFINITY {
-            return false; // never run
-        }
-        if delay == f64::NEG_INFINITY || delay <= 0.0 {
-            return true; // run immediately
-        }
-        // Quiescent: a registered thread's raw sleep would starve a GC
-        // stop-the-world rendezvous.
-        crate::gc::block_quiescent(|| {
-            crate::thread_compat::sleep(interval_timer::clamp_delay_secs(delay))
-        });
-        true
-    }
 
     /// Close every upstream subscription recorded in a `[[supplier_id,
     /// tap_id], ...]` (mixed with nested Tap-handle entries) value, the same
@@ -317,11 +228,11 @@ impl Interpreter {
             "cue" => {
                 // Validate mutually-exclusive scheduling adverbs up front (raku
                 // throws synchronously here, before the callback is ever run).
-                let has_in = Self::named_value(&args, "in").is_some();
-                let has_at = Self::named_value(&args, "at").is_some();
-                let has_every = Self::named_value(&args, "every").is_some();
-                let has_times = Self::named_value(&args, "times").is_some();
-                let has_stop = Self::named_value(&args, "stop").is_some();
+                let has_in = crate::runtime::call_helpers::named_value(&args, "in").is_some();
+                let has_at = crate::runtime::call_helpers::named_value(&args, "at").is_some();
+                let has_every = crate::runtime::call_helpers::named_value(&args, "every").is_some();
+                let has_times = crate::runtime::call_helpers::named_value(&args, "times").is_some();
+                let has_stop = crate::runtime::call_helpers::named_value(&args, "stop").is_some();
                 if has_in && has_at {
                     return Err(RuntimeError::new(
                         "Cannot specify :in and :at at the same time",
@@ -352,11 +263,11 @@ impl Interpreter {
                         &args,
                     ));
                 }
-                let times_explicit = Self::scheduler_times_arg(&args)?;
-                let delay = Self::scheduler_delay(&args)?;
-                let every = Self::scheduler_every(&args)?;
-                let catch_cb = Self::named_value(&args, "catch");
-                let stop_cb = Self::named_value(&args, "stop");
+                let times_explicit = scheduler_times_arg(&args)?;
+                let delay = scheduler_delay(&args)?;
+                let every = scheduler_every(&args)?;
+                let catch_cb = crate::runtime::call_helpers::named_value(&args, "catch");
+                let stop_cb = crate::runtime::call_helpers::named_value(&args, "stop");
 
                 // When :every is set without :times, repeat indefinitely
                 // When :every is not set, default :times to 1
@@ -466,26 +377,6 @@ impl Interpreter {
         }
     }
 
-    /// Mutable dispatch for Scheduler: handles uncaught_handler setter.
-    /// Returns (result_value, updated_attributes).
-    pub(in crate::runtime) fn native_scheduler_mut(
-        attributes: AttrMap,
-        method: &str,
-        args: Vec<Value>,
-        _publish: &mut crate::runtime::native_methods::AttrPublisher<'_>,
-    ) -> Result<(Value, AttrMap), RuntimeError> {
-        match method {
-            "uncaught_handler" => {
-                let handler = args.into_iter().next().unwrap_or(Value::NIL);
-                state_scheduler::set_uncaught_handler(handler.clone());
-                Ok((handler, attributes))
-            }
-            _ => Err(RuntimeError::new(format!(
-                "No native mutable method '{}' on Scheduler",
-                method
-            ))),
-        }
-    }
 
     /// Check if the stop callback returns true.
     /// Reads captured variable values from shared_vars so the callback sees
@@ -520,14 +411,6 @@ impl Interpreter {
         }
     }
 
-    /// Check if cancelled
-    fn scheduler_is_cancelled(
-        cancel_flag: &Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    ) -> bool {
-        cancel_flag
-            .as_ref()
-            .is_some_and(|flag| flag.load(Ordering::Relaxed))
-    }
 
     /// Run a callback, catching errors if a catch callback is provided.
     /// Returns Ok(true) on success, Ok(false) on caught error.
@@ -567,7 +450,7 @@ impl Interpreter {
                         Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
                     });
                     let _ = self.call_sub_value(handler, vec![exception]);
-                } else if e.control.is_none() && !e.is_leave && self.is_thread_clone() {
+                } else if e.control.is_none() && !e.is_leave && self.io.is_thread_clone() {
                     // No `:catch` and no `uncaught_handler`: the program dies of
                     // it, as rakudo's default handler makes it ("Unhandled
                     // exception in code scheduled on thread N"). Swallowing it
@@ -718,12 +601,12 @@ impl Interpreter {
     /// rejected up front on a CurrentThreadScheduler, so there is no repeat
     /// handling here.
     fn scheduler_run_sync(&mut self, p: CueParams) -> Result<(), RuntimeError> {
-        if !Self::scheduler_sleep(p.delay) {
+        if !scheduler_sleep(p.delay) {
             return Ok(());
         }
         let count = p.times.unwrap_or(1);
         for _ in 0..count {
-            if Self::scheduler_is_cancelled(&p.cancel_flag) {
+            if scheduler_is_cancelled(&p.cancel_flag) {
                 break;
             }
             self.scheduler_call_with_catch(&p.callback, &p.catch_cb)?;
@@ -737,7 +620,7 @@ impl Interpreter {
     /// here and runs once, preserving the retired repeat loop's break-after-
     /// one-run on an infinite interval.
     fn scheduler_run_async(&mut self, p: CueParams) {
-        if !Self::scheduler_sleep(p.delay) {
+        if !scheduler_sleep(p.delay) {
             // Inf delay: for :every, run once then stop
             if p.every.is_some() {
                 let _ = self.scheduler_call_with_catch(&p.callback, &p.catch_cb);
@@ -746,7 +629,7 @@ impl Interpreter {
         }
 
         if p.every.is_some() {
-            if !Self::scheduler_is_cancelled(&p.cancel_flag)
+            if !scheduler_is_cancelled(&p.cancel_flag)
                 && !self.scheduler_check_stop(&p.stop_cb)
             {
                 let _ = self.scheduler_call_with_catch(&p.callback, &p.catch_cb);
@@ -754,7 +637,7 @@ impl Interpreter {
         } else {
             let count = p.times.unwrap_or(1);
             for _ in 0..count {
-                if Self::scheduler_is_cancelled(&p.cancel_flag) {
+                if scheduler_is_cancelled(&p.cancel_flag) {
                     break;
                 }
                 let _ = self.scheduler_call_with_catch(&p.callback, &p.catch_cb);
@@ -779,11 +662,11 @@ impl Interpreter {
         match method {
             "cue" => {
                 let callback = args.first().cloned().unwrap_or(Value::NIL);
-                let delay = Self::named_value(&args, "at")
-                    .or_else(|| Self::named_value(&args, "in"))
+                let delay = crate::runtime::call_helpers::named_value(&args, "at")
+                    .or_else(|| crate::runtime::call_helpers::named_value(&args, "in"))
                     .map(|v| v.to_f64())
                     .unwrap_or(0.0);
-                let every = Self::named_value(&args, "every").map(|v| v.to_f64());
+                let every = crate::runtime::call_helpers::named_value(&args, "every").map(|v| v.to_f64());
                 fake_scheduler_cue(sched_id, callback, every, delay);
                 Ok(Self::cancellation_instance())
             }
@@ -804,4 +687,128 @@ impl Interpreter {
             ))),
         }
     }
+}
+
+fn scheduler_times_arg(args: &[Value]) -> Result<Option<usize>, RuntimeError> {
+    let Some(value) = crate::runtime::call_helpers::named_value(args, "times") else {
+        return Ok(None);
+    };
+    let count = match value.view() {
+        ValueView::Int(i) => i,
+        ValueView::Num(f) if f.is_finite() => f as i64,
+        ValueView::Bool(b) => i64::from(b),
+        ValueView::Str(s) => s.trim().parse::<i64>().map_err(|_| {
+            RuntimeError::new(format!(
+                "Scheduler.cue: :times must be numeric, got '{}'",
+                *s
+            ))
+        })?,
+        _ => {
+            return Err(RuntimeError::new(format!(
+                "Scheduler.cue: :times must be numeric, got '{}'",
+                value.to_string_value()
+            )));
+        }
+    };
+    Ok(Some(count.max(0) as usize))
+}
+
+/// Compute the delay in seconds from `:in` and `:at` named args.
+/// `:in` is a relative delay in seconds, `:at` is an absolute time (Instant).
+/// Returns the delay in seconds (clamped to >= 0 for negative results).
+fn scheduler_delay(args: &[Value]) -> Result<f64, RuntimeError> {
+    if let Some(in_val) = crate::runtime::call_helpers::named_value(args, "in") {
+        let v = in_val.to_f64();
+        if v.is_nan() {
+            return Err(cue_nan_error());
+        }
+        return Ok(v);
+    }
+    if let Some(at_val) = crate::runtime::call_helpers::named_value(args, "at") {
+        let at_f64 = at_val.to_f64();
+        if at_f64.is_nan() {
+            return Err(cue_nan_error());
+        }
+        if at_f64.is_infinite() {
+            return Ok(at_f64); // propagate Inf/-Inf
+        }
+        // :at is an absolute TAI time; compute delay = at - now
+        let now_posix = crate::value::current_time_secs_f64();
+        let now_tai = crate::builtins::methods_0arg::temporal::posix_to_instant(now_posix);
+        let delay = at_f64 - now_tai;
+        return Ok(if delay < 0.0 { 0.0 } else { delay });
+    }
+    Ok(0.0)
+}
+
+/// Check if `:every` value is NaN and return error if so.
+fn scheduler_every(args: &[Value]) -> Result<Option<f64>, RuntimeError> {
+    let Some(val) = crate::runtime::call_helpers::named_value(args, "every") else {
+        return Ok(None);
+    };
+    let v = val.to_f64();
+    if v.is_nan() {
+        return Err(cue_nan_error());
+    }
+    Ok(Some(v))
+}
+
+fn cue_nan_error() -> RuntimeError {
+    let mut attrs = HashMap::new();
+    attrs.insert(
+        "message".to_string(),
+        Value::str_from("Cannot pass NaN as a number of seconds"),
+    );
+    let ex = Value::make_instance(Symbol::intern("X::Scheduler::CueInNaNSeconds"), attrs);
+    RuntimeError {
+        exception: Some(Box::new(ex)),
+        ..RuntimeError::new("Cannot pass NaN as a number of seconds")
+    }
+}
+
+/// Helper: sleep for the given delay, handling Inf (don't run) and -Inf/negative (immediate).
+/// Returns true if we should proceed with execution, false if we should skip (Inf delay).
+fn scheduler_sleep(delay: f64) -> bool {
+    if delay == f64::INFINITY {
+        return false; // never run
+    }
+    if delay == f64::NEG_INFINITY || delay <= 0.0 {
+        return true; // run immediately
+    }
+    // Quiescent: a registered thread's raw sleep would starve a GC
+    // stop-the-world rendezvous.
+    crate::gc::block_quiescent(|| {
+        crate::thread_compat::sleep(interval_timer::clamp_delay_secs(delay))
+    });
+    true
+}
+
+/// Mutable dispatch for Scheduler: handles uncaught_handler setter.
+/// Returns (result_value, updated_attributes).
+pub(in crate::runtime) fn native_scheduler_mut(
+    attributes: AttrMap,
+    method: &str,
+    args: Vec<Value>,
+    _publish: &mut crate::runtime::native_methods::AttrPublisher<'_>,
+) -> Result<(Value, AttrMap), RuntimeError> {
+    match method {
+        "uncaught_handler" => {
+            let handler = args.into_iter().next().unwrap_or(Value::NIL);
+            state_scheduler::set_uncaught_handler(handler.clone());
+            Ok((handler, attributes))
+        }
+        _ => Err(RuntimeError::new(format!(
+            "No native mutable method '{}' on Scheduler",
+            method
+        ))),
+    }
+}
+
+/// Check if cancelled
+fn scheduler_is_cancelled(
+    cancel_flag: &Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+) -> bool {
+    cancel_flag
+        .as_ref()
+        .is_some_and(|flag| flag.load(Ordering::Relaxed))
 }

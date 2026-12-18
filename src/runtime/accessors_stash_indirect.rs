@@ -97,7 +97,7 @@ impl Interpreter {
         // that block alone, not after it or in a callee written outside it
         // (#13801).
         let base = name.trim_start_matches(['&', '$', '@', '%']);
-        if !self.is_my_scoped_type_name(base) && !self.qualified_name_visible_here(base) {
+        if !self.types.is_my_scoped_type_name(base) && !self.qualified_name_visible_here(base) {
             return Self::no_such_symbol_failure(name);
         }
         // A lexical type remains registered for escaped values, but its
@@ -105,7 +105,7 @@ impl Interpreter {
         // unrelated compunit (#8120). Check this before the generic compound
         // type/package fallback below, which otherwise manufactures a Package
         // value for any known-looking qualified name.
-        if self.is_my_scoped_type_name(name) && !self.my_scoped_type_visible_here(name) {
+        if self.types.is_my_scoped_type_name(name) && !self.my_scoped_type_visible_here(name) {
             return Self::no_such_symbol_failure(name);
         }
         // Pseudo-package names like MY, CORE, OUTER, CALLER, etc. should
@@ -163,7 +163,7 @@ impl Interpreter {
             // Skip `my`-scoped package items for indirect type lookup (::())
             // since they should not be visible outside their declaring scope.
             && (!self.types.is_my_scoped_package_item(name)
-                && (!self.is_my_scoped_type_name(name) || self.my_scoped_type_visible_here(name)))
+                && (!self.types.is_my_scoped_type_name(name) || self.my_scoped_type_visible_here(name)))
         {
             // A positional or associative variable a routine's capture shares
             // is held in a cell (`box_static_view_local`); the name means the
@@ -251,21 +251,21 @@ impl Interpreter {
                         head.as_str() == "Metamodel"
                             && crate::value::is_core_metamodel_name(tail.as_str())
                     })))
-                || self.has_class(name)
-                || self.is_role(name)
-                || (self.registry().enum_types.contains_key(name)
+                || self.types.has_class(name)
+                || self.types.is_role(name)
+                || (self.types.registry().enum_types.contains_key(name)
                     && !self.types.is_my_scoped_package_item(name))
                 // An `our` subset is a package symbol like a class (ADR-17216:
                 // one declared by `EVAL` on another thread, or in a routine
                 // that has returned, is still found). A `my subset` also files
                 // its bare name, but always next to its declaration-site key
                 // (`Name\0<id>`, ADR-0047), which rules it out here.
-                || self.is_package_scoped_subset(name)
+                || self.types.is_package_scoped_subset(name)
                 // A qualified `package`/`module` a module's mainline declared
                 // is not bound in the frame env (ADR-0084 §7.6); its kind
                 // record is the persistent one.
-                || self.is_qualified_package_decl(name)
-                || self.is_bare_package_decl(name))
+                || self.types.is_qualified_package_decl(name)
+                || self.types.is_bare_package_decl(name))
         {
             return Value::package(Symbol::intern(name));
         }
@@ -284,7 +284,7 @@ impl Interpreter {
         // (Build::Graph's `::(%value<type>.tclc)`, #21865).
         if !name_is_qualified
             && !name.starts_with(['$', '@', '%', '&'])
-            && let Some(own) = self.type_in_method_class_scope(name_sym)
+            && let Some(own) = self.types.type_in_method_class_scope(name_sym)
         {
             return Value::package(own);
         }
@@ -315,12 +315,12 @@ impl Interpreter {
                 && self.has_autovivified_package_vars(first))
             || (name_is_qualified
                 && (self.has_package_members(first)
-                    || self.has_class(first)
-                    || self.is_role(first)
+                    || self.types.has_class(first)
+                    || self.types.is_role(first)
                     // `E::key` of an enum whose frame binding is gone (declared
                     // in a returned routine, or on another thread): the enum's
                     // stash lists its keys.
-                    || (self.registry().enum_types.contains_key(first)
+                    || (self.types.registry().enum_types.contains_key(first)
                         && !self.types.is_my_scoped_package_item(first))))
         {
             Value::package(Symbol::intern(first))
@@ -400,11 +400,11 @@ impl Interpreter {
                     && plan.name == name
             })
             .map(|plan| format!("{}\u{0}{}", plan.name.as_str(), plan.decl_id))
-            .find(|storage| self.has_class(storage))
+            .find(|storage| self.types.has_class(storage))
     }
 }
 
-impl Interpreter {
+impl crate::runtime::type_state::TypeState {
     /// The type `<C>::name` (or one enclosing package of the running method's
     /// class `C` qualifies) that is a declared class, role, enum or subset:
     /// the nested type a method's class body names by its short `name`.
@@ -423,4 +423,3 @@ impl Interpreter {
             })
     }
 }
-

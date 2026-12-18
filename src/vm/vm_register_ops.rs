@@ -333,7 +333,7 @@ impl Interpreter {
             // take 2). The analysis closure (compiled from the same body by
             // surface_stashed_body_free_vars) names the free vars; the boxing
             // rules are exactly the closure-capture ones.
-            let analysis_cc = Self::resolve_closure_code(code, cc_idx);
+            let analysis_cc = resolve_closure_code(code, cc_idx);
             self.box_captured_lexicals(code, &analysis_cc);
             // The body sees exactly what a closure literal in its place would:
             // its free variables plus the system names, filtered out of the
@@ -407,7 +407,7 @@ impl Interpreter {
             // gather whose body has no analysis chunk (an `EVAL`-built one)
             // compiles fresh, exactly as the map/grep sibling does.
             let (compiled_code, compiled_fns, shared_body) =
-                self.compile_gather_body_cached(&analysis_cc, body);
+                self.caches.compile_gather_body_cached(&analysis_cc, body);
             // Record the compunit the `gather` is written in: pulled later by a
             // caller of another unit, its body must still see what this one imports.
             let list = LazyList {
@@ -466,13 +466,6 @@ impl Interpreter {
         } else {
             Err(RuntimeError::new("MakeGather expects Block"))
         }
-    }
-
-    pub(super) fn resolve_closure_code(
-        code: &CompiledCode,
-        cc_idx: Option<u32>,
-    ) -> Option<std::sync::Arc<CompiledCode>> {
-        cc_idx.map(|i| code.closure_compiled_codes[i as usize].clone())
     }
 
     /// Resolve the creating frame's local slot for a captured free var / upvalue
@@ -603,7 +596,7 @@ impl Interpreter {
         outer_lexical_slots: &[(Symbol, u32)],
     ) -> bool {
         let method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)> = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             registry
                 .owner_method_names(class)
                 .into_iter()
@@ -634,35 +627,37 @@ impl Interpreter {
         if self.write_declared_capture_cells(owner, &captures) {
             return false;
         }
-        self.registry_mut().map_user_methods_in_place(owner, |def| {
-            let Some(method_code) = &def.compiled_code else {
-                return;
-            };
-            // A method a closure installed through the MOP
-            // (`^add_multi_method`, `^add_method`) already carries the
-            // environment of the closure itself; the class declaration
-            // frame's capture is not its scope (it lacks the `$attr` /
-            // `$name` the closure read from its creator). A capture this
-            // pass made itself (marker 1) is replaced: a kept lexical class
-            // re-captures on every entry of its declaring routine (#16978).
-            if def.captured_env.as_ref().is_some_and(|env| {
-                env.get("__mutsu_declared_method_capture")
-                    .is_some_and(|marker| marker.as_int() != Some(1))
-            }) {
-                return;
-            }
-            let key = std::sync::Arc::as_ptr(method_code) as usize;
-            if let Some(env) = captures_pop(&captures, key) {
-                // A method hoisted out of a nested block also takes that
-                // block's capture into `captured_env` later
-                // (`exec_capture_nested_method_env_op`), so it keeps the
-                // rewrite path rather than a cell.
-                def.capture_cell = def.nested_capture_index.is_none().then(|| {
-                    std::sync::Arc::new(crate::runtime::SiteCaptureCell::new(env.clone()))
-                });
-                def.captured_env = Some(env);
-            }
-        });
+        self.types
+            .registry_mut()
+            .map_user_methods_in_place(owner, |def| {
+                let Some(method_code) = &def.compiled_code else {
+                    return;
+                };
+                // A method a closure installed through the MOP
+                // (`^add_multi_method`, `^add_method`) already carries the
+                // environment of the closure itself; the class declaration
+                // frame's capture is not its scope (it lacks the `$attr` /
+                // `$name` the closure read from its creator). A capture this
+                // pass made itself (marker 1) is replaced: a kept lexical class
+                // re-captures on every entry of its declaring routine (#16978).
+                if def.captured_env.as_ref().is_some_and(|env| {
+                    env.get("__mutsu_declared_method_capture")
+                        .is_some_and(|marker| marker.as_int() != Some(1))
+                }) {
+                    return;
+                }
+                let key = std::sync::Arc::as_ptr(method_code) as usize;
+                if let Some(env) = captures_pop(&captures, key) {
+                    // A method hoisted out of a nested block also takes that
+                    // block's capture into `captured_env` later
+                    // (`exec_capture_nested_method_env_op`), so it keeps the
+                    // rewrite path rather than a cell.
+                    def.capture_cell = def.nested_capture_index.is_none().then(|| {
+                        std::sync::Arc::new(crate::runtime::SiteCaptureCell::new(env.clone()))
+                    });
+                    def.captured_env = Some(env);
+                }
+            });
         true
     }
 
@@ -704,7 +699,7 @@ impl Interpreter {
         // lexical name.
         let outer_lexical_slots = &outer_lexical_slots[..];
         let method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)> = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             let Some(role_def) = registry
                 .roles
                 .get(role)
@@ -770,7 +765,7 @@ impl Interpreter {
                 }
             }
         };
-        let mut registry = self.registry_mut();
+        let mut registry = self.types.registry_mut();
         if let Some(role_def) = registry.roles.get_mut(role)
             && only_role_id.is_none_or(|role_id| role_def.role_id == role_id)
         {
@@ -808,7 +803,7 @@ impl Interpreter {
         if cells.is_empty() {
             return;
         }
-        let mut registry = self.registry_mut();
+        let mut registry = self.types.registry_mut();
         if let Some(role_def) = registry.roles.get_mut(role) {
             role_def.body_bind_cells = cells.clone();
         }
@@ -1596,7 +1591,7 @@ impl Interpreter {
     /// (ADR-21203).
     // Cost: O(1) when nothing is pending; otherwise O(c), c = bare callees.
     fn materialize_bare_callees(&mut self, cc: &CompiledCode) {
-        if !self.routines().functions.has_pending() {
+        if !self.types.routines().functions.has_pending() {
             return;
         }
         for &name in cc.bare_callee_names() {
@@ -1650,7 +1645,8 @@ impl Interpreter {
             {
                 continue;
             }
-            let id_key = Self::callable_id_key_for_syms(def.package, def.name);
+            let id_key =
+                crate::runtime::runtime_var_meta::callable_id_key_for_syms(def.package, def.name);
             if !env.contains_key_sym(code_sym)
                 && let Some(value) = self.env().get_sym(code_sym)
             {
@@ -1726,7 +1722,7 @@ impl Interpreter {
                 } else if let Some(j) = code.upvalue_syms.iter().position(|s| s == sym)
                     && let Some(Some(val)) = self.upvalues.get(j)
                     && sym.with_str(|s| s.starts_with(['@', '%']))
-                    && Self::is_frozen_container(val)
+                    && is_frozen_container(val)
                 {
                     // The creating closure froze this container itself (a
                     // fixed binding of an enclosing frame, below): hand it on.
@@ -1779,7 +1775,7 @@ impl Interpreter {
                     // the binding, and every in-place write reaches it.
                     || (from_own_slot
                         && code.fixed_container_locals.contains(sym)
-                        && Self::is_frozen_container(&resolved))
+                        && is_frozen_container(&resolved))
                     // A lifted `BEGIN <expr>`'s unit-level value slot: the
                     // prologue assigns it once, before any routine of the unit
                     // runs, and nothing writes it after.
@@ -1792,14 +1788,6 @@ impl Interpreter {
                 }
             })
             .collect()
-    }
-
-    /// A plain Array or Hash: the shapes [`Self::capture_upvalues`] freezes
-    /// for a fixed `@`/`%` binding. A lazy list or a cell is excluded (a lazy
-    /// array's slot is rewritten when it reifies; a cell is frozen anyway).
-    // Cost: O(1).
-    fn is_frozen_container(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
     }
 
     /// Whether the scalar env-key name `s` carries a type/`where` constraint
@@ -1938,17 +1926,6 @@ impl Interpreter {
                 _ => return cell,
             }
         }
-    }
-
-    /// Wrap the container `container` (a `ContainerRef`) in a fresh binding
-    /// cell — see [`Self::binding_cell_of`].
-    /// Wrap the container `container` (a `ContainerRef`) in a fresh binding
-    /// cell — see [`Self::binding_cell_of`].
-    pub(crate) fn wrap_in_binding_cell(container: Value) -> Value {
-        debug_assert!(container.is_container_ref());
-        Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
-            container,
-        )))
     }
 
     pub(super) fn box_captured_lexicals(
@@ -2184,7 +2161,7 @@ impl Interpreter {
             // boxed it; reuse the same Arc.
             if self.locals[idx].is_container_ref() {
                 if rebound && Self::binding_cell_of(&self.locals[idx]).is_none() {
-                    let binding = Self::wrap_in_binding_cell(self.locals[idx].clone());
+                    let binding = wrap_in_binding_cell(self.locals[idx].clone());
                     self.locals[idx] = binding.clone();
                     self.env_mut().insert(s.clone(), binding);
                 }
@@ -2236,7 +2213,7 @@ impl Interpreter {
             self.register_held_slot_cell_constraint(code, idx, &container, &s);
             self.mark_fresh_held_slot_cell_declared_untyped(code, idx, &container, &s);
             let container = if rebound {
-                Self::wrap_in_binding_cell(container)
+                wrap_in_binding_cell(container)
             } else {
                 container
             };
@@ -2308,6 +2285,32 @@ impl Interpreter {
             self.box_decl_local_container_cell(code, idx, false);
         }
     }
+}
+
+pub(super) fn resolve_closure_code(
+    code: &CompiledCode,
+    cc_idx: Option<u32>,
+) -> Option<std::sync::Arc<CompiledCode>> {
+    cc_idx.map(|i| code.closure_compiled_codes[i as usize].clone())
+}
+
+/// A plain Array or Hash: the shapes [`crate::runtime::Interpreter::capture_upvalues`] freezes
+/// for a fixed `@`/`%` binding. A lazy list or a cell is excluded (a lazy
+/// array's slot is rewritten when it reifies; a cell is frozen anyway).
+// Cost: O(1).
+fn is_frozen_container(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
+}
+
+/// Wrap the container `container` (a `ContainerRef`) in a fresh binding
+/// cell — see [`crate::runtime::Interpreter::binding_cell_of`].
+/// Wrap the container `container` (a `ContainerRef`) in a fresh binding
+/// cell — see [`crate::runtime::Interpreter::binding_cell_of`].
+pub(crate) fn wrap_in_binding_cell(container: Value) -> Value {
+    debug_assert!(container.is_container_ref());
+    Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+        container,
+    )))
 }
 
 /// The key filter of a filtered (non-reflective) capture: whether the entry

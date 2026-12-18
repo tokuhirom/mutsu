@@ -53,14 +53,14 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
     ) -> Option<Result<(), RuntimeError>> {
         if self.caches.plain_method_lane.is_empty()
-            || Self::early_lane_method_excluded(method)
+            || crate::vm::vm_call_method_plain_lane::early_lane_method_excluded(method)
             || (arity > 0
                 && matches!(
                     method,
                     "AT-KEY" | "EXISTS-KEY" | "DELETE-KEY" | "ASSIGN-KEY" | "BIND-KEY"
                 ))
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.registry().method_name_ever_wrapped(method)
+            || self.types.registry().method_name_ever_wrapped(method)
         {
             return None;
         }
@@ -106,7 +106,7 @@ impl Interpreter {
             self.caches.ctor_lane_candidate = None;
             self.caches.plain_method_lane_candidate = None;
             self.dispatch.call_arg_source_slots.clear();
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
             if let Some(plan) = plan {
                 if !want_ref && let ValueView::Instance { class_name, .. } = target.view() {
                     self.install_method_site_ic(
@@ -151,6 +151,7 @@ impl Interpreter {
         self.refresh_method_caches_for_generation();
         let mut arg_keys = std::mem::take(&mut self.caches.plain_method_lane_scratch);
         let mut plan = None;
+        let mut plan_head = None;
         let hit = self.plain_lane_arg_keys_into(&args, &mut arg_keys) && {
             if want_ref {
                 arg_keys.push(super::vm_method_call_plan::want_ref_marker());
@@ -162,6 +163,11 @@ impl Interpreter {
             let hit = self.caches.plain_method_lane.contains(&key);
             if hit {
                 plan = self.method_call_plan_for_hit(&key);
+                // A `where` multi's plans hold under guards
+                // (`vm_method_call_plan_where`): none holding takes the full
+                // path, which plans the winner it reaches.
+                plan_head = plan.clone();
+                plan = self.pick_or_rearm_method_call_plan(plan, &key, &args);
             }
             arg_keys = key.2;
             hit
@@ -177,7 +183,8 @@ impl Interpreter {
         // What the stretch leaves behind for a call with these arguments.
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
-        self.set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
+        self.dispatch
+            .set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
         if let Err(e) = self.reify_map_grep_seq_method_args(&target, method_sym, &args) {
             return Some(Err(e));
         }
@@ -191,7 +198,7 @@ impl Interpreter {
                         args.len(),
                         super::vm_method_site_ic::MethodSiteIcAction::Plan {
                             arg_keys: arg_keys.into(),
-                            plan: std::sync::Arc::clone(&plan),
+                            plan: plan_head.unwrap_or_else(|| std::sync::Arc::clone(&plan)),
                         },
                     );
                 }

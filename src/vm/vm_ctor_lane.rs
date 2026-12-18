@@ -70,9 +70,12 @@ impl Interpreter {
         let name = class.as_str();
         if !name.starts_with("RakuAST::")
             || self.types.user_declared_classes.contains(name)
-            || self.registry().class_has_custom_how(name)
+            || self.types.registry().class_has_custom_how(name)
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.registry().method_name_ever_wrapped(method.as_str())
+            || self
+                .types
+                .registry()
+                .method_name_ever_wrapped(method.as_str())
             || self.accessor_ref().get()
             || self.native_lever_a_user_override_sym(target, method)
             || args.iter().any(|arg| {
@@ -114,11 +117,11 @@ impl Interpreter {
         }
         let class = target.package_symbol()?;
         if !self.types.user_declared_classes.contains(class.as_str())
-            || self.registry().class_has_custom_how(class.as_str())
+            || self.types.registry().class_has_custom_how(class.as_str())
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || self.accessor_ref().get()
-            || self.mro_declares_user_new(class)
+            || self.types.mro_declares_user_new(class)
             || self
                 .lookup_proto_method(class.as_str(), method.as_str())
                 .is_some()
@@ -146,6 +149,7 @@ impl Interpreter {
         }
         if has_positional
             && !self
+                .types
                 .class_mro(class.as_str())
                 .iter()
                 .any(|ancestor| Self::is_positional_base(ancestor.as_str()))
@@ -154,35 +158,6 @@ impl Interpreter {
         }
         let result = self.dispatch_new(target.clone(), args.to_vec());
         Some(self.materialize_exception_message_in_result(result))
-    }
-
-    /// The class this dispatch is eligible to replay or install, or `None`
-    /// when the call shape is outside the lane.
-    ///
-    /// Cheap and allocation-free: it runs on every `CallMethodMut`, including
-    /// the ones that will miss.
-    // Cost: O(a), a = number of arguments (the shape check), and O(1) for any
-    // method other than `new`.
-    pub(super) fn ctor_lane_key(
-        target: &Value,
-        args: &[Value],
-        modifier: Option<&str>,
-        quoted: bool,
-        want_ref: bool,
-        method_sym: crate::symbol::Symbol,
-    ) -> Option<crate::symbol::Symbol> {
-        if method_sym != crate::symbol::wk::new_method() || modifier.is_some() || quoted || want_ref
-        {
-            return None;
-        }
-        let ValueView::Package(class_sym) = target.view() else {
-            return None;
-        };
-        let named_only = args.iter().all(|a| {
-            a.is_string_pair_value()
-                && matches!(a.view(), ValueView::Pair(_, v) if !v.is_junction_value())
-        });
-        named_only.then_some(class_sym)
     }
 
     /// Answer a lane hit: the native default constructor, run exactly as the
@@ -241,7 +216,7 @@ impl Interpreter {
         if self.caches.ctor_lane.is_empty()
             || self.accessor_ref().get()
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.registry().method_name_ever_wrapped("new")
+            || self.types.registry().method_name_ever_wrapped("new")
         {
             return None;
         }
@@ -252,19 +227,6 @@ impl Interpreter {
             && !installed.has_tweak
             && self.ctor_kernel_class_ok(class_sym, &installed))
         .then_some(installed)
-    }
-
-    /// Whether no value is one the Pair-free lane leaves to the general path
-    /// (a variable reference, a value that needs HLL-izing for a binding, a
-    /// Junction).
-    // Cost: O(a), a = values.
-    #[inline]
-    fn ctor_kv_values_plain(values: &[Value]) -> bool {
-        !values.iter().any(|v| {
-            // A built-in scalar (from the tag alone) is none of these.
-            !v.is_builtin_scalar()
-                && (v.is_varref() || v.needs_hllize_for_binding() || v.is_junction_value())
-        })
     }
 
     /// Answer `Class.new(name => value, ...)` from a call site that passes
@@ -300,7 +262,7 @@ impl Interpreter {
         // Read before the latches `ctor_lane_kv_class` checks (the spec
         // gate's snapshot order).
         let spec_epoch = crate::spec_gate::snapshot_epoch();
-        let write_generation = self.registry_write_generation();
+        let write_generation = self.types.registry_write_generation();
         let memo = match self.caches.native_ctor_plan_cache.kv_site_hit(
             site,
             class_sym,
@@ -316,8 +278,8 @@ impl Interpreter {
                 // registry or set a folded latch; if one did, the memo is
                 // simply never hit.
                 let direct = kernel.direct_slots(&plan, &order, keys.len());
-                let lazy_ok = Self::ctor_plan_runs_no_user_code(&plan)
-                    && !self.buildplan_replaced_in_mro(class_sym);
+                let lazy_ok = crate::vm::vm_lazy_named_args::ctor_plan_runs_no_user_code(&plan)
+                    && !self.types.buildplan_replaced_in_mro(class_sym);
                 let memo = std::sync::Arc::new(crate::runtime::CtorKvSiteMemo {
                     direct,
                     lazy_ok,
@@ -349,7 +311,7 @@ impl Interpreter {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "ctor-lane-kv");
             return Some(Ok(inv));
         }
-        if !Self::ctor_kv_values_plain(values) {
+        if !ctor_kv_values_plain(values) {
             return None;
         }
         self.caches.ctor_lane_candidate = None;
@@ -408,6 +370,47 @@ impl Interpreter {
         }
         self.caches.ctor_lane.insert(class_sym, plan);
     }
+}
+
+/// The class this dispatch is eligible to replay or install, or `None`
+/// when the call shape is outside the lane.
+///
+/// Cheap and allocation-free: it runs on every `CallMethodMut`, including
+/// the ones that will miss.
+// Cost: O(a), a = number of arguments (the shape check), and O(1) for any
+// method other than `new`.
+pub(super) fn ctor_lane_key(
+    target: &Value,
+    args: &[Value],
+    modifier: Option<&str>,
+    quoted: bool,
+    want_ref: bool,
+    method_sym: crate::symbol::Symbol,
+) -> Option<crate::symbol::Symbol> {
+    if method_sym != crate::symbol::wk::new_method() || modifier.is_some() || quoted || want_ref {
+        return None;
+    }
+    let ValueView::Package(class_sym) = target.view() else {
+        return None;
+    };
+    let named_only = args.iter().all(|a| {
+        a.is_string_pair_value()
+            && matches!(a.view(), ValueView::Pair(_, v) if !v.is_junction_value())
+    });
+    named_only.then_some(class_sym)
+}
+
+/// Whether no value is one the Pair-free lane leaves to the general path
+/// (a variable reference, a value that needs HLL-izing for a binding, a
+/// Junction).
+// Cost: O(a), a = values.
+#[inline]
+fn ctor_kv_values_plain(values: &[Value]) -> bool {
+    !values.iter().any(|v| {
+        // A built-in scalar (from the tag alone) is none of these.
+        !v.is_builtin_scalar()
+            && (v.is_varref() || v.needs_hllize_for_binding() || v.is_junction_value())
+    })
 }
 
 impl crate::runtime::resolution_caches::ResolutionCaches {

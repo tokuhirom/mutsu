@@ -82,7 +82,8 @@ impl Interpreter {
     #[inline]
     pub(super) fn lexsub_free_cache_guards_hold(&self, name: &str) -> bool {
         !self.rw_return_context
-            && !(self.atomic_var_seen() && Self::atomic_name_possible(name))
+            && !(self.lexicals.atomic_var_seen()
+                && crate::runtime::atomic_names::atomic_name_possible(name))
             && !self.threads.sigilless_attrs_active
             && self.lexicals.escaping_our_lexical_names.is_empty()
             && !self.topic_state.name_bound_by_loop_param(name)

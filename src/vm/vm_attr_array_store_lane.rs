@@ -14,7 +14,7 @@
 //! so nothing else has to be written.
 //!
 //! The contents are copied into the attribute's own node by
-//! [`Interpreter::array_inplace_reassign`], the same routine the general path
+//! [`crate::vm::vm_var_assign_ops::array_inplace_reassign`], the same routine the general path
 //! uses for an `@` reassignment, so both keep the container's identity: a
 //! holder of the attribute's Array (`my $y = @!x`, an accessor's result)
 //! observes the store.
@@ -57,7 +57,7 @@ impl Interpreter {
         let Some((layout_id, slot)) = code.attr_sites.cached(code.attr_site_words(), idx) else {
             return Ok(false);
         };
-        if self.method_class_top_is_role() {
+        if self.types.method_class_top_is_role() {
             return Ok(false);
         }
         let Some(self_val) = self.attr_access_self(code) else {
@@ -66,7 +66,7 @@ impl Interpreter {
         let Some(attributes) = Self::self_instance_attrs(&self_val) else {
             return Ok(false);
         };
-        let Some((key, old_gc)) = Self::plain_array_attr_slot(&attributes, layout_id, slot) else {
+        let Some((key, old_gc)) = plain_array_attr_slot(&attributes, layout_id, slot) else {
             return Ok(false);
         };
         let Some(rhs) = self.stack.last() else {
@@ -115,46 +115,46 @@ impl Interpreter {
             // `@!x = @!x`: the contents already are the container's.
             Value::array_with_kind(old_gc, ArrayKind::Array)
         } else {
-            Self::array_inplace_reassign(&old_gc, &new_gc, ArrayKind::Array)
+            crate::vm::vm_var_assign_ops::array_inplace_reassign(&old_gc, &new_gc, ArrayKind::Array)
         };
         self.stack.pop();
-        self.record_build_attr_write(&attributes, key);
+        self.types.record_build_attr_write(&attributes, key);
         self.locals[idx] = stored;
         Ok(true)
     }
+}
 
-    /// The storage key and the container of a [`AttrStoreKind::PlainArray`]
-    /// slot `slot` of layout `layout_id`, when it holds a plain real `Array`
-    /// with no element type and no default of its own (not a promoted cell, a
-    /// tied instance, a lazy or shaped array).
-    // Cost: O(1): a read lock, a layout id compare and a slot load.
-    fn plain_array_attr_slot(
-        attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
-        layout_id: u32,
-        slot: usize,
-    ) -> Option<(
-        crate::symbol::Symbol,
-        crate::gc::Gc<crate::value::ArrayData>,
-    )> {
-        let map = attributes.as_map();
-        let layout = map.layout()?;
-        if layout.id() != layout_id
-            || map.has_undeclared()
-            || layout.store_kind(slot) != AttrStoreKind::PlainArray
+/// The storage key and the container of a [`AttrStoreKind::PlainArray`]
+/// slot `slot` of layout `layout_id`, when it holds a plain real `Array`
+/// with no element type and no default of its own (not a promoted cell, a
+/// tied instance, a lazy or shaped array).
+// Cost: O(1): a read lock, a layout id compare and a slot load.
+fn plain_array_attr_slot(
+    attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
+    layout_id: u32,
+    slot: usize,
+) -> Option<(
+    crate::symbol::Symbol,
+    crate::gc::Gc<crate::value::ArrayData>,
+)> {
+    let map = attributes.as_map();
+    let layout = map.layout()?;
+    if layout.id() != layout_id
+        || map.has_undeclared()
+        || layout.store_kind(slot) != AttrStoreKind::PlainArray
+    {
+        return None;
+    }
+    let key = layout.key_at(slot);
+    match map.slot(slot)?.view() {
+        ValueView::Array(gc, ArrayKind::Array)
+            if gc.value_type.is_none()
+                && gc.declared_type.is_none()
+                && gc.default.is_none()
+                && gc.shape.is_none() =>
         {
-            return None;
+            Some((key, (*gc).clone()))
         }
-        let key = layout.key_at(slot);
-        match map.slot(slot)?.view() {
-            ValueView::Array(gc, ArrayKind::Array)
-                if gc.value_type.is_none()
-                    && gc.declared_type.is_none()
-                    && gc.default.is_none()
-                    && gc.shape.is_none() =>
-            {
-                Some((key, (*gc).clone()))
-            }
-            _ => None,
-        }
+        _ => None,
     }
 }

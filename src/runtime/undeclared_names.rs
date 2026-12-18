@@ -107,7 +107,7 @@ impl Interpreter {
             return Vec::new();
         }
         let mut declared = scope_blind_declared_names(stmts);
-        let types = Self::unit_declared_types(stmts);
+        let types = crate::runtime::eval_check::unit_declared_types(stmts);
         declared.extend(types.types);
         declared.extend(types.packages);
         // A statement list a `use` imports into is not judged: the import is
@@ -134,6 +134,6 @@ impl Interpreter {
         if unseen.found {
             return None;
         }
-        self.first_undeclared_type_arg_in(stmts, &Self::unit_declared_types(stmts).types)
+        self.first_undeclared_type_arg_in(stmts, &crate::runtime::eval_check::unit_declared_types(stmts).types)
     }
 }

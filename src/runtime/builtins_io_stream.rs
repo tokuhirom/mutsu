@@ -52,7 +52,7 @@ impl Interpreter {
         let kind = crate::vm::OutputKind::from_name(name)
             .ok_or_else(|| RuntimeError::new(format!("not an output routine: {name}")))?;
         self.render_output(kind, args.to_vec())?;
-        Ok(self.take_output_handle_result().unwrap_or(Value::TRUE))
+        Ok(self.io.take_output_handle_result().unwrap_or(Value::TRUE))
     }
 
     pub(super) fn builtin_prompt(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -188,7 +188,7 @@ impl Interpreter {
             }
         }
         if let Some(first) = positional.first()
-            && Self::handle_id_from_value(first).is_none()
+            && crate::runtime::handle_io::handle_id_from_value(first).is_none()
         {
             let mut limit: Option<usize> = None;
             for arg in &positional[1..] {
@@ -290,7 +290,7 @@ impl Interpreter {
         }
         let handle = if args.is_empty() {
             self.default_input_handle()
-        } else if args.first().and_then(Self::handle_id_from_value).is_some() {
+        } else if args.first().and_then(crate::runtime::handle_io::handle_id_from_value).is_some() {
             args.first().cloned()
         } else {
             None

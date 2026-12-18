@@ -86,18 +86,6 @@ impl Interpreter {
         Ok(Value::NIL)
     }
 
-    /// `Lock.unlock`.
-    // Cost: O(1).
-    pub(crate) fn lock_unlock(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
-        let (_, lock) = lock_of(attributes, "unlock")?;
-        if is_async(attributes) {
-            async_release_lock(&lock)?;
-        } else {
-            self.threads.leave_critical_section();
-            release_lock(&lock, current_thread_id())?;
-        }
-        Ok(Value::NIL)
-    }
 
     /// `Lock.condition`: a new condition variable of the lock.
     // Cost: O(1).
@@ -143,23 +131,6 @@ impl Interpreter {
         }
     }
 
-    /// The semaphore a `Semaphore` receiver stands for, by its `semaphore-id`.
-    // Cost: O(1), two hash lookups.
-    fn semaphore_of(
-        attributes: &AttrMap,
-        method: &str,
-    ) -> Result<std::sync::Arc<SemaphoreRuntime>, RuntimeError> {
-        let sem_id = match attributes.get("semaphore-id").and_then(|v| v.as_int()) {
-            Some(id) if id > 0 => id as u64,
-            _ => {
-                return Err(RuntimeError::new(format!(
-                    "Semaphore.{} called on invalid Semaphore",
-                    method
-                )));
-            }
-        };
-        semaphore_runtime_by_id(sem_id).ok_or_else(|| RuntimeError::new("Semaphore state not found"))
-    }
 
     /// `Semaphore.acquire`: block until a permit is free.
     // Cost: O(1) plus the wait for a permit.
@@ -167,7 +138,7 @@ impl Interpreter {
         &mut self,
         attributes: &AttrMap,
     ) -> Result<Value, RuntimeError> {
-        let rt = Self::semaphore_of(attributes, "acquire")?;
+        let rt = semaphore_of(attributes, "acquire")?;
         semaphore_acquire(&rt)?;
         // Entering the critical section: pull the latest value of any
         // shared scalar a previous holder committed inside its own
@@ -183,7 +154,7 @@ impl Interpreter {
         &mut self,
         attributes: &AttrMap,
     ) -> Result<Value, RuntimeError> {
-        let rt = Self::semaphore_of(attributes, "try_acquire")?;
+        let rt = semaphore_of(attributes, "try_acquire")?;
         let ok = semaphore_try_acquire(&rt)?;
         if ok {
             self.enter_critical_section();
@@ -197,45 +168,18 @@ impl Interpreter {
         &mut self,
         attributes: &AttrMap,
     ) -> Result<Value, RuntimeError> {
-        let rt = Self::semaphore_of(attributes, "release")?;
+        let rt = semaphore_of(attributes, "release")?;
         self.threads.leave_critical_section();
         semaphore_release(&rt)?;
         Ok(Value::NIL)
     }
 
-    /// The lock and condition variable a `Lock::ConditionVariable` receiver
-    /// stands for, by its `lock-id` and `cond-id`.
-    // Cost: O(1), two hash lookups.
-    fn condition_of(
-        attributes: &AttrMap,
-    ) -> Result<
-        (
-            u64,
-            std::sync::Arc<LockRuntime>,
-            std::sync::Arc<std::sync::Condvar>,
-        ),
-        RuntimeError,
-    > {
-        let lock_id = match attributes.get("lock-id").and_then(|v| v.as_int()) {
-            Some(id) if id > 0 => id as u64,
-            _ => return Err(RuntimeError::new("Condition variable has invalid lock-id")),
-        };
-        let cond_id = match attributes.get("cond-id").and_then(|v| v.as_int()) {
-            Some(id) if id > 0 => id as u64,
-            _ => return Err(RuntimeError::new("Condition variable has invalid cond-id")),
-        };
-        let lock = lock_runtime_by_id(lock_id)
-            .ok_or_else(|| RuntimeError::new("Condition variable lock state not found"))?;
-        let cond = ensure_condition(&lock, cond_id)
-            .ok_or_else(|| RuntimeError::new("Condition variable state not found"))?;
-        Ok((cond_id, lock, cond))
-    }
 
     /// `Lock::ConditionVariable.signal` / `.signal_all`: wake one waiter, or
     /// every one.
     // Cost: O(1).
     pub(crate) fn condition_signal(attributes: &AttrMap, all: bool) -> Result<Value, RuntimeError> {
-        let (cond_id, lock, cond) = Self::condition_of(attributes)?;
+        let (cond_id, lock, cond) = condition_of(attributes)?;
         // The count is bumped under the lock-state mutex, which a waiter
         // holds from its last look at the count until it parks, so a
         // signal is either counted before the waiter looks or notifies a
@@ -260,7 +204,7 @@ impl Interpreter {
         attributes: &AttrMap,
         test: Option<Value>,
     ) -> Result<Value, RuntimeError> {
-        let (cond_id, lock, cond) = Self::condition_of(attributes)?;
+        let (cond_id, lock, cond) = condition_of(attributes)?;
             let maybe_test = test;
             let me = current_thread_id();
             let mut state = lock
@@ -438,7 +382,7 @@ impl Interpreter {
             // The body of the block a user scheduler is cued with to dispatch
             // a resolution's subscribers (ADR-0105 D2).
             // Cost: O(s), s = the resolution's subscribers.
-            "__mutsu_run_dispatch" => Some(Ok(Interpreter::run_cued_dispatch(&arg))),
+            "__mutsu_run_dispatch" => Some(Ok(crate::runtime::methods_promise_scheduler::run_cued_dispatch(&arg))),
             _ => None,
         }
     }
@@ -469,5 +413,66 @@ impl Interpreter {
             "No method '{}' on Thread",
             method
         )))
+    }
+}
+
+/// The semaphore a `Semaphore` receiver stands for, by its `semaphore-id`.
+// Cost: O(1), two hash lookups.
+fn semaphore_of(
+    attributes: &AttrMap,
+    method: &str,
+) -> Result<std::sync::Arc<SemaphoreRuntime>, RuntimeError> {
+    let sem_id = match attributes.get("semaphore-id").and_then(|v| v.as_int()) {
+        Some(id) if id > 0 => id as u64,
+        _ => {
+            return Err(RuntimeError::new(format!(
+                "Semaphore.{} called on invalid Semaphore",
+                method
+            )));
+        }
+    };
+    semaphore_runtime_by_id(sem_id).ok_or_else(|| RuntimeError::new("Semaphore state not found"))
+}
+
+/// The lock and condition variable a `Lock::ConditionVariable` receiver
+/// stands for, by its `lock-id` and `cond-id`.
+// Cost: O(1), two hash lookups.
+fn condition_of(
+    attributes: &AttrMap,
+) -> Result<
+    (
+        u64,
+        std::sync::Arc<LockRuntime>,
+        std::sync::Arc<std::sync::Condvar>,
+    ),
+    RuntimeError,
+> {
+    let lock_id = match attributes.get("lock-id").and_then(|v| v.as_int()) {
+        Some(id) if id > 0 => id as u64,
+        _ => return Err(RuntimeError::new("Condition variable has invalid lock-id")),
+    };
+    let cond_id = match attributes.get("cond-id").and_then(|v| v.as_int()) {
+        Some(id) if id > 0 => id as u64,
+        _ => return Err(RuntimeError::new("Condition variable has invalid cond-id")),
+    };
+    let lock = lock_runtime_by_id(lock_id)
+        .ok_or_else(|| RuntimeError::new("Condition variable lock state not found"))?;
+    let cond = ensure_condition(&lock, cond_id)
+        .ok_or_else(|| RuntimeError::new("Condition variable state not found"))?;
+    Ok((cond_id, lock, cond))
+}
+
+impl crate::runtime::thread_sharing::ThreadSharing {
+    /// `Lock.unlock`.
+    // Cost: O(1).
+    pub(crate) fn lock_unlock(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
+        let (_, lock) = lock_of(attributes, "unlock")?;
+        if is_async(attributes) {
+            async_release_lock(&lock)?;
+        } else {
+            self.leave_critical_section();
+            release_lock(&lock, current_thread_id())?;
+        }
+        Ok(Value::NIL)
     }
 }

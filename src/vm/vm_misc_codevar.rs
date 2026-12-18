@@ -3,17 +3,8 @@ use crate::compiler::Compiler;
 use crate::compiler::lex_scope::OuterResolution;
 
 impl Interpreter {
-    /// The env/local key a symbolically-derefed `name` lives under. Scalars are
-    /// stored bare (`$::("x")` -> `x`); `@`/`%` keep their sigil.
-    fn sigiled_name(sigil: &str, name: &str) -> String {
-        match sigil {
-            "@" | "%" => format!("{}{}", sigil, name),
-            _ => name.to_string(),
-        }
-    }
-
     pub(super) fn exec_get_capture_var_op(&mut self, code: &CompiledCode, name_idx: u32) {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // A frame that binds its own `$/` (`-> $/ { "$<x>" }`, a
         // `method foo($/)`) reads the captures through it: the env's `<x>`
         // entry is whatever match ran last anywhere.
@@ -147,7 +138,7 @@ impl Interpreter {
         name_idx: u32,
         slot: Option<usize>,
     ) -> Result<(), RuntimeError> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // A `&name` read is a lookup of `name` (ADR-21203).
         self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
             code.const_sym(name_idx),
@@ -274,7 +265,7 @@ impl Interpreter {
             let env_key = format!("&{}", name);
             let is_declared = self.env().contains_key(&env_key);
             if !is_declared {
-                let suggestions = self.suggest_routine_names(name);
+                let suggestions = self.types.suggest_routine_names(name);
                 return Err(RuntimeError::undeclared_routine_symbols(
                     name,
                     format!("Undeclared routine:\n    {} used at line 1", name),
@@ -320,7 +311,7 @@ impl Interpreter {
             && !self.has_proto(name)
             && !self.has_multi_candidates_unindexed(name)
         {
-            let suggestions = self.suggest_routine_names(name);
+            let suggestions = self.types.suggest_routine_names(name);
             return Err(RuntimeError::undeclared_routine_symbols(
                 name,
                 format!("Undeclared routine:\n    &{} used at line 1", name),
@@ -415,7 +406,7 @@ impl Interpreter {
         sigil_idx: u32,
         scopes_idx: u32,
     ) {
-        let sigil = Self::const_str(code, sigil_idx).to_string();
+        let sigil = crate::vm::vm_value_helpers::const_str(code, sigil_idx).to_string();
         let name_val = self.stack.pop().unwrap_or(Value::NIL);
         let name = name_val.to_string_value();
         // `CALLERS::('$_')` names the caller's `$_` exactly as `$::('CALLERS::_')`
@@ -592,7 +583,7 @@ impl Interpreter {
                 remaining = rest;
             }
             if depth > 0 {
-                let bare = Self::sigiled_name(&sigil, remaining);
+                let bare = sigiled_name(&sigil, remaining);
                 if caller_lexical
                     && depth == 1
                     && let Some(chain) = code.lex_scopes.get(scopes_idx as usize)
@@ -623,7 +614,7 @@ impl Interpreter {
             remaining = rest;
         }
         if caller_depth > 0 {
-            let bare = Self::sigiled_name(&sigil, remaining);
+            let bare = sigiled_name(&sigil, remaining);
             if caller_lexical
                 && caller_depth == 1
                 && let Some(chain) = code.lex_scopes.get(scopes_idx as usize)
@@ -657,17 +648,17 @@ impl Interpreter {
         // only the moment the name becomes known differs.
         if let Some(chain) = code.lex_scopes.get(scopes_idx as usize) {
             let resolution = if let Some(rest) = Compiler::parse_outers_prefix(&name) {
-                let bare = Self::sigiled_name(&sigil, &rest);
+                let bare = sigiled_name(&sigil, &rest);
                 let res = chain.resolve_outers(&bare);
                 Some((bare, res))
             } else if let Some((rest, depth)) = Compiler::parse_outer_prefix(&name) {
-                let bare = Self::sigiled_name(&sigil, &rest);
+                let bare = sigiled_name(&sigil, &rest);
                 let res = chain.resolve_outer(&bare, depth);
                 Some((bare, res))
             } else if let Some(rest) = name.strip_prefix("UNIT::") {
                 // UNIT:: — the compilation unit's outermost lexical scope, the
                 // same lexical walk as OUTER:: but at the top of the chain.
-                let bare = Self::sigiled_name(&sigil, rest);
+                let bare = sigiled_name(&sigil, rest);
                 let res = chain.resolve_unit(&bare);
                 Some((bare, res))
             } else {
@@ -684,7 +675,7 @@ impl Interpreter {
                 return;
             }
         }
-        let lookup_name = Self::sigiled_name(&sigil, &name);
+        let lookup_name = sigiled_name(&sigil, &name);
         let val = self
             .get_env_with_main_alias(&lookup_name)
             .unwrap_or(Value::NIL);
@@ -696,7 +687,7 @@ impl Interpreter {
         code: &CompiledCode,
         sigil_idx: u32,
     ) -> Result<(), RuntimeError> {
-        let sigil = Self::const_str(code, sigil_idx).to_string();
+        let sigil = crate::vm::vm_value_helpers::const_str(code, sigil_idx).to_string();
         let name_val = self.stack.pop().unwrap_or(Value::NIL);
         let name = name_val.to_string_value();
         // Stack: [value] (already below name)
@@ -719,7 +710,10 @@ impl Interpreter {
         // `$::('x') = 1, 2` is already parsed item-assignment (RHS is `1`), so a
         // list value here is a genuine `$::('x') = (1, 2)` and must be kept whole.
         let value = if sigil == "$" {
-            Self::itemize_scalar_store(&name, Self::normalize_scalar_assignment_value(raw_value))
+            Self::itemize_scalar_store(
+                &name,
+                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_value),
+            )
         } else {
             raw_value
         };
@@ -736,7 +730,11 @@ impl Interpreter {
             && let ValueView::ContainerRef(arc) = existing.view()
         {
             let value = self.coerce_container_cell_store(&arc, value)?;
-            Self::cell_store_preserving_container_identity(&store_name, &arc, &value);
+            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                &store_name,
+                &arc,
+                &value,
+            );
             self.coherence.note_caller_env_write(&store_name);
             let result = if sigil == "$" {
                 Self::itemize_value(value)
@@ -813,7 +811,11 @@ impl Interpreter {
             && let ValueView::ContainerRef(arc) = existing.view()
         {
             let value = self.coerce_container_cell_store(&arc, value)?;
-            Self::cell_store_preserving_container_identity(&store_name, &arc, &value);
+            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                &store_name,
+                &arc,
+                &value,
+            );
             self.coherence.note_caller_env_write(&store_name);
             self.stack.push(value);
             return Ok(());
@@ -879,14 +881,14 @@ impl Interpreter {
         // usual "Cannot modify an immutable value" error rather than silently
         // bypassing the mark.
         let has_container_source = self.topic_state.topic_container_source.is_some();
-        let was_ro_kind = self.readonly_kind("_");
+        let was_ro_kind = self.lexicals.readonly_kind("_");
         let bypass = was_ro_kind.is_some() && has_container_source;
         if bypass {
-            self.unmark_readonly("_");
+            self.lexicals.unmark_readonly("_");
         }
         let r = self.exec_assign_expr_op(code, name_idx, false);
         if bypass {
-            self.restore_readonly("_", was_ro_kind);
+            self.lexicals.restore_readonly("_", was_ro_kind);
         }
         r?;
         // Whole-container topic (`given @a`/`with %h`): `$_` aliases the container,
@@ -933,7 +935,7 @@ impl Interpreter {
         code: &CompiledCode,
         key_idx: u32,
     ) -> Result<(), RuntimeError> {
-        let key = Self::const_str(code, key_idx);
+        let key = crate::vm::vm_value_helpers::const_str(code, key_idx);
         let val = if let Some(ValueView::Hash(env_hash)) =
             self.process_env_hash().as_ref().map(Value::view)
         {
@@ -966,7 +968,7 @@ impl Interpreter {
     }
 
     pub(super) fn exec_exists_env_index_op(&mut self, code: &CompiledCode, key_idx: u32) {
-        let key = Self::const_str(code, key_idx);
+        let key = crate::vm::vm_value_helpers::const_str(code, key_idx);
         let exists = if let Some(ValueView::Hash(env_hash)) =
             self.process_env_hash().as_ref().map(Value::view)
         {
@@ -1005,5 +1007,14 @@ impl Interpreter {
             ValueView::Instance { attributes, .. } => attributes.as_map().get(attr_name).cloned(),
             _ => None,
         }
+    }
+}
+
+/// The env/local key a symbolically-derefed `name` lives under. Scalars are
+/// stored bare (`$::("x")` -> `x`); `@`/`%` keep their sigil.
+fn sigiled_name(sigil: &str, name: &str) -> String {
+    match sigil {
+        "@" | "%" => format!("{}{}", sigil, name),
+        _ => name.to_string(),
     }
 }

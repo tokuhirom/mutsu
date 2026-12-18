@@ -17,47 +17,6 @@ use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 impl Interpreter {
-    /// The registered mixin class of the type object `Class.^mixin(R)` /
-    /// `(Class but R)` (a `Mixin` over a `Package`), by its `Class+{R}` name.
-    /// The class of a lexical base (`my class C`) is registered under the
-    /// base's mangled name, so the display name is matched, not built.
-    /// `None` for any other value, or while the mixin class was not made.
-    // Cost: O(c), c = registered classes.
-    pub(crate) fn mixin_class_of_type_object(&self, value: &Value) -> Option<String> {
-        let ValueView::Mixin(inner, _) = value.view() else {
-            return None;
-        };
-        if !matches!(inner.as_ref().view(), ValueView::Package(_)) {
-            return None;
-        }
-        let display = crate::value::types::what_type_name(value);
-        let registry = self.registry();
-        // Cost: O(1) amortized: the display-name index is rebuilt (one scan of the
-        // class table) only when the table's key set changed since it was built.
-        let mut index = registry
-            .mixin_display_index
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(key) = index.1.get(display.as_str())
-            && registry.classes.contains_key(key.as_str())
-        {
-            return Some(key.clone());
-        }
-        let stamp = registry.classes.key_generation();
-        if index.0 != stamp {
-            let mut rebuilt = HashMap::default();
-            for key in registry.classes.keys() {
-                if key.contains("+{") {
-                    rebuilt
-                        .entry(crate::value::user_facing_type_name(key).to_string())
-                        .or_insert_with(|| key.clone());
-                }
-            }
-            *index = (stamp, rebuilt);
-            return index.1.get(display.as_str()).cloned();
-        }
-        None
-    }
 
     /// Ensure the mixin type `base+{roles}` is registered and return its name.
     /// `base` may itself already be a mixin type, in which case the new roles are
@@ -70,39 +29,10 @@ impl Interpreter {
         self.ensure_mixin_class_with_args(base_class, new_roles, &[])
     }
 
-    /// The name a parameterized role takes inside a mixin type, and the
-    /// arguments that compose it: `$o does R[1, :x]` composes `R` with
-    /// `(1, :x)` and spells it `R[Int]` as rakudo does (a positional
-    /// argument by its type, a named one not at all; `R` when every argument
-    /// is named). The registry key carries the arguments' identity after a
-    /// NUL, so `R[1]` and `R[2]` are distinct types with the same name.
-    // Cost: O(a), a = the arguments (each one's `WHICH` key).
-    pub(crate) fn parameterized_mixin_role_key(role: &str, args: &[Value]) -> String {
-        let positional: Vec<String> = args
-            .iter()
-            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-            .map(crate::value::types::what_type_name)
-            .collect();
-        let mut key = if positional.is_empty() {
-            format!("{role}[]")
-        } else {
-            format!("{role}[{}]", positional.join(","))
-        };
-        // The identity is hex-encoded so it never adds a `,`, `[` or `}` to
-        // the mixin type's name, which is split on those.
-        key.push('\u{0}');
-        for arg in args {
-            for byte in crate::value::which_key::value_which_key(arg).bytes() {
-                key.push_str(&format!("{byte:02x}"));
-            }
-            key.push('.');
-        }
-        key
-    }
 
     /// [`Self::ensure_mixin_class`] where some roles are parameterized:
     /// `role_args[i]`, when present, holds the evaluated arguments of
-    /// `new_roles[i]` (a key from [`Self::parameterized_mixin_role_key`]),
+    /// `new_roles[i]` (a key from [`crate::runtime::types::role_mixin_class::parameterized_mixin_role_key`]),
     /// and the role is composed with them.
     // Cost: O(r) for r roles once the type exists; composing it the first
     // time is a class declaration.
@@ -126,7 +56,7 @@ impl Interpreter {
         let root = base_class.split("+{").next().unwrap_or(base_class);
         // A parametric role's pun is named `Box\0default[Any]` / `Box[Int]`.
         let root = root.split(['[', '\0']).next().unwrap_or(root);
-        let is_pun_root = self.registry().roles.contains_key(root);
+        let is_pun_root = self.types.registry().roles.contains_key(root);
         let mut fresh: Vec<String> = Vec::new();
         let mut fresh_args: Vec<Option<Vec<Value>>> = Vec::new();
         for (i, role) in new_roles.iter().enumerate() {
@@ -146,9 +76,9 @@ impl Interpreter {
         let name = format!("{}+{{{}}}", base_class, fresh.join(","));
         let role_ids: Vec<Option<u64>> = fresh
             .iter()
-            .map(|role| self.registry().roles.get(role).map(|r| r.role_id))
+            .map(|role| self.types.registry().roles.get(role).map(|r| r.role_id))
             .collect();
-        let recomposed = self.registry().classes.contains_key(&name);
+        let recomposed = self.types.registry().classes.contains_key(&name);
         if recomposed
             && self
                 .types
@@ -159,8 +89,8 @@ impl Interpreter {
             // The type may have been composed before its base was declared
             // `is repr('CArray')` (a parse-time `CA[Str]` inside the class
             // body), so the REPR is carried on every request.
-            if self.is_carray_repr_class(base_class) && !self.is_carray_repr_class(&name) {
-                self.register_carray_class(&name);
+            if self.types.is_carray_repr_class(base_class) && !self.types.is_carray_repr_class(&name) {
+                self.types.register_carray_class(&name);
             }
             return Ok(name);
         }
@@ -214,8 +144,8 @@ impl Interpreter {
         // A mixin keeps its base's representation (rakudo: `CArray[Str].REPR`
         // is `CArray`), while a plain subclass does not, so the CArray REPR
         // is carried here rather than through inheritance.
-        if self.is_carray_repr_class(base_class) {
-            self.register_carray_class(&name);
+        if self.types.is_carray_repr_class(base_class) {
+            self.types.register_carray_class(&name);
         }
         self.compose_mixin_role_submethods(&name, &fresh);
         self.compose_mixin_class_how(&name)?;
@@ -268,7 +198,7 @@ impl Interpreter {
         if !self.types.published_mixins.may_hold(class_name) {
             return false;
         }
-        if self.registry().classes.contains_key(class_name) {
+        if self.types.registry().classes.contains_key(class_name) {
             return true;
         }
         let Some(recipe) = self.types.published_mixins.lookup(class_name) else {
@@ -281,7 +211,7 @@ impl Interpreter {
         }
         // A stacked type inherits from the mixin type below it, which this
         // thread may not have either.
-        if !self.registry().classes.contains_key(&recipe.base)
+        if !self.types.registry().classes.contains_key(&recipe.base)
             && !crate::runtime::registration_class_decl::BUILTIN_PARENT_TYPES
                 .contains(&recipe.base.as_str())
             && !self.adopt_published_mixin(&recipe.base)
@@ -291,7 +221,7 @@ impl Interpreter {
         if recipe
             .roles
             .iter()
-            .any(|role| !self.registry().roles.contains_key(role))
+            .any(|role| !self.types.registry().roles.contains_key(role))
         {
             return false;
         }
@@ -301,7 +231,7 @@ impl Interpreter {
         // bind the lexicals they left, whose scalars are cells shared with the
         // creator (#12825).
         for role in &recipe.roles {
-            self.registry_mut()
+            self.types.registry_mut()
                 .composed_role_bodies
                 .insert(format!("class:{class_name}:{role}"));
         }
@@ -333,14 +263,14 @@ impl Interpreter {
     // Cost: O(1) when the name is registered or unpublished; otherwise one
     // pun composition.
     fn adopt_published_pun(&mut self, class_name: &str) -> bool {
-        if self.registry().classes.contains_key(class_name) {
+        if self.types.registry().classes.contains_key(class_name) {
             return true;
         }
         let Some(recipe) = self.types.published_mixins.lookup_pun(class_name) else {
             return false;
         };
         if self.types.adopting_mixins.iter().any(|n| n == class_name)
-            || !self.registry().roles.contains_key(&recipe.base_name)
+            || !self.types.registry().roles.contains_key(&recipe.base_name)
         {
             return false;
         }
@@ -364,25 +294,6 @@ impl Interpreter {
         matches!(composed, Ok(Some(name)) if name == class_name)
     }
 
-    /// Whether `class_name` is a routine meta-object class (`Method`,
-    /// `Submethod`, `Regex`) or a synthesized mixin type over one
-    /// (`Method+{R}` after `$method does R`, see [`Self::ensure_mixin_class`]):
-    /// the object still carries the base's stored meta attributes, so `.wrap`,
-    /// `.unwrap` and `CALL-ME` apply to it unchanged.
-    // Cost: O(1) for the bare classes; O(d) for a mixin type, d = its MRO
-    // length.
-    pub(crate) fn is_method_object_class(&mut self, class_name: &str) -> bool {
-        const BASES: [&str; 3] = ["Method", "Submethod", "Regex"];
-        if BASES.contains(&class_name) {
-            return true;
-        }
-        !self.types.user_declared_classes.contains(class_name)
-            && self.registry().classes.contains_key(class_name)
-            && self
-                .class_mro(class_name)
-                .iter()
-                .any(|c| BASES.contains(&c.as_str()))
-    }
 
     /// `$obj does R` where `$obj` is a real object: rebless it into `C+{R}` in
     /// place. Returns `None` when the value is not an instance (an `Int`, a
@@ -433,7 +344,7 @@ impl Interpreter {
         // class caches its identity object, and `$which does R` has to be seen
         // by every holder of it (ValueClass's `$!WHICH`).
         // Another built-in type with no registry entry keeps the wrapper path.
-        if !self.registry().classes.contains_key(base.as_str())
+        if !self.types.registry().classes.contains_key(base.as_str())
             && !crate::runtime::registration_class_decl::BUILTIN_PARENT_TYPES
                 .contains(&base.as_str())
             && base != "Attribute"
@@ -446,7 +357,7 @@ impl Interpreter {
         // RoleDef, so those keep the wrapper path.
         if roles
             .iter()
-            .any(|(name, _, _)| !self.registry().roles.contains_key(name))
+            .any(|(name, _, _)| !self.types.registry().roles.contains_key(name))
         {
             return Ok(None);
         }
@@ -466,7 +377,7 @@ impl Interpreter {
                     role_keys.push(name.clone());
                     role_args.push(None);
                 }
-                ([value], false) => match self.role_single_public_attribute(name) {
+                ([value], false) => match self.types.role_single_public_attribute(name) {
                     Some(attr) => {
                         initializers.push((attr, value.clone()));
                         role_keys.push(name.clone());
@@ -475,7 +386,7 @@ impl Interpreter {
                     None => return Ok(None),
                 },
                 (_, true) => {
-                    role_keys.push(Self::parameterized_mixin_role_key(name, args));
+                    role_keys.push(parameterized_mixin_role_key(name, args));
                     role_args.push(Some(args.clone()));
                 }
                 _ => return Ok(None),
@@ -500,7 +411,7 @@ impl Interpreter {
         // they would land outside it, and every accessor and `$!x` read of
         // the object would take the keyed path (and miss the call-site
         // caches, which only replay a fully laid-out object).
-        if self.registry().classes.contains_key(mixin_class.as_str()) {
+        if self.types.registry().classes.contains_key(mixin_class.as_str()) {
             let layout = self.native_ctor_plan(mixin_sym).layout.clone();
             attributes.with_map_mut(|map| {
                 if map.layout().is_none_or(|l| l.id() != layout.id()) {
@@ -529,15 +440,6 @@ impl Interpreter {
         Ok(Some(reblessed))
     }
 
-    /// The name of `role`'s one public attribute, which `$obj does R(value)`
-    /// initializes; `None` when it has none or several.
-    // Cost: O(a), a = the role's attributes.
-    fn role_single_public_attribute(&self, role: &str) -> Option<String> {
-        let registry = self.registry();
-        let mut public = registry.roles.get(role)?.attributes.iter().filter(|a| a.is_public);
-        let attr = public.next()?;
-        public.next().is_none().then(|| attr.name.clone())
-    }
 
     /// Copy the composed roles' submethods onto the mixin type.
     ///
@@ -553,7 +455,7 @@ impl Interpreter {
     fn compose_mixin_role_submethods(&mut self, class_name: &str, role_names: &[String]) {
         let mut composed: Vec<(String, Vec<MethodDef>)> = Vec::new();
         for role_name in role_names {
-            let Some(role) = self.registry().roles.get(role_name).cloned() else {
+            let Some(role) = self.types.registry().roles.get(role_name).cloned() else {
                 continue;
             };
             for (method_name, defs) in &role.methods {
@@ -581,7 +483,7 @@ impl Interpreter {
             return;
         }
         self.caches.clear_private_zeroarg_method_cache();
-        let mut registry = self.registry_mut();
+        let mut registry = self.types.registry_mut();
         if !registry.classes.contains_key(class_name) {
             return;
         }
@@ -609,7 +511,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // A default may name the role's parameters (`role H[&f] { has &.g =
         // &f }`): they are bound as the mixin type composed them.
-        let bindings = self.registry().get_role_param_bindings(mixin_class);
+        let bindings = self.types.registry().get_role_param_bindings(mixin_class);
         // An attribute default may reference `self` (`has $.builder = "build_"
         // ~ self.base-name`, or simply another attribute's accessor). `target`
         // shares this same `attributes` cell, so an earlier attribute's value
@@ -620,7 +522,7 @@ impl Interpreter {
         let fixtures_mark = self.begin_scoped_invocant(target.clone());
         let result = (|| {
             for role_name in role_names {
-                let Some(role) = self.registry().roles.get(role_name).cloned() else {
+                let Some(role) = self.types.registry().roles.get(role_name).cloned() else {
                     continue;
                 };
                 let saved_env = (role.captured_env.is_some()
@@ -714,11 +616,11 @@ impl Interpreter {
         role_name: &str,
         mixin_class: &str,
     ) -> Result<(), RuntimeError> {
-        let Some(role) = self.registry().roles.get(role_name).cloned() else {
+        let Some(role) = self.types.registry().roles.get(role_name).cloned() else {
             return Ok(());
         };
         let class_bindings: Option<std::sync::Arc<Vec<(String, Value)>>> = self
-            .registry()
+            .types.registry()
             .get_role_param_bindings(mixin_class)
             .filter(|bindings| !bindings.is_empty())
             .map(|bindings| std::sync::Arc::new(bindings.into_iter().collect()));
@@ -796,5 +698,109 @@ impl Interpreter {
                 .iter()
                 .all(|role| self.type_matches_value(role, value)),
         )
+    }
+}
+
+/// The name a parameterized role takes inside a mixin type, and the
+/// arguments that compose it: `$o does R[1, :x]` composes `R` with
+/// `(1, :x)` and spells it `R[Int]` as rakudo does (a positional
+/// argument by its type, a named one not at all; `R` when every argument
+/// is named). The registry key carries the arguments' identity after a
+/// NUL, so `R[1]` and `R[2]` are distinct types with the same name.
+// Cost: O(a), a = the arguments (each one's `WHICH` key).
+pub(crate) fn parameterized_mixin_role_key(role: &str, args: &[Value]) -> String {
+    let positional: Vec<String> = args
+        .iter()
+        .filter(|arg| !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+        .map(crate::value::types::what_type_name)
+        .collect();
+    let mut key = if positional.is_empty() {
+        format!("{role}[]")
+    } else {
+        format!("{role}[{}]", positional.join(","))
+    };
+    // The identity is hex-encoded so it never adds a `,`, `[` or `}` to
+    // the mixin type's name, which is split on those.
+    key.push('\u{0}');
+    for arg in args {
+        for byte in crate::value::which_key::value_which_key(arg).bytes() {
+            key.push_str(&format!("{byte:02x}"));
+        }
+        key.push('.');
+    }
+    key
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The registered mixin class of the type object `Class.^mixin(R)` /
+    /// `(Class but R)` (a `Mixin` over a `Package`), by its `Class+{R}` name.
+    /// The class of a lexical base (`my class C`) is registered under the
+    /// base's mangled name, so the display name is matched, not built.
+    /// `None` for any other value, or while the mixin class was not made.
+    // Cost: O(c), c = registered classes.
+    pub(crate) fn mixin_class_of_type_object(&self, value: &Value) -> Option<String> {
+        let ValueView::Mixin(inner, _) = value.view() else {
+            return None;
+        };
+        if !matches!(inner.as_ref().view(), ValueView::Package(_)) {
+            return None;
+        }
+        let display = crate::value::types::what_type_name(value);
+        let registry = self.registry();
+        // Cost: O(1) amortized: the display-name index is rebuilt (one scan of the
+        // class table) only when the table's key set changed since it was built.
+        let mut index = registry
+            .mixin_display_index
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(key) = index.1.get(display.as_str())
+            && registry.classes.contains_key(key.as_str())
+        {
+            return Some(key.clone());
+        }
+        let stamp = registry.classes.key_generation();
+        if index.0 != stamp {
+            let mut rebuilt = HashMap::default();
+            for key in registry.classes.keys() {
+                if key.contains("+{") {
+                    rebuilt
+                        .entry(crate::value::user_facing_type_name(key).to_string())
+                        .or_insert_with(|| key.clone());
+                }
+            }
+            *index = (stamp, rebuilt);
+            return index.1.get(display.as_str()).cloned();
+        }
+        None
+    }
+
+    /// Whether `class_name` is a routine meta-object class (`Method`,
+    /// `Submethod`, `Regex`) or a synthesized mixin type over one
+    /// (`Method+{R}` after `$method does R`, see [`crate::runtime::Interpreter::ensure_mixin_class`]):
+    /// the object still carries the base's stored meta attributes, so `.wrap`,
+    /// `.unwrap` and `CALL-ME` apply to it unchanged.
+    // Cost: O(1) for the bare classes; O(d) for a mixin type, d = its MRO
+    // length.
+    pub(crate) fn is_method_object_class(&mut self, class_name: &str) -> bool {
+        const BASES: [&str; 3] = ["Method", "Submethod", "Regex"];
+        if BASES.contains(&class_name) {
+            return true;
+        }
+        !self.user_declared_classes.contains(class_name)
+            && self.registry().classes.contains_key(class_name)
+            && self
+                .class_mro(class_name)
+                .iter()
+                .any(|c| BASES.contains(&c.as_str()))
+    }
+
+    /// The name of `role`'s one public attribute, which `$obj does R(value)`
+    /// initializes; `None` when it has none or several.
+    // Cost: O(a), a = the role's attributes.
+    fn role_single_public_attribute(&self, role: &str) -> Option<String> {
+        let registry = self.registry();
+        let mut public = registry.roles.get(role)?.attributes.iter().filter(|a| a.is_public);
+        let attr = public.next()?;
+        public.next().is_none().then(|| attr.name.clone())
     }
 }

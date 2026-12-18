@@ -21,7 +21,7 @@ impl Interpreter {
         if !self.local_bind_pairs.is_empty() {
             return None;
         }
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if !var_name.starts_with('%') {
             return None;
         }
@@ -73,9 +73,9 @@ impl Interpreter {
         // external-binding guard).
         {
             let current = self.env().get(var_name).cloned().unwrap_or(Value::NIL);
-            if self.has_container_type_metadata(&current)
+            if self.types.has_container_type_metadata(&current)
                 || self.var_default(var_name).is_some()
-                || self.is_readonly(var_name)
+                || self.lexicals.is_readonly(var_name)
             {
                 return None;
             }
@@ -126,7 +126,7 @@ impl Interpreter {
         if !self.local_bind_pairs.is_empty() {
             return None;
         }
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if !var_name.starts_with('@') {
             return None;
         }
@@ -162,7 +162,7 @@ impl Interpreter {
             let current = self.env().get(var_name).cloned().unwrap_or(Value::NIL);
             if self.element_constraint_for(var_name, &current).is_some()
                 || self.var_default(var_name).is_some()
-                || self.is_readonly(var_name)
+                || self.lexicals.is_readonly(var_name)
             {
                 return None;
             }
@@ -216,7 +216,7 @@ impl Interpreter {
         _is_positional: bool,
         target_slot: Option<u32>,
     ) -> Option<Result<(), RuntimeError>> {
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // Only handle %-sigiled hash variables
         if !var_name.starts_with('%') {
             return None;
@@ -424,9 +424,10 @@ impl Interpreter {
             return None;
         }
         let indices: Vec<usize> = match idx.view() {
-            ValueView::Array(items, kind) if !kind.is_itemized() => {
-                items.iter().filter_map(Self::index_to_usize).collect()
-            }
+            ValueView::Array(items, kind) if !kind.is_itemized() => items
+                .iter()
+                .filter_map(crate::vm::vm_var_multidim_helpers::index_to_usize)
+                .collect(),
             ValueView::Range(..)
             | ValueView::RangeExcl(..)
             | ValueView::RangeExclStart(..)
@@ -436,9 +437,14 @@ impl Interpreter {
                     Ok(v) => v,
                     Err(e) => return Some(Err(e)),
                 };
-                expanded.iter().filter_map(Self::index_to_usize).collect()
+                expanded
+                    .iter()
+                    .filter_map(crate::vm::vm_var_multidim_helpers::index_to_usize)
+                    .collect()
             }
-            _ => Self::index_to_usize(idx).into_iter().collect(),
+            _ => crate::vm::vm_var_multidim_helpers::index_to_usize(idx)
+                .into_iter()
+                .collect(),
         };
         let values = match self.assignment_rhs_values(val) {
             Ok(v) => v,
@@ -509,7 +515,7 @@ impl Interpreter {
         let ValueView::LazyList(ll) = list.view() else {
             return Ok(None);
         };
-        let Some(index) = Self::index_to_usize(idx) else {
+        let Some(index) = crate::vm::vm_var_multidim_helpers::index_to_usize(idx) else {
             return Ok(None);
         };
         // Bounded to the touched index, matching raku (and mirroring
@@ -615,12 +621,16 @@ impl Interpreter {
         // the `++` and `:delete` routes; a no-op until a second VM mutator
         // thread exists. The rvalue is already evaluated; only a `Proxy` STORE
         // reached from here can run user code under the guard.
-        let _struct_guard =
-            self.named_root_struct_guard(code, target_slot, Self::const_str(code, name_idx));
+        let _struct_guard = self.named_root_struct_guard(
+            code,
+            target_slot,
+            crate::vm::vm_value_helpers::const_str(code, name_idx),
+        );
         // `%*ENV<K> = v` in a sub lands in the frame overlay's copy of the
         // base-tier hash and would die with the frame; publish it to the
         // process stash, as a whole `%*ENV = ...` is (#16559).
-        let process_env = self.process_hash_store_begin(Self::const_str(code, name_idx));
+        let process_env =
+            self.process_hash_store_begin(crate::vm::vm_value_helpers::const_str(code, name_idx));
         let result = self.with_package_lexical_seeded(code, name_idx, |vm| {
             vm.exec_index_assign_expr_named_op_unseeded(
                 code,
@@ -634,22 +644,6 @@ impl Interpreter {
             self.publish_process_hash_store();
         }
         result
-    }
-
-    /// Whether `value` is an instance of a user class inheriting `Map` (its
-    /// entries live in a Map-tagged backing hash), as opposed to a `Hash`
-    /// subclass, whose entries are writable.
-    // Cost: O(1).
-    fn is_map_subclass_instance(value: &Value) -> bool {
-        let ValueView::Instance { attributes, .. } = value.view() else {
-            return false;
-        };
-        attributes
-            .as_map()
-            .get(crate::symbol::wk::hash_storage())
-            .is_some_and(|storage| {
-                matches!(storage.view(), ValueView::Hash(h) if h.declared_type.as_deref() == Some("Map"))
-            })
     }
 
     /// Whether the variable named by constant `name_idx` (local `slot` when
@@ -714,7 +708,7 @@ impl Interpreter {
         // the name-keyed fast lanes: those lanes quite correctly only recognize
         // `@`/`%` names, while their generic fallback would autovivify a Hash
         // under the name `self` and discard the Mixin wrapper.
-        if Self::const_str(code, name_idx) == "self"
+        if crate::vm::vm_value_helpers::const_str(code, name_idx) == "self"
             && self.stack.len() >= 2
             && let Some(target) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize).cloned())
@@ -740,21 +734,22 @@ impl Interpreter {
                 idx = inner;
             }
             let val = self.stack[self.stack.len() - 2].clone();
-            let range_indices = Self::slice_indices_from_index(&idx).or_else(|| match idx.view() {
-                ValueView::Array(items, ..) => items
-                    .iter()
-                    .map(Self::index_to_usize)
-                    .collect::<Option<Vec<_>>>(),
-                ValueView::Seq(items) => items
-                    .iter()
-                    .map(Self::index_to_usize)
-                    .collect::<Option<Vec<_>>>(),
-                ValueView::Slip(items) => items
-                    .iter()
-                    .map(Self::index_to_usize)
-                    .collect::<Option<Vec<_>>>(),
-                _ => None,
-            });
+            let range_indices = crate::vm::vm_var_assign_typed::slice_indices_from_index(&idx)
+                .or_else(|| match idx.view() {
+                    ValueView::Array(items, ..) => items
+                        .iter()
+                        .map(crate::vm::vm_var_multidim_helpers::index_to_usize)
+                        .collect::<Option<Vec<_>>>(),
+                    ValueView::Seq(items) => items
+                        .iter()
+                        .map(crate::vm::vm_var_multidim_helpers::index_to_usize)
+                        .collect::<Option<Vec<_>>>(),
+                    ValueView::Slip(items) => items
+                        .iter()
+                        .map(crate::vm::vm_var_multidim_helpers::index_to_usize)
+                        .collect::<Option<Vec<_>>>(),
+                    _ => None,
+                });
             let range_slice = if let Some(indices) = range_indices {
                 Some((indices, self.assignment_rhs_values(&val)?))
             } else {
@@ -843,7 +838,7 @@ impl Interpreter {
                 .and_then(|slot| self.locals.get(slot as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
                 .map(|value| value.deref_container().descalarize().clone())
-            && Self::is_map_subclass_instance(&value)
+            && is_map_subclass_instance(&value)
         {
             return Err(RuntimeError::assignment_ro_value(value));
         }
@@ -951,7 +946,7 @@ impl Interpreter {
         // container and let the store through. The owning frame keeps its
         // slot-based handling: its slot holds the same cell, and the store
         // paths that know about slots already write through it.
-        let var_name_for_cell = Self::const_str(code, name_idx);
+        let var_name_for_cell = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let mut owner_slots: Vec<(usize, Value)> = Vec::new();
         let unit_cell = self
             .unit_lexical_container_cell_at(var_name_for_cell, target_slot)
@@ -1163,7 +1158,10 @@ impl Interpreter {
             self.stack.pop();
             let val = self.stack.pop().unwrap_or(Value::NIL);
             let val = self.fetch_proxy_for_store(val)?;
-            Self::store_into_pair_aggregate(&aggregate, val.clone());
+            crate::vm::vm_var_assign_index_named::store_into_pair_aggregate(
+                &aggregate,
+                val.clone(),
+            );
             self.stack.push(val);
             return Ok(());
         }
@@ -1352,7 +1350,7 @@ impl Interpreter {
         // reconstruct the array Arc, changing the pointer used as the
         // metadata key. Reapply them on the final container so typed-array
         // hole semantics and `is default(...)` are preserved.
-        let save_var_name = Self::const_str(code, name_idx);
+        let save_var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let save_var_sym = code.const_sym(name_idx);
         // The slow path below resolves the target by name. For a local the
         // slot is the authority: a typed `:=` bind (`my CArray[uint8] $a :=
@@ -1378,7 +1376,7 @@ impl Interpreter {
             .env()
             .get_sym(save_var_sym)
             .cloned()
-            .and_then(|v| self.container_type_metadata(&v));
+            .and_then(|v| self.types.container_type_metadata(&v));
         // Guard against stale pointer-keyed defaults (Arc reuse across
         // allocations): only trust the saved default when a name-based
         // var_default is also registered.
@@ -1440,7 +1438,7 @@ impl Interpreter {
         // entry silently degrades them to string-keyed lookups returning Nil.
         if let Some(info) = saved_type_meta_outer
             && let Some(container) = self.env().get_sym(save_var_sym).cloned()
-            && self.container_type_metadata(&container).as_ref() != Some(&info)
+            && self.types.container_type_metadata(&container).as_ref() != Some(&info)
         {
             // Hashes embed metadata in `HashData`, so the re-tagged value must
             // be written back into both env and the fast-path local slot
@@ -1504,4 +1502,20 @@ impl Interpreter {
         }
         result
     }
+}
+
+/// Whether `value` is an instance of a user class inheriting `Map` (its
+/// entries live in a Map-tagged backing hash), as opposed to a `Hash`
+/// subclass, whose entries are writable.
+// Cost: O(1).
+fn is_map_subclass_instance(value: &Value) -> bool {
+    let ValueView::Instance { attributes, .. } = value.view() else {
+        return false;
+    };
+    attributes
+        .as_map()
+        .get(crate::symbol::wk::hash_storage())
+        .is_some_and(|storage| {
+            matches!(storage.view(), ValueView::Hash(h) if h.declared_type.as_deref() == Some("Map"))
+        })
 }

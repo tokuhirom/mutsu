@@ -21,7 +21,7 @@ impl Interpreter {
         for val in args.iter().skip(1) {
             had_pid = true;
             let pid = super::to_int(val);
-            success &= Self::send_signal(pid, signal);
+            success &= crate::runtime::system_introspect::send_signal(pid, signal);
         }
         if !had_pid {
             success = false;
@@ -46,14 +46,14 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_sleep(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let secs = Self::seconds_from_value(args.first().cloned());
+        let secs = crate::runtime::system_introspect::seconds_from_value(args.first().cloned());
         match secs {
             None | Some(f64::INFINITY) => {
                 // sleep with no args or Inf sleeps indefinitely.
                 // Poll for global exit flag so that `start { exit }` can
                 // wake us up.
                 loop {
-                    Self::sleep_quiescent(Duration::from_millis(100));
+                    sleep_quiescent(Duration::from_millis(100));
                     if let Some(code) = super::builtins_control_flow::global_exit_requested() {
                         self.control.halted = true;
                         self.control.exit_code = code;
@@ -62,18 +62,18 @@ impl Interpreter {
                 }
             }
             Some(s) => {
-                let duration = Self::duration_from_seconds(Some(s));
+                let duration = crate::runtime::system_introspect::duration_from_seconds(Some(s));
                 // For large sleep durations, poll periodically so that
                 // a global exit() from another thread can interrupt us.
                 if duration > Duration::from_secs(10) {
-                    Self::interruptible_sleep(duration);
+                    interruptible_sleep(duration);
                     if let Some(code) = super::builtins_control_flow::global_exit_requested() {
                         self.control.halted = true;
                         self.control.exit_code = code;
                         return Ok(Value::NIL);
                     }
                 } else {
-                    Self::sleep_quiescent(duration);
+                    sleep_quiescent(duration);
                 }
                 self.sync_shared_vars_to_env();
                 Ok(Value::NIL)
@@ -81,35 +81,10 @@ impl Interpreter {
         }
     }
 
-    /// Sleep `duration`, counted GC-quiescent. On the main program's thread
-    /// the sleep ends early when a worker's `exit` is waiting to be adopted
-    /// (ADR-11617); the VM sees the pending exit right after the `sleep` op.
-    // Cost: O(1) plus the sleep.
-    fn sleep_quiescent(duration: Duration) {
-        crate::gc::block_quiescent(|| {
-            #[cfg(not(target_arch = "wasm32"))]
-            crate::exit_handover::sleep_interruptible(duration);
-            #[cfg(target_arch = "wasm32")]
-            crate::thread_compat::sleep(duration);
-        });
-    }
 
-    /// Sleep for the given duration, but check for global exit every 100ms.
-    fn interruptible_sleep(total: Duration) {
-        let start = crate::thread_compat::mono_now();
-        let total_secs = total.as_secs_f64();
-        while crate::thread_compat::mono_now() - start < total_secs {
-            let remaining = total_secs - (crate::thread_compat::mono_now() - start);
-            let chunk = Duration::from_secs_f64(remaining).min(Duration::from_millis(100));
-            Self::sleep_quiescent(chunk);
-            if super::builtins_control_flow::global_exit_requested().is_some() {
-                return;
-            }
-        }
-    }
 
     pub(super) fn builtin_sleep_timer(&self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let duration = Self::duration_from_seconds(Self::seconds_from_value(args.first().cloned()));
+        let duration = crate::runtime::system_introspect::duration_from_seconds(crate::runtime::system_introspect::seconds_from_value(args.first().cloned()));
         let start = crate::thread_compat::mono_now();
         crate::gc::block_quiescent(|| crate::thread_compat::sleep(duration));
         let elapsed = crate::thread_compat::mono_now() - start;
@@ -149,9 +124,9 @@ impl Interpreter {
                         year, month, day, hour, minute, second, timezone,
                     ))
                 }
-                _ => Self::seconds_from_value(arg.clone()),
+                _ => crate::runtime::system_introspect::seconds_from_value(arg.clone()),
             },
-            None => Self::seconds_from_value(arg),
+            None => crate::runtime::system_introspect::seconds_from_value(arg),
         };
         if let Some(target) = target_posix {
             let now = crate::value::current_time_secs_f64();
@@ -189,8 +164,8 @@ impl Interpreter {
     /// exception: ...") lives in `wrapper_role_gist`. The cause's own
     /// backtrace is left as the throw location, as in rakudo.
     fn await_died_error(&mut self, cause: Value) -> RuntimeError {
-        let ex = self.stamp_throw_site_backtrace(Self::promise_cause_value(cause));
-        let message = Self::exception_instance_of(&ex)
+        let ex = self.stamp_throw_site_backtrace(crate::runtime::promise_errors::promise_cause_value(cause));
+        let message = crate::runtime::promise_errors::exception_instance_of(&ex)
             .and_then(|inst| match inst.view() {
                 ValueView::Instance { attributes, .. } => attributes
                     .as_map()
@@ -316,7 +291,7 @@ impl Interpreter {
         // ADR-17790: the `start` body's own `await` parks instead of blocking.
         if let Some(armed) = self.async_state.task_park.armed.take()
             && armed.call_depth == self.call_frames.len()
-            && let Some(on) = self.await_park_target(args)
+            && let Some(on) = self.threads.await_park_target(args)
         {
             let park = &mut self.async_state.task_park;
             park.parked_on = Some(on);
@@ -338,7 +313,7 @@ impl Interpreter {
             match arg.view() {
                 ValueView::Promise(shared) => {
                     let (result, output, stderr) = shared.wait();
-                    self.emit_output(&output);
+                    self.io.emit_output(&output);
                     self.io.output_sink_mut().stderr_output.push_str(&stderr);
                     if shared.status() == "Broken" {
                         self.sync_shared_vars_to_env();
@@ -349,7 +324,7 @@ impl Interpreter {
                     // result, or those of a settled component of an
                     // allof/anyof composite.
                     self.replay_settled_proc_taps(&shared, &result);
-                    let result = Self::unwrap_async_status_result(result)?;
+                    let result = unwrap_async_status_result(result)?;
                     results.push(result);
                     // Sync shared variables after each thread completes
                     self.sync_shared_vars_to_env();
@@ -359,13 +334,13 @@ impl Interpreter {
                         match elem.view() {
                             ValueView::Promise(shared) => {
                                 let (result, output, stderr) = shared.wait();
-                                self.emit_output(&output);
+                                self.io.emit_output(&output);
                                 self.io.output_sink_mut().stderr_output.push_str(&stderr);
                                 if shared.status() == "Broken" {
                                     self.sync_shared_vars_to_env();
                                     return Err(self.await_died_error(result));
                                 }
-                                let result = Self::unwrap_async_status_result(result)?;
+                                let result = unwrap_async_status_result(result)?;
                                 results.push(result);
                             }
                             _ => results.push(elem.clone()),
@@ -376,7 +351,7 @@ impl Interpreter {
                 // returns it, or throws X::Channel::ReceiveOnClosed when the
                 // channel is drained and closed, or the failure cause when failed.
                 ValueView::Channel(ch) => match ch.receive_result() {
-                    Ok(None) => return Err(Self::channel_receive_closed_error()),
+                    Ok(None) => return Err(crate::runtime::methods_promise::channel_receive_closed_error()),
                     Ok(Some(value)) => results.push(value),
                     Err(cause) => {
                         let ex = Self::as_exception_value(cause);
@@ -396,7 +371,7 @@ impl Interpreter {
         self.run_pending_instance_destroys()?;
 
         // Drain shared thread output buffers (concurrent output interleaved in real order).
-        self.drain_shared_thread_output();
+        self.io.drain_shared_thread_output();
 
         // Slip results flatten into the surrounding await result list (slip
         // semantics): `await start { (2, 3).Slip }, start { 4 }` yields
@@ -424,89 +399,7 @@ impl Interpreter {
         }
     }
 
-    /// The promise an `await` of `args` parks on (ADR-17790): the first
-    /// unresolved one, when every argument is a Promise or a list of them.
-    /// `None` -- block, as always -- when one is anything else (a lazy Seq
-    /// would be reified, a Channel received from), when all are resolved, or
-    /// while the task holds a `Lock`: the lock is the thread's, and a parked
-    /// task may resume on another one.
-    // Cost: O(a), a = the arguments and the items of list arguments.
-    fn await_park_target(&self, args: &[Value]) -> Option<crate::value::SharedPromise> {
-        if self.threads.in_critical_section() {
-            return None;
-        }
-        let mut target = None;
-        let mut note = |v: &Value| -> bool {
-            let v = v.unwrap_varref().deref_container();
-            match v.view() {
-                ValueView::Promise(shared) => {
-                    if target.is_none() && !shared.is_resolved() {
-                        target = Some(shared.clone());
-                    }
-                    true
-                }
-                _ => false,
-            }
-        };
-        for arg in args {
-            let arg = arg.unwrap_varref().deref_container();
-            match arg.view() {
-                ValueView::Promise(_) => {
-                    if !note(&arg) {
-                        return None;
-                    }
-                }
-                ValueView::Array(items, ..) => {
-                    if !items.iter().all(&mut note) {
-                        return None;
-                    }
-                }
-                _ => return None,
-            }
-        }
-        target
-    }
 
-    fn unwrap_async_status_result(value: Value) -> Result<Value, RuntimeError> {
-        if let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = value.view()
-            && class_name == crate::sym!("IO::Socket::Async::StatusResult")
-        {
-            let status = attributes
-                .as_map()
-                .get("status")
-                .map(Value::to_string_value)
-                .unwrap_or_else(|| "Broken".to_string());
-            if status == "Kept" {
-                return Ok(attributes
-                    .as_map()
-                    .get("result")
-                    .cloned()
-                    .unwrap_or(Value::NIL));
-            }
-            let cause = attributes
-                .as_map()
-                .get("cause")
-                .cloned()
-                .unwrap_or(Value::NIL);
-            let message = cause.to_string_value();
-            let mut err = RuntimeError::new(message.clone());
-            if matches!(cause.view(), ValueView::Instance { .. }) {
-                err.exception = Some(Box::new(cause));
-            } else {
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert("payload".to_string(), Value::str(message.clone()));
-                attrs.insert("message".to_string(), Value::str(message));
-                let ex = Value::make_instance(Symbol::intern("X::AdHoc"), attrs);
-                err.exception = Some(Box::new(ex));
-            }
-            return Err(err);
-        }
-        Ok(value)
-    }
     /// `signal(SIGINT, ...)` — returns a Supply that emits Signal enum values
     /// when the process receives the specified OS signals.
     pub(super) fn builtin_signal(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -533,6 +426,74 @@ impl Interpreter {
         attrs.insert("signal_numbers".to_string(), Value::array(signals));
         Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
     }
+}
+
+/// Sleep `duration`, counted GC-quiescent. On the main program's thread
+/// the sleep ends early when a worker's `exit` is waiting to be adopted
+/// (ADR-11617); the VM sees the pending exit right after the `sleep` op.
+// Cost: O(1) plus the sleep.
+fn sleep_quiescent(duration: Duration) {
+    crate::gc::block_quiescent(|| {
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::exit_handover::sleep_interruptible(duration);
+        #[cfg(target_arch = "wasm32")]
+        crate::thread_compat::sleep(duration);
+    });
+}
+
+/// Sleep for the given duration, but check for global exit every 100ms.
+fn interruptible_sleep(total: Duration) {
+    let start = crate::thread_compat::mono_now();
+    let total_secs = total.as_secs_f64();
+    while crate::thread_compat::mono_now() - start < total_secs {
+        let remaining = total_secs - (crate::thread_compat::mono_now() - start);
+        let chunk = Duration::from_secs_f64(remaining).min(Duration::from_millis(100));
+        sleep_quiescent(chunk);
+        if super::builtins_control_flow::global_exit_requested().is_some() {
+            return;
+        }
+    }
+}
+
+fn unwrap_async_status_result(value: Value) -> Result<Value, RuntimeError> {
+    if let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = value.view()
+        && class_name == crate::sym!("IO::Socket::Async::StatusResult")
+    {
+        let status = attributes
+            .as_map()
+            .get("status")
+            .map(Value::to_string_value)
+            .unwrap_or_else(|| "Broken".to_string());
+        if status == "Kept" {
+            return Ok(attributes
+                .as_map()
+                .get("result")
+                .cloned()
+                .unwrap_or(Value::NIL));
+        }
+        let cause = attributes
+            .as_map()
+            .get("cause")
+            .cloned()
+            .unwrap_or(Value::NIL);
+        let message = cause.to_string_value();
+        let mut err = RuntimeError::new(message.clone());
+        if matches!(cause.view(), ValueView::Instance { .. }) {
+            err.exception = Some(Box::new(cause));
+        } else {
+            let mut attrs = std::collections::HashMap::new();
+            attrs.insert("payload".to_string(), Value::str(message.clone()));
+            attrs.insert("message".to_string(), Value::str(message));
+            let ex = Value::make_instance(Symbol::intern("X::AdHoc"), attrs);
+            err.exception = Some(Box::new(ex));
+        }
+        return Err(err);
+    }
+    Ok(value)
 }
 
 /// The signal number an argument of `signal()` names, if it names one: a
@@ -594,4 +555,49 @@ pub(crate) fn rearm_signal_supply(attrs: &crate::value::AttrMap) {
     // Re-arming only ever follows a `signal()` call that succeeded, and that
     // call started the reader thread, so this cannot hit a refused spawn.
     let _ = arm_signal_supply(supply_id, &signals.to_vec());
+}
+
+impl crate::runtime::thread_sharing::ThreadSharing {
+    /// The promise an `await` of `args` parks on (ADR-17790): the first
+    /// unresolved one, when every argument is a Promise or a list of them.
+    /// `None` -- block, as always -- when one is anything else (a lazy Seq
+    /// would be reified, a Channel received from), when all are resolved, or
+    /// while the task holds a `Lock`: the lock is the thread's, and a parked
+    /// task may resume on another one.
+    // Cost: O(a), a = the arguments and the items of list arguments.
+    fn await_park_target(&self, args: &[Value]) -> Option<crate::value::SharedPromise> {
+        if self.in_critical_section() {
+            return None;
+        }
+        let mut target = None;
+        let mut note = |v: &Value| -> bool {
+            let v = v.unwrap_varref().deref_container();
+            match v.view() {
+                ValueView::Promise(shared) => {
+                    if target.is_none() && !shared.is_resolved() {
+                        target = Some(shared.clone());
+                    }
+                    true
+                }
+                _ => false,
+            }
+        };
+        for arg in args {
+            let arg = arg.unwrap_varref().deref_container();
+            match arg.view() {
+                ValueView::Promise(_) => {
+                    if !note(&arg) {
+                        return None;
+                    }
+                }
+                ValueView::Array(items, ..) => {
+                    if !items.iter().all(&mut note) {
+                        return None;
+                    }
+                }
+                _ => return None,
+            }
+        }
+        target
+    }
 }

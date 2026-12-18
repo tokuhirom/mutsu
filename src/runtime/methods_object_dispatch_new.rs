@@ -185,108 +185,6 @@ impl Interpreter {
         Ok(instance)
     }
 
-    /// Tag a freshly constructed punned-role instance with the mixin markers the
-    /// rest of the runtime keys off: `__mutsu_role__<role>` (this instance does
-    /// the role) and one `__mutsu_attr__<name>` per attribute, plus the role's
-    /// language revision. The markers are seeds — the instance's own attribute
-    /// cell stays the store of record, and the accessor / "is this a role mixin"
-    /// paths refresh from it — so they are taken after construction, with
-    /// whatever BUILD and TWEAK left behind.
-    ///
-    /// A value that is not an instance of the punned role (a `Failure` from a
-    /// failing TWEAK, say) is passed through untouched. `extra` carries the
-    /// markers only a *parameterised* pun needs (the type arguments, the matched
-    /// candidate's role id and its bound parameters).
-    pub(super) fn mark_punned_role_instance(
-        &mut self,
-        role: Symbol,
-        value: Value,
-        extra: ValueMap,
-    ) -> Value {
-        let role_name = role.resolve();
-        let attrs: Vec<(String, Value)> = match value.view() {
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if class_name.resolve() == role_name => attributes
-                .as_map()
-                .iter()
-                .map(|(name, attr)| (name.resolve(), attr.clone()))
-                .collect(),
-            _ => return value,
-        };
-        let mut mixins = extra;
-        mixins.insert(MetaNs::Role.owned_key_for_str(&role_name), Value::TRUE);
-        // A parameterised pun's `extra` already carries the matched
-        // candidate's own role id (its `role_def.role_id`, which may differ
-        // from the bare `registry().roles` entry below when several
-        // candidates share a name) — only fill it in here for the bare,
-        // non-parametric pun path, so `R.new.WHAT` keys to the same
-        // composition-cache entry `R.^pun` does
-        // (`Interpreter::punned_role_type_object`,
-        // `methods_mixin_what_cache.rs`).
-        if let std::collections::hash_map::Entry::Vacant(e) =
-            mixins.entry(MetaNs::RoleId.owned_key_for_str(&role_name))
-        {
-            let role_id = self
-                .registry()
-                .roles
-                .get(&role_name)
-                .map_or(0, |r| r.role_id);
-            if role_id != 0 {
-                e.insert(Value::int(role_id as i64));
-            }
-        }
-        // See todo/tickets/mixin-role-order-not-tracked.md: stamp this
-        // application's order so a later `does`/`but` chained onto the
-        // resulting pun can resolve a method-name collision by later-wins,
-        // not alphabetically.
-        mixins.insert(
-            MetaNs::RoleSeq.owned_key_for_str(&role_name),
-            Value::int(crate::value::next_instance_id() as i64),
-        );
-        for (name, attr) in attrs {
-            mixins.insert(MetaNs::Attr.owned_key_for_str(&name), attr);
-        }
-        // The language revision comes from the parameterless candidate (this is
-        // bare role punning) so `^language-revision` reports the revision of the
-        // module the role was declared in, not the last-registered candidate's.
-        // A parameterised pun has already supplied its *matched* candidate's
-        // revision through `extra`, which must win over that.
-        if mixins.contains_key("__mutsu_language_revision") {
-            return Value::mixin(value, mixins);
-        }
-        let bare_lang_ver = self
-            .registry()
-            .role_candidates
-            .get(&role_name)
-            .and_then(|candidates| {
-                candidates
-                    .iter()
-                    .find(|c| c.type_params.is_empty())
-                    .map(|c| c.language_version.clone())
-            })
-            .or_else(|| {
-                self.types
-                    .type_metadata
-                    .get(&role_name)
-                    .and_then(|m| m.get("language-revision"))
-                    .map(|v| format!("6.{}", v.to_string_value()))
-            });
-        if let Some(ver) = bare_lang_ver {
-            let revision: String = if let Some(letter) = ver.strip_prefix("6.") {
-                letter.chars().next().unwrap_or('c').to_string()
-            } else {
-                "c".to_string()
-            };
-            mixins.insert(
-                "__mutsu_language_revision".to_string(),
-                Value::str(revision),
-            );
-        }
-        Value::mixin(value, mixins)
-    }
 
     /// Withdraw the class a role was punned to for one construction, so the name
     /// goes back to being a role.
@@ -298,9 +196,9 @@ impl Interpreter {
     /// method call on it failed with "No such method". Only the first
     /// construction in a program worked.
     pub(crate) fn withdraw_role_pun(&mut self, role_name: &str) {
-        self.registry_mut().classes.remove(role_name);
-        self.registry_mut().hidden_classes.remove(role_name);
-        self.registry_mut().class_composed_roles.remove(role_name);
+        self.types.registry_mut().classes.remove(role_name);
+        self.types.registry_mut().hidden_classes.remove(role_name);
+        self.types.registry_mut().class_composed_roles.remove(role_name);
         // ADR-0019 F4c-5: calls the mutator API directly instead of
         // `sync_user_method_entries(role_name)` -- equivalent today (with
         // `classes.remove` just above, that call would only take its
@@ -309,8 +207,8 @@ impl Interpreter {
         // F4c-2 rewrite), and forward-looking for F4c-9b's eventual
         // deletion of `sync_user_method_entries` itself.
         let owner = Symbol::intern(role_name);
-        self.registry_mut().clear_user_methods_for_owner(owner);
-        self.registry_mut().sync_accessor_entries(owner);
+        self.types.registry_mut().clear_user_methods_for_owner(owner);
+        self.types.registry_mut().sync_accessor_entries(owner);
         self.caches.clear_private_zeroarg_method_cache();
         self.caches.native_ctor_plan_cache.clear();
         self.caches.native_ctor_plan_builtin.clear();
@@ -413,7 +311,7 @@ impl Interpreter {
         args: Vec<Value>,
         skip_user_new: bool,
     ) -> Result<Value, RuntimeError> {
-        let target = self.normalize_role_type_object(&target);
+        let target = self.types.normalize_role_type_object(&target);
         // A role with defaulted type parameters materialises to its default
         // parameterisation before constructing — but not while it is already
         // constructing through its own pun, where re-materialising would send
@@ -433,7 +331,7 @@ impl Interpreter {
         // positional operations can reach that store via ordinary dispatch.
         if let ValueView::Package(name) = target.view()
             && self
-                .registry()
+                .types.registry()
                 .role_pun_mro(name.as_str())
                 .is_some_and(|mro| {
                     mro.iter().any(|&parent| parent == crate::sym!("Array") || parent == crate::sym!("List"))
@@ -466,9 +364,9 @@ impl Interpreter {
         if let ValueView::Package(name) = target.view()
             && let Some(base) = match name.resolve().as_str() {
                 "Compiler" => Some(Self::compiler_instance()),
-                "VM" => Some(Self::cached_vm_instance()),
-                "Distro" => Some(Self::cached_distro_instance()),
-                "Kernel" => Some(Self::cached_kernel_instance()),
+                "VM" => Some(crate::runtime::io_env::cached_vm_instance()),
+                "Distro" => Some(crate::runtime::io_env::cached_distro_instance()),
+                "Kernel" => Some(crate::runtime::io_env::cached_kernel_instance()),
                 _ => None,
             }
             && let ValueView::Instance {
@@ -494,7 +392,7 @@ impl Interpreter {
                 .collect();
             let class = class_name.resolve();
             if !named.is_empty() && class == "Distro" {
-                attrs = Self::blank_distro_attributes().into();
+                attrs = crate::runtime::io_sysinfo::blank_distro_attributes().into();
                 for (key, value) in named {
                     attrs.insert(key, value);
                 }
@@ -537,12 +435,12 @@ impl Interpreter {
             // `===` against the renamed type object) the class route does not.
             let base_takes_positionals = match inner.as_ref().view() {
                 ValueView::Package(base) => {
-                    default_new_accepts_positionals(&self.class_mro(&base.resolve()))
+                    default_new_accepts_positionals(&self.types.class_mro(&base.resolve()))
                 }
                 _ => false,
             };
             if base_takes_positionals
-                && let Some(mixin_class) = self.mixin_class_of_type_object(&target)
+                && let Some(mixin_class) = self.types.mixin_class_of_type_object(&target)
             {
                 return self.dispatch_new(Value::package(Symbol::intern(&mixin_class)), args);
             }
@@ -555,7 +453,7 @@ impl Interpreter {
         // Calling .new() on a concrete Array delegates to the type constructor.
         // If the array has type metadata (e.g. array[str]), use the declared type.
         if let ValueView::Array(..) = target.view() {
-            let type_name = if let Some(info) = self.container_type_metadata(&target) {
+            let type_name = if let Some(info) = self.types.container_type_metadata(&target) {
                 if let Some(ref dt) = info.declared_type {
                     dt.clone()
                 } else if info.value_type != "Any" && info.value_type != "Mu" {
@@ -573,7 +471,7 @@ impl Interpreter {
         // new object hash of the same key/value type, not a plain Hash — mirror
         // the typed-Array `.new` path above.
         if let ValueView::Hash(_) = target.view()
-            && let Some(info) = self.container_type_metadata(&target)
+            && let Some(info) = self.types.container_type_metadata(&target)
             && let Some(kt) = info.key_type.clone()
         {
             let vt = if info.value_type.is_empty() {
@@ -597,7 +495,7 @@ impl Interpreter {
             }
         }
         if let ValueView::Str(name) = target.view()
-            && self.registry().enum_types.contains_key(name.as_str())
+            && self.types.registry().enum_types.contains_key(name.as_str())
         {
             let msg = format!(
                 "Enum '{}' is insufficiently type-like to be instantiated.  Did you mean 'class'?",
@@ -651,7 +549,7 @@ impl Interpreter {
             let parametric_name = format!("{}[{}]", base_name.resolve(), type_args_name);
             if crate::runtime::utils::is_buf_or_blob_class(&parametric_name) {
                 let class_name = Symbol::intern(&parametric_name);
-                return Ok(Self::build_native_buf_value(class_name, &args));
+                return Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_buf_value(class_name, &args));
             }
             let base_name_str = base_name.resolve();
             // Punning a *parameterised* role: build a real class that composes
@@ -666,7 +564,7 @@ impl Interpreter {
                 return self.dispatch_new(Value::package(Symbol::intern(&punned)), args);
             }
             self.ensure_role_punned_to_class(&base_name_str)?;
-            let mut selected_role = self.registry().roles.get(&base_name_str).map(|r| crate::runtime::RoleDef::clone(r));
+            let mut selected_role = self.types.registry().roles.get(&base_name_str).map(|r| crate::runtime::RoleDef::clone(r));
             let mut matched_lang_version: Option<String> = None;
             // The matched candidate's parameter *signature*, not just the names:
             // binding the type arguments is real signature binding (a `@l`
@@ -675,14 +573,14 @@ impl Interpreter {
             // zipping names to arguments positionally.
             let mut selected_param_defs: Vec<crate::ast::ParamDef> = Vec::new();
             let mut selected_param_names = self
-                .registry()
+                .types.registry()
                 .role_type_params
                 .get(&base_name_str)
                 .cloned()
                 .unwrap_or_default();
             // Hoist clone to a `let` so the guard drops before the filter_map
             // closure re-enters (&mut self).
-            let candidates = self.registry().role_candidates.get(&base_name_str).cloned();
+            let candidates = self.types.registry().role_candidates.get(&base_name_str).cloned();
             if let Some(candidates) = candidates {
                 let mut matching: Vec<(super::RoleCandidateDef, i32, usize)> = candidates
                     .into_iter()
@@ -820,10 +718,10 @@ impl Interpreter {
                 // that matters: `Cro::Policy::Timeout[%(...)]` fills its
                 // `%.phases` from the parameter inside `BUILD`, so before this
                 // the pun answered `Any` for every phase.
-                let pre_existing_class = self.registry().classes.contains_key(&base_name_str);
+                let pre_existing_class = self.types.registry().classes.contains_key(&base_name_str);
                 self.ensure_role_punned_to_class(&base_name_str)?;
                 let saved_bindings = self
-                    .registry()
+                    .types.registry()
                     .class_role_param_bindings
                     .get(&base_name_str)
                     .cloned();
@@ -832,7 +730,7 @@ impl Interpreter {
                     &selected_param_names,
                     type_args,
                 );
-                self.registry_mut()
+                self.types.registry_mut()
                     .class_role_param_bindings
                     .insert(base_name_str.clone(), bindings);
                 self.types.role_pun_construction.push(base_name_str.clone());
@@ -840,12 +738,12 @@ impl Interpreter {
                 self.types.role_pun_construction.pop();
                 match saved_bindings {
                     Some(saved) => {
-                        self.registry_mut()
+                        self.types.registry_mut()
                             .class_role_param_bindings
                             .insert(base_name_str.clone(), saved);
                     }
                     None => {
-                        self.registry_mut()
+                        self.types.registry_mut()
                             .class_role_param_bindings
                             .remove(&base_name_str);
                     }
@@ -853,7 +751,7 @@ impl Interpreter {
                 if !pre_existing_class {
                     self.withdraw_role_pun(&base_name_str);
                 }
-                return Ok(self.mark_punned_role_instance(base_name, constructed?, mixins));
+                return Ok(self.types.mark_punned_role_instance(base_name, constructed?, mixins));
             }
         }
 
@@ -905,12 +803,12 @@ impl Interpreter {
             // register it with an `IO::Path` parent and route `.new` through path
             // assembly (which mis-derives volume/dirname/basename).
             if cn_resolved == "IO::Path::Parts" {
-                return Ok(Self::build_io_path_parts_instance(&args));
+                return Ok(crate::runtime::methods_object_native_ctors_io::build_io_path_parts_instance(&args));
             }
             if cn_resolved.starts_with("IO::Path::")
-                && !self.registry().classes.contains_key(&cn_resolved)
+                && !self.types.registry().classes.contains_key(&cn_resolved)
             {
-                self.registry_mut().classes.insert(
+                self.types.registry_mut().classes.insert(
                     cn_resolved.clone(),
                     ClassDef {
                         parents: vec!["IO::Path".to_string()],
@@ -932,7 +830,7 @@ impl Interpreter {
                 let attrs = HashMap::new();
                 return Ok(Value::make_instance(Symbol::intern(&cn_resolved), attrs));
             }
-            let class_key = if self.registry().classes.contains_key(&cn_resolved) {
+            let class_key = if self.types.registry().classes.contains_key(&cn_resolved) {
                 cn_resolved.as_str()
             } else {
                 base_class_name
@@ -953,7 +851,7 @@ impl Interpreter {
             // parent's positional constructor reads the distribution, and the
             // subclass is then built from those attributes by name, so its own
             // attributes, `BUILD` and `TWEAK` run.
-            if let Some(dist_parent) = self.distribution_parent_class(class_key, &cn_resolved)
+            if let Some(dist_parent) = self.types.distribution_parent_class(class_key, &cn_resolved)
                 && !self.has_user_method(class_key, "new")
                 && args.iter().any(|arg| !matches!(arg.view(), ValueView::Pair(_, _)))
             {
@@ -987,7 +885,7 @@ impl Interpreter {
             }
             let is_datetime_subclass = cn_resolved != "DateTime"
                 && self
-                    .class_mro(class_key)
+                    .types.class_mro(class_key)
                     .iter()
                     .any(|name| *name == crate::sym!("DateTime"));
             // A user-declared `new` receives the raw arguments (Rakudo's `now`
@@ -1048,7 +946,7 @@ impl Interpreter {
             // Date subclass handling: delegate Date-specific constructor logic
             // then merge custom attributes via the generic constructor.
             let is_date_subclass = cn_resolved != "Date"
-                && self.class_mro(class_key).iter().any(|name| *name == crate::sym!("Date"));
+                && self.types.class_mro(class_key).iter().any(|name| *name == crate::sym!("Date"));
             // Only delegate if the args don't already contain Date attrs
             // (prevents infinite recursion on second call)
             let has_date_named_args = args.iter().any(|a| {
@@ -1077,7 +975,7 @@ impl Interpreter {
             }
             let is_io_path_like = base_class_name == "IO::Path"
                 || self
-                    .class_mro(class_key)
+                    .types.class_mro(class_key)
                     .iter()
                     .any(|name| *name == crate::sym!("IO::Path"));
             if is_io_path_like && !self.has_user_method(class_key, "new") {
@@ -1090,7 +988,7 @@ impl Interpreter {
             // inherits the native `.new`, returning an instance of the subclass.
             let is_cathandle_like = base_class_name == "IO::CatHandle"
                 || self
-                    .class_mro(class_key)
+                    .types.class_mro(class_key)
                     .iter()
                     .any(|name| *name == crate::sym!("IO::CatHandle"));
             if is_cathandle_like && !self.has_user_method(class_key, "new") {
@@ -1101,7 +999,7 @@ impl Interpreter {
             // so its own attributes and BUILD methods are initialized too.
             let is_proc_async_like = cn_resolved != "Proc::Async"
                 && self
-                    .class_mro(class_key)
+                    .types.class_mro(class_key)
                     .iter()
                     .any(|name| *name == crate::sym!("Proc::Async"));
             let has_proc_async_state = args.iter().any(|arg| {
@@ -1111,7 +1009,7 @@ impl Interpreter {
                 && !has_proc_async_state
                 && !self.has_user_method(class_key, "new")
             {
-                let native = Self::build_native_proc_async_value(
+                let native = crate::runtime::methods_object_native_ctors_io::build_native_proc_async_value(
                     Symbol::intern("Proc::Async"),
                     &args,
                 )?;
@@ -1148,7 +1046,7 @@ impl Interpreter {
             // Version's behavior via the same native-payload delegation.
             let is_version_like = base_class_name == "Version"
                 || self
-                    .class_mro(class_key)
+                    .types.class_mro(class_key)
                     .iter()
                     .any(|name| *name == crate::sym!("Version"));
             if is_version_like
@@ -1169,14 +1067,14 @@ impl Interpreter {
             // same native-payload convention as the Version subclass above.
             let is_pair_subclass = cn_resolved != "Pair"
                 && self
-                    .class_mro(class_key)
+                    .types.class_mro(class_key)
                     .iter()
                     .any(|name| *name == crate::sym!("Pair"));
             if is_pair_subclass && (skip_user_new || !self.has_user_method(class_key, "new")) {
                 let mut attrs = HashMap::new();
                 attrs.insert(
                     "__mutsu_pair_value".to_string(),
-                    Self::build_native_pair_value(&args)?,
+                    crate::runtime::methods_object_native_ctors_buf_num::build_native_pair_value(&args)?,
                 );
                 return Ok(Value::make_instance(*class_name, attrs));
             }
@@ -1186,7 +1084,7 @@ impl Interpreter {
             // native-base redirect answers `Range`'s methods on it.
             let is_range_subclass = cn_resolved != "Range"
                 && self
-                    .class_mro(class_key)
+                    .types.class_mro(class_key)
                     .iter()
                     .any(|name| *name == crate::sym!("Range"));
             if is_range_subclass && (skip_user_new || !self.has_user_method(class_key, "new")) {
@@ -1201,7 +1099,7 @@ impl Interpreter {
             // Seq `Seq.new($iterator)` builds under `__mutsu_seq_value`, as a
             // Range subclass does; `Seq`'s methods answer on it.
             let is_seq_subclass = cn_resolved != "Seq"
-                && self.class_mro(class_key).iter().any(|name| *name == crate::sym!("Seq"));
+                && self.types.class_mro(class_key).iter().any(|name| *name == crate::sym!("Seq"));
             if is_seq_subclass && (skip_user_new || !self.has_user_method(class_key, "new")) {
                 let seq = self.dispatch_new(Value::package(Symbol::intern("Seq")), args)?;
                 let mut attrs = HashMap::new();
@@ -1218,13 +1116,13 @@ impl Interpreter {
             let is_match_subclass = cn_resolved != "Match"
                 && !self.class_is_grammar(class_key)
                 && self
-                    .class_mro(class_key)
+                    .types.class_mro(class_key)
                     .iter()
                     .any(|name| *name == crate::sym!("Match"));
             if is_match_subclass
                 && (skip_user_new || !self.has_user_method(class_key, "new"))
                 && let ValueView::Instance { attributes, .. } =
-                    Self::build_native_match_value(&args).view()
+                    crate::runtime::methods_object_native_ctors_misc::build_native_match_value(&args).view()
             {
                 let mut attrs = attributes.as_map().clone();
                 attrs.insert(
@@ -1262,7 +1160,7 @@ impl Interpreter {
             {
                 None
             } else {
-                self.registry().roles.get(&cn_resolved).cloned()
+                self.types.registry().roles.get(&cn_resolved).cloned()
             };
             if let Some(role) = role {
                 // Check for attribute conflicts detected during role composition
@@ -1325,7 +1223,7 @@ impl Interpreter {
                                 // the same composition-cache entry `^pun`
                                 // does (`punned_role_type_object`).
                                 let role_id = self
-                                    .registry()
+                                    .types.registry()
                                     .roles
                                     .get(&role_name)
                                     .map_or(0, |r| r.role_id);
@@ -1379,15 +1277,15 @@ impl Interpreter {
                 // The attribute-less stand-in an `is R` header left under the
                 // role's name is set aside while the role's real pun builds
                 // the object, and put back afterwards (#20516).
-                let stand_in = self.registry().role_pun_stand_ins.contains(&cn_resolved)
-                    && self.registry().classes.contains_key(&cn_resolved);
+                let stand_in = self.types.registry().role_pun_stand_ins.contains(&cn_resolved)
+                    && self.types.registry().classes.contains_key(&cn_resolved);
                 let stand_in_snapshot = stand_in.then(|| {
                     let snapshot =
                         super::registration_class_validate::ClassRegSnapshot::capture(self, &cn_resolved);
                     self.withdraw_role_pun(&cn_resolved);
                     snapshot
                 });
-                let pre_existing_class = self.registry().classes.contains_key(&cn_resolved);
+                let pre_existing_class = self.types.registry().classes.contains_key(&cn_resolved);
                 self.ensure_role_punned_to_class(&cn_resolved)?;
                 self.types.role_pun_construction.push(cn_resolved.clone());
                 let constructed = self.dispatch_new(target.clone(), args.clone());
@@ -1400,31 +1298,31 @@ impl Interpreter {
                     self.caches.native_ctor_plan_cache.clear();
                     self.caches.native_ctor_plan_builtin.clear();
                 }
-                return Ok(self.mark_punned_role_instance(
+                return Ok(self.types.mark_punned_role_instance(
                     *class_name,
                     constructed?,
                     ValueMap::default(),
                 ));
             }
             // Auto-pun role to class if needed (e.g., role COERCE calling self.new)
-            if !self.registry().classes.contains_key(&cn_resolved)
-                && self.registry().roles.contains_key(&cn_resolved)
+            if !self.types.registry().classes.contains_key(&cn_resolved)
+                && self.types.registry().roles.contains_key(&cn_resolved)
             {
                 self.ensure_role_punned_to_class(&cn_resolved)?;
             }
-            if self.registry().classes.contains_key(&cn_resolved)
+            if self.types.registry().classes.contains_key(&cn_resolved)
                 || type_args
                     .as_ref()
-                    .is_some_and(|_| self.registry().classes.contains_key(base_class_name))
+                    .is_some_and(|_| self.types.registry().classes.contains_key(base_class_name))
             {
-                let class_key = if self.registry().classes.contains_key(&cn_resolved) {
+                let class_key = if self.types.registry().classes.contains_key(&cn_resolved) {
                     cn_resolved.as_str()
                 } else {
                     base_class_name
                 };
                 // Check if this class is a Proxy subclass
                 {
-                    let mro = self.class_mro(class_key);
+                    let mro = self.types.class_mro(class_key);
                     if mro.iter().any(|c| *c == crate::sym!("Proxy")) {
                         return self.construct_proxy_subclass(class_key, &args);
                     }
@@ -1506,7 +1404,7 @@ impl Interpreter {
                         // (#9494: Text::CSV's `CSV::Field.new`, whose only
                         // candidate takes a `Str(Cool)`, once per parsed field).
                         if self.lookup_proto_method(&cn, "new").is_none()
-                            && self.has_visible_user_method(&cn, "new")
+                            && self.types.has_visible_user_method(&cn, "new")
                             && self
                                 .resolve_method_with_owner_invocant(
                                     &cn,
@@ -1563,7 +1461,7 @@ impl Interpreter {
                                 // Check if this class composes Baggy/Setty role;
                                 // if so, redirect to Bag-like construction
                                 let cn = class_name.resolve();
-                                if self.class_does_baggy_or_setty(&cn) {
+                                if self.types.class_does_baggy_or_setty(&cn) {
                                     return self.construct_baggy_instance(&cn, &args);
                                 }
                                 // The inherited constructor multis of a builtin
@@ -1626,7 +1524,7 @@ impl Interpreter {
                 let mut positional_ctor_args: Vec<Value> = Vec::new();
                 let saved_default_env = self.env.clone();
                 let role_bindings = {
-                    let registry = self.registry();
+                    let registry = self.types.registry();
                     registry
                         .class_role_param_bindings
                         .get(class_key)
@@ -1653,7 +1551,7 @@ impl Interpreter {
                         })
                         .collect::<HashSet<_>>()
                 });
-                let class_attrs_info = self.collect_class_attributes(class_key);
+                let class_attrs_info = self.types.collect_class_attributes(class_key);
                 // Check required attributes BEFORE evaluating defaults
                 // (required attributes are checked before defaults run)
                 let provided_attr_names = crate::runtime::ProvidedNamed(&args);
@@ -1662,7 +1560,7 @@ impl Interpreter {
                 // a parametric role composed in is not a method of the class
                 // (`class_has_method`), but the plan counts it (#20484).
                 let has_build = class_attrs_info.iter().any(|attr| attr.is_required.is_some())
-                    && (self.class_has_method(class_key, "BUILD") || {
+                    && (self.types.class_has_method(class_key, "BUILD") || {
                         let plan = self.native_ctor_plan(Symbol::intern(class_key));
                         plan.has_build && !plan.new_skips_phases
                     });
@@ -1699,13 +1597,13 @@ impl Interpreter {
                 let attrs_fully_known = ctor_plan.attrs_fully_known;
                 // First, collect constructor args into attrs
                 self.env = saved_default_env.clone();
-                let class_mro = self.class_mro(class_key);
+                let class_mro = self.types.class_mro(class_key);
                 // When BUILD is defined, it controls attribute initialization,
                 // so we skip automatic named-arg-to-attribute mapping.
                 let any_build = !ctor_plan.new_skips_phases && class_mro.iter().map(|s| s.as_str()).any(|cn| {
                     cn != "Any"
                         && cn != "Mu"
-                        && self.registry().user_method_overloads(cn, "BUILD").is_some()
+                        && self.types.registry().user_method_overloads(cn, "BUILD").is_some()
                 });
                 // Role-composed BUILD submethods count as a BUILD phase too, for
                 // the attribute-initializer ordering below (not for the
@@ -1740,7 +1638,7 @@ impl Interpreter {
                     match val.view() {
                         ValueView::Pair(k, v) => {
                             if !build_owned_attrs.contains(k.as_str())
-                                && self.is_attribute_buildable(class_key, k)
+                                && self.types.is_attribute_buildable(class_key, k)
                                 && (!attrs_fully_known || sigil_map.contains_key(k.as_str()))
                             {
                                 self.store_ctor_named_value(
@@ -1799,7 +1697,7 @@ impl Interpreter {
                     // Check if this class composes Baggy/Setty role;
                     // if so, redirect to Bag-like construction
                     let cn = class_name.resolve();
-                    if self.class_does_baggy_or_setty(&cn) {
+                    if self.types.class_does_baggy_or_setty(&cn) {
                         return self.construct_baggy_instance(&cn, &args);
                     }
                     if !default_new_accepts_positionals(&class_mro) {
@@ -1870,8 +1768,8 @@ impl Interpreter {
                     && !positional_ctor_args.is_empty()
                 {
                     let elems =
-                        self.positional_new_onearg_spread(class_key, positional_ctor_args.clone());
-                    let storage = self.positional_base_storage(class_key, elems);
+                        self.types.positional_new_onearg_spread(class_key, positional_ctor_args.clone());
+                    let storage = self.types.positional_base_storage(class_key, elems);
                     attrs.insert("__mutsu_array_storage".to_string(), storage);
                 }
                 super::seed_native_subclass_payloads(
@@ -1894,7 +1792,7 @@ impl Interpreter {
                 // Also add class-qualified versions (e.g., `AP_2::a`) so that
                 // bindings resolve correctly when current_package is the class.
                 let role_bindings = {
-                    let registry = self.registry();
+                    let registry = self.types.registry();
                     registry
                         .class_role_param_bindings
                         .get(class_key)
@@ -1966,7 +1864,7 @@ impl Interpreter {
                     let seeds = default.is_none() || default_is_seed;
                     // Clone the override out and drop the registry guard before
                     // call_sub_value re-enters user code (RwLock is not reentrant).
-                    let build_override = self.attribute_build_override(class_key, &attr_name);
+                    let build_override = self.types.attribute_build_override(class_key, &attr_name);
                     // With a BUILD phase the initializer runs AFTER BUILD and
                     // only if BUILD left the attribute alone, so seed the slot
                     // now and postpone the initializer (see attr_build_defaults).
@@ -2003,7 +1901,7 @@ impl Interpreter {
                     if let Some(binding) = binding.filter(|_| !seeds && build_override.is_none()) {
                         inv_cell.commit_attrs(attrs.clone());
                         let value = self.bound_constructor_default(*class_name, &binding, &inv, &attrs)?;
-                        Self::bind_constructor_attribute(&mut attrs, storage_key, &attr_name, value);
+                        crate::runtime::constructor_binding::bind_constructor_attribute(&mut attrs, storage_key, &attr_name, value);
                         continue;
                     }
                     // An `is built(&code)` override is an initializer the
@@ -2014,7 +1912,7 @@ impl Interpreter {
                         // instance built so far and the attribute's type object.
                         inv_cell.commit_attrs(attrs.clone());
                         let attr_type = self
-                            .class_attribute_default(class_key, &attr_name)
+                            .types.class_attribute_default(class_key, &attr_name)
                             .unwrap_or_else(|| {
                                 self.seed_attr_value(
                                     class_key,
@@ -2028,7 +1926,7 @@ impl Interpreter {
                 // A `.map`/`.grep` result is still deferred; the attribute
                 // owns its elements, so pull them now (ADR-0058).
                 self.reify_map_grep_seq(&val)?;
-                        Self::coerce_attr_value_by_sigil(val, sigil)
+                        crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, sigil)
                     } else if default_is_seed
                         && attr_type_constraint
                             .as_deref()
@@ -2043,7 +1941,7 @@ impl Interpreter {
                         // like `has uint32 $.a` which generate `default: Int(0)`)
                         // don't need env manipulation or self-binding.
                         if let Some(lit_val) = arg.literal() {
-                            Self::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
+                            crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
                         } else {
                             // Before BUILD the evaluation context is the
                             // instance itself, carrying the attributes settled
@@ -2062,7 +1960,7 @@ impl Interpreter {
                                 },
                             )?;
                             self.reify_list_attr_value(&val, sigil)?;
-                            Self::coerce_attr_value_by_sigil(val, sigil)
+                            crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, sigil)
                         }
                     } else {
                         self.seed_attr_value(class_key, &attr_name, sigil, &attr_type_constraints)
@@ -2094,7 +1992,7 @@ impl Interpreter {
                 // still bound in `self.env`).
                 self.apply_container_attribute_defaults(crate::symbol::Symbol::intern(class_key), &mut attrs);
                 // Add alias metadata for `has $x` (no twigil) attributes
-                self.add_alias_attribute_metadata(class_key, &mut attrs);
+                self.types.add_alias_attribute_metadata(class_key, &mut attrs);
                 // An attribute whose initializer is deferred still holds its seed
                 // here, so it is exempt from both checks — they run again on the
                 // final attributes after the BUILD phase (a deferred initializer
@@ -2179,7 +2077,7 @@ impl Interpreter {
                                 attr_name,
                                 attr.sigil,
                             );
-                            if self.required_attr_unset_after_build(class_key, &attrs, attr_name, key, &build_writes) {
+                            if self.types.required_attr_unset_after_build(class_key, &attrs, attr_name, key, &build_writes) {
                                 let attr_full_name = format!("{}!{}", attr.sigil, attr_name);
                                 return Err(RuntimeError::attribute_required(
                                     &attr_full_name,
@@ -2263,7 +2161,7 @@ impl Interpreter {
                         let val = if let Some(lit_val) = default.as_ref().and_then(|a| a.literal())
                         {
                             // Fast path: simple literal defaults
-                            Self::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
+                            crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
                         } else if let Some(arg) = default {
                             // `self` is the constructed object itself, holding
                             // the attributes settled so far.
@@ -2286,13 +2184,13 @@ impl Interpreter {
                             );
                             self.end_scoped_fixtures(fixtures_mark);
                             match result {
-                                Ok(v) => Self::coerce_attr_value_by_sigil(v, sigil),
+                                Ok(v) => crate::runtime::methods_signature::coerce_attr_value_by_sigil(v, sigil),
                                 Err(_) => Value::NIL,
                             }
                         } else {
                             // Check for `is Type` trait on this attribute
                             let is_type_val = self
-                                .registry()
+                                .types.registry()
                                 .class_attribute_is_types
                                 .get(&(declaring_class.clone(), attr_name.clone()))
                                 .cloned();
@@ -2338,12 +2236,12 @@ impl Interpreter {
                 }
                 // If the class inherits from Array or List, add backing storage
                 if self
-                    .class_mro(class_key)
+                    .types.class_mro(class_key)
                     .iter()
                     .any(|n| *n == crate::sym!("Array") || *n == crate::sym!("List"))
                     && !attrs.contains_key(crate::symbol::wk::array_storage())
                 {
-                    let storage = self.positional_base_storage(class_key, Vec::new());
+                    let storage = self.types.positional_base_storage(class_key, Vec::new());
                     attrs.insert("__mutsu_array_storage".to_string(), storage);
                 }
                 // If the class inherits from Hash or Map, add backing storage
@@ -2360,7 +2258,7 @@ impl Interpreter {
                 // declares no attributes of its own, so those bogus entries are
                 // removed here in favor of real storage.
                 if self
-                    .class_mro(class_key)
+                    .types.class_mro(class_key)
                     .iter()
                     .any(|n| *n == crate::sym!("Hash") || *n == crate::sym!("Map"))
                     && !attrs.contains_key(crate::symbol::wk::hash_storage())
@@ -2400,7 +2298,7 @@ impl Interpreter {
                     // A parameterized Hash parent (`is Hash[V, K]`) types the
                     // storage: it is built by that type's own constructor, so an
                     // object hash keeps its keys' identity (#20753).
-                    let typed_base = self.class_mro(class_key).iter().copied().find(|n| {
+                    let typed_base = self.types.class_mro(class_key).iter().copied().find(|n| {
                         let n = n.as_str();
                         n.starts_with("Hash[") && n.ends_with(']')
                     });
@@ -2436,8 +2334,8 @@ impl Interpreter {
                     // construction. A lowercase user `subset` (`has ne @.r`)
                     // is a plain predicate check, like an uppercase class
                     // element.
-                    if !Self::is_simple_native_ctor_constraint(&elem_type)
-                        && !self.constraint_is_user_subset(&elem_type)
+                    if !crate::runtime::methods_object::is_simple_native_ctor_constraint(&elem_type)
+                        && !self.types.constraint_is_user_subset(&elem_type)
                         && !(sigil == '@'
                             && crate::runtime::native_types::is_native_array_element_type(
                                 &elem_type,
@@ -2446,7 +2344,7 @@ impl Interpreter {
                         continue;
                     }
                     if self
-                        .registry()
+                        .types.registry()
                         .class_attribute_is_types
                         .contains_key(&(class_key.to_string(), attr_name.clone()))
                     {
@@ -2467,14 +2365,14 @@ impl Interpreter {
                 }
                 // Apply `has $.x does Role` attribute traits (shared with the
                 // native default constructor).
-                self.apply_attribute_does_role_mixins(class_key, &mut attrs);
+                self.types.apply_attribute_does_role_mixins(class_key, &mut attrs);
                 // Commit the post-phase attribute surgery (per-class qualified
                 // keys, Array backing storage, container tagging, mixins) into
                 // the live cell and return the SAME instance BUILD/TWEAK saw.
                 inv_cell.commit_attrs(attrs);
                 let mut instance = inv;
                 if let Some(type_args) = type_args.as_ref() {
-                    if self.class_mro(class_key).iter().any(|n| *n == crate::sym!("Array")) {
+                    if self.types.class_mro(class_key).iter().any(|n| *n == crate::sym!("Array")) {
                         let value_type = type_args
                             .first()
                             .cloned()
@@ -2487,7 +2385,7 @@ impl Interpreter {
                                 declared_type: Some(class_name.resolve()),
                             },
                         );
-                    } else if self.class_mro(class_key).iter().any(|n| *n == crate::sym!("Hash")) {
+                    } else if self.types.class_mro(class_key).iter().any(|n| *n == crate::sym!("Hash")) {
                         let value_type = type_args
                             .first()
                             .cloned()
@@ -2590,11 +2488,11 @@ impl Interpreter {
                             return self.dispatch_new(target.clone(), args);
                         }
                         if let Some(pkg_prefix) = crate::qualified::package_parent(name)
-                            && !self.is_known_package(pkg_prefix.as_str())
+                            && !self.types.is_known_package(pkg_prefix.as_str())
                         {
                             let short = crate::qualified::unqualified_part(name);
                             return Err(
-                                self.no_such_qualified_symbol(pkg_prefix.as_str(), short.as_str())
+                                self.types.no_such_qualified_symbol(pkg_prefix.as_str(), short.as_str())
                             );
                         }
                         // An abstract built-in (`Cool`, `Numeric`, `Real`,
@@ -2679,7 +2577,110 @@ impl Interpreter {
     }
 }
 
-impl Interpreter {
+impl crate::runtime::type_state::TypeState {
+    /// Tag a freshly constructed punned-role instance with the mixin markers the
+    /// rest of the runtime keys off: `__mutsu_role__<role>` (this instance does
+    /// the role) and one `__mutsu_attr__<name>` per attribute, plus the role's
+    /// language revision. The markers are seeds — the instance's own attribute
+    /// cell stays the store of record, and the accessor / "is this a role mixin"
+    /// paths refresh from it — so they are taken after construction, with
+    /// whatever BUILD and TWEAK left behind.
+    ///
+    /// A value that is not an instance of the punned role (a `Failure` from a
+    /// failing TWEAK, say) is passed through untouched. `extra` carries the
+    /// markers only a *parameterised* pun needs (the type arguments, the matched
+    /// candidate's role id and its bound parameters).
+    pub(super) fn mark_punned_role_instance(
+        &mut self,
+        role: Symbol,
+        value: Value,
+        extra: ValueMap,
+    ) -> Value {
+        let role_name = role.resolve();
+        let attrs: Vec<(String, Value)> = match value.view() {
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if class_name.resolve() == role_name => attributes
+                .as_map()
+                .iter()
+                .map(|(name, attr)| (name.resolve(), attr.clone()))
+                .collect(),
+            _ => return value,
+        };
+        let mut mixins = extra;
+        mixins.insert(MetaNs::Role.owned_key_for_str(&role_name), Value::TRUE);
+        // A parameterised pun's `extra` already carries the matched
+        // candidate's own role id (its `role_def.role_id`, which may differ
+        // from the bare `registry().roles` entry below when several
+        // candidates share a name) — only fill it in here for the bare,
+        // non-parametric pun path, so `R.new.WHAT` keys to the same
+        // composition-cache entry `R.^pun` does
+        // (`Interpreter::punned_role_type_object`,
+        // `methods_mixin_what_cache.rs`).
+        if let std::collections::hash_map::Entry::Vacant(e) =
+            mixins.entry(MetaNs::RoleId.owned_key_for_str(&role_name))
+        {
+            let role_id = self
+                .registry()
+                .roles
+                .get(&role_name)
+                .map_or(0, |r| r.role_id);
+            if role_id != 0 {
+                e.insert(Value::int(role_id as i64));
+            }
+        }
+        // See todo/tickets/mixin-role-order-not-tracked.md: stamp this
+        // application's order so a later `does`/`but` chained onto the
+        // resulting pun can resolve a method-name collision by later-wins,
+        // not alphabetically.
+        mixins.insert(
+            MetaNs::RoleSeq.owned_key_for_str(&role_name),
+            Value::int(crate::value::next_instance_id() as i64),
+        );
+        for (name, attr) in attrs {
+            mixins.insert(MetaNs::Attr.owned_key_for_str(&name), attr);
+        }
+        // The language revision comes from the parameterless candidate (this is
+        // bare role punning) so `^language-revision` reports the revision of the
+        // module the role was declared in, not the last-registered candidate's.
+        // A parameterised pun has already supplied its *matched* candidate's
+        // revision through `extra`, which must win over that.
+        if mixins.contains_key("__mutsu_language_revision") {
+            return Value::mixin(value, mixins);
+        }
+        let bare_lang_ver = self
+            .registry()
+            .role_candidates
+            .get(&role_name)
+            .and_then(|candidates| {
+                candidates
+                    .iter()
+                    .find(|c| c.type_params.is_empty())
+                    .map(|c| c.language_version.clone())
+            })
+            .or_else(|| {
+                self
+                    .type_metadata
+                    .get(&role_name)
+                    .and_then(|m| m.get("language-revision"))
+                    .map(|v| format!("6.{}", v.to_string_value()))
+            });
+        if let Some(ver) = bare_lang_ver {
+            let revision: String = if let Some(letter) = ver.strip_prefix("6.") {
+                letter.chars().next().unwrap_or('c').to_string()
+            } else {
+                "c".to_string()
+            };
+            mixins.insert(
+                "__mutsu_language_revision".to_string(),
+                Value::str(revision),
+            );
+        }
+        Value::mixin(value, mixins)
+    }
+
     /// The core distribution class (`Distribution::Path` or
     /// `Distribution::Hash`) the user class `class_key` (`cn_resolved` as
     /// written) inherits from, if any (#21914).
@@ -2699,4 +2700,3 @@ impl Interpreter {
         })
     }
 }
-

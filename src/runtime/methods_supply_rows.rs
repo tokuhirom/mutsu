@@ -224,7 +224,7 @@ impl Interpreter {
                 // Over a live source the combination is a per-tap recipe
                 // (ADR-18443).
                 if let Some(kind) = op.multi_source_kind()
-                    && let Some(recipe) = Self::multi_source_recipe(kind, &args)
+                    && let Some(recipe) = crate::runtime::supply_live_recipe::multi_source_recipe(kind, &args)
                 {
                     return Some(Ok(recipe));
                 }
@@ -265,7 +265,7 @@ impl Interpreter {
             let mut all = Vec::with_capacity(args.len() + 1);
             all.push(target.clone());
             all.extend(args.iter().cloned());
-            if let Some(recipe) = Self::multi_source_recipe(kind, &all) {
+            if let Some(recipe) = crate::runtime::supply_live_recipe::multi_source_recipe(kind, &all) {
                 return Some(Ok(recipe));
             }
         }
@@ -310,7 +310,7 @@ impl Interpreter {
             // `map`/`grep`/`do` keep their source's liveness, `head` is not
             // live.
             SupplyOp::Live if attributes.as_map().contains_key(Self::LIVE_RECIPE_KEY) => {
-                Ok(Value::truth(Self::live_recipe_is_live(&target)))
+                Ok(Value::truth(crate::runtime::supply_live_recipe::live_recipe_is_live(&target)))
             }
             SupplyOp::Live => self.native_supply(&attributes.as_map(), op.name(), Vec::new()),
             SupplyOp::Collate => self.dispatch_collate(target),
@@ -362,10 +362,10 @@ impl Interpreter {
             return Some(result);
         }
         let attrs = attributes.as_map();
-        if !want_array && Self::supply_lists_lazily(&attrs) {
+        if !want_array && supply_lists_lazily(&attrs) {
             return Some(self.supply_lazy_values(target, false));
         }
-        if !want_array && let Some(list) = Self::supply_native_lazy_values(&attrs, false) {
+        if !want_array && let Some(list) = supply_native_lazy_values(&attrs, false) {
             return Some(Ok(list));
         }
         if !attrs.contains_key("proc_output")
@@ -393,20 +393,6 @@ impl Interpreter {
         Some(self.supply_list_values(&attrs, true).map(Value::array))
     }
 
-    /// Whether `.list` / `.Seq` of a supply with these attributes taps it
-    /// and pulls lazily ([`Self::supply_lazy_values`]): an on-demand
-    /// `supply { }` block and a supply derived from a live one
-    /// (`Supply.interval(1).map(...)`). A static supply (`Supply.from-list`) is
-    /// answered from its stored values by `listify` before this is asked.
-    /// A supply backed directly by a native event channel (`supply_id`) is not
-    /// tapped: its `.tap` does not report `done` for every source (the read
-    /// stream of an already closed socket), so its lazy list pulls the channel
-    /// itself ([`Self::supply_native_lazy_values`]).
-    // Cost: O(1).
-    pub(crate) fn supply_lists_lazily(attrs: &crate::value::AttrMap) -> bool {
-        !attrs.contains_key("proc_output")
-            && (attrs.contains_key("on_demand_callback") || attrs.contains_key("parent_supply_id"))
-    }
 
     /// `Supply.list` / `.Seq` (Rakudo: "taps the Supply it is called on, and
     /// returns a lazy list that will be reified as the Supply emits values"):
@@ -460,39 +446,55 @@ impl Interpreter {
         Ok(ch)
     }
 
-    /// `.list` / `.Seq` of a supply backed directly by a native event channel
-    /// (`supply_id`: `Supply.interval`, an `IO::Socket::Async` read stream):
-    /// subscribe to the channel and answer a lazy list that pulls one event
-    /// per element (`CatPullMode::SupplyReceive`), ending at the stream's
-    /// done. The eager drain this replaces never returned for a supply that is
-    /// never done (`Supply.interval(1).list`, #17428). `None` when the supply
-    /// has no such channel.
-    // Cost: O(1); O(1) per pulled element plus the wait for it.
-    pub(crate) fn supply_native_lazy_values(
-        attrs: &crate::value::AttrMap,
-        seq: bool,
-    ) -> Option<Value> {
-        if attrs.contains_key("proc_output") {
-            return None;
-        }
-        let sid = attrs.get("supply_id").and_then(Value::as_int)?;
-        // TODO: a competing-consumer stream (an `IO::Socket::Async` read
-        // Supply) keeps the eager drain: pulled lazily, two listener taps that
-        // each `append` their connection's `.list` intermittently wait forever
-        // for events that never reach the receiver
-        // (`roast/S32-io/IO-Socket-Async.t`, the two-listener block), a race
-        // not yet understood. Such a stream ends with its connection, so the
-        // drain returns; the lazy form is what Rakudo does.
-        if crate::runtime::native_methods::supply_channel_is_exclusive(sid as u64) {
-            return None;
-        }
-        let rx = crate::runtime::native_methods::take_supply_channel(sid as u64)?;
-        let pull_id = crate::runtime::native_methods::register_supply_pull(rx);
-        let mut ll = crate::value::LazyList::new_cat_pull(
-            Value::int(pull_id as i64),
-            crate::value::CatPullMode::SupplyReceive,
-        );
-        ll.list_context = !seq;
-        Some(Value::lazy_list(crate::gc::Gc::new(ll)))
+}
+
+/// Whether `.list` / `.Seq` of a supply with these attributes taps it
+/// and pulls lazily ([`crate::runtime::Interpreter::supply_lazy_values`]): an on-demand
+/// `supply { }` block and a supply derived from a live one
+/// (`Supply.interval(1).map(...)`). A static supply (`Supply.from-list`) is
+/// answered from its stored values by `listify` before this is asked.
+/// A supply backed directly by a native event channel (`supply_id`) is not
+/// tapped: its `.tap` does not report `done` for every source (the read
+/// stream of an already closed socket), so its lazy list pulls the channel
+/// itself ([`supply_native_lazy_values`]).
+// Cost: O(1).
+pub(crate) fn supply_lists_lazily(attrs: &crate::value::AttrMap) -> bool {
+    !attrs.contains_key("proc_output")
+        && (attrs.contains_key("on_demand_callback") || attrs.contains_key("parent_supply_id"))
+}
+
+/// `.list` / `.Seq` of a supply backed directly by a native event channel
+/// (`supply_id`: `Supply.interval`, an `IO::Socket::Async` read stream):
+/// subscribe to the channel and answer a lazy list that pulls one event
+/// per element (`CatPullMode::SupplyReceive`), ending at the stream's
+/// done. The eager drain this replaces never returned for a supply that is
+/// never done (`Supply.interval(1).list`, #17428). `None` when the supply
+/// has no such channel.
+// Cost: O(1); O(1) per pulled element plus the wait for it.
+pub(crate) fn supply_native_lazy_values(
+    attrs: &crate::value::AttrMap,
+    seq: bool,
+) -> Option<Value> {
+    if attrs.contains_key("proc_output") {
+        return None;
     }
+    let sid = attrs.get("supply_id").and_then(Value::as_int)?;
+    // TODO: a competing-consumer stream (an `IO::Socket::Async` read
+    // Supply) keeps the eager drain: pulled lazily, two listener taps that
+    // each `append` their connection's `.list` intermittently wait forever
+    // for events that never reach the receiver
+    // (`roast/S32-io/IO-Socket-Async.t`, the two-listener block), a race
+    // not yet understood. Such a stream ends with its connection, so the
+    // drain returns; the lazy form is what Rakudo does.
+    if crate::runtime::native_methods::supply_channel_is_exclusive(sid as u64) {
+        return None;
+    }
+    let rx = crate::runtime::native_methods::take_supply_channel(sid as u64)?;
+    let pull_id = crate::runtime::native_methods::register_supply_pull(rx);
+    let mut ll = crate::value::LazyList::new_cat_pull(
+        Value::int(pull_id as i64),
+        crate::value::CatPullMode::SupplyReceive,
+    );
+    ll.list_context = !seq;
+    Some(Value::lazy_list(crate::gc::Gc::new(ll)))
 }

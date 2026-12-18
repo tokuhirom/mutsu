@@ -74,7 +74,7 @@ impl Interpreter {
             self.stack.push(fetched);
             return Ok(());
         }
-        let attr = Self::const_str(code, name_idx).to_string();
+        let attr = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let Some(base) = self.frame_self_value(code) else {
             return Ok(());
         };
@@ -119,7 +119,7 @@ impl Interpreter {
     /// `ContainerRef` cell, or decline (`None`) under the same conditions
     /// `exec_attr_container_ref_op`'s doc comment lists.
     fn try_promote_attr_container(&mut self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
-        let attr = Self::const_str(code, name_idx).to_string();
+        let attr = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         self.try_promote_attr_container_named(code, &attr)
     }
 
@@ -296,6 +296,7 @@ impl Interpreter {
             return Some(def);
         }
         let arg = self
+            .types
             .registry()
             .role_attribute_default_exprs
             .get(&(owner.to_string(), attr.to_string()))
@@ -344,7 +345,7 @@ impl Interpreter {
         if cell.default_value().is_some() {
             return;
         }
-        for cn in self.class_mro(class_name).iter() {
+        for cn in self.types.class_mro(class_name).iter() {
             if let Some(def) = self.class_attribute_default_with_role_fallback(cn.as_str(), attr) {
                 cell.set_default(def);
                 return;
@@ -357,7 +358,7 @@ impl Interpreter {
     /// `is rw` accessor: an `is rw` *method* may expose a private-only
     /// attribute, and its constraint must still travel with the container.
     fn attr_container_type_constraint(&mut self, class_name: &str, attr: &str) -> Option<String> {
-        for cn in self.class_mro(class_name).iter() {
+        for cn in self.types.class_mro(class_name).iter() {
             if let Some(tc) = self.get_attr_type_constraint(cn.as_str(), attr) {
                 return Some(tc);
             }
@@ -419,7 +420,7 @@ impl Interpreter {
         if let ValueView::ContainerRef(cell) = cell_val.view() {
             self.register_attr_cell_default(&cell, class_name, method);
         }
-        if let Some(msg) = self.class_attribute_deprecated(class_name, method) {
+        if let Some(msg) = self.types.class_attribute_deprecated(class_name, method) {
             self.check_deprecation_for_method(method, class_name, &msg);
         }
         Some(cell_val)

@@ -30,25 +30,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether a call of `method_def` (declared by `owner_class`, dispatched on
-    /// `receiver_class_name`) has role composition bindings to install.
-    // Cost: O(1) expected: two hash probes.
-    pub(super) fn method_has_role_bindings(
-        &self,
-        method_def: &crate::runtime::MethodDef,
-        owner_class: &str,
-        receiver_class_name: &str,
-    ) -> bool {
-        if method_def.role_param_bindings.is_some() {
-            return true;
-        }
-        let registry = self.registry();
-        registry.class_role_param_bindings.contains_key(owner_class)
-            || registry
-                .class_role_param_bindings
-                .contains_key(receiver_class_name)
-    }
-
     /// Install the role parameter bindings a method call sees, before its
     /// parameters are bound (a `T`-typed parameter resolves `T` through them).
     ///
@@ -83,13 +64,13 @@ impl Interpreter {
             // Its concrete role bindings must win over the bare role pun's
             // default bindings so captures such as `ValueType()` coerce
             // constructor arguments against the consuming class's type.
-            if let Some(role_bindings) = self.class_role_param_bindings(receiver_class_name) {
+            if let Some(role_bindings) = self.types.class_role_param_bindings(receiver_class_name) {
                 for (name, value) in role_bindings {
                     installed.push(name.clone());
                     self.env_mut().insert(name, value);
                 }
             }
-            if let Some(role_bindings) = self.class_role_param_bindings(owner_class) {
+            if let Some(role_bindings) = self.types.class_role_param_bindings(owner_class) {
                 for (name, value) in role_bindings {
                     if !self.env().contains_key(&name) {
                         installed.push(name.clone());
@@ -126,7 +107,7 @@ impl Interpreter {
             let memo = self.method_role_bindings(owner_class, receiver_class_name);
             let own = method_def.role_binding_syms();
             if (own.is_some() || method_def.role_param_bindings.is_none())
-                && Self::role_bindings_unobservable(
+                && crate::vm::vm_role_binding_observers::role_bindings_unobservable(
                     method_def,
                     cc,
                     memo.pairs
@@ -160,15 +141,16 @@ impl Interpreter {
         receiver: &str,
     ) -> MethodRoleBindingsMemo {
         let key = (Symbol::intern(owner_class), Symbol::intern(receiver));
-        let state = self.registry().class_role_param_bindings.state_id();
+        let state = self.types.registry().class_role_param_bindings.state_id();
         if let Some(memo) = self.caches.method_role_bindings_memo.get(&key)
             && memo.state == state
         {
             return memo.clone();
         }
         let bindings = self
+            .types
             .class_role_param_bindings(owner_class)
-            .or_else(|| self.class_role_param_bindings(receiver))
+            .or_else(|| self.types.class_role_param_bindings(receiver))
             .unwrap_or_default();
         let mut pairs = Vec::with_capacity(bindings.len());
         let mut names = Vec::with_capacity(bindings.len());
@@ -199,4 +181,25 @@ pub(crate) struct MethodRoleBindingsMemo {
     state: (usize, u64),
     pairs: std::sync::Arc<[(Symbol, Value)]>,
     names: std::sync::Arc<[String]>,
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether a call of `method_def` (declared by `owner_class`, dispatched on
+    /// `receiver_class_name`) has role composition bindings to install.
+    // Cost: O(1) expected: two hash probes.
+    pub(super) fn method_has_role_bindings(
+        &self,
+        method_def: &crate::runtime::MethodDef,
+        owner_class: &str,
+        receiver_class_name: &str,
+    ) -> bool {
+        if method_def.role_param_bindings.is_some() {
+            return true;
+        }
+        let registry = self.registry();
+        registry.class_role_param_bindings.contains_key(owner_class)
+            || registry
+                .class_role_param_bindings
+                .contains_key(receiver_class_name)
+    }
 }

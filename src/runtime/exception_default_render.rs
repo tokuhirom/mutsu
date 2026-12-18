@@ -40,7 +40,7 @@ impl Interpreter {
             && (target.instance_is_exception_by_name()
                 || cn.ends_with("Exception")
                 || self
-                    .class_mro(&cn)
+                    .types.class_mro(&cn)
                     .iter()
                     .any(|p| *p == crate::sym!("Exception") || *p == crate::sym!("Failure")));
         if is_exception {
@@ -100,7 +100,7 @@ impl Interpreter {
                 let msg = msg.to_string_value();
                 return Some(Ok(with_backtrace(&target, msg)));
             } else if let Some(text) =
-                self.inherited_builtin_exception_message(&cn, &attributes.as_map())
+                self.types.inherited_builtin_exception_message(&cn, &attributes.as_map())
             {
                 // A user subclass of a built-in `X::` class inherits
                 // its `message` (#18730).
@@ -122,7 +122,7 @@ impl Interpreter {
                 return Some(Ok(RuntimeError::stub_code_failure()));
             } else if (cn == "X::AdHoc"
                 // ... and a user subclass of it (`class X::P is X::AdHoc`).
-                || self.class_mro(&cn).iter().any(|p| *p == crate::sym!("X::AdHoc")))
+                || self.types.class_mro(&cn).iter().any(|p| *p == crate::sym!("X::AdHoc")))
                 // `X::AdHoc` (what `die "..."` builds) carries its text in
                 // `payload`, not `message`.
                 && let Some(payload) = attributes.as_map().get("payload")

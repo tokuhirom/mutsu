@@ -51,7 +51,7 @@ impl Interpreter {
         if let Some(def) = self.container_default(container) {
             return Ok(def);
         }
-        if let Some(info) = self.container_type_metadata(container) {
+        if let Some(info) = self.types.container_type_metadata(container) {
             if let Some(native) = NativeNilStore::for_type(&info.value_type) {
                 return Err(native);
             }
@@ -143,41 +143,6 @@ impl Interpreter {
         };
         let replaced = Value::real_array(vec![def.clone()]);
         self.tag_container_default(replaced, def)
-    }
-
-    /// ADR-0040 slice 2: itemize every element of a freshly built real `Array`
-    /// on its way into the `@`-sigiled variable `name`, unless `name` is the
-    /// list-destructuring desugar's synthetic staging container.
-    ///
-    /// `@__destructure_tmp__` / `%__destructure_tmp__` are NOT user containers:
-    /// they hold the RHS list itself, and `my ($a, @b) = …` reads one *value*
-    /// per target out of them (`src/parser/stmt/decl/destructure.rs`). Raku
-    /// stages that in a `Capture`/`List`, whose elements are not `Scalar`s, so
-    /// itemizing here would be modelling the desugar rather than the language:
-    /// a `%`-sigiled target would read an itemized hash and die "Odd number of
-    /// elements", and an `@`-sigiled one would wrap (`my @a = $[1, 2]` is
-    /// `[[1, 2],]`). Two other passes already key on this same name for the
-    /// same "this is a compiler artifact, not a user container" reason
-    /// (`parser/sink_warn.rs`, `compiler/expr_block.rs`). Retiring the name
-    /// check means changing the desugar to stage a Capture — the work
-    /// ADR-0040 §1.7 files as its own ticket.
-    pub(crate) fn itemize_elements_for_var_assign(name: &str, value: Value) -> Value {
-        if Self::is_destructure_staging_temp(name) {
-            // The temp was built by `coerce_to_staging_array`, which keeps each
-            // element's itemization exactly as the RHS produced it: neither
-            // added here nor stripped (ADR-0079 §6).
-            return value;
-        }
-        crate::runtime::utils::itemize_real_array_elements(value)
-    }
-
-    /// True for the list-destructuring desugar's synthetic staging container,
-    /// with or without its sigil.
-    pub(crate) fn is_destructure_staging_temp(name: &str) -> bool {
-        matches!(
-            name,
-            "@__destructure_tmp__" | "%__destructure_tmp__" | "__destructure_tmp__"
-        )
     }
 
     /// ADR-0049 slice 3: replaces the narrow, hardcoded-`Any`
@@ -310,4 +275,39 @@ impl Interpreter {
         node.decay_nil_elems(ArrayKind::Array, |t| self.nominal_element_type_object(t));
         node.into_items()
     }
+}
+
+/// ADR-0040 slice 2: itemize every element of a freshly built real `Array`
+/// on its way into the `@`-sigiled variable `name`, unless `name` is the
+/// list-destructuring desugar's synthetic staging container.
+///
+/// `@__destructure_tmp__` / `%__destructure_tmp__` are NOT user containers:
+/// they hold the RHS list itself, and `my ($a, @b) = …` reads one *value*
+/// per target out of them (`src/parser/stmt/decl/destructure.rs`). Raku
+/// stages that in a `Capture`/`List`, whose elements are not `Scalar`s, so
+/// itemizing here would be modelling the desugar rather than the language:
+/// a `%`-sigiled target would read an itemized hash and die "Odd number of
+/// elements", and an `@`-sigiled one would wrap (`my @a = $[1, 2]` is
+/// `[[1, 2],]`). Two other passes already key on this same name for the
+/// same "this is a compiler artifact, not a user container" reason
+/// (`parser/sink_warn.rs`, `compiler/expr_block.rs`). Retiring the name
+/// check means changing the desugar to stage a Capture — the work
+/// ADR-0040 §1.7 files as its own ticket.
+pub(crate) fn itemize_elements_for_var_assign(name: &str, value: Value) -> Value {
+    if is_destructure_staging_temp(name) {
+        // The temp was built by `coerce_to_staging_array`, which keeps each
+        // element's itemization exactly as the RHS produced it: neither
+        // added here nor stripped (ADR-0079 §6).
+        return value;
+    }
+    crate::runtime::utils::itemize_real_array_elements(value)
+}
+
+/// True for the list-destructuring desugar's synthetic staging container,
+/// with or without its sigil.
+pub(crate) fn is_destructure_staging_temp(name: &str) -> bool {
+    matches!(
+        name,
+        "@__destructure_tmp__" | "%__destructure_tmp__" | "__destructure_tmp__"
+    )
 }

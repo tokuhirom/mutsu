@@ -76,46 +76,48 @@ impl Interpreter {
         })
     }
 
-    /// Store a parse whose window recorded only keyed reads.
-    // Cost: O(1) amortized.
-    pub(super) fn value_keyed_parse_store(
-        by: KeyedBy,
-        package: Symbol,
-        text: String,
-        tok_gen: u64,
-        reads: &ParseReads,
-        pattern: &Arc<RegexPattern>,
-    ) {
-        if reads.unkeyed || reads.reads.is_empty() {
-            return;
-        }
-        Self::value_keyed_store_reads(by, package, text, tok_gen, &reads.reads, pattern);
-    }
 
-    /// Store `pattern` under `text`, valid while `reads` still hold.
-    // Cost: O(r) amortized, r = the reads (one clone each).
-    pub(super) fn value_keyed_store_reads(
-        by: KeyedBy,
-        package: Symbol,
-        text: String,
-        tok_gen: u64,
-        reads: &[ValueRead],
-        pattern: &Arc<RegexPattern>,
-    ) {
-        by.cache().with(|c| {
-            let mut cache = c.borrow_mut();
-            let bucket = cache.entry(package).or_default();
-            if bucket.len() >= VALUE_KEYED_PARSE_CACHE_MAX {
-                bucket.clear();
-            }
-            bucket.insert(
-                text,
-                KeyedEntry {
-                    tok_gen,
-                    reads: reads.into(),
-                    pattern: Arc::clone(pattern),
-                },
-            );
-        });
+}
+
+/// Store a parse whose window recorded only keyed reads.
+// Cost: O(1) amortized.
+pub(super) fn value_keyed_parse_store(
+    by: KeyedBy,
+    package: Symbol,
+    text: String,
+    tok_gen: u64,
+    reads: &ParseReads,
+    pattern: &Arc<RegexPattern>,
+) {
+    if reads.unkeyed || reads.reads.is_empty() {
+        return;
     }
+    value_keyed_store_reads(by, package, text, tok_gen, &reads.reads, pattern);
+}
+
+/// Store `pattern` under `text`, valid while `reads` still hold.
+// Cost: O(r) amortized, r = the reads (one clone each).
+pub(super) fn value_keyed_store_reads(
+    by: KeyedBy,
+    package: Symbol,
+    text: String,
+    tok_gen: u64,
+    reads: &[ValueRead],
+    pattern: &Arc<RegexPattern>,
+) {
+    by.cache().with(|c| {
+        let mut cache = c.borrow_mut();
+        let bucket = cache.entry(package).or_default();
+        if bucket.len() >= VALUE_KEYED_PARSE_CACHE_MAX {
+            bucket.clear();
+        }
+        bucket.insert(
+            text,
+            KeyedEntry {
+                tok_gen,
+                reads: reads.into(),
+                pattern: Arc::clone(pattern),
+            },
+        );
+    });
 }

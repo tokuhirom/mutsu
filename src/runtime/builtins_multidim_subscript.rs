@@ -136,40 +136,6 @@ impl Interpreter {
         Ok(result)
     }
 
-    /// Throw X::Adverb for conflicting/unknown subscript adverbs.
-    pub(super) fn builtin_subscript_adverb_error(args: &[Value]) -> Result<Value, RuntimeError> {
-        if args.len() < 3 {
-            return Err(RuntimeError::new(
-                "__mutsu_subscript_adverb_error: missing arguments",
-            ));
-        }
-        let mut what = args[0].to_string_value();
-        let spelled = args[1].to_string_value();
-        let source = args
-            .get(2)
-            .and_then(container_descriptor_source)
-            .unwrap_or(spelled);
-        let mut nogo: Vec<String> = Vec::new();
-        let mut unexpected: Vec<String> = Vec::new();
-        for arg in args.iter().skip(3) {
-            let s = arg.to_string_value();
-            if let Some(name) = s.strip_prefix("__nogo__") {
-                nogo.push(name.to_string());
-            } else if let Some(name) = s.strip_prefix("__unexpected__") {
-                unexpected.push(name.to_string());
-            }
-        }
-        // A conflicting (nogo) combination is reported by the slice candidate as
-        // plain "slice"; the bracket-specific "{} slice"/"[] slice" descriptor is
-        // only used for a pure unknown-adverb error on a zen slice.
-        if !nogo.is_empty() && (what == "{} slice" || what == "[] slice") {
-            what = "slice".to_string();
-        }
-        // Both the conflicting-adverb (`nogo`) and unknown-adverb (`unexpected`)
-        // cases must surface as a typed X::Adverb so `throws-like X::Adverb` and
-        // attribute matching (.what/.source/.nogo/.unexpected) work.
-        Err(RuntimeError::x_adverb(&what, &source, &nogo, &unexpected))
-    }
 
     /// A user-declared `multi sub postcircumfix:<{ }>`/`<[ ]>` taking the
     /// `:exists` / `:delete` adverb as a named argument (`(PCM:D $c, \key,
@@ -226,7 +192,7 @@ impl Interpreter {
                     if def.param_defs.first().is_some_and(|p| {
                         p.type_constraint.as_deref().is_some_and(|t| {
                             let t = t.trim_end_matches([':', 'D', 'U', '?']);
-                            !t.is_empty() && self.has_class(t) && !Self::is_builtin_type(t)
+                            !t.is_empty() && self.types.has_class(t) && !Self::is_builtin_type(t)
                         })
                     }) =>
                 {
@@ -318,23 +284,11 @@ impl Interpreter {
                     || (self.type_matches_value("Positional", t)
                         && self.has_user_method_including_role(&class_name, "keys"))
             }
-            ValueView::Mixin(..) => self.mixin_composes_method(t, "AT-POS"),
+            ValueView::Mixin(..) => self.types.mixin_composes_method(t, "AT-POS"),
             _ => false,
         }
     }
 
-    /// The captures a subscript adverb on the Match `target` reads: its
-    /// positional captures under `[...]`, its named-capture map otherwise.
-    /// `None` when `target` is no Match.
-    // Cost: O(c), c = captures, to copy them out.
-    fn match_subscript_view(target: &Value, positional: Option<bool>) -> Option<Value> {
-        target.match_named()?;
-        if positional == Some(true) {
-            Some(target.match_positional_list(true))
-        } else {
-            target.match_named_map()
-        }
-    }
 
     pub(super) fn builtin_subscript_adverb(
         &mut self,
@@ -357,7 +311,7 @@ impl Interpreter {
         {
             let mode = args[2].to_string_value();
             if matches!(mode.as_str(), "k" | "v" | "kv" | "p") {
-                let parts = Self::shaped_hash_parts(&index);
+                let parts = crate::runtime::methods_shaped_hash::shaped_hash_parts(&index);
                 if let Some(answer) = self.shaped_hash_adverb_read(&args[0], &parts, &mode)? {
                     return Ok(answer);
                 }
@@ -424,7 +378,7 @@ impl Interpreter {
                 target_is_coerced_list = true;
                 target_is_coerced_scalar = true;
                 Value::real_array(vec![t.with_hash_itemized(false)])
-            } else if let Some(view) = Self::match_subscript_view(&t, subscript_is_positional)
+            } else if let Some(view) = match_subscript_view(&t, subscript_is_positional)
                 && !args[2].to_string_value().contains("delete")
             {
                 // A Match reads `$/<x>:k` / `$/[0]:v` from its captures: the
@@ -487,7 +441,7 @@ impl Interpreter {
             if self.has_user_method(&class_name.resolve(), "AT-KEY"))
             // `my %m is Foo`: the role is mixed into a Hash, giving a Mixin.
             || (matches!(target.view(), ValueView::Mixin(..))
-                && self.mixin_composes_method(&target, "AT-KEY"))
+                && self.types.mixin_composes_method(&target, "AT-KEY"))
         {
             Some(target.clone())
         } else {
@@ -727,7 +681,7 @@ impl Interpreter {
                     .and_then(|name| self.var_default(name).cloned())
             });
             let type_constraint_default = self
-                .container_type_metadata(&target)
+                .types.container_type_metadata(&target)
                 .map(|info| info.value_type)
                 .filter(|t| !t.is_empty())
                 .or_else(|| {
@@ -805,7 +759,7 @@ impl Interpreter {
 
             if !is_multi {
                 let (key, mut value, exists) =
-                    Self::resolve_positional_scalar(&data_snap, missing_value, &indices[0]);
+                    resolve_positional_scalar(&data_snap, missing_value, &indices[0]);
                 if !keep_missing && !exists {
                     return Ok(Value::array(Vec::new()));
                 }
@@ -849,11 +803,11 @@ impl Interpreter {
 
         let mut rows: Vec<(Value, Value, bool)> = Vec::with_capacity(indices.len());
         if assoc_on_non_associative {
-            let missing = Self::any_at_key_value(&target);
+            let missing = any_at_key_value(&target);
             for idx in &indices {
-                rows.push((Self::subscript_key_value(idx), missing.clone(), false));
+                rows.push((subscript_key_value(idx), missing.clone(), false));
             }
-            return Ok(Self::format_adverb_rows(rows, kind, keep_missing, is_multi));
+            return Ok(format_adverb_rows(rows, kind, keep_missing, is_multi));
         }
         match target.view() {
             // A `Pair` does `Associative`: its own key reads back its value and
@@ -872,7 +826,7 @@ impl Interpreter {
                     } else {
                         Value::NIL
                     };
-                    rows.push((Self::subscript_key_value(idx), value, exists));
+                    rows.push((subscript_key_value(idx), value, exists));
                 }
             }
             ValueView::Hash(map) => {
@@ -884,7 +838,7 @@ impl Interpreter {
                 let missing_default = self
                     .container_default(&target)
                     .or_else(|| {
-                        self.container_type_metadata(&target)
+                        self.types.container_type_metadata(&target)
                             .map(|info| Value::package(Symbol::intern(&info.value_type)))
                     })
                     .or_else(|| {
@@ -989,78 +943,11 @@ impl Interpreter {
             });
         }
 
-        Ok(Self::format_adverb_rows(rows, kind, keep_missing, is_multi))
+        Ok(format_adverb_rows(rows, kind, keep_missing, is_multi))
     }
 
-    /// Format the resolved `(key, value, exists)` rows of an associative slice
-    /// adverb. A row that is missing is dropped unless the adverb was negated
-    /// (`keep_missing`); a single-key subscript yields the bare entry, a slice a
-    /// list of them.
-    fn format_adverb_rows(
-        rows: Vec<(Value, Value, bool)>,
-        kind: &str,
-        keep_missing: bool,
-        is_multi: bool,
-    ) -> Value {
-        if !is_multi {
-            let Some((key, value, exists)) = rows.into_iter().next() else {
-                return Value::NIL;
-            };
-            if !keep_missing && !exists {
-                return Value::array(Vec::new());
-            }
-            return match kind {
-                "kv" => Value::array(vec![key, value]),
-                "p" => Value::value_pair(key, value),
-                "k" => key,
-                "v" => value,
-                _ => Value::NIL,
-            };
-        }
 
-        let mut out = Vec::new();
-        for (key, value, exists) in rows {
-            if !keep_missing && !exists {
-                continue;
-            }
-            match kind {
-                "kv" => {
-                    out.push(key);
-                    out.push(value);
-                }
-                "p" => out.push(Value::value_pair(key, value)),
-                "k" => out.push(key),
-                "v" => out.push(value),
-                _ => {}
-            }
-        }
-        Value::array(out)
-    }
 
-    /// The key an associative subscript reports, matching the plain-Hash path:
-    /// a subscript word goes through `val()`, so `%h<1>:k` is the `IntStr` `1`
-    /// rather than the string `"1"`.
-    fn subscript_key_value(idx: &Value) -> Value {
-        match idx.view() {
-            ValueView::Str(s) => {
-                super::builtins_collection::builtin_val(&[Value::str(s.to_string())])
-            }
-            _ => idx.clone(),
-        }
-    }
-
-    /// What `Any.AT-KEY` answers for a value that does not do `Associative`: a
-    /// Failure carrying "Type X does not support associative indexing.". A type
-    /// object is the exception — an undefined invocant answers `Any`, so
-    /// `Int<a>:!v` is `Any` where `5<a>:!v` is the Failure.
-    pub(crate) fn any_at_key_value(target: &Value) -> Value {
-        match target.view() {
-            ValueView::Package(_) => Value::package(crate::symbol::wk::any()),
-            _ => {
-                RuntimeError::assoc_indexing_failure(crate::runtime::utils::value_type_name(target))
-            }
-        }
-    }
 
     /// One level of a positional slice adverb (`:k`/`:v`/`:p`/`:kv`) applied to
     /// `data`. A *nested* index element (a sub-list/Range) recurses and becomes
@@ -1096,7 +983,7 @@ impl Interpreter {
                 continue;
             }
             let (key, mut value, exists) =
-                Self::resolve_positional_scalar(data, missing_value, idx);
+                resolve_positional_scalar(data, missing_value, idx);
             if !keep_missing && !exists {
                 continue;
             }
@@ -1137,28 +1024,6 @@ impl Interpreter {
         }
     }
 
-    /// Resolve one scalar index against `data`, returning `(key, value, exists)`.
-    /// Out-of-range or unfilled slots report the container's `missing_value` with
-    /// `exists = false`. `exists` is `ArrayData::hole_at` negated -- the same
-    /// predicate `:exists` uses, so `@a[0]:v` and `@a[0]:exists` cannot disagree
-    /// about whether a slot holds a gap marker or a real value.
-    fn resolve_positional_scalar(
-        data: &ArrayData,
-        missing_value: PositionalMissing<'_>,
-        idx: &Value,
-    ) -> (Value, Value, bool) {
-        let i = match idx.view() {
-            ValueView::Int(i) => i,
-            ValueView::Num(f) => f as i64,
-            _ => idx.to_string_value().parse::<i64>().unwrap_or(-1),
-        };
-        let key = Value::int(i);
-        if i < 0 || i as usize >= data.len() {
-            return (key, missing_value.value_for(i), false);
-        }
-        let ui = i as usize;
-        (key, data[ui].clone(), !data.hole_at(ui))
-    }
 
     /// Collect every *leaf* integer index of a (possibly nested) slice index tree,
     /// for `:delete` to remove each addressed slot.
@@ -1176,4 +1041,145 @@ impl Interpreter {
             out.push(i);
         }
     }
+}
+
+/// Throw X::Adverb for conflicting/unknown subscript adverbs.
+pub(super) fn builtin_subscript_adverb_error(args: &[Value]) -> Result<Value, RuntimeError> {
+    if args.len() < 3 {
+        return Err(RuntimeError::new(
+            "__mutsu_subscript_adverb_error: missing arguments",
+        ));
+    }
+    let mut what = args[0].to_string_value();
+    let spelled = args[1].to_string_value();
+    let source = args
+        .get(2)
+        .and_then(container_descriptor_source)
+        .unwrap_or(spelled);
+    let mut nogo: Vec<String> = Vec::new();
+    let mut unexpected: Vec<String> = Vec::new();
+    for arg in args.iter().skip(3) {
+        let s = arg.to_string_value();
+        if let Some(name) = s.strip_prefix("__nogo__") {
+            nogo.push(name.to_string());
+        } else if let Some(name) = s.strip_prefix("__unexpected__") {
+            unexpected.push(name.to_string());
+        }
+    }
+    // A conflicting (nogo) combination is reported by the slice candidate as
+    // plain "slice"; the bracket-specific "{} slice"/"[] slice" descriptor is
+    // only used for a pure unknown-adverb error on a zen slice.
+    if !nogo.is_empty() && (what == "{} slice" || what == "[] slice") {
+        what = "slice".to_string();
+    }
+    // Both the conflicting-adverb (`nogo`) and unknown-adverb (`unexpected`)
+    // cases must surface as a typed X::Adverb so `throws-like X::Adverb` and
+    // attribute matching (.what/.source/.nogo/.unexpected) work.
+    Err(RuntimeError::x_adverb(&what, &source, &nogo, &unexpected))
+}
+
+/// The captures a subscript adverb on the Match `target` reads: its
+/// positional captures under `[...]`, its named-capture map otherwise.
+/// `None` when `target` is no Match.
+// Cost: O(c), c = captures, to copy them out.
+fn match_subscript_view(target: &Value, positional: Option<bool>) -> Option<Value> {
+    target.match_named()?;
+    if positional == Some(true) {
+        Some(target.match_positional_list(true))
+    } else {
+        target.match_named_map()
+    }
+}
+
+/// Format the resolved `(key, value, exists)` rows of an associative slice
+/// adverb. A row that is missing is dropped unless the adverb was negated
+/// (`keep_missing`); a single-key subscript yields the bare entry, a slice a
+/// list of them.
+fn format_adverb_rows(
+    rows: Vec<(Value, Value, bool)>,
+    kind: &str,
+    keep_missing: bool,
+    is_multi: bool,
+) -> Value {
+    if !is_multi {
+        let Some((key, value, exists)) = rows.into_iter().next() else {
+            return Value::NIL;
+        };
+        if !keep_missing && !exists {
+            return Value::array(Vec::new());
+        }
+        return match kind {
+            "kv" => Value::array(vec![key, value]),
+            "p" => Value::value_pair(key, value),
+            "k" => key,
+            "v" => value,
+            _ => Value::NIL,
+        };
+    }
+
+    let mut out = Vec::new();
+    for (key, value, exists) in rows {
+        if !keep_missing && !exists {
+            continue;
+        }
+        match kind {
+            "kv" => {
+                out.push(key);
+                out.push(value);
+            }
+            "p" => out.push(Value::value_pair(key, value)),
+            "k" => out.push(key),
+            "v" => out.push(value),
+            _ => {}
+        }
+    }
+    Value::array(out)
+}
+
+/// The key an associative subscript reports, matching the plain-Hash path:
+/// a subscript word goes through `val()`, so `%h<1>:k` is the `IntStr` `1`
+/// rather than the string `"1"`.
+fn subscript_key_value(idx: &Value) -> Value {
+    match idx.view() {
+        ValueView::Str(s) => {
+            super::builtins_collection::builtin_val(&[Value::str(s.to_string())])
+        }
+        _ => idx.clone(),
+    }
+}
+
+/// What `Any.AT-KEY` answers for a value that does not do `Associative`: a
+/// Failure carrying "Type X does not support associative indexing.". A type
+/// object is the exception — an undefined invocant answers `Any`, so
+/// `Int<a>:!v` is `Any` where `5<a>:!v` is the Failure.
+pub(crate) fn any_at_key_value(target: &Value) -> Value {
+    match target.view() {
+        ValueView::Package(_) => Value::package(crate::symbol::wk::any()),
+        _ => {
+            RuntimeError::assoc_indexing_failure(crate::runtime::utils::value_type_name(target))
+        }
+    }
+}
+
+/// Resolve one scalar index against `data`, returning `(key, value, exists)`.
+/// Out-of-range or unfilled slots report the container's `missing_value` with
+/// `exists = false`. `exists` is `ArrayData::hole_at` negated -- the same
+/// predicate `:exists` uses, so `@a[0]:v` and `@a[0]:exists` cannot disagree
+/// about whether a slot holds a gap marker or a real value.
+fn resolve_positional_scalar(
+    data: &ArrayData,
+    missing_value: PositionalMissing<'_>,
+    idx: &Value,
+) -> (Value, Value, bool) {
+    let i = match idx.view() {
+        ValueView::Int(i) => i,
+        ValueView::Num(f) => f as i64,
+        _ => idx.to_string_value().parse::<i64>().unwrap_or(-1),
+    };
+    let key = Value::int(i);
+    if i < 0 || i as usize >= data.len() {
+        return (key, missing_value.value_for(i), false);
+    }
+    let ui = i as usize;
+    (key, data[ui].clone(), !data.hole_at(ui))
 }

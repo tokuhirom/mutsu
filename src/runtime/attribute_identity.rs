@@ -66,98 +66,97 @@ pub(crate) fn attribute_meta_object(
     )
 }
 
-impl Interpreter {
-    /// Create a list of BOOTSTRAPATTR instances for the Attribute class's own attributes.
-    pub(super) fn make_bootstrapattr_list() -> Vec<Value> {
-        // Raku's Attribute class has these well-known attributes (in order).
-        // We model a subset that matches what the roast tests check.
-        let bootstrapattrs: &[(&str, &str)] = &[
-            ("name", "str"),
-            ("type", "Mu"),
-            ("build", "Mu"),
-            ("package", "Mu"),
-            ("inlined", "int"),
-            ("has_accessor", "int"),
-            ("rw", "int"),
-            ("is_built", "int"),
-            ("is_bound", "int"),
-            ("required", "Mu"),
-            ("container_descriptor", "Mu"),
-            ("auto_viv_container", "Mu"),
-            ("positional_delegate", "int"),
-            ("associative_delegate", "int"),
-            ("why", "Mu"),
-            ("container_initializer", "Mu"),
-            ("original", "Mu"),
-            ("compose_order", "int"),
-            ("composed", "int"),
-            ("is_required", "int"),
-            ("dimensions", "Mu"),
-        ];
-        bootstrapattrs
-            .iter()
-            .map(|(attr_name, type_name)| {
-                let mut meta = HashMap::new();
-                meta.insert("name".to_string(), Value::str(format!("$!{}", attr_name)));
-                meta.insert(
-                    "type".to_string(),
-                    Value::package(Symbol::intern(type_name)),
-                );
-                meta.insert(
-                    "__mutsu_attr_name".to_string(),
-                    Value::str(attr_name.to_string()),
-                );
-                meta.insert(BOOTSTRAPATTR_MARKER.to_string(), Value::TRUE);
-                attribute_meta_object(
-                    AttributeIdentity {
-                        owner: Symbol::intern("Attribute"),
-                        sigil: '$',
-                        name: Symbol::intern(attr_name),
-                    },
-                    meta,
-                )
-            })
-            .collect()
-    }
 
-    /// Build an Attribute introspection object for a modelled built-in type
-    /// attribute (private `$!name`, no accessor, read-only).
-    pub(super) fn make_builtin_attribute_object(
-        attr_name: &str,
-        type_name: &str,
-        owner: &str,
-    ) -> Value {
-        let has_accessor =
-            crate::builtins::builtin_type_methods::builtin_type_attr_has_accessor(owner, attr_name);
-        let mut meta = HashMap::new();
-        meta.insert("name".to_string(), Value::str(format!("$!{}", attr_name)));
-        meta.insert(
-            "__mutsu_attr_name".to_string(),
-            Value::str(attr_name.to_string()),
-        );
-        meta.insert(
-            "__mutsu_attr_owner".to_string(),
-            Value::str(owner.to_string()),
-        );
-        meta.insert("is_public".to_string(), Value::truth(has_accessor));
-        meta.insert("is_rw".to_string(), Value::FALSE);
-        if matches!(owner, "Int" | "Num" | "Str") {
+/// Create a list of BOOTSTRAPATTR instances for the Attribute class's own attributes.
+pub(super) fn make_bootstrapattr_list() -> Vec<Value> {
+    // Raku's Attribute class has these well-known attributes (in order).
+    // We model a subset that matches what the roast tests check.
+    let bootstrapattrs: &[(&str, &str)] = &[
+        ("name", "str"),
+        ("type", "Mu"),
+        ("build", "Mu"),
+        ("package", "Mu"),
+        ("inlined", "int"),
+        ("has_accessor", "int"),
+        ("rw", "int"),
+        ("is_built", "int"),
+        ("is_bound", "int"),
+        ("required", "Mu"),
+        ("container_descriptor", "Mu"),
+        ("auto_viv_container", "Mu"),
+        ("positional_delegate", "int"),
+        ("associative_delegate", "int"),
+        ("why", "Mu"),
+        ("container_initializer", "Mu"),
+        ("original", "Mu"),
+        ("compose_order", "int"),
+        ("composed", "int"),
+        ("is_required", "int"),
+        ("dimensions", "Mu"),
+    ];
+    bootstrapattrs
+        .iter()
+        .map(|(attr_name, type_name)| {
+            let mut meta = HashMap::new();
+            meta.insert("name".to_string(), Value::str(format!("$!{}", attr_name)));
+            meta.insert(
+                "type".to_string(),
+                Value::package(Symbol::intern(type_name)),
+            );
+            meta.insert(
+                "__mutsu_attr_name".to_string(),
+                Value::str(attr_name.to_string()),
+            );
             meta.insert(BOOTSTRAPATTR_MARKER.to_string(), Value::TRUE);
-        }
-        meta.insert("sigil".to_string(), Value::str("$".to_string()));
-        meta.insert(
-            "type".to_string(),
-            Value::package(Symbol::intern(type_name)),
-        );
-        meta.insert("has_accessor".to_string(), Value::truth(has_accessor));
-        meta.insert("required".to_string(), Value::package(Symbol::intern("Mu")));
-        attribute_meta_object(
-            AttributeIdentity {
-                owner: Symbol::intern(owner),
-                sigil: '$',
-                name: Symbol::intern(attr_name),
-            },
-            meta,
-        )
+            attribute_meta_object(
+                AttributeIdentity {
+                    owner: Symbol::intern("Attribute"),
+                    sigil: '$',
+                    name: Symbol::intern(attr_name),
+                },
+                meta,
+            )
+        })
+        .collect()
+}
+
+/// Build an Attribute introspection object for a modelled built-in type
+/// attribute (private `$!name`, no accessor, read-only).
+pub(super) fn make_builtin_attribute_object(
+    attr_name: &str,
+    type_name: &str,
+    owner: &str,
+) -> Value {
+    let has_accessor =
+        crate::builtins::builtin_type_methods::builtin_type_attr_has_accessor(owner, attr_name);
+    let mut meta = HashMap::new();
+    meta.insert("name".to_string(), Value::str(format!("$!{}", attr_name)));
+    meta.insert(
+        "__mutsu_attr_name".to_string(),
+        Value::str(attr_name.to_string()),
+    );
+    meta.insert(
+        "__mutsu_attr_owner".to_string(),
+        Value::str(owner.to_string()),
+    );
+    meta.insert("is_public".to_string(), Value::truth(has_accessor));
+    meta.insert("is_rw".to_string(), Value::FALSE);
+    if matches!(owner, "Int" | "Num" | "Str") {
+        meta.insert(BOOTSTRAPATTR_MARKER.to_string(), Value::TRUE);
     }
+    meta.insert("sigil".to_string(), Value::str("$".to_string()));
+    meta.insert(
+        "type".to_string(),
+        Value::package(Symbol::intern(type_name)),
+    );
+    meta.insert("has_accessor".to_string(), Value::truth(has_accessor));
+    meta.insert("required".to_string(), Value::package(Symbol::intern("Mu")));
+    attribute_meta_object(
+        AttributeIdentity {
+            owner: Symbol::intern(owner),
+            sigil: '$',
+            name: Symbol::intern(attr_name),
+        },
+        meta,
+    )
 }

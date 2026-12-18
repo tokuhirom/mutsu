@@ -107,24 +107,6 @@ impl Interpreter {
         self.register_exported_sub_inner(package, name, tags, Some(new_keys));
     }
 
-    /// Whether `tags` are already recorded as exports of `name` in every table
-    /// [`Self::register_exported_sub_inner`] records them in — i.e. whether an
-    /// earlier registration already aliased the family under every tag, and
-    /// recording them again would change nothing.
-    // Cost: O(t), t = tags.
-    pub(crate) fn export_tags_recorded(&self, package: &str, name: &str, tags: &[String]) -> bool {
-        let module = &self.module;
-        let unit_mod = self.module.declared_unit_module_here();
-        let loading = module.module_load_stack.last();
-        tags_recorded(&module.world.exported_subs.read(), package, name, tags)
-            && loading
-                .is_none_or(|owner| tags_recorded(&module.world.module_owned_exports.read(), owner, name, tags))
-            && unit_mod.is_none_or(|unit_mod| {
-                tags_recorded(&module.world.unit_module_exported_subs.read(), unit_mod, name, tags)
-                    && loading
-                        .is_none_or(|owner| tags_recorded(&module.world.exported_subs.read(), owner, name, tags))
-            })
-    }
 
     /// Insert the export aliases of `candidates` — each a `/<suffix>` of a
     /// multi candidate's registry key (`None` for a plain sub) and its def —
@@ -165,7 +147,7 @@ impl Interpreter {
             }
         }
         {
-            let registry = self.routines();
+            let registry = self.types.routines();
             planned.retain(|(key, _)| registry.functions.get(key).is_none());
         }
         if planned.is_empty() {
@@ -204,7 +186,7 @@ impl Interpreter {
         } else {
             tags
         };
-        let recorded = self.export_tags_recorded(package, name, tags);
+        let recorded = self.module.export_tags_recorded(package, name, tags);
         // Register EXPORT namespace aliases so that EXPORT::TAG::name and
         // Package::EXPORT::TAG::name resolve via normal function lookup.
         let fq_sym = crate::qualified::qualified_text(package, name);
@@ -215,7 +197,7 @@ impl Interpreter {
         ));
         // Hoist the clone to a `let` so the read guard drops before the
         // registry_mut writes below (read->write on the same lock deadlocks).
-        let def = self.routines().functions.get(&fq_sym).cloned();
+        let def = self.types.routines().functions.get(&fq_sym).cloned();
         // Multi candidates are stored under an arity-qualified key, so there
         // is no exact `package::name` entry to use for the EXPORT aliases.
         // Snapshot that family before taking mutable registry access. These
@@ -240,14 +222,14 @@ impl Interpreter {
                     crate::qualified_tail_index::names_in_family(family).into()
                 }
                 _ => self
-                    .routines()
+                    .types.routines()
                     .functions
                     .keys_all()
                     .copied()
                     .collect::<Vec<_>>()
                     .into(),
             };
-            let registry = self.routines();
+            let registry = self.types.routines();
             family_keys
                 .iter()
                 .filter_map(|key| {
@@ -422,5 +404,26 @@ impl crate::runtime::module_state::ModuleState {
                 Symbol::intern(&key)
             })
             .collect()
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Whether `tags` are already recorded as exports of `name` in every table
+    /// [`crate::runtime::Interpreter::register_exported_sub_inner`] records them in — i.e. whether an
+    /// earlier registration already aliased the family under every tag, and
+    /// recording them again would change nothing.
+    // Cost: O(t), t = tags.
+    pub(crate) fn export_tags_recorded(&self, package: &str, name: &str, tags: &[String]) -> bool {
+        let module = self;
+        let unit_mod = self.declared_unit_module_here();
+        let loading = module.module_load_stack.last();
+        tags_recorded(&module.world.exported_subs.read(), package, name, tags)
+            && loading
+                .is_none_or(|owner| tags_recorded(&module.world.module_owned_exports.read(), owner, name, tags))
+            && unit_mod.is_none_or(|unit_mod| {
+                tags_recorded(&module.world.unit_module_exported_subs.read(), unit_mod, name, tags)
+                    && loading
+                        .is_none_or(|owner| tags_recorded(&module.world.exported_subs.read(), owner, name, tags))
+            })
     }
 }

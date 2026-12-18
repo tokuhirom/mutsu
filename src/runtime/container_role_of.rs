@@ -34,7 +34,7 @@ impl Interpreter {
     }
 
     fn composed_container_role_arg(&mut self, class_name: &str, index: usize) -> Option<String> {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let mut classes: Vec<String> = mro.iter().map(|s| s.resolve()).collect();
         if !classes.iter().any(|c| c == class_name) {
             classes.insert(0, class_name.to_string());
@@ -57,7 +57,7 @@ impl Interpreter {
                 };
             }
             let roles = self
-                .registry()
+                .types.registry()
                 .class_composed_roles
                 .get(class.as_str())
                 .cloned()
@@ -99,7 +99,7 @@ impl Interpreter {
         }
         // A role's own parents, with its type parameters bound to `args`.
         let (params, parents) = {
-            let reg = self.registry();
+            let reg = self.types.registry();
             (
                 reg.role_type_params.get(base).cloned().unwrap_or_default(),
                 reg.role_parents.get(base).cloned().unwrap_or_default(),

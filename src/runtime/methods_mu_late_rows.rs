@@ -91,6 +91,170 @@ impl Interpreter {
         }
     }
 
+
+
+    /// `Mu.REPR`: the receiver's representation name.
+    // Cost: O(1) lookups, plus O(n) to parse a type-object name, n = chars.
+    pub(crate) fn mu_repr_late(&mut self, target: &Value) -> Value {
+        // CustomType/CustomTypeInstance report their stored REPR; a class
+        // declared `is repr('CStruct')` (or CUnion/CPointer) reports that even
+        // as a *type object*, which is where a NativeCall binding gates on it
+        // (`die "Need a CStruct" unless T.REPR eq 'CStruct'`); every other type
+        // is P6opaque.
+        if let Some(repr) = target.custom_repr() {
+            return Value::str_from(repr);
+        }
+        // A role mixin keeps its base's representation (the typed `CArray[T]`
+        // upstream's `^parameterize` builds with `.^mixin` is a `CArray`).
+        if let ValueView::Mixin(inner, _) = target.view() {
+            let inner = Value::clone(inner);
+            return self.mu_repr_late(&inner);
+        }
+        // A NativeCall handle (a `nativecast`ed CStruct/CUnion/CArray, a
+        // native array): only the class registry tells it from an ordinary
+        // instance (`try_native_handle_repr_where`).
+        if let Some(repr) = self.try_native_handle_repr_where(target, "REPR") {
+            return repr;
+        }
+        // A native type object: a `native` declaration's `is repr<...>`, or
+        // the core's own `int*`/`num*`/`str` (`P6int`/`P6num`/`P6str`).
+        if let ValueView::Package(name) = target.view() {
+            let name = name.resolve();
+            // A definite (`Foo:D`, `Foo:U`) or coercion (`Int(Str)`) type
+            // object is made by `DefiniteHOW`/`CoercionHOW`, which cannot be
+            // instantiated: `Uninstantiable`, whatever the base type's REPR.
+            // NativeCall's `validnctype` accepts a `--> ::?CLASS:D` return by
+            // it. (`Foo:_` is `Foo` itself.)
+            if matches!(
+                crate::runtime::types::strip_type_smiley(&name).1,
+                Some(":D" | ":U")
+            ) || crate::runtime::types::is_coercion_constraint(&name)
+            {
+                return Value::str_from("Uninstantiable");
+            }
+            if let Some(repr) = self.types.native_decl(&name).and_then(|d| d.repr) {
+                return Value::str(repr);
+            }
+            if let Some(repr) = crate::runtime::native_decl::builtin_native_repr(&name) {
+                return Value::str_from(repr);
+            }
+            if let Some(repr) = crate::runtime::native_decl::builtin_buf_type_repr(&name) {
+                return Value::str_from(repr);
+            }
+            // A role type object -- `Blob`, `Positional[Int]`, a user role, a
+            // curried `Buf[uint8]` -- cannot be instantiated until it is
+            // punned, so it reports `Uninstantiable`, as a role's
+            // `ParametricRoleGroupHOW`/`CurriedRoleHOW` does in rakudo.
+            // Upstream NativeCall's `validnctype` relies on it to accept a
+            // `Blob` parameter.
+            if self.types.is_role_type_name(&crate::runtime::types::optional_type_object_name(&name)) {
+                return Value::str_from("Uninstantiable");
+            }
+        }
+        // Type objects only. An *instance* reaches here when it has no C
+        // storage (a struct with no layout NativeCall can compute), and it must
+        // keep under-reporting `P6opaque`: answering the honest name without a
+        // body would make `BODY_OF` dereference whatever `.WHERE` returned. A
+        // live handle, and a struct that owns its body (ADR-11209), already
+        // answer `CStruct` through `try_native_handle_repr_where`. A
+        // `NativeCall`- or `CStr`-REPR instance (upstream's `Callsite` and
+        // `CStr`) is its body whole, so it has no body for `.REPR` to
+        // under-report.
+        let class = match target.view() {
+            ValueView::Package(name) => Some(name.resolve()),
+            ValueView::Instance { class_name, .. }
+                if self.types.is_bodied_repr_class(class_name.as_str()) =>
+            {
+                Some(class_name.resolve())
+            }
+            _ => None,
+        };
+        match class.as_deref().and_then(|c| self.declared_class_repr(c)) {
+            Some(repr) => Value::str_from(repr),
+            None => Value::str_from("P6opaque"),
+        }
+    }
+
+    /// `Mu.Str` / `Mu.Stringy` for a receiver every other answer declined.
+    // Cost: O(n), n = chars of the rendered string, plus a user `Str` call.
+    pub(crate) fn mu_str_late(&mut self, target: &Value, method: &str) -> Result<Value, RuntimeError> {
+        match target.view() {
+            ValueView::Package(name) => {
+                // A bare type object stringifies to "" with rakudo's
+                // "uninitialized value of type X in string context" warning
+                // (matching `~Int`); a user `.Str`/`.Stringy` dispatched before
+                // reaching here. `.Stringy`'s default implementation is
+                // `self.Str`, so `.Stringy` on a type object with only a user
+                // `.Str` delegates to it; `.Str` never falls back to `.Stringy`.
+                let n = name.resolve();
+                if method == "Stringy" && self.has_user_method(&n, "Str") {
+                    self.call_method_with_values(target.clone(), "Str", vec![])
+                } else {
+                    self.warn_type_object_string_context(&n, false)
+                }
+            }
+            // `Str.Stringy` is `self`: a `Str` subclass answers with the
+            // instance itself even when it declares its own `Str` (#11026).
+            ValueView::Instance { .. }
+                if method == "Stringy" && self.str_subclass_stringy_payload(target).is_some() =>
+            {
+                Ok(target.clone())
+            }
+            // `Method.Str` is `Code.Str`: the name, with the coercion warning.
+            ValueView::Instance { class_name, .. }
+                if crate::sym_in!(class_name, "Method" | "Submethod")
+                    && !self.has_user_method(&class_name.resolve(), "Str") =>
+            {
+                self.code_str(target)
+                    .unwrap_or_else(|| Ok(Value::str(target.to_string_value())))
+            }
+            ValueView::Instance { class_name, .. } => {
+                // Stringy defaults to Str, but Str does not default back to
+                // Stringy. A class that defines only Stringy therefore keeps
+                // Mu.Str's object representation for an explicit `.Str` call;
+                // only the Stringy direction may delegate to the alternate
+                // method.
+                if method == "Stringy" && self.has_user_method(&class_name.resolve(), "Str") {
+                    self.call_method_with_values(target.clone(), "Str", vec![])
+                } else {
+                    Ok(Value::str(target.to_string_value()))
+                }
+            }
+            _ => Ok(Value::str(target.to_string_value())),
+        }
+    }
+
+    /// `Mu.so` / `Mu.not` of an object whose class declares its own `Bool`:
+    /// Rakudo's `so` is `self.Bool`, so the override decides. `None` for any
+    /// other receiver (a value, a class with no `Bool` of its own), which the
+    /// pure `so`/`not` rows answer by the one truthiness rule. A class that
+    /// declares `so`/`not` itself never reaches this: the native entry checks
+    /// for that first.
+    // Cost: O(m) for the method lookup, m = classes in the receiver's MRO,
+    // plus the receiver's `Bool`.
+    pub(crate) fn truth_through_user_bool(
+        &mut self,
+        target: &Value,
+        negate: bool,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let class = match target.view() {
+            ValueView::Instance { class_name, .. } => class_name.resolve(),
+            ValueView::Package(name) => name.resolve(),
+            _ => return None,
+        };
+        match self.resolve_method_with_owner(&class, "Bool", &[]) {
+            Ok(Some(_)) => {}
+            Ok(None) => return None,
+            Err(e) => return Some(Err(e)),
+        }
+        Some(
+            self.eval_truthy_result(target)
+                .map(|truth| Value::truth(truth != negate)),
+        )
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// `Mu.isa` of an instance of `class_name` (ADR-11276 §9.224): whether
     /// its class is the argument's or derives from it. A role that is not
     /// punned to a class is never one (`.does` asks about roles). A grammar's
@@ -202,165 +366,5 @@ impl Interpreter {
             self.class_mro(&pkg_name)
                 .contains(&crate::symbol::Symbol::intern(&target_name)),
         ))
-    }
-
-    /// `Mu.REPR`: the receiver's representation name.
-    // Cost: O(1) lookups, plus O(n) to parse a type-object name, n = chars.
-    pub(crate) fn mu_repr_late(&mut self, target: &Value) -> Value {
-        // CustomType/CustomTypeInstance report their stored REPR; a class
-        // declared `is repr('CStruct')` (or CUnion/CPointer) reports that even
-        // as a *type object*, which is where a NativeCall binding gates on it
-        // (`die "Need a CStruct" unless T.REPR eq 'CStruct'`); every other type
-        // is P6opaque.
-        if let Some(repr) = target.custom_repr() {
-            return Value::str_from(repr);
-        }
-        // A role mixin keeps its base's representation (the typed `CArray[T]`
-        // upstream's `^parameterize` builds with `.^mixin` is a `CArray`).
-        if let ValueView::Mixin(inner, _) = target.view() {
-            let inner = Value::clone(inner);
-            return self.mu_repr_late(&inner);
-        }
-        // A NativeCall handle (a `nativecast`ed CStruct/CUnion/CArray, a
-        // native array): only the class registry tells it from an ordinary
-        // instance (`try_native_handle_repr_where`).
-        if let Some(repr) = self.try_native_handle_repr_where(target, "REPR") {
-            return repr;
-        }
-        // A native type object: a `native` declaration's `is repr<...>`, or
-        // the core's own `int*`/`num*`/`str` (`P6int`/`P6num`/`P6str`).
-        if let ValueView::Package(name) = target.view() {
-            let name = name.resolve();
-            // A definite (`Foo:D`, `Foo:U`) or coercion (`Int(Str)`) type
-            // object is made by `DefiniteHOW`/`CoercionHOW`, which cannot be
-            // instantiated: `Uninstantiable`, whatever the base type's REPR.
-            // NativeCall's `validnctype` accepts a `--> ::?CLASS:D` return by
-            // it. (`Foo:_` is `Foo` itself.)
-            if matches!(
-                crate::runtime::types::strip_type_smiley(&name).1,
-                Some(":D" | ":U")
-            ) || crate::runtime::types::is_coercion_constraint(&name)
-            {
-                return Value::str_from("Uninstantiable");
-            }
-            if let Some(repr) = self.native_decl(&name).and_then(|d| d.repr) {
-                return Value::str(repr);
-            }
-            if let Some(repr) = crate::runtime::native_decl::builtin_native_repr(&name) {
-                return Value::str_from(repr);
-            }
-            if let Some(repr) = crate::runtime::native_decl::builtin_buf_type_repr(&name) {
-                return Value::str_from(repr);
-            }
-            // A role type object -- `Blob`, `Positional[Int]`, a user role, a
-            // curried `Buf[uint8]` -- cannot be instantiated until it is
-            // punned, so it reports `Uninstantiable`, as a role's
-            // `ParametricRoleGroupHOW`/`CurriedRoleHOW` does in rakudo.
-            // Upstream NativeCall's `validnctype` relies on it to accept a
-            // `Blob` parameter.
-            if self.is_role_type_name(&Self::optional_type_object_name(&name)) {
-                return Value::str_from("Uninstantiable");
-            }
-        }
-        // Type objects only. An *instance* reaches here when it has no C
-        // storage (a struct with no layout NativeCall can compute), and it must
-        // keep under-reporting `P6opaque`: answering the honest name without a
-        // body would make `BODY_OF` dereference whatever `.WHERE` returned. A
-        // live handle, and a struct that owns its body (ADR-11209), already
-        // answer `CStruct` through `try_native_handle_repr_where`. A
-        // `NativeCall`- or `CStr`-REPR instance (upstream's `Callsite` and
-        // `CStr`) is its body whole, so it has no body for `.REPR` to
-        // under-report.
-        let class = match target.view() {
-            ValueView::Package(name) => Some(name.resolve()),
-            ValueView::Instance { class_name, .. }
-                if self.is_bodied_repr_class(class_name.as_str()) =>
-            {
-                Some(class_name.resolve())
-            }
-            _ => None,
-        };
-        match class.as_deref().and_then(|c| self.declared_class_repr(c)) {
-            Some(repr) => Value::str_from(repr),
-            None => Value::str_from("P6opaque"),
-        }
-    }
-
-    /// `Mu.Str` / `Mu.Stringy` for a receiver every other answer declined.
-    // Cost: O(n), n = chars of the rendered string, plus a user `Str` call.
-    pub(crate) fn mu_str_late(&mut self, target: &Value, method: &str) -> Result<Value, RuntimeError> {
-        match target.view() {
-            ValueView::Package(name) => {
-                // A bare type object stringifies to "" with rakudo's
-                // "uninitialized value of type X in string context" warning
-                // (matching `~Int`); a user `.Str`/`.Stringy` dispatched before
-                // reaching here. `.Stringy`'s default implementation is
-                // `self.Str`, so `.Stringy` on a type object with only a user
-                // `.Str` delegates to it; `.Str` never falls back to `.Stringy`.
-                let n = name.resolve();
-                if method == "Stringy" && self.has_user_method(&n, "Str") {
-                    self.call_method_with_values(target.clone(), "Str", vec![])
-                } else {
-                    self.warn_type_object_string_context(&n, false)
-                }
-            }
-            // `Str.Stringy` is `self`: a `Str` subclass answers with the
-            // instance itself even when it declares its own `Str` (#11026).
-            ValueView::Instance { .. }
-                if method == "Stringy" && self.str_subclass_stringy_payload(target).is_some() =>
-            {
-                Ok(target.clone())
-            }
-            // `Method.Str` is `Code.Str`: the name, with the coercion warning.
-            ValueView::Instance { class_name, .. }
-                if crate::sym_in!(class_name, "Method" | "Submethod")
-                    && !self.has_user_method(&class_name.resolve(), "Str") =>
-            {
-                self.code_str(target)
-                    .unwrap_or_else(|| Ok(Value::str(target.to_string_value())))
-            }
-            ValueView::Instance { class_name, .. } => {
-                // Stringy defaults to Str, but Str does not default back to
-                // Stringy. A class that defines only Stringy therefore keeps
-                // Mu.Str's object representation for an explicit `.Str` call;
-                // only the Stringy direction may delegate to the alternate
-                // method.
-                if method == "Stringy" && self.has_user_method(&class_name.resolve(), "Str") {
-                    self.call_method_with_values(target.clone(), "Str", vec![])
-                } else {
-                    Ok(Value::str(target.to_string_value()))
-                }
-            }
-            _ => Ok(Value::str(target.to_string_value())),
-        }
-    }
-
-    /// `Mu.so` / `Mu.not` of an object whose class declares its own `Bool`:
-    /// Rakudo's `so` is `self.Bool`, so the override decides. `None` for any
-    /// other receiver (a value, a class with no `Bool` of its own), which the
-    /// pure `so`/`not` rows answer by the one truthiness rule. A class that
-    /// declares `so`/`not` itself never reaches this: the native entry checks
-    /// for that first.
-    // Cost: O(m) for the method lookup, m = classes in the receiver's MRO,
-    // plus the receiver's `Bool`.
-    pub(crate) fn truth_through_user_bool(
-        &mut self,
-        target: &Value,
-        negate: bool,
-    ) -> Option<Result<Value, RuntimeError>> {
-        let class = match target.view() {
-            ValueView::Instance { class_name, .. } => class_name.resolve(),
-            ValueView::Package(name) => name.resolve(),
-            _ => return None,
-        };
-        match self.resolve_method_with_owner(&class, "Bool", &[]) {
-            Ok(Some(_)) => {}
-            Ok(None) => return None,
-            Err(e) => return Some(Err(e)),
-        }
-        Some(
-            self.eval_truthy_result(target)
-                .map(|truth| Value::truth(truth != negate)),
-        )
     }
 }

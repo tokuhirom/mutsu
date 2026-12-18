@@ -104,7 +104,7 @@ impl Interpreter {
             self.check_eval_undeclared_routines(stmts)?;
             self.check_eval_terms_in_source_order(stmts)?;
         }
-        Self::check_eval_routine_magicals(stmts)?;
+        crate::runtime::eval_routine_magicals::check_eval_routine_magicals(stmts)?;
         crate::rakuast::post_declared::check(stmts, &crate::scope::NameScope::default())?;
         self.check_eval_begin_forward_calls(stmts)?;
         self.check_eval_param_type_constraints(stmts)?;
@@ -346,23 +346,25 @@ impl Interpreter {
         op_assoc: &HashMap<String, String>,
     ) -> Result<Value, RuntimeError> {
         let user_sub_names = self.collect_eval_user_sub_names();
-        let mut user_type_names = self.collect_eval_user_type_names();
         let user_value_term_names = self.collect_eval_user_value_term_names();
         // Parsing and static module probes can reset parser import tables.
-        // Capture the calling unit's names before either step.
-        let mut caller_names = (self.eval_caller_type_names(), self.eval_caller_enum_value_names());
+        // Capture the calling unit's names before either step. The
+        // registry's share one value between EVALs (ADR-22586 D2).
+        let mut scope_type_names = self.eval_caller_scope_type_names();
         // A REPL session's unit does not know the main program's types
         // (`runtime::repl_session_scope`): `Out(...)` is a call there.
         // Nor a module's it has not merged (ADR-11136), which the parse of an
         // ordinary EVAL keeps knowing.
         let session_hidden = self.session_hidden_type_names();
-        if let Some(hidden) = &session_hidden {
+        let (user_type_names, world_names) = if let Some(hidden) = &session_hidden {
             let visible = |name: &String| {
                 !hidden.contains(name.as_str()) && !self.module_name_hidden_here(name)
             };
-            user_type_names.retain(&visible);
-            caller_names.0.retain(&visible);
-        }
+            scope_type_names.retain(&visible);
+            self.eval_world_names_where(visible)
+        } else {
+            self.eval_world_names()
+        };
         // Make module search paths visible to the parser so that `use Foo`
         // inside the EVAL'd code can resolve and register Foo's exported sub
         // names (needed for parenless calls like `use Foo; bar`).
@@ -410,10 +412,14 @@ impl Interpreter {
                 // A refused conversion must not hide the source unit's typed
                 // CHECK-time diagnostic. Valid converted units are checked
                 // after lowering, when imported names have been resolved.
-                let (types, terms) = caller_names;
                 let stmts = match crate::rakuast::frontend::finish_eval_unit(
                     &stmts,
-                    crate::rakuast::frontend::eval_scope(types, terms, op_names),
+                    crate::rakuast::frontend::eval_scope(
+                        world_names,
+                        scope_type_names,
+                        user_value_term_names.clone(),
+                        op_names,
+                    ),
                 ) {
                     Ok(lowered) => lowered,
                     Err(refusal) => {
@@ -469,12 +475,12 @@ impl Interpreter {
             // carries them; the unit gets them where it runs
             // (`run_eval_unit_stmts_body`), as it always did.
             let mut prelude = Vec::new();
-            Self::inject_unit_preludes(
+            crate::runtime::run_prelude::inject_unit_preludes(
                 &crate::runtime::source_code_text::CodeText::from_unit(&stmts),
                 &mut prelude,
             );
             // A prelude type an earlier unit declared is already known.
-            self.drop_declared_prelude_types(&mut prelude);
+            self.types.drop_declared_prelude_types(&mut prelude);
             let judged;
             let to_judge: &[Stmt] = if prelude.is_empty() {
                 &stmts
@@ -495,7 +501,7 @@ impl Interpreter {
                 if undeclared {
                     self.name_check_time_unit(err)
                 } else {
-                    Self::place_undeclared_variable(err, source)
+                    crate::runtime::system_eval_vars::place_undeclared_variable(err, source)
                 }
             })?;
             self.check_eval_static_refutations(&stmts, source)?;
@@ -525,115 +531,8 @@ impl Interpreter {
         result
     }
 
-    /// Marks where the closures `$*CU.add-check-code` queued run: after the
-    /// unit's last CHECK phaser, or at the end of its BEGIN prologue when it
-    /// has none (as the main unit does, `run.rs`), or before the mainline
-    /// when only a `BEGIN` its parse ran queued some. A unit with none of
-    /// these queued nothing.
-    // Cost: O(s), s = statements of the unit.
-    fn insert_run_check_code(stmts: &mut Vec<Stmt>, prologue_len: usize) {
-        let is_check = |stmt: &Stmt| {
-            matches!(
-                stmt,
-                Stmt::Phaser {
-                    kind: crate::ast::PhaserKind::Check,
-                    ..
-                }
-            )
-        };
-        if let Some(last) = stmts.iter().rposition(is_check) {
-            stmts.insert(last + 1, Stmt::RunCheckCode);
-        } else if prologue_len > 0 {
-            stmts.insert(prologue_len + 1, Stmt::RunCheckCode);
-        } else if let Some(last) = stmts.iter().rposition(|stmt| match stmt {
-            Stmt::Phaser {
-                kind: crate::ast::PhaserKind::Begin,
-                ..
-            } => true,
-            // A final `BEGIN { ... }` with no `;` parses as an expression.
-            Stmt::Expr(expr) => {
-                let mut expr = expr;
-                while let crate::ast::Expr::Grouped(inner) = expr {
-                    expr = inner;
-                }
-                matches!(
-                    expr,
-                    crate::ast::Expr::PhaserExpr {
-                        kind: crate::ast::PhaserKind::Begin,
-                        ..
-                    }
-                )
-            }
-            _ => false,
-        }) {
-            // A BEGIN that reads a name the unit does not declare stays in
-            // place (it is not lifted into the prologue) and runs with the
-            // body; what it queued runs right after it.
-            stmts.insert(last + 1, Stmt::RunCheckCode);
-        } else if crate::unit_source_text::has_queued_check_code() {
-            // A `BEGIN` the parse ran queued check code: it runs before the
-            // mainline.
-            stmts.insert(0, Stmt::RunCheckCode);
-        }
-    }
 
-    /// Drop the class and role declarations of the judged copy's prelude that
-    /// the interpreter already holds: judging them again would call the second
-    /// declaration a redeclaration.
-    // Cost: O(a), a = prelude statements.
-    fn drop_declared_prelude_types(&self, prelude: &mut Vec<Stmt>) {
-        prelude.retain(|stmt| match stmt {
-            Stmt::ClassDecl { name, .. } => {
-                let name = name.resolve();
-                !self.has_class(name.strip_prefix("GLOBAL::").unwrap_or(&name))
-            }
-            Stmt::RoleDecl { name, .. } => {
-                let name = name.resolve();
-                !self
-                    .registry()
-                    .roles
-                    .contains_key(name.strip_prefix("GLOBAL::").unwrap_or(&name))
-            }
-            _ => true,
-        });
-    }
 
-    /// Drop the top-level `my` declarations (without an initializer) of a
-    /// rewritten restart, so their uses resolve to the first compile's bindings
-    /// instead of fresh, reset ones (#17676/#17681). Only a plain, un-typed
-    /// `my` is dropped: `our`/`state`/`constant`/`:=`-bound/dynamic/typed
-    /// declarations keep their own handling, and a declaration with an explicit
-    /// initializer runs its initializer (run-time code), writing through to the
-    /// adopted binding.
-    // Cost: O(n), n = top-level statements.
-    pub(super) fn adopt_rewritten_restart_toplevel_decls(stmts: &mut Vec<Stmt>) {
-        stmts.retain(|stmt| {
-            let Stmt::VarDecl {
-                name,
-                is_our,
-                is_state,
-                is_dynamic,
-                has_initializer,
-                constant,
-                bind,
-                type_constraint,
-                ..
-            } = stmt
-            else {
-                return true;
-            };
-            let plain_adoptable = !*is_our
-                && !*is_state
-                && !*is_dynamic
-                && !*has_initializer
-                && constant.is_none()
-                && bind.is_none()
-                && type_constraint.is_none()
-                && !name.starts_with('*');
-            // Keep everything that is not a plain, initializer-less `my`.
-            !plain_adoptable
-        });
-    }
 
     fn run_eval_unit_stmts_body(&mut self, stmts: Vec<Stmt>) -> Result<Value, RuntimeError> {
         // When EVAL is called inside a class body, MethodDecl statements
@@ -647,12 +546,12 @@ impl Interpreter {
         // resolve to that binding in the restart's enclosing frame. BEGIN and
         // CHECK phasers are skipped separately (`CheckPhaserStart`).
         if crate::unit_source_text::active_unit_is_rewritten() {
-            Self::adopt_rewritten_restart_toplevel_decls(&mut stmts);
+            adopt_rewritten_restart_toplevel_decls(&mut stmts);
         }
-        Self::inject_deparse_prelude_for_unit(&mut stmts);
+        crate::runtime::run_prelude_deparse::inject_deparse_prelude_for_unit(&mut stmts);
         // The unit has no source text of its own (it may be a tree): the
         // preludes it needs are asked of the names its tree uses (#16203).
-        Self::inject_unit_preludes(
+        crate::runtime::run_prelude::inject_unit_preludes(
             &crate::runtime::source_code_text::CodeText::from_unit(&stmts),
             &mut stmts,
         );
@@ -676,7 +575,7 @@ impl Interpreter {
         if prologue_len > 0 {
             stmts.insert(prologue_len, Stmt::BeginPrologueEnd);
         }
-        Self::insert_run_check_code(&mut stmts, prologue_len);
+        insert_run_check_code(&mut stmts, prologue_len);
         let end_start = self.control.end_phasers.len();
         self.preregister_eval_end_phasers(&stmts);
         let end_indices: Vec<u32> = self
@@ -763,10 +662,10 @@ impl Interpreter {
         // only stubs the EVAL itself introduces (and leaves unresolved)
         // should error here.
         let eval_pre_stubs: HashSet<String> = self
-            .registry()
+            .types.registry()
             .class_stubs
             .iter()
-            .chain(self.registry().package_stubs.iter())
+            .chain(self.types.registry().package_stubs.iter())
             .cloned()
             .collect();
         // Raku resolves `self!private()` at compile time, so a typo'd
@@ -818,12 +717,12 @@ impl Interpreter {
         {
             // An undeclared bareword is an undeclared routine to rakudo (#20060).
             let name = value.to_string_value();
-            outcome = Err(Self::undeclared_routines_report(vec![
-                self.undeclared_term_entry(&name, 1),
+            outcome = Err(crate::runtime::undeclared_routines::undeclared_routines_report(vec![
+                self.types.undeclared_term_entry(&name, 1),
             ]));
         }
         if outcome.is_ok()
-            && let Err(e) = self.check_unresolved_stubs_excluding(&eval_pre_stubs)
+            && let Err(e) = self.types.check_unresolved_stubs_excluding(&eval_pre_stubs)
         {
             outcome = Err(e);
         }
@@ -854,15 +753,15 @@ impl Interpreter {
         // distinction: the name stays a stub, only its *error* is
         // spent.
         let eval_introduced_stubs: Vec<String> = self
-            .registry()
+            .types.registry()
             .class_stubs
             .iter()
-            .chain(self.registry().package_stubs.iter())
+            .chain(self.types.registry().package_stubs.iter())
             .filter(|n| !eval_pre_stubs.contains(*n))
             .cloned()
             .collect();
         for name in eval_introduced_stubs {
-            self.registry_mut().reported_stub_errors.insert(name);
+            self.types.registry_mut().reported_stub_errors.insert(name);
         }
         // When the last statement is an assignment, the VM pops the
         // value from the stack, so eval_block_value returns Nil/Any.
@@ -929,7 +828,7 @@ impl Interpreter {
     pub(super) fn inject_eval_methods_into_class(&mut self, stmts: Vec<Stmt>) -> Vec<Stmt> {
         // Only applies when current_package is a class being defined
         let class_name = self.current_package();
-        if !self.registry().classes.contains_key(&class_name) {
+        if !self.types.registry().classes.contains_key(&class_name) {
             return stmts;
         }
         let mut remaining = Vec::new();
@@ -992,9 +891,9 @@ impl Interpreter {
                 let owner = crate::symbol::Symbol::intern(&class_name);
                 let method_sym = crate::symbol::Symbol::intern(&resolved_method_name);
                 if *multi {
-                    self.registry_mut().push_user_method(owner, method_sym, def);
+                    self.types.registry_mut().push_user_method(owner, method_sym, def);
                 } else {
-                    self.registry_mut()
+                    self.types.registry_mut()
                         .set_user_methods(owner, method_sym, vec![def]);
                 }
             } else {
@@ -1021,4 +920,116 @@ impl Interpreter {
         }
     }
 
+}
+
+/// Marks where the closures `$*CU.add-check-code` queued run: after the
+/// unit's last CHECK phaser, or at the end of its BEGIN prologue when it
+/// has none (as the main unit does, `run.rs`), or before the mainline
+/// when only a `BEGIN` its parse ran queued some. A unit with none of
+/// these queued nothing.
+// Cost: O(s), s = statements of the unit.
+fn insert_run_check_code(stmts: &mut Vec<Stmt>, prologue_len: usize) {
+    let is_check = |stmt: &Stmt| {
+        matches!(
+            stmt,
+            Stmt::Phaser {
+                kind: crate::ast::PhaserKind::Check,
+                ..
+            }
+        )
+    };
+    if let Some(last) = stmts.iter().rposition(is_check) {
+        stmts.insert(last + 1, Stmt::RunCheckCode);
+    } else if prologue_len > 0 {
+        stmts.insert(prologue_len + 1, Stmt::RunCheckCode);
+    } else if let Some(last) = stmts.iter().rposition(|stmt| match stmt {
+        Stmt::Phaser {
+            kind: crate::ast::PhaserKind::Begin,
+            ..
+        } => true,
+        // A final `BEGIN { ... }` with no `;` parses as an expression.
+        Stmt::Expr(expr) => {
+            let mut expr = expr;
+            while let crate::ast::Expr::Grouped(inner) = expr {
+                expr = inner;
+            }
+            matches!(
+                expr,
+                crate::ast::Expr::PhaserExpr {
+                    kind: crate::ast::PhaserKind::Begin,
+                    ..
+                }
+            )
+        }
+        _ => false,
+    }) {
+        // A BEGIN that reads a name the unit does not declare stays in
+        // place (it is not lifted into the prologue) and runs with the
+        // body; what it queued runs right after it.
+        stmts.insert(last + 1, Stmt::RunCheckCode);
+    } else if crate::unit_source_text::has_queued_check_code() {
+        // A `BEGIN` the parse ran queued check code: it runs before the
+        // mainline.
+        stmts.insert(0, Stmt::RunCheckCode);
+    }
+}
+
+/// Drop the top-level `my` declarations (without an initializer) of a
+/// rewritten restart, so their uses resolve to the first compile's bindings
+/// instead of fresh, reset ones (#17676/#17681). Only a plain, un-typed
+/// `my` is dropped: `our`/`state`/`constant`/`:=`-bound/dynamic/typed
+/// declarations keep their own handling, and a declaration with an explicit
+/// initializer runs its initializer (run-time code), writing through to the
+/// adopted binding.
+// Cost: O(n), n = top-level statements.
+pub(super) fn adopt_rewritten_restart_toplevel_decls(stmts: &mut Vec<Stmt>) {
+    stmts.retain(|stmt| {
+        let Stmt::VarDecl {
+            name,
+            is_our,
+            is_state,
+            is_dynamic,
+            has_initializer,
+            constant,
+            bind,
+            type_constraint,
+            ..
+        } = stmt
+        else {
+            return true;
+        };
+        let plain_adoptable = !*is_our
+            && !*is_state
+            && !*is_dynamic
+            && !*has_initializer
+            && constant.is_none()
+            && bind.is_none()
+            && type_constraint.is_none()
+            && !name.starts_with('*');
+        // Keep everything that is not a plain, initializer-less `my`.
+        !plain_adoptable
+    });
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Drop the class and role declarations of the judged copy's prelude that
+    /// the interpreter already holds: judging them again would call the second
+    /// declaration a redeclaration.
+    // Cost: O(a), a = prelude statements.
+    fn drop_declared_prelude_types(&self, prelude: &mut Vec<Stmt>) {
+        prelude.retain(|stmt| match stmt {
+            Stmt::ClassDecl { name, .. } => {
+                let name = name.resolve();
+                !self.has_class(name.strip_prefix("GLOBAL::").unwrap_or(&name))
+            }
+            Stmt::RoleDecl { name, .. } => {
+                let name = name.resolve();
+                !self
+                    .registry()
+                    .roles
+                    .contains_key(name.strip_prefix("GLOBAL::").unwrap_or(&name))
+            }
+            _ => true,
+        });
+    }
 }

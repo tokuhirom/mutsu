@@ -4,28 +4,8 @@ use crate::value::ValueView;
 const TEST_CALLSITE_LINE_KEY: &str = "__mutsu_test_callsite_line";
 
 impl Interpreter {
-    pub(crate) fn set_pending_call_arg_sources(&mut self, sources: Option<Vec<Option<String>>>) {
-        self.dispatch.call_arg_sources = sources.map(std::sync::Arc::new);
-    }
 
-    /// [`Self::set_pending_call_arg_sources`] for a call site that keeps using
-    /// the names itself: sharing one allocation instead of cloning the vector
-    /// and every name in it.
-    pub(crate) fn set_pending_call_arg_sources_shared(
-        &mut self,
-        sources: Option<std::sync::Arc<Vec<Option<String>>>>,
-    ) {
-        self.dispatch.call_arg_sources = sources;
-    }
 
-    /// Drop the pending call arg-source names without taking them: the shared
-    /// list is released (a refcount decrement), where
-    /// [`crate::runtime::dispatch_state::DispatchState::take_pending_call_arg_sources`] would copy it, every name
-    /// included, whenever the call site's constant still shares it.
-    // Cost: O(1).
-    pub(crate) fn discard_pending_call_arg_sources(&mut self) {
-        self.dispatch.call_arg_sources = None;
-    }
 
     /// Run `f`, user code started on the runtime's own behalf (a Seq
     /// source's `push-all`, a deferred `.map` block), with no call-site
@@ -51,29 +31,10 @@ impl Interpreter {
 
 
 
-    pub(crate) fn pending_call_arg_sources(&self) -> Option<&Vec<Option<String>>> {
-        self.dispatch.call_arg_sources.as_deref()
-    }
 
-    /// The shared container the caller's `index`-th positional argument names,
-    /// when the pending call site passes a plain scalar variable that lives in
-    /// a `ContainerRef` cell (a raw/aliased parameter, a captured lexical), so a
-    /// native method that binds its argument can bind that container rather
-    /// than a copy of its value.
-    // Cost: O(1), one env probe.
-    /// Whether positional argument `index` of the pending call was written as a
-    /// plain scalar variable (`$x`), whose value then reached the callee out of
-    /// that variable's Scalar.
-    // Cost: O(1).
-    pub(crate) fn arg_source_is_scalar_var(&self, index: usize) -> bool {
-        self.pending_call_arg_sources()
-            .and_then(|sources| sources.get(index))
-            .and_then(Option::as_ref)
-            .is_some_and(|name| !name.starts_with(['@', '%', '&']) && !name.contains('='))
-    }
 
     pub(crate) fn container_of_arg_source(&self, index: usize) -> Option<Value> {
-        let name = self.pending_call_arg_sources()?.get(index)?.as_ref()?;
+        let name = self.dispatch.pending_call_arg_sources()?.get(index)?.as_ref()?;
         if name.starts_with(['@', '%', '&']) || name.contains('=') {
             return None;
         }
@@ -118,20 +79,6 @@ impl Interpreter {
             .then(|| name.clone())
     }
 
-    /// A method wrapper (`&m.wrap(-> \SELF, |c { ... })`) is invoked with the
-    /// invocant PREPENDED to the method's arguments, but the pending
-    /// call-site arg-source names were recorded by the call opcode for the
-    /// method's arguments only. Without a shift they are off by one against
-    /// the wrapper's signature, and a sigilless/`is raw`/`is rw` parameter —
-    /// which re-reads its value from the named source variable rather than
-    /// from the argument slot — binds the wrong value: `$obj.m($x, 2)` bound
-    /// the wrapper's `\SELF` to `$x` instead of `$obj` (OO::Monitors' lock
-    /// wrapper then read `$!MONITR-lock` off a Bool).
-    pub(crate) fn shift_arg_sources_for_wrap_invocant(&mut self) {
-        if let Some(sources) = self.dispatch.call_arg_sources.as_mut() {
-            std::sync::Arc::make_mut(sources).insert(0, None);
-        }
-    }
 
     // Cost: O(1). The tag probe comes first: every closure call scans its
     // arguments with this, and a `view()` of a lazy Match argument (a subst
@@ -293,60 +240,11 @@ impl Interpreter {
             .is_ok_and(|def| def.is_some_and(|def| def.is_test_assertion))
     }
 
-    pub(super) fn positional_values(args: &[Value]) -> Vec<&Value> {
-        args.iter()
-            .filter(|v| !matches!(v.view(), ValueView::Pair(_, _)))
-            .collect()
-    }
 
-    pub(super) fn positional_value(args: &[Value], index: usize) -> Option<&Value> {
-        let mut count = 0;
-        for arg in args {
-            if !matches!(arg.view(), ValueView::Pair(_, _)) {
-                if count == index {
-                    return Some(arg);
-                }
-                count += 1;
-            }
-        }
-        None
-    }
 
-    pub(super) fn positional_value_required<'a>(
-        args: &'a [Value],
-        index: usize,
-        message: &str,
-    ) -> Result<&'a Value, RuntimeError> {
-        Self::positional_value(args, index).ok_or_else(|| RuntimeError::new(message.to_string()))
-    }
 
-    pub(super) fn positional_string(args: &[Value], index: usize) -> String {
-        Self::positional_value(args, index)
-            .map(|v| v.to_string_value())
-            .unwrap_or_default()
-    }
 
-    pub(super) fn named_bool(args: &[Value], name: &str) -> bool {
-        for arg in args {
-            if let ValueView::Pair(key, value) = arg.view()
-                && key == name
-            {
-                return value.truthy();
-            }
-        }
-        false
-    }
 
-    pub(super) fn named_value(args: &[Value], name: &str) -> Option<Value> {
-        for arg in args {
-            if let ValueView::Pair(key, value) = arg.view()
-                && key == name
-            {
-                return Some(value.deref_container());
-            }
-        }
-        None
-    }
 
     /// Convert a Failure value into an Err (simulating sink-context behavior).
     /// In Raku, a Failure in sink context throws its wrapped exception.
@@ -379,6 +277,61 @@ impl Interpreter {
         }
         Ok(val)
     }
+}
+
+pub(super) fn positional_values(args: &[Value]) -> Vec<&Value> {
+    args.iter()
+        .filter(|v| !matches!(v.view(), ValueView::Pair(_, _)))
+        .collect()
+}
+
+pub(super) fn positional_value(args: &[Value], index: usize) -> Option<&Value> {
+    let mut count = 0;
+    for arg in args {
+        if !matches!(arg.view(), ValueView::Pair(_, _)) {
+            if count == index {
+                return Some(arg);
+            }
+            count += 1;
+        }
+    }
+    None
+}
+
+pub(super) fn positional_value_required<'a>(
+    args: &'a [Value],
+    index: usize,
+    message: &str,
+) -> Result<&'a Value, RuntimeError> {
+    positional_value(args, index).ok_or_else(|| RuntimeError::new(message.to_string()))
+}
+
+pub(super) fn positional_string(args: &[Value], index: usize) -> String {
+    positional_value(args, index)
+        .map(|v| v.to_string_value())
+        .unwrap_or_default()
+}
+
+pub(super) fn named_bool(args: &[Value], name: &str) -> bool {
+    for arg in args {
+        if let ValueView::Pair(key, value) = arg.view()
+            && key == name
+        {
+            return value.truthy();
+        }
+    }
+    false
+}
+
+pub(super) fn named_value(args: &[Value], name: &str) -> Option<Value> {
+    for arg in args {
+        if let ValueView::Pair(key, value) = arg.view()
+            && key == name
+        {
+            return Some(value.deref_container());
+        }
+    }
+    None
 }
 
 impl crate::runtime::io_state::IoState {
@@ -433,5 +386,66 @@ impl crate::runtime::dispatch_state::DispatchState {
         &self,
     ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
         self.call_arg_sources.clone()
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    pub(crate) fn set_pending_call_arg_sources(&mut self, sources: Option<Vec<Option<String>>>) {
+        self.call_arg_sources = sources.map(std::sync::Arc::new);
+    }
+
+    /// [`Self::set_pending_call_arg_sources`] for a call site that keeps using
+    /// the names itself: sharing one allocation instead of cloning the vector
+    /// and every name in it.
+    pub(crate) fn set_pending_call_arg_sources_shared(
+        &mut self,
+        sources: Option<std::sync::Arc<Vec<Option<String>>>>,
+    ) {
+        self.call_arg_sources = sources;
+    }
+
+    /// Drop the pending call arg-source names without taking them: the shared
+    /// list is released (a refcount decrement), where
+    /// [`crate::runtime::dispatch_state::DispatchState::take_pending_call_arg_sources`] would copy it, every name
+    /// included, whenever the call site's constant still shares it.
+    // Cost: O(1).
+    pub(crate) fn discard_pending_call_arg_sources(&mut self) {
+        self.call_arg_sources = None;
+    }
+
+    pub(crate) fn pending_call_arg_sources(&self) -> Option<&Vec<Option<String>>> {
+        self.call_arg_sources.as_deref()
+    }
+
+    /// The shared container the caller's `index`-th positional argument names,
+    /// when the pending call site passes a plain scalar variable that lives in
+    /// a `ContainerRef` cell (a raw/aliased parameter, a captured lexical), so a
+    /// native method that binds its argument can bind that container rather
+    /// than a copy of its value.
+    // Cost: O(1), one env probe.
+    /// Whether positional argument `index` of the pending call was written as a
+    /// plain scalar variable (`$x`), whose value then reached the callee out of
+    /// that variable's Scalar.
+    // Cost: O(1).
+    pub(crate) fn arg_source_is_scalar_var(&self, index: usize) -> bool {
+        self.pending_call_arg_sources()
+            .and_then(|sources| sources.get(index))
+            .and_then(Option::as_ref)
+            .is_some_and(|name| !name.starts_with(['@', '%', '&']) && !name.contains('='))
+    }
+
+    /// A method wrapper (`&m.wrap(-> \SELF, |c { ... })`) is invoked with the
+    /// invocant PREPENDED to the method's arguments, but the pending
+    /// call-site arg-source names were recorded by the call opcode for the
+    /// method's arguments only. Without a shift they are off by one against
+    /// the wrapper's signature, and a sigilless/`is raw`/`is rw` parameter —
+    /// which re-reads its value from the named source variable rather than
+    /// from the argument slot — binds the wrong value: `$obj.m($x, 2)` bound
+    /// the wrapper's `\SELF` to `$x` instead of `$obj` (OO::Monitors' lock
+    /// wrapper then read `$!MONITR-lock` off a Bool).
+    pub(crate) fn shift_arg_sources_for_wrap_invocant(&mut self) {
+        if let Some(sources) = self.call_arg_sources.as_mut() {
+            std::sync::Arc::make_mut(sources).insert(0, None);
+        }
     }
 }

@@ -14,7 +14,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
             // Shared with the VM's native fast path
             // (`try_native_builtin_construct`).
-            let explicit = Self::named_value(&args, "scheduler");
+            let explicit = crate::runtime::call_helpers::named_value(&args, "scheduler");
             Ok(Value::promise(
                 self.new_bound_promise(Symbol::intern("Promise"), explicit),
             ))
@@ -124,7 +124,7 @@ impl Interpreter {
         _args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
             // Shared single implementation with the VM's native fast path.
-            Ok(Self::build_native_fakescheduler_value())
+            Ok(crate::runtime::methods_object_native_ctors_misc::build_native_fakescheduler_value())
     }
 
     /// `Thread`.

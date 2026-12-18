@@ -19,7 +19,7 @@ impl Interpreter {
                 if let Some(def) = self.resolve_proto_function(&name.resolve()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
-                if let Some(arity) = Self::inferred_operator_arity(&name.resolve()) {
+                if let Some(arity) = crate::runtime::accessors::inferred_operator_arity(&name.resolve()) {
                     let params = (0..arity).map(|i| format!("arg{}", i)).collect();
                     return (params, Vec::new());
                 }
@@ -92,7 +92,7 @@ impl Interpreter {
                 return self.eval_call_on_value(callable, args);
             }
         }
-        let suggestions = self.suggest_routine_names(full_name);
+        let suggestions = self.types.suggest_routine_names(full_name);
         Err(RuntimeError::undeclared_routine_symbols(
             full_name,
             format!("Unknown function: {}", full_name),
@@ -344,44 +344,9 @@ impl Interpreter {
         None
     }
 
-    /// Whether ANY routine has been `.wrap`ped in this program.
-    ///
-    /// ADR-0110 §3.3's run-time guard: a statically linked TRIR call site must
-    /// step aside for a wrapper, and a program that has never wrapped anything
-    /// — every program, almost always — pays one load for the question.
-    #[inline]
-    pub(crate) fn any_routine_wrapped(&self) -> bool {
-        // A scope routine's static prototype carries a wrap its declaration
-        // puts on the routine when it registers (ADR-20879 R1): a body that
-        // would skip the registration (a TRIR chunk inlining the routine)
-        // steps aside too.
-        crate::value::RoutineCell::any_wrapped() || self.dispatch.any_scope_routine_prototype()
-    }
 
 
-    /// The wrap dispatch frame key of `value`, a wrapped routine (0 for
-    /// anything else): [`Self::wrap_frame_id`].
-    // Cost: O(1).
-    pub(crate) fn wrapped_sub_value_id(value: &Value) -> u64 {
-        match Self::unwrap_callable_mixin(value.clone()).view() {
-            ValueView::Sub(data) => Self::wrap_frame_id(&data),
-            _ => 0,
-        }
-    }
 
-    /// What the wrap dispatch frame of routine `data` is keyed by: its `Sub`
-    /// id, or, for a multi family's dispatcher (a fresh `Sub` for each
-    /// `&name` mention), its family cell, tagged in the top bit so it cannot
-    /// meet a `Sub` id.
-    // Cost: O(1).
-    pub(crate) fn wrap_frame_id(data: &crate::value::SubData) -> u64 {
-        if data.env.contains_key("__mutsu_multi_dispatch_name")
-            && crate::runtime::dispatch_state::handle_routine_name(data).is_none()
-        {
-            return (data.routine_cell.key() as u64) | (1 << 63);
-        }
-        data.id
-    }
 
     /// Whether the routine a call spelled `name` reaches currently carries a
     /// wrapper.
@@ -510,17 +475,14 @@ impl Interpreter {
     }
 
     /// The in-place mutation root of the stored `our` variable `key` (see
-    /// [`Self::our_var_pinned_root`]): a package's `our @a`/`our %h` is
+    /// [`crate::runtime::lexical_state::LexicalState::our_var_pinned_root`]): a package's `our @a`/`our %h` is
     /// mutated in place through its stored container, not replaced.
     // Cost: see `our_var_mut_key` and `our_var_pinned_root`.
     pub(crate) fn get_our_var_mut(&mut self, key: &str) -> Option<&mut Value> {
         let real = self.our_var_mut_key(key)?;
-        self.our_var_pinned_root(real)
+        self.lexicals.our_var_pinned_root(real)
     }
 
-    pub(crate) fn our_vars_is_empty(&self) -> bool {
-        self.lexicals.our_table().is_empty()
-    }
 
     pub(crate) fn set_our_var(&mut self, key: String, value: Value) {
         let key = match self.unmerged_our_var_key(&key) {
@@ -554,42 +516,7 @@ impl Interpreter {
 
 
 
-    /// Seeds the HLL symbols mutsu itself relies on: Rakudo's core setting
-    /// reads `nqp::gethllsym("default", "SysConfig")` from a `BEGIN` block in
-    /// several bootstrap-adjacent modules (e.g. `Rakudo::CORE::META`, see
-    /// issue #8775) to get at `.rakudo-build-config`. Real Rakudo installs
-    /// this via `nqp::bindhllsym('default', 'SysConfig', Perl6::SysConfig)`
-    /// during its own compiler bootstrap; mutsu has no such bootstrap phase,
-    /// so it installs the same binding here, once per interpreter
-    /// construction (see the call sites in `runtime_init.rs` /
-    /// `runtime_thread.rs`).
-    pub(crate) fn bootstrap_hll_syms(&mut self) {
-        self.lexicals.set_hll_sym(
-            "default".to_string(),
-            "SysConfig".to_string(),
-            Value::make_instance(Symbol::intern("Perl6::SysConfig"), HashMap::new()),
-        );
-        // Rakudo's compiler binds the frontend it runs on, and distributions
-        // branch on it (`nqp::gethllsym('Raku', 'COMPILER-FRONTEND')`, e.g.
-        // Red's `todo ... if ... eq 'rakuast'`). mutsu's frontend is RakuAST
-        // (ADR-10723), the value Rakudo's default frontend reports.
-        self.lexicals.set_hll_sym(
-            "Raku".to_string(),
-            "COMPILER-FRONTEND".to_string(),
-            Value::str("rakuast".to_string()),
-        );
-    }
 
-    /// Whether any stored `our` variable could be reached under the
-    /// unqualified name `name`. A `false` answer means every
-    /// package-qualified candidate for `name` is guaranteed to miss.
-    ///
-    /// The index is keyed by the unqualified spelling
-    /// ([`crate::qualified::unqualified_part`]: sigil, if any, plus the
-    /// segment after the last `::`), so this interns `name` to ask.
-    pub(crate) fn our_var_unqualified_exists(&self, name: &str) -> bool {
-        self.lexicals.our_table().has_unqualified(Symbol::intern(name))
-    }
 
 
     /// Drop a `state` variable's stored value so the next `StateVarInit`
@@ -680,7 +607,7 @@ impl Interpreter {
         // them grows with what the program runs rather than with what it says,
         // and memoizing would be a table that only ever gets bigger.
         MetaNs::SharedState.owned_key_from_parts(&[
-            &crate::runtime::Interpreter::normalize_state_key(&Self::state_key_display(scoped_key)),
+            &crate::runtime::runtime_class_query::normalize_state_key(&Self::state_key_display(scoped_key)),
         ])
     }
 
@@ -843,42 +770,7 @@ impl Interpreter {
         name == "Array" || name == "List"
     }
 
-    /// The backing store a fresh `is Array`/`is List` subclass instance gets.
-    /// A `List` subclass must be backed by an immutable `List`, not an `Array`,
-    /// so `.push` on one still raises `X::Immutable` as raku does.
-    pub(crate) fn positional_base_storage(&mut self, class_key: &str, items: Vec<Value>) -> Value {
-        if self.class_mro(class_key).iter().any(|n| *n == crate::sym!("Array")) {
-            Value::real_array(items)
-        } else {
-            Value::array(items)
-        }
-    }
 
-    /// `Array.new`'s one-argument rule, applied to an `is Array` subclass's
-    /// constructor arguments.
-    ///
-    /// `Array.new(|c)` slurps with `+@`, so a SINGLE non-itemized Positional
-    /// argument spreads into its elements: `SortedArray.new([3,2,1,4])` is four
-    /// elements, exactly as `Array.new([3,2,1,4])` is. Two arguments keep each
-    /// whole (`Array.new(@a, 3)` is 2 elements), an itemized `$[...]` is one
-    /// value, and `List.new` -- a `**@` slurpy -- never spreads, which is why
-    /// this is gated on `Array` being in the MRO rather than `List`. Same rule
-    /// as `try_native_array_construct`, which the subclass path used to miss.
-    pub(crate) fn positional_new_onearg_spread(
-        &mut self,
-        class_key: &str,
-        args: Vec<Value>,
-    ) -> Vec<Value> {
-        if args.len() != 1 || !self.class_mro(class_key).iter().any(|n| *n == crate::sym!("Array")) {
-            return args;
-        }
-        match args[0].view() {
-            crate::value::ValueView::Array(_, kind) if !kind.is_itemized() => {
-                crate::runtime::utils::value_to_list(&args[0])
-            }
-            _ => args,
-        }
-    }
 
     /// True for the two builtin bases whose subclasses keep their entries in
     /// the instance's `__mutsu_hash_storage` and delegate Associative
@@ -919,7 +811,7 @@ impl Interpreter {
     /// subclass (`Hash` extends `Map`, so its own MRO always contains both)
     /// is backed by an immutable Map — `%m<a> = 1` on it must still raise
     /// like raku's `X::Assignment::RO`, matching how
-    /// [`Self::positional_base_storage`] picks an immutable `List` over a
+    /// [`crate::runtime::type_state::TypeState::positional_base_storage`] picks an immutable `List` over a
     /// mutable `Array` for an `is List`-but-not-`is Array` subclass.
     pub(crate) fn associative_base_storage(&mut self, class_key: &str, args: Vec<Value>) -> Value {
         let mut items = Vec::new();
@@ -946,7 +838,7 @@ impl Interpreter {
             }
         }
         let result = Value::hash(map);
-        if self.class_mro(class_key).iter().any(|n| *n == crate::sym!("Hash")) {
+        if self.types.class_mro(class_key).iter().any(|n| *n == crate::sym!("Hash")) {
             result
         } else {
             self.tag_container_metadata(
@@ -1004,31 +896,10 @@ impl Interpreter {
 
 
 
-    pub(crate) fn is_role(&self, name: &str) -> bool {
-        self.registry().roles.contains_key(name)
-    }
-
-    pub(crate) fn push_method_class(&mut self, class_name: &str) {
-        self.push_method_class_sym(crate::symbol::Symbol::intern(class_name), None);
-    }
-
-    /// [`Self::push_method_class`] for a caller that already holds the owner's
-    /// interned name, and possibly its role-ness (`None` leaves it to be asked
-    /// lazily by the first attribute access that needs it).
-    pub(crate) fn push_method_class_sym(
-        &mut self,
-        class_name: crate::symbol::Symbol,
-        is_role: Option<bool>,
-    ) {
-        self.types
-            .method_class_stack
-            .push(super::MethodClassFrame::new(class_name, is_role));
-    }
 
 
-    pub(crate) fn pop_method_class(&mut self) {
-        self.types.method_class_stack.pop();
-    }
+
+
 
 
     /// The package a closure created right now is lexically inside. A closure
@@ -1083,7 +954,7 @@ impl Interpreter {
             // the closure must see (Pakku::Command::Config, mutsu#14870).
             if f.is_method
                 && let Some(role) = f.lexical_package
-                && self.registry().roles.contains_key(role.as_str())
+                && self.types.registry().roles.contains_key(role.as_str())
                 && !self
                     .types
                     .method_class_stack
@@ -1109,38 +980,8 @@ impl Interpreter {
     }
 
 
-    /// Borrowing form of [`crate::runtime::type_state::TypeState::method_class_stack_top`]. The attribute cell-key
-    /// resolution consults this on every `$!x` read, where the owned clone was a
-    /// per-access heap allocation.
-    pub(crate) fn method_class_stack_top_str(&self) -> Option<&'static str> {
-        self.types
-            .method_class_stack
-            .last()
-            .map(|f| f.name.as_str())
-    }
 
-    /// The running method's owner as an interned symbol.
-    pub(crate) fn method_class_stack_top_sym(&self) -> Option<crate::symbol::Symbol> {
-        self.types.method_class_stack.last().map(|f| f.name)
-    }
 
-    /// Whether the running method's owner is a role, memoized on the frame so
-    /// the per-access attribute paths do not take the registry lock per read.
-    // Cost: O(1) after the frame's first ask; the first ask is one registry probe.
-    pub(crate) fn method_class_top_is_role(&self) -> bool {
-        let Some(frame) = self.types.method_class_stack.last() else {
-            return false;
-        };
-        match frame.is_role.get() {
-            1 => false,
-            2 => true,
-            _ => {
-                let answer = self.is_role(frame.name.as_str());
-                frame.is_role.set(if answer { 2 } else { 1 });
-                answer
-            }
-        }
-    }
 
 
     /// Set up a method dispatch frame for nextsame/callsame support.
@@ -1173,11 +1014,11 @@ impl Interpreter {
         {
             return c;
         }
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let mut count = 0usize;
         'outer: for cn in mro.iter() {
             let is_ancestor = cn.as_str() != class_name;
-            let registry = self.registry();
+            let registry = self.types.registry();
             let overloads =
                 registry.get_method_overloads_with_role_fallback(cn.as_str(), method_name);
             if let Some(overloads) = overloads {
@@ -1218,7 +1059,7 @@ impl Interpreter {
         // A name some loaded compunit kept private resolves differently
         // depending on which unit is asking, and this cache is keyed by
         // (package, name) only — never cache such a name's winner.
-        if self.is_unit_scoped_routine_name(name) {
+        if self.module.is_unit_scoped_routine_name(name) {
             return false;
         }
         let generation = self.caches.fn_resolve_gen;
@@ -1352,40 +1193,18 @@ impl Interpreter {
     /// registry-level `has_metamodel_how_classes` flag so programs that never
     /// declare a HOW subclass pay a single bool read per method dispatch.
     pub(crate) fn is_metamodel_how_class(&self, class_name: &str) -> bool {
-        let reg = self.registry();
+        let reg = self.types.registry();
         if !reg.has_metamodel_how_classes {
             return false;
         }
         reg.classes.get(class_name).is_some_and(|cd| {
             cd.mro
                 .iter()
-                .any(|c| Self::is_metamodel_class_name(c.as_str()))
-                || cd.parents.iter().any(|c| Self::is_metamodel_class_name(c))
+                .any(|c| is_metamodel_class_name(c.as_str()))
+                || cd.parents.iter().any(|c| is_metamodel_class_name(c))
         })
     }
 
-    /// Name of a builtin metamodel class a user HOW can inherit from.
-    pub(crate) fn is_metamodel_class_name(name: &str) -> bool {
-        matches!(
-            name,
-            "Metamodel::ClassHOW"
-                | "Metamodel::GrammarHOW"
-                // A role metaclass is subclassed by exactly the same protocol
-                // (`class BundleHOW is Metamodel::ParametricRoleHOW { method
-                // new_type(|) { ... callsame ... } }` — Test::Async), so its
-                // subclasses need the metamodel dispatch frame too or
-                // `callsame` cannot reach the native metamethod.
-                | "Metamodel::ParametricRoleHOW"
-                // A subset metaclass too: `callwith`/`nextwith` from a
-                // `new_type` override reaches the native subset-minting
-                // `new_type` (#16347).
-                | "Metamodel::SubsetHOW"
-                | "Perl6::Metamodel::SubsetHOW"
-                | "Perl6::Metamodel::ClassHOW"
-                | "Perl6::Metamodel::GrammarHOW"
-                | "Perl6::Metamodel::ParametricRoleHOW"
-        )
-    }
 
     /// Push the samewith context for a method dispatch, plus a metamodel
     /// dispatch context when the receiver is a user-defined HOW class (so
@@ -1477,7 +1296,7 @@ impl Interpreter {
         invocant: &Value,
         matched_winner: Option<(Symbol, u64)>,
     ) -> Result<Vec<(Symbol, std::sync::Arc<super::MethodDef>)>, RuntimeError> {
-        let role_bindings = self.registry().get_role_param_bindings(receiver_class);
+        let role_bindings = self.types.registry().get_role_param_bindings(receiver_class);
         let expansion = self.deferral_expansion_shared(receiver_class, method_name);
         let mut all_candidates: Vec<(Symbol, std::sync::Arc<super::MethodDef>)> = Vec::new();
         for (owner, def) in expansion.iter() {
@@ -1490,7 +1309,7 @@ impl Interpreter {
                 || matched_winner.is_some_and(|(matched_owner, fp)| {
                     owner == matched_owner && self.caches.method_def_fingerprint(def) == fp
                 })
-                || self.deferral_match_runs_predicate(def)
+                || self.types.deferral_match_runs_predicate(def)
                 || self.method_args_match_for_invocant(
                     receiver_class,
                     def,
@@ -1527,7 +1346,7 @@ impl Interpreter {
         // `<=1` guard: a submethod is never inherited, so a single visible
         // candidate can never produce a deferral tail.
         if (chosen_def.is_my || chosen_def.is_submethod)
-            && self.count_visible_method_candidates(receiver_class, method_name) <= 1
+            && self.types.count_visible_method_candidates(receiver_class, method_name) <= 1
         {
             return Ok(Vec::new());
         }
@@ -1557,7 +1376,7 @@ impl Interpreter {
                 skipped = true;
                 continue;
             }
-            if self.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
+            if self.types.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
                 continue;
             }
             remaining.push(super::DeferralEntry::Candidate {
@@ -1620,7 +1439,7 @@ impl Interpreter {
         // `Candidate` advance legs in `dispatch_next_candidate` restore this
         // so an `is rw`/sigilless param anywhere in the chain still binds to
         // the true call-site variable (`t/wrap-invocant-arg-source.t`).
-        let arg_sources = self.pending_call_arg_sources().cloned();
+        let arg_sources = self.dispatch.pending_call_arg_sources().cloned();
         // Below-outermost wrappers, in call order (second-outermost first,
         // innermost/oldest last) — the outermost is invoked directly by the
         // caller, mirroring today's "outermost runs, the rest are remaining"
@@ -1658,119 +1477,12 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Push the callsame frame for a wrapped auto-generated attribute
-    /// accessor. Accessors are represented by registry metadata rather than a
-    /// `MethodDef`, so they need a dedicated terminal entry after the ordinary
-    /// wrapper entries. The frame shape otherwise matches
-    /// [`Self::push_wrapped_method_dispatch_frame`].
-    ///
-    /// `terminal` is that trailing `DeferralEntry::Accessor` entry.
-    pub(crate) fn push_wrapped_accessor_dispatch_frame(
-        &mut self,
-        receiver_class: &str,
-        args: &[Value],
-        invocant: Value,
-        chain: &[(u64, Value)],
-        terminal: super::DeferralEntry,
-    ) {
-        let arg_sources = self.pending_call_arg_sources().cloned();
-        let mut remaining: Vec<super::DeferralEntry> = Vec::with_capacity(chain.len());
-        for i in (0..chain.len() - 1).rev() {
-            remaining.push(super::DeferralEntry::Wrapper(chain[i].1.clone()));
-        }
-        remaining.push(terminal);
-        let dispatch_token = self.dispatch.next_dispatch_token();
-        self.dispatch
-            .method_dispatch_stack
-            .push(super::MethodDispatchFrame {
-                receiver_class: receiver_class.to_string(),
-                invocant,
-                args: args.to_vec(),
-                remaining,
-                rw_params: Vec::new(),
-                dispatch_token,
-                arg_sources,
-                in_wrapper: true,
-                lazy_tail: None,
-                exhausted_falls_through: false,
-            });
-        self.dispatch.capture_handoff = Some(dispatch_token);
-    }
-
-    pub(crate) fn has_any_wrap_chains(&self) -> bool {
-        self.registry().has_any_method_wrap_chains()
-    }
-
-    pub(crate) fn push_wrap_dispatch_frame(&mut self, mut frame: super::WrapDispatchFrame) {
-        // ADR-0019 E9b-2: method wraps moved to `MethodDispatchFrame::remaining`
-        // (`DeferralEntry::Wrapper`) — this stack now carries SUB wraps only,
-        // whose `sub_id` is always a real (non-zero) sub id.
-        debug_assert!(
-            frame.sub_id != 0,
-            "ADR-0019 E9b-2: WrapDispatchFrame is sub-only; sub_id == 0 was the retired method-wrap sentinel"
-        );
-        frame.dispatch_token = self.dispatch.next_dispatch_token();
-        self.dispatch.wrap_dispatch_stack.push(frame);
-    }
 
 
-    /// Get method-level wrap chain for a specific candidate.
-    pub(crate) fn get_method_wrap_chain(
-        &self,
-        class_name: &str,
-        method_name: &str,
-        candidate_idx: usize,
-    ) -> Option<Vec<(u64, Value)>> {
-        self.registry()
-            .method_wrap_chain(class_name, method_name, candidate_idx)
-    }
 
-    /// Find the candidate index for a method definition in its class.
-    pub(crate) fn find_method_candidate_index(
-        &self,
-        class_name: &str,
-        method_name: &str,
-        method_def: &super::MethodDef,
-    ) -> Option<usize> {
-        // No user-code re-entry here, so a let-bound guard is safe.
-        let registry = self.registry();
-        let defs = registry.user_method_overloads(class_name, method_name)?;
-        // Fast path: a resolved MethodDef is a clone of a registry entry, so
-        // its body Arc points at the same allocation — pointer identity finds
-        // the candidate without traversing any AST. The structural-fingerprint
-        // scan below (which Debug-traverses every candidate's whole body)
-        // remains only as a fallback for defs rebuilt with a fresh body Arc
-        // (e.g. on-demand recompilation).
-        if let Some(idx) = defs
-            .iter()
-            .position(|d| std::sync::Arc::ptr_eq(&d.body, &method_def.body))
-        {
-            return Some(idx);
-        }
-        let target_fp = crate::ast::function_body_fingerprint(
-            &method_def.params,
-            &method_def.param_defs,
-            &method_def.body,
-        );
-        defs.iter().position(|d| {
-            crate::ast::function_body_fingerprint(&d.params, &d.param_defs, &d.body) == target_fp
-        })
-    }
 
-    /// Pop the samewith context pushed by push_method_dispatch_frame /
-    /// push_method_samewith_context.
-    /// Must always be called after push_method_dispatch_frame, regardless of its return value.
-    pub(crate) fn pop_method_samewith_context(&mut self) {
-        if self
-            .dispatch
-            .metamodel_dispatch_stack
-            .last()
-            .is_some_and(|(depth, ..)| *depth == self.dispatch.samewith_context_stack.len())
-        {
-            self.dispatch.metamodel_dispatch_stack.pop();
-        }
-        self.dispatch.pop_samewith_context();
-    }
+
+
 
     /// Push a multi dispatch frame for callsame/nextsame/callwith/nextwith support.
     /// Returns true if a frame was pushed (i.e. there are remaining candidates).
@@ -1894,56 +1606,59 @@ impl Interpreter {
     }
 
 
-    /// Push a samewith context (ADR-0019 E9c-1: the single push/pop helper
-    /// pair every call site funnels through, so `samewith_context_stack`'s
-    /// `args` can never desync from `name`/`invocant` the way the former
-    /// separate `samewith_call_args_stack` could). `args` is `None` when the
-    /// caller has no original-args carrier to attach (a plain sub/proto
-    /// samewith context, or a captured `gather`-body re-push) —
-    /// `push_method_samewith_context` is the sole caller that passes
-    /// `Some(..)`. Always pair with `pop_samewith_context`.
-    pub(crate) fn push_samewith_context(
-        &mut self,
-        name: &str,
-        invocant: Option<Value>,
-        args: Option<Vec<Value>>,
-    ) {
-        self.dispatch.push_samewith_context_named(
-            std::borrow::Cow::Owned(name.to_string()),
-            invocant,
-            args.map(std::sync::Arc::from),
-        );
+
+
+
+
+
+
+}
+
+/// The wrap dispatch frame key of `value`, a wrapped routine (0 for
+/// anything else): [`wrap_frame_id`].
+// Cost: O(1).
+pub(crate) fn wrapped_sub_value_id(value: &Value) -> u64 {
+    match crate::runtime::Interpreter::unwrap_callable_mixin(value.clone()).view() {
+        ValueView::Sub(data) => wrap_frame_id(&data),
+        _ => 0,
     }
+}
 
-
-
-
-    pub(crate) fn class_composed_roles(&self, class_name: &str) -> Option<Vec<String>> {
-        self.registry()
-            .class_composed_roles
-            .get(class_name)
-            .cloned()
+/// What the wrap dispatch frame of routine `data` is keyed by: its `Sub`
+/// id, or, for a multi family's dispatcher (a fresh `Sub` for each
+/// `&name` mention), its family cell, tagged in the top bit so it cannot
+/// meet a `Sub` id.
+// Cost: O(1).
+pub(crate) fn wrap_frame_id(data: &crate::value::SubData) -> u64 {
+    if data.env.contains_key("__mutsu_multi_dispatch_name")
+        && crate::runtime::dispatch_state::handle_routine_name(data).is_none()
+    {
+        return (data.routine_cell.key() as u64) | (1 << 63);
     }
+    data.id
+}
 
-    pub(crate) fn get_role_def(&self, role_name: &str) -> Option<super::RoleDef> {
-        if let Some(def) = self.registry().roles.get(role_name) {
-            return Some(super::RoleDef::clone(def));
-        }
-        // An individual candidate's declaration-site key (`R\0<role-id>`, see
-        // `types/role_candidate.rs`) resolves to its group's definition.
-        let (group, _) = self.role_candidate_group(role_name)?;
-        self.registry().roles.get(&group).map(|r| super::RoleDef::clone(r))
-    }
-
-    pub(crate) fn class_role_param_bindings(
-        &self,
-        class_name: &str,
-    ) -> Option<rustc_hash::FxHashMap<String, Value>> {
-        self.registry()
-            .class_role_param_bindings
-            .get(class_name)
-            .cloned()
-    }
+/// Name of a builtin metamodel class a user HOW can inherit from.
+pub(crate) fn is_metamodel_class_name(name: &str) -> bool {
+    matches!(
+        name,
+        "Metamodel::ClassHOW"
+            | "Metamodel::GrammarHOW"
+            // A role metaclass is subclassed by exactly the same protocol
+            // (`class BundleHOW is Metamodel::ParametricRoleHOW { method
+            // new_type(|) { ... callsame ... } }` — Test::Async), so its
+            // subclasses need the metamodel dispatch frame too or
+            // `callsame` cannot reach the native metamethod.
+            | "Metamodel::ParametricRoleHOW"
+            // A subset metaclass too: `callwith`/`nextwith` from a
+            // `new_type` override reaches the native subset-minting
+            // `new_type` (#16347).
+            | "Metamodel::SubsetHOW"
+            | "Perl6::Metamodel::SubsetHOW"
+            | "Perl6::Metamodel::ClassHOW"
+            | "Perl6::Metamodel::GrammarHOW"
+            | "Perl6::Metamodel::ParametricRoleHOW"
+    )
 }
 
 impl crate::runtime::control_state::ControlState {
@@ -2019,7 +1734,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
 }
 
 impl crate::runtime::type_state::TypeState {
-    /// [`Interpreter::push_method_class`] for a call a reflection handle authorizes:
+    /// [`crate::runtime::type_state::TypeState::push_method_class`] for a call a reflection handle authorizes:
     /// the private-method trust check sees `class_name` as the caller.
     pub(crate) fn push_method_class_authorizing_private(&mut self, class_name: &str) {
         self.method_class_stack
@@ -2141,7 +1856,7 @@ impl crate::runtime::dispatch_state::DispatchState {
     /// static prototype (ADR-20879 R1).
     ///
     /// The routine-entry TRIR doors ask this instead of
-    /// [`Interpreter::any_routine_wrapped`]: the routine they enter was resolved by
+    /// [`crate::runtime::dispatch_state::DispatchState::any_routine_wrapped`]: the routine they enter was resolved by
     /// a path that already sent a wrapped callee to its chain (the name-keyed
     /// caches never hold one, and a wrap retires them), and each call the
     /// chunk makes checks its own callee by name. What that cannot see is a
@@ -2174,7 +1889,7 @@ impl crate::runtime::dispatch_state::DispatchState {
         self.multi_dispatch_stack.pop();
     }
 
-    /// [`Interpreter::push_samewith_context`] with the name already owned or
+    /// [`crate::runtime::dispatch_state::DispatchState::push_samewith_context`] with the name already owned or
     /// borrowed from an interned symbol, so a caller holding a `Symbol` pays
     /// no allocation for it.
     // Cost: O(1).
@@ -2211,6 +1926,323 @@ impl crate::runtime::dispatch_state::DispatchState {
     /// Pop a samewith context.
     pub(crate) fn pop_samewith_context(&mut self) {
         self.samewith_context_stack.pop();
+    }
+}
+
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Whether ANY routine has been `.wrap`ped in this program.
+    ///
+    /// ADR-0110 §3.3's run-time guard: a statically linked TRIR call site must
+    /// step aside for a wrapper, and a program that has never wrapped anything
+    /// — every program, almost always — pays one load for the question.
+    #[inline]
+    pub(crate) fn any_routine_wrapped(&self) -> bool {
+        // A scope routine's static prototype carries a wrap its declaration
+        // puts on the routine when it registers (ADR-20879 R1): a body that
+        // would skip the registration (a TRIR chunk inlining the routine)
+        // steps aside too.
+        crate::value::RoutineCell::any_wrapped() || self.any_scope_routine_prototype()
+    }
+
+    /// Push the callsame frame for a wrapped auto-generated attribute
+    /// accessor. Accessors are represented by registry metadata rather than a
+    /// `MethodDef`, so they need a dedicated terminal entry after the ordinary
+    /// wrapper entries. The frame shape otherwise matches
+    /// [`crate::runtime::Interpreter::push_wrapped_method_dispatch_frame`].
+    ///
+    /// `terminal` is that trailing `DeferralEntry::Accessor` entry.
+    pub(crate) fn push_wrapped_accessor_dispatch_frame(
+        &mut self,
+        receiver_class: &str,
+        args: &[Value],
+        invocant: Value,
+        chain: &[(u64, Value)],
+        terminal: super::DeferralEntry,
+    ) {
+        let arg_sources = self.pending_call_arg_sources().cloned();
+        let mut remaining: Vec<super::DeferralEntry> = Vec::with_capacity(chain.len());
+        for i in (0..chain.len() - 1).rev() {
+            remaining.push(super::DeferralEntry::Wrapper(chain[i].1.clone()));
+        }
+        remaining.push(terminal);
+        let dispatch_token = self.next_dispatch_token();
+        self
+            .method_dispatch_stack
+            .push(super::MethodDispatchFrame {
+                receiver_class: receiver_class.to_string(),
+                invocant,
+                args: args.to_vec(),
+                remaining,
+                rw_params: Vec::new(),
+                dispatch_token,
+                arg_sources,
+                in_wrapper: true,
+                lazy_tail: None,
+                exhausted_falls_through: false,
+            });
+        self.capture_handoff = Some(dispatch_token);
+    }
+
+    pub(crate) fn push_wrap_dispatch_frame(&mut self, mut frame: super::WrapDispatchFrame) {
+        // ADR-0019 E9b-2: method wraps moved to `MethodDispatchFrame::remaining`
+        // (`DeferralEntry::Wrapper`) — this stack now carries SUB wraps only,
+        // whose `sub_id` is always a real (non-zero) sub id.
+        debug_assert!(
+            frame.sub_id != 0,
+            "ADR-0019 E9b-2: WrapDispatchFrame is sub-only; sub_id == 0 was the retired method-wrap sentinel"
+        );
+        frame.dispatch_token = self.next_dispatch_token();
+        self.wrap_dispatch_stack.push(frame);
+    }
+
+    /// Pop the samewith context pushed by push_method_dispatch_frame /
+    /// push_method_samewith_context.
+    /// Must always be called after push_method_dispatch_frame, regardless of its return value.
+    pub(crate) fn pop_method_samewith_context(&mut self) {
+        if self
+            .metamodel_dispatch_stack
+            .last()
+            .is_some_and(|(depth, ..)| *depth == self.samewith_context_stack.len())
+        {
+            self.metamodel_dispatch_stack.pop();
+        }
+        self.pop_samewith_context();
+    }
+
+    /// Push a samewith context (ADR-0019 E9c-1: the single push/pop helper
+    /// pair every call site funnels through, so `samewith_context_stack`'s
+    /// `args` can never desync from `name`/`invocant` the way the former
+    /// separate `samewith_call_args_stack` could). `args` is `None` when the
+    /// caller has no original-args carrier to attach (a plain sub/proto
+    /// samewith context, or a captured `gather`-body re-push) —
+    /// `push_method_samewith_context` is the sole caller that passes
+    /// `Some(..)`. Always pair with `pop_samewith_context`.
+    pub(crate) fn push_samewith_context(
+        &mut self,
+        name: &str,
+        invocant: Option<Value>,
+        args: Option<Vec<Value>>,
+    ) {
+        self.push_samewith_context_named(
+            std::borrow::Cow::Owned(name.to_string()),
+            invocant,
+            args.map(std::sync::Arc::from),
+        );
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    pub(crate) fn our_vars_is_empty(&self) -> bool {
+        self.our_table().is_empty()
+    }
+
+    /// Seeds the HLL symbols mutsu itself relies on: Rakudo's core setting
+    /// reads `nqp::gethllsym("default", "SysConfig")` from a `BEGIN` block in
+    /// several bootstrap-adjacent modules (e.g. `Rakudo::CORE::META`, see
+    /// issue #8775) to get at `.rakudo-build-config`. Real Rakudo installs
+    /// this via `nqp::bindhllsym('default', 'SysConfig', Perl6::SysConfig)`
+    /// during its own compiler bootstrap; mutsu has no such bootstrap phase,
+    /// so it installs the same binding here, once per interpreter
+    /// construction (see the call sites in `runtime_init.rs` /
+    /// `runtime_thread.rs`).
+    pub(crate) fn bootstrap_hll_syms(&mut self) {
+        self.set_hll_sym(
+            "default".to_string(),
+            "SysConfig".to_string(),
+            Value::make_instance(Symbol::intern("Perl6::SysConfig"), HashMap::new()),
+        );
+        // Rakudo's compiler binds the frontend it runs on, and distributions
+        // branch on it (`nqp::gethllsym('Raku', 'COMPILER-FRONTEND')`, e.g.
+        // Red's `todo ... if ... eq 'rakuast'`). mutsu's frontend is RakuAST
+        // (ADR-10723), the value Rakudo's default frontend reports.
+        self.set_hll_sym(
+            "Raku".to_string(),
+            "COMPILER-FRONTEND".to_string(),
+            Value::str("rakuast".to_string()),
+        );
+    }
+
+    /// Whether any stored `our` variable could be reached under the
+    /// unqualified name `name`. A `false` answer means every
+    /// package-qualified candidate for `name` is guaranteed to miss.
+    ///
+    /// The index is keyed by the unqualified spelling
+    /// ([`crate::qualified::unqualified_part`]: sigil, if any, plus the
+    /// segment after the last `::`), so this interns `name` to ask.
+    pub(crate) fn our_var_unqualified_exists(&self, name: &str) -> bool {
+        self.our_table().has_unqualified(Symbol::intern(name))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The backing store a fresh `is Array`/`is List` subclass instance gets.
+    /// A `List` subclass must be backed by an immutable `List`, not an `Array`,
+    /// so `.push` on one still raises `X::Immutable` as raku does.
+    pub(crate) fn positional_base_storage(&mut self, class_key: &str, items: Vec<Value>) -> Value {
+        if self.class_mro(class_key).iter().any(|n| *n == crate::sym!("Array")) {
+            Value::real_array(items)
+        } else {
+            Value::array(items)
+        }
+    }
+
+    /// `Array.new`'s one-argument rule, applied to an `is Array` subclass's
+    /// constructor arguments.
+    ///
+    /// `Array.new(|c)` slurps with `+@`, so a SINGLE non-itemized Positional
+    /// argument spreads into its elements: `SortedArray.new([3,2,1,4])` is four
+    /// elements, exactly as `Array.new([3,2,1,4])` is. Two arguments keep each
+    /// whole (`Array.new(@a, 3)` is 2 elements), an itemized `$[...]` is one
+    /// value, and `List.new` -- a `**@` slurpy -- never spreads, which is why
+    /// this is gated on `Array` being in the MRO rather than `List`. Same rule
+    /// as `try_native_array_construct`, which the subclass path used to miss.
+    pub(crate) fn positional_new_onearg_spread(
+        &mut self,
+        class_key: &str,
+        args: Vec<Value>,
+    ) -> Vec<Value> {
+        if args.len() != 1 || !self.class_mro(class_key).iter().any(|n| *n == crate::sym!("Array")) {
+            return args;
+        }
+        match args[0].view() {
+            crate::value::ValueView::Array(_, kind) if !kind.is_itemized() => {
+                crate::runtime::utils::value_to_list(&args[0])
+            }
+            _ => args,
+        }
+    }
+
+    pub(crate) fn is_role(&self, name: &str) -> bool {
+        self.registry().roles.contains_key(name)
+    }
+
+    pub(crate) fn push_method_class(&mut self, class_name: &str) {
+        self.push_method_class_sym(crate::symbol::Symbol::intern(class_name), None);
+    }
+
+    /// [`Self::push_method_class`] for a caller that already holds the owner's
+    /// interned name, and possibly its role-ness (`None` leaves it to be asked
+    /// lazily by the first attribute access that needs it).
+    pub(crate) fn push_method_class_sym(
+        &mut self,
+        class_name: crate::symbol::Symbol,
+        is_role: Option<bool>,
+    ) {
+        self
+            .method_class_stack
+            .push(super::MethodClassFrame::new(class_name, is_role));
+    }
+
+    pub(crate) fn pop_method_class(&mut self) {
+        self.method_class_stack.pop();
+    }
+
+    /// Borrowing form of [`crate::runtime::type_state::TypeState::method_class_stack_top`]. The attribute cell-key
+    /// resolution consults this on every `$!x` read, where the owned clone was a
+    /// per-access heap allocation.
+    pub(crate) fn method_class_stack_top_str(&self) -> Option<&'static str> {
+        self
+            .method_class_stack
+            .last()
+            .map(|f| f.name.as_str())
+    }
+
+    /// The running method's owner as an interned symbol.
+    pub(crate) fn method_class_stack_top_sym(&self) -> Option<crate::symbol::Symbol> {
+        self.method_class_stack.last().map(|f| f.name)
+    }
+
+    /// Whether the running method's owner is a role, memoized on the frame so
+    /// the per-access attribute paths do not take the registry lock per read.
+    // Cost: O(1) after the frame's first ask; the first ask is one registry probe.
+    pub(crate) fn method_class_top_is_role(&self) -> bool {
+        let Some(frame) = self.method_class_stack.last() else {
+            return false;
+        };
+        match frame.is_role.get() {
+            1 => false,
+            2 => true,
+            _ => {
+                let answer = self.is_role(frame.name.as_str());
+                frame.is_role.set(if answer { 2 } else { 1 });
+                answer
+            }
+        }
+    }
+
+    pub(crate) fn has_any_wrap_chains(&self) -> bool {
+        self.registry().has_any_method_wrap_chains()
+    }
+
+    /// Get method-level wrap chain for a specific candidate.
+    pub(crate) fn get_method_wrap_chain(
+        &self,
+        class_name: &str,
+        method_name: &str,
+        candidate_idx: usize,
+    ) -> Option<Vec<(u64, Value)>> {
+        self.registry()
+            .method_wrap_chain(class_name, method_name, candidate_idx)
+    }
+
+    /// Find the candidate index for a method definition in its class.
+    pub(crate) fn find_method_candidate_index(
+        &self,
+        class_name: &str,
+        method_name: &str,
+        method_def: &super::MethodDef,
+    ) -> Option<usize> {
+        // No user-code re-entry here, so a let-bound guard is safe.
+        let registry = self.registry();
+        let defs = registry.user_method_overloads(class_name, method_name)?;
+        // Fast path: a resolved MethodDef is a clone of a registry entry, so
+        // its body Arc points at the same allocation — pointer identity finds
+        // the candidate without traversing any AST. The structural-fingerprint
+        // scan below (which Debug-traverses every candidate's whole body)
+        // remains only as a fallback for defs rebuilt with a fresh body Arc
+        // (e.g. on-demand recompilation).
+        if let Some(idx) = defs
+            .iter()
+            .position(|d| std::sync::Arc::ptr_eq(&d.body, &method_def.body))
+        {
+            return Some(idx);
+        }
+        let target_fp = crate::ast::function_body_fingerprint(
+            &method_def.params,
+            &method_def.param_defs,
+            &method_def.body,
+        );
+        defs.iter().position(|d| {
+            crate::ast::function_body_fingerprint(&d.params, &d.param_defs, &d.body) == target_fp
+        })
+    }
+
+    pub(crate) fn class_composed_roles(&self, class_name: &str) -> Option<Vec<String>> {
+        self.registry()
+            .class_composed_roles
+            .get(class_name)
+            .cloned()
+    }
+
+    pub(crate) fn get_role_def(&self, role_name: &str) -> Option<super::RoleDef> {
+        if let Some(def) = self.registry().roles.get(role_name) {
+            return Some(super::RoleDef::clone(def));
+        }
+        // An individual candidate's declaration-site key (`R\0<role-id>`, see
+        // `types/role_candidate.rs`) resolves to its group's definition.
+        let (group, _) = self.role_candidate_group(role_name)?;
+        self.registry().roles.get(&group).map(|r| super::RoleDef::clone(r))
+    }
+
+    pub(crate) fn class_role_param_bindings(
+        &self,
+        class_name: &str,
+    ) -> Option<rustc_hash::FxHashMap<String, Value>> {
+        self.registry()
+            .class_role_param_bindings
+            .get(class_name)
+            .cloned()
     }
 }
 

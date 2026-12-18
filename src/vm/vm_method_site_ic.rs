@@ -206,8 +206,8 @@ impl Interpreter {
             // check stays on the full path for it.
             return;
         }
-        let method_generation = self.registry().method_generation;
-        let write_generation = self.registry_write_generation();
+        let method_generation = self.types.registry().method_generation;
+        let write_generation = self.types.registry_write_generation();
         if self.caches.method_site_ic_generation != method_generation
             || self.caches.method_site_ic.len() >= METHOD_SITE_IC_CAPACITY
         {
@@ -305,7 +305,7 @@ impl Interpreter {
         };
         if !self.plain_method_lane_class_eligible(class_name)
             || !self.method_site_ic_gates_clear()
-            || self.registry().method_sym_ever_wrapped(method)
+            || self.types.registry().method_sym_ever_wrapped(method)
         {
             self.caches.method_site_ic_site = None;
             return;
@@ -375,7 +375,10 @@ impl Interpreter {
                 None
             }
             MethodSiteIcAction::Plan { arg_keys, plan } => {
-                if !self.method_site_ic_plan_current(method, write_generation) {
+                if !self
+                    .types
+                    .method_site_ic_plan_current(method, write_generation)
+                {
                     return None;
                 }
                 if self
@@ -409,7 +412,7 @@ impl Interpreter {
             } => (
                 arity,
                 arg_sources_idx,
-                Self::const_str(code, target_name_idx),
+                crate::vm::vm_value_helpers::const_str(code, target_name_idx),
             ),
             // A `CallMethod` receiver is a value, not a variable: no name to
             // arm a raw invocant from, as on its own dispatch tail.
@@ -462,6 +465,12 @@ impl Interpreter {
         } else if !arg_keys.is_empty() {
             return None;
         }
+        // A `where` multi's plans hold under guards; none: the full path.
+        let Some(plan) = Self::pick_method_call_plan(plan, &args) else {
+            self.stack.extend(args);
+            return None;
+        };
+        let plan = &plan;
         self.sync_source_line(code, ip);
         let Some(target) = self.stack.pop() else {
             self.stack.extend(args);
@@ -471,18 +480,19 @@ impl Interpreter {
         self.caches.plain_method_lane_candidate = None;
         if arity == 0 {
             self.dispatch.call_arg_source_slots.clear();
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
         } else {
             // No `reify_map_grep_seq_method_args`: the plan's argument keys
             // admit only scalar-kind values (`plan_arg_kind_ok`), never the
             // Seq or LazyList it reifies.
-            self.set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
+            self.dispatch
+                .set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
         }
         let result = self.in_method_call(|vm| {
             vm.run_method_call_plan(code, target_name, target, method, plan, args)
         });
         // The instance front's own exit bookkeeping.
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
         if let Err(e) = result {
             self.record_call_resume_point(code, ip, &e);

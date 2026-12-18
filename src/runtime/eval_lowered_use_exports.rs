@@ -39,30 +39,29 @@ impl<'ast> Visit<'ast> for Uses {
     }
 }
 
-impl Interpreter {
-    /// Register in the parser's import tables what the `use` statements of
-    /// `stmts` import, as a parse of the same text would have: a `use lib`
-    /// adds its (statically known) search path, every other `use` registers
-    /// the module's exports. Call inside a parser scope
-    /// ([`crate::parser::with_rakuast_lexical_scope`]) that ends with the check.
-    // Cost: O(u * m), u = `use` statements of the tree, m = cost of scanning one
-    // module's source for its exports.
-    pub(super) fn register_lowered_unit_imports(stmts: &[Stmt]) {
-        let mut uses = Uses::default();
-        for stmt in stmts {
-            uses.visit_stmt(stmt);
-        }
-        for used in &uses.found {
-            if used.module == "lib" {
-                if let Some(arg) = &used.arg {
-                    for path in crate::parser::use_lib_args(arg) {
-                        crate::parser::try_add_parse_time_lib_path(path);
-                    }
+
+/// Register in the parser's import tables what the `use` statements of
+/// `stmts` import, as a parse of the same text would have: a `use lib`
+/// adds its (statically known) search path, every other `use` registers
+/// the module's exports. Call inside a parser scope
+/// ([`crate::parser::with_rakuast_lexical_scope`]) that ends with the check.
+// Cost: O(u * m), u = `use` statements of the tree, m = cost of scanning one
+// module's source for its exports.
+pub(super) fn register_lowered_unit_imports(stmts: &[Stmt]) {
+    let mut uses = Uses::default();
+    for stmt in stmts {
+        uses.visit_stmt(stmt);
+    }
+    for used in &uses.found {
+        if used.module == "lib" {
+            if let Some(arg) = &used.arg {
+                for path in crate::parser::use_lib_args(arg) {
+                    crate::parser::try_add_parse_time_lib_path(path);
                 }
-                continue;
             }
-            let tags = (!used.tags.is_empty()).then_some(used.tags.as_slice());
-            crate::parser::register_module_exports_with_tags(&used.module, tags);
+            continue;
         }
+        let tags = (!used.tags.is_empty()).then_some(used.tags.as_slice());
+        crate::parser::register_module_exports_with_tags(&used.module, tags);
     }
 }

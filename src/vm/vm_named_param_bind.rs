@@ -113,11 +113,13 @@ impl Interpreter {
             // Array (mirrors `bind_param_value`); scalar named params are item
             // bindings (mirrors the slow binder's named arm).
             Some(v) if pd.name.starts_with("@!") || pd.name.starts_with("@.") => {
-                Self::attributive_array_param_value(v)
+                crate::runtime::types::attributive_array_param_value(v)
             }
-            Some(v) if pd.name.starts_with('@') => Self::normalize_positional_param_value(v),
+            Some(v) if pd.name.starts_with('@') => {
+                crate::runtime::types::normalize_positional_param_value(v)
+            }
             Some(v) if pd.name.starts_with("%!") || pd.name.starts_with("%.") => {
-                Self::attributive_hash_param_value(v)
+                crate::runtime::types::attributive_hash_param_value(v)
             }
             Some(v) if pd.name.starts_with('%') => v,
             Some(v) => self.itemize_plain_scalar_param(pd, v),
@@ -132,9 +134,9 @@ impl Interpreter {
                 Some(default) => default,
                 None if pd.default.is_some() && method_def.default_prologue(idx) => {
                     outcome = NamedParamBind::DeferredDefault;
-                    Self::missing_optional_param_value(pd)
+                    crate::runtime::types::missing_optional_param_value(pd)
                 }
-                None => Self::missing_optional_param_value(pd),
+                None => crate::runtime::types::missing_optional_param_value(pd),
             },
         };
         // `:@!t` assigns into the attribute's typed container: the value keeps
@@ -174,7 +176,7 @@ impl Interpreter {
             // (`has %!c; has $!c`); resolve the storage key by sigil so `:$!c`
             // does not overwrite the `%!c` slot.
             let sigil = crate::value::attr_twigil_sigil(&pd.name).unwrap_or('$');
-            let (attr_sym, _) = Self::attributive_param_key(
+            let (attr_sym, _) = crate::vm::vm_attr_param_slots::attributive_param_key(
                 owner_sym,
                 method_def,
                 idx,
@@ -182,7 +184,7 @@ impl Interpreter {
                 &cell.as_map(),
                 hint,
             );
-            self.record_build_attr_write(cell, attr_sym);
+            self.types.record_build_attr_write(cell, attr_sym);
             // A CStruct object owns its native body before BUILD runs, so the
             // field lands in C memory too (ADR-11209, #20178).
             self.cstruct_store_through(cell, attr_sym, &val);

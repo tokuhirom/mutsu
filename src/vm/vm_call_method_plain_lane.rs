@@ -192,31 +192,12 @@ impl Interpreter {
         // into the next dispatch.
         self.caches.plain_method_lane_active = false;
         if let Err(e) = &call_result
-            && Self::is_method_not_found_error(e)
+            && crate::vm::vm_call_helpers::is_method_not_found_error(e)
         {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "notfound");
         }
         self.stack.push(call_result?);
         Ok(())
-    }
-
-    /// Method names the stretch handles for an instance receiver by reading
-    /// the instance, which [`Self::try_plain_method_early_lane`] must not skip.
-    pub(super) fn early_lane_method_excluded(method: &str) -> bool {
-        Self::renders_receiver_elements(method)
-            || matches!(
-                method,
-                "message"
-                    | "value"
-                    | "push"
-                    | "append"
-                    | "unshift"
-                    | "prepend"
-                    | "subbuf-rw"
-                    | "freeze"
-                    | "flat"
-                    | "Slip"
-            )
     }
 
     /// Record that the prefix was inert for this pair, if the pair is the one
@@ -285,6 +266,7 @@ impl Interpreter {
             return false;
         }
         !self
+            .types
             .class_mro(&class_name)
             .iter()
             .any(|c| *c == crate::sym!("IO::Handle") || *c == crate::sym!("IO::Path"))
@@ -323,7 +305,26 @@ impl Interpreter {
             return false;
         };
         AUDITED_BASES.contains(&recipe.base.as_str())
-            && self.registry().classes.contains_key(class_name)
+            && self.types.registry().classes.contains_key(class_name)
             && self.cstruct_class_name(class_name).is_none()
     }
+}
+
+/// Method names the stretch handles for an instance receiver by reading
+/// the instance, which [`crate::runtime::Interpreter::try_plain_method_early_lane`] must not skip.
+pub(super) fn early_lane_method_excluded(method: &str) -> bool {
+    crate::runtime::Interpreter::renders_receiver_elements(method)
+        || matches!(
+            method,
+            "message"
+                | "value"
+                | "push"
+                | "append"
+                | "unshift"
+                | "prepend"
+                | "subbuf-rw"
+                | "freeze"
+                | "flat"
+                | "Slip"
+        )
 }

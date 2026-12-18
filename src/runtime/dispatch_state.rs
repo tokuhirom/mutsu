@@ -82,7 +82,7 @@ pub(crate) struct DispatchState {
     /// wrapper chain's) whose own signature bind comes next. That bind takes
     /// it, and the containers its `|c` capture binds become the frame's
     /// arguments, so `{*}` / `callsame` redispatch with them (ADR-19693 D1;
-    /// [`crate::runtime::Interpreter::hand_capture_containers`]).
+    /// [`crate::runtime::dispatch_state::DispatchState::hand_capture_containers`]).
     pub(crate) capture_handoff: Option<u64>,
     /// One-shot suppression of the user `postcircumfix:<[ ]>`/`<{ }>`
     /// multi-candidate probe in `exec_index_op_with_positional`. Set only

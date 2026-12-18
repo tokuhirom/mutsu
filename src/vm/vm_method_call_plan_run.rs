@@ -87,7 +87,7 @@ impl Interpreter {
         let pushed_dispatch = match pushed_dispatch {
             Ok(pushed) => pushed,
             Err(e) => {
-                self.disarm_raw_invocant_arrival(armed);
+                self.dispatch.disarm_raw_invocant_arrival(armed);
                 return PlanReplay::Done(Err(e));
             }
         };
@@ -104,10 +104,10 @@ impl Interpreter {
             target,
         );
         if pushed_dispatch {
-            self.pop_method_dispatch();
+            self.dispatch.pop_method_dispatch();
         }
-        self.pop_method_samewith_context();
-        self.disarm_raw_invocant_arrival(armed);
+        self.dispatch.pop_method_samewith_context();
+        self.dispatch.disarm_raw_invocant_arrival(armed);
         let result = self.finish_compiled_method_mut_call(
             class_sym,
             target_id,
@@ -116,7 +116,7 @@ impl Interpreter {
             method_result,
         );
         if let Err(e) = &result
-            && Self::is_method_not_found_error(e)
+            && crate::vm::vm_call_helpers::is_method_not_found_error(e)
         {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "notfound");
         }
@@ -181,7 +181,7 @@ impl Interpreter {
             return None;
         }
         let value = self.try_method_kernel(kernel, body, target, args)?;
-        self.discard_pending_call_arg_sources();
+        self.dispatch.discard_pending_call_arg_sources();
         self.coherence.pending_rw_writeback_sources.clear();
         Some(value)
     }
@@ -251,7 +251,8 @@ impl Interpreter {
                 MethodFastHints {
                     can_skip_merge: plan.can_skip_merge,
                     facts: plan.facts,
-                    skip_constraint_recheck: false,
+                    // A guarded plan's guard ran the winner's `where` clauses.
+                    skip_constraint_recheck: plan.where_guard.is_some(),
                 },
             )
         }

@@ -1,8 +1,7 @@
 //! Which role attributes of a mixin a method call may reach as accessors.
 
-use super::*;
 
-impl Interpreter {
+impl crate::runtime::type_state::TypeState {
     /// Whether `name` is an attribute that some role mixed into `mixins`
     /// declares private (`has $!name`) while none declares it public
     /// (`has $.name`). Such an attribute has no accessor, so a `.name` call

@@ -97,7 +97,7 @@ impl Interpreter {
         target: &Value,
         method: &str,
     ) -> bool {
-        if !Self::list_method_via_own_iterator(method)
+        if !list_method_via_own_iterator(method)
             || !crate::builtins::native_base::has_iterable_payload(target)
         {
             return false;
@@ -136,10 +136,6 @@ impl Interpreter {
             && !self.has_user_method(&class, method)
     }
 
-    // Cost: O(m), m = names in the set.
-    fn list_method_via_own_iterator(method: &str) -> bool {
-        matches!(method, "list" | "List" | "Array" | "join")
-    }
 
     /// Whether `target` is buffer-backed storage whose class declares its own
     /// `list` (upstream's `CArray`), so `Any`'s `method` reads that `list`
@@ -156,7 +152,7 @@ impl Interpreter {
             return false;
         };
         let class = class.resolve();
-        !self.mixin_composes_method(target, method)
+        !self.types.mixin_composes_method(target, method)
             && !self.has_user_method(&class, method)
             && self.has_user_method(&class, "list")
     }
@@ -183,7 +179,7 @@ impl Interpreter {
         // `Range.list` / `Seq.list` read `self.iterator`, so a subclass with its
         // own `iterator` answers the `self.list` methods from it too (#15361).
         let payload_reads_iterator = matches!(source, Source::Iterator { .. })
-            && Self::list_method_via_own_iterator(method)
+            && list_method_via_own_iterator(method)
             && crate::builtins::native_base::has_iterable_payload(target);
         if !source.reads(method) && !payload_reads_iterator {
             return None;
@@ -227,7 +223,7 @@ impl Interpreter {
             // the buffer itself, #21538), so it is not redispatched on the
             // elements.
             if method == "deepmap"
-                || self.mixin_composes_method(target, method)
+                || self.types.mixin_composes_method(target, method)
                 || self.has_user_method(&class.resolve(), method)
             {
                 return None;
@@ -240,8 +236,8 @@ impl Interpreter {
             return Some(Source::Iterator { iterable: true });
         }
         match target.view() {
-            ValueView::Mixin(..) => (self.mixin_composes_method(target, "iterator")
-                && !self.mixin_composes_method(target, method))
+            ValueView::Mixin(..) => (self.types.mixin_composes_method(target, "iterator")
+                && !self.types.mixin_composes_method(target, method))
             .then_some(Source::Iterator { iterable: false }),
             ValueView::Instance {
                 class_name,
@@ -353,4 +349,9 @@ impl Interpreter {
             }
         }
     }
+}
+
+// Cost: O(m), m = names in the set.
+fn list_method_via_own_iterator(method: &str) -> bool {
+    matches!(method, "list" | "List" | "Array" | "join")
 }

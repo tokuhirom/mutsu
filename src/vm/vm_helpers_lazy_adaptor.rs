@@ -121,7 +121,7 @@ impl Interpreter {
     ) -> Result<Vec<Vec<Value>>, RuntimeError> {
         let finite: Vec<Option<Vec<Value>>> = columns
             .iter()
-            .map(|c| (!is_unbounded_operand(c)).then(|| Self::zip_operand_list(c)))
+            .map(|c| (!is_unbounded_operand(c)).then(|| zip_operand_list(c)))
             .collect();
         let rows = finite.iter().flatten().map(Vec::len).min().unwrap_or(0);
         let mut out: Vec<Vec<Value>> = Vec::with_capacity(rows);
@@ -181,16 +181,6 @@ impl Interpreter {
             ValueView::LazyList(ll) => self.force_lazy_list_vm(&ll),
             _ if is_item_seq(v) => Ok(vec![v.clone()]),
             _ => Ok(crate::runtime::value_to_list(v)),
-        }
-    }
-
-    /// The elements of a finite zip operand. `Nil` in zip context is a
-    /// one-element list (not empty): `Nil Z+ 2` is `(2)`, Nil coercing to 0.
-    pub(crate) fn zip_operand_list(v: &Value) -> Vec<Value> {
-        match v.view() {
-            ValueView::Nil => vec![Value::NIL],
-            _ if is_item_seq(v) => vec![v.clone()],
-            _ => crate::runtime::value_to_list(v),
         }
     }
 
@@ -581,5 +571,15 @@ impl Interpreter {
                 Ok(one(out, idx + 1))
             }
         }
+    }
+}
+
+/// The elements of a finite zip operand. `Nil` in zip context is a
+/// one-element list (not empty): `Nil Z+ 2` is `(2)`, Nil coercing to 0.
+pub(crate) fn zip_operand_list(v: &Value) -> Vec<Value> {
+    match v.view() {
+        ValueView::Nil => vec![Value::NIL],
+        _ if is_item_seq(v) => vec![v.clone()],
+        _ => crate::runtime::value_to_list(v),
     }
 }

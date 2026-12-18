@@ -30,20 +30,7 @@ fn val_int(v: &Value) -> Option<i64> {
 }
 
 impl Interpreter {
-    fn cat_sources_len(attrs: &AttrMap) -> usize {
-        match attrs.get("sources").map(Value::view) {
-            Some(ValueView::Array(items, ..)) => items.len(),
-            _ => 0,
-        }
-    }
 
-    fn cat_is_exhausted(attrs: &AttrMap) -> bool {
-        // An `$*ARGFILES` whose sources are not read yet has not started.
-        !attrs.get(ARGFILES_FROM_ARGS).is_some_and(Value::truthy)
-            && Self::cat_active_handle(attrs).is_none()
-            && attrs.get("pos").and_then(val_int).unwrap_or(0)
-                >= Self::cat_sources_len(attrs) as i64
-    }
 
     /// Build a fresh `IO::CatHandle` instance from positional source values and
     /// `:chomp` / `:nl-in` / `:encoding` named args (the `.new` constructor).
@@ -207,16 +194,6 @@ impl Interpreter {
         let _ = self.eval_call_on_value(on_switch.clone(), call_args);
     }
 
-    /// The currently-open active `IO::Handle` value, if any.
-    fn cat_active_handle(attrs: &AttrMap) -> Option<Value> {
-        let active = attrs.get("active")?;
-        match active.view() {
-            ValueView::Instance { class_name, .. } if class_name == crate::sym!("IO::Handle") => {
-                Some(active.clone())
-            }
-            _ => None,
-        }
-    }
 
     /// Push the cat's current `chomp` / `nl-in` / `encoding` onto the active
     /// handle so the *next* read reflects them. The cat's settings are
@@ -225,7 +202,7 @@ impl Interpreter {
     /// without notifying the handle, so we re-sync before every read instead.
     /// Re-pushing an unchanged value is a harmless idempotent field set.
     fn cat_sync_active_settings(&mut self, attrs: &AttrMap) {
-        let Some(active) = Self::cat_active_handle(attrs) else {
+        let Some(active) = cat_active_handle(attrs) else {
             return;
         };
         if let Some(chomp) = attrs.get("chomp").cloned() {
@@ -486,7 +463,7 @@ impl Interpreter {
         // An empty source queue, or a cat that has already advanced past its
         // final source, returns Nil. An active empty file still returns an
         // empty string/buffer, so this check must happen before the read loop.
-        if Self::cat_is_exhausted(attrs) {
+        if cat_is_exhausted(attrs) {
             return Ok(Value::NIL);
         }
         // A binary-mode cat slurps raw bytes into a `Buf[uint8]`.
@@ -667,7 +644,7 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = target.view() else {
             return None;
         };
-        if let Some(lazy) = Self::cathandle_lazy_method(target, method, &args) {
+        if let Some(lazy) = cathandle_lazy_method(target, method, &args) {
             return Some(Ok(lazy));
         }
         Some(self.call_native_instance_method_mut_in_place(
@@ -678,31 +655,6 @@ impl Interpreter {
         ))
     }
 
-    pub(crate) fn cathandle_lazy_method(
-        cat: &Value,
-        method: &str,
-        args: &[Value],
-    ) -> Option<Value> {
-        let mode = match method {
-            "lines" => {
-                // A positional `$limit` or a `:close` adverb keeps the eager path,
-                // which already returns the bounded/closing result directly.
-                let has_limit_or_close = args.iter().any(|a| {
-                    numeric_limit_arg(a).is_some()
-                        || matches!(a.view(), ValueView::Pair(k, _) if k == "close")
-                });
-                if has_limit_or_close {
-                    return None;
-                }
-                crate::value::CatPullMode::Lines
-            }
-            "handles" => crate::value::CatPullMode::Handles,
-            _ => return None,
-        };
-        Some(Value::lazy_list(crate::gc::Gc::new(
-            crate::value::LazyList::new_cat_pull(cat.clone(), mode),
-        )))
-    }
 
     /// Mutable dispatch for `IO::CatHandle` methods. All reads advance internal
     /// state, so every method goes through here and the caller writes the updated
@@ -1198,4 +1150,56 @@ impl Interpreter {
         };
         Ok((result, attrs))
     }
+}
+
+fn cat_sources_len(attrs: &AttrMap) -> usize {
+    match attrs.get("sources").map(Value::view) {
+        Some(ValueView::Array(items, ..)) => items.len(),
+        _ => 0,
+    }
+}
+
+fn cat_is_exhausted(attrs: &AttrMap) -> bool {
+    // An `$*ARGFILES` whose sources are not read yet has not started.
+    !attrs.get(ARGFILES_FROM_ARGS).is_some_and(Value::truthy)
+        && cat_active_handle(attrs).is_none()
+        && attrs.get("pos").and_then(val_int).unwrap_or(0)
+            >= cat_sources_len(attrs) as i64
+}
+
+/// The currently-open active `IO::Handle` value, if any.
+fn cat_active_handle(attrs: &AttrMap) -> Option<Value> {
+    let active = attrs.get("active")?;
+    match active.view() {
+        ValueView::Instance { class_name, .. } if class_name == crate::sym!("IO::Handle") => {
+            Some(active.clone())
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn cathandle_lazy_method(
+    cat: &Value,
+    method: &str,
+    args: &[Value],
+) -> Option<Value> {
+    let mode = match method {
+        "lines" => {
+            // A positional `$limit` or a `:close` adverb keeps the eager path,
+            // which already returns the bounded/closing result directly.
+            let has_limit_or_close = args.iter().any(|a| {
+                numeric_limit_arg(a).is_some()
+                    || matches!(a.view(), ValueView::Pair(k, _) if k == "close")
+            });
+            if has_limit_or_close {
+                return None;
+            }
+            crate::value::CatPullMode::Lines
+        }
+        "handles" => crate::value::CatPullMode::Handles,
+        _ => return None,
+    };
+    Some(Value::lazy_list(crate::gc::Gc::new(
+        crate::value::LazyList::new_cat_pull(cat.clone(), mode),
+    )))
 }

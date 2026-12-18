@@ -21,97 +21,6 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn parse_regex_declarative_prefix(pattern: &str) -> (Vec<(String, String)>, String) {
-        let mut decls = Vec::new();
-        let mut rest = pattern;
-        let mut preserved_adverbs: Vec<String> = Vec::new();
-        loop {
-            let trimmed = rest.trim_start();
-            rest = trimmed;
-            let Some(after_colon) = rest.strip_prefix(':') else {
-                break;
-            };
-            let name_len = after_colon
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-                .unwrap_or(after_colon.len());
-            if name_len == 0 {
-                break;
-            }
-            let name = &after_colon[..name_len];
-            if !matches!(
-                name,
-                "ratchet" | "ignorecase" | "ignoremark" | "sigspace" | "i" | "m" | "s" | "r" | "x"
-            ) {
-                break;
-            }
-            preserved_adverbs.push(format!(":{name}"));
-            rest = &after_colon[name_len..];
-        }
-        loop {
-            let trimmed = rest.trim_start();
-            rest = trimmed;
-            let Some(after_colon) = rest.strip_prefix(':') else {
-                break;
-            };
-            let name_len = after_colon
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-                .unwrap_or(after_colon.len());
-            if name_len == 0 {
-                break;
-            }
-            let decl_name = &after_colon[..name_len];
-            if !matches!(
-                decl_name,
-                "my" | "our" | "state" | "constant" | "temp" | "let"
-            ) {
-                break;
-            }
-            let after_name = &after_colon[name_len..];
-            let body = after_name.trim_start();
-            let scoped_token_decl = matches!(decl_name, "my" | "our" | "state")
-                && (body.starts_with("token ")
-                    || body.starts_with("regex ")
-                    || body.starts_with("rule "));
-            let (stmt_text, consumed_len) = if scoped_token_decl {
-                let Some(open_idx) = body.find('{') else {
-                    break;
-                };
-                let Some(close_idx) = Self::find_matching_brace_end(body, open_idx) else {
-                    break;
-                };
-                let mut end_idx = close_idx + 1;
-                if body[end_idx..].starts_with(';') {
-                    end_idx += 1;
-                }
-                (
-                    format!("{decl_name} {}", body[..end_idx].trim()),
-                    (rest.len() - after_name.len()) + (after_name.len() - body.len()) + end_idx,
-                )
-            } else {
-                let Some(semi_idx) = Self::find_top_level_semicolon(body) else {
-                    break;
-                };
-                (
-                    format!("{decl_name} {}", body[..semi_idx].trim()),
-                    (rest.len() - after_name.len())
-                        + (after_name.len() - body.len())
-                        + semi_idx
-                        + 1,
-                )
-            };
-            decls.push((decl_name.to_string(), stmt_text));
-            rest = &rest[consumed_len..];
-        }
-        let mut remaining = String::new();
-        if !preserved_adverbs.is_empty() {
-            remaining.push_str(&preserved_adverbs.join(" "));
-            if !rest.trim_start().is_empty() {
-                remaining.push(' ');
-            }
-        }
-        remaining.push_str(rest.trim_start());
-        (decls, remaining)
-    }
 
     /// A regex `:my $var = EXPR;` — wherever it appears in the pattern, not
     /// only as a leading declarative-prefix modifier — is documented
@@ -254,24 +163,6 @@ impl Interpreter {
         Some(caps)
     }
 
-    pub(super) fn parse_anchored_single_subrule(pattern: &str) -> Option<String> {
-        // The shape is `^ <name> $`: reject anything else before building the
-        // whitespace-free copy, as this runs on every match.
-        let trimmed = pattern.trim();
-        if !trimmed.starts_with('^') || !trimmed.ends_with('$') {
-            return None;
-        }
-        let compact: String = pattern.chars().filter(|c| !c.is_whitespace()).collect();
-        let inner = compact.strip_prefix("^<")?.strip_suffix(">$")?;
-        if inner.is_empty()
-            || inner.contains('<')
-            || inner.contains('>')
-            || crate::qualified::is_qualified(crate::symbol::Symbol::intern(inner))
-        {
-            return None;
-        }
-        Some(inner.to_string())
-    }
 
     pub(in crate::runtime) fn regex_match_with_captures(
         &mut self,
@@ -281,8 +172,8 @@ impl Interpreter {
         if let Some(result) = self.match_with_memoized_string_plan(pattern, text) {
             return result;
         }
-        if let Some(raw_name) = Self::parse_anchored_single_subrule(pattern) {
-            let spec = Self::parse_named_regex_lookup_spec(&raw_name);
+        if let Some(raw_name) = parse_anchored_single_subrule(pattern) {
+            let spec = crate::runtime::regex::regex_resolve::parse_named_regex_lookup_spec(&raw_name);
             let arg_values = if spec.arg_exprs.is_empty() {
                 Vec::new()
             } else {
@@ -355,7 +246,7 @@ impl Interpreter {
             }
         }
 
-        let (declarators, remaining_pattern) = Self::parse_regex_declarative_prefix(pattern);
+        let (declarators, remaining_pattern) = parse_regex_declarative_prefix(pattern);
         // The rest of the pattern reads a hoisted `:my`/`:let`/`:our` scalar
         // at match time (see `add_runtime_names`), as it would had the
         // declaration stayed in it.
@@ -425,8 +316,8 @@ impl Interpreter {
             // the initializer a second time here; the frame's VarDecl path
             // records the value in the rule capture instead.
             if matches!(decl_name.as_str(), "my" | "our" | "temp")
-                && Self::dynamic_decl_var_key(&stmt_src)
-                    .and_then(|key| Self::grammar_dynvar_env_keys(&key).into_iter().next())
+                && crate::runtime::methods_grammar::dynamic_decl_var_key(&stmt_src)
+                    .and_then(|key| crate::runtime::methods_grammar::grammar_dynvar_env_keys(&key).into_iter().next())
                     .is_some_and(|key| super::regex_helpers::grammar_dynvar_scope_active(&key))
             {
                 continue;
@@ -595,4 +486,115 @@ impl Interpreter {
         }
         result
     }
+}
+
+pub(super) fn parse_regex_declarative_prefix(pattern: &str) -> (Vec<(String, String)>, String) {
+    let mut decls = Vec::new();
+    let mut rest = pattern;
+    let mut preserved_adverbs: Vec<String> = Vec::new();
+    loop {
+        let trimmed = rest.trim_start();
+        rest = trimmed;
+        let Some(after_colon) = rest.strip_prefix(':') else {
+            break;
+        };
+        let name_len = after_colon
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+            .unwrap_or(after_colon.len());
+        if name_len == 0 {
+            break;
+        }
+        let name = &after_colon[..name_len];
+        if !matches!(
+            name,
+            "ratchet" | "ignorecase" | "ignoremark" | "sigspace" | "i" | "m" | "s" | "r" | "x"
+        ) {
+            break;
+        }
+        preserved_adverbs.push(format!(":{name}"));
+        rest = &after_colon[name_len..];
+    }
+    loop {
+        let trimmed = rest.trim_start();
+        rest = trimmed;
+        let Some(after_colon) = rest.strip_prefix(':') else {
+            break;
+        };
+        let name_len = after_colon
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+            .unwrap_or(after_colon.len());
+        if name_len == 0 {
+            break;
+        }
+        let decl_name = &after_colon[..name_len];
+        if !matches!(
+            decl_name,
+            "my" | "our" | "state" | "constant" | "temp" | "let"
+        ) {
+            break;
+        }
+        let after_name = &after_colon[name_len..];
+        let body = after_name.trim_start();
+        let scoped_token_decl = matches!(decl_name, "my" | "our" | "state")
+            && (body.starts_with("token ")
+                || body.starts_with("regex ")
+                || body.starts_with("rule "));
+        let (stmt_text, consumed_len) = if scoped_token_decl {
+            let Some(open_idx) = body.find('{') else {
+                break;
+            };
+            let Some(close_idx) = crate::runtime::regex::regex_interpolate::find_matching_brace_end(body, open_idx) else {
+                break;
+            };
+            let mut end_idx = close_idx + 1;
+            if body[end_idx..].starts_with(';') {
+                end_idx += 1;
+            }
+            (
+                format!("{decl_name} {}", body[..end_idx].trim()),
+                (rest.len() - after_name.len()) + (after_name.len() - body.len()) + end_idx,
+            )
+        } else {
+            let Some(semi_idx) = crate::runtime::regex::regex_interpolate::find_top_level_semicolon(body) else {
+                break;
+            };
+            (
+                format!("{decl_name} {}", body[..semi_idx].trim()),
+                (rest.len() - after_name.len())
+                    + (after_name.len() - body.len())
+                    + semi_idx
+                    + 1,
+            )
+        };
+        decls.push((decl_name.to_string(), stmt_text));
+        rest = &rest[consumed_len..];
+    }
+    let mut remaining = String::new();
+    if !preserved_adverbs.is_empty() {
+        remaining.push_str(&preserved_adverbs.join(" "));
+        if !rest.trim_start().is_empty() {
+            remaining.push(' ');
+        }
+    }
+    remaining.push_str(rest.trim_start());
+    (decls, remaining)
+}
+
+pub(super) fn parse_anchored_single_subrule(pattern: &str) -> Option<String> {
+    // The shape is `^ <name> $`: reject anything else before building the
+    // whitespace-free copy, as this runs on every match.
+    let trimmed = pattern.trim();
+    if !trimmed.starts_with('^') || !trimmed.ends_with('$') {
+        return None;
+    }
+    let compact: String = pattern.chars().filter(|c| !c.is_whitespace()).collect();
+    let inner = compact.strip_prefix("^<")?.strip_suffix(">$")?;
+    if inner.is_empty()
+        || inner.contains('<')
+        || inner.contains('>')
+        || crate::qualified::is_qualified(crate::symbol::Symbol::intern(inner))
+    {
+        return None;
+    }
+    Some(inner.to_string())
 }

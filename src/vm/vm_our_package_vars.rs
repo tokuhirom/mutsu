@@ -61,7 +61,7 @@ impl Interpreter {
     /// resolution *preference* rather than a hijack in the other direction.
     pub(crate) fn our_package_container_key(&self, name: &str) -> Option<String> {
         // Cheap gates first: this runs on every container read.
-        if self.our_vars_is_empty() {
+        if self.lexicals.our_vars_is_empty() {
             return None;
         }
         if !(name.starts_with('@') || name.starts_with('%')) {
@@ -86,7 +86,7 @@ impl Interpreter {
         // name can still be in the unqualified index: `SetGlobal` mirrors every
         // global write, an attribute's included, into `our_vars`.
         let name_sym = Symbol::intern(name);
-        if !Self::name_has_package_candidates(name_sym) {
+        if !crate::vm::vm_env_helpers::name_has_package_candidates(name_sym) {
             return None;
         }
         if self.running_frame_declares_local(name) {
@@ -96,7 +96,7 @@ impl Interpreter {
         // spelling, so a name no stored `our` variable carries under ANY package
         // cannot match one — skip the whole chain walk (#7571). The index is
         // append-only alongside `our_vars`, so a `false` here is authoritative.
-        if !self.our_var_unqualified_exists(name) {
+        if !self.lexicals.our_var_unqualified_exists(name) {
             return None;
         }
         // The package off the interned mirror, not a `current_package()`
@@ -107,7 +107,7 @@ impl Interpreter {
         let frame = self.routine_stack().last();
         let candidates = [
             frame.and_then(|f| f.lexical_package),
-            self.method_class_stack_top_str().map(Symbol::intern),
+            self.types.method_class_stack_top_str().map(Symbol::intern),
             frame
                 .map(|f| f.package)
                 .filter(|pkg| !crate::qualified::is_global_package(*pkg)),
@@ -131,7 +131,7 @@ impl Interpreter {
             }
             // The same exclusions and memoized key used by the VM's read
             // and write paths; no caller-frame names enter this lookup.
-            if let Some(key) = Self::package_qualified_candidate(name, package)
+            if let Some(key) = crate::vm::vm_env_helpers::package_qualified_candidate(name, package)
                 && self.has_our_var(key.as_str())
             {
                 return Some(key);
@@ -224,7 +224,7 @@ impl Interpreter {
         let Some((key, cell)) = self.our_package_scalar_cell(name) else {
             return self.package_alias_scalar_write(name, val);
         };
-        Self::cell_store_preserving_container_identity(&key, &cell, val);
+        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(&key, &cell, val);
         true
     }
 
@@ -246,7 +246,9 @@ impl Interpreter {
             self.get_our_var(&real).as_ref().map(Value::view)
         {
             let cell = cell.clone();
-            Self::cell_store_preserving_container_identity(&real, &cell, val);
+            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                &real, &cell, val,
+            );
         } else {
             self.set_env_with_main_alias(&real, val.clone());
             self.set_our_var(real, val.clone());
@@ -389,7 +391,7 @@ impl Interpreter {
     /// (`Dup; SetLocalDecl(slot); SetGlobal("@Pkg::a")`), all sharing one `Gc`.
     /// A plain replace here would orphan the module mainline's own slot and the
     /// `env["@Pkg::a"]` entry on the first `:delete`. Same reasoning as
-    /// [`Interpreter::cell_store_preserving_container_identity`], one
+    /// [`crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity`], one
     /// indirection shallower — the mirror is a plain `Value`, not a cell.
     pub(crate) fn our_mirror_store_preserving_identity(&mut self, key: &str, val: &Value) {
         let Some(real) = self.our_var_mut_key(key) else {
@@ -398,17 +400,21 @@ impl Interpreter {
         // One table write (ADR-17216 slice 4b): the mirror is shared by every
         // thread, so it is never written through a reference held outside
         // the table's lock.
-        self.our_table_update(real, |slot| {
+        self.lexicals.our_table_update(real, |slot| {
             let replacement = match (slot.view(), val.view()) {
                 (ValueView::Hash(old_gc), ValueView::Hash(new_gc))
                     if !crate::gc::Gc::ptr_eq(&old_gc, &new_gc) =>
                 {
-                    Some(Self::hash_inplace_reassign(&old_gc, &new_gc))
+                    Some(crate::vm::vm_var_assign_ops::hash_inplace_reassign(
+                        &old_gc, &new_gc,
+                    ))
                 }
                 (ValueView::Array(old_gc, _), ValueView::Array(new_gc, kind))
                     if !crate::gc::Gc::ptr_eq(&old_gc, &new_gc) =>
                 {
-                    Some(Self::array_inplace_reassign(&old_gc, &new_gc, kind))
+                    Some(crate::vm::vm_var_assign_ops::array_inplace_reassign(
+                        &old_gc, &new_gc, kind,
+                    ))
                 }
                 _ => None,
             };

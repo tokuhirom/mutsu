@@ -112,7 +112,7 @@ impl Interpreter {
             .any(|pd| pd.is_invocant);
         let mut callable_param_defs = Vec::with_capacity(def.param_defs.len() + 1);
         if !has_explicit_invocant {
-            callable_param_defs.push(Self::make_invocant_param(&owner.resolve()));
+            callable_param_defs.push(crate::runtime::methods_classhow_lookup::make_invocant_param(&owner.resolve()));
         }
         callable_param_defs.extend(def.param_defs.iter().cloned());
         let sig = (def.params.clone(), Arc::new(callable_param_defs));

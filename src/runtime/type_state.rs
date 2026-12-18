@@ -365,7 +365,7 @@ impl TypeState {
             buildall_hook_cells: Vec::new(),
             defining_class: None,
             type_metadata: Default::default(),
-            registry: super::world_cell::WorldCell::from_arc(Interpreter::shared_builtin_registry()),
+            registry: super::world_cell::WorldCell::from_arc(crate::runtime::runtime_init::shared_builtin_registry()),
             registry_world_seen: std::sync::atomic::AtomicU64::new(0),
             routines: Arc::new(RwLock::new(Arc::default())),
             registry_write_gen: Interpreter::fresh_registry_write_gen(),

@@ -52,7 +52,7 @@ impl Interpreter {
             || quoted
             || self.accessor_ref().get()
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.registry().method_name_ever_wrapped("new")
+            || self.types.registry().method_name_ever_wrapped("new")
         {
             return None;
         }
@@ -62,7 +62,10 @@ impl Interpreter {
         let ValueView::Package(class_sym) = self.stack[target_idx].view() else {
             return None;
         };
-        let scan = Self::ctor_early_args_scan(&self.stack[target_idx + 1..], false)?;
+        let scan = crate::vm::vm_ctor_arg_scan::ctor_early_args_scan(
+            &self.stack[target_idx + 1..],
+            false,
+        )?;
         if !self.ctor_lane_hit(class_sym) {
             return None;
         }
@@ -76,7 +79,8 @@ impl Interpreter {
         // What the stretch leaves behind for a call with these arguments.
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
-        self.set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
+        self.dispatch
+            .set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
         let reifies = scan.may_hold_lazy;
         if reifies && let Err(e) = self.reify_map_grep_seq_method_args(&target, method_sym, &args) {
             return Some(Err(e));
@@ -98,23 +102,23 @@ impl Interpreter {
             }
         }
     }
+}
 
-    /// Whether a named argument could carry something the deferred-`Seq`
-    /// reification touches (`reify_map_grep_seq_args`): a `Seq` or a lazy
-    /// list, directly or inside a container. Every other value, the common
-    /// case, makes that pass a no-op.
-    // Cost: O(1): tag probes, and one container read.
-    pub(super) fn ctor_arg_may_hold_lazy(arg: &Value) -> bool {
-        let ValueView::Pair(_, value) = arg.view() else {
-            return true;
-        };
-        Self::ctor_value_may_hold_lazy(value)
-    }
+/// Whether a named argument could carry something the deferred-`Seq`
+/// reification touches (`reify_map_grep_seq_args`): a `Seq` or a lazy
+/// list, directly or inside a container. Every other value, the common
+/// case, makes that pass a no-op.
+// Cost: O(1): tag probes, and one container read.
+pub(super) fn ctor_arg_may_hold_lazy(arg: &Value) -> bool {
+    let ValueView::Pair(_, value) = arg.view() else {
+        return true;
+    };
+    ctor_value_may_hold_lazy(value)
+}
 
-    /// [`Self::ctor_arg_may_hold_lazy`] for a named argument's value.
-    // Cost: O(1): tag probes, and one container read.
-    pub(super) fn ctor_value_may_hold_lazy(value: &Value) -> bool {
-        let holds_lazy = |v: &Value| v.is_seq_value() || v.is_lazy_list_value();
-        holds_lazy(value) || (value.is_container_ref() && holds_lazy(&value.deref_container()))
-    }
+/// [`ctor_arg_may_hold_lazy`] for a named argument's value.
+// Cost: O(1): tag probes, and one container read.
+pub(super) fn ctor_value_may_hold_lazy(value: &Value) -> bool {
+    let holds_lazy = |v: &Value| v.is_seq_value() || v.is_lazy_list_value();
+    holds_lazy(value) || (value.is_container_ref() && holds_lazy(&value.deref_container()))
 }

@@ -33,7 +33,7 @@ impl Interpreter {
         if matches!(
             class_name.as_str(),
             "Iterator" | "FromLoopIterator" | "HeadIterator" | "RegexCombIterator"
-        ) || !self.class_has_user_method(&class_name, "is-lazy")
+        ) || !self.types.class_has_user_method(&class_name, "is-lazy")
         {
             return Ok(());
         }

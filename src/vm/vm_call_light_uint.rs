@@ -30,7 +30,7 @@ impl Interpreter {
         }
     }
 
-    /// [`Self::fast_type_check_tagged`] for a bind site that has the
+    /// [`crate::vm::vm_call_light::fast_type_check_tagged`] for a bind site that has the
     /// interpreter at hand, so a `UInt`/`Numeric`/`Real` shape the tagged form
     /// cannot decide inline is decided by the type matcher instead of being
     /// refused.
@@ -45,7 +45,7 @@ impl Interpreter {
         if kind.interp_assisted() {
             self.light_assisted_check(val, kind, name_sym)
         } else {
-            Self::fast_type_check_tagged(val, kind, name_sym)
+            crate::vm::vm_call_light::fast_type_check_tagged(val, kind, name_sym)
                 || self.light_instance_of_builtin(val, name_sym.as_str())
         }
     }
@@ -59,7 +59,7 @@ impl Interpreter {
         matches!(val.view(), ValueView::Instance { .. }) && self.type_matches_value(type_name, val)
     }
 
-    /// [`Self::light_return_type_check_tagged`] for the light return check:
+    /// [`crate::vm::vm_call_light::light_return_type_check_tagged`] for the light return check:
     /// `Nil` and a `Failure` pass any return type, and a `UInt` return is
     /// checked like a `UInt` parameter (and a `Numeric`/`Real` one likewise).
     // Cost: O(1), or `light_assisted_check`'s for an assisted return type.
@@ -71,7 +71,7 @@ impl Interpreter {
         name_sym: Symbol,
     ) -> bool {
         if !kind.interp_assisted() {
-            return Self::light_return_type_check_tagged(val, kind, name_sym);
+            return crate::vm::vm_call_light::light_return_type_check_tagged(val, kind, name_sym);
         }
         if val.is_nil() {
             return true;
@@ -84,7 +84,7 @@ impl Interpreter {
         self.light_assisted_check(val, kind, name_sym)
     }
 
-    /// [`Self::fast_type_check`] for a by-name bind site with the interpreter
+    /// [`crate::vm::vm_call_light::fast_type_check`] for a by-name bind site with the interpreter
     /// at hand; see [`Self::light_param_type_check`].
     // Cost: O(1), or `light_assisted_check`'s for an assisted constraint.
     pub(super) fn light_type_check_by_name(&mut self, val: &Value, type_name: &str) -> bool {
@@ -92,14 +92,15 @@ impl Interpreter {
         // concrete base): the base, then the smiley.
         if let (base, Some(smiley)) = crate::opcode::TypeSmiley::split(type_name) {
             return self.light_type_check_by_name(val, base)
-                && Self::light_param_smiley_admits(val, smiley);
+                && crate::vm::vm_call_light::light_param_smiley_admits(val, smiley);
         }
         if let Some(kind) = crate::opcode::FastParamType::of(type_name)
             && kind.interp_assisted()
         {
             self.light_assisted_check(val, kind, Symbol::intern(type_name))
         } else {
-            Self::fast_type_check(val, type_name) || self.light_instance_of_builtin(val, type_name)
+            crate::vm::vm_call_light::fast_type_check(val, type_name)
+                || self.light_instance_of_builtin(val, type_name)
         }
     }
 
@@ -145,7 +146,12 @@ impl Interpreter {
         // A subset this unit declared under a core name (#19031): a value
         // of its refinee that the `where` rejected is a constraint failure.
         if self.core_name_subset_applies(tc) {
-            let refinee = self.registry().subsets.get(tc).map(|def| def.base.clone());
+            let refinee = self
+                .types
+                .registry()
+                .subsets
+                .get(tc)
+                .map(|def| def.base.clone());
             if let Some(refinee) = refinee
                 && self.type_matches_value(&refinee, val)
             {

@@ -35,55 +35,7 @@ pub(super) struct ParentValidation {
 
 impl Interpreter {
 
-    /// rakudo's error for inheriting from a package or module:
-    /// `package A {}; class B is A {}`.
-    // Cost: O(|parent| + |child|).
-    pub(crate) fn inheritance_unsupported_error(parent: &str, child: &str) -> RuntimeError {
-        let msg = format!("{parent} does not support inheritance, so {child} cannot inherit from it");
-        let mut attrs = ValueMap::default();
-        attrs.insert("child-typename".to_string(), Value::str(child.to_string()));
-        attrs.insert(
-            "parent".to_string(),
-            Value::package(crate::symbol::Symbol::intern(parent)),
-        );
-        attrs.insert("message".to_string(), Value::str(msg));
-        RuntimeError::typed("X::Inheritance::Unsupported", attrs)
-    }
 
-    pub(crate) fn unknown_parent_error(&self, name: &str, parent_name: &str) -> RuntimeError {
-        // `name` may be a lexical class's mangled storage name (ADR-0047 P1:
-        // `Foo\u{0}<decl-id>`) — show the user-facing bare name in the message
-        // and every `child*` attribute.
-        let name = crate::value::user_facing_type_name(name);
-        // Suggest close known type names (Did-you-mean).
-        let suggestions = self.suggest_type_names(parent_name);
-        let mut msg = format!(
-            "'{}' cannot inherit from '{}' because it is unknown.",
-            name, parent_name
-        );
-        if suggestions.len() == 1 {
-            msg.push_str(&format!("\nDid you mean '{}'?", suggestions[0]));
-        } else if suggestions.len() > 1 {
-            msg.push_str("\nDid you mean one of these?\n");
-            for s in &suggestions {
-                msg.push_str(&format!("    '{}'\n", s));
-            }
-        }
-        let mut attrs = ValueMap::default();
-        attrs.insert("child-name".to_string(), Value::str(name.to_string()));
-        attrs.insert("child".to_string(), Value::str(name.to_string()));
-        attrs.insert(
-            "parent-name".to_string(),
-            Value::str(parent_name.to_string()),
-        );
-        attrs.insert("parent".to_string(), Value::str(parent_name.to_string()));
-        attrs.insert(
-            "suggestions".to_string(),
-            Value::array(suggestions.into_iter().map(Value::str).collect()),
-        );
-        attrs.insert("message".to_string(), Value::str(msg));
-        RuntimeError::typed("X::Inheritance::UnknownParent", attrs)
-    }
 
     /// The registry name an `is` parent should be stored under.
     ///
@@ -105,7 +57,7 @@ impl Interpreter {
             return parent.to_string();
         }
         let is_registered = |name: &str| {
-            let registry = self.registry();
+            let registry = self.types.registry();
             registry.classes.contains_key(name)
                 || registry.roles.contains_key(name)
                 || registry.enum_types.contains_key(name)
@@ -117,7 +69,7 @@ impl Interpreter {
         let resolved_base = resolved
             .split_once('[')
             .map_or(resolved.as_str(), |(b, _)| b);
-        if resolved != parent && self.registry().classes.contains_key(resolved_base) {
+        if resolved != parent && self.types.registry().classes.contains_key(resolved_base) {
             resolved
         } else {
             parent.to_string()
@@ -185,9 +137,9 @@ impl Interpreter {
             if body_parents.contains(parent)
                 && crate::qualified::is_qualified_str(parent)
                 && resolved_parent != parent.as_str()
-                && !self.registry().classes.contains_key(parent.as_str())
-                && !self.registry().roles.contains_key(parent.as_str())
-                && !self.registry().enum_types.contains_key(parent.as_str())
+                && !self.types.registry().classes.contains_key(parent.as_str())
+                && !self.types.registry().roles.contains_key(parent.as_str())
+                && !self.types.registry().enum_types.contains_key(parent.as_str())
             {
                 deferred_body_parents.push(parent.clone());
                 continue;
@@ -208,7 +160,7 @@ impl Interpreter {
                     // pun would retain itself as an inheritance parent and
                     // fail C3 MRO construction.
                     || resolved_parent_name == storage_name)
-                && self.registry().roles.contains_key(resolved_parent);
+                && self.types.registry().roles.contains_key(resolved_parent);
             if is_self_named_does_role {
                 non_inheritance_parents.insert(parent.clone());
                 continue;
@@ -220,7 +172,7 @@ impl Interpreter {
             if does_parents.contains(parent)
                 && matches!(resolved_parent, "Blob" | "Buf")
                 && self
-                    .registry()
+                    .types.registry()
                     .vmarray_classes
                     .contains(short_of(storage_name))
             {
@@ -234,9 +186,9 @@ impl Interpreter {
                 continue;
             }
             let lexical_class_shadows_package_type = storage_name.contains('\u{0}')
-                && (self.registry().classes.contains_key(name.as_ref())
-                    || self.registry().roles.contains_key(name.as_ref())
-                    || self.registry().enum_types.contains_key(name.as_ref())
+                && (self.types.registry().classes.contains_key(name.as_ref())
+                    || self.types.registry().roles.contains_key(name.as_ref())
+                    || self.types.registry().enum_types.contains_key(name.as_ref())
                     // A core type mutsu models natively (`my class DateTime
                     // is DateTime { }`, DateTime::strftime's refinement):
                     // the parent is the outer CORE type, not the new class.
@@ -273,15 +225,15 @@ impl Interpreter {
             // its published recipe before the name is judged unknown. Its
             // full spelling is the class name (`R[Int]`), not the stripped base.
             let names_adopted_class = !names_cataloged_core_type
-                && !self.registry().classes.contains_key(base_parent)
+                && !self.types.registry().classes.contains_key(base_parent)
                 && self.adopt_published_mixin(resolved_parent_name.as_str());
             if !names_cataloged_core_type
                 && !names_adopted_class
-                && !self.registry().classes.contains_key(base_parent)
+                && !self.types.registry().classes.contains_key(base_parent)
                 && !BUILTIN_TYPES.contains(&base_parent)
                 && !crate::runtime::types::is_builtin_role_name(base_parent)
-                && !self.registry().roles.contains_key(base_parent)
-                && !self.registry().enum_types.contains_key(base_parent)
+                && !self.types.registry().roles.contains_key(base_parent)
+                && !self.types.registry().enum_types.contains_key(base_parent)
             {
                 // Use X::InvalidType for `does`/`hides` parents,
                 // X::Inheritance::UnknownParent for `is` parents.
@@ -345,7 +297,7 @@ impl Interpreter {
                 if self.module.is_declared_package_name(base_parent)
                     || self.module.is_declared_package_name(resolved_parent_name.as_str())
                 {
-                    return Err(Self::inheritance_unsupported_error(
+                    return Err(inheritance_unsupported_error(
                         resolved_parent_name.as_str(),
                         name.as_ref(),
                     ));
@@ -373,14 +325,14 @@ impl Interpreter {
                     non_inheritance_parents.insert(parent.clone());
                     continue;
                 }
-                return Err(self.unknown_parent_error(name.as_ref(), resolved_parent_name.as_str()));
+                return Err(self.types.unknown_parent_error(name.as_ref(), resolved_parent_name.as_str()));
             }
             // A `does` target that is a non-composable built-in concrete class
             // (Int, Str, Num, Cool, Any, Mu, ...) — as opposed to a composable
             // built-in role (Real, Numeric, Positional, Iterable, ...) — raises
             // X::Composition::NotComposable.
             if does_parents.contains(parent)
-                && !self.registry().roles.contains_key(resolved_parent)
+                && !self.types.registry().roles.contains_key(resolved_parent)
                 && BUILTIN_TYPES.contains(&resolved_parent)
                 && is_non_composable_builtin(resolved_parent)
             {
@@ -408,8 +360,8 @@ impl Interpreter {
             }
             // Check that `does` targets are actually roles, not classes
             if does_parents.contains(parent)
-                && self.registry().classes.contains_key(resolved_parent)
-                && !self.registry().roles.contains_key(resolved_parent)
+                && self.types.registry().classes.contains_key(resolved_parent)
+                && !self.types.registry().roles.contains_key(resolved_parent)
                 && !BUILTIN_TYPES.contains(&resolved_parent)
             {
                 let msg = format!(
@@ -432,7 +384,7 @@ impl Interpreter {
                 return Err(err);
             }
             // Check if parent is a stub (not yet composed)
-            if self.registry().class_stubs.contains(resolved_parent) {
+            if self.types.registry().class_stubs.contains(resolved_parent) {
                 let message = format!(
                     "'{}' cannot inherit from '{}' because '{}' isn't composed yet (maybe it is stubbed)",
                     name, resolved_parent, resolved_parent
@@ -462,6 +414,21 @@ impl Interpreter {
     }
 }
 
+/// rakudo's error for inheriting from a package or module:
+/// `package A {}; class B is A {}`.
+// Cost: O(|parent| + |child|).
+pub(crate) fn inheritance_unsupported_error(parent: &str, child: &str) -> RuntimeError {
+    let msg = format!("{parent} does not support inheritance, so {child} cannot inherit from it");
+    let mut attrs = ValueMap::default();
+    attrs.insert("child-typename".to_string(), Value::str(child.to_string()));
+    attrs.insert(
+        "parent".to_string(),
+        Value::package(crate::symbol::Symbol::intern(parent)),
+    );
+    attrs.insert("message".to_string(), Value::str(msg));
+    RuntimeError::typed("X::Inheritance::Unsupported", attrs)
+}
+
 impl crate::runtime::module_state::ModuleState {
     /// `X::Inheritance::UnknownParent`: `name` (the class being declared)
     /// gave `parent_name` as an `is` parent that names no known class, role,
@@ -476,5 +443,42 @@ impl crate::runtime::module_state::ModuleState {
     // Cost: O(1).
     pub(crate) fn is_declared_package_name(&self, name: &str) -> bool {
         self.chain_declared_packages.contains(name)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    pub(crate) fn unknown_parent_error(&self, name: &str, parent_name: &str) -> RuntimeError {
+        // `name` may be a lexical class's mangled storage name (ADR-0047 P1:
+        // `Foo\u{0}<decl-id>`) — show the user-facing bare name in the message
+        // and every `child*` attribute.
+        let name = crate::value::user_facing_type_name(name);
+        // Suggest close known type names (Did-you-mean).
+        let suggestions = self.suggest_type_names(parent_name);
+        let mut msg = format!(
+            "'{}' cannot inherit from '{}' because it is unknown.",
+            name, parent_name
+        );
+        if suggestions.len() == 1 {
+            msg.push_str(&format!("\nDid you mean '{}'?", suggestions[0]));
+        } else if suggestions.len() > 1 {
+            msg.push_str("\nDid you mean one of these?\n");
+            for s in &suggestions {
+                msg.push_str(&format!("    '{}'\n", s));
+            }
+        }
+        let mut attrs = ValueMap::default();
+        attrs.insert("child-name".to_string(), Value::str(name.to_string()));
+        attrs.insert("child".to_string(), Value::str(name.to_string()));
+        attrs.insert(
+            "parent-name".to_string(),
+            Value::str(parent_name.to_string()),
+        );
+        attrs.insert("parent".to_string(), Value::str(parent_name.to_string()));
+        attrs.insert(
+            "suggestions".to_string(),
+            Value::array(suggestions.into_iter().map(Value::str).collect()),
+        );
+        attrs.insert("message".to_string(), Value::str(msg));
+        RuntimeError::typed("X::Inheritance::UnknownParent", attrs)
     }
 }

@@ -49,7 +49,7 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         match r {
             Ok(v) => Ok(v.truthy()),
-            Err(e) => Self::where_failure(e),
+            Err(e) => where_failure(e),
         }
     }
 
@@ -63,15 +63,10 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         match r {
             Ok(v) => Ok(self.smart_match(arg, &v)),
-            Err(e) => Self::where_failure(e),
+            Err(e) => where_failure(e),
         }
     }
 
-    /// A `where` evaluation that did not return a value: an exception escapes
-    /// the dispatch, a control-flow signal is a non-match.
-    fn where_failure(e: RuntimeError) -> Result<bool, RuntimeError> {
-        if e.control.is_none() { Err(e) } else { Ok(false) }
-    }
 
 
     fn coercion_dispatch_value(&mut self, constraint: &str, arg: &Value) -> Option<Value> {
@@ -136,7 +131,7 @@ impl Interpreter {
         def: &FunctionDef,
         site: &CallSite,
     ) -> Result<bool, RuntimeError> {
-        if self.candidate_shape_excludes(args, &def.param_defs) {
+        if self.types.candidate_shape_excludes(args, &def.param_defs) {
             return Ok(false);
         }
         let package = def.package;
@@ -154,93 +149,6 @@ impl Interpreter {
         })
     }
 
-    /// Whether `param_defs` cannot take `args` by SHAPE alone -- the positional
-    /// arity, a required named parameter nobody supplied, a named argument no
-    /// parameter consumes -- so the candidate can be refused before its scope
-    /// is entered and before the matcher allocates its working vectors and
-    /// snapshots the env. Each test is the one `args_match_param_types_inner`
-    /// makes (same counting of variadics, captures and `%`-slurpies); it only
-    /// moves them first. A refusal there happens before any argument value is
-    /// looked at, so nothing is skipped that could have run user code, except
-    /// for the named-argument tests, which in the matcher follow the positional
-    /// type checks: those are applied only when no `subset` exists and no
-    /// parameter carries a `where` or a sub-signature, i.e. when the checks
-    /// they would have followed cannot run user code.
-    // Cost: O(p + a * p), p = parameters of the candidate, a = arguments.
-    fn candidate_shape_excludes(&self, args: &[Value], param_defs: &[ParamDef]) -> bool {
-        if param_defs.is_empty() {
-            return false;
-        }
-        let mut required = 0usize;
-        let mut max_positional = 0usize;
-        let mut variadic = false;
-        for pd in param_defs {
-            if pd.named || (pd.slurpy && pd.name.starts_with('%')) {
-                continue;
-            }
-            if pd.is_variadic()
-                || pd.name == "_capture"
-                || (pd.slurpy && pd.sigilless)
-                || pd.is_capture_subsignature()
-            {
-                variadic = true;
-                continue;
-            }
-            max_positional += 1;
-            if pd.default.is_none() && !pd.optional_marker {
-                required += 1;
-            }
-        }
-        let positional = args
-            .iter()
-            .filter(|arg| !arg.unwrap_varref().is_string_pair_value())
-            .count();
-        if positional < required || (!variadic && positional > max_positional) {
-            return true;
-        }
-        if !self.registry().subsets.is_empty()
-            || param_defs.iter().any(|pd| {
-                pd.where_constraint.is_some()
-                    || pd.code_signature.is_some()
-                    || (pd.sub_signature.is_some() && !pd.named_alias)
-            })
-        {
-            return false;
-        }
-        let has_named_slurpy = param_defs.iter().any(|pd| {
-            pd.is_capture_subsignature() || (pd.slurpy && (pd.name.starts_with('%') || pd.sigilless))
-        });
-        if !has_named_slurpy {
-            for arg in args {
-                let arg = arg.unwrap_varref();
-                if let ValueView::Pair(key, _) = arg.view() {
-                    let consumed = param_defs.iter().any(|pd| {
-                        if pd.named {
-                            pd.answers_named_key(key)
-                        } else {
-                            pd.name.strip_prefix(':') == Some(key.as_str())
-                        }
-                    });
-                    if !consumed {
-                        return true;
-                    }
-                }
-            }
-        }
-        for pd in param_defs.iter().filter(|pd| pd.named) {
-            if pd.required && pd.default.is_none() {
-                let supplied = args.iter().any(|a| {
-                    let a = a.unwrap_varref();
-                    a.is_string_pair_value()
-                        && matches!(a.view(), ValueView::Pair(key, _) if pd.answers_named_key(key))
-                });
-                if !supplied {
-                    return true;
-                }
-            }
-        }
-        false
-    }
 
     /// Run `f` in candidate `def`'s declaring package and compilation unit:
     /// the scope its signature-time code (`where` clauses, defaults) was
@@ -395,7 +303,7 @@ impl Interpreter {
                         Err(_) => continue,
                     }
                 }
-                (None, None) => Self::missing_optional_param_value(sib),
+                (None, None) => crate::runtime::types::missing_optional_param_value(sib),
             };
             self.env.insert(sib.name.clone(), value);
         }
@@ -646,7 +554,7 @@ impl Interpreter {
                     // type object and the nominal check stays a no-op
                     // (`multi xz(CAT $x = * <=> *)`, roast S12-subset/multi-dispatch.t).
                     let mut missing = if pd.default.is_some() {
-                        Self::missing_optional_param_value(pd)
+                        crate::runtime::types::missing_optional_param_value(pd)
                     } else {
                         self.omitted_optional_param_value(pd)
                     };
@@ -667,7 +575,7 @@ impl Interpreter {
                         && let Some(constraint) = &pd.type_constraint
                         && !pd.name.starts_with('@')
                         && !pd.name.starts_with('%')
-                        && self.constraint_is_subset(Self::constraint_base_name(
+                        && self.types.constraint_is_subset(crate::runtime::dispatch::constraint_base_name(
                             crate::runtime::types::strip_type_smiley(constraint).0,
                         ))
                         && let Ok(default) = self.with_candidate_package(candidate_package, |this| {
@@ -891,14 +799,14 @@ impl Interpreter {
                             .coercion_dispatch_value(&resolved_constraint, arg)
                             .is_none()
                             || !self.type_matches_value(
-                                Self::constraint_base_name(&resolved_constraint),
+                                crate::runtime::dispatch::constraint_base_name(&resolved_constraint),
                                 &dispatch_arg,
                             )
                         {
                             return Ok(false);
                         }
                     } else if let Some(accepts) =
-                        Self::rakuast_node_accepts(&resolved_constraint, &dispatch_arg)
+                        rakuast_node_accepts(&resolved_constraint, &dispatch_arg)
                     {
                         debug_assert_eq!(
                             accepts,
@@ -1066,7 +974,7 @@ impl Interpreter {
                             }
                             for key in &ph_keys {
                                 self.env.insert(key.clone(), arg.clone());
-                                self.mark_readonly(key);
+                                self.lexicals.mark_readonly(key);
                             }
                             let r = {
                                 let ev = self
@@ -1074,7 +982,7 @@ impl Interpreter {
                                 self.where_truthy(ev)
                             };
                             for key in &ph_keys {
-                                self.unmark_readonly(key);
+                                self.lexicals.unmark_readonly(key);
                             }
                             r
                         }
@@ -1377,7 +1285,7 @@ impl Interpreter {
                                     Err(_) => return Ok(false),
                                 }
                             } else {
-                                Self::missing_optional_param_value(pd)
+                                crate::runtime::types::missing_optional_param_value(pd)
                             }
                         }
                     };
@@ -1530,7 +1438,7 @@ impl Interpreter {
         arg_idx: Option<usize>,
         site: &CallSite,
     ) -> bool {
-        let base = Self::constraint_base_name(constraint);
+        let base = crate::runtime::dispatch::constraint_base_name(constraint);
         if crate::runtime::native_types::native_family(base).is_none() {
             return true;
         }
@@ -1586,7 +1494,7 @@ impl Interpreter {
                 }),
             };
             if source_constraint.is_some_and(|source| {
-                crate::runtime::native_types::native_family(Self::constraint_base_name(&source))
+                crate::runtime::native_types::native_family(crate::runtime::dispatch::constraint_base_name(&source))
                     .is_some()
             }) {
                 return true;
@@ -1824,40 +1732,45 @@ impl Interpreter {
     }
 }
 
-impl Interpreter {
-    /// Whether a RakuAST node `arg` satisfies the RakuAST parameter type `tc`
-    /// (`RakuAST::Node:D`, `RakuAST::IntLiteral`), answered from rakudo's
-    /// measured hierarchy ([`crate::rakuast::type_object_does`]) -- the same
-    /// last step the general matcher takes for such a value -- without the
-    /// matcher's earlier layers (~15k instructions per check;
-    /// `RakuAST::Deparse` asks it for each of its 267 `multi method deparse`
-    /// candidates). A node is always definite, so `:D` holds; `:U`/`:_`, a
-    /// parameterization or a coercion, a type object and any non-RakuAST
-    /// type answer `None` and take the general path unchanged.
-    // Cost: O(d + r), d = MRO depth, r = roles of the node's class.
-    fn rakuast_node_accepts(tc: &str, arg: &Value) -> Option<bool> {
-        let ValueView::RakuAst(node) = arg.view() else {
-            return None;
-        };
-        let base = tc.strip_suffix(":D").unwrap_or(tc);
-        if !base.starts_with("RakuAST::") {
-            return None;
-        }
-        // Only `::` separators: a `:U`/`:_` smiley leaves an odd colon, a
-        // parameterization, coercion or sub-signature a bracket.
-        let mut colons = 0usize;
-        for b in base.bytes() {
-            match b {
-                b':' => colons += 1,
-                b'[' | b']' | b'(' | b')' | b'<' | b'>' | b'{' | b' ' => return None,
-                _ => {}
-            }
-        }
-        if !colons.is_multiple_of(2) {
-            return None;
-        }
-        Some(crate::rakuast::type_object_does(node.class.printed_name(), base))
+/// A `where` evaluation that did not return a value: an exception escapes
+/// the dispatch, a control-flow signal is a non-match.
+fn where_failure(e: RuntimeError) -> Result<bool, RuntimeError> {
+    if e.control.is_none() { Err(e) } else { Ok(false) }
+}
+
+
+/// Whether a RakuAST node `arg` satisfies the RakuAST parameter type `tc`
+/// (`RakuAST::Node:D`, `RakuAST::IntLiteral`), answered from rakudo's
+/// measured hierarchy ([`crate::rakuast::type_object_does`]) -- the same
+/// last step the general matcher takes for such a value -- without the
+/// matcher's earlier layers (~15k instructions per check;
+/// `RakuAST::Deparse` asks it for each of its 267 `multi method deparse`
+/// candidates). A node is always definite, so `:D` holds; `:U`/`:_`, a
+/// parameterization or a coercion, a type object and any non-RakuAST
+/// type answer `None` and take the general path unchanged.
+// Cost: O(d + r), d = MRO depth, r = roles of the node's class.
+fn rakuast_node_accepts(tc: &str, arg: &Value) -> Option<bool> {
+    let ValueView::RakuAst(node) = arg.view() else {
+        return None;
+    };
+    let base = tc.strip_suffix(":D").unwrap_or(tc);
+    if !base.starts_with("RakuAST::") {
+        return None;
     }
+    // Only `::` separators: a `:U`/`:_` smiley leaves an odd colon, a
+    // parameterization, coercion or sub-signature a bracket.
+    let mut colons = 0usize;
+    for b in base.bytes() {
+        match b {
+            b':' => colons += 1,
+            b'[' | b']' | b'(' | b')' | b'<' | b'>' | b'{' | b' ' => return None,
+            _ => {}
+        }
+    }
+    if !colons.is_multiple_of(2) {
+        return None;
+    }
+    Some(crate::rakuast::type_object_does(node.class.printed_name(), base))
 }
 
 /// Whether a sub-signature can unpack "nothing": every parameter is optional,
@@ -1923,5 +1836,95 @@ impl crate::runtime::dispatch_state::DispatchState {
             arg_idx += 1;
         }
         true
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `param_defs` cannot take `args` by SHAPE alone -- the positional
+    /// arity, a required named parameter nobody supplied, a named argument no
+    /// parameter consumes -- so the candidate can be refused before its scope
+    /// is entered and before the matcher allocates its working vectors and
+    /// snapshots the env. Each test is the one `args_match_param_types_inner`
+    /// makes (same counting of variadics, captures and `%`-slurpies); it only
+    /// moves them first. A refusal there happens before any argument value is
+    /// looked at, so nothing is skipped that could have run user code, except
+    /// for the named-argument tests, which in the matcher follow the positional
+    /// type checks: those are applied only when no `subset` exists and no
+    /// parameter carries a `where` or a sub-signature, i.e. when the checks
+    /// they would have followed cannot run user code.
+    // Cost: O(p + a * p), p = parameters of the candidate, a = arguments.
+    fn candidate_shape_excludes(&self, args: &[Value], param_defs: &[ParamDef]) -> bool {
+        if param_defs.is_empty() {
+            return false;
+        }
+        let mut required = 0usize;
+        let mut max_positional = 0usize;
+        let mut variadic = false;
+        for pd in param_defs {
+            if pd.named || (pd.slurpy && pd.name.starts_with('%')) {
+                continue;
+            }
+            if pd.is_variadic()
+                || pd.name == "_capture"
+                || (pd.slurpy && pd.sigilless)
+                || pd.is_capture_subsignature()
+            {
+                variadic = true;
+                continue;
+            }
+            max_positional += 1;
+            if pd.default.is_none() && !pd.optional_marker {
+                required += 1;
+            }
+        }
+        let positional = args
+            .iter()
+            .filter(|arg| !arg.unwrap_varref().is_string_pair_value())
+            .count();
+        if positional < required || (!variadic && positional > max_positional) {
+            return true;
+        }
+        if !self.registry().subsets.is_empty()
+            || param_defs.iter().any(|pd| {
+                pd.where_constraint.is_some()
+                    || pd.code_signature.is_some()
+                    || (pd.sub_signature.is_some() && !pd.named_alias)
+            })
+        {
+            return false;
+        }
+        let has_named_slurpy = param_defs.iter().any(|pd| {
+            pd.is_capture_subsignature() || (pd.slurpy && (pd.name.starts_with('%') || pd.sigilless))
+        });
+        if !has_named_slurpy {
+            for arg in args {
+                let arg = arg.unwrap_varref();
+                if let ValueView::Pair(key, _) = arg.view() {
+                    let consumed = param_defs.iter().any(|pd| {
+                        if pd.named {
+                            pd.answers_named_key(key)
+                        } else {
+                            pd.name.strip_prefix(':') == Some(key.as_str())
+                        }
+                    });
+                    if !consumed {
+                        return true;
+                    }
+                }
+            }
+        }
+        for pd in param_defs.iter().filter(|pd| pd.named) {
+            if pd.required && pd.default.is_none() {
+                let supplied = args.iter().any(|a| {
+                    let a = a.unwrap_varref();
+                    a.is_string_pair_value()
+                        && matches!(a.view(), ValueView::Pair(key, _) if pd.answers_named_key(key))
+                });
+                if !supplied {
+                    return true;
+                }
+            }
+        }
+        false
     }
 }

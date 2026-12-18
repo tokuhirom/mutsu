@@ -212,7 +212,7 @@ impl Interpreter {
             // Cost: O(m + c), m = chars of $name, c = caller contexts walked.
             "getlexrel" | "getlexreldyn" | "getlexrelcaller" => {
                 let name = name_operand(args, 1);
-                match self.nqp_ctx_lookup(args.first(), &name, op == "getlexrelcaller") {
+                match self.eval.nqp_ctx_lookup(args.first(), &name, op == "getlexrelcaller") {
                     Some(v) => Ok(v),
                     None => Err(RuntimeError::new(format!(
                         "No lexical found with name '{name}'"
@@ -233,7 +233,7 @@ impl Interpreter {
                         "Frame has no lexical with name '{name}'"
                     ))));
                 }
-                let meta = Self::type_meta_key_for_sym(Symbol::intern(key));
+                let meta = crate::runtime::runtime_var_meta::type_meta_key_for_sym(Symbol::intern(key));
                 let spec = match env.get_sym(meta).map(Value::view) {
                     Some(ValueView::Str(tc)) => prim_spec_of_type(tc.as_str()),
                     _ => 0,
@@ -245,7 +245,7 @@ impl Interpreter {
             // Cost: O(v), v = variables visible in the current frame.
             "curlexpad" => {
                 let ctx = self.nqp_ctx();
-                Ok(self.nqp_ctxlexpad(&[ctx]))
+                Ok(self.eval.nqp_ctxlexpad(&[ctx]))
             }
             // nqp::bindlex($name, $value) / bindlex_{i,n,s}: write the lexical
             // in place; a captured lexical's shared cell sees the new value.

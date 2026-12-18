@@ -5,31 +5,6 @@ use crate::value::ValueView;
 impl Interpreter {
     // --- VM ---
 
-    /// `$path.absolute` for a path that need not exist: prepend `$*CWD` when it
-    /// is relative and fold away `.` / `..` components lexically (no `realpath`,
-    /// so nothing is resolved through symlinks and a missing file is fine).
-    fn absolute_lexical_path(path: &std::path::Path) -> String {
-        use std::path::Component;
-        let absolute = if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            match std::env::current_dir() {
-                Ok(cwd) => cwd.join(path),
-                Err(_) => path.to_path_buf(),
-            }
-        };
-        let mut out = std::path::PathBuf::new();
-        for comp in absolute.components() {
-            match comp {
-                Component::CurDir => {}
-                Component::ParentDir => {
-                    out.pop();
-                }
-                other => out.push(other),
-            }
-        }
-        out.to_string_lossy().to_string()
-    }
 
     /// `VM.platform-library-name($name, :$version)`: the OS-specific file name
     /// of the shared library `$name` (`libfoo.so`, `libfoo.dylib`, `foo.dll`),
@@ -75,7 +50,7 @@ impl Interpreter {
         };
         let full = if has_dir {
             let dir = path.parent().unwrap_or(std::path::Path::new("."));
-            Self::absolute_lexical_path(&dir.join(&platform_name))
+            absolute_lexical_path(&dir.join(&platform_name))
         } else {
             platform_name
         };
@@ -180,4 +155,30 @@ impl Interpreter {
     compiler_attrs.insert("id".to_string(), Value::str(Self::compiler_id()));
     Value::make_instance(Symbol::intern("Compiler"), compiler_attrs)
     }
+}
+
+/// `$path.absolute` for a path that need not exist: prepend `$*CWD` when it
+/// is relative and fold away `.` / `..` components lexically (no `realpath`,
+/// so nothing is resolved through symlinks and a missing file is fine).
+fn absolute_lexical_path(path: &std::path::Path) -> String {
+    use std::path::Component;
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        match std::env::current_dir() {
+            Ok(cwd) => cwd.join(path),
+            Err(_) => path.to_path_buf(),
+        }
+    };
+    let mut out = std::path::PathBuf::new();
+    for comp in absolute.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out.to_string_lossy().to_string()
 }

@@ -8,8 +8,8 @@ impl Interpreter {
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
         // Standard handles ($*IN, $*OUT, $*ERR) must not be closed by DESTROY
-        let is_std = if let Some(id) = Self::handle_id_from_value(target_val) {
-            self.io_handles()
+        let is_std = if let Some(id) = crate::runtime::handle_io::handle_id_from_value(target_val) {
+            self.io.io_handles()
                 .with(id, |s| {
                     matches!(
                         s.target,
@@ -32,10 +32,10 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let target = Self::io_handle_attrs(target_val);
+        let target = crate::runtime::native_io::io_handle::io_handle_attrs(target_val);
         // For standard handles ($*IN, $*OUT, $*ERR), return IO::Special
-        if let Some(id) = Self::handle_id_from_value(target_val)
-            && let Some(state_target) = self.io_handles().with(id, |state| state.target)
+        if let Some(id) = crate::runtime::handle_io::handle_id_from_value(target_val)
+            && let Some(state_target) = self.io.io_handles().with(id, |state| state.target)
         {
             let special_name = match state_target {
                 IoHandleTarget::Stdout => Some("STDOUT"),
@@ -44,7 +44,7 @@ impl Interpreter {
                 _ => None,
             };
             if let Some(name) = special_name {
-                return Ok(Self::make_io_special_instance(name));
+                return Ok(crate::runtime::native_io_special::make_io_special_instance(name));
             }
         }
         if let Some(path_val) = target.get("path") {
@@ -65,7 +65,7 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let target = Self::io_handle_attrs(target_val);
+        let target = crate::runtime::native_io::io_handle::io_handle_attrs(target_val);
         if let Some(path_val) = target.get("path") {
             let path = match path_val.view() {
                 ValueView::Instance {
@@ -93,7 +93,7 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let target = Self::io_handle_attrs(target_val);
+        let target = crate::runtime::native_io::io_handle::io_handle_attrs(target_val);
         let opened = self
             .with_handle_mut(target_val, |state| Ok(state.is_opened()))
             .unwrap_or(false);
@@ -127,7 +127,7 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let target = Self::io_handle_attrs(target_val);
+        let target = crate::runtime::native_io::io_handle::io_handle_attrs(target_val);
         // Reconstructable but deliberately *unopened*: matches rakudo's
         // own `.raku` (no `handle`/`mode` shown), and lets `IO::CatHandle`
         // re-open this handle itself when it appears as one of its
@@ -181,7 +181,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // A subclass that wraps a handle (`IO::MiddleMan`) has no handle of its
         // own: the getter answers its `nl-out` attribute, or the default.
-        if args.is_empty() && Self::handle_id_from_value(target_val).is_none() {
+        if args.is_empty() && crate::runtime::handle_io::handle_id_from_value(target_val).is_none() {
             let attr = match target_val.view() {
                 ValueView::Instance { attributes, .. } => {
                     attributes.as_map().get("nl-out").cloned()
@@ -261,7 +261,7 @@ impl Interpreter {
         // As `nl-out`: a subclass with no handle of its own (`class
         // Text::IO::String is IO::Handle`) answers its `chomp` attribute, or
         // the default, `True`.
-        if args.is_empty() && Self::handle_id_from_value(target_val).is_none() {
+        if args.is_empty() && crate::runtime::handle_io::handle_id_from_value(target_val).is_none() {
             let attr = match target_val.view() {
                 ValueView::Instance { attributes, .. } => attributes.as_map().get("chomp").cloned(),
                 _ => None,
@@ -320,7 +320,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let set = args.first().map(Self::parse_out_buffer_size);
+        let set = args.first().map(crate::runtime::handle_io::parse_out_buffer_size);
         let size =
             self.with_handle_mut(target_val, |state| state.out_buffer_setting(set))?;
         Ok(Value::int(size as i64))

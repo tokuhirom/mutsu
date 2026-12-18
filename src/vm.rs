@@ -82,9 +82,9 @@ pub(crate) fn guard_worker_panic<T>(
     IN_VM_PANIC_BOUNDARY.with(|f| f.set(prev));
     match caught {
         Ok(r) => r,
-        Err(payload) => Err(Interpreter::vm_panic_error(panic_payload_message(
-            payload.as_ref(),
-        ))),
+        Err(payload) => Err(crate::vm::vm_run_loop::vm_panic_error(
+            panic_payload_message(payload.as_ref()),
+        )),
     }
 }
 
@@ -193,6 +193,7 @@ pub(crate) use vm_method_return_spec::MethodReturnSpecMemo;
 pub(crate) use vm_method_role_bindings::MethodRoleBindingsMemo;
 pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;
 pub(crate) use vm_upvalue_unit_memo::UnitReadMemo;
+mod vm_call_light_nominal;
 mod vm_call_light_typed;
 mod vm_call_light_uint;
 mod vm_call_method_compiled;
@@ -490,6 +491,8 @@ mod vm_loop_kernel_emit;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_emit_elem;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_emit_live;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_emit_str;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_k;
@@ -550,6 +553,7 @@ pub(crate) mod vm_method_body_run;
 pub(crate) mod vm_method_call_attrs;
 pub(crate) mod vm_method_call_plan;
 mod vm_method_call_plan_run;
+pub(crate) mod vm_method_call_plan_where;
 pub(crate) mod vm_method_container_params;
 pub(crate) mod vm_method_default_prologue;
 pub(crate) mod vm_method_dispatch;

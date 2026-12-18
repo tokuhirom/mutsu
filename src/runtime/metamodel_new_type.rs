@@ -41,7 +41,7 @@ impl Interpreter {
         };
         let is_subset_how = how_class == "Metamodel::SubsetHOW"
             || self
-                .class_mro(how_class)
+                .types.class_mro(how_class)
                 .iter()
                 .any(|c| *c == crate::sym!("Metamodel::SubsetHOW"));
         if !is_subset_how {
@@ -118,10 +118,10 @@ impl Interpreter {
         // `classes`/`composed_classes`; detect it through `class_how_values` too,
         // or a later `new_type(:name('LPR'))` would keep the bare name and share
         // the declared type's package-name stash (#17481, Red t/104).
-        let already_composed = self.registry().composed_classes.contains(&name)
-            || self.registry().classes.contains_key(&name)
-            || self.registry().class_how_values.contains_key(&name);
-        let name = if self.registry_mut().minted_type_names.insert(name.clone()) && !already_composed
+        let already_composed = self.types.registry().composed_classes.contains(&name)
+            || self.types.registry().classes.contains_key(&name)
+            || self.types.registry().class_how_values.contains_key(&name);
+        let name = if self.types.registry_mut().minted_type_names.insert(name.clone()) && !already_composed
         {
             name
         } else {
@@ -135,10 +135,10 @@ impl Interpreter {
         let native_how = if how_class.starts_with("Metamodel::") {
             Some(how_class.to_string())
         } else {
-            self.class_mro(how_class)
+            self.types.class_mro(how_class)
                 .iter()
                 .map(|c| c.to_string())
-                .find(|c| Self::is_metamodel_class_name(c))
+                .find(|c| crate::runtime::accessors_state::is_metamodel_class_name(c))
         };
         let native_short = native_how.as_deref().map(|native| {
             native
@@ -180,27 +180,27 @@ impl Interpreter {
         // must reach whatever composes it (`.^mixin`, `does`, `but`), and
         // composition reads a role's `RoleDef`, not a class definition.
         if matches!(native_short, Some("ParametricRoleHOW" | "ConcreteRoleHOW")) {
-            self.register_metamodel_role(&name);
+            self.types.register_metamodel_role(&name);
         } else {
             // An EnumHOW-minted type carries the value list and compose state
             // its `.^add_enum_value` / `.^compose_values` build up.
             if native_short == Some("EnumHOW") {
-                self.registry_mut()
+                self.types.registry_mut()
                     .how_enums
                     .insert(name.clone(), Default::default());
             }
-            if native_short != Some("SubsetHOW") && !self.registry().classes.contains_key(&name) {
-                self.registry_mut()
+            if native_short != Some("SubsetHOW") && !self.types.registry().classes.contains_key(&name) {
+                self.types.registry_mut()
                     .classes
                     .insert(name.clone(), Default::default());
             }
         }
         if let Some(short) = native_short {
-            self.registry_mut()
+            self.types.registry_mut()
                 .declared_native_how
                 .insert(name.clone(), format!("Perl6::Metamodel::{short}"));
         }
-        if !how_class.starts_with("Metamodel::") && self.registry().classes.contains_key(how_class)
+        if !how_class.starts_with("Metamodel::") && self.types.registry().classes.contains_key(how_class)
         {
             let how_type = Value::package(Symbol::intern(how_class));
             let instance = self.call_method_with_values(how_type, "new", Vec::new())?;
@@ -209,8 +209,8 @@ impl Interpreter {
             if let ValueView::Instance { attributes, .. } = instance.view() {
                 attributes.insert("__mutsu_how_target", Value::str(name.clone()));
             }
-            self.note_user_find_method_how(how_class, &name, &instance);
-            self.registry_mut()
+            self.types.note_user_find_method_how(how_class, &name, &instance);
+            self.types.registry_mut()
                 .class_how_values
                 .insert(name.clone(), instance);
         }

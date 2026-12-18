@@ -6,14 +6,6 @@ use crate::value::signature::{SigInfo, SigParam};
 use std::collections::HashMap;
 
 impl Interpreter {
-    pub(in crate::runtime) fn parse_parametric_spec(spec: &str) -> (String, Vec<String>) {
-        if let Some((base, rest)) = spec.split_once('[') {
-            let inner = rest.strip_suffix(']').unwrap_or(rest);
-            (base.to_string(), split_balanced_comma_list(inner))
-        } else {
-            (spec.to_string(), Vec::new())
-        }
-    }
 
     pub(in crate::runtime) fn role_parent_args_for(
         &self,
@@ -22,7 +14,7 @@ impl Interpreter {
         target_base: &str,
     ) -> Option<Vec<Value>> {
         let candidate = self
-            .registry()
+            .types.registry()
             .role_candidates
             .get(role_name)
             .and_then(|candidates| {
@@ -49,7 +41,7 @@ impl Interpreter {
             } else {
                 parent.clone()
             };
-            let (parent_base, parent_arg_specs) = Self::parse_parametric_spec(&resolved_parent);
+            let (parent_base, parent_arg_specs) = parse_parametric_spec(&resolved_parent);
             if parent_base != target_base {
                 continue;
             }
@@ -190,14 +182,14 @@ impl Interpreter {
                 }
                 for key in &placeholder_keys {
                     self.env.insert(key.clone(), candidate.clone());
-                    self.mark_readonly(key);
+                    self.lexicals.mark_readonly(key);
                 }
                 let result = self
                     .eval_block_value(body)
                     .map(|v| v.truthy())
                     .unwrap_or(false);
                 for key in &placeholder_keys {
-                    self.unmark_readonly(key);
+                    self.lexicals.unmark_readonly(key);
                 }
                 result
             }
@@ -210,9 +202,6 @@ impl Interpreter {
         ok
     }
 
-    pub(in crate::runtime) fn sig_param_optional(p: &SigParam) -> bool {
-        p.has_default || p.optional_marker
-    }
 
     pub(in crate::runtime) fn sig_param_matches_value(
         &mut self,
@@ -279,7 +268,7 @@ impl Interpreter {
         let unwrapped = value.unwrap_varref();
         if let ValueView::Instance { class_name, .. } = unwrapped.view() {
             let class_name = class_name.resolve();
-            if self.class_has_user_method(&class_name, "Capture")
+            if self.types.class_has_user_method(&class_name, "Capture")
                 && let Ok(captured) =
                     self.call_method_with_values(unwrapped.clone(), "Capture", Vec::new())
             {
@@ -402,7 +391,7 @@ impl Interpreter {
                         .ok();
                 }
                 let Some(candidate) = candidate else {
-                    if Self::sig_param_optional(param) {
+                    if sig_param_optional(param) {
                         continue;
                     }
                     return false;
@@ -433,7 +422,7 @@ impl Interpreter {
             }
 
             let Some(candidate) = positional.get(pos_idx).cloned() else {
-                if Self::sig_param_optional(param) {
+                if sig_param_optional(param) {
                     continue;
                 }
                 return false;
@@ -456,4 +445,17 @@ impl Interpreter {
         }
         true
     }
+}
+
+pub(in crate::runtime) fn parse_parametric_spec(spec: &str) -> (String, Vec<String>) {
+    if let Some((base, rest)) = spec.split_once('[') {
+        let inner = rest.strip_suffix(']').unwrap_or(rest);
+        (base.to_string(), split_balanced_comma_list(inner))
+    } else {
+        (spec.to_string(), Vec::new())
+    }
+}
+
+pub(in crate::runtime) fn sig_param_optional(p: &SigParam) -> bool {
+    p.has_default || p.optional_marker
 }

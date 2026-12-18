@@ -1,103 +1,8 @@
 use super::*;
 
 impl Interpreter {
-    /// The built-in encoding table, built **once per process** and handed out
-    /// as a shared `Arc`.
-    ///
-    /// Building it allocates ~30 `String`s, and `Interpreter::new` ran it on
-    /// every construction — including the 1,609 regex/grammar scratch
-    /// interpreters one YAMLish parse builds. Sharing is safe because
-    /// `encoding_registry` is already copy-on-write: `register_encoding` goes
-    /// through `cow_table_mut`, so the first interpreter to add a user encoding
-    /// forks itself a private copy. Same mechanism as
-    /// `Interpreter::shared_builtin_registry`.
-    pub(crate) fn shared_builtin_encodings() -> std::sync::Arc<Vec<EncodingEntry>> {
-        static TEMPLATE: std::sync::OnceLock<std::sync::Arc<Vec<EncodingEntry>>> =
-            std::sync::OnceLock::new();
-        std::sync::Arc::clone(
-            TEMPLATE.get_or_init(|| std::sync::Arc::new(Self::builtin_encodings())),
-        )
-    }
 
-    pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
-        vec![
-            EncodingEntry {
-                name: "utf8".to_string(),
-                alternative_names: vec!["utf-8".to_string()],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "utf8-c8".to_string(),
-                alternative_names: vec!["utf-8-c8".to_string()],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "ascii".to_string(),
-                alternative_names: Vec::new(),
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "iso-8859-1".to_string(),
-                alternative_names: vec![
-                    "latin-1".to_string(),
-                    "latin1".to_string(),
-                    "iso88591".to_string(),
-                    "iso-88591".to_string(),
-                    "iso_8859_1".to_string(),
-                ],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "utf16".to_string(),
-                alternative_names: vec!["utf-16".to_string()],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "utf16le".to_string(),
-                alternative_names: vec![
-                    "utf-16le".to_string(),
-                    "utf16-le".to_string(),
-                    "utf-16-le".to_string(),
-                ],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "utf16be".to_string(),
-                alternative_names: vec![
-                    "utf-16be".to_string(),
-                    "utf16-be".to_string(),
-                    "utf-16-be".to_string(),
-                ],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "windows-932".to_string(),
-                alternative_names: vec!["windows932".to_string()],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "windows-1251".to_string(),
-                alternative_names: vec!["windows1251".to_string()],
-                user_type: None,
-            },
-            EncodingEntry {
-                name: "windows-1252".to_string(),
-                alternative_names: vec!["windows1252".to_string()],
-                user_type: None,
-            },
-        ]
-    }
 
-    /// Find an encoding by name (case-insensitive). Returns the entry index if found.
-    pub(crate) fn find_encoding(&self, name: &str) -> Option<&EncodingEntry> {
-        let name_fc = name.to_lowercase();
-        self.io.encoding_registry.iter().find(|e| {
-            e.name.to_lowercase() == name_fc
-                || e.alternative_names
-                    .iter()
-                    .any(|alt| alt.to_lowercase() == name_fc)
-        })
-    }
 
 
 
@@ -117,65 +22,7 @@ impl Interpreter {
 
 
 
-    /// A storage name a currently-open lexical scope registered `qualified`
-    /// under, if that declaration is STILL a stub (`class C { ... }` not yet
-    /// completed). See `exec_register_class_op`: a stub and its later full
-    /// definition are two separate `Stmt::ClassDecl` nodes with two different
-    /// `decl_id`s (the parser assigns a fresh id per node, even for a
-    /// textually adjacent `class C { ... }; class C { method m {} }`), so
-    /// ADR-0047 P1's unconditional per-`decl_id` mangling would otherwise
-    /// register the completing definition under a BRAND NEW mangled key,
-    /// leaving the stub's key permanently stubbed and orphaned. This lets the
-    /// completing declaration find and reuse the stub's own storage name
-    /// instead, so the definition lands on the SAME registry entry the stub
-    /// occupies — exactly like two executions of one loop-body site sharing
-    /// one `decl_id`, just reached through a different route (same open
-    /// scope, adjacent statements) rather than a stable `decl_id`.
-    ///
-    /// Scoped to currently-open scopes only (released at `pop_lexical_class_scope`)
-    /// so it can never bridge two SEQUENTIAL (already-exited) scopes the way
-    /// the pre-ADR-0047 `lexical_class_sites` arbitration did — that cross-scope
-    /// reach is exactly what caused ADR-0047 S2 (a later sibling block's `my
-    /// class C` silently retargeting an earlier, already-exited block's `C`).
-    /// Gating reuse on "still a stub" additionally means a FULLY DEFINED
-    /// class is never reused this way, even if some enclosing scope is still
-    /// open — only a genuinely incomplete declaration is a continuation
-    /// target.
-    ///
-    /// "Still a stub" is the stub statement having run in this scope without
-    /// its completion (`lexical_class_awaiting`), not only the registry's stub
-    /// flag: when the scope runs again (a role body re-run for another
-    /// composition), the stub statement finds the class already completed and
-    /// registers nothing, yet the definition after it still completes that
-    /// same class.
-    // Cost: O(1).
-    pub(crate) fn lexical_class_pending_stub(&self, qualified: &str) -> Option<String> {
-        let storage = self.types.lexical_class_pending.get(qualified)?;
-        (self.types.lexical_class_awaiting.contains(storage)
-            || self.registry().class_stubs.contains(storage))
-        .then(|| storage.clone())
-    }
 
-    /// The storage name an earlier `my role` declaration of `qualified` in the
-    /// INNERMOST open lexical scope registered, if any (see
-    /// `lexical_role_storage_name`). A same-named role in an OUTER scope is
-    /// shadowed rather than joined, so only the innermost frame is consulted
-    /// (the whole map when no frame is open: the file's top level).
-    // Cost: O(s), s = declarations recorded in the innermost scope frame.
-    pub(crate) fn lexical_role_continuation(&self, qualified: &str) -> Option<String> {
-        let storage = match self.types.lexical_class_pending_scopes.last() {
-            Some(frame) => frame
-                .iter()
-                .rev()
-                .find(|(q, _)| q == qualified)
-                .map(|(_, storage)| storage.clone())?,
-            None => self.types.lexical_class_pending.get(qualified)?.clone(),
-        };
-        self.registry()
-            .roles
-            .contains_key(&storage)
-            .then_some(storage)
-    }
 
 
 
@@ -236,7 +83,7 @@ impl Interpreter {
         // package member exists; namespaced lexical types with no package
         // member continue through the env remap below.
         if crate::qualified::is_qualified_str(name) {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if registry.classes.contains_key(name)
                 || registry.roles.contains_key(name)
                 || registry.enum_types.contains_key(name)
@@ -280,14 +127,14 @@ impl Interpreter {
     /// remapping in `exec_register_class_op` so a role's `is C0` links to the same
     /// (possibly mangled) lexical class that a class's `is C0` would.
     pub(crate) fn remap_role_parents_via_env(&mut self, name: &str) {
-        let parents = self.registry().role_parents.get(name).cloned();
+        let parents = self.types.registry().role_parents.get(name).cloned();
         if let Some(parents) = parents {
             let remapped: Vec<String> = parents
                 .iter()
                 .map(|p| self.lexical_env_remap_name(p))
                 .collect();
             if remapped != parents {
-                let mut reg = self.registry_mut();
+                let mut reg = self.types.registry_mut();
                 if let Some(v) = reg.role_parents.get_mut(name) {
                     *v = remapped;
                 }
@@ -296,7 +143,7 @@ impl Interpreter {
         // The most recently pushed candidate carries this declaration's own
         // parents (used for MRO construction); remap those too.
         let cand_parents = self
-            .registry()
+            .types.registry()
             .role_candidates
             .get(name)
             .and_then(|c| c.last())
@@ -307,7 +154,7 @@ impl Interpreter {
                 .map(|p| self.lexical_env_remap_name(p))
                 .collect();
             if remapped != cand_parents {
-                let mut reg = self.registry_mut();
+                let mut reg = self.types.registry_mut();
                 if let Some(last) = reg.role_candidates.get_mut(name).and_then(|c| c.last_mut()) {
                     last.parents = remapped;
                 }
@@ -315,75 +162,13 @@ impl Interpreter {
         }
     }
 
-    /// A `package`/`module` declaration with a bare `name` shadows any same-named
-    /// `class`/`role`/`enum` whose lexical scope has already exited (i.e. the name
-    /// is in `suppressed_names`). Without this, a stale out-of-scope `class A` left
-    /// in the registry keeps `has_type("A")` true, so a later `my package A {}; my A $x`
-    /// resolves `A` to the dead class and never reports X::Syntax::Variable::BadType.
-    /// Remove the stale type and un-suppress the name so the package becomes the
-    /// active `A`. Only out-of-scope (suppressed) types are removed — an in-scope
-    /// same-named class is a genuine redeclaration handled elsewhere.
-    pub(crate) fn shadow_suppressed_type_with_package(&mut self, name: &str) {
-        if crate::qualified::is_qualified_str(name) || !self.types.suppressed_names.contains(name) {
-            return;
-        }
-        self.registry_mut().classes.remove(name);
-        self.registry_mut().roles.remove(name);
-        self.registry_mut().enum_types.remove(name);
-        self.registry_mut().subsets.remove(name);
-        // ADR-0019 F4c-8(e): explicit mutator calls, matching
-        // `__MUTSU_UNREGISTER_CLASS__`'s own F4c-8(e) fix -- this
-        // `classes.remove` called no sync at all, leaving permanently stale
-        // `method_entries` rows behind.
-        let owner = crate::symbol::Symbol::intern(name);
-        self.registry_mut().clear_user_methods_for_owner(owner);
-        self.registry_mut().sync_accessor_entries(owner);
-        crate::runtime::cow_table_mut(&mut self.types.suppressed_names).remove(name);
-    }
-
-    /// Mark a fully-qualified name as `my`-scoped within its parent package.
-    /// Items in this set are excluded from the parent package's stash.
-    /// Record that the lexical type `fq_name` was declared under that
-    /// namespaced spelling itself (see `namespaced_lexical_types`).
-    pub(crate) fn mark_namespaced_lexical_type(&mut self, fq_name: String) {
-        self.registry_mut().namespaced_lexical_types.insert(fq_name);
-    }
 
 
 
 
 
 
-    /// Check whether `fq_name` is the source-facing name of a lexically scoped
-    /// type. Lexical types use an opaque NUL-suffixed registry key, so the
-    /// package-item marker cannot be queried with the unmangled spelling that
-    /// appears in source (`M::State`).
-    // Cost: O(1) expected, plus O(k), k = the NUL-mangled keys that carry the
-    // name (`Registry::lexical_type_keys_for`).
-    pub(crate) fn is_my_scoped_type_name(&self, fq_name: &str) -> bool {
-        if !crate::qualified::is_qualified_str(fq_name) {
-            return false;
-        }
-        let registry = self.registry();
-        // A match is a key that is either `fq_name` itself or carries
-        // `fq_name` before its first NUL, and this runs on every `has_type` of
-        // a qualified name. The exact key is one probe per table; only a name
-        // that has mangled (NUL-suffixed) keys needs the scan below — see
-        // `Registry::has_lexical_type_key_for`. Scanning every type key for a
-        // plain `CSV::Field` (with a `format!` to build the prefix) was an
-        // O(types) cost on each type check of a module's own class (#9494).
-        let exact_key = registry.classes.contains_key(fq_name)
-            || registry.roles.contains_key(fq_name)
-            || registry.enum_types.contains_key(fq_name)
-            || registry.subsets.contains_key(fq_name);
-        if exact_key && self.types.is_my_scoped_package_item(fq_name) {
-            return true;
-        }
-        registry
-            .lexical_type_keys_for(fq_name)
-            .iter()
-            .any(|key| self.types.is_my_scoped_package_item(key))
-    }
+
 
     /// Whether a lexically scoped type's source-facing name is visible from
     /// the current compilation unit. The registry keeps the type globally so
@@ -395,7 +180,7 @@ impl Interpreter {
     /// a namespaced lexical type under an existing class is likewise visible
     /// through that class's package (for example, a package-local test double).
     pub(crate) fn my_scoped_type_visible_here(&self, fq_name: &str) -> bool {
-        if !self.is_my_scoped_type_name(fq_name) {
+        if !self.types.is_my_scoped_type_name(fq_name) {
             return true;
         }
         if fq_name == "X" || fq_name.starts_with("X::") {
@@ -406,7 +191,7 @@ impl Interpreter {
                 .map(|(head, tail)| (head.as_str(), tail.as_str()))
                 .map(|(package, _)| package);
         let current_package = self.current_package();
-        let method_class = self.method_class_stack_top_str();
+        let method_class = self.types.method_class_stack_top_str();
         if let Some(type_package) = type_package
             && (current_package == type_package
                 || type_package.starts_with(&format!("{current_package}::"))
@@ -432,13 +217,13 @@ impl Interpreter {
         // package-kind table distinguishes this from a namespaced lexical
         // declaration at file scope (`my class M::C {}`), whose qualified name
         // remains visible within its own compilation unit.
-        if type_package.is_some_and(|package| self.registry().package_kinds.contains_key(package))
-            && !self.registry().namespaced_lexical_types.contains(fq_name)
+        if type_package.is_some_and(|package| self.types.registry().package_kinds.contains_key(package))
+            && !self.types.registry().namespaced_lexical_types.contains(fq_name)
         {
             return false;
         }
         if type_package.is_some_and(|package| {
-            let registry = self.registry();
+            let registry = self.types.registry();
             registry.classes.contains_key(package)
                 || registry.roles.contains_key(package)
                 || registry.enum_types.contains_key(package)
@@ -448,7 +233,7 @@ impl Interpreter {
         }
         let prefix = format!("{fq_name}\u{0}");
         let key = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             registry
                 .classes
                 .keys()
@@ -484,7 +269,7 @@ impl Interpreter {
                 continue;
             }
             let is_type = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 registry.classes.contains_key(item) || registry.roles.contains_key(item)
             };
             if !is_type {
@@ -505,15 +290,6 @@ impl Interpreter {
         out
     }
 
-    /// Must a call to this qualified name stay unresolved? True for a
-    /// `my`-scoped package item. A plain `sub f` in a module or class body is
-    /// lexical: it is exported and callable under its short name, but it is
-    /// never in the package stash, so raku answers "Could not find symbol '&f'
-    /// in 'M'" for `M::f()` — from *inside* the declaring package as well as
-    /// from outside. Only `our sub f` is a package symbol.
-    pub(crate) fn qualified_name_hidden_here(&self, fq_name: &str) -> bool {
-        crate::qualified::is_qualified_str(fq_name) && self.types.is_my_scoped_package_item(fq_name)
-    }
 
 
 
@@ -771,6 +547,93 @@ impl Interpreter {
     }
 }
 
+/// The built-in encoding table, built **once per process** and handed out
+/// as a shared `Arc`.
+///
+/// Building it allocates ~30 `String`s, and `Interpreter::new` ran it on
+/// every construction — including the 1,609 regex/grammar scratch
+/// interpreters one YAMLish parse builds. Sharing is safe because
+/// `encoding_registry` is already copy-on-write: `register_encoding` goes
+/// through `cow_table_mut`, so the first interpreter to add a user encoding
+/// forks itself a private copy. Same mechanism as
+/// `Interpreter::shared_builtin_registry`.
+pub(crate) fn shared_builtin_encodings() -> std::sync::Arc<Vec<EncodingEntry>> {
+    static TEMPLATE: std::sync::OnceLock<std::sync::Arc<Vec<EncodingEntry>>> =
+        std::sync::OnceLock::new();
+    std::sync::Arc::clone(
+        TEMPLATE.get_or_init(|| std::sync::Arc::new(builtin_encodings())),
+    )
+}
+
+pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
+    vec![
+        EncodingEntry {
+            name: "utf8".to_string(),
+            alternative_names: vec!["utf-8".to_string()],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "utf8-c8".to_string(),
+            alternative_names: vec!["utf-8-c8".to_string()],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "ascii".to_string(),
+            alternative_names: Vec::new(),
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "iso-8859-1".to_string(),
+            alternative_names: vec![
+                "latin-1".to_string(),
+                "latin1".to_string(),
+                "iso88591".to_string(),
+                "iso-88591".to_string(),
+                "iso_8859_1".to_string(),
+            ],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "utf16".to_string(),
+            alternative_names: vec!["utf-16".to_string()],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "utf16le".to_string(),
+            alternative_names: vec![
+                "utf-16le".to_string(),
+                "utf16-le".to_string(),
+                "utf-16-le".to_string(),
+            ],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "utf16be".to_string(),
+            alternative_names: vec![
+                "utf-16be".to_string(),
+                "utf16-be".to_string(),
+                "utf-16-be".to_string(),
+            ],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "windows-932".to_string(),
+            alternative_names: vec!["windows932".to_string()],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "windows-1251".to_string(),
+            alternative_names: vec!["windows1251".to_string()],
+            user_type: None,
+        },
+        EncodingEntry {
+            name: "windows-1252".to_string(),
+            alternative_names: vec!["windows1252".to_string()],
+            user_type: None,
+        },
+    ]
+}
+
 impl crate::runtime::io_state::IoState {
     /// Register a user-defined encoding. Returns Ok(()) on success,
     /// or the conflicting name on failure.
@@ -983,5 +846,155 @@ impl crate::runtime::lexical_state::LexicalState {
         if let Some(set) = self.block_declared_vars.last_mut() {
             set.insert(crate::symbol::Symbol::intern(name));
         }
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// Find an encoding by name (case-insensitive). Returns the entry index if found.
+    pub(crate) fn find_encoding(&self, name: &str) -> Option<&EncodingEntry> {
+        let name_fc = name.to_lowercase();
+        self.encoding_registry.iter().find(|e| {
+            e.name.to_lowercase() == name_fc
+                || e.alternative_names
+                    .iter()
+                    .any(|alt| alt.to_lowercase() == name_fc)
+        })
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// A storage name a currently-open lexical scope registered `qualified`
+    /// under, if that declaration is STILL a stub (`class C { ... }` not yet
+    /// completed). See `exec_register_class_op`: a stub and its later full
+    /// definition are two separate `Stmt::ClassDecl` nodes with two different
+    /// `decl_id`s (the parser assigns a fresh id per node, even for a
+    /// textually adjacent `class C { ... }; class C { method m {} }`), so
+    /// ADR-0047 P1's unconditional per-`decl_id` mangling would otherwise
+    /// register the completing definition under a BRAND NEW mangled key,
+    /// leaving the stub's key permanently stubbed and orphaned. This lets the
+    /// completing declaration find and reuse the stub's own storage name
+    /// instead, so the definition lands on the SAME registry entry the stub
+    /// occupies — exactly like two executions of one loop-body site sharing
+    /// one `decl_id`, just reached through a different route (same open
+    /// scope, adjacent statements) rather than a stable `decl_id`.
+    ///
+    /// Scoped to currently-open scopes only (released at `pop_lexical_class_scope`)
+    /// so it can never bridge two SEQUENTIAL (already-exited) scopes the way
+    /// the pre-ADR-0047 `lexical_class_sites` arbitration did — that cross-scope
+    /// reach is exactly what caused ADR-0047 S2 (a later sibling block's `my
+    /// class C` silently retargeting an earlier, already-exited block's `C`).
+    /// Gating reuse on "still a stub" additionally means a FULLY DEFINED
+    /// class is never reused this way, even if some enclosing scope is still
+    /// open — only a genuinely incomplete declaration is a continuation
+    /// target.
+    ///
+    /// "Still a stub" is the stub statement having run in this scope without
+    /// its completion (`lexical_class_awaiting`), not only the registry's stub
+    /// flag: when the scope runs again (a role body re-run for another
+    /// composition), the stub statement finds the class already completed and
+    /// registers nothing, yet the definition after it still completes that
+    /// same class.
+    // Cost: O(1).
+    pub(crate) fn lexical_class_pending_stub(&self, qualified: &str) -> Option<String> {
+        let storage = self.lexical_class_pending.get(qualified)?;
+        (self.lexical_class_awaiting.contains(storage)
+            || self.registry().class_stubs.contains(storage))
+        .then(|| storage.clone())
+    }
+
+    /// The storage name an earlier `my role` declaration of `qualified` in the
+    /// INNERMOST open lexical scope registered, if any (see
+    /// `lexical_role_storage_name`). A same-named role in an OUTER scope is
+    /// shadowed rather than joined, so only the innermost frame is consulted
+    /// (the whole map when no frame is open: the file's top level).
+    // Cost: O(s), s = declarations recorded in the innermost scope frame.
+    pub(crate) fn lexical_role_continuation(&self, qualified: &str) -> Option<String> {
+        let storage = match self.lexical_class_pending_scopes.last() {
+            Some(frame) => frame
+                .iter()
+                .rev()
+                .find(|(q, _)| q == qualified)
+                .map(|(_, storage)| storage.clone())?,
+            None => self.lexical_class_pending.get(qualified)?.clone(),
+        };
+        self.registry()
+            .roles
+            .contains_key(&storage)
+            .then_some(storage)
+    }
+
+    /// A `package`/`module` declaration with a bare `name` shadows any same-named
+    /// `class`/`role`/`enum` whose lexical scope has already exited (i.e. the name
+    /// is in `suppressed_names`). Without this, a stale out-of-scope `class A` left
+    /// in the registry keeps `has_type("A")` true, so a later `my package A {}; my A $x`
+    /// resolves `A` to the dead class and never reports X::Syntax::Variable::BadType.
+    /// Remove the stale type and un-suppress the name so the package becomes the
+    /// active `A`. Only out-of-scope (suppressed) types are removed — an in-scope
+    /// same-named class is a genuine redeclaration handled elsewhere.
+    pub(crate) fn shadow_suppressed_type_with_package(&mut self, name: &str) {
+        if crate::qualified::is_qualified_str(name) || !self.suppressed_names.contains(name) {
+            return;
+        }
+        self.registry_mut().classes.remove(name);
+        self.registry_mut().roles.remove(name);
+        self.registry_mut().enum_types.remove(name);
+        self.registry_mut().subsets.remove(name);
+        // ADR-0019 F4c-8(e): explicit mutator calls, matching
+        // `__MUTSU_UNREGISTER_CLASS__`'s own F4c-8(e) fix -- this
+        // `classes.remove` called no sync at all, leaving permanently stale
+        // `method_entries` rows behind.
+        let owner = crate::symbol::Symbol::intern(name);
+        self.registry_mut().clear_user_methods_for_owner(owner);
+        self.registry_mut().sync_accessor_entries(owner);
+        crate::runtime::cow_table_mut(&mut self.suppressed_names).remove(name);
+    }
+
+    /// Mark a fully-qualified name as `my`-scoped within its parent package.
+    /// Items in this set are excluded from the parent package's stash.
+    /// Record that the lexical type `fq_name` was declared under that
+    /// namespaced spelling itself (see `namespaced_lexical_types`).
+    pub(crate) fn mark_namespaced_lexical_type(&mut self, fq_name: String) {
+        self.registry_mut().namespaced_lexical_types.insert(fq_name);
+    }
+
+    /// Check whether `fq_name` is the source-facing name of a lexically scoped
+    /// type. Lexical types use an opaque NUL-suffixed registry key, so the
+    /// package-item marker cannot be queried with the unmangled spelling that
+    /// appears in source (`M::State`).
+    // Cost: O(1) expected, plus O(k), k = the NUL-mangled keys that carry the
+    // name (`Registry::lexical_type_keys_for`).
+    pub(crate) fn is_my_scoped_type_name(&self, fq_name: &str) -> bool {
+        if !crate::qualified::is_qualified_str(fq_name) {
+            return false;
+        }
+        let registry = self.registry();
+        // A match is a key that is either `fq_name` itself or carries
+        // `fq_name` before its first NUL, and this runs on every `has_type` of
+        // a qualified name. The exact key is one probe per table; only a name
+        // that has mangled (NUL-suffixed) keys needs the scan below — see
+        // `Registry::has_lexical_type_key_for`. Scanning every type key for a
+        // plain `CSV::Field` (with a `format!` to build the prefix) was an
+        // O(types) cost on each type check of a module's own class (#9494).
+        let exact_key = registry.classes.contains_key(fq_name)
+            || registry.roles.contains_key(fq_name)
+            || registry.enum_types.contains_key(fq_name)
+            || registry.subsets.contains_key(fq_name);
+        if exact_key && self.is_my_scoped_package_item(fq_name) {
+            return true;
+        }
+        registry
+            .lexical_type_keys_for(fq_name)
+            .iter()
+            .any(|key| self.is_my_scoped_package_item(key))
+    }
+
+    /// Must a call to this qualified name stay unresolved? True for a
+    /// `my`-scoped package item. A plain `sub f` in a module or class body is
+    /// lexical: it is exported and callable under its short name, but it is
+    /// never in the package stash, so raku answers "Could not find symbol '&f'
+    /// in 'M'" for `M::f()` — from *inside* the declaring package as well as
+    /// from outside. Only `our sub f` is a package symbol.
+    pub(crate) fn qualified_name_hidden_here(&self, fq_name: &str) -> bool {
+        crate::qualified::is_qualified_str(fq_name) && self.is_my_scoped_package_item(fq_name)
     }
 }

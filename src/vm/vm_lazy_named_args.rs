@@ -29,13 +29,6 @@ use super::*;
 use crate::opcode::OpCode;
 
 impl Interpreter {
-    /// Whether `arg` is a Pair a lazy `MakeNamedArg` minted: its value is
-    /// still the `VarRef` naming the caller's variable.
-    // Cost: O(1), tag probes.
-    fn is_lazy_named_pair(arg: &Value) -> bool {
-        arg.is_string_pair_value() && matches!(arg.view(), ValueView::Pair(_, v) if v.is_varref())
-    }
-
     /// The `CallMethodMut` site at `ip` with lazy named arguments on the
     /// stack: answer it through the constructor lane when that lane may take
     /// the variables' values, else give every such argument its shared cell.
@@ -61,7 +54,7 @@ impl Interpreter {
             return None;
         };
         let base = self.stack.len().checked_sub(arity as usize)?;
-        if arity == 0 || !self.stack[base..].iter().any(Self::is_lazy_named_pair) {
+        if arity == 0 || !self.stack[base..].iter().any(is_lazy_named_pair) {
             return None;
         }
         if !self.lazy_named_ctor_candidate(code, name_idx, modifier_idx, quoted, base) {
@@ -135,20 +128,7 @@ impl Interpreter {
         let Some(plan) = self.caches.ctor_lane.get(&class_sym) else {
             return false;
         };
-        Self::ctor_plan_runs_no_user_code(plan) && !self.buildplan_replaced_in_mro(class_sym)
-    }
-
-    /// Whether constructing from `plan` runs no user code: the lazy route's
-    /// class-level condition, short of the MRO's BUILDPLAN replacement.
-    // Cost: O(n), n = attributes.
-    pub(super) fn ctor_plan_runs_no_user_code(plan: &crate::runtime::NativeCtorPlan) -> bool {
-        plan.eligible
-            && !plan.has_build
-            && !plan.has_tweak
-            && !plan.has_custom_bless
-            && !plan.has_build_overrides
-            // An `is built(:bind)` attribute binds the argument's container.
-            && !plan.attr_binds.iter().any(|binds| *binds)
+        ctor_plan_runs_no_user_code(plan) && !self.types.buildplan_replaced_in_mro(class_sym)
     }
 
     /// Give each lazy Pair in `stack[base..]` the value its variable holds now
@@ -160,7 +140,7 @@ impl Interpreter {
     fn take_lazy_named_values(&mut self, code: &CompiledCode, base: usize) -> Vec<(usize, Value)> {
         let mut taken = Vec::new();
         for idx in base..self.stack.len() {
-            if !Self::is_lazy_named_pair(&self.stack[idx]) {
+            if !is_lazy_named_pair(&self.stack[idx]) {
                 continue;
             }
             let ValueView::Pair(_, varref) = self.stack[idx].view() else {
@@ -231,7 +211,8 @@ impl Interpreter {
         // value itself: the eager capture hands it on unboxed
         // (`capture_var_cell_with`, #12518), so this does too.
         if name == "_"
-            && (!Self::topic_holds_scalar(&current) || matches!(current.view(), ValueView::Seq(..)))
+            && (!crate::vm::vm_run_loop::topic_holds_scalar(&current)
+                || matches!(current.view(), ValueView::Seq(..)))
         {
             return Some(current);
         }
@@ -276,7 +257,7 @@ impl Interpreter {
     // Cost: O(a), a = arguments, plus one cell capture per lazy Pair.
     fn capture_lazy_named_args(&mut self, code: &CompiledCode, base: usize) {
         for idx in base..self.stack.len() {
-            if !Self::is_lazy_named_pair(&self.stack[idx]) {
+            if !is_lazy_named_pair(&self.stack[idx]) {
                 continue;
             }
             let ValueView::Pair(_, varref) = self.stack[idx].view() else {
@@ -299,4 +280,24 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// Whether `arg` is a Pair a lazy `MakeNamedArg` minted: its value is
+/// still the `VarRef` naming the caller's variable.
+// Cost: O(1), tag probes.
+fn is_lazy_named_pair(arg: &Value) -> bool {
+    arg.is_string_pair_value() && matches!(arg.view(), ValueView::Pair(_, v) if v.is_varref())
+}
+
+/// Whether constructing from `plan` runs no user code: the lazy route's
+/// class-level condition, short of the MRO's BUILDPLAN replacement.
+// Cost: O(n), n = attributes.
+pub(super) fn ctor_plan_runs_no_user_code(plan: &crate::runtime::NativeCtorPlan) -> bool {
+    plan.eligible
+        && !plan.has_build
+        && !plan.has_tweak
+        && !plan.has_custom_bless
+        && !plan.has_build_overrides
+        // An `is built(:bind)` attribute binds the argument's container.
+        && !plan.attr_binds.iter().any(|binds| *binds)
 }

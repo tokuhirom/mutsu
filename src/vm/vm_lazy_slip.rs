@@ -38,7 +38,11 @@ impl Interpreter {
         };
         let mut elems = Vec::with_capacity(items.len());
         let mut lazy_slots = Vec::new();
-        Self::extend_with_slip_items(&mut elems, &mut lazy_slots, &items);
+        crate::vm::vm_helpers_lazy_adaptor_build::extend_with_slip_items(
+            &mut elems,
+            &mut lazy_slots,
+            &items,
+        );
         Self::lazy_literal_with_slipped_tail(elems, &lazy_slots, false)
     }
 
@@ -103,7 +107,7 @@ impl Interpreter {
         };
         let rest = produced.split_off(from + first);
         if stream {
-            return Ok(Some(Self::lazy_map_parts(rest)));
+            return Ok(Some(lazy_map_parts(rest)));
         }
         for v in rest {
             if !matches!(v.view(), ValueView::Slip(_)) {
@@ -128,35 +132,10 @@ impl Interpreter {
             .iter()
             .any(|v| matches!(v.view(), ValueView::Slip(_)))
         {
-            Self::lazy_map_parts(produced)
+            lazy_map_parts(produced)
         } else {
             Value::array(produced)
         }
-    }
-
-    /// `items` with each Slip element read as its lazy tail and each run of
-    /// the others as one finite part, concatenated lazily.
-    // Cost: O(p), p = elements.
-    fn lazy_map_parts(items: Vec<Value>) -> Value {
-        let mut parts = Vec::new();
-        let mut run = Vec::new();
-        for v in items {
-            if matches!(v.view(), ValueView::Slip(_)) {
-                if !run.is_empty() {
-                    parts.push(Value::array(std::mem::take(&mut run)));
-                }
-                parts.push(Self::lazy_slip_receiver(v, ""));
-            } else {
-                run.push(v);
-            }
-        }
-        if !run.is_empty() {
-            parts.push(Value::array(run));
-        }
-        if parts.len() == 1 {
-            return parts.remove(0);
-        }
-        Self::lazy_concat_pipe(parts)
     }
 
     /// `args` with each lazy-tail Slip passed through
@@ -186,7 +165,7 @@ impl Interpreter {
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
         // A gather streamed through a pipe (a gather's own lazy-tail Slip, a
         // `.lazy` gather) may never end: it gets the bounded pull below.
-        if Self::pipe_over_gather(ll) {
+        if pipe_over_gather(ll) {
             let items = self.force_lazy_list_vm_n(ll, GATHER_SLIP_FORCE_CAP + 1)?;
             return Ok((items.len() <= GATHER_SLIP_FORCE_CAP).then_some(items));
         }
@@ -208,15 +187,6 @@ impl Interpreter {
             }
         }
         Ok(None)
-    }
-
-    /// Whether `ll` is a pipe that reads a plain gather `Seq`.
-    // Cost: O(1), one lock read.
-    fn pipe_over_gather(ll: &crate::value::LazyList) -> bool {
-        ll.lazy_pipe.as_ref().is_some_and(|spec| {
-            let spec = spec.lock().unwrap_or_else(|e| e.into_inner());
-            Self::is_gather_seq(&spec.source)
-        })
     }
 
     /// The Slip of a plain gather `Seq` (`slip(gather {...})`, `.Slip` on
@@ -248,7 +218,7 @@ impl Interpreter {
         // `.Slip` takes the gather over into a fresh body, consuming the Seq;
         // `slip(...)` reads the Seq itself and leaves it cached.
         let source = if consume {
-            match Self::gather_stream_source(value) {
+            match crate::vm::vm_gather_seq::gather_stream_source(value) {
                 Some(source) => source,
                 None => return Ok(None),
             }
@@ -297,6 +267,40 @@ impl Interpreter {
         }
         self.gather_slip(target, true)
     }
+}
+
+/// `items` with each Slip element read as its lazy tail and each run of
+/// the others as one finite part, concatenated lazily.
+// Cost: O(p), p = elements.
+fn lazy_map_parts(items: Vec<Value>) -> Value {
+    let mut parts = Vec::new();
+    let mut run = Vec::new();
+    for v in items {
+        if matches!(v.view(), ValueView::Slip(_)) {
+            if !run.is_empty() {
+                parts.push(Value::array(std::mem::take(&mut run)));
+            }
+            parts.push(crate::runtime::Interpreter::lazy_slip_receiver(v, ""));
+        } else {
+            run.push(v);
+        }
+    }
+    if !run.is_empty() {
+        parts.push(Value::array(run));
+    }
+    if parts.len() == 1 {
+        return parts.remove(0);
+    }
+    crate::runtime::Interpreter::lazy_concat_pipe(parts)
+}
+
+/// Whether `ll` is a pipe that reads a plain gather `Seq`.
+// Cost: O(1), one lock read.
+fn pipe_over_gather(ll: &crate::value::LazyList) -> bool {
+    ll.lazy_pipe.as_ref().is_some_and(|spec| {
+        let spec = spec.lock().unwrap_or_else(|e| e.into_inner());
+        crate::runtime::Interpreter::is_gather_seq(&spec.source)
+    })
 }
 
 /// How many elements a gather's Slip pulls before it is left lazy (see

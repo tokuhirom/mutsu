@@ -222,20 +222,6 @@ impl Interpreter {
         )
     }
 
-    /// Build the `X::Str::Match::x` exception value for an invalid `:x` adverb.
-    /// Rakudo's message always names `Str.match`, even when the adverb reached
-    /// it through `.subst`/`s///`.
-    pub(in crate::runtime) fn str_match_x_exception(got: &Value) -> Value {
-        let type_name = crate::value::types::what_type_name(got);
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("got".to_string(), got.clone());
-        let message = format!(
-            "in Str.match, got invalid value of type {} for :x, must be Int or Range",
-            type_name
-        );
-        attrs.insert("message".to_string(), Value::str(message));
-        Value::make_instance(Symbol::intern("X::Str::Match::x"), attrs)
-    }
 
     /// `X::Str::Subst::Adverb`: `Str.subst` given `:ov` / `:ex` (`name`),
     /// with the value it got (#18897).
@@ -257,7 +243,7 @@ impl Interpreter {
 
     /// Build the X::Str::Match::x error for an invalid `:x` adverb value.
     pub(in crate::runtime) fn str_match_x_error(got: &Value) -> RuntimeError {
-        RuntimeError::from_exception_value(Self::str_match_x_exception(got))
+        RuntimeError::from_exception_value(str_match_x_exception(got))
     }
 
     /// `Str.match` *returns* a `Failure` for an invalid `:x` (it does not throw
@@ -265,7 +251,7 @@ impl Interpreter {
     /// blows up when the result is used. `.subst` throws instead.
     pub(in crate::runtime) fn str_match_x_failure(got: &Value) -> Value {
         let mut failure_attrs = std::collections::HashMap::new();
-        failure_attrs.insert("exception".to_string(), Self::str_match_x_exception(got));
+        failure_attrs.insert("exception".to_string(), str_match_x_exception(got));
         failure_attrs.insert("handled".to_string(), Value::FALSE);
         Value::make_instance(Symbol::intern("Failure"), failure_attrs)
     }
@@ -500,4 +486,19 @@ impl Interpreter {
                     .or_else(|| self.extract_token_regex_pattern(&name.resolve()))
             })
     }
+}
+
+/// Build the `X::Str::Match::x` exception value for an invalid `:x` adverb.
+/// Rakudo's message always names `Str.match`, even when the adverb reached
+/// it through `.subst`/`s///`.
+pub(in crate::runtime) fn str_match_x_exception(got: &Value) -> Value {
+    let type_name = crate::value::types::what_type_name(got);
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("got".to_string(), got.clone());
+    let message = format!(
+        "in Str.match, got invalid value of type {} for :x, must be Int or Range",
+        type_name
+    );
+    attrs.insert("message".to_string(), Value::str(message));
+    Value::make_instance(Symbol::intern("X::Str::Match::x"), attrs)
 }

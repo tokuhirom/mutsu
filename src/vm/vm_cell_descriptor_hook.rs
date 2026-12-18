@@ -60,7 +60,9 @@ impl Interpreter {
                         class_name,
                     ) =>
                 {
-                    Self::write_back_standard_scalar_descriptor(cell, &next);
+                    crate::runtime::nqp_scalar_descriptor::write_back_standard_scalar_descriptor(
+                        cell, &next,
+                    );
                 }
                 ValueView::Instance { .. } => {
                     crate::value::cell_descriptor_hook::set_descriptor_hook(cell, next);

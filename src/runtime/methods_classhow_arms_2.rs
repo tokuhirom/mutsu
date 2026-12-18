@@ -9,7 +9,7 @@ impl Interpreter {
             let name = self.mop_receiver_owner(&args[0]);
             // A user subset's base, or a builtin subset's (`UInt` refines `Int`).
             let Some(base) = self
-                .registry()
+                .types.registry()
                 .subsets
                 .get(&name)
                 .map(|subset| subset.base.clone())
@@ -54,12 +54,12 @@ impl Interpreter {
             // `PseudoStash` is the one core class 6.e redefines: its
             // version is the revision that defines it (`CORE::v6e::PseudoStash`,
             // or a stash 6.e code built).
-            if let Some(is_6e) = args.first().and_then(Self::pseudo_stash_revision) {
+            if let Some(is_6e) = args.first().and_then(crate::runtime::methods_call_dispatch::pseudo_stash_revision) {
                 return Ok(Value::str_from(if is_6e { "6.e" } else { "6.c" }));
             }
             let name = self.mop_receiver_owner(&args[0]);
             if matches!(
-                self.registry().package_kinds.get(&name),
+                self.types.registry().package_kinds.get(&name),
                 Some(crate::ast::PackageKind::Package)
             ) {
                 return Err(RuntimeError::meta_method_not_found("ver", &name));
@@ -73,7 +73,7 @@ impl Interpreter {
             // (`Int.^ver.WHAT` is Str in Rakudo); only a declared
             // `:ver(...)` adverb (the type_metadata path above) is a
             // real Version object.
-            if let Some(subset) = self.registry().subsets.get(&name) {
+            if let Some(subset) = self.types.registry().subsets.get(&name) {
                 return Ok(Value::str(subset.version.clone()));
             }
             if name == "Grammar" {
@@ -94,10 +94,10 @@ impl Interpreter {
             // unversioned declaration.
             // TODO: evaluate expression-form `:ver(...)` adverbs at class
             // registration and store the result in type_metadata.
-            if self.registry().classes.contains_key(&name)
-                || self.registry().roles.contains_key(&name)
-                || self.registry().enum_types.contains_key(&name)
-                || self.registry().package_kinds.contains_key(&name)
+            if self.types.registry().classes.contains_key(&name)
+                || self.types.registry().roles.contains_key(&name)
+                || self.types.registry().enum_types.contains_key(&name)
+                || self.types.registry().package_kinds.contains_key(&name)
             {
                 return Ok(Value::package(crate::symbol::Symbol::intern("Mu")));
             }
@@ -109,7 +109,7 @@ impl Interpreter {
             let name = self.mop_receiver_owner(&args[0]);
             // A bare `package` uses PackageHOW, which has no `.^auth`.
             if matches!(
-                self.registry().package_kinds.get(&name),
+                self.types.registry().package_kinds.get(&name),
                 Some(crate::ast::PackageKind::Package)
             ) {
                 return Err(RuntimeError::meta_method_not_found("auth", &name));
@@ -133,7 +133,7 @@ impl Interpreter {
             let name = self.mop_receiver_owner(&args[0]);
             // A bare `package` uses PackageHOW, which has no `.^api`.
             if matches!(
-                self.registry().package_kinds.get(&name),
+                self.types.registry().package_kinds.get(&name),
                 Some(crate::ast::PackageKind::Package)
             ) {
                 return Err(RuntimeError::meta_method_not_found("api", &name));
@@ -191,7 +191,7 @@ impl Interpreter {
             // Clone the base out per step so the registry read guard never spans
             // iterations (recursive read locks may deadlock).
             if let Some(mut base) = self
-                .registry()
+                .types.registry()
                 .subsets
                 .get(&class_resolved)
                 .map(|s| s.base.clone())
@@ -201,7 +201,7 @@ impl Interpreter {
                         return Ok(Value::int(1));
                     }
                     let Some(parent_base) =
-                        self.registry().subsets.get(&base).map(|s| s.base.clone())
+                        self.types.registry().subsets.get(&base).map(|s| s.base.clone())
                     else {
                         break;
                     };
@@ -211,7 +211,7 @@ impl Interpreter {
                     base = parent_base;
                 }
             }
-            let mro = self.class_mro(&class_resolved);
+            let mro = self.types.class_mro(&class_resolved);
             if mro.iter().any(|p| p.as_str() == other_resolved) {
                 return Ok(Value::int(1));
             }
@@ -297,7 +297,7 @@ impl Interpreter {
             let base = type_name
                 .split_once('[')
                 .map_or(type_name.as_str(), |(base, _)| base);
-            if !self.is_role_type_name(base) {
+            if !self.types.is_role_type_name(base) {
                 let how = self.dispatch_how(&args[0], &[])?;
                 let how_name = match how.view() {
                     ValueView::Instance { class_name, .. } => class_name.resolve(),
@@ -323,8 +323,8 @@ impl Interpreter {
                 .split_once('[')
                 .map(|(base, _)| base)
                 .unwrap_or(invocant_name.as_str());
-            let is_role = self.registry().roles.contains_key(base_name);
-            let is_subset = self.registry().subsets.contains_key(base_name);
+            let is_role = self.types.registry().roles.contains_key(base_name);
+            let is_subset = self.types.registry().subsets.contains_key(base_name);
             // A coercion type (`Str(Int)`) carries parens in its name. Use
             // the strict form check — a bare `contains('(')` also fires on
             // parens embedded in a where-clause of a `T{K}` key-typed hash
@@ -336,7 +336,7 @@ impl Interpreter {
             // `T` of a `::T` capture stands for a type nobody has bound yet.
             let is_generic = !is_role
                 && !is_subset
-                && !self.registry().classes.contains_key(base_name)
+                && !self.types.registry().classes.contains_key(base_name)
                 && crate::type_captures::is_capture(base_name)
                 || (invocant_name.len() > base_name.len()
                     && crate::type_captures::mentions_capture(&invocant_name));
@@ -360,7 +360,7 @@ impl Interpreter {
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_nominalize(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             let invocant_name = self.mop_receiver_owner(&args[0]);
-            let nominal = self.nominalize_type_name(&invocant_name);
+            let nominal = self.types.nominalize_type_name(&invocant_name);
             Ok(Value::package(Symbol::intern(&nominal)))
     }
 
@@ -439,7 +439,7 @@ impl Interpreter {
         let found = self.collect_can_methods(invocant, method_name);
         // Collecting may itself register something; only an answer computed
         // at the current generation is stored.
-        if self.registry().method_generation == self.caches.method_cache_generation {
+        if self.types.registry().method_generation == self.caches.method_cache_generation {
             self.caches.classhow_can_cache.insert(key, found.clone());
         }
         found

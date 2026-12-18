@@ -22,10 +22,10 @@ impl Interpreter {
     pub(super) fn export_routine_candidates(
         &self,
     ) -> Vec<(crate::symbol::Symbol, Arc<FunctionDef>)> {
-        self.routines()
+        self.types.routines()
             .functions
             .iter_materialized()
-            .filter(|(k, _)| Self::is_export_routine_key(&k.resolve()))
+            .filter(|(k, _)| is_export_routine_key(&k.resolve()))
             .map(|(k, def)| (*k, def.clone()))
             .collect()
     }
@@ -60,10 +60,10 @@ impl Interpreter {
         &mut self,
     ) -> Vec<(crate::symbol::Symbol, Arc<FunctionDef>)> {
         let keys: Vec<crate::symbol::Symbol> = self
-            .routines()
+            .types.routines()
             .functions
             .keys_materialized()
-            .filter(|k| Self::is_export_routine_key(&k.resolve()))
+            .filter(|k| is_export_routine_key(&k.resolve()))
             .copied()
             .collect();
         if keys.is_empty() {
@@ -96,14 +96,6 @@ impl Interpreter {
         self.invalidate_fn_resolution();
     }
 
-    /// Whether a registry key names the magic `EXPORT` hook. The module body
-    /// runs under GLOBAL, so the key is normally `GLOBAL::EXPORT`; be liberal
-    /// in case a package prefix was used. Multi `EXPORT` declarations are
-    /// stored under arity-suffixed keys such as `GLOBAL::EXPORT/0`, so they
-    /// must be hidden too when a nested module loads.
-    pub(super) fn is_export_routine_key(key: &str) -> bool {
-        key == "EXPORT" || key.ends_with("::EXPORT") || key.contains("::EXPORT/")
-    }
 
     /// Remove any `EXPORT` routine registered by the module body (it runs under
     /// GLOBAL, so the key is `GLOBAL::EXPORT`; be liberal in case a package
@@ -111,8 +103,17 @@ impl Interpreter {
     pub(super) fn remove_export_routine(&mut self) {
         self.types.routines_mut()
             .functions_mut()
-            .retain(|key, _| !Self::is_export_routine_key(&key.resolve()));
+            .retain(|key, _| !is_export_routine_key(&key.resolve()));
         // Invalidate name-keyed resolution caches.
         self.invalidate_fn_resolution();
     }
+}
+
+/// Whether a registry key names the magic `EXPORT` hook. The module body
+/// runs under GLOBAL, so the key is normally `GLOBAL::EXPORT`; be liberal
+/// in case a package prefix was used. Multi `EXPORT` declarations are
+/// stored under arity-suffixed keys such as `GLOBAL::EXPORT/0`, so they
+/// must be hidden too when a nested module loads.
+pub(super) fn is_export_routine_key(key: &str) -> bool {
+    key == "EXPORT" || key.ends_with("::EXPORT") || key.contains("::EXPORT/")
 }

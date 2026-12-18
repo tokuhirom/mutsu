@@ -4,46 +4,8 @@ use crate::symbol::Symbol;
 impl Interpreter {
     pub(crate) const FAILURE_ORIGIN_BACKTRACE_ATTR: &'static str = "failure-origin-backtrace";
 
-    pub(super) fn normalize_categorical_operator_name(name: &str) -> String {
-        // Keep categorical operator names as-written. Parenthesized operators
-        // like infix:<(==)> are distinct from infix:<==>.
-        //
-        // Only the *quoting* is canonicalised: `infix:«x»` names the same
-        // operator as `infix:<x>`, and `<>` is the spelling the parser bakes in
-        // for the compile-time form (`&infix:«<»` is `CodeVar("infix:<<>")`), so
-        // a name that reaches here as a runtime string has to agree. The
-        // `infix:<<x>>` spelling is deliberately left alone — it is ambiguous
-        // with a single-angle name whose body is itself bracketed.
-        if let Some(colon) = name.find(":\u{ab}")
-            && let Some(body) = name[colon + 1 + '\u{ab}'.len_utf8()..].strip_suffix('\u{bb}')
-        {
-            return format!("{}:<{}>", &name[..colon], body);
-        }
-        name.to_string()
-    }
 
-    pub(super) fn inferred_operator_arity(name: &str) -> Option<usize> {
-        if name.starts_with("infix:<") && name.ends_with('>') {
-            return Some(2);
-        }
-        if (name.starts_with("prefix:<") || name.starts_with("postfix:<")) && name.ends_with('>') {
-            return Some(1);
-        }
-        None
-    }
 
-    fn return_spec_scalar_name(spec: &str) -> Option<String> {
-        let s = spec.trim();
-        let rest = s.strip_prefix('$')?;
-        if rest.is_empty()
-            || !rest
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        {
-            return None;
-        }
-        Some(rest.to_string())
-    }
 
     /// Whether `spec` is `Enum::Key`, a key of a declared enum.
     // Cost: O(e + v), e = declared enums, v = variants of the named enum.
@@ -53,10 +15,10 @@ impl Interpreter {
         };
         let (enum_name, key) = (enum_name.as_str(), key.as_str());
         self.resolve_bareword_type_name(enum_name)
-            .filter(|r| self.registry().enum_types.contains_key(r))
-            .or_else(|| self.enum_registry_name(enum_name))
+            .filter(|r| self.types.registry().enum_types.contains_key(r))
+            .or_else(|| self.types.enum_registry_name(enum_name))
             .and_then(|resolved| {
-                self.registry()
+                self.types.registry()
                     .enum_types
                     .get(&resolved)
                     .map(|variants| variants.iter().any(|(k, _)| k == key))
@@ -90,7 +52,7 @@ impl Interpreter {
         if s.starts_with("::?CLASS") || s.starts_with("::?ROLE") {
             return false;
         }
-        if Self::return_spec_scalar_name(s).is_some() {
+        if return_spec_scalar_name(s).is_some() {
             return true;
         }
         if matches!(s, "Nil" | "True" | "False" | "Empty" | "pi" | "IterationEnd") {
@@ -129,8 +91,8 @@ impl Interpreter {
                     let (enum_name, value) = (enum_name.as_str(), value.as_str());
                     // The enum may be registered under its package-qualified
                     // name (declared inside `unit module M`).
-                    self.enum_registry_name(enum_name).is_some_and(|resolved| {
-                        self.registry()
+                    self.types.enum_registry_name(enum_name).is_some_and(|resolved| {
+                        self.types.registry()
                             .enum_types
                             .get(&resolved)
                             .is_some_and(|variants| variants.iter().any(|(k, _)| k == value))
@@ -162,7 +124,7 @@ impl Interpreter {
         // registry does.
         if s.chars().next().is_some_and(|c| c.is_ascii_uppercase())
             && !crate::qualified::is_qualified_str(s)
-            && self.sole_enum_with_variant(s).is_some()
+            && self.types.sole_enum_with_variant(s).is_some()
         {
             return true;
         }
@@ -198,24 +160,6 @@ impl Interpreter {
         true
     }
 
-    fn failure_value_to_error(exception: &Value, origin: Option<&Value>) -> RuntimeError {
-        let message = if let ValueView::Instance { attributes, .. } = exception.view() {
-            attributes
-                .as_map()
-                .get("message")
-                .map(|v| v.to_string_value())
-                .unwrap_or_else(|| "Died".to_string())
-        } else {
-            "Died".to_string()
-        };
-        let mut err = RuntimeError::new(message);
-        // The Failure stores its origin separately from the unthrown exception.
-        if let Some(orig) = Self::attach_failure_origin_on_throw(exception, origin) {
-            err.set_failure_original_backtrace(Some(orig));
-        }
-        err.exception = Some(Box::new(exception.clone()));
-        err
-    }
 
     /// The error an *unhandled* Failure throws when it explodes (sunk, or
     /// rendered by `say`): its exception, with the fail site's frames as the
@@ -238,7 +182,7 @@ impl Interpreter {
                 let ex = Self::as_exception_value(ex);
                 let mut err = RuntimeError::new(ex.to_string_value());
                 // Keep the Failure's origin separate from its unthrown exception.
-                if let Some(orig) = Self::attach_failure_origin_on_throw(
+                if let Some(orig) = attach_failure_origin_on_throw(
                     &ex,
                     attributes
                         .as_map()
@@ -253,36 +197,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Keep a Failure's origin off its exception until the Failure is thrown.
-    /// At the throw, expose the original frames through `.backtrace`.
-    pub(crate) fn attach_failure_origin_on_throw(
-        exception: &Value,
-        origin: Option<&Value>,
-    ) -> Option<String> {
-        let Some(origin) = origin else {
-            return Self::exception_backtrace_text(exception);
-        };
-        let text = if let ValueView::Instance { attributes, .. } = origin.view() {
-            attributes
-                .as_map()
-                .get("text")
-                .map(Value::to_string_value)
-                .unwrap_or_default()
-        } else {
-            origin.to_string_value()
-        };
-        if let ValueView::Instance { attributes, .. } = exception.view() {
-            attributes.insert_if_absent(
-                "backtrace".to_string(),
-                if matches!(origin.view(), ValueView::Instance { .. }) {
-                    origin.clone()
-                } else {
-                    Self::backtrace_value_from_string_with_runtime(&text, true)
-                },
-            );
-        }
-        Some(text)
-    }
 
     /// The `.text` of a `Backtrace` stored on an exception instance's
     /// `backtrace` attribute, if present and non-empty.
@@ -341,7 +255,7 @@ impl Interpreter {
             return None;
         }
         if let Some(exception) = attributes.as_map().get("exception") {
-            return Some(Self::failure_value_to_error(
+            return Some(failure_value_to_error(
                 exception,
                 attributes.as_map().get(Self::FAILURE_ORIGIN_BACKTRACE_ATTR),
             ));
@@ -398,7 +312,7 @@ impl Interpreter {
             && crate::value::failure_class::is_failure_class(class_name)
             && let Some(ex) = attributes.as_map().get("exception")
         {
-            return Self::failure_value_to_error(
+            return failure_value_to_error(
                 ex,
                 attributes.as_map().get(Self::FAILURE_ORIGIN_BACKTRACE_ATTR),
             );
@@ -425,39 +339,10 @@ impl Interpreter {
         err
     }
 
-    /// The one declared enum that has a variant named `key`, as `(enum name,
-    /// index)`. `None` when no enum or more than one has it: the bare spelling
-    /// of a module's enum value (`--> Comma`) is only unambiguous then.
-    // Cost: O(e * v), e = declared enums, v = variants per enum.
-    fn sole_enum_with_variant(&self, key: &str) -> Option<(String, usize)> {
-        let mut found: Option<(String, usize)> = None;
-        for (name, variants) in &self.registry().enum_types {
-            if let Some(index) = variants.iter().position(|(k, _)| k == key) {
-                if found.is_some() {
-                    return None;
-                }
-                found = Some((name.clone(), index));
-            }
-        }
-        found
-    }
 
-    /// The registered name of the enum written `name`: that exact key, else the
-    /// one declared enum whose package-qualified name ends in `::name`.
-    // Cost: O(e), e = declared enums.
-    fn enum_registry_name(&self, name: &str) -> Option<String> {
-        let enums = &self.registry().enum_types;
-        if enums.contains_key(name) {
-            return Some(name.to_string());
-        }
-        let suffix = format!("::{name}");
-        let mut hits = enums.keys().filter(|k| k.ends_with(&suffix));
-        let first = hits.next()?;
-        hits.next().is_none().then(|| first.clone())
-    }
 
     pub(crate) fn evaluate_definite_return_value(&mut self, spec: &str) -> Result<Value, RuntimeError> {
-        if let Some(name) = Self::return_spec_scalar_name(spec) {
+        if let Some(name) = return_spec_scalar_name(spec) {
             return Ok(self.env.get(&name).cloned().unwrap_or(Value::NIL));
         }
         let s = spec.trim();
@@ -505,9 +390,9 @@ impl Interpreter {
         // build the value from the registry's variant list.
         if !crate::qualified::is_qualified_str(s)
             && s.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-            && let Some((resolved, index)) = self.sole_enum_with_variant(s)
+            && let Some((resolved, index)) = self.types.sole_enum_with_variant(s)
             && let Some((_, val)) = self
-                .registry()
+                .types.registry()
                 .enum_types
                 .get(&resolved)
                 .and_then(|variants| variants.get(index))
@@ -523,10 +408,10 @@ impl Interpreter {
             && let (enum_name, key) = (enum_name.as_str(), key.as_str())
             && let Some(resolved) = self
                 .resolve_bareword_type_name(enum_name)
-                .filter(|r| self.registry().enum_types.contains_key(r))
-                .or_else(|| self.enum_registry_name(enum_name))
+                .filter(|r| self.types.registry().enum_types.contains_key(r))
+                .or_else(|| self.types.enum_registry_name(enum_name))
             && let Some((index, (_, val))) = self
-                .registry()
+                .types.registry()
                 .enum_types
                 .get(&resolved)
                 .and_then(|variants| variants.iter().enumerate().find(|(_, (k, _))| k == key))
@@ -577,7 +462,7 @@ impl Interpreter {
         if !self.is_definite_return_spec(spec) {
             return;
         }
-        if let Some(name) = Self::return_spec_scalar_name(spec) {
+        if let Some(name) = return_spec_scalar_name(spec) {
             self.env.insert(name, Value::NIL);
         }
     }
@@ -590,7 +475,7 @@ impl Interpreter {
     /// return type reached that path (roast/S02-types/type.t, #7573).
     pub(crate) fn throw_type_check_return(&mut self, expected: &str, got: &Value) -> RuntimeError {
         let got_type = match got.view() {
-            ValueView::Package(_) => Self::display_type_name(got),
+            ValueView::Package(_) => display_type_name(got),
             _ => crate::runtime::utils::got_type_name(got).to_string(),
         };
         // Rakudo names a container (List, Hash, object) by its `.raku`; a
@@ -601,7 +486,7 @@ impl Interpreter {
             | ValueView::Instance { .. } => {
                 let repr = self.type_check_got_repr(got);
                 if repr.is_empty() {
-                    Self::display_gist(got)
+                    display_gist(got)
                 } else {
                     repr.strip_prefix('(')
                         .and_then(|r| r.strip_suffix(')'))
@@ -609,7 +494,7 @@ impl Interpreter {
                         .to_string()
                 }
             }
-            _ => Self::display_gist(got),
+            _ => display_gist(got),
         };
         let msg = format!(
             "Type check failed for return value; expected {} but got {} ({})",
@@ -630,28 +515,7 @@ impl Interpreter {
         err
     }
 
-    /// Get the display type name for error messages (Package shows its name)
-    fn display_type_name(value: &Value) -> String {
-        match value.view() {
-            ValueView::Package(name) => name.resolve(),
-            _ => super::utils::value_type_name(value).to_string(),
-        }
-    }
 
-    /// Get a gist-like representation for error messages
-    fn display_gist(value: &Value) -> String {
-        match value.view() {
-            ValueView::Package(name) => name.resolve(),
-            ValueView::Str(s) => format!("\"{}\"", *s),
-            ValueView::Int(i) => i.to_string(),
-            ValueView::BigInt(n) => n.to_string(),
-            ValueView::Num(n) => format!("{}", n),
-            ValueView::Bool(b) => if b { "True" } else { "False" }.to_string(),
-            ValueView::Rat(n, d) => format!("{}", crate::value::rat_to_f64(n, d)),
-            ValueView::Nil => "Nil".to_string(),
-            _ => value.to_string_value(),
-        }
-    }
 
     /// Create an X::Coerce::Impossible exception
     fn throw_coerce_impossible(&self, target: &str, got: &Value) -> RuntimeError {
@@ -694,7 +558,7 @@ impl Interpreter {
         // the checks below ran on each of those calls to reach this (#17331).
         // A `subset Mu` cannot be declared (the name exists), but the registry
         // is asked rather than assumed.
-        if spec == "Mu" && !self.is_subset_type_name("Mu") {
+        if spec == "Mu" && !self.types.is_subset_type_name("Mu") {
             return Ok(value);
         }
         let resolved_spec = if memo.is_some() {
@@ -724,7 +588,7 @@ impl Interpreter {
         }
 
         // Check if this is a subset type
-        let subset = self.registry().subsets.get(spec).cloned();
+        let subset = self.types.registry().subsets.get(spec).cloned();
         if let Some(subset) = subset {
             // For subsets with coercion base types, coerce first then check predicate
             if subset.base.contains('(') && subset.base.ends_with(')') {
@@ -767,7 +631,7 @@ impl Interpreter {
         {
             let inner = &spec[open + 1..spec.len() - 1];
             let (inner_base, _) = super::types::strip_type_smiley(inner);
-            let ok = match self.container_type_metadata(&checked) {
+            let ok = match self.types.container_type_metadata(&checked) {
                 Some(meta) if !meta.value_type.is_empty() => {
                     let (mvt_base, _) = super::types::strip_type_smiley(&meta.value_type);
                     Self::type_matches(inner_base, mvt_base)
@@ -896,7 +760,7 @@ impl Interpreter {
         }
 
         // For subset targets, check the where constraint
-        let subset = self.registry().subsets.get(base_target).cloned();
+        let subset = self.types.registry().subsets.get(base_target).cloned();
         if let Some(subset) = subset
             && let Some(ref pred) = subset.predicate
         {
@@ -917,7 +781,7 @@ impl Interpreter {
         value: Value,
     ) -> Result<Value, RuntimeError> {
         // If target is a subset, coerce to the subset's base type
-        let subset = self.registry().subsets.get(target).cloned();
+        let subset = self.types.registry().subsets.get(target).cloned();
         if let Some(subset) = subset {
             let (base, _) = super::types::strip_type_smiley(&subset.base);
             return self.try_coerce_value_for_constraint(&format!("{}()", base), value);
@@ -937,5 +801,152 @@ impl Interpreter {
             Ok(result) => result.truthy(),
             Err(_) => false,
         }
+    }
+}
+
+pub(super) fn normalize_categorical_operator_name(name: &str) -> String {
+    // Keep categorical operator names as-written. Parenthesized operators
+    // like infix:<(==)> are distinct from infix:<==>.
+    //
+    // Only the *quoting* is canonicalised: `infix:«x»` names the same
+    // operator as `infix:<x>`, and `<>` is the spelling the parser bakes in
+    // for the compile-time form (`&infix:«<»` is `CodeVar("infix:<<>")`), so
+    // a name that reaches here as a runtime string has to agree. The
+    // `infix:<<x>>` spelling is deliberately left alone — it is ambiguous
+    // with a single-angle name whose body is itself bracketed.
+    if let Some(colon) = name.find(":\u{ab}")
+        && let Some(body) = name[colon + 1 + '\u{ab}'.len_utf8()..].strip_suffix('\u{bb}')
+    {
+        return format!("{}:<{}>", &name[..colon], body);
+    }
+    name.to_string()
+}
+
+pub(super) fn inferred_operator_arity(name: &str) -> Option<usize> {
+    if name.starts_with("infix:<") && name.ends_with('>') {
+        return Some(2);
+    }
+    if (name.starts_with("prefix:<") || name.starts_with("postfix:<")) && name.ends_with('>') {
+        return Some(1);
+    }
+    None
+}
+
+fn return_spec_scalar_name(spec: &str) -> Option<String> {
+    let s = spec.trim();
+    let rest = s.strip_prefix('$')?;
+    if rest.is_empty()
+        || !rest
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return None;
+    }
+    Some(rest.to_string())
+}
+
+fn failure_value_to_error(exception: &Value, origin: Option<&Value>) -> RuntimeError {
+    let message = if let ValueView::Instance { attributes, .. } = exception.view() {
+        attributes
+            .as_map()
+            .get("message")
+            .map(|v| v.to_string_value())
+            .unwrap_or_else(|| "Died".to_string())
+    } else {
+        "Died".to_string()
+    };
+    let mut err = RuntimeError::new(message);
+    // The Failure stores its origin separately from the unthrown exception.
+    if let Some(orig) = attach_failure_origin_on_throw(exception, origin) {
+        err.set_failure_original_backtrace(Some(orig));
+    }
+    err.exception = Some(Box::new(exception.clone()));
+    err
+}
+
+/// Keep a Failure's origin off its exception until the Failure is thrown.
+/// At the throw, expose the original frames through `.backtrace`.
+pub(crate) fn attach_failure_origin_on_throw(
+    exception: &Value,
+    origin: Option<&Value>,
+) -> Option<String> {
+    let Some(origin) = origin else {
+        return crate::runtime::Interpreter::exception_backtrace_text(exception);
+    };
+    let text = if let ValueView::Instance { attributes, .. } = origin.view() {
+        attributes
+            .as_map()
+            .get("text")
+            .map(Value::to_string_value)
+            .unwrap_or_default()
+    } else {
+        origin.to_string_value()
+    };
+    if let ValueView::Instance { attributes, .. } = exception.view() {
+        attributes.insert_if_absent(
+            "backtrace".to_string(),
+            if matches!(origin.view(), ValueView::Instance { .. }) {
+                origin.clone()
+            } else {
+                crate::runtime::Interpreter::backtrace_value_from_string_with_runtime(&text, true)
+            },
+        );
+    }
+    Some(text)
+}
+
+/// Get the display type name for error messages (Package shows its name)
+fn display_type_name(value: &Value) -> String {
+    match value.view() {
+        ValueView::Package(name) => name.resolve(),
+        _ => super::utils::value_type_name(value).to_string(),
+    }
+}
+
+/// Get a gist-like representation for error messages
+fn display_gist(value: &Value) -> String {
+    match value.view() {
+        ValueView::Package(name) => name.resolve(),
+        ValueView::Str(s) => format!("\"{}\"", *s),
+        ValueView::Int(i) => i.to_string(),
+        ValueView::BigInt(n) => n.to_string(),
+        ValueView::Num(n) => format!("{}", n),
+        ValueView::Bool(b) => if b { "True" } else { "False" }.to_string(),
+        ValueView::Rat(n, d) => format!("{}", crate::value::rat_to_f64(n, d)),
+        ValueView::Nil => "Nil".to_string(),
+        _ => value.to_string_value(),
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The one declared enum that has a variant named `key`, as `(enum name,
+    /// index)`. `None` when no enum or more than one has it: the bare spelling
+    /// of a module's enum value (`--> Comma`) is only unambiguous then.
+    // Cost: O(e * v), e = declared enums, v = variants per enum.
+    fn sole_enum_with_variant(&self, key: &str) -> Option<(String, usize)> {
+        let mut found: Option<(String, usize)> = None;
+        for (name, variants) in &self.registry().enum_types {
+            if let Some(index) = variants.iter().position(|(k, _)| k == key) {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some((name.clone(), index));
+            }
+        }
+        found
+    }
+
+    /// The registered name of the enum written `name`: that exact key, else the
+    /// one declared enum whose package-qualified name ends in `::name`.
+    // Cost: O(e), e = declared enums.
+    fn enum_registry_name(&self, name: &str) -> Option<String> {
+        let enums = &self.registry().enum_types;
+        if enums.contains_key(name) {
+            return Some(name.to_string());
+        }
+        let suffix = format!("::{name}");
+        let mut hits = enums.keys().filter(|k| k.ends_with(&suffix));
+        let first = hits.next()?;
+        hits.next().is_none().then(|| first.clone())
     }
 }

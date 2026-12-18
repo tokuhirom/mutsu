@@ -82,7 +82,7 @@ impl Interpreter {
         if let Err(e) = self.exec_nqp_op(id, 2) {
             // As for `NqpOp`: record where a resumable control signal resumes.
             if !e.is_resume() && self.resume_ip.is_none() {
-                self.resume_ip = Some((Self::resume_code_fp(code), ip + 1));
+                self.resume_ip = Some((crate::vm::vm_run_loop::resume_code_fp(code), ip + 1));
             }
             return Err(e);
         }

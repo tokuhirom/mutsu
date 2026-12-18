@@ -2,30 +2,6 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// Whether a method call reads its receiver through the Proxy: a live
-    /// (not decontainerized) Proxy, for a method that is not answered by the
-    /// container itself and is not an attribute of a Proxy subclass.
-    /// Cost: O(1) (one attribute-map probe).
-    pub(super) fn proxy_receiver_fetches(target: &Value, method: &str) -> bool {
-        if target.is_lazy_match_value() {
-            return false;
-        }
-        let ValueView::Proxy {
-            subclass,
-            decontainerized,
-            ..
-        } = target.view()
-        else {
-            return false;
-        };
-        if decontainerized || vm_receiver_classify::answers_without_fetch(method) {
-            return false;
-        }
-        !subclass
-            .as_ref()
-            .is_some_and(|(_, attrs)| attrs.as_map().contains_key(method))
-    }
-
     /// Fast path for a 0-arg public attribute-accessor read on an Instance
     /// (`$obj.x`). Returns `Some(value)` to push when it handled the call, or
     /// `None` to fall through to full method dispatch.
@@ -84,6 +60,7 @@ impl Interpreter {
             // no dispatch frame and would otherwise bypass the wrapper entirely.
             if let Some(owner) = self.attribute_accessor_owner(cn, method)
                 && self
+                    .types
                     .registry()
                     .method_wrap_chain(owner.as_str(), method, 0)
                     .is_some()
@@ -114,6 +91,7 @@ impl Interpreter {
                 // reference into the struct, not a copy of its value.
                 if want_ref
                     && self
+                        .types
                         .collect_class_attributes(&registered)
                         .iter()
                         .any(|attr| attr.is_public && attr.name == method && attr.is_rw)
@@ -178,6 +156,7 @@ impl Interpreter {
                 // hands the Proxy itself back, as before.
                 let out = if out.is_proxy_value()
                     && !self
+                        .types
                         .collect_class_attributes(cn)
                         .into_iter()
                         .any(|attr| attr.is_public && attr.name == method && attr.is_rw)
@@ -197,7 +176,7 @@ impl Interpreter {
                     out.view(),
                     ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
                 ) {
-                    self.find_public_class_attribute(cn, method)
+                    self.types.find_public_class_attribute(cn, method)
                 } else {
                     None
                 };
@@ -215,7 +194,7 @@ impl Interpreter {
                 } else {
                     Self::accessor_read_value('$', out)
                 };
-                if let Some(msg) = self.class_attribute_deprecated(cn, method) {
+                if let Some(msg) = self.types.class_attribute_deprecated(cn, method) {
                     loan_env!(self, check_deprecation_for_method(method, &cn, &msg));
                 }
                 // Aggregate accessors are normally kept on the interpreter
@@ -232,7 +211,7 @@ impl Interpreter {
                     // attribute's `Str:D`) copies it, so every read answered a
                     // fresh array and `.push`/`.append` on the result never
                     // reached the attribute (#11902).
-                    && !self.has_container_type_metadata(&out)
+                    && !self.types.has_container_type_metadata(&out)
                     && let Some(tc) = self.get_attr_type_constraint(cn, method)
                     && !matches!(tc.as_str(), "Mu" | "Any")
                 {
@@ -264,43 +243,6 @@ impl Interpreter {
             // Public accessor exists but the attribute is unset.
             None => Some(Ok(Value::NIL)),
         }
-    }
-
-    /// The value a method runs on when its invocant is a deferred hash-entry
-    /// token (`sub f($k) is rw { %h{$k} }; f('x').push: 5`, or a variable
-    /// `:=`-bound to such a token). The entry's current value, except that the
-    /// push family autovivifies a MISSING entry: Raku's `Any:U` autovivification
-    /// stores a fresh Array into it, so the token is written through first and
-    /// the stored node is returned, which the method then mutates in place (a
-    /// deferred token itself still reads `Any` after an independent write: it
-    /// is not retro-bound).
-    // Cost: O(1) for a one-step path, O(p) in the path length p when it writes.
-    pub(super) fn hash_entry_invocant(method: &str, target: &Value) -> Value {
-        if crate::builtins::method_table::appends_elements(method) {
-            // An earlier push through the same token already stored its Array.
-            let stored = target.hash_entry_locate().and_then(|t| t.peek());
-            let current = match &stored {
-                Some(stored) => stored.deref_container().descalarize().clone(),
-                None => target.hash_entry_read(),
-            };
-            let missing = current.is_nil()
-                || matches!(current.view(), ValueView::Package(p) if {
-                    !matches!(
-                        p.resolve().split('[').next().unwrap_or(""),
-                        "List" | "Seq" | "Slip" | "Range" | "Hash" | "Map" | "Buf" | "Blob"
-                    )
-                });
-            if !missing && stored.is_some() {
-                return current;
-            }
-            if missing {
-                target.hash_entry_write(Value::real_array(Vec::new()));
-                if let Some(stored) = target.hash_entry_locate().and_then(|t| t.peek()) {
-                    return stored.deref_container().descalarize().clone();
-                }
-            }
-        }
-        target.deref_container()
     }
 
     pub(super) fn exec_call_method_op(
@@ -358,24 +300,11 @@ impl Interpreter {
         } else {
             // A closure's captured `$v` hands back the variable's cell: the
             // node it holds is the receiver (#21224).
-            Self::aggregate_receiver_view(receiver)
+            aggregate_receiver_view(receiver)
         };
         if let Some(current) = current {
             self.stack[receiver_idx] = current;
         }
-    }
-
-    /// [`Self::aggregate_current_view`] of a method receiver, also through
-    /// the cell a closure's captured `$v` hands back: the node it holds is the
-    /// receiver (#21224).
-    // Cost: O(1) for a plain node; O(l) otherwise, l = composition layers.
-    fn aggregate_receiver_view(receiver: &Value) -> Option<Value> {
-        Self::aggregate_current_view(receiver).or_else(|| match receiver.view() {
-            ValueView::ContainerRef(_) | ValueView::Scalar(_) => {
-                Self::aggregate_current_view(receiver.deref_container().descalarize())
-            }
-            _ => None,
-        })
     }
 
     /// A `.^meta` call on an Array/Hash whose shared node a `does` reblessed
@@ -383,15 +312,9 @@ impl Interpreter {
     /// `Array+{Q}` after `@c does Q`, ADR-20967).
     // Cost: O(1) for a plain node; O(l) otherwise, l = composition layers.
     pub(super) fn current_aggregate_receiver(&mut self, receiver_idx: usize) {
-        if let Some(current) = Self::aggregate_receiver_view(&self.stack[receiver_idx]) {
+        if let Some(current) = aggregate_receiver_view(&self.stack[receiver_idx]) {
             self.stack[receiver_idx] = current;
         }
-    }
-
-    /// Whether a call's modifier is `^` (a meta-method call).
-    // Cost: O(1).
-    pub(super) fn is_meta_modifier(code: &CompiledCode, modifier_idx: Option<u32>) -> bool {
-        modifier_idx.is_some_and(|idx| Self::const_str(code, idx) == "^")
     }
 
     /// The `CallMethod` body for a method name that is already resolved:
@@ -417,7 +340,7 @@ impl Interpreter {
             self.current_routine_receiver(receiver_idx);
             self.decont_itemized_instance_receiver(receiver_idx, name.sym);
             self.object_endpoint_range_receiver(receiver_idx, name.sym)?;
-        } else if Self::is_meta_modifier(code, modifier_idx)
+        } else if is_meta_modifier(code, modifier_idx)
             && let Some(receiver_idx) = self.stack.len().checked_sub(arity as usize + 1)
         {
             self.current_aggregate_receiver(receiver_idx);
@@ -445,9 +368,9 @@ impl Interpreter {
             self.arm_raw_invocant_arrival_from_receiver(
                 receiver_idx,
                 receiver_idx + 1,
-                &Self::rewrite_method_name_cow(
+                &crate::vm::vm_call_helpers::rewrite_method_name_cow(
                     name.raw,
-                    modifier_idx.map(|idx| Self::const_str(code, idx)),
+                    modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)),
                 ),
             )
         } else {
@@ -455,7 +378,8 @@ impl Interpreter {
         };
         let result =
             self.exec_call_method_op_impl(code, name, arity, modifier_idx, quoted, arg_sources_idx);
-        self.disarm_raw_invocant_arrival(armed_raw_invocant);
+        self.dispatch
+            .disarm_raw_invocant_arrival(armed_raw_invocant);
         // The pending arg-source names/slots are scoped to THIS dispatch: a
         // callee signature bind consumes them, but a native/builtin dispatch
         // never binds and would leave them behind. A later bind with no
@@ -464,7 +388,7 @@ impl Interpreter {
         // leftover names against stale env keys (S32-hash/multislice-6e.t:
         // `-> \k, \v { Pair.new(k,v) }` repeated the first chunk). Clear on
         // every exit, mirroring the CallFunc/CallOnCodeVar set-then-clear pair.
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
         result
     }
@@ -500,6 +424,21 @@ impl Interpreter {
                 );
             }
             self.stack.push(value);
+            return Ok(());
+        }
+        // `.elems` / `.end` on an array or hash the previous expression
+        // produced (`$node.children.elems`): see `try_array_count_lane`.
+        if arity == 0
+            && modifier_idx.is_none()
+            && !quoted
+            && arg_sources_idx.is_none()
+            && !self.accessor_ref().get()
+            && let Some(result) = self.try_array_count_lane(name.raw, name.sym)
+        {
+            self.dispatch.call_arg_source_slots.clear();
+            self.dispatch.set_pending_call_arg_sources(None);
+            self.stack.pop();
+            self.stack.push(result?);
             return Ok(());
         }
         // `.parse` / `.subparse` on a grammar (`vm_grammar_parse_site`).
@@ -594,11 +533,11 @@ impl Interpreter {
         let want_ref = self.accessor_ref().take();
         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
         let method_raw = name.raw;
-        let modifier = modifier_idx.map(|idx| Self::const_str(code, idx));
+        let modifier = modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx));
         // The unmodified name comes from the per-chunk constant-symbol table;
         // a `.!`/`.^` spelling is remembered per name, so no call pays a
         // `format!` or a re-intern.
-        let method_sym = Self::modified_method_sym(modifier, name.sym);
+        let method_sym = crate::vm::vm_call_helpers::modified_method_sym(modifier, name.sym);
         let method: &str = if modifier.is_some() {
             method_sym.as_str()
         } else {
@@ -615,20 +554,27 @@ impl Interpreter {
         // ADR-0054 S3: spread only the positions the caller wrote as `|EXPR`
         // -- decided by call-site syntax, not by a value merely evaluating to
         // a Slip (`.method(@a.Slip)` stays one argument).
-        let (args, arg_sources) =
-            Self::spread_call_args_by_syntax(code, raw_args, arg_sources_idx, decoded_sources);
-        let mut args = Self::hllize_call_args(args);
+        let (args, arg_sources) = crate::vm::vm_call_helpers::spread_call_args_by_syntax(
+            code,
+            raw_args,
+            arg_sources_idx,
+            decoded_sources,
+        );
+        let mut args = crate::vm::vm_call_helpers::hllize_call_args(args);
         let bind_source = arg_sources
             .as_ref()
             .and_then(|sources| sources.get(1))
             .and_then(|source| source.as_deref())
             .filter(|source| !source.contains('\0'))
             .map(str::to_string);
-        self.set_pending_call_arg_sources(arg_sources);
+        self.dispatch.set_pending_call_arg_sources(arg_sources);
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in CallMethod target".to_string())
         })?;
-        let target = self.mixin_lazy_inner(&target, method).unwrap_or(target);
+        let target = self
+            .types
+            .mixin_lazy_inner(&target, method)
+            .unwrap_or(target);
         self.prepare_attribute_set_value_arg(code, &target, method_sym, &mut args);
         // Reify/consume a deferred Seq (ADR-0034 §2.3) — including an
         // `IO::Handle.lines`/`.words` source (formerly the separate
@@ -647,7 +593,7 @@ impl Interpreter {
         }
         let target = Self::lazy_slip_receiver(target, method);
         let target = Self::shaped_iteration_receiver(target, method);
-        if let Some(n) = Self::unread_seq_elems(&target, method, &args) {
+        if let Some(n) = crate::vm::vm_seq_count_only::unread_seq_elems(&target, method, &args) {
             self.stack.push(n);
             return Ok(());
         }
@@ -669,14 +615,17 @@ impl Interpreter {
         let mut args = self.method_gather_args(&target, method, args)?;
         self.coerce_assoc_key_arg(&target, method, &mut args)?;
         if modifier_idx.is_none()
-            && let Some(deeper) = Self::classify_deferred_key_call(&target, method_sym, &args)
+            && let Some(deeper) = crate::vm::vm_receiver_classify::classify_deferred_key_call(
+                &target, method_sym, &args,
+            )
         {
             self.stack.push(deeper);
             return Ok(());
         }
         // A raw `VMArray`/`VMHash` has no methods (ADR-12666).
         if crate::runtime::boot_collection::is_boot_collection_invocant(&target)
-            && let Some(result) = Interpreter::vm_collection_method(&target, method)
+            && let Some(result) =
+                crate::runtime::boot_collection::vm_collection_method(&target, method)
         {
             self.stack.push(result?);
             return Ok(());
@@ -703,7 +652,7 @@ impl Interpreter {
         // `Str.^find_method('uc').wrap(...)`: a wrapped method of a built-in
         // class (#11314). O(1) when nothing in the program is wrapped.
         if matches!(modifier, None | Some("?"))
-            && self.has_any_wrap_chains()
+            && self.types.has_any_wrap_chains()
             && let Some(result) = self.try_builtin_value_method_wrap(&target, method_sym, &args)
         {
             self.stack.push(result?);
@@ -720,7 +669,7 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
-        Self::metarole_render_failure(method, &target)?;
+        crate::vm::vm_render_guards::metarole_render_failure(method, &target)?;
         if super::vm_render_guards::renders_itemized_raku(method, &target)
             && let Some(rendered) = self.raku_repr_with_dispatch(&target)
         {
@@ -855,7 +804,7 @@ impl Interpreter {
         // below would): `$p.w(1|2)` on a Proxy whose value declares
         // `multi method w(Junction $j)` binds the junction whole, as in Rakudo.
         let target = if args.iter().any(Value::is_junction_value)
-            && Self::proxy_receiver_fetches(&target, method)
+            && proxy_receiver_fetches(&target, method)
         {
             self.auto_fetch_proxy(&target)?
         } else {
@@ -987,7 +936,7 @@ impl Interpreter {
         // Auto-FETCH Proxy containers for reads, including `.WHAT`: type
         // introspection describes the fetched value, not the Proxy container.
         // Skip auto-FETCH for Proxy subclass attribute access and decontainerized proxies
-        let target = if Self::proxy_receiver_fetches(&target, method) {
+        let target = if proxy_receiver_fetches(&target, method) {
             {
                 let mut fetched = self.auto_fetch_proxy(&target)?;
                 // What the Proxy FETCHed may itself hold Proxy elements (an
@@ -1021,7 +970,7 @@ impl Interpreter {
         if !target.is_lazy_match_value()
             && let ValueView::LazyList(ll) = target.view()
             && let Some(answer) = self.lazy_receiver_pull(
-                Self::lazy_step_receiver(&receiver, &target),
+                crate::vm::vm_array_lazy_tail::lazy_step_receiver(&receiver, &target),
                 &ll,
                 method,
                 &args,
@@ -1047,12 +996,13 @@ impl Interpreter {
         }
         let target = if !target.is_lazy_match_value()
             && let ValueView::LazyList(ll) = target.view()
-            && let Some(env_policy) = Self::lazy_lane_reification(&ll, &target, method)
+            && let Some(env_policy) =
+                crate::vm::vm_helpers_lazy::lazy_lane_reification(&ll, &target, method)
         {
             let saved_env = self.env().clone();
             // `.head(n)` only needs the first `n` elements: pull them lazily so
             // an infinite gather does not hang.
-            let items = match Self::gather_head_bound(method, &args) {
+            let items = match crate::vm::vm_helpers_lazy::gather_head_bound(method, &args) {
                 Some(n) => self.force_lazy_list_vm_n(&ll, n)?,
                 // A strict force of an infinite list (lazy pipeline / infinite
                 // sequence / closure spec) cannot terminate: raise
@@ -1103,7 +1053,9 @@ impl Interpreter {
         // general method path. The row check avoids moving unrelated methods.
         if modifier_idx.is_none()
             && !skip_native
-            && Self::native_iterator_row_available(&target, method_sym, &args)
+            && crate::vm::vm_native_dispatch::native_iterator_row_available(
+                &target, method_sym, &args,
+            )
             && let Some(result) = self.try_native_method(&target, method_sym, &args)
         {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "iterator-row");
@@ -1141,7 +1093,7 @@ impl Interpreter {
                 crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "modifier-star");
                 match self.call_method_all_with_fallback(&target, method, &args, skip_native) {
                     Ok(vals) => self.stack.push(Value::array(vals)),
-                    Err(e) if Self::is_method_not_found_error(&e) => {
+                    Err(e) if crate::vm::vm_call_helpers::is_method_not_found_error(&e) => {
                         self.stack.push(Value::array(vec![]))
                     }
                     Err(e) => return Err(e),
@@ -1151,7 +1103,7 @@ impl Interpreter {
                 // The class an argument-less `.?` miss is recorded for
                 // (`vm_maybe_call_miss_lane`).
                 let miss_class = (modifier == Some("?") && args.is_empty())
-                    .then(|| Self::maybe_miss_class(&target))
+                    .then(|| crate::vm::vm_maybe_call_miss_lane::maybe_miss_class(&target))
                     .flatten();
                 // Array-subclass instance delegation: when the Instance's class
                 // inherits from Array, delegate non-mutating Array methods to the
@@ -1170,6 +1122,7 @@ impl Interpreter {
                         && !Self::is_type_identity_method(method)
                         && attributes.contains_key(crate::symbol::wk::array_storage())
                         && self
+                            .types
                             .mro_readonly(cn)
                             .iter()
                             .any(|n| Self::is_positional_base(n))
@@ -1201,7 +1154,8 @@ impl Interpreter {
                             return Ok(());
                         }
                         let storage = if raw_storage {
-                            self.positional_subclass_list_source(cn, &storage, method)
+                            self.types
+                                .positional_subclass_list_source(cn, &storage, method)
                                 .unwrap_or(storage)
                         } else {
                             storage
@@ -1416,7 +1370,7 @@ impl Interpreter {
                     },
                     _ => {
                         if let Err(e) = &call_result
-                            && Self::is_method_not_found_error(e)
+                            && crate::vm::vm_call_helpers::is_method_not_found_error(e)
                         {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "callmethod",
@@ -1447,6 +1401,90 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Whether a method call reads its receiver through the Proxy: a live
+/// (not decontainerized) Proxy, for a method that is not answered by the
+/// container itself and is not an attribute of a Proxy subclass.
+/// Cost: O(1) (one attribute-map probe).
+pub(super) fn proxy_receiver_fetches(target: &Value, method: &str) -> bool {
+    if target.is_lazy_match_value() {
+        return false;
+    }
+    let ValueView::Proxy {
+        subclass,
+        decontainerized,
+        ..
+    } = target.view()
+    else {
+        return false;
+    };
+    if decontainerized || vm_receiver_classify::answers_without_fetch(method) {
+        return false;
+    }
+    !subclass
+        .as_ref()
+        .is_some_and(|(_, attrs)| attrs.as_map().contains_key(method))
+}
+
+/// The value a method runs on when its invocant is a deferred hash-entry
+/// token (`sub f($k) is rw { %h{$k} }; f('x').push: 5`, or a variable
+/// `:=`-bound to such a token). The entry's current value, except that the
+/// push family autovivifies a MISSING entry: Raku's `Any:U` autovivification
+/// stores a fresh Array into it, so the token is written through first and
+/// the stored node is returned, which the method then mutates in place (a
+/// deferred token itself still reads `Any` after an independent write: it
+/// is not retro-bound).
+// Cost: O(1) for a one-step path, O(p) in the path length p when it writes.
+pub(super) fn hash_entry_invocant(method: &str, target: &Value) -> Value {
+    if crate::builtins::method_table::appends_elements(method) {
+        // An earlier push through the same token already stored its Array.
+        let stored = target.hash_entry_locate().and_then(|t| t.peek());
+        let current = match &stored {
+            Some(stored) => stored.deref_container().descalarize().clone(),
+            None => target.hash_entry_read(),
+        };
+        let missing = current.is_nil()
+            || matches!(current.view(), ValueView::Package(p) if {
+                !matches!(
+                    p.resolve().split('[').next().unwrap_or(""),
+                    "List" | "Seq" | "Slip" | "Range" | "Hash" | "Map" | "Buf" | "Blob"
+                )
+            });
+        if !missing && stored.is_some() {
+            return current;
+        }
+        if missing {
+            target.hash_entry_write(Value::real_array(Vec::new()));
+            if let Some(stored) = target.hash_entry_locate().and_then(|t| t.peek()) {
+                return stored.deref_container().descalarize().clone();
+            }
+        }
+    }
+    target.deref_container()
+}
+
+/// [`crate::runtime::Interpreter::aggregate_current_view`] of a method receiver, also through
+/// the cell a closure's captured `$v` hands back: the node it holds is the
+/// receiver (#21224).
+// Cost: O(1) for a plain node; O(l) otherwise, l = composition layers.
+fn aggregate_receiver_view(receiver: &Value) -> Option<Value> {
+    crate::runtime::Interpreter::aggregate_current_view(receiver).or_else(|| {
+        match receiver.view() {
+            ValueView::ContainerRef(_) | ValueView::Scalar(_) => {
+                crate::runtime::Interpreter::aggregate_current_view(
+                    receiver.deref_container().descalarize(),
+                )
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Whether a call's modifier is `^` (a meta-method call).
+// Cost: O(1).
+pub(super) fn is_meta_modifier(code: &CompiledCode, modifier_idx: Option<u32>) -> bool {
+    modifier_idx.is_some_and(|idx| crate::vm::vm_value_helpers::const_str(code, idx) == "^")
 }
 
 /// A method name resolved for dispatch: its spelling and its interned symbol.
@@ -1499,7 +1537,7 @@ impl<'a> MethodName<'a> {
     #[inline]
     pub(super) fn from_const(code: &'a CompiledCode, idx: u32, quoted: bool) -> Self {
         Self {
-            raw: Interpreter::const_str(code, idx),
+            raw: crate::vm::vm_value_helpers::const_str(code, idx),
             sym: code.const_sym(idx),
             quoted,
         }

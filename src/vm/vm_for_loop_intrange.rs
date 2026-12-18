@@ -36,7 +36,7 @@ impl Interpreter {
         let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
         let chunk_mode = LoopItemSink::of(spec);
         let saved_topic_source = self.topic_state.topic_source_var.take();
-        let was_topic_readonly = self.is_readonly("_");
+        let was_topic_readonly = self.lexicals.is_readonly("_");
         // ADR-0052 Slice 1: this fast path only ever runs in sink position
         // (`!spec.collect`, see `vm_for_loop_dispatch.rs`), so it used to
         // establish no stack base at all and an iteration that abandoned its
@@ -127,11 +127,12 @@ impl Interpreter {
         if !spec.is_rw {
             if let Some(ref name) = param_name {
                 if !name.starts_with('@') && !name.starts_with('%') {
-                    self.mark_readonly(name);
+                    self.lexicals.mark_readonly(name);
                 }
             } else {
                 // The topic aliases the item directly (no container of its own).
-                self.mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
+                self.lexicals
+                    .mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
             }
         }
 
@@ -177,11 +178,12 @@ impl Interpreter {
         // back the iteration to rerun generically; a decline changes nothing.
         // A DESTROY exists: the body's scalars die at each iteration end
         // (`vm_loop_body_release`), which a native kernel would skip.
-        let release = Self::loop_body_release_slots(code, body_start, loop_end);
+        let release =
+            crate::vm::vm_loop_body_release::loop_body_release_slots(code, body_start, loop_end);
         #[cfg(feature = "jit")]
         let kernel_shape = nested_entry
             .is_none()
-            .then(|| Self::range_kernel_shape(spec, param_name.is_none(), topic_local))
+            .then(|| range_kernel_shape(spec, param_name.is_none(), topic_local))
             .flatten()
             .filter(|_| release.is_none())
             .map(|shape| shape(body_start, loop_end));
@@ -252,10 +254,10 @@ impl Interpreter {
                         if !spec.is_rw
                             && let Some(ref name) = param_name
                         {
-                            self.unmark_readonly(name);
+                            self.lexicals.unmark_readonly(name);
                         }
                         if !was_topic_readonly {
-                            self.unmark_readonly("_");
+                            self.lexicals.unmark_readonly("_");
                         }
                         self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         self.pop_loop_local_scope(code);
@@ -341,7 +343,13 @@ impl Interpreter {
                             self.stack.truncate(stack_base);
                             break 'body_redo;
                         }
-                        Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
+                        Err(e)
+                            if e.is_redo()
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
+                        {
                             self.stack.truncate(stack_base);
                             if param_name.is_none() {
                                 self.set_loop_topic(topic_local, chunk_mode, item.clone());
@@ -360,7 +368,10 @@ impl Interpreter {
                             if e.is_leave
                                 && e.leave_callable_id().is_none()
                                 && e.leave_routine().is_none()
-                                && Self::label_matches(&e.label, &spec.label) =>
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
                         {
                             self.stack.truncate(stack_base);
                             if let Some(v) = e.return_value {
@@ -369,11 +380,23 @@ impl Interpreter {
                             }
                             break 'for_loop;
                         }
-                        Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
+                        Err(e)
+                            if e.is_last()
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
+                        {
                             self.stack.truncate(stack_base);
                             break 'for_loop;
                         }
-                        Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
+                        Err(e)
+                            if e.is_next()
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
+                        {
                             self.stack.truncate(stack_base);
                             break 'body_redo;
                         }
@@ -431,10 +454,10 @@ impl Interpreter {
                             if !spec.is_rw
                                 && let Some(ref name) = param_name
                             {
-                                self.unmark_readonly(name);
+                                self.lexicals.unmark_readonly(name);
                             }
                             if !was_topic_readonly {
-                                self.unmark_readonly("_");
+                                self.lexicals.unmark_readonly("_");
                             }
                             self.topic_state.topic_source_var = saved_topic_source;
                             self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
@@ -446,10 +469,10 @@ impl Interpreter {
                             if !spec.is_rw
                                 && let Some(ref name) = param_name
                             {
-                                self.unmark_readonly(name);
+                                self.lexicals.unmark_readonly(name);
                             }
                             if !was_topic_readonly {
-                                self.unmark_readonly("_");
+                                self.lexicals.unmark_readonly("_");
                             }
                             self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                             self.pop_loop_local_scope(code);
@@ -459,7 +482,7 @@ impl Interpreter {
                 }
             }
             self.release_loop_body_slots(release.as_deref());
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
             // Use checked_add to avoid overflow when i is i64::MAX
@@ -472,10 +495,10 @@ impl Interpreter {
         if !spec.is_rw
             && let Some(ref name) = param_name
         {
-            self.unmark_readonly(name);
+            self.lexicals.unmark_readonly(name);
         }
         if !was_topic_readonly {
-            self.unmark_readonly("_");
+            self.lexicals.unmark_readonly("_");
         }
         self.topic_state.topic_source_var = saved_topic_source;
         self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
@@ -490,31 +513,31 @@ impl Interpreter {
         self.pop_loop_local_scope(code);
         Ok(())
     }
+}
 
-    /// The loop-kernel shape of an int-range `for` whose spec a kernel can
-    /// serve: one plain readonly scalar parameter (or the topic), nothing the
-    /// driver must do per iteration beyond binding it. The returned closure
-    /// takes the body's `[start, end)`.
-    #[cfg(feature = "jit")]
-    fn range_kernel_shape(
-        spec: &ForLoopSpec,
-        implicit_topic: bool,
-        topic_local: Option<usize>,
-    ) -> Option<impl Fn(usize, usize) -> super::vm_loop_kernel_types::LoopShape> {
-        use super::vm_loop_kernel_types::{LoopShape, LoopVar, plain_range_spec};
-        if !plain_range_spec(spec) {
-            return None;
-        }
-        let var = match (implicit_topic, spec.param_local, topic_local) {
-            (false, Some(slot), _) => LoopVar::Slot(slot),
-            (true, _, Some(slot)) => LoopVar::Slot(slot as u32),
-            (true, _, None) => LoopVar::Topic,
-            _ => return None,
-        };
-        Some(move |start, end| LoopShape::Range {
-            body: (start, end),
-            var,
-            list: super::vm_loop_kernel_types::ListKind::No,
-        })
+/// The loop-kernel shape of an int-range `for` whose spec a kernel can
+/// serve: one plain readonly scalar parameter (or the topic), nothing the
+/// driver must do per iteration beyond binding it. The returned closure
+/// takes the body's `[start, end)`.
+#[cfg(feature = "jit")]
+fn range_kernel_shape(
+    spec: &ForLoopSpec,
+    implicit_topic: bool,
+    topic_local: Option<usize>,
+) -> Option<impl Fn(usize, usize) -> super::vm_loop_kernel_types::LoopShape> {
+    use super::vm_loop_kernel_types::{LoopShape, LoopVar, plain_range_spec};
+    if !plain_range_spec(spec) {
+        return None;
     }
+    let var = match (implicit_topic, spec.param_local, topic_local) {
+        (false, Some(slot), _) => LoopVar::Slot(slot),
+        (true, _, Some(slot)) => LoopVar::Slot(slot as u32),
+        (true, _, None) => LoopVar::Topic,
+        _ => return None,
+    };
+    Some(move |start, end| LoopShape::Range {
+        body: (start, end),
+        var,
+        list: super::vm_loop_kernel_types::ListKind::No,
+    })
 }

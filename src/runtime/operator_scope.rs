@@ -25,43 +25,6 @@
 use super::*;
 
 impl Interpreter {
-    /// The operator gate (`user_declared_infix_ops`) to put back when a scope
-    /// exits: `snapshot`, plus every unit other than `scope_unit` that `now`
-    /// gained meanwhile. Those are the declarations and imports of modules
-    /// the scope loaded, which outlive it; only the scope's own unit is
-    /// lexically rolled back.
-    // Cost: O(1) when the table is unchanged; else O(n), n = entries of `now`.
-    pub(crate) fn keep_foreign_unit_infix_ops(
-        snapshot: std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>,
-        now: &std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>,
-        scope_unit: Symbol,
-    ) -> std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate> {
-        if std::sync::Arc::ptr_eq(&snapshot, now) {
-            return snapshot;
-        }
-        let mut result = snapshot;
-        for (name, files) in now.iter() {
-            let before = result.get(name);
-            // An empty set is "visible everywhere"; keep the snapshot's own
-            // answer for it.
-            if before.is_some_and(|b| b.is_empty()) {
-                continue;
-            }
-            let gained: Vec<Symbol> = files
-                .iter()
-                .copied()
-                .filter(|unit| *unit != scope_unit && !before.is_some_and(|b| b.contains(unit)))
-                .collect();
-            if gained.is_empty() {
-                continue;
-            }
-            crate::runtime::cow_table_mut(&mut result)
-                .entry(name.clone())
-                .or_default()
-                .extend(gained);
-        }
-        result
-    }
 
     /// Record that the unit executing right now imported the candidates
     /// `defs` of `name`.
@@ -112,20 +75,6 @@ impl Interpreter {
         }
     }
 
-    /// The `unit module` an operator import should be installed into, if the
-    /// module whose body is running declares one.
-    ///
-    /// `unit_module_loading_stack` names the innermost *declared* unit module,
-    /// which is an ENCLOSING module's when the body running is a bare file
-    /// (no `unit` declarator) loaded from inside it -- `unit module A; use B;`
-    /// with a bare `B.rakumod` that itself `use`s an operator provider. Taking
-    /// that name installed the operator into `A`'s package, so `B`'s own
-    /// bodies (which live in `GLOBAL`) lost it. A bare file imports into its
-    /// own compunit instead.
-    // Cost: O(1).
-    pub(crate) fn enclosing_unit_module_for_operators(&self) -> Option<String> {
-        self.module.declared_unit_module_here().cloned()
-    }
 
 
     /// Record the importing unit in the name-level operator gate
@@ -204,6 +153,44 @@ impl Interpreter {
     }
 }
 
+/// The operator gate (`user_declared_infix_ops`) to put back when a scope
+/// exits: `snapshot`, plus every unit other than `scope_unit` that `now`
+/// gained meanwhile. Those are the declarations and imports of modules
+/// the scope loaded, which outlive it; only the scope's own unit is
+/// lexically rolled back.
+// Cost: O(1) when the table is unchanged; else O(n), n = entries of `now`.
+pub(crate) fn keep_foreign_unit_infix_ops(
+    snapshot: std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>,
+    now: &std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>,
+    scope_unit: Symbol,
+) -> std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate> {
+    if std::sync::Arc::ptr_eq(&snapshot, now) {
+        return snapshot;
+    }
+    let mut result = snapshot;
+    for (name, files) in now.iter() {
+        let before = result.get(name);
+        // An empty set is "visible everywhere"; keep the snapshot's own
+        // answer for it.
+        if before.is_some_and(|b| b.is_empty()) {
+            continue;
+        }
+        let gained: Vec<Symbol> = files
+            .iter()
+            .copied()
+            .filter(|unit| *unit != scope_unit && !before.is_some_and(|b| b.contains(unit)))
+            .collect();
+        if gained.is_empty() {
+            continue;
+        }
+        crate::runtime::cow_table_mut(&mut result)
+            .entry(name.clone())
+            .or_default()
+            .extend(gained);
+    }
+    result
+}
+
 impl crate::runtime::module_state::ModuleState {
     /// The `unit module` whose own body is running: the innermost declared
     /// one of `unit_module_loading_stack`, unless the file loading right now
@@ -235,5 +222,22 @@ impl crate::runtime::module_state::ModuleState {
     pub(crate) fn operator_has_import_scope_sym(&self, name: Symbol) -> bool {
         !self.operator_import_units.is_empty()
             && self.operator_import_units.contains_key(&name)
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The `unit module` an operator import should be installed into, if the
+    /// module whose body is running declares one.
+    ///
+    /// `unit_module_loading_stack` names the innermost *declared* unit module,
+    /// which is an ENCLOSING module's when the body running is a bare file
+    /// (no `unit` declarator) loaded from inside it -- `unit module A; use B;`
+    /// with a bare `B.rakumod` that itself `use`s an operator provider. Taking
+    /// that name installed the operator into `A`'s package, so `B`'s own
+    /// bodies (which live in `GLOBAL`) lost it. A bare file imports into its
+    /// own compunit instead.
+    // Cost: O(1).
+    pub(crate) fn enclosing_unit_module_for_operators(&self) -> Option<String> {
+        self.declared_unit_module_here().cloned()
     }
 }

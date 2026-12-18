@@ -206,122 +206,121 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         crate::builtins::method_table::invoke_owner(self, &["Nil"], method, args, || Value::NIL)
     }
+}
 
-    /// The bind failure of a call to one of `Nil`'s own methods that none of
-    /// its candidates binds (`Nil.Str(1)`, `Nil.uc(1, 2)`, `Nil.Numeric(1)`),
-    /// #18575: Rakudo reaches `Nil`'s `FALLBACK` only for a name no candidate
-    /// declares. Asked after [`Self::nil_own_row`] declined, for a name `Nil`
-    /// has rows for: their signatures are Rakudo's `Nil` candidates, and the
-    /// inherited `Cool:D`/`Mu:D` ones never bind the undefined `Nil`, so a
-    /// missed row is a refused call. A multi answers as Rakudo's dispatcher
-    /// does (its bounded proto's "Too many positionals", else
-    /// `X::Multi::NoMatch`); an only method fails its own bind.
-    // Cost: O(r + a + c), r = `Nil`'s rows of `method`, a = arguments, c =
-    // the candidate signatures listed.
-    pub(crate) fn nil_refused_call(method: &str, args: &[Value]) -> Option<RuntimeError> {
-        let positionals = args
-            .iter()
-            .filter(|arg| !arg.is_string_pair_value())
-            .count();
-        // The coercions `Nil` inherits from `Cool` (`nil_predispatch_verdict`
-        // answers their bound forms) refuse the positionals none of `Cool`'s
-        // candidates takes; `round($scale)` binds one (#18591).
-        let cool_coercion = positionals > 0
-            && NIL_COOL_COERCIONS.contains(&method)
-            && !(method == "round" && positionals == 1);
-        let declared = cool_coercion || {
-            // Interned once, not once per probed arity.
-            let nil = crate::symbol::Symbol::intern("Nil");
-            let method_sym = crate::symbol::Symbol::intern(method);
-            (0..=7).any(|arity| {
-                crate::builtins::method_table::owner_row(nil, method_sym, arity).is_some()
-            })
-        };
-        if !declared {
-            return None;
-        }
-        if let Some(err) = crate::runtime::methods_signature_errors::builtin_multi_arity_mismatch(
-            &Value::NIL,
-            method,
-            args,
-        ) {
-            return Some(err);
-        }
-        let got = args
-            .iter()
-            .filter(|arg| !arg.is_string_pair_value())
-            .count()
-            + 1;
-        Some(RuntimeError::new(
-            crate::runtime::types::arity_message::too_many_positionals(1, 1, got),
-        ))
+/// The bind failure of a call to one of `Nil`'s own methods that none of
+/// its candidates binds (`Nil.Str(1)`, `Nil.uc(1, 2)`, `Nil.Numeric(1)`),
+/// #18575: Rakudo reaches `Nil`'s `FALLBACK` only for a name no candidate
+/// declares. Asked after [`crate::runtime::Interpreter::nil_own_row`] declined, for a name `Nil`
+/// has rows for: their signatures are Rakudo's `Nil` candidates, and the
+/// inherited `Cool:D`/`Mu:D` ones never bind the undefined `Nil`, so a
+/// missed row is a refused call. A multi answers as Rakudo's dispatcher
+/// does (its bounded proto's "Too many positionals", else
+/// `X::Multi::NoMatch`); an only method fails its own bind.
+// Cost: O(r + a + c), r = `Nil`'s rows of `method`, a = arguments, c =
+// the candidate signatures listed.
+pub(crate) fn nil_refused_call(method: &str, args: &[Value]) -> Option<RuntimeError> {
+    let positionals = args
+        .iter()
+        .filter(|arg| !arg.is_string_pair_value())
+        .count();
+    // The coercions `Nil` inherits from `Cool` (`nil_predispatch_verdict`
+    // answers their bound forms) refuse the positionals none of `Cool`'s
+    // candidates takes; `round($scale)` binds one (#18591).
+    let cool_coercion = positionals > 0
+        && NIL_COOL_COERCIONS.contains(&method)
+        && !(method == "round" && positionals == 1);
+    let declared = cool_coercion || {
+        // Interned once, not once per probed arity.
+        let nil = crate::symbol::Symbol::intern("Nil");
+        let method_sym = crate::symbol::Symbol::intern(method);
+        (0..=7)
+            .any(|arity| crate::builtins::method_table::owner_row(nil, method_sym, arity).is_some())
+    };
+    if !declared {
+        return None;
     }
+    if let Some(err) = crate::runtime::methods_signature_errors::builtin_multi_arity_mismatch(
+        &Value::NIL,
+        method,
+        args,
+    ) {
+        return Some(err);
+    }
+    let got = args
+        .iter()
+        .filter(|arg| !arg.is_string_pair_value())
+        .count()
+        + 1;
+    Some(RuntimeError::new(
+        crate::runtime::types::arity_message::too_many_positionals(1, 1, got),
+    ))
+}
 
-    /// The `X::Multi::NoMatch` of `.print(arg)` / `.say(arg)` / `.put(arg)` /
-    /// `.note(arg)` on an unhandled Failure, which must not explode it: `Mu`'s
-    /// candidates take no positional. Shared by `CallMethod` and
-    /// `CallMethodMut` (a Failure held in a variable).
-    // Cost: O(a), a = arguments.
-    pub(super) fn failure_print_no_match(
-        method: &str,
-        target: &Value,
-        args: &[Value],
-    ) -> Option<RuntimeError> {
-        if matches!(method, "print" | "say" | "put" | "note")
-            && args
-                .iter()
-                .any(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-            && let ValueView::Instance { class_name, .. } = target.view()
-            && crate::value::failure_class::is_failure_class(class_name)
-            && !target.is_failure_handled()
-        {
-            return Some(Self::print_routine_no_match_error(method, target, args));
-        }
-        None
-    }
-
-    /// Build an X::Multi::NoMatch error for a `print`/`say`/`put`/`note` call
-    /// made with a positional argument on an invocant whose only candidate is
-    /// the default `(Mu: *%_)` one. The `capture` attribute carries the full
-    /// call capture (invocant + arguments) so a `capture => { ... }` matcher
-    /// can inspect it (e.g. `$_[0] ~~ Failure`).
-    pub(super) fn print_routine_no_match_error(
-        method: &str,
-        target: &Value,
-        args: &[Value],
-    ) -> RuntimeError {
-        let invocant_type = crate::value::types::what_type_name(target);
-        let arg_profile: Vec<String> = args
+/// The `X::Multi::NoMatch` of `.print(arg)` / `.say(arg)` / `.put(arg)` /
+/// `.note(arg)` on an unhandled Failure, which must not explode it: `Mu`'s
+/// candidates take no positional. Shared by `CallMethod` and
+/// `CallMethodMut` (a Failure held in a variable).
+// Cost: O(a), a = arguments.
+pub(super) fn failure_print_no_match(
+    method: &str,
+    target: &Value,
+    args: &[Value],
+) -> Option<RuntimeError> {
+    if matches!(method, "print" | "say" | "put" | "note")
+        && args
             .iter()
-            .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-            .map(|a| {
-                let tn = crate::value::types::what_type_name(a);
-                if a.is_nil() { tn } else { format!("{}:D", tn) }
-            })
-            .collect();
-        // The invocant is an unhandled Failure, which is undefined: `Failure:U`.
-        let message = format!(
-            "Cannot resolve caller {}({}:U: {}); none of these signatures matches:{}",
-            method,
-            invocant_type,
-            arg_profile.join(", "),
-            crate::runtime::builtin_method_sigs::candidate_lines(&invocant_type, method),
-        );
-        let mut positional = vec![target.clone()];
-        for a in args {
-            if !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
-                positional.push(a.clone());
-            }
-        }
-        let capture = Value::capture(positional, ValueMap::default());
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        attrs.insert("capture".to_string(), capture);
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Multi::NoMatch"),
-            attrs,
-        )));
-        err
+            .any(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+        && let ValueView::Instance { class_name, .. } = target.view()
+        && crate::value::failure_class::is_failure_class(class_name)
+        && !target.is_failure_handled()
+    {
+        return Some(print_routine_no_match_error(method, target, args));
     }
+    None
+}
+
+/// Build an X::Multi::NoMatch error for a `print`/`say`/`put`/`note` call
+/// made with a positional argument on an invocant whose only candidate is
+/// the default `(Mu: *%_)` one. The `capture` attribute carries the full
+/// call capture (invocant + arguments) so a `capture => { ... }` matcher
+/// can inspect it (e.g. `$_[0] ~~ Failure`).
+pub(super) fn print_routine_no_match_error(
+    method: &str,
+    target: &Value,
+    args: &[Value],
+) -> RuntimeError {
+    let invocant_type = crate::value::types::what_type_name(target);
+    let arg_profile: Vec<String> = args
+        .iter()
+        .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+        .map(|a| {
+            let tn = crate::value::types::what_type_name(a);
+            if a.is_nil() { tn } else { format!("{}:D", tn) }
+        })
+        .collect();
+    // The invocant is an unhandled Failure, which is undefined: `Failure:U`.
+    let message = format!(
+        "Cannot resolve caller {}({}:U: {}); none of these signatures matches:{}",
+        method,
+        invocant_type,
+        arg_profile.join(", "),
+        crate::runtime::builtin_method_sigs::candidate_lines(&invocant_type, method),
+    );
+    let mut positional = vec![target.clone()];
+    for a in args {
+        if !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
+            positional.push(a.clone());
+        }
+    }
+    let capture = Value::capture(positional, ValueMap::default());
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    attrs.insert("capture".to_string(), capture);
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(Value::make_instance(
+        Symbol::intern("X::Multi::NoMatch"),
+        attrs,
+    )));
+    err
 }

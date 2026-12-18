@@ -166,7 +166,7 @@ impl Interpreter {
                         }
                     }
                     let sub_val = Value::sub_value(crate::gc::Gc::new(data));
-                    self.with_def_routine_cell(sub_val, l)
+                    self.types.with_def_routine_cell(sub_val, l)
                 })
                 .clone(),
         }
@@ -208,6 +208,9 @@ impl Interpreter {
         Value::sub_value(crate::gc::Gc::new(new_data))
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// `sub_val` sharing the composition cell of the registered routine
     /// `l` runs (ADR-11827): the frame's code object is that routine, so a
     /// `does` on it is seen here. The call path may run a copy of the def's

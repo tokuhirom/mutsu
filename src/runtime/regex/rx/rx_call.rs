@@ -209,12 +209,12 @@ impl Interpreter {
         // Asked once per call: both the wrapped-token check here and the
         // rule frame's routine slot depend on it, and each ask takes the
         // registry's read lock.
-        let any_wraps = self.has_any_wrap_chains();
+        let any_wraps = self.types.has_any_wrap_chains();
         let verdict = if any_wraps
             && self.token_method_has_wrap_chain(pkg.as_str(), &spec.lookup_name)
         {
             CallTarget::Wrapped
-        } else if !self.registry().grammar_custom_how.is_empty()
+        } else if !self.types.registry().grammar_custom_how.is_empty()
             && matches!(
                 verdict,
                 CallTarget::Plain(..) | CallTarget::Proto(_) | CallTarget::Eager(..)
@@ -267,7 +267,7 @@ impl Interpreter {
         let spec = name.spec();
         // `<&r>` naming a lexical Regex: its defining scope joins the window,
         // since its code blocks read it where the cursor reaches them.
-        if Self::may_name_lexical_regex(spec) {
+        if crate::runtime::regex::regex_lexical_ref::may_name_lexical_regex(spec) {
             return self.install_subrule_dynamic_params(spec, pkg, args);
         }
         if !ANY_DYNAMIC_TOKEN_PARAM.load(std::sync::atomic::Ordering::Relaxed)
@@ -303,7 +303,7 @@ impl Interpreter {
             return None;
         }
         let frame = self.enter_grammar_candidate_dynvars(&name.spec().lookup_name, sym)?;
-        let (saved, keys) = Self::into_window_parts(frame);
+        let (saved, keys) = crate::runtime::methods_grammar::into_window_parts(frame);
         Some(CallWindow {
             saved,
             attach: keys.clone(),
@@ -343,7 +343,7 @@ impl Interpreter {
         let mut saved = params.unwrap_or_default();
         let mut attach = self.window_attach_keys(&saved, &name.spec().lookup_name, pkg);
         let scope_keys = rule_frame.map(|frame| {
-            let (frame_saved, keys) = Self::into_window_parts(frame);
+            let (frame_saved, keys) = crate::runtime::methods_grammar::into_window_parts(frame);
             saved.extend(frame_saved);
             attach.extend(keys.iter().cloned());
             keys
@@ -364,12 +364,12 @@ impl Interpreter {
         let spec = name.spec();
         // `<&r>` may name a lexical Regex, a value of this call's scope: never
         // cached.
-        if Self::may_name_lexical_regex(spec) {
+        if crate::runtime::regex::regex_lexical_ref::may_name_lexical_regex(spec) {
             return self.resolve_call_target(name, pkg);
         }
         let generation =
             crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
-        let (memo_sym, _) = Self::spec_resolution_key(spec);
+        let (memo_sym, _) = crate::runtime::regex::regex_token_resolve::spec_resolution_key(spec);
         let key = (memo_sym, pkg);
         if let Some(hit) = TARGETS.with(|c| {
             c.borrow()
@@ -382,7 +382,7 @@ impl Interpreter {
         let target = self.resolve_call_target(name, pkg);
         // A target from the executing method's lexical rule (#21432) is this
         // call site's, not the name's in `pkg`.
-        if Self::parsed_candidates_are_memoized(memo_sym, pkg)
+        if crate::runtime::regex::regex_token_resolve::parsed_candidates_are_memoized(memo_sym, pkg)
             && self.frame_lexical_spec(spec).is_none()
         {
             TARGETS.with(|c| {
@@ -571,7 +571,7 @@ impl Interpreter {
         self.restore_subrule_dynamic_params(window.saved);
         if !values.is_empty() {
             for (_, caps) in out.iter_mut() {
-                Self::attach_grammar_dynvars_to_named_caps(caps, atom, &values);
+                crate::runtime::regex::regex_dynparams::attach_grammar_dynvars_to_named_caps(caps, atom, &values);
             }
         }
         out

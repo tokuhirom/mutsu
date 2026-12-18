@@ -38,39 +38,22 @@ impl Interpreter {
         }
         for frame in self.routine_stack.iter().rev() {
             match frame.def_file {
-                Some(file) => return self.unit_of_source_sym(Some(file)),
+                Some(file) => return self.io.unit_of_source_sym(Some(file)),
                 None if frame.is_block => continue,
                 None => break,
             }
         }
-        self.unit_of_source_sym(self.current_source_file_sym())
+        self.io.unit_of_source_sym(self.current_source_file_sym())
     }
 
     /// The unit a routine *declared* in `file` belongs to. Mirrors
     /// [`Self::executing_unit_sym`]'s normalization so the two agree on the
     /// main script.
     pub(crate) fn declaring_unit_sym(&self) -> Symbol {
-        self.unit_of_source_sym(self.current_source_file_sym())
+        self.io.unit_of_source_sym(self.current_source_file_sym())
     }
 
-    /// The compunit a routine declared in `file` belongs to, for a path held
-    /// as a `String` (`FunctionDef::source_file`). Used to run a module's
-    /// `sub EXPORT` anchored to the module's own unit rather than to whoever
-    /// happens to be importing it.
-    pub(crate) fn unit_of_declaring_file(&self, file: Option<&str>) -> Symbol {
-        self.unit_of_source_sym(file.map(Symbol::intern))
-    }
 
-    /// The compunit a routine declared in `file` belongs to, for a caller that
-    /// already holds the path as a `Symbol` (a `CompiledFunction`'s cached
-    /// `source_file_sym`, a routine frame's `def_file`).
-    pub(crate) fn unit_of_source_sym(&self, file: Option<Symbol>) -> Symbol {
-        match file {
-            None => crate::runtime::main_unit(),
-            Some(f) if Some(f) == self.io.program_path_sym => crate::runtime::main_unit(),
-            Some(f) => f,
-        }
-    }
 
     /// Install `file` as the ambient `?FILE`, and its compunit as
     /// `current_unit`, handing back what to restore.
@@ -111,7 +94,7 @@ impl Interpreter {
     pub(crate) fn enter_source_file_sym(&mut self, file: Symbol) -> (Option<Value>, Symbol) {
         let key = crate::symbol::wk::file();
         let saved = self.env.get_sym(key).cloned();
-        let unit = self.unit_of_source_sym(Some(file));
+        let unit = self.io.unit_of_source_sym(Some(file));
         let program = (unit == crate::runtime::main_unit())
             .then_some(self.io.program_path_sym)
             .flatten();
@@ -328,7 +311,7 @@ impl Interpreter {
         // This is what `use Crane;` relies on to make `X::Crane::*`
         // resolvable from a script that only ever `use`d `Crane` (Crane's
         // own `t/*.rakutest` name those exception types directly, #7539).
-        if Self::top_segment_is_setting_package(top) {
+        if top_segment_is_setting_package(top) {
             return true;
         }
         // A top segment bound lexically to that very package is how rakudo
@@ -406,39 +389,6 @@ impl Interpreter {
             || self.module.package_visible_in_unit_chain(self.current_unit, prefix, declaring_unit)
     }
 
-    /// Whether `top` is a top-level name the setting itself provides, so that
-    /// a package declared under it is installed into a stash every compunit
-    /// shares (see the call site in
-    /// [`Self::qualified_name_visible_here`] for the rakudo behaviour this
-    /// models).
-    ///
-    /// Two disjoint groups. The pure *namespace* packages, which hold no type
-    /// of their own, are enumerated here because nothing else in the
-    /// interpreter knows them — they are exactly rakudo's `CORE::` entries
-    /// whose HOW is a Package/Module. Everything else is a setting *type*
-    /// that also acts as a namespace (`IO::Path`, `Proc::Async`,
-    /// `Lock::Async`, `Distribution::Hash`, ...), so it is answered by the
-    /// existing builtin-type list rather than duplicated.
-    fn top_segment_is_setting_package(top: &str) -> bool {
-        matches!(
-            top,
-            "CX" | "EXPORTHOW"
-                | "Exceptions"
-                | "Metamodel"
-                | "PROCESS"
-                | "Pod"
-                | "RakuAST"
-                | "Rakudo"
-                | "X"
-                // Setting types whose bare name the builtin-type list below
-                // does not carry (it holds `CompUnit::Repository` and friends
-                // but not the namespace root, and `Encoding`/`Systemic` are
-                // roles rather than instantiable types).
-                | "CompUnit"
-                | "Encoding"
-                | "Systemic"
-        ) || Self::is_builtin_type(top)
-    }
 
     /// Whether the top-level `::`-segment `top` is among the packages
     /// `start`, or any unit it was `EVAL`ed inside of, earned visibility to
@@ -549,6 +499,40 @@ impl Interpreter {
     }
 }
 
+/// Whether `top` is a top-level name the setting itself provides, so that
+/// a package declared under it is installed into a stash every compunit
+/// shares (see the call site in
+/// [`crate::runtime::Interpreter::qualified_name_visible_here`] for the rakudo behaviour this
+/// models).
+///
+/// Two disjoint groups. The pure *namespace* packages, which hold no type
+/// of their own, are enumerated here because nothing else in the
+/// interpreter knows them — they are exactly rakudo's `CORE::` entries
+/// whose HOW is a Package/Module. Everything else is a setting *type*
+/// that also acts as a namespace (`IO::Path`, `Proc::Async`,
+/// `Lock::Async`, `Distribution::Hash`, ...), so it is answered by the
+/// existing builtin-type list rather than duplicated.
+fn top_segment_is_setting_package(top: &str) -> bool {
+    matches!(
+        top,
+        "CX" | "EXPORTHOW"
+            | "Exceptions"
+            | "Metamodel"
+            | "PROCESS"
+            | "Pod"
+            | "RakuAST"
+            | "Rakudo"
+            | "X"
+            // Setting types whose bare name the builtin-type list below
+            // does not carry (it holds `CompUnit::Repository` and friends
+            // but not the namespace root, and `Encoding`/`Systemic` are
+            // roles rather than instantiable types).
+            | "CompUnit"
+            | "Encoding"
+            | "Systemic"
+    ) || crate::runtime::Interpreter::is_builtin_type(top)
+}
+
 impl crate::runtime::module_state::ModuleState {
     /// Whether any prelude routine is registered, i.e. whether
     /// [`Interpreter::prelude_visible_here`] can ever answer `false` — and so whether
@@ -618,5 +602,26 @@ impl crate::runtime::module_state::ModuleState {
             unit = crate::runtime::eval_unit_parent(sym);
         }
         false
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// The compunit a routine declared in `file` belongs to, for a path held
+    /// as a `String` (`FunctionDef::source_file`). Used to run a module's
+    /// `sub EXPORT` anchored to the module's own unit rather than to whoever
+    /// happens to be importing it.
+    pub(crate) fn unit_of_declaring_file(&self, file: Option<&str>) -> Symbol {
+        self.unit_of_source_sym(file.map(Symbol::intern))
+    }
+
+    /// The compunit a routine declared in `file` belongs to, for a caller that
+    /// already holds the path as a `Symbol` (a `CompiledFunction`'s cached
+    /// `source_file_sym`, a routine frame's `def_file`).
+    pub(crate) fn unit_of_source_sym(&self, file: Option<Symbol>) -> Symbol {
+        match file {
+            None => crate::runtime::main_unit(),
+            Some(f) if Some(f) == self.program_path_sym => crate::runtime::main_unit(),
+            Some(f) => f,
+        }
     }
 }

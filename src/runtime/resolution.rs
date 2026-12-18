@@ -34,15 +34,6 @@ impl Interpreter {
     pub(crate) const LAZY_GATHER_TAKE_LIMIT_SIGNAL: &str =
         "__mutsu_lazy_gather_take_limit_reached__";
 
-    pub(crate) fn is_stub_method_body(body: &[Stmt]) -> bool {
-        let filtered: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
-        filtered.len() == 1
-            && matches!(
-                filtered[0],
-                Stmt::Expr(Expr::Call { name, .. })
-                    if crate::ast::stub::is_marker(name.as_str())
-            )
-    }
 
     pub(crate) fn resolve_function(&self, name: &str) -> Option<Arc<FunctionDef>> {
         // An attribute-twigil name (`!pGExpr`, `.x`) is never a routine's:
@@ -60,7 +51,7 @@ impl Interpreter {
         if crate::qualified::is_qualified_str(name) {
             // Try direct lookup first
             if let Some(def) = self
-                .routines()
+                .types.routines()
                 .functions
                 .get(&Symbol::intern(name))
                 .cloned()
@@ -85,7 +76,7 @@ impl Interpreter {
                 if prefix_visible {
                     let qualified = self.current_package_qualified(name).to_string();
                     if let Some(def) = self
-                        .routines()
+                        .types.routines()
                         .functions
                         .get(&Symbol::intern(&qualified))
                         .cloned()
@@ -130,7 +121,7 @@ impl Interpreter {
             let Some(key) = dispatch_key::qualified_lookup(pkg.as_str(), name) else {
                 continue;
             };
-            if let Some(def) = self.routines().functions.get(&key).cloned() {
+            if let Some(def) = self.types.routines().functions.get(&key).cloned() {
                 // A prelude splice is registered under `GLOBAL::` for every
                 // package to reach, but is lexical to the compunits it was
                 // spliced into — see `prelude_visible_here`.
@@ -183,7 +174,7 @@ impl Interpreter {
                 .get(probe)
                 .is_some_and(|owned| owned.contains_key(name))
                 && let Some(def) = dispatch_key::qualified_lookup(probe, name)
-                    .and_then(|key| self.routines().functions.get(&key).cloned())
+                    .and_then(|key| self.types.routines().functions.get(&key).cloned())
             {
                 return Some(def);
             }
@@ -218,7 +209,7 @@ impl Interpreter {
         // (Lingua::NumericWordForms' `sym<Armenian>` lost its tie to the base
         // role's `sym<General>`).
         def.decl_order = (!multi)
-            .then(|| self.token_key_decl_order_sym(key))
+            .then(|| self.types.token_key_decl_order_sym(key))
             .filter(|&order| order != u64::MAX)
             .unwrap_or_else(next_decl_order);
         crate::runtime::regex::regex_dynparams::resolve_rule_routine_reads(
@@ -247,6 +238,158 @@ impl Interpreter {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
+
+
+
+
+
+
+
+    /// The walk behind [`Self::resolve_token_defs`], which memoizes it
+    /// (`token_defs_memo`).
+    // Cost: O(m*v), m = MRO length of the current package, v = proto
+    // variants of the name.
+    pub(super) fn resolve_token_defs_uncached(
+        &self,
+        name: &str,
+    ) -> Option<Vec<std::sync::Arc<FunctionDef>>> {
+        if crate::qualified::is_qualified_str(name) {
+            let identity = self.qualified_token_identity(Symbol::intern(name));
+            let name = identity.as_str();
+            let mut defs = Vec::new();
+            if let Some(exact) = self.types.routines().token_defs.get(&Symbol::intern(name)) {
+                defs.extend(exact.clone());
+            }
+            for &key in self.types.proto_variant_keys_sorted(name).iter() {
+                if let Some(sym_defs) = self.types.routines().token_defs.get(&key) {
+                    defs.extend(sym_defs.clone());
+                }
+            }
+            // Walk the MRO of the package part, merging proto candidates from
+            // every ancestor (dedup by candidate identity, derived-first).
+            if let Some((pkg, token_name)) =
+                crate::qualified::split_qualified(crate::qualified::known_symbol(name))
+            {
+                let (pkg, token_name) = (pkg.as_str(), token_name.as_str());
+                let mut seen: std::collections::HashSet<String> = defs
+                    .iter()
+                    .map(|d| token_def_identity(&d.name.resolve(), token_name))
+                    .collect();
+                for ancestor in self.types.mro_readonly(pkg) {
+                    if ancestor == pkg {
+                        continue; // already checked
+                    }
+                    self.types.collect_token_defs_for_scope_dedup(
+                        &ancestor, token_name, &mut defs, &mut seen,
+                    );
+                }
+            }
+            return if defs.is_empty() { None } else { Some(defs) };
+        }
+        let mut defs = Vec::new();
+        // Check current package and its MRO, merging proto candidates.
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let scopes_to_check = self.types.mro_readonly(&self.current_package());
+        for scope in &scopes_to_check {
+            self.types.collect_token_defs_for_scope_dedup(scope, name, &mut defs, &mut seen);
+        }
+        // A `my token` declared in a package body is registered under that
+        // package, but a method call does not switch `current_package`, so a
+        // method of the package (or of a class nested in it) would miss it.
+        // Look where the executing routine was written, then outward through
+        // the enclosing packages — the lexical scopes that body can see
+        // (Getopt::Long's `class Option` checks names against the
+        // `my rule name` of its enclosing unit).
+        if defs.is_empty()
+            && let Some(frame) = self.routine_stack_top()
+        {
+            let mut seen = std::collections::HashSet::new();
+            for scope in crate::qualified::package_ancestors(frame.package) {
+                // The body's lexical rules (a class body's `my token`,
+                // `crate::runtime::lexical_tokens`) are in scope where its
+                // methods were written.
+                self.types.collect_lexical_token_defs(scope.as_str(), name, &mut defs, &mut seen);
+                if defs.is_empty() {
+                    self.types.collect_token_defs_for_scope(scope.as_str(), name, &mut defs);
+                }
+                if !defs.is_empty() {
+                    break;
+                }
+            }
+        }
+        // Also check GLOBAL
+        if defs.is_empty() {
+            self.types.collect_token_defs_for_scope("GLOBAL", name, &mut defs);
+        }
+        if defs.is_empty() { None } else { Some(defs) }
+    }
+
+    /// [`Self::has_proto_token`] without its memo (`proto_token_memo.rs`).
+    // Cost: O(m), m = the current package's MRO length (a qualified name:
+    // its package's), one `proto_tokens` probe per ancestor.
+    pub(super) fn has_proto_token_uncached(&self, name: &str) -> bool {
+        if crate::qualified::is_qualified_str(name) {
+            if self.types.routines().proto_tokens.contains(name) {
+                return true;
+            }
+            // Walk MRO for qualified names
+            if let Some((pkg, token_name)) =
+                crate::qualified::split_qualified(crate::qualified::known_symbol(name))
+            {
+                let (pkg, token_name) = (pkg.as_str(), token_name.as_str());
+                for ancestor in self.types.mro_readonly(pkg) {
+                    if ancestor == pkg {
+                        continue;
+                    }
+                    if self.types.routines().proto_tokens.contains(
+                        &crate::qualified::qualified_text(&ancestor, token_name)
+                            .as_str()
+                            .to_string(),
+                    ) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        // Check current package MRO
+        for scope in self.types.mro_readonly(&self.current_package()) {
+            if self.types.routines().proto_tokens.contains(
+                &crate::qualified::qualified_text(&scope, name)
+                    .as_str()
+                    .to_string(),
+            ) {
+                return true;
+            }
+        }
+        self.types.routines()
+            .proto_tokens
+            .contains(&format!("GLOBAL::{}", name))
+    }
+}
+
+pub(crate) fn is_stub_method_body(body: &[Stmt]) -> bool {
+    let filtered: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
+    filtered.len() == 1
+        && matches!(
+            filtered[0],
+            Stmt::Expr(Expr::Call { name, .. })
+                if crate::ast::stub::is_marker(name.as_str())
+        )
+}
+
+pub(crate) fn token_def_identity(def_name: &str, token_name: &str) -> String {
+    if def_name
+        .strip_prefix(token_name)
+        .is_some_and(|rest| rest.starts_with(":sym"))
+    {
+        def_name.to_string()
+    } else {
+        token_name.to_string()
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The lowest declaration order among the candidates registered under one
     /// `token_defs` key — Rakudo's LTM tie-break. Takes the key as a `Symbol`
     /// because that is how `token_defs` is keyed, so a scan never re-interns a
@@ -257,17 +400,6 @@ impl Interpreter {
             .get(&key)
             .and_then(|defs| defs.iter().map(|d| d.decl_order).min())
             .unwrap_or(u64::MAX)
-    }
-
-    pub(crate) fn token_def_identity(def_name: &str, token_name: &str) -> String {
-        if def_name
-            .strip_prefix(token_name)
-            .is_some_and(|rest| rest.starts_with(":sym"))
-        {
-            def_name.to_string()
-        } else {
-            token_name.to_string()
-        }
     }
 
     /// Collect token defs for `name` in `scope`, deduplicating by candidate
@@ -387,127 +519,5 @@ impl Interpreter {
             .iter()
             .map(|name| Symbol::intern(name))
             .collect()
-    }
-
-    /// The walk behind [`Self::resolve_token_defs`], which memoizes it
-    /// (`token_defs_memo`).
-    // Cost: O(m*v), m = MRO length of the current package, v = proto
-    // variants of the name.
-    pub(super) fn resolve_token_defs_uncached(
-        &self,
-        name: &str,
-    ) -> Option<Vec<std::sync::Arc<FunctionDef>>> {
-        if crate::qualified::is_qualified_str(name) {
-            let identity = self.qualified_token_identity(Symbol::intern(name));
-            let name = identity.as_str();
-            let mut defs = Vec::new();
-            if let Some(exact) = self.routines().token_defs.get(&Symbol::intern(name)) {
-                defs.extend(exact.clone());
-            }
-            for &key in self.proto_variant_keys_sorted(name).iter() {
-                if let Some(sym_defs) = self.routines().token_defs.get(&key) {
-                    defs.extend(sym_defs.clone());
-                }
-            }
-            // Walk the MRO of the package part, merging proto candidates from
-            // every ancestor (dedup by candidate identity, derived-first).
-            if let Some((pkg, token_name)) =
-                crate::qualified::split_qualified(crate::qualified::known_symbol(name))
-            {
-                let (pkg, token_name) = (pkg.as_str(), token_name.as_str());
-                let mut seen: std::collections::HashSet<String> = defs
-                    .iter()
-                    .map(|d| Self::token_def_identity(&d.name.resolve(), token_name))
-                    .collect();
-                for ancestor in self.mro_readonly(pkg) {
-                    if ancestor == pkg {
-                        continue; // already checked
-                    }
-                    self.collect_token_defs_for_scope_dedup(
-                        &ancestor, token_name, &mut defs, &mut seen,
-                    );
-                }
-            }
-            return if defs.is_empty() { None } else { Some(defs) };
-        }
-        let mut defs = Vec::new();
-        // Check current package and its MRO, merging proto candidates.
-        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let scopes_to_check = self.mro_readonly(&self.current_package());
-        for scope in &scopes_to_check {
-            self.collect_token_defs_for_scope_dedup(scope, name, &mut defs, &mut seen);
-        }
-        // A `my token` declared in a package body is registered under that
-        // package, but a method call does not switch `current_package`, so a
-        // method of the package (or of a class nested in it) would miss it.
-        // Look where the executing routine was written, then outward through
-        // the enclosing packages — the lexical scopes that body can see
-        // (Getopt::Long's `class Option` checks names against the
-        // `my rule name` of its enclosing unit).
-        if defs.is_empty()
-            && let Some(frame) = self.routine_stack_top()
-        {
-            let mut seen = std::collections::HashSet::new();
-            for scope in crate::qualified::package_ancestors(frame.package) {
-                // The body's lexical rules (a class body's `my token`,
-                // `crate::runtime::lexical_tokens`) are in scope where its
-                // methods were written.
-                self.collect_lexical_token_defs(scope.as_str(), name, &mut defs, &mut seen);
-                if defs.is_empty() {
-                    self.collect_token_defs_for_scope(scope.as_str(), name, &mut defs);
-                }
-                if !defs.is_empty() {
-                    break;
-                }
-            }
-        }
-        // Also check GLOBAL
-        if defs.is_empty() {
-            self.collect_token_defs_for_scope("GLOBAL", name, &mut defs);
-        }
-        if defs.is_empty() { None } else { Some(defs) }
-    }
-
-    /// [`Self::has_proto_token`] without its memo (`proto_token_memo.rs`).
-    // Cost: O(m), m = the current package's MRO length (a qualified name:
-    // its package's), one `proto_tokens` probe per ancestor.
-    pub(super) fn has_proto_token_uncached(&self, name: &str) -> bool {
-        if crate::qualified::is_qualified_str(name) {
-            if self.routines().proto_tokens.contains(name) {
-                return true;
-            }
-            // Walk MRO for qualified names
-            if let Some((pkg, token_name)) =
-                crate::qualified::split_qualified(crate::qualified::known_symbol(name))
-            {
-                let (pkg, token_name) = (pkg.as_str(), token_name.as_str());
-                for ancestor in self.mro_readonly(pkg) {
-                    if ancestor == pkg {
-                        continue;
-                    }
-                    if self.routines().proto_tokens.contains(
-                        &crate::qualified::qualified_text(&ancestor, token_name)
-                            .as_str()
-                            .to_string(),
-                    ) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-        // Check current package MRO
-        for scope in self.mro_readonly(&self.current_package()) {
-            if self.routines().proto_tokens.contains(
-                &crate::qualified::qualified_text(&scope, name)
-                    .as_str()
-                    .to_string(),
-            ) {
-                return true;
-            }
-        }
-        self.routines()
-            .proto_tokens
-            .contains(&format!("GLOBAL::{}", name))
     }
 }

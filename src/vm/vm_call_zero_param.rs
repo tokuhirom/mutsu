@@ -11,29 +11,6 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// Whether a routine the name-keyed light cache handed back is a
-    /// parameterless one this module serves, not a positional-light one.
-    /// The light gate admits only a non-empty `param_defs`, so the first test
-    /// already separates the two; the rest re-states the install condition.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn is_cached_zero_param_routine(cf: &CompiledFunction, name: &str) -> bool {
-        cf.param_defs.is_empty() && !cf.is_raw && Self::is_fast_call_eligible(cf, name)
-    }
-
-    /// Whether a parameterless routine runs its TRIR chunk from the call
-    /// cache: one declared at program scope. Its free variables resolve in
-    /// its own mainline bucket before any routine-nested sub's activation of
-    /// the same name (`trir_declared_binding`, #19136). A block- or
-    /// routine-declared one resolves its names through an activation the
-    /// cached call does not hand TRIR (a `for` body's `our sub` reads that
-    /// iteration's parameter), so it keeps `call_compiled_function_fast`.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn zero_param_trir_ok(cf: &CompiledFunction) -> bool {
-        cf.trir.is_some() && !cf.code.declared_in_block && !cf.code.declared_in_routine
-    }
-
     /// Call the parameterless routine `cf` with the `arity` values on top of
     /// the stack. A parenthesized call carries only the parser's callsite-line
     /// marker, whose line is recorded; any other value is a surplus positional
@@ -62,7 +39,7 @@ impl Interpreter {
                 // call sites pattern-match on this exact message.
                 return Err(RuntimeError::typed(
                     "X::TypeCheck::Argument",
-                    Self::type_check_argument_attrs(
+                    crate::vm::vm_call_eligibility::type_check_argument_attrs(
                         name_str,
                         &cf.param_defs,
                         &popped,
@@ -77,7 +54,7 @@ impl Interpreter {
         // A routine with a TRIR chunk runs it on every call this module
         // serves, as the name-keyed cache's hit path does, so its calls never
         // alternate between the two tiers (#18080).
-        if Self::zero_param_trir_ok(cf)
+        if zero_param_trir_ok(cf)
             && !self.dispatch.any_scope_routine_prototype()
             && let Some(result) = self.try_call_trir(cf, self.stack.len(), Some(code), compiled_fns)
         {
@@ -146,4 +123,29 @@ impl Interpreter {
             finalize_return_resolved(base_result, spec, *memo, *definite)
         )
     }
+}
+
+/// Whether a routine the name-keyed light cache handed back is a
+/// parameterless one this module serves, not a positional-light one.
+/// The light gate admits only a non-empty `param_defs`, so the first test
+/// already separates the two; the rest re-states the install condition.
+// Cost: O(1).
+#[inline]
+pub(super) fn is_cached_zero_param_routine(cf: &CompiledFunction, name: &str) -> bool {
+    cf.param_defs.is_empty()
+        && !cf.is_raw
+        && crate::vm::vm_call_eligibility::is_fast_call_eligible(cf, name)
+}
+
+/// Whether a parameterless routine runs its TRIR chunk from the call
+/// cache: one declared at program scope. Its free variables resolve in
+/// its own mainline bucket before any routine-nested sub's activation of
+/// the same name (`trir_declared_binding`, #19136). A block- or
+/// routine-declared one resolves its names through an activation the
+/// cached call does not hand TRIR (a `for` body's `our sub` reads that
+/// iteration's parameter), so it keeps `call_compiled_function_fast`.
+// Cost: O(1).
+#[inline]
+pub(super) fn zero_param_trir_ok(cf: &CompiledFunction) -> bool {
+    cf.trir.is_some() && !cf.code.declared_in_block && !cf.code.declared_in_routine
 }

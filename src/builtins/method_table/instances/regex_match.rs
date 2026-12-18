@@ -162,6 +162,7 @@ pub(crate) fn late_answer(
             } => {
                 name == crate::sym!("Match")
                     || interp
+                        .types
                         .class_mro(&name.resolve())
                         .contains(&crate::sym!("Match"))
             }

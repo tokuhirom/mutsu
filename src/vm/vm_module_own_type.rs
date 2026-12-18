@@ -44,8 +44,8 @@ impl Interpreter {
         // sub it calls is not inside the class body).
         // Only the name as declared: `class Style::Line` binds no bare `Line`
         // (Terminal::Table's `Line.new` in it is another class).
-        let class = self.method_class_stack_top_sym()?;
-        if class.as_str() != name || !self.has_class(class.as_str()) {
+        let class = self.types.method_class_stack_top_sym()?;
+        if class.as_str() != name || !self.types.has_class(class.as_str()) {
             return None;
         }
         let routine = self

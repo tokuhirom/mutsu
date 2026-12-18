@@ -210,7 +210,7 @@ impl Interpreter {
             *value = match e.wrap {
                 Some((var_name_idx, slot)) => self.lazy_named_current_value_of(
                     code,
-                    Self::const_str(code, var_name_idx),
+                    crate::vm::vm_value_helpers::const_str(code, var_name_idx),
                     Some(slot),
                 )?,
                 None => on_stack.clone(),
@@ -235,8 +235,8 @@ impl Interpreter {
     // Cost: O(1) when nothing is pending; otherwise the drains' own cost.
     #[inline]
     fn finish_named_ctor_site(&mut self, code: &CompiledCode) {
-        if self.pending_call_arg_sources().is_some() {
-            self.discard_pending_call_arg_sources();
+        if self.dispatch.pending_call_arg_sources().is_some() {
+            self.dispatch.discard_pending_call_arg_sources();
         }
         if !self.dispatch.call_arg_source_slots.is_empty() {
             self.dispatch.call_arg_source_slots.clear();

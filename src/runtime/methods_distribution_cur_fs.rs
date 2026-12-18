@@ -78,7 +78,7 @@ impl Interpreter {
                             return false;
                         };
                         crate::qualified::package_parent(*name)
-                            .is_some_and(|parent| self.is_known_package(parent.as_str()))
+                            .is_some_and(|parent| self.types.is_known_package(parent.as_str()))
                     })
                 }) {
                     self.load_module_from_path(&short_name_str, source_path.clone())?;
@@ -204,11 +204,11 @@ impl Interpreter {
                 if let Some(dist) = self
                     .cur_fs_candidates(&prefix, &depspec)?
                     .as_list_items()
-                    .and_then(Self::best_candidate)
+                    .and_then(crate::runtime::methods_distribution_cur_compunit::best_candidate)
                 {
                     attrs.insert(
                         "repo-id".to_string(),
-                        Value::str(Self::compunit_repo_id(&prefix, &dist, &short_name_str)),
+                        Value::str(crate::runtime::methods_distribution_cur_compunit::compunit_repo_id(&prefix, &dist, &short_name_str)),
                     );
                     attrs.insert("distribution".to_string(), dist);
                 }

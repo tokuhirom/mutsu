@@ -35,25 +35,6 @@ fn quant_level(v: &Value) -> Option<(QuantLevel, bool)> {
 }
 
 impl Interpreter {
-    /// Whether `op` is one of the six set operators, in either spelling.
-    pub(crate) fn is_set_reduction_op(op: &str) -> bool {
-        matches!(
-            op,
-            "(-)"
-                | "\u{2216}"
-                | "(|)"
-                | "\u{222A}"
-                | "(&)"
-                | "\u{2229}"
-                | "(^)"
-                | "\u{2296}"
-                | "(.)"
-                | "\u{228D}"
-                | "(+)"
-                | "\u{228E}"
-        )
-    }
-
     /// `[op] $x` for a set operator and a single operand: the coercion the
     /// operator's one-argument candidate performs. Verified against raku
     /// v2026.07 for every (operator, operand-type) pair below; see
@@ -98,4 +79,23 @@ impl Interpreter {
         };
         self.try_compiled_method_or_interpret(value, target, vec![])
     }
+}
+
+/// Whether `op` is one of the six set operators, in either spelling.
+pub(crate) fn is_set_reduction_op(op: &str) -> bool {
+    matches!(
+        op,
+        "(-)"
+            | "\u{2216}"
+            | "(|)"
+            | "\u{222A}"
+            | "(&)"
+            | "\u{2229}"
+            | "(^)"
+            | "\u{2296}"
+            | "(.)"
+            | "\u{228D}"
+            | "(+)"
+            | "\u{228E}"
+    )
 }

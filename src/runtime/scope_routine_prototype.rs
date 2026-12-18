@@ -79,19 +79,9 @@ impl Interpreter {
     /// told apart from it when its chain is taken.
     // Cost: as `wrapped_sub_for_call`.
     pub(crate) fn routine_name_has_wrap_chain(&self, name: &str, package: Symbol) -> bool {
-        self.routine_is_wrapped(&Self::package_routine_spelling(name, package))
+        self.routine_is_wrapped(&package_routine_spelling(name, package))
     }
 
-    /// `name` as a call from `package` spells the routine: qualified for a
-    /// named package.
-    // Cost: O(n), n = length of the qualified name.
-    fn package_routine_spelling(name: &str, package: Symbol) -> String {
-        if crate::qualified::is_global_package(package) {
-            name.to_string()
-        } else {
-            crate::qualified::qualified_text(package.as_str(), name).as_str().to_string()
-        }
-    }
 
     /// Start the routine `routine`, which the declaration at `site` has just
     /// registered (or the loader installed for a parse-time `BEGIN`), from the
@@ -185,7 +175,7 @@ impl Interpreter {
         // A dispatchee already registered (the candidate's in-sequence
         // registration after its hoisted one) keeps its rank.
         let present: Vec<u64> = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             registry
                 .functions
                 .values_all()
@@ -304,7 +294,7 @@ impl Interpreter {
         let family = crate::qualified::qualified(package, Symbol::intern(name));
         let family = family.as_str();
         let mut added: Vec<(u64, Value)> = self
-            .routines()
+            .types.routines()
             .functions
             .iter_all()
             .filter(|(key, def)| {
@@ -341,5 +331,16 @@ impl Interpreter {
                 wraps.site_prototypes.remove(&site);
             }
         });
+    }
+}
+
+/// `name` as a call from `package` spells the routine: qualified for a
+/// named package.
+// Cost: O(n), n = length of the qualified name.
+fn package_routine_spelling(name: &str, package: Symbol) -> String {
+    if crate::qualified::is_global_package(package) {
+        name.to_string()
+    } else {
+        crate::qualified::qualified_text(package.as_str(), name).as_str().to_string()
     }
 }

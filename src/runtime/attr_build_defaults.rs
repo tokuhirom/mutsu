@@ -17,7 +17,7 @@
 //! attribute slot) has no equivalent here:
 //!
 //! 1. an assignment reached the instance's shared cell — recorded by
-//!    [`crate::runtime::Interpreter::record_build_attr_write`] into the frame
+//!    [`crate::runtime::type_state::TypeState::record_build_attr_write`] into the frame
 //!    pushed here. This is what makes an explicit `$!x = Any` (and a
 //!    `BUILD(:$!x)` attributive parameter that was never passed) suppress the
 //!    initializer, exactly like rakudo;
@@ -122,50 +122,6 @@ impl DeferredAttrDefault {
 }
 
 impl Interpreter {
-    /// Whether an `is required` attribute is still uninitialized once the
-    /// BUILD phase is over: its slot holds nothing or the unset seed (the
-    /// `Any` type object of an untyped attribute) AND BUILD neither bound nor
-    /// assigned it. A BUILD bind counts even when what it bound is undefined
-    /// (`submethod BUILD(:$!api)` called without `:api`), as rakudo's
-    /// `nqp::attrinited` says (API::Discord's `Message`). `build_writes` is
-    /// the BUILD phase's write frame ([`crate::runtime::type_state::TypeState::pop_build_write_frame`]).
-    ///
-    /// A `:D`-typed attribute cannot hold the undefined value such a bind
-    /// leaves: rakudo rejects the bind itself (`X::TypeCheck::Assignment`),
-    /// and mutsu still reports it as the missing required value.
-    // TODO: raise the type check at the BUILD bind of an undefined value
-    // into a `:D` attribute, as rakudo does, instead of the required error.
-    // Cost: O(m), m = the class's MRO length (the `:D` probe).
-    pub(crate) fn required_attr_unset_after_build(
-        &self,
-        class_name: &str,
-        attrs: &crate::value::AttrMap,
-        attr_name: &str,
-        key: Symbol,
-        build_writes: &HashSet<Symbol>,
-    ) -> bool {
-        let unset_value = match attrs.get(key.as_str()).map(Value::view) {
-            None | Some(ValueView::Nil) => true,
-            Some(ValueView::Package(n)) => n == crate::sym!("Any"),
-            _ => false,
-        };
-        if !unset_value {
-            return false;
-        }
-        if !build_writes.contains(&key) {
-            return true;
-        }
-        let registry = self.registry();
-        self.class_mro(class_name)
-            .iter()
-            .find_map(|c| {
-                registry
-                    .classes
-                    .get(c.as_str())
-                    .and_then(|def| def.attribute_smileys.get(attr_name))
-            })
-            .is_some_and(|smiley| smiley == "D")
-    }
 
     /// Arrange for the deferred initializers of an ANCESTOR class's attributes
     /// to run as soon as that ancestor's own BUILD step is over, before the
@@ -197,14 +153,14 @@ impl Interpreter {
             return;
         };
         let mro: Vec<Symbol> = self
-            .class_mro(class_key)
+            .types.class_mro(class_key)
             .iter()
             .rev()
             .filter(|c| !matches!(c.as_str(), "Any" | "Mu"))
             // The MRO lists composed roles too; a role has no BUILD step of
             // its own level (its submethods run at the composing class's).
             .filter(|c| {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 !registry.roles.contains_key(c.as_str()) || registry.classes.contains_key(c.as_str())
             })
             .copied()
@@ -311,22 +267,6 @@ impl Interpreter {
     }
 
 
-    /// Whether the slot still holds exactly what the seed pass put there, i.e.
-    /// nothing in BUILD changed it. Containers compare by emptiness rather than
-    /// identity: `@!xs.push(9)` mutates the seeded array in place, so identity
-    /// would still match while the attribute is plainly no longer untouched.
-    fn attr_slot_still_seed(cur: &Value, seed: &Value) -> bool {
-        match (cur.view(), seed.view()) {
-            (ValueView::Package(a), ValueView::Package(b)) => a == b,
-            (ValueView::Array(items, _), ValueView::Array(..)) => items.is_empty(),
-            (ValueView::Hash(map), ValueView::Hash(_)) => map.is_empty(),
-            (ValueView::Nil, ValueView::Nil) => true,
-            (ValueView::Int(a), ValueView::Int(b)) => a == b,
-            (ValueView::Num(a), ValueView::Num(b)) => a == b,
-            (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
-            _ => false,
-        }
-    }
 
     /// Apply the deferred initializers to `inv` now that its BUILD phase has
     /// run, skipping every attribute BUILD set. `written` comes from
@@ -354,7 +294,7 @@ impl Interpreter {
             }
             let current = cell.as_map().get(key).cloned();
             match &current {
-                Some(cur) if Self::attr_slot_still_seed(cur, &d.seed) => {}
+                Some(cur) if attr_slot_still_seed(cur, &d.seed) => {}
                 // The key vanished (a BUILD that replaced the whole map) or the
                 // slot changed: BUILD owns the value now.
                 _ => continue,
@@ -367,11 +307,11 @@ impl Interpreter {
                 .filter(|_| d.default_is_seed && d.build_override.is_none())
                 .and_then(|(plan, i)| plan.seed_defaults.get(i));
             let val = if let Some(known) = seed_memo.and_then(|m| m.get()) {
-                Self::coerce_attr_value_by_sigil(known.clone(), d.sigil)
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(known.clone(), d.sigil)
             } else if let Some(build_override) = &d.build_override {
                 // `(object, type)`, as in the pre-BUILD pass.
                 let attr_type = self
-                    .class_attribute_default(class_key, &d.name)
+                    .types.class_attribute_default(class_key, &d.name)
                     .unwrap_or_else(|| {
                         self.seed_attr_value(class_key, &d.name, d.sigil, &attr_type_constraints)
                     });
@@ -381,12 +321,12 @@ impl Interpreter {
                 // A `.map`/`.grep` result is still deferred; the attribute
                 // owns its elements, so pull them now (ADR-0058).
                 self.reify_map_grep_seq(&val)?;
-                Self::coerce_attr_value_by_sigil(val, d.sigil)
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, d.sigil)
             } else if let Some(arg) = &d.default {
                 // A literal needs no evaluation context at all — the same fast
                 // path the pre-BUILD pass takes for parser-generated zeroes.
                 if let Some(lit_val) = arg.literal() {
-                    Self::coerce_attr_value_by_sigil(lit_val.into_owned(), d.sigil)
+                    crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), d.sigil)
                 } else {
                     let attrs = cell.to_map();
                     let val = self.eval_attr_default_expr(
@@ -421,7 +361,7 @@ impl Interpreter {
                     {
                         let _ = memo.set(val.clone());
                     }
-                    Self::coerce_attr_value_by_sigil(val, d.sigil)
+                    crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, d.sigil)
                 }
             } else {
                 continue;
@@ -431,7 +371,7 @@ impl Interpreter {
                     .is_some_and(|attr| self.attribute_binds_in_mro(class_key, attr))
             {
                 self.check_attr_store_type(class_key, &d.name, d.sigil, val.deref_container())?;
-                cell.with_map_mut(|attrs| Self::bind_constructor_attribute(attrs, key, &d.name, val));
+                cell.with_map_mut(|attrs| crate::runtime::constructor_binding::bind_constructor_attribute(attrs, key, &d.name, val));
                 continue;
             }
             let val = if d.sigil == '$'
@@ -548,7 +488,7 @@ impl Interpreter {
             '@' => {
                 // Check for `is Type` trait (e.g. `has @.a is Buf`)
                 let is_type = self
-                    .registry()
+                    .types.registry()
                     .class_attribute_is_types
                     .get(&(class_key.to_string(), attr_name.to_string()))
                     .cloned();
@@ -574,7 +514,7 @@ impl Interpreter {
             '%' => {
                 // Check for `is Type` trait (e.g. `has %.h is BagHash`)
                 let is_type = self
-                    .registry()
+                    .types.registry()
                     .class_attribute_is_types
                     .get(&(class_key.to_string(), attr_name.to_string()))
                     .cloned();
@@ -878,6 +818,23 @@ impl Interpreter {
     }
 }
 
+/// Whether the slot still holds exactly what the seed pass put there, i.e.
+/// nothing in BUILD changed it. Containers compare by emptiness rather than
+/// identity: `@!xs.push(9)` mutates the seeded array in place, so identity
+/// would still match while the attribute is plainly no longer untouched.
+fn attr_slot_still_seed(cur: &Value, seed: &Value) -> bool {
+    match (cur.view(), seed.view()) {
+        (ValueView::Package(a), ValueView::Package(b)) => a == b,
+        (ValueView::Array(items, _), ValueView::Array(..)) => items.is_empty(),
+        (ValueView::Hash(map), ValueView::Hash(_)) => map.is_empty(),
+        (ValueView::Nil, ValueView::Nil) => true,
+        (ValueView::Int(a), ValueView::Int(b)) => a == b,
+        (ValueView::Num(a), ValueView::Num(b)) => a == b,
+        (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
+        _ => false,
+    }
+}
+
 /// The plain lexicals a declaration expression names, each paired with the
 /// shared cell `captured` (its declaring scope) binds it to. These resolve
 /// ahead of the running scope -- a default's `$x` is the `$x` of the scope
@@ -996,5 +953,52 @@ impl crate::runtime::type_state::TypeState {
             .pop()
             .map(|f| f.written)
             .unwrap_or_default()
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether an `is required` attribute is still uninitialized once the
+    /// BUILD phase is over: its slot holds nothing or the unset seed (the
+    /// `Any` type object of an untyped attribute) AND BUILD neither bound nor
+    /// assigned it. A BUILD bind counts even when what it bound is undefined
+    /// (`submethod BUILD(:$!api)` called without `:api`), as rakudo's
+    /// `nqp::attrinited` says (API::Discord's `Message`). `build_writes` is
+    /// the BUILD phase's write frame ([`crate::runtime::type_state::TypeState::pop_build_write_frame`]).
+    ///
+    /// A `:D`-typed attribute cannot hold the undefined value such a bind
+    /// leaves: rakudo rejects the bind itself (`X::TypeCheck::Assignment`),
+    /// and mutsu still reports it as the missing required value.
+    // TODO: raise the type check at the BUILD bind of an undefined value
+    // into a `:D` attribute, as rakudo does, instead of the required error.
+    // Cost: O(m), m = the class's MRO length (the `:D` probe).
+    pub(crate) fn required_attr_unset_after_build(
+        &self,
+        class_name: &str,
+        attrs: &crate::value::AttrMap,
+        attr_name: &str,
+        key: Symbol,
+        build_writes: &HashSet<Symbol>,
+    ) -> bool {
+        let unset_value = match attrs.get(key.as_str()).map(Value::view) {
+            None | Some(ValueView::Nil) => true,
+            Some(ValueView::Package(n)) => n == crate::sym!("Any"),
+            _ => false,
+        };
+        if !unset_value {
+            return false;
+        }
+        if !build_writes.contains(&key) {
+            return true;
+        }
+        let registry = self.registry();
+        self.class_mro(class_name)
+            .iter()
+            .find_map(|c| {
+                registry
+                    .classes
+                    .get(c.as_str())
+                    .and_then(|def| def.attribute_smileys.get(attr_name))
+            })
+            .is_some_and(|smiley| smiley == "D")
     }
 }

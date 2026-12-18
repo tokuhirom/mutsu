@@ -131,8 +131,8 @@ fn adopt_stream(stream: TcpStream) -> (Value, Option<SocketAddr>, Option<SocketA
 fn addr_parts(addr: Option<SocketAddr>) -> [Value; 2] {
     match addr {
         Some(a) => [
-            Interpreter::boot_str(&a.ip().to_string()),
-            Interpreter::boot_int(i64::from(a.port())),
+            crate::runtime::boot_scalar::boot_str(&a.ip().to_string()),
+            crate::runtime::boot_scalar::boot_int(i64::from(a.port())),
         ],
         None => [null("BOOTStr"), null("BOOTInt")],
     }
@@ -209,7 +209,7 @@ impl Interpreter {
                 };
                 sink.push(vec![
                     null(OS_HANDLE_CLASS),
-                    Interpreter::boot_str(&text),
+                    crate::runtime::boot_scalar::boot_str(&text),
                     null("BOOTStr"),
                     null("BOOTInt"),
                     null(OS_HANDLE_CLASS),
@@ -281,7 +281,7 @@ impl Interpreter {
                 }
                 Err(e) => sink.push(vec![
                     null(OS_HANDLE_CLASS),
-                    Interpreter::boot_str(&crate::runtime::native_io::fs_errors::libuv_text(&e)),
+                    crate::runtime::boot_scalar::boot_str(&crate::runtime::native_io::fs_errors::libuv_text(&e)),
                     null("BOOTStr"),
                     null("BOOTInt"),
                     null("BOOTStr"),
@@ -321,7 +321,7 @@ impl Interpreter {
                 || cancelled.load(Ordering::Acquire),
                 |chunk| {
                     let buf = crate::value::value_buf::make_buf_from_bytes(buf_class, chunk);
-                    sink.push(vec![Interpreter::boot_int(seq), buf, null("BOOTStr")]);
+                    sink.push(vec![crate::runtime::boot_scalar::boot_int(seq), buf, null("BOOTStr")]);
                     seq += 1;
                     true
                 },
@@ -330,13 +330,13 @@ impl Interpreter {
                 return;
             }
             let last = match error {
-                Some(e) => Interpreter::boot_str(&crate::runtime::native_io::fs_errors::libuv_text(&e)),
+                Some(e) => crate::runtime::boot_scalar::boot_str(&crate::runtime::native_io::fs_errors::libuv_text(&e)),
                 None => null("BOOTStr"),
             };
             // MoarVM closes a socket whose read ended: a later write reports
             // `Cannot write to a closed socket`.
             crate::runtime::native_methods::remove_tcp_stream(id);
-            sink.push(vec![Interpreter::boot_int(seq), null("BOOTStr"), last]);
+            sink.push(vec![crate::runtime::boot_scalar::boot_int(seq), null("BOOTStr"), last]);
         })
         .map_err(crate::runtime::builtins_system::refused_thread_error)?;
         Ok(handle)
@@ -373,13 +373,13 @@ impl Interpreter {
                 .unwrap_or_else(|| Err(std::io::Error::other("Cannot write to this handle"))),
         };
         sink.push(match written {
-            Ok(n) => vec![Interpreter::boot_int(n as i64), null("BOOTStr")],
+            Ok(n) => vec![crate::runtime::boot_scalar::boot_int(n as i64), null("BOOTStr")],
             Err(e) => {
                 let text = match e.kind() {
                     std::io::ErrorKind::NotConnected | std::io::ErrorKind::Other => e.to_string(),
                     _ => crate::runtime::native_io::fs_errors::libuv_text(&e),
                 };
-                vec![null("BOOTInt"), Interpreter::boot_str(&text)]
+                vec![null("BOOTInt"), crate::runtime::boot_scalar::boot_str(&text)]
             }
         });
         Ok(handle)

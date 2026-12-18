@@ -92,7 +92,7 @@ impl Interpreter {
     // Cost: O(1) with no proto registered; else O(p), p = enclosing packages.
     fn candidate_search_packages(&self, name: &str) -> crate::runtime::BareNamePackages {
         let pkgs = self.bare_name_packages_syms();
-        let registry = self.routines();
+        let registry = self.types.routines();
         if registry.proto_functions.is_empty() {
             return pkgs;
         }
@@ -140,7 +140,7 @@ impl Interpreter {
         // cannot see it; the gate must not veto a resolution that would find
         // one. The check is a hash lookup guarded by an emptiness test, and the
         // set only ever holds names some loaded compunit kept private.
-        !keys.is_empty() || self.is_unit_scoped_routine_name(name)
+        !keys.is_empty() || self.module.is_unit_scoped_routine_name(name)
     }
 
     /// Every registry function key whose BASE name is `name`'s base name.
@@ -218,16 +218,6 @@ impl Interpreter {
         self.fill_fn_keys_base(base, base_sym)
     }
 
-    pub(super) fn collect_fn_keys_for_base(&self, base: &str) -> std::sync::Arc<[Symbol]> {
-        let registry = self.routines();
-        crate::vm::vm_stats::record_fn_keys_base_scan(registry.functions.len_materialized());
-        registry
-            .functions
-            .keys_materialized()
-            .filter(|k| function_key_base_sym(**k).as_str() == base)
-            .copied()
-            .collect()
-    }
 
     pub(super) fn sort_candidates_by_specificity(
         &self,
@@ -317,11 +307,11 @@ impl Interpreter {
     ) -> Option<Arc<FunctionDef>> {
         if crate::qualified::is_qualified_str(name) {
             let multi_key = format!("{}/{}", name, arity);
-            if let Some(def) = self.routines().functions.get(&Symbol::intern(&multi_key)) {
+            if let Some(def) = self.types.routines().functions.get(&Symbol::intern(&multi_key)) {
                 return Some(def.clone());
             }
             return self
-                .routines()
+                .types.routines()
                 .functions
                 .get(&Symbol::intern(name))
                 .cloned();
@@ -329,7 +319,7 @@ impl Interpreter {
         // Try multi-dispatch with arity first, innermost package outwards.
         for pkg in self.bare_name_packages() {
             let multi_key = format!("{}::{}/{}", pkg, name, arity);
-            if let Some(def) = self.routines().functions.get(&Symbol::intern(&multi_key)) {
+            if let Some(def) = self.types.routines().functions.get(&Symbol::intern(&multi_key)) {
                 return Some(def.clone());
             }
         }
@@ -347,7 +337,7 @@ impl Interpreter {
     // Cost: O(c * p), c = candidates of the family, p = parameters.
     fn multi_proxy_slots(&mut self, name: &str, arity: usize) -> Option<Vec<bool>> {
         let keys = self.fn_keys_for_base_sym(name, Symbol::intern(name));
-        let registry = self.routines();
+        let registry = self.types.routines();
         let mut typed = vec![false; arity];
         for key in keys.iter() {
             let Some(def) = registry.functions.get(key) else {
@@ -522,11 +512,11 @@ impl Interpreter {
             // misses and the scan would hand back the very routine this gate
             // exists to hide (`MScope::multi-lex(1)` answered where raku says
             // "Could not find symbol '&multi-lex' in 'MScope'").
-            if self.qualified_name_hidden_here(name) {
+            if self.types.qualified_name_hidden_here(name) {
                 return Ok(None);
             }
             if let Some(def) = self
-                .routines()
+                .types.routines()
                 .functions
                 .get(&Symbol::intern(name))
                 .cloned()
@@ -543,7 +533,7 @@ impl Interpreter {
             }
             // Visibility was decided by the gate at the top of this branch.
             if let Some(def) = self
-                .routines()
+                .types.routines()
                 .functions
                 .get(&Symbol::intern(name))
                 .cloned()
@@ -571,7 +561,7 @@ impl Interpreter {
                     };
                 if prefix_visible {
                     let qualified = crate::qualified::qualified(cur, name_sym);
-                    if let Some(def) = self.routines().functions.get(&qualified).cloned() {
+                    if let Some(def) = self.types.routines().functions.get(&qualified).cloned() {
                         return Ok(Some(def));
                     }
                     let q_prefix = format!("{qualified}/{arity}:");
@@ -580,7 +570,7 @@ impl Interpreter {
                     let q_untyped_m_prefix = format!("{}__m", q_untyped_key);
                     let q_base_keys = self.fn_keys_for_base(qualified.as_str());
                     let mut q_candidates: Vec<(String, Arc<FunctionDef>)> = {
-                        let registry = self.routines();
+                        let registry = self.types.routines();
                         q_base_keys
                             .iter()
                             .filter_map(|key| registry.functions.get(key).map(|def| (key, def)))
@@ -660,7 +650,7 @@ impl Interpreter {
             for pkg in search_pkgs.iter() {
                 if let Some((qkey, def)) = dispatch_key::qualified_lookup(pkg.as_str(), name)
                     .filter(|&key| self.module_routine_visible_here(key))
-                    .and_then(|key| Some((key, self.routines().functions.get(&key).cloned()?)))
+                    .and_then(|key| Some((key, self.types.routines().functions.get(&key).cloned()?)))
                     .and_then(|(key, def)| Some((key, self.visible_operator_def(name, def)?)))
                 {
                     // A compunit-scoped name's key carries the executing
@@ -719,7 +709,7 @@ impl Interpreter {
             .collect();
         for prefix_base in typed_prefixes {
             let candidates: Vec<FunctionDef> = self
-                .routines()
+                .types.routines()
                 .functions
                 .iter_materialized()
                 .filter(|(key, _)| key.as_str().starts_with(&prefix_base))
@@ -741,7 +731,7 @@ impl Interpreter {
             let key_sym = Symbol::intern(key);
             let m_prefix = format!("{}__m", key);
             let mut candidates: Vec<(String, Arc<FunctionDef>)> = self
-                .routines()
+                .types.routines()
                 .functions
                 .iter_materialized()
                 .filter(|(k, _)| **k == key_sym || k.as_str().starts_with(&m_prefix))
@@ -775,7 +765,7 @@ impl Interpreter {
             .map(|pkg| format!("{}::{}/", pkg, name))
             .collect();
         let mut slurpy_candidates: Vec<(String, Arc<FunctionDef>)> = self
-            .routines()
+            .types.routines()
             .functions
             .iter_materialized()
             .filter(|(k, def)| {
@@ -801,6 +791,20 @@ impl Interpreter {
         }
 
         Ok(all_matches)
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
+    pub(super) fn collect_fn_keys_for_base(&self, base: &str) -> std::sync::Arc<[Symbol]> {
+        let registry = self.routines();
+        crate::vm::vm_stats::record_fn_keys_base_scan(registry.functions.len_materialized());
+        registry
+            .functions
+            .keys_materialized()
+            .filter(|k| function_key_base_sym(**k).as_str() == base)
+            .copied()
+            .collect()
     }
 }
 
@@ -907,7 +911,7 @@ mod base_name_tests {
         let base = i.caches.fn_resolve_gen;
         assert_eq!(
             base,
-            i.routines().functions_version(),
+            i.types.routines().functions_version(),
             "the interpreter's generation mirrors the map's own stamp"
         );
 
@@ -921,7 +925,7 @@ mod base_name_tests {
         // generation.
         let snapshot = i.snapshot_routine_registry();
         let def = i
-            .routines()
+            .types.routines()
             .functions
             .get(&Symbol::intern("GLOBAL::alpha"))
             .cloned()
@@ -941,7 +945,7 @@ mod base_name_tests {
             "the pre-excursion generation is live again"
         );
         assert!(
-            !i.routines()
+            !i.types.routines()
                 .functions
                 .contains_key(&Symbol::intern("GLOBAL::inner")),
             "and it names the pre-excursion content"

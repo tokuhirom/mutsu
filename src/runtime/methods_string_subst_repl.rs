@@ -237,7 +237,7 @@ impl Interpreter {
                 self.env.insert_sym(*k, v.clone());
             }
         }
-        let (topic, context) = Self::subst_match_context(matched_text, captures, orig_text);
+        let (topic, context) = subst_match_context(matched_text, captures, orig_text);
         self.env.insert("$_".to_string(), topic.clone());
         self.env.insert_sym(crate::symbol::wk::topic(), topic);
         for (name, value) in context {
@@ -303,7 +303,7 @@ impl Interpreter {
         orig_text: Option<&str>,
         scope: &mut SubstContextScope,
     ) -> Result<Value, RuntimeError> {
-        let (topic, context) = Self::subst_match_context(matched_text, captures, orig_text);
+        let (topic, context) = subst_match_context(matched_text, captures, orig_text);
         let topic_sym = crate::symbol::wk::topic();
         let saved_topic = self.env.get_sym(topic_sym).cloned();
         self.publish_subst_context(scope, context);
@@ -418,56 +418,57 @@ impl Interpreter {
         }
     }
 
-    /// The topic a replacement block sees for one match (the `$/` Match, or
-    /// the matched text when there are no captures to build one from) and the
-    /// match-context env entries to publish while it runs: `$/`, the
-    /// positional `$0`.. and the named `$<name>` captures.
-    // Cost: O(c), c = capture names of the match.
-    fn subst_match_context(
-        matched_text: &str,
-        captures: Option<&RegexCaptures>,
-        orig_text: Option<&str>,
-    ) -> (Value, Vec<(Symbol, Value)>) {
-        let match_sym = crate::symbol::wk::match_var();
-        let Some(captures) = captures else {
-            let match_val = Value::str(matched_text.to_string());
-            return (match_val.clone(), vec![(match_sym, match_val)]);
-        };
-        let match_obj = Value::make_match_object_full(
-            captures.from as i64,
-            captures.to as i64,
-            &captures.positional,
-            &captures.named,
-            captures.target_or_new(orig_text.unwrap_or_default()),
-        )
-        .with_match_cursor_pos(captures.narrowed_pos());
-        let mut context = vec![(match_sym, match_obj.clone())];
-        // Each `$N` is the Match the finished `$/[N]` holds: `Nil` for a
-        // capture that took no part in the match (the other alternation
-        // branch won, an unmatched `(x)?`), an Array for a quantified group
-        // (#19862).
-        let target = captures.target_or_new(orig_text.unwrap_or_default());
-        for (i, slot) in captures.positional.iter().enumerate() {
-            context.push((positional_capture_sym(i), Value::pos_slot_value(slot, &target)));
-        }
-        if captures.positional.is_empty() {
-            context.push((positional_capture_sym(0), Value::NIL));
-        }
-        // Reading `.hash` off the lazy Match forces its whole attribute map
-        // (~3.5k instructions per occurrence). With no named captures there
-        // is nothing to publish, so a pattern without any skips the read.
-        let named_v = if captures.named.is_empty() {
-            None
-        } else {
-            match_obj.match_named()
-        };
-        if let Some(ValueView::Hash(named_hash)) = named_v.as_ref().map(Value::view) {
-            for (k, v) in named_hash.iter() {
-                context.push((Symbol::intern(&format!("<{}>", k)), v.clone()));
-            }
-        }
-        (match_obj, context)
+}
+
+/// The topic a replacement block sees for one match (the `$/` Match, or
+/// the matched text when there are no captures to build one from) and the
+/// match-context env entries to publish while it runs: `$/`, the
+/// positional `$0`.. and the named `$<name>` captures.
+// Cost: O(c), c = capture names of the match.
+fn subst_match_context(
+    matched_text: &str,
+    captures: Option<&RegexCaptures>,
+    orig_text: Option<&str>,
+) -> (Value, Vec<(Symbol, Value)>) {
+    let match_sym = crate::symbol::wk::match_var();
+    let Some(captures) = captures else {
+        let match_val = Value::str(matched_text.to_string());
+        return (match_val.clone(), vec![(match_sym, match_val)]);
+    };
+    let match_obj = Value::make_match_object_full(
+        captures.from as i64,
+        captures.to as i64,
+        &captures.positional,
+        &captures.named,
+        captures.target_or_new(orig_text.unwrap_or_default()),
+    )
+    .with_match_cursor_pos(captures.narrowed_pos());
+    let mut context = vec![(match_sym, match_obj.clone())];
+    // Each `$N` is the Match the finished `$/[N]` holds: `Nil` for a
+    // capture that took no part in the match (the other alternation
+    // branch won, an unmatched `(x)?`), an Array for a quantified group
+    // (#19862).
+    let target = captures.target_or_new(orig_text.unwrap_or_default());
+    for (i, slot) in captures.positional.iter().enumerate() {
+        context.push((positional_capture_sym(i), Value::pos_slot_value(slot, &target)));
     }
+    if captures.positional.is_empty() {
+        context.push((positional_capture_sym(0), Value::NIL));
+    }
+    // Reading `.hash` off the lazy Match forces its whole attribute map
+    // (~3.5k instructions per occurrence). With no named captures there
+    // is nothing to publish, so a pattern without any skips the read.
+    let named_v = if captures.named.is_empty() {
+        None
+    } else {
+        match_obj.match_named()
+    };
+    if let Some(ValueView::Hash(named_hash)) = named_v.as_ref().map(Value::view) {
+        for (k, v) in named_hash.iter() {
+            context.push((Symbol::intern(&format!("<{}>", k)), v.clone()));
+        }
+    }
+    (match_obj, context)
 }
 
 /// The env key of the positional capture `$i` (`"0"`, `"1"`, ...), interned

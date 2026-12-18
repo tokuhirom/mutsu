@@ -42,7 +42,7 @@ impl Interpreter {
         if !(source.starts_with('@') || source.starts_with('%')) {
             return;
         }
-        let Some(source_ptr) = value.with_deref(Self::aggregate_backing_ptr) else {
+        let Some(source_ptr) = value.with_deref(aggregate_backing_ptr) else {
             return;
         };
         let target = target.deref_container();
@@ -75,7 +75,7 @@ impl Interpreter {
             match map.get(key.as_str()) {
                 Some(slot)
                     if !slot.is_container_ref()
-                        && Self::aggregate_backing_ptr(slot) == Some(source_ptr) => {}
+                        && aggregate_backing_ptr(slot) == Some(source_ptr) => {}
                 _ => return,
             }
             key
@@ -97,19 +97,6 @@ impl Interpreter {
             && self.is_array_share_scalar(name)
             && slot.is_some_and(Value::container_ref_is_itemized))
             || (name.starts_with('!') && slot.is_some_and(Value::container_ref_is_itemized))
-    }
-
-    /// The address of an Array/Hash value's backing allocation — the identity
-    /// a `$`-itemizing retag keeps (`with_hash_itemized` / `items.clone()`),
-    /// so a stored attribute value can be matched against its source.
-    fn aggregate_backing_ptr(value: &Value) -> Option<usize> {
-        match value.view() {
-            ValueView::Array(items, ..) => {
-                Some(crate::gc::Gc::as_ptr(&*items) as *const () as usize)
-            }
-            ValueView::Hash(h) => Some(crate::gc::Gc::as_ptr(&*h) as *const () as usize),
-            _ => None,
-        }
     }
 
     /// The source half of an array share (Slice 2a/2c): build (or reuse) the
@@ -290,5 +277,16 @@ impl Interpreter {
             *self.locals.absolute_slot_mut(slot) = container.clone();
         }
         cell
+    }
+}
+
+/// The address of an Array/Hash value's backing allocation — the identity
+/// a `$`-itemizing retag keeps (`with_hash_itemized` / `items.clone()`),
+/// so a stored attribute value can be matched against its source.
+fn aggregate_backing_ptr(value: &Value) -> Option<usize> {
+    match value.view() {
+        ValueView::Array(items, ..) => Some(crate::gc::Gc::as_ptr(&*items) as *const () as usize),
+        ValueView::Hash(h) => Some(crate::gc::Gc::as_ptr(&*h) as *const () as usize),
+        _ => None,
     }
 }

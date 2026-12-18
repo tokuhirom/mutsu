@@ -117,7 +117,7 @@ impl Interpreter {
             .collect();
         let receiver = &operands[0];
         let class_name = receiver.plain_instance_class()?;
-        let method_generation = self.registry().method_generation;
+        let method_generation = self.types.registry().method_generation;
         let call_ip = shape.call_ip as usize;
         let key = super::vm_method_site_ic::site_key(code, call_ip);
         let (action, write_generation) = self.method_site_ic_borrowing_entry(
@@ -129,7 +129,7 @@ impl Interpreter {
         )?;
         let (ops, result, strs) = match action {
             MethodSiteIcAction::Accessor(slot) => {
-                if arity != 0 || self.has_any_wrap_chains() {
+                if arity != 0 || self.types.has_any_wrap_chains() {
                     return None;
                 }
                 let (layout, entry) = match slot {
@@ -147,17 +147,21 @@ impl Interpreter {
                 (vec![read], kind, Box::default())
             }
             MethodSiteIcAction::Plan { arg_keys, plan } => {
-                if !self.method_site_ic_plan_current(method, write_generation) {
+                if !self
+                    .types
+                    .method_site_ic_plan_current(method, write_generation)
+                {
                     return None;
                 }
-                let (kernel, body) = Self::method_site_ic_kernel_of(arity, &arg_keys, &plan)?;
+                let (kernel, body) =
+                    crate::runtime::Interpreter::method_site_ic_kernel_of(arity, &arg_keys, &plan)?;
                 let (target, args) = operands.split_first()?;
                 // A numeric kernel, or one that joins `Str`s (ADR-22513 D3),
                 // whose result the program checks below.
                 if !(kernel.numeric || kernel.concats)
                     || kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
                     || !super::vm_method_kernel_run::kernels_on()
-                    || self.any_routine_wrapped()
+                    || self.dispatch.any_routine_wrapped()
                     || !args
                         .iter()
                         .zip(arg_keys.iter())
@@ -349,7 +353,7 @@ impl Interpreter {
     pub(super) fn loop_obj_entry_ok(&mut self) -> bool {
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
-        self.pending_call_arg_sources().is_none()
+        self.dispatch.pending_call_arg_sources().is_none()
             && self.dispatch.call_arg_source_slots.is_empty()
             && self.coherence.pending_rw_writeback_sources.is_empty()
             && self.coherence.pending_caller_var_writeback.is_empty()
@@ -406,8 +410,8 @@ fn obj_attr_kind(receiver: &Value, layout: u32, slot: usize) -> Option<bool> {
 /// ones the entry resolved the inlined calls under (`guard`).
 // Cost: O(1).
 pub(super) fn obj_guard_holds(interp: &Interpreter, guard: ObjGuard) -> bool {
-    interp.registry().method_generation == guard.method_generation
-        && interp.registry_write_generation() == guard.write_generation
+    interp.types.registry().method_generation == guard.method_generation
+        && interp.types.registry_write_generation() == guard.write_generation
         && crate::spec_gate::epoch() == guard.spec_epoch
 }
 

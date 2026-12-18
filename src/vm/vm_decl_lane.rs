@@ -181,7 +181,7 @@ impl Interpreter {
             || (self.threads.shared_vars_active && !lean_term)
             || self.slot_holds_hoist_pending_cell(idx)
             || self.module.lexical_fatal_mode
-            || Self::atomic_name_possible(name)
+            || crate::runtime::atomic_names::atomic_name_possible(name)
         {
             return None;
         }
@@ -287,12 +287,12 @@ impl Interpreter {
     #[inline]
     pub(super) fn clear_decl_name_markers(&mut self, name: &str, name_sym: Option<Symbol>) {
         self.clear_var_default_for(name, name_sym);
-        if !self.no_readonly_vars()
+        if !self.lexicals.no_readonly_vars()
             && let Some(sym) = name_sym
         {
-            self.unmark_readonly_sym(sym);
+            self.lexicals.unmark_readonly_sym(sym);
         }
-        if self.constant_name_seen(name, name_sym) {
+        if self.lexicals.constant_name_seen(name, name_sym) {
             self.clear_constant_marker(name);
         }
     }
@@ -332,8 +332,15 @@ impl Interpreter {
         if !v.is_plain_scalar_store_payload() || !self.locals[idx].is_plain_scalar_store_slot() {
             return false;
         }
-        if Self::slot_type_constraint_possible(code, idx)
+        if crate::vm::vm_var_assign_set_local::slot_type_constraint_possible(code, idx)
             && !self.native_typed_store_is_identity(code, idx, v)
+            // A non-native typed declaration whose own adjacent `TypeCheck`
+            // fully matched (and, for a coercion type, coerced) this very
+            // value: the generic store would only check it again. Its
+            // constraint is registered for later stores by the declaration's
+            // `SetVarType`, not by this store (ADR-22584 slice 2).
+            && !(self.decl_typechecked_context().get()
+                && code.declared_constraint(idx) == crate::binding_desc::DeclaredConstraint::NonNative)
         {
             return false;
         }

@@ -205,7 +205,7 @@ impl Interpreter {
         if Self::is_await_park(&e) {
             e.set_take_suspend_site(Some((code.ops.as_ptr() as usize, ip)));
         } else if !e.is_resume() && self.resume_ip.is_none() {
-            self.resume_ip = Some((Self::resume_code_fp(code), ip + 1));
+            self.resume_ip = Some((crate::vm::vm_run_loop::resume_code_fp(code), ip + 1));
         }
         e
     }
@@ -228,7 +228,11 @@ impl Interpreter {
     // Cost: O(l), l = the frame's locals.
     #[cold]
     pub(super) fn park_routine_frame(&mut self, cf: &CompiledFunction, ip: usize) {
-        self.park_frame(Self::code_key(&cf.code), &cf.code, ip);
+        self.park_frame(
+            crate::vm::vm_task_park_chain::code_key(&cf.code),
+            &cf.code,
+            ip,
+        );
     }
 
     /// [`Self::park_task_root_frame`] for a compiled method's frame claimed
@@ -242,23 +246,18 @@ impl Interpreter {
         run_code: &CompiledCode,
         ip: usize,
     ) {
-        self.park_frame(Self::code_key(method_code), run_code, ip);
-    }
-
-    /// A frame [`Self::claim_task_root`] or [`Self::claim_routine_frame`]
-    /// put on the chain (parkable or a barrier) is leaving with `result`.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn leave_task_frame<T>(&mut self, result: &Result<T, RuntimeError>) {
-        self.async_state
-            .leave_task_root(result.as_ref().is_err_and(Self::is_await_park));
+        self.park_frame(
+            crate::vm::vm_task_park_chain::code_key(method_code),
+            run_code,
+            ip,
+        );
     }
 
     // Cost: O(l), l = the frame's locals.
     fn park_frame(&mut self, key: FrameKey, code: &CompiledCode, ip: usize) {
         // The call op recorded where a resumable control signal would
         // continue; a park is not one.
-        if self.resume_ip == Some((Self::resume_code_fp(code), ip + 1)) {
+        if self.resume_ip == Some((crate::vm::vm_run_loop::resume_code_fp(code), ip + 1)) {
             self.resume_ip = None;
         }
         self.async_state.task_park.armed = None;
@@ -390,5 +389,19 @@ impl crate::runtime::async_state::AsyncState {
     #[inline]
     pub(super) fn leave_task_range(&mut self) {
         self.task_park.ranges -= 1;
+    }
+}
+
+impl crate::runtime::async_state::AsyncState {
+    /// A frame [`crate::runtime::Interpreter::claim_task_root`] or [`crate::runtime::Interpreter::claim_routine_frame`]
+    /// put on the chain (parkable or a barrier) is leaving with `result`.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn leave_task_frame<T>(&mut self, result: &Result<T, RuntimeError>) {
+        self.leave_task_root(
+            result
+                .as_ref()
+                .is_err_and(crate::runtime::Interpreter::is_await_park),
+        );
     }
 }

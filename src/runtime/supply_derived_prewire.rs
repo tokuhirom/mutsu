@@ -22,42 +22,40 @@
 use super::*;
 use crate::runtime::native_methods::{last_supplier_tap_id, register_supplier_done_callback};
 
-impl Interpreter {
-    /// Whether a tap of an on-demand supply whose producer is not a
-    /// `supply { }` block (a derived stage's `derive_start`, or an explicit
-    /// `Supply.on-demand(&producer)`) wires its consumer onto the producer's
-    /// emitter before the producer runs: when not shared, and tapped with a
-    /// callback.
-    // Cost: O(1).
-    pub(super) fn derived_consumer_prewires(shared_on_demand: bool, tap_cb: &Value) -> bool {
-        !shared_on_demand && Self::supply_has_active_callback(tap_cb)
-    }
+/// Whether a tap of an on-demand supply whose producer is not a
+/// `supply { }` block (a derived stage's `derive_start`, or an explicit
+/// `Supply.on-demand(&producer)`) wires its consumer onto the producer's
+/// emitter before the producer runs: when not shared, and tapped with a
+/// callback.
+// Cost: O(1).
+pub(super) fn derived_consumer_prewires(shared_on_demand: bool, tap_cb: &Value) -> bool {
+    !shared_on_demand && crate::runtime::native_supply_methods::supply_has_active_callback(tap_cb)
+}
 
-    /// Register `tap_cb` and the done callback (taken out of `done_cb`, so the
-    /// tap path does not register it a second time) on `emitter_supplier_id`.
-    /// Answers the `[supplier_id, tap_id]` entry the returned Tap closes.
-    // Cost: O(1) plus the do-callback wrap.
-    pub(super) fn prewire_derived_consumer(
-        attrs: &AttrMap,
-        emitter_supplier_id: u64,
-        tap_cb: &Value,
-        done_cb: &mut Option<Value>,
-        delay_seconds: f64,
-    ) -> Option<Value> {
-        Self::register_outer_tap_with_do_callbacks(
-            attrs,
-            emitter_supplier_id,
-            tap_cb,
-            delay_seconds,
-        );
-        if let Some(done) = done_cb.take() {
-            register_supplier_done_callback(emitter_supplier_id, done);
-        }
-        last_supplier_tap_id(emitter_supplier_id).map(|tid| {
-            Value::array(vec![
-                Value::int(emitter_supplier_id as i64),
-                Value::int(tid as i64),
-            ])
-        })
+/// Register `tap_cb` and the done callback (taken out of `done_cb`, so the
+/// tap path does not register it a second time) on `emitter_supplier_id`.
+/// Answers the `[supplier_id, tap_id]` entry the returned Tap closes.
+// Cost: O(1) plus the do-callback wrap.
+pub(super) fn prewire_derived_consumer(
+    attrs: &AttrMap,
+    emitter_supplier_id: u64,
+    tap_cb: &Value,
+    done_cb: &mut Option<Value>,
+    delay_seconds: f64,
+) -> Option<Value> {
+    crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
+        attrs,
+        emitter_supplier_id,
+        tap_cb,
+        delay_seconds,
+    );
+    if let Some(done) = done_cb.take() {
+        register_supplier_done_callback(emitter_supplier_id, done);
     }
+    last_supplier_tap_id(emitter_supplier_id).map(|tid| {
+        Value::array(vec![
+            Value::int(emitter_supplier_id as i64),
+            Value::int(tid as i64),
+        ])
+    })
 }

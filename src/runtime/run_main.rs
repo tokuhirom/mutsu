@@ -61,7 +61,7 @@ impl Interpreter {
         } else {
             self.default_args_to_capture(&raw_values, &main_name)
         };
-        let (positional, named_pairs) = Self::capture_parts(&capture);
+        let (positional, named_pairs) = capture_parts(&capture);
         let parsed = ParsedMainArgs {
             positional: positional.clone(),
             named: named_pairs.clone(),
@@ -105,7 +105,7 @@ impl Interpreter {
             // usage narrows to the candidates its first argument selects.
             let usage = self.generate_usage(&usage_candidates, positional.first());
             if help_requested {
-                self.emit_output(&format!("{usage}\n"));
+                self.io.emit_output(&format!("{usage}\n"));
             } else {
                 self.emit_stderr(&format!("{usage}\n"));
             }
@@ -132,19 +132,6 @@ impl Interpreter {
         }
     }
 
-    /// Extract the positional list and named pairs (sorted by key) from a
-    /// `Capture` value.
-    fn capture_parts(capture: &Value) -> (Vec<Value>, Vec<(String, Value)>) {
-        match capture.view() {
-            ValueView::Capture { positional, named } => {
-                let mut named_pairs: Vec<(String, Value)> =
-                    named.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-                named_pairs.sort_by(|a, b| a.0.cmp(&b.0));
-                (positional.to_vec(), named_pairs)
-            }
-            _ => (Vec::new(), Vec::new()),
-        }
-    }
 
     /// The default `ARGS-TO-CAPTURE`: parse raw `@*ARGS` values into a `Capture`.
     /// Each argument value is `val()`-coerced to an allomorph (so `--n=42`
@@ -163,19 +150,19 @@ impl Interpreter {
         let candidates = self.collect_cli_candidates(main_name);
         let named_info: Vec<_> = candidates
             .iter()
-            .flat_map(Self::extract_named_param_info)
+            .flat_map(crate::runtime::main_args::extract_named_param_info)
             .collect::<Vec<_>>();
         let raw_strings: Vec<String> = raw_values.iter().map(|v| v.to_string_value()).collect();
-        let parsed = match Self::parse_cli_args(&raw_strings, &named_info, &sub_main_opts) {
+        let parsed = match crate::runtime::main_args::parse_cli_args(&raw_strings, &named_info, &sub_main_opts) {
             Ok(p) => p,
             Err(_) => return Value::capture(Vec::new(), ValueMap::default()),
         };
-        let positional: Vec<Value> = parsed.positional.iter().map(Self::val_coerce).collect();
+        let positional: Vec<Value> = parsed.positional.iter().map(val_coerce).collect();
         // Collect named args, merging duplicates into an Array (Rakudo's CLI
         // processing turns repeated `--n=x --n=y` into `n => [x, y]`).
         let mut named: ValueMap = ValueMap::default();
         for (k, v) in &parsed.named {
-            let coerced = Self::val_coerce(v);
+            let coerced = val_coerce(v);
             if let Some(existing) = named.get_mut(k) {
                 if let ValueView::Array(arc, _) = existing.view() {
                     let mut items = arc.as_slice().to_vec();
@@ -194,14 +181,6 @@ impl Interpreter {
         Value::capture(positional, named)
     }
 
-    /// Apply `val()` allomorph coercion to a parsed CLI value. A Bool (from a
-    /// bare `--flag`) is left as-is; a string is run through `val`.
-    fn val_coerce(v: &Value) -> Value {
-        match v.view() {
-            ValueView::Bool(_) => v.clone(),
-            _ => crate::runtime::builtins_collection::builtin_val(std::slice::from_ref(v)),
-        }
-    }
 
     /// Install default `&*ARGS-TO-CAPTURE` / `&*GENERATE-USAGE` dynamics as
     /// callables, unless the caller already provided them.
@@ -293,5 +272,28 @@ impl Interpreter {
         }
         self.control.exit_code = code;
         Ok(())
+    }
+}
+
+/// Extract the positional list and named pairs (sorted by key) from a
+/// `Capture` value.
+fn capture_parts(capture: &Value) -> (Vec<Value>, Vec<(String, Value)>) {
+    match capture.view() {
+        ValueView::Capture { positional, named } => {
+            let mut named_pairs: Vec<(String, Value)> =
+                named.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            named_pairs.sort_by(|a, b| a.0.cmp(&b.0));
+            (positional.to_vec(), named_pairs)
+        }
+        _ => (Vec::new(), Vec::new()),
+    }
+}
+
+/// Apply `val()` allomorph coercion to a parsed CLI value. A Bool (from a
+/// bare `--flag`) is left as-is; a string is run through `val`.
+fn val_coerce(v: &Value) -> Value {
+    match v.view() {
+        ValueView::Bool(_) => v.clone(),
+        _ => crate::runtime::builtins_collection::builtin_val(std::slice::from_ref(v)),
     }
 }

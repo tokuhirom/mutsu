@@ -78,7 +78,7 @@ impl Interpreter {
         code: &str,
     ) -> Option<(Arc<Vec<crate::ast::Stmt>>, u64)> {
         use crate::runtime::regex_parse::REGEX_CODE_PARSE_CACHE;
-        let cur_gen = self.registry_write_generation();
+        let cur_gen = self.types.registry_write_generation();
         if let Some(hit) = REGEX_CODE_PARSE_CACHE.with(|c| {
             c.borrow()
                 .get(code)
@@ -579,14 +579,6 @@ impl Interpreter {
         }
     }
 
-    /// `name` without the auto-package qualification (`G::x` -> `x`) a body
-    /// compiled inside `grammar G { ... }` records its free-variable writes under.
-    pub(super) fn strip_regex_pkg_prefix<'a>(pkg: &Symbol, name: &'a str) -> &'a str {
-        if *pkg == crate::symbol::wk::global_package() {
-            return name;
-        }
-        name.strip_prefix(&format!("{pkg}::")).unwrap_or(name)
-    }
 
     /// Carry an assertion body's assignments to *outer* lexicals through to the
     /// caller's compiled local slots.
@@ -621,7 +613,7 @@ impl Interpreter {
         // adjustment the deferred class/role body drain in `run.rs` makes).
         let pkg = self.current_package_sym();
         for name in names {
-            let name = Self::strip_regex_pkg_prefix(&pkg, name);
+            let name = strip_regex_pkg_prefix(&pkg, name);
             if matches!(name, "made" | "_" | "$_" | "@_" | "%_") || scoped.iter().any(|s| s == name)
             {
                 continue;
@@ -644,53 +636,6 @@ impl Interpreter {
         }
     }
 
-    /// Build the positional (`$0`, `$1`, …), named-capture, and `$/` / `$¢`
-    /// bindings that a plain `{ … }` / `<?{ … }>` code block sees at this
-    /// point in the match — for an embedded `:my $var = EXPR;` declarator's
-    /// initializer, which must see the same in-progress match state (e.g.
-    /// `:my $c = ~$0;`) rather than reading an unbound `$0`. Mirrors the
-    /// bindings `eval_regex_inline_code` installs above, minus the `.made`
-    /// grammar-action dispatch — a declarator's RHS running an action would
-    /// be a surprising side effect for what looks like a plain variable read.
-    pub(super) fn regex_capture_bindings(
-        caps: &RegexCaptures,
-        chars: &[char],
-        pos: usize,
-    ) -> Vec<(String, Value)> {
-        let visible_caps = caps.inline_capture_view();
-        let from = visible_caps.match_from.min(chars.len());
-        let to = pos.min(chars.len()).max(from);
-        let matched_so_far: String = chars[from..to].iter().collect();
-        let live_target = super::regex_helpers::current_match_target()
-            .unwrap_or_else(|| MatchTarget::new(&matched_so_far));
-        let mut env: Vec<(String, Value)> = Vec::new();
-        for (i, slot) in visible_caps.positional.iter().enumerate() {
-            env.push((i.to_string(), Value::pos_slot_value(slot, &live_target)));
-        }
-        for (k, slot) in &visible_caps.named {
-            if k.starts_with(crate::runtime::SILENT_ACTION_MARKER_PREFIX) {
-                continue;
-            }
-            // Like `$0` above: a named capture read mid-match is the same
-            // `Match` the finished `$/<name>` holds, so `.from`/`.made`/`.hash`
-            // all answer rather than dying on a `Str`.
-            env.push((
-                format!("<{}>", k),
-                Value::named_slot_value(slot, &live_target),
-            ));
-        }
-        let (cursor_from, cursor_to) = visible_caps.inline_cursor_bounds(&matched_so_far);
-        let cursor = Value::make_match_object_full(
-            cursor_from,
-            cursor_to,
-            &visible_caps.positional,
-            &visible_caps.named,
-            live_target.clone(),
-        );
-        env.push(("\u{00A2}".to_string(), cursor.clone()));
-        env.push(("/".to_string(), cursor));
-        env
-    }
 
     /// Build a Match object for each named capture in `caps` WITHOUT running
     /// any actions. Used when an embedded code block references `$<x>.made` but
@@ -749,7 +694,7 @@ impl Interpreter {
                     ValueView::Array(items, meta) => {
                         let mut acc = Vec::with_capacity(items.len());
                         for it in items.as_ref() {
-                            let dn = Interpreter::get_action_name(it).unwrap_or_else(|| k.clone());
+                            let dn = crate::runtime::methods_grammar_action_walk::get_action_name(it).unwrap_or_else(|| k.clone());
                             let m = scratch
                                 .invoke_grammar_actions(it.clone(), actions, &dn)
                                 .unwrap_or_else(|_| it.clone());
@@ -761,7 +706,7 @@ impl Interpreter {
                         )
                     }
                     _ => {
-                        let dn = Interpreter::get_action_name(child).unwrap_or_else(|| k.clone());
+                        let dn = crate::runtime::methods_grammar_action_walk::get_action_name(child).unwrap_or_else(|| k.clone());
                         scratch
                             .invoke_grammar_actions(child.clone(), actions, &dn)
                             .unwrap_or_else(|_| child.clone())
@@ -773,25 +718,84 @@ impl Interpreter {
         out
     }
 
-    /// Create an X::Syntax::Regex::QuantifierValue exception with the given flag attribute set to True.
-    pub(super) fn make_quantifier_value_error(flag: &str, message: &str) -> RuntimeError {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message.to_string()));
-        attrs.insert(flag.to_string(), Value::TRUE);
-        let ex = Value::make_instance(
-            crate::symbol::Symbol::intern("X::Syntax::Regex::QuantifierValue"),
-            attrs,
-        );
-        let mut err = RuntimeError::new(message.to_string());
-        err.exception = Some(Box::new(ex));
-        err
-    }
 
-    /// Set a pending quantifier-value error in the thread-local error store.
-    pub(super) fn set_quantifier_value_error(flag: &str, message: &str) {
-        let err = Self::make_quantifier_value_error(flag, message);
-        crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|e| {
-            *e.borrow_mut() = Some(err);
-        });
+}
+
+/// `name` without the auto-package qualification (`G::x` -> `x`) a body
+/// compiled inside `grammar G { ... }` records its free-variable writes under.
+pub(super) fn strip_regex_pkg_prefix<'a>(pkg: &Symbol, name: &'a str) -> &'a str {
+    if *pkg == crate::symbol::wk::global_package() {
+        return name;
     }
+    name.strip_prefix(&format!("{pkg}::")).unwrap_or(name)
+}
+
+/// Build the positional (`$0`, `$1`, …), named-capture, and `$/` / `$¢`
+/// bindings that a plain `{ … }` / `<?{ … }>` code block sees at this
+/// point in the match — for an embedded `:my $var = EXPR;` declarator's
+/// initializer, which must see the same in-progress match state (e.g.
+/// `:my $c = ~$0;`) rather than reading an unbound `$0`. Mirrors the
+/// bindings `eval_regex_inline_code` installs above, minus the `.made`
+/// grammar-action dispatch — a declarator's RHS running an action would
+/// be a surprising side effect for what looks like a plain variable read.
+pub(super) fn regex_capture_bindings(
+    caps: &RegexCaptures,
+    chars: &[char],
+    pos: usize,
+) -> Vec<(String, Value)> {
+    let visible_caps = caps.inline_capture_view();
+    let from = visible_caps.match_from.min(chars.len());
+    let to = pos.min(chars.len()).max(from);
+    let matched_so_far: String = chars[from..to].iter().collect();
+    let live_target = super::regex_helpers::current_match_target()
+        .unwrap_or_else(|| MatchTarget::new(&matched_so_far));
+    let mut env: Vec<(String, Value)> = Vec::new();
+    for (i, slot) in visible_caps.positional.iter().enumerate() {
+        env.push((i.to_string(), Value::pos_slot_value(slot, &live_target)));
+    }
+    for (k, slot) in &visible_caps.named {
+        if k.starts_with(crate::runtime::SILENT_ACTION_MARKER_PREFIX) {
+            continue;
+        }
+        // Like `$0` above: a named capture read mid-match is the same
+        // `Match` the finished `$/<name>` holds, so `.from`/`.made`/`.hash`
+        // all answer rather than dying on a `Str`.
+        env.push((
+            format!("<{}>", k),
+            Value::named_slot_value(slot, &live_target),
+        ));
+    }
+    let (cursor_from, cursor_to) = visible_caps.inline_cursor_bounds(&matched_so_far);
+    let cursor = Value::make_match_object_full(
+        cursor_from,
+        cursor_to,
+        &visible_caps.positional,
+        &visible_caps.named,
+        live_target.clone(),
+    );
+    env.push(("\u{00A2}".to_string(), cursor.clone()));
+    env.push(("/".to_string(), cursor));
+    env
+}
+
+/// Create an X::Syntax::Regex::QuantifierValue exception with the given flag attribute set to True.
+pub(super) fn make_quantifier_value_error(flag: &str, message: &str) -> RuntimeError {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message.to_string()));
+    attrs.insert(flag.to_string(), Value::TRUE);
+    let ex = Value::make_instance(
+        crate::symbol::Symbol::intern("X::Syntax::Regex::QuantifierValue"),
+        attrs,
+    );
+    let mut err = RuntimeError::new(message.to_string());
+    err.exception = Some(Box::new(ex));
+    err
+}
+
+/// Set a pending quantifier-value error in the thread-local error store.
+pub(super) fn set_quantifier_value_error(flag: &str, message: &str) {
+    let err = make_quantifier_value_error(flag, message);
+    crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|e| {
+        *e.borrow_mut() = Some(err);
+    });
 }

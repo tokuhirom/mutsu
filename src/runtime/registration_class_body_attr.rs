@@ -45,7 +45,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let decl = &spec.decl;
         let attr_name = &decl.name;
-        let Some(mut class_def) = self.registry().classes.get(class_name).cloned() else {
+        let Some(mut class_def) = self.types.registry().classes.get(class_name).cloned() else {
             return Ok(());
         };
         // Already declared (e.g. a duplicate EVAL): no-op rather than abort.
@@ -121,7 +121,7 @@ impl Interpreter {
         if decl.is_embedded {
             class_def.embedded_attributes.insert(attr_name.clone());
         }
-        self.registry_mut()
+        self.types.registry_mut()
             .classes
             .insert(class_name.to_string(), class_def);
         self.caches.clear_private_zeroarg_method_cache();
@@ -182,7 +182,7 @@ impl Interpreter {
         // A user `subset` is a refinement checked when the instance is built
         // (its `where` may even depend on the run-time environment, e.g.
         // `subset DevicePath of Str where { .IO ~~ :e }`), never at declaration.
-        if self.constraint_is_user_subset(&base) {
+        if self.types.constraint_is_user_subset(&base) {
             return Ok(());
         }
         let smiley = type_smiley.unwrap_or("_");
@@ -296,7 +296,7 @@ impl Interpreter {
                     // coercing, since a same-sigil `Array` source shares its
                     // `Gc` through the coercion (the common, cheap path) and
                     // still needs its own copy.
-                    Self::coerce_attr_value_by_sigil(value, decl.sigil).detach_shared_container()
+                    crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, decl.sigil).detach_shared_container()
                 }
             } else {
                 // Class-level aggregate attributes are real containers from
@@ -325,7 +325,7 @@ impl Interpreter {
             cx.class_def
                 .class_level_attrs
                 .insert(attr_name_str.clone(), initial_value);
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_level_attr_names
                 .insert(attr_name_str.clone());
             self.apply_class_body_attribute_traits(cx, &decl, &attr_name_str)?;
@@ -477,7 +477,7 @@ impl Interpreter {
                         return Err(runtime_err);
                     }
                 }
-                self.registry_mut()
+                self.types.registry_mut()
                     .class_attribute_defaults
                     .insert(cx.name, &attr_name_str, val);
             }
@@ -521,8 +521,8 @@ impl Interpreter {
                 .embedded_attributes
                 .insert(attr_name_str.clone());
         }
-        if Self::declares_box_target(&decl) {
-            self.register_box_target(cx.name, &attr_name_str);
+        if crate::runtime::box_target::declares_box_target(&decl) {
+            self.types.register_box_target(cx.name, &attr_name_str);
         }
         if let Some(it) = &decl.is_type {
             // A lexical (`my class`) container type is registered under its
@@ -536,12 +536,12 @@ impl Interpreter {
                     _ => it.clone(),
                 }
             };
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_attribute_is_types
                 .insert((cx.name.to_string(), attr_name_str.clone()), stored);
         }
         if let Some(dm) = &decl.deprecated_message {
-            self.registry_mut()
+            self.types.registry_mut()
                 .class_attribute_deprecated
                 .insert((cx.name.to_string(), attr_name_str.clone()), dm.clone());
         }
@@ -592,7 +592,7 @@ impl Interpreter {
         // such as AttrX::Mooish::Attribute, and `nqp::bindattr` lands wherever
         // `.required` reads from).
         let trait_obj = self
-            .registry()
+            .types.registry()
             .class_attribute_trait_objects
             .get(&(cx.name.to_string(), attr_name.to_string()))
             .cloned();
@@ -633,10 +633,10 @@ impl Interpreter {
         decl: &crate::opcode::CompiledAttrDecl,
         attr_name: &str,
     ) -> Result<(), RuntimeError> {
-        self.registry_mut()
+        self.types.registry_mut()
             .classes
             .insert(cx.name.to_string(), cx.class_def.clone().into());
-        self.registry_mut()
+        self.types.registry_mut()
             .sync_accessor_entries(Symbol::intern(cx.name));
         let core_effects = match self.apply_attribute_traits_once(cx, decl, attr_name) {
             Ok(effects) => effects,
@@ -658,10 +658,10 @@ impl Interpreter {
                 &mut class_def.attribute_built,
                 attr_name,
             );
-            self.registry_mut()
+            self.types.registry_mut()
                 .classes
                 .insert(cx.name.to_string(), cx.class_def.clone().into());
-            self.registry_mut()
+            self.types.registry_mut()
                 .sync_accessor_entries(Symbol::intern(cx.name));
         }
         Ok(())

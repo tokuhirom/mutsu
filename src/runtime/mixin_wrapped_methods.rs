@@ -42,6 +42,6 @@ impl Interpreter {
             return false;
         };
         let class_name = class_name.resolve();
-        self.has_user_method(&class_name, method) || self.has_public_accessor(&class_name, method)
+        self.has_user_method(&class_name, method) || self.types.has_public_accessor(&class_name, method)
     }
 }

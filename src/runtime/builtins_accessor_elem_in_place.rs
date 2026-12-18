@@ -37,14 +37,14 @@ impl Interpreter {
         let held = {
             let map = attributes.as_map();
             match map.get(method) {
-                Some(slot) => Self::deref_lvalue_value(slot.clone()),
+                Some(slot) => crate::runtime::builtins_multidim_assign::deref_lvalue_value(slot.clone()),
                 // An rw method named apart from its attribute (`method hh()
                 // is rw { nqp::getattr(self, P, '%!h') }`) hands back one of
                 // the instance's own containers all the same: find it by
                 // identity (#17476).
                 None => match map
                     .values()
-                    .map(|slot| Self::deref_lvalue_value(slot.clone()))
+                    .map(|slot| crate::runtime::builtins_multidim_assign::deref_lvalue_value(slot.clone()))
                     .find(|held| crate::value::identity::same_aggregate_node(held, current))
                 {
                     Some(held) => held,

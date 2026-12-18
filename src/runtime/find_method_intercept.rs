@@ -107,7 +107,7 @@ impl Interpreter {
             USER_FIND_METHOD,
             vec![target.clone(), Value::str(method.to_string())],
         );
-        self.set_pending_call_arg_sources_shared(sources);
+        self.dispatch.set_pending_call_arg_sources_shared(sources);
         Some(found)
     }
 
@@ -130,7 +130,7 @@ impl Interpreter {
         ) {
             return None;
         }
-        let how = self.registry().class_find_method_how.get(class).cloned()?;
+        let how = self.types.registry().class_find_method_how.get(class).cloned()?;
         let found = self.call_method_with_values(
             how,
             "find_method",
@@ -204,6 +204,9 @@ impl Interpreter {
         self.vm_call_on_value(found, call_args, None)
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The `(owner, name)` of a Method object a `^find_method` answered with
     /// (`.^lookup`'s shape: the proto Object::Trampoline hands back), when
     /// one of its candidates binds the invocant raw -- so the caller's

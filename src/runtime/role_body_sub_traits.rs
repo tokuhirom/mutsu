@@ -37,13 +37,13 @@ impl Interpreter {
         // A role body runs with the role as its current package.
         let role = self.current_package();
         let routine = format!("{name}\0{identity}");
-        if self.registry().roles.contains_key(&role) {
+        if self.types.registry().roles.contains_key(&role) {
             return Some((role, routine));
         }
         // A role body's sub re-declared in a composing class's package
         // (`register_role_body_subs_per_composer`) answers to the role's
         // record (#18721).
-        self.registry()
+        self.types.registry()
             .role_body_traited_subs
             .keys()
             .find(|(role, r)| *r == routine && !role.starts_with(NESTED_KEY_PREFIX))
@@ -60,7 +60,7 @@ impl Interpreter {
         let role = root(role);
         let prefix = format!("{name}\0");
         let package = self
-            .registry()
+            .types.registry()
             .role_body_traited_subs
             .iter()
             .find(|((r, routine), _)| root(r) == role && routine.starts_with(&prefix))
@@ -81,7 +81,7 @@ impl Interpreter {
         key: &(String, String),
         name: &str,
     ) -> bool {
-        let Some(first) = self.registry().role_body_traited_subs.get(key).cloned() else {
+        let Some(first) = self.types.registry().role_body_traited_subs.get(key).cloned() else {
             return false;
         };
         let fq = crate::symbol::Symbol::intern(self.current_package_qualified(name));
@@ -155,7 +155,7 @@ impl Interpreter {
             .filter(|v| matches!(v.view(), ValueView::Mixin(..)))
             .cloned();
         let def = self
-            .routines()
+            .types.routines()
             .functions
             .get(&crate::symbol::Symbol::intern(
                 self.current_package_qualified(name),
@@ -164,7 +164,7 @@ impl Interpreter {
         let callable_id = self.registration_callable_id(
             crate::meta_ns::MetaNs::CallableId.key_pair_for_strs(&self.current_package(), name),
         );
-        self.registry_mut()
+        self.types.registry_mut()
             .role_body_traited_subs
             .entry(key)
             .or_insert(super::registry::RoleBodyTraitedSub {
@@ -193,11 +193,11 @@ impl Interpreter {
     /// BEGIN-time copy's own cell, which a fresh routine does not share, so
     /// each registration runs the traits itself.
     pub(crate) fn record_nested_sub_traits(&mut self, key: (String, String), name: &str) {
-        self.registry_mut().role_body_traited_subs.remove(&key);
+        self.types.registry_mut().role_body_traited_subs.remove(&key);
         if self
             .env
             .get(&format!("&{name}"))
-            .and_then(Self::routine_cell_of)
+            .and_then(crate::runtime::routine_identity::routine_cell_of)
             .is_some_and(|cell| cell.has_wrappers())
         {
             return;
@@ -215,7 +215,7 @@ impl Interpreter {
     // TODO(#22290): carry a trait's wrap over too.
     // Cost: O(1) amortized, plus a clone of the recorded mixin's overrides.
     pub(crate) fn replay_nested_sub_traits(&mut self, key: &(String, String), name: &str) -> bool {
-        let Some(first) = self.registry().role_body_traited_subs.get(key).cloned() else {
+        let Some(first) = self.types.registry().role_body_traited_subs.get(key).cloned() else {
             return false;
         };
         if first.def.as_ref().is_some_and(|def| def.routine_cell().has_wrappers()) {
@@ -237,19 +237,19 @@ impl Interpreter {
         {
             Some(fresh) => fresh,
             None => {
-                let Some(def) = self.routines().functions.get(&fq).cloned() else {
+                let Some(def) = self.types.routines().functions.get(&fq).cloned() else {
                     return false;
                 };
                 self.sub_value_from_function_def((*def).clone())
             }
         };
         let composed = Value::mixin_with_state(fresh.clone(), (**mixins).clone());
-        if let Some(def) = self.routines().functions.get(&fq)
-            && Self::routine_cell_of(&fresh).is_none_or(|cell| !cell.same(def.routine_cell()))
+        if let Some(def) = self.types.routines().functions.get(&fq)
+            && crate::runtime::routine_identity::routine_cell_of(&fresh).is_none_or(|cell| !cell.same(def.routine_cell()))
         {
-            Self::store_composition(def.routine_cell(), composed.clone(), None);
+            crate::runtime::routine_identity::store_composition(def.routine_cell(), composed.clone(), None);
         }
-        let composed = Self::note_routine_composition(composed, None);
+        let composed = crate::runtime::routine_identity::note_routine_composition(composed, None);
         self.env.insert(code_var_key, composed);
         true
     }

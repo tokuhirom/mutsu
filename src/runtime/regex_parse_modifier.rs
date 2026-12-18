@@ -13,25 +13,6 @@ impl Interpreter {
         self.constant_marker_visible(name)
     }
 
-    /// Whether the `'` at `at` sits inside a `"..."` literal of the pattern
-    /// (`"method '" $m "' must"`), where it is plain text rather than the opener
-    /// of a single-quoted literal.
-    // Cost: O(n), n = `at`.
-    fn regex_quote_in_dq(chars: &[char], at: usize) -> bool {
-        let (mut in_sq, mut in_dq, mut esc) = (false, false, false);
-        for &c in &chars[..at] {
-            if esc {
-                esc = false;
-            } else if c == '\\' {
-                esc = true;
-            } else if c == '\'' && !in_dq {
-                in_sq = !in_sq;
-            } else if c == '"' && !in_sq {
-                in_dq = !in_dq;
-            }
-        }
-        in_dq
-    }
 
     pub(super) fn interpolate_regex_scalars(&self, pattern: &str) -> Result<String, RuntimeError> {
         self.interpolate_regex_scalars_traced(pattern).map(|(out, _)| out)
@@ -100,7 +81,7 @@ impl Interpreter {
             // interpolated. Not an apostrophe in an identifier, an escaped
             // quote, or a quote inside a `<[ ... ]>` class (no `]` between).
             if ch == '\''
-                && !Self::regex_quote_in_dq(&chars, i)
+                && !regex_quote_in_dq(&chars, i)
                 && !(i > 0 && (chars[i - 1].is_alphanumeric() || matches!(chars[i - 1], '\\' | '[')))
                 && let Some(len) = chars[i + 1..]
                     .iter()
@@ -235,24 +216,24 @@ impl Interpreter {
                                 ValueView::Array(items, ..) => items
                                     .iter()
                                     .map(|v| {
-                                        Self::escape_regex_scalar_literal(&v.to_string_value())
+                                        escape_regex_scalar_literal(&v.to_string_value())
                                     })
                                     .collect(),
                                 ValueView::Seq(items) => items
                                     .iter()
                                     .map(|v| {
-                                        Self::escape_regex_scalar_literal(&v.to_string_value())
+                                        escape_regex_scalar_literal(&v.to_string_value())
                                     })
                                     .collect(),
                                 ValueView::Slip(items) => items
                                     .iter()
                                     .map(|v| {
-                                        Self::escape_regex_scalar_literal(&v.to_string_value())
+                                        escape_regex_scalar_literal(&v.to_string_value())
                                     })
                                     .collect(),
                                 ValueView::Nil => Vec::new(),
                                 _ => {
-                                    vec![Self::escape_regex_scalar_literal(
+                                    vec![escape_regex_scalar_literal(
                                         &value.to_string_value(),
                                     )]
                                 }
@@ -373,7 +354,7 @@ impl Interpreter {
                             .or_else(|| self.regex_package_chain_var_fallback(&format!("${name}")))
                             .unwrap_or(Value::NIL);
                         let value = value.into_deref();
-                        Self::check_hash_in_regex(&value)?;
+                        check_hash_in_regex(&value)?;
                         // The `"..."` tokenizer arm strips the mark and makes
                         // the whole literal a non-declarative atom.
                         let inside_qq = quotes.inside_double(&chars, i);
@@ -400,10 +381,10 @@ impl Interpreter {
                             && super::regex::regex_alias_var_call::ends_with_sigil_alias(&out)
                         {
                             out.push('[');
-                            Self::push_value_as_regex_pattern(&value, &mut out);
+                            push_value_as_regex_pattern(&value, &mut out);
                             out.push(']');
                         } else {
-                            Self::push_value_as_regex_pattern(&value, &mut out);
+                            push_value_as_regex_pattern(&value, &mut out);
                         }
                         if !is_const {
                             out.push(crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK);
@@ -487,7 +468,7 @@ impl Interpreter {
                         .or_else(|| self.regex_package_chain_var_fallback(&format!("${name}")))
                         .unwrap_or(Value::NIL);
                     let value = value.into_deref();
-                    Self::check_hash_in_regex(&value)?;
+                    check_hash_in_regex(&value)?;
                     let inside_qq = quotes.inside_double(&chars, i);
                     // A dynamic variable is read where the cursor reaches it
                     // (a code block earlier in the pattern, or the rule that
@@ -520,10 +501,10 @@ impl Interpreter {
                         // The alias names the whole value (see
                         // `ends_with_sigil_alias`).
                         out.push('[');
-                        Self::push_value_as_regex_pattern(&value, &mut out);
+                        push_value_as_regex_pattern(&value, &mut out);
                         out.push(']');
                     } else {
-                        Self::push_value_as_regex_pattern(&value, &mut out);
+                        push_value_as_regex_pattern(&value, &mut out);
                     }
                     if !is_const {
                         out.push(crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK);
@@ -618,7 +599,7 @@ impl Interpreter {
                             match elt.view() {
                                 ValueView::Regex(pat) => alts.push(pat.to_string()),
                                 ValueView::RegexWithAdverbs(a) => alts.push(a.pattern.to_string()),
-                                _ => alts.push(Self::escape_regex_scalar_literal(
+                                _ => alts.push(escape_regex_scalar_literal(
                                     &elt.to_string_value(),
                                 )),
                             }
@@ -695,7 +676,7 @@ impl Interpreter {
                             ValueView::Regex(pat) => alts.push(pat.to_string()),
                             ValueView::RegexWithAdverbs(a) => alts.push(a.pattern.to_string()),
                             _ => {
-                                alts.push(Self::escape_regex_scalar_literal(&elt.to_string_value()))
+                                alts.push(escape_regex_scalar_literal(&elt.to_string_value()))
                             }
                         }
                     }
@@ -791,80 +772,103 @@ impl Interpreter {
         None
     }
 
-    pub(super) fn push_value_as_regex_pattern(value: &Value, out: &mut String) {
-        match value.view() {
-            ValueView::Nil => out.push_str("<!>"),
-            ValueView::Regex(pat) => out.push_str(&pat),
-            ValueView::RegexWithAdverbs(a) => out.push_str(&a.pattern),
-            ValueView::Junction { values, .. } => {
-                // Expand junction values as alternation [v1|v2|...]
-                // TODO: same capture leak as bug 2 of
-                // `todo/tickets/stored-regex-loses-its-defining-scope-lexicals.md`
-                // (out of scope for that fix): a Regex-valued junction member's
-                // pattern text is spliced verbatim here, so `any(rx/(a)/, ...)`
-                // interpolated into an outer regex still leaks its positional and
-                // named captures into the outer match's numbering. Fixing this
-                // would need the same `<$var>`-style reroute (there is no
-                // `<$var>`-junction tokenizer form to reroute through yet).
-                out.push('[');
-                for (idx, v) in values.iter().enumerate() {
-                    if idx > 0 {
-                        out.push('|');
-                    }
-                    match v.view() {
-                        ValueView::Regex(pat) => out.push_str(&pat),
-                        ValueView::RegexWithAdverbs(a) => out.push_str(&a.pattern),
-                        _ => out.push_str(&Self::escape_regex_scalar_literal(&v.to_string_value())),
-                    }
+
+
+}
+
+/// Whether the `'` at `at` sits inside a `"..."` literal of the pattern
+/// (`"method '" $m "' must"`), where it is plain text rather than the opener
+/// of a single-quoted literal.
+// Cost: O(n), n = `at`.
+fn regex_quote_in_dq(chars: &[char], at: usize) -> bool {
+    let (mut in_sq, mut in_dq, mut esc) = (false, false, false);
+    for &c in &chars[..at] {
+        if esc {
+            esc = false;
+        } else if c == '\\' {
+            esc = true;
+        } else if c == '\'' && !in_dq {
+            in_sq = !in_sq;
+        } else if c == '"' && !in_sq {
+            in_dq = !in_dq;
+        }
+    }
+    in_dq
+}
+
+pub(super) fn push_value_as_regex_pattern(value: &Value, out: &mut String) {
+    match value.view() {
+        ValueView::Nil => out.push_str("<!>"),
+        ValueView::Regex(pat) => out.push_str(&pat),
+        ValueView::RegexWithAdverbs(a) => out.push_str(&a.pattern),
+        ValueView::Junction { values, .. } => {
+            // Expand junction values as alternation [v1|v2|...]
+            // TODO: same capture leak as bug 2 of
+            // `todo/tickets/stored-regex-loses-its-defining-scope-lexicals.md`
+            // (out of scope for that fix): a Regex-valued junction member's
+            // pattern text is spliced verbatim here, so `any(rx/(a)/, ...)`
+            // interpolated into an outer regex still leaks its positional and
+            // named captures into the outer match's numbering. Fixing this
+            // would need the same `<$var>`-style reroute (there is no
+            // `<$var>`-junction tokenizer form to reroute through yet).
+            out.push('[');
+            for (idx, v) in values.iter().enumerate() {
+                if idx > 0 {
+                    out.push('|');
                 }
-                out.push(']');
+                match v.view() {
+                    ValueView::Regex(pat) => out.push_str(&pat),
+                    ValueView::RegexWithAdverbs(a) => out.push_str(&a.pattern),
+                    _ => out.push_str(&escape_regex_scalar_literal(&v.to_string_value())),
+                }
             }
-            _ => out.push_str(&Self::escape_regex_scalar_literal(&value.to_string_value())),
+            out.push(']');
         }
+        _ => out.push_str(&escape_regex_scalar_literal(&value.to_string_value())),
     }
+}
 
-    /// Check if a value is a Hash and throw X::Syntax::Reserved if so.
-    fn check_hash_in_regex(value: &Value) -> Result<(), RuntimeError> {
-        if matches!(value.view(), ValueView::Hash(_)) {
-            let msg = "The use of hashes in regexes is reserved";
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), Value::str(msg.to_string()));
-            let ex = Value::make_instance(Symbol::intern("X::Syntax::Reserved"), attrs);
-            let mut err = RuntimeError::new(msg);
-            err.exception = Some(Box::new(ex));
-            return Err(err);
-        }
-        Ok(())
+/// Check if a value is a Hash and throw X::Syntax::Reserved if so.
+fn check_hash_in_regex(value: &Value) -> Result<(), RuntimeError> {
+    if matches!(value.view(), ValueView::Hash(_)) {
+        let msg = "The use of hashes in regexes is reserved";
+        let mut attrs = std::collections::HashMap::new();
+        attrs.insert("message".to_string(), Value::str(msg.to_string()));
+        let ex = Value::make_instance(Symbol::intern("X::Syntax::Reserved"), attrs);
+        let mut err = RuntimeError::new(msg);
+        err.exception = Some(Box::new(ex));
+        return Err(err);
     }
+    Ok(())
+}
 
-    pub(in crate::runtime) fn escape_regex_scalar_literal(input: &str) -> String {
-        let mut out = String::new();
-        for ch in input.chars() {
-            // Whitespace cannot be backslash-escaped in regex source: `\ ` is the
-            // unspace form, which raku rejects ("No unspace allowed in regex").
-            // Emit the codepoint form instead so an interpolated " ", "\t" or
-            // "\r\n" still matches literally.
-            if ch.is_whitespace() {
-                out.push_str(&format!("\\x[{:02X}]", ch as u32));
-                continue;
-            }
-            // Escape EVERY non-identifier char, not an enumerated metachar
-            // list: an interpolated scalar matches *literally* (raku does not
-            // re-parse it as regex source), and the enumerated approach leaked
-            // whichever metachar it forgot — `~` (the goal-match marker)
-            // survived to the structural parser as a bare `TildeMarker` atom
-            // and panicked the matcher (Text::CSV 55_combi with `~` as a
-            // quote/sep/escape char). A backslash before any non-alphanumeric
-            // char is always a literal in regex slang, so blanket-escaping is
-            // safe; alphanumerics and `_` must stay bare (escaping them would
-            // CREATE class shorthands like `\d`/`\w`).
-            if !ch.is_alphanumeric() && ch != '_' {
-                out.push('\\');
-            }
-            out.push(ch);
+pub(in crate::runtime) fn escape_regex_scalar_literal(input: &str) -> String {
+    let mut out = String::new();
+    for ch in input.chars() {
+        // Whitespace cannot be backslash-escaped in regex source: `\ ` is the
+        // unspace form, which raku rejects ("No unspace allowed in regex").
+        // Emit the codepoint form instead so an interpolated " ", "\t" or
+        // "\r\n" still matches literally.
+        if ch.is_whitespace() {
+            out.push_str(&format!("\\x[{:02X}]", ch as u32));
+            continue;
         }
-        out
+        // Escape EVERY non-identifier char, not an enumerated metachar
+        // list: an interpolated scalar matches *literally* (raku does not
+        // re-parse it as regex source), and the enumerated approach leaked
+        // whichever metachar it forgot — `~` (the goal-match marker)
+        // survived to the structural parser as a bare `TildeMarker` atom
+        // and panicked the matcher (Text::CSV 55_combi with `~` as a
+        // quote/sep/escape char). A backslash before any non-alphanumeric
+        // char is always a literal in regex slang, so blanket-escaping is
+        // safe; alphanumerics and `_` must stay bare (escaping them would
+        // CREATE class shorthands like `\d`/`\w`).
+        if !ch.is_alphanumeric() && ch != '_' {
+            out.push('\\');
+        }
+        out.push(ch);
     }
+    out
 }
 
 /// Starting at `start` (just past a scanned `$var` name), scan a chain of

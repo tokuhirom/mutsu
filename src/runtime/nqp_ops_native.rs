@@ -111,7 +111,7 @@ impl Interpreter {
                 let target = operand(args, 0);
                 let idx = args.get(1).map(crate::runtime::to_int).unwrap_or(0);
                 let val = uint64_value(&operand(args, 2));
-                if self.carray_bind_before_start(&target, idx) {
+                if self.types.carray_bind_before_start(&target, idx) {
                     return Some(Ok(val));
                 }
                 crate::runtime::nqp_backing::bind_elem(op, &target, idx, val, Value::int(0))
@@ -133,7 +133,7 @@ impl Interpreter {
                             "nqp::atposref_s: a Buf has no str elements",
                         )));
                     }
-                    let len = Interpreter::nqp_elems_len_of(&target).unwrap_or(0);
+                    let len = crate::runtime::nqp_ops_list::nqp_elems_len_of(&target).unwrap_or(0);
                     let idx = args.get(1).map(crate::runtime::to_int).unwrap_or(0);
                     return Some(
                         crate::runtime::nqp_backing::resolve_index(idx, len).map(|i| {

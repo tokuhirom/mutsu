@@ -144,30 +144,6 @@ impl Interpreter {
         how_args
     }
 
-    /// Check if a method name is a ClassHOW method: one of the `Metamodel::*HOW`
-    /// rows (ADR-11276 slice 3G), or a metamethod of `EnumHOW` /
-    /// `DefiniteHOW`, whose own dispatchers answer before the rows.
-    ///
-    /// `elems` is listed even though it is also an ordinary value method: on a
-    /// HOW *instance* the two are distinct, and without it `C.^elems` fell
-    /// through to the generic `.elems` handler, which has no implementation
-    /// for a HOW and recursed until the stack overflowed.
-    // Cost: O(1), a bit-match on the name plus three hash lookups per HOW owner.
-    pub(crate) fn is_classhow_method(method: &str) -> bool {
-        matches!(
-            method,
-            "base_type"
-                | "definite"
-                | "enum_value_list"
-                | "enum_values"
-                | "enum_from_value"
-                | "add_enum_value"
-                | "compose_values"
-                | "set_export_callback"
-                | "is_composed"
-                | "elems"
-        ) || crate::builtins::method_table::mop_declares(method)
-    }
 
     /// Whether a user method on a bare type object is applicable to this call.
     ///
@@ -284,21 +260,7 @@ impl Interpreter {
                     || matches!(target.view(), ValueView::Mixin(inner, _) if matches!(inner.as_ref().view(), ValueView::Hash(_)))))
     }
 
-    /// The builtin method names a plain `Any`-derived instance (no `Cool` in
-    /// its MRO) cannot resolve, so `handles *` / `FALLBACK` must be given the
-    /// chance to intercept them and the receiver-class-blind arity cascades
-    /// must not answer them for an instance whose ancestry lacks them.
-    /// Derived from the native-method row catalog (ADR-0051 P5), see
-    /// [`crate::runtime::any_cool_method_gate::is_cool_only_method`].
-    pub(crate) fn cool_only_builtin_method(method: &str) -> bool {
-        crate::runtime::any_cool_method_gate::is_cool_only_method(method)
-    }
 
-    /// A `Cool`-subtype-only builtin name (`succ`, `base`, `lazy`, ...), see
-    /// [`crate::runtime::any_cool_method_gate::is_cool_subtype_only_method`].
-    pub(crate) fn cool_subtype_only_builtin_method(method: &str) -> bool {
-        crate::runtime::any_cool_method_gate::is_cool_subtype_only_method(method)
-    }
 
     /// Whether `class_name` (or any ancestor in its MRO) declares `handles *`
     /// or a `FALLBACK` method — the two mechanisms that intercept a
@@ -308,9 +270,9 @@ impl Interpreter {
     /// a chance to run instead of the fast path unconditionally stringifying
     /// the receiver.
     pub(crate) fn class_has_wildcard_handles_or_fallback(&mut self, class_name: &str) -> bool {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let has_wildcard = mro.iter().any(|cn| {
-            self.registry()
+            self.types.registry()
                 .classes
                 .get(cn.as_str())
                 .is_some_and(|cd| !cd.wildcard_handles.is_empty())
@@ -371,7 +333,7 @@ impl Interpreter {
         // (`succ`, `base`, `lazy`, ...) is answered by receiver-blind cascades
         // that coerce ANY receiver, so a Match, Str, Int, Pair or Complex whose
         // own ancestry lacks it must reach normal resolution.
-        if Self::cool_subtype_only_builtin_method(method)
+        if cool_subtype_only_builtin_method(method)
             && !self.e2_native_method_exists(target, crate::symbol::Symbol::intern(method).as_str())
         {
             return true;
@@ -401,43 +363,10 @@ impl Interpreter {
             // receiver-class-blind and would stringify the receiver
             // (`"G()".uc`), where Rakudo throws `X::Method::NotFound`.
             || (instance
-                && Self::cool_only_builtin_method(method)
+                && cool_only_builtin_method(method)
                 && !self.e2_native_method_exists(target, crate::symbol::Symbol::intern(method).as_str()))
     }
 
-    /// Check if a Mixin's role mixins define the given method (either a real
-    /// declared method, or a public attribute's auto-generated accessor —
-    /// `has $.sum` makes `sum` a method-shaped read just as much as an
-    /// explicit `method sum {...}` would). Used so that role-method dispatch
-    /// on punned role instances takes precedence over the built-in Cool
-    /// fallbacks (e.g. `.uc`, or `List.sum` shadowing a mixed-in `$.sum`
-    /// attribute — see t/mixin-attribute-shadowed-by-builtin-method.t).
-    pub(crate) fn mixin_role_has_method(&self, target: &Value, method: &str) -> bool {
-        // Tag probe first — a `view()` on a lazy Match would materialize it.
-        if !target.is_mixin_value() {
-            return false;
-        }
-        let ValueView::Mixin(_, mixins) = target.view() else {
-            return false;
-        };
-        for key in mixins.keys() {
-            let Some(role_name) = key.strip_prefix("__mutsu_role__") else {
-                continue;
-            };
-            // The candidate the mixin was made from: a role group's plain
-            // `R` lacks the methods of its parametric `R[...]` (#14175).
-            if self.mixin_role_satisfies(mixins, role_name, |role| {
-                role.methods.contains_key(method)
-                    || role
-                        .attributes
-                        .iter()
-                        .any(|a| a.is_public && a.name == method)
-            }) {
-                return true;
-            }
-        }
-        false
-    }
 
     /// Whether `target` is a role mixin over an object whose class declares
     /// `method` itself: `Pointer.new(..) but TypedPointer[uint16]` still has the
@@ -653,6 +582,84 @@ impl Interpreter {
     }
 }
 
+/// Check if a method name is a ClassHOW method: one of the `Metamodel::*HOW`
+/// rows (ADR-11276 slice 3G), or a metamethod of `EnumHOW` /
+/// `DefiniteHOW`, whose own dispatchers answer before the rows.
+///
+/// `elems` is listed even though it is also an ordinary value method: on a
+/// HOW *instance* the two are distinct, and without it `C.^elems` fell
+/// through to the generic `.elems` handler, which has no implementation
+/// for a HOW and recursed until the stack overflowed.
+// Cost: O(1), a bit-match on the name plus three hash lookups per HOW owner.
+pub(crate) fn is_classhow_method(method: &str) -> bool {
+    matches!(
+        method,
+        "base_type"
+            | "definite"
+            | "enum_value_list"
+            | "enum_values"
+            | "enum_from_value"
+            | "add_enum_value"
+            | "compose_values"
+            | "set_export_callback"
+            | "is_composed"
+            | "elems"
+    ) || crate::builtins::method_table::mop_declares(method)
+}
+
+/// The builtin method names a plain `Any`-derived instance (no `Cool` in
+/// its MRO) cannot resolve, so `handles *` / `FALLBACK` must be given the
+/// chance to intercept them and the receiver-class-blind arity cascades
+/// must not answer them for an instance whose ancestry lacks them.
+/// Derived from the native-method row catalog (ADR-0051 P5), see
+/// [`crate::runtime::any_cool_method_gate::is_cool_only_method`].
+pub(crate) fn cool_only_builtin_method(method: &str) -> bool {
+    crate::runtime::any_cool_method_gate::is_cool_only_method(method)
+}
+
+/// A `Cool`-subtype-only builtin name (`succ`, `base`, `lazy`, ...), see
+/// [`crate::runtime::any_cool_method_gate::is_cool_subtype_only_method`].
+pub(crate) fn cool_subtype_only_builtin_method(method: &str) -> bool {
+    crate::runtime::any_cool_method_gate::is_cool_subtype_only_method(method)
+}
+
+
+impl crate::runtime::type_state::TypeState {
+    /// Check if a Mixin's role mixins define the given method (either a real
+    /// declared method, or a public attribute's auto-generated accessor —
+    /// `has $.sum` makes `sum` a method-shaped read just as much as an
+    /// explicit `method sum {...}` would). Used so that role-method dispatch
+    /// on punned role instances takes precedence over the built-in Cool
+    /// fallbacks (e.g. `.uc`, or `List.sum` shadowing a mixed-in `$.sum`
+    /// attribute — see t/mixin-attribute-shadowed-by-builtin-method.t).
+    pub(crate) fn mixin_role_has_method(&self, target: &Value, method: &str) -> bool {
+        // Tag probe first — a `view()` on a lazy Match would materialize it.
+        if !target.is_mixin_value() {
+            return false;
+        }
+        let ValueView::Mixin(_, mixins) = target.view() else {
+            return false;
+        };
+        for key in mixins.keys() {
+            let Some(role_name) = key.strip_prefix("__mutsu_role__") else {
+                continue;
+            };
+            // The candidate the mixin was made from: a role group's plain
+            // `R` lacks the methods of its parametric `R[...]` (#14175).
+            if self.mixin_role_satisfies(mixins, role_name, |role| {
+                role.methods.contains_key(method)
+                    || role
+                        .attributes
+                        .iter()
+                        .any(|a| a.is_public && a.name == method)
+            }) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -680,8 +687,8 @@ mod tests {
     fn resolve_user_method_or_accessor_sees_a_class_level_attr() {
         let mut i = Interpreter::new();
         i.run("class Foo { our $.bar = 23; }").unwrap();
-        assert!(i.has_class_level_attr("Foo", "bar"));
-        assert!(!i.has_public_accessor("Foo", "bar"));
+        assert!(i.types.has_class_level_attr("Foo", "bar"));
+        assert!(!i.types.has_public_accessor("Foo", "bar"));
         assert_eq!(
             i.resolve_user_method_or_accessor("Foo", "bar"),
             Some(UserMethodOrAccessor::ClassScopedAccessor(Symbol::intern("Foo")))
@@ -713,10 +720,10 @@ mod tests {
     fn resolve_user_method_or_accessor_would_wrongly_answer_for_a_package_receiver() {
         let mut i = Interpreter::new();
         i.run("class Foo { has $.x; }").unwrap();
-        assert!(i.has_public_accessor("Foo", "x"));
+        assert!(i.types.has_public_accessor("Foo", "x"));
         // The real Package-branch check the ADR must preserve as-is:
         assert!(!i.has_user_method("Foo", "x"));
-        assert!(!i.has_class_level_attr("Foo", "x"));
+        assert!(!i.types.has_class_level_attr("Foo", "x"));
         // But the Instance-branch helper disagrees -- proving it is not a
         // safe drop-in for the Package branch:
         assert!(i.resolve_user_method_or_accessor("Foo", "x").is_some());

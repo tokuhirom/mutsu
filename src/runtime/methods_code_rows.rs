@@ -161,8 +161,8 @@ impl Interpreter {
             }
             let mut known_named: std::collections::HashSet<String> =
                 std::collections::HashSet::new();
-            Self::collect_named_param_keys(&next.param_defs, &mut known_named);
-            let allows_extra_named = Self::has_named_slurpy_param(&next.param_defs);
+            crate::runtime::methods_signature_candidates::collect_named_param_keys(&next.param_defs, &mut known_named);
+            let allows_extra_named = crate::runtime::methods_signature_candidates::has_named_slurpy_param(&next.param_defs);
             for name in incoming_named.keys() {
                 if !allows_extra_named && !known_named.contains(name) {
                     return Some(Ok(make_failure(
@@ -317,7 +317,7 @@ impl Interpreter {
             // `collect_can_methods`) defaults to not-rw, matching Raku's
             // default for a method with no `is rw`.
             let is_rw = self
-                .collect_class_attributes(package)
+                .types.collect_class_attributes(package)
                 .into_iter()
                 .find(|attr| attr.is_public && attr.name == name)
                 .is_some_and(|attr| attr.is_rw);
@@ -393,7 +393,7 @@ impl Interpreter {
             PrecQuery::ImplementationDetail => {
                 let key = crate::qualified::qualified(package, name);
                 let is_impl_detail = self
-                    .routines()
+                    .types.routines()
                     .functions
                     .get(&key)
                     .is_some_and(|def| def.is_implementation_detail);
@@ -414,7 +414,7 @@ impl Interpreter {
             ValueView::WeakSub(weak) => weak.upgrade()?,
             ValueView::Routine { package, name, .. } => {
                 let key = crate::qualified::qualified(package, name);
-                let is_stub = self.routines().functions.get(&key).is_some_and(|def| def.is_stub);
+                let is_stub = self.types.routines().functions.get(&key).is_some_and(|def| def.is_stub);
                 return Some(Value::truth(is_stub));
             }
             // A `Method` object (`.^methods`, `.^lookup`) records it as an attribute.
@@ -427,10 +427,10 @@ impl Interpreter {
             let key = crate::qualified::qualified_text(&data.package, &data.name)
                 .as_str()
                 .to_string();
-            if let Some(def) = self.routines().functions.get(&Symbol::intern(&key)) {
+            if let Some(def) = self.types.routines().functions.get(&Symbol::intern(&key)) {
                 return Some(Value::truth(def.is_stub));
             }
         }
-        Some(Value::truth(Self::sub_body_is_yada_stub(&data.body)))
+        Some(Value::truth(crate::runtime::methods_instance_ops::sub_body_is_yada_stub(&data.body)))
     }
 }

@@ -231,6 +231,45 @@ impl Interpreter {
 
 
 
+
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Resolve the distribution for a routine's defining package when compiling
+    /// its body on-the-fly (`$?DISTRIBUTION` in the body is a compile-time
+    /// constant). Tries the exact package, then progressively shorter `::`
+    /// prefixes: a method of a nested package/role (e.g. `Zef::Pluggable`) or a
+    /// role composed into another package inherits the distribution recorded for
+    /// its enclosing module (`Zef`), which is the compilation unit that owns the
+    /// source file. Falls back to the currently-loading distribution.
+    pub(crate) fn resolve_package_distribution(&self, pkg: &str) -> Option<Value> {
+        if let Some(dist) = self.world.package_distributions.read().get(pkg) {
+            return Some(dist.clone());
+        }
+        for rest in crate::qualified::package_ancestors(crate::qualified::known_symbol(pkg)).skip(1)
+        {
+            if let Some(dist) = self.world.package_distributions.read().get(rest.as_str()) {
+                return Some(dist.clone());
+            }
+        }
+        self.current_distribution.clone()
+    }
+
+    /// The distribution of the loaded module file `source_file`, as the
+    /// repository that loaded it described it (#20658). `None` for a file no
+    /// repository loaded: the program, `-e`, an `EVAL`.
+    // Cost: O(1), one table probe.
+    fn source_distribution(&self, source_file: crate::symbol::Symbol) -> Option<Value> {
+        self.world
+            .source_distributions
+            .read()
+            .get(source_file.as_str())
+            .cloned()
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
     /// Check for unresolved package/class stubs at program end.
     /// Throws X::Package::Stubbed if any stubs remain.
     pub(crate) fn check_unresolved_stubs(&mut self) -> Result<(), RuntimeError> {
@@ -310,40 +349,6 @@ impl Interpreter {
     }
 }
 
-impl crate::runtime::module_state::ModuleState {
-    /// Resolve the distribution for a routine's defining package when compiling
-    /// its body on-the-fly (`$?DISTRIBUTION` in the body is a compile-time
-    /// constant). Tries the exact package, then progressively shorter `::`
-    /// prefixes: a method of a nested package/role (e.g. `Zef::Pluggable`) or a
-    /// role composed into another package inherits the distribution recorded for
-    /// its enclosing module (`Zef`), which is the compilation unit that owns the
-    /// source file. Falls back to the currently-loading distribution.
-    pub(crate) fn resolve_package_distribution(&self, pkg: &str) -> Option<Value> {
-        if let Some(dist) = self.world.package_distributions.read().get(pkg) {
-            return Some(dist.clone());
-        }
-        for rest in crate::qualified::package_ancestors(crate::qualified::known_symbol(pkg)).skip(1)
-        {
-            if let Some(dist) = self.world.package_distributions.read().get(rest.as_str()) {
-                return Some(dist.clone());
-            }
-        }
-        self.current_distribution.clone()
-    }
-
-    /// The distribution of the loaded module file `source_file`, as the
-    /// repository that loaded it described it (#20658). `None` for a file no
-    /// repository loaded: the program, `-e`, an `EVAL`.
-    // Cost: O(1), one table probe.
-    fn source_distribution(&self, source_file: crate::symbol::Symbol) -> Option<Value> {
-        self.world
-            .source_distributions
-            .read()
-            .get(source_file.as_str())
-            .cloned()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::Interpreter;
@@ -351,7 +356,7 @@ mod tests {
     #[test]
     fn preprocess_count_skip_skips_only_next_test() {
         let src = "#?rakudo 1 skip 'reason'\n{\n    is EVAL('$bar'), Any, 'x'\n    is 42, 42, 'still runs';\n}\nsay 42;\n";
-        let out = Interpreter::preprocess_roast_directives(src);
+        let out = crate::runtime::run_roast_preprocess::preprocess_roast_directives(src);
         assert!(out.contains("skip 'reason', 1;"));
         assert!(!out.contains("is EVAL('$bar'), Any, 'x'"));
         assert!(out.contains("is 42, 42, 'still runs';"));
@@ -361,7 +366,7 @@ mod tests {
     #[test]
     fn preprocess_block_skip_consumes_entire_block() {
         let src = "#?rakudo skip 'reason'\n{\n    is EVAL('$bar'), Any, 'x'\n}\nsay 42;\n";
-        let out = Interpreter::preprocess_roast_directives(src);
+        let out = crate::runtime::run_roast_preprocess::preprocess_roast_directives(src);
         assert!(out.contains("skip 'reason', 1;"));
         assert!(!out.contains("is EVAL('$bar'), Any, 'x'"));
         assert!(out.contains("say 42;"));
@@ -370,7 +375,7 @@ mod tests {
     #[test]
     fn preprocess_rakudo_eval_skips_the_following_block() {
         let src = "use Test; plan 2;\n#?rakudo eval\n{\n    pass 'one';\n    flunk 'two';\n}\n";
-        let out = Interpreter::preprocess_roast_directives(src);
+        let out = crate::runtime::run_roast_preprocess::preprocess_roast_directives(src);
         assert_eq!(out.matches("skip 'Rakudo-only eval', 1;").count(), 2);
         assert!(!out.contains("pass 'one'"));
         assert!(!out.contains("flunk 'two'"));
@@ -379,7 +384,7 @@ mod tests {
     #[test]
     fn preprocess_block_skip_counts_tap_ok_as_test_assertion() {
         let src = "#?rakudo skip 'reason'\n{\n    tap-ok $s, [1], 'tap';\n    ok True, 'ok';\n}\n";
-        let out = Interpreter::preprocess_roast_directives(src);
+        let out = crate::runtime::run_roast_preprocess::preprocess_roast_directives(src);
         assert_eq!(out.matches("skip 'reason', 1;").count(), 2);
         assert!(!out.contains("tap-ok $s, [1], 'tap';"));
         assert!(!out.contains("ok True, 'ok';"));
@@ -388,7 +393,7 @@ mod tests {
     #[test]
     fn preprocess_rakudo_todo_emits_bare_reason() {
         let src = "#?rakudo todo 'NYI'\nok True, 'still runs';\n#?rakudo 2 todo 'later'\nis 42, 42, 'also runs';\n";
-        let out = Interpreter::preprocess_roast_directives(src);
+        let out = crate::runtime::run_roast_preprocess::preprocess_roast_directives(src);
         // The reason is emitted bare: `use Test` loads rakudo's own module,
         // which has no "drop the annotation if it passes" convention (#7566).
         assert!(out.contains("todo 'NYI', 1;"), "output: {out}");
@@ -398,7 +403,7 @@ mod tests {
     #[test]
     fn eval_q_bracket_statement_list_runs_declaration_then_assertion() {
         let mut interp = Interpreter::new();
-        interp.set_immediate_stdout(false);
+        interp.io.set_immediate_stdout(false);
         let result = interp.run(
             "use Test; plan 1; EVAL q[[my $sub = sub () { 42 }; is [$sub()], [42], 'q-bracket eval';]];",
         );
@@ -421,10 +426,10 @@ mod tests {
     #[test]
     fn rakudo_todo_passes_keep_todo_annotation() {
         let mut interp = Interpreter::new();
-        interp.set_immediate_stdout(false);
+        interp.io.set_immediate_stdout(false);
         // run() only applies fudge when MUTSU_FUDGE is set; preprocess explicitly
         // so the test exercises the fudge pipeline regardless of the env gate.
-        let src = Interpreter::preprocess_roast_directives(
+        let src = crate::runtime::run_roast_preprocess::preprocess_roast_directives(
             "use Test; plan 1;\n#?rakudo todo 'NYI'\nok True, 'pass';",
         );
         let result = interp.run(&src);
@@ -440,10 +445,10 @@ mod tests {
     #[test]
     fn rakudo_todo_failures_keep_todo_annotation() {
         let mut interp = Interpreter::new();
-        interp.set_immediate_stdout(false);
+        interp.io.set_immediate_stdout(false);
         // run() only applies fudge when MUTSU_FUDGE is set; preprocess explicitly
         // so the test exercises the fudge pipeline regardless of the env gate.
-        let src = Interpreter::preprocess_roast_directives(
+        let src = crate::runtime::run_roast_preprocess::preprocess_roast_directives(
             "use Test; plan 1;\n#?rakudo todo 'NYI'\nok False, 'fail';",
         );
         let result = interp.run(&src);
@@ -466,7 +471,7 @@ mod tests {
     #[test]
     fn end_phaser_runs_after_die() {
         let mut interp = Interpreter::new();
-        interp.set_immediate_stdout(false);
+        interp.io.set_immediate_stdout(false);
         let result = interp.run("END { say 'end-ran' }; die 'boom';");
         assert!(result.is_err(), "die should propagate as error");
         assert_eq!(interp.io.output_sink().output, "end-ran\n");
@@ -475,7 +480,7 @@ mod tests {
     #[test]
     fn end_phaser_runs_after_exit() {
         let mut interp = Interpreter::new();
-        interp.set_immediate_stdout(false);
+        interp.io.set_immediate_stdout(false);
         let result = interp.run("END { say 'end-ran' }; exit;");
         assert!(result.is_ok());
         assert_eq!(interp.io.output_sink().output, "end-ran\n");
@@ -484,17 +489,17 @@ mod tests {
     #[test]
     fn end_phaser_runs_after_exit_with_code() {
         let mut interp = Interpreter::new();
-        interp.set_immediate_stdout(false);
+        interp.io.set_immediate_stdout(false);
         let result = interp.run("END { say 'end-ran' }; exit(5);");
         assert!(result.is_ok());
-        assert_eq!(interp.exit_code(), 5);
+        assert_eq!(interp.control.exit_code(), 5);
         assert_eq!(interp.io.output_sink().output, "end-ran\n");
     }
 
     #[test]
     fn end_phaser_runs_in_reverse_order() {
         let mut interp = Interpreter::new();
-        interp.set_immediate_stdout(false);
+        interp.io.set_immediate_stdout(false);
         let result = interp.run("END { print 'A' }; END { print 'B' }; END { print 'C' };");
         assert!(result.is_ok());
         assert_eq!(interp.io.output_sink().output, "CBA");
@@ -503,7 +508,7 @@ mod tests {
     #[test]
     fn end_phaser_reverse_order_with_die() {
         let mut interp = Interpreter::new();
-        interp.set_immediate_stdout(false);
+        interp.io.set_immediate_stdout(false);
         let result = interp.run("END { print 'A' }; END { print 'B' }; die 'x';");
         assert!(result.is_err());
         assert_eq!(interp.io.output_sink().output, "BA");
@@ -512,7 +517,7 @@ mod tests {
     #[test]
     fn end_phaser_runs_on_normal_completion() {
         let mut interp = Interpreter::new();
-        interp.set_immediate_stdout(false);
+        interp.io.set_immediate_stdout(false);
         let result = interp.run("say 'hello'; END { say 'end' };");
         assert!(result.is_ok());
         assert_eq!(interp.io.output_sink().output, "hello\nend\n");
@@ -521,7 +526,7 @@ mod tests {
     #[test]
     fn die_preserves_exit_code_with_end_phaser() {
         let mut interp = Interpreter::new();
-        interp.set_immediate_stdout(false);
+        interp.io.set_immediate_stdout(false);
         let result = interp.run("END { say 'end' }; die 'boom';");
         assert!(result.is_err());
         let err = result.unwrap_err();

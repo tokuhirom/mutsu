@@ -39,8 +39,8 @@ impl Interpreter {
         // whose `my Int @a` has not run yet (an `EVAL` hoisted above it)
         // keeps it only in the by-name constraint record. Its latch is a bit
         // test; a set bit sends the push the general way.
-        if Self::env_type_constraint_seen_for(target)
-            || self.is_thread_clone()
+        if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(target)
+            || self.io.is_thread_clone()
             || crate::runtime::shared_store::atomic_lane_entries_exist()
             || crate::value::container_lock::multi_mutator_threads_live()
             || self.threads.shared_vars_active
@@ -49,8 +49,11 @@ impl Interpreter {
         }
         let len = self.stack.len();
         if len < 2
-            || !(Self::lean_store_value_is_plain(&self.stack[len - 1])
-                || Self::lean_push_value_is_plain_instance(&self.stack[len - 1]))
+            || !(crate::vm::vm_var_assign_element_lean::lean_store_value_is_plain(
+                &self.stack[len - 1],
+            ) || crate::vm::vm_data_push_lean::lean_push_value_is_plain_instance(
+                &self.stack[len - 1],
+            ))
         {
             return false;
         }

@@ -7,21 +7,8 @@ use super::state::*;
 use crate::value::AttrMap;
 
 impl Interpreter {
-    fn async_socket_status_result(status: &str, result: Value, cause: Value) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("status".to_string(), Value::str_from(status));
-        attrs.insert("result".to_string(), result);
-        attrs.insert("cause".to_string(), cause);
-        Value::make_instance(Symbol::intern("IO::Socket::Async::StatusResult"), attrs)
-    }
 
-    pub(super) fn async_socket_kept(result: Value) -> Value {
-        Self::async_socket_status_result("Kept", result, Value::NIL)
-    }
 
-    pub(super) fn async_socket_broken(cause: Value) -> Value {
-        Self::async_socket_status_result("Broken", Value::NIL, cause)
-    }
 
     pub(in crate::runtime) fn native_socket_async_listener(
         &mut self,
@@ -32,7 +19,7 @@ impl Interpreter {
         match method {
             "tap" | "act" => {
                 let callback = args.first().cloned().unwrap_or(Value::NIL);
-                let quit_cb = Self::named_value(&args, "quit");
+                let quit_cb = crate::runtime::call_helpers::named_value(&args, "quit");
                 let host = attributes
                     .get("host")
                     .map(Value::to_string_value)
@@ -280,21 +267,11 @@ impl Interpreter {
         }
     }
 
-    /// The id of a UDP socket's bound state.
-    // Cost: O(1).
-    fn udp_socket_id(attributes: &AttrMap) -> Option<u64> {
-        attributes
-            .get("udp-socket-id")
-            .and_then(|v| match v.view() {
-                ValueView::Int(i) => Some(i as u64),
-                _ => None,
-            })
-    }
 
     /// `close` on a UDP socket: its receivers end their supplies.
     // Cost: O(r), r = the socket's receivers.
     pub(super) fn udp_socket_close(&mut self, attributes: &AttrMap) {
-        if let Some(id) = Self::udp_socket_id(attributes) {
+        if let Some(id) = udp_socket_id(attributes) {
             super::udp_socket::close(id);
         }
     }
@@ -307,10 +284,10 @@ impl Interpreter {
         attributes: &AttrMap,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let id = Self::udp_socket_id(attributes)
+        let id = udp_socket_id(attributes)
             .ok_or_else(|| RuntimeError::new("Missing UDP socket id for Supply"))?;
-        let is_bin = Self::named_bool(args, "bin");
-        let enc = Self::named_value(args, "enc")
+        let is_bin = crate::runtime::call_helpers::named_bool(args, "bin");
+        let enc = crate::runtime::call_helpers::named_value(args, "enc")
             .map(|v| v.to_string_value().to_lowercase())
             .unwrap_or_else(|| "utf-8".to_string());
         let supply_id = next_supply_id();
@@ -342,7 +319,7 @@ impl Interpreter {
         args: &[Value],
         text: bool,
     ) -> Result<Value, RuntimeError> {
-        if !Self::async_socket_is_udp(attributes) {
+        if !crate::runtime::native_methods::socket_async_conn::async_socket_is_udp(attributes) {
             let method = if text { "print-to" } else { "write-to" };
             return Err(crate::runtime::did_you_mean::method_not_found(
                 method,
@@ -367,7 +344,7 @@ impl Interpreter {
                 .unwrap_or_default()
                 .into_bytes()
         } else {
-            args.get(2).and_then(Self::extract_bytes).unwrap_or_else(|| {
+            args.get(2).and_then(crate::runtime::native_methods::socket_helpers::extract_bytes).unwrap_or_else(|| {
                 args.get(2)
                     .map(Value::to_string_value)
                     .unwrap_or_default()
@@ -375,18 +352,45 @@ impl Interpreter {
             })
         };
 
-        let id = Self::udp_socket_id(attributes)
+        let id = udp_socket_id(attributes)
             .ok_or_else(|| RuntimeError::new("Missing UDP socket id"))?;
         super::udp_socket::send_to(id, &host, port, &bytes)?;
 
         let promise = SharedPromise::new();
         promise.keep(
-            Self::async_socket_kept(Value::TRUE),
+            async_socket_kept(Value::TRUE),
             String::new(),
             String::new(),
         );
         Ok(Value::promise(promise))
     }
+}
+
+fn async_socket_status_result(status: &str, result: Value, cause: Value) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("status".to_string(), Value::str_from(status));
+    attrs.insert("result".to_string(), result);
+    attrs.insert("cause".to_string(), cause);
+    Value::make_instance(Symbol::intern("IO::Socket::Async::StatusResult"), attrs)
+}
+
+pub(super) fn async_socket_kept(result: Value) -> Value {
+    async_socket_status_result("Kept", result, Value::NIL)
+}
+
+pub(super) fn async_socket_broken(cause: Value) -> Value {
+    async_socket_status_result("Broken", Value::NIL, cause)
+}
+
+/// The id of a UDP socket's bound state.
+// Cost: O(1).
+fn udp_socket_id(attributes: &AttrMap) -> Option<u64> {
+    attributes
+        .get("udp-socket-id")
+        .and_then(|v| match v.view() {
+            ValueView::Int(i) => Some(i as u64),
+            _ => None,
+        })
 }
 
 /// The `IO::Socket::Async::ListenSocket` a listen that could not start answers:

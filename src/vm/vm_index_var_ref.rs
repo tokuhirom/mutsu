@@ -61,12 +61,12 @@ impl Interpreter {
         // holds a caller's container (`hash_element_cell`).
         if !is_positional
             && self.stack.len() >= 2
-            && let Some(cell) = Self::stash_element_cell(
+            && let Some(cell) = stash_element_cell(
                 &self.stack[self.stack.len() - 2],
                 &self.stack[self.stack.len() - 1],
             )
             .or_else(|| {
-                Self::hash_element_cell(
+                crate::vm::vm_hash_element_cell::hash_element_cell(
                     &self.stack[self.stack.len() - 2],
                     &self.stack[self.stack.len() - 1],
                 )
@@ -97,39 +97,39 @@ impl Interpreter {
             self.exec_index_op_with_positional(is_positional)
         }
     }
+}
 
-    /// The shared cell a stash publishes under `key` (an `our` scalar's own
-    /// container), or `None` when `target` is not a stash, `key` is not a
-    /// single string, or the symbol is not a cell.
-    // Cost: O(1) expected: one hash probe.
-    pub(crate) fn stash_element_cell(target: &Value, key: &Value) -> Option<Value> {
-        let key = match key.view() {
-            ValueView::Str(s) => s.to_string(),
-            _ => return None,
-        };
-        let target = target.descalarize();
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = target.view()
-        else {
-            return None;
-        };
-        if !crate::value::types::is_stash_class_name(class_name.as_str()) {
-            return None;
-        }
-        let map = attributes.as_map();
-        let ValueView::Hash(symbols) = map.get("symbols")?.view() else {
-            return None;
-        };
-        let entry = symbols.get(key.as_str())?;
-        if !entry.is_container_ref() {
-            return None;
-        }
-        // The symbol's own name (`$v1`) is the cell's descriptor name, so a
-        // variable bound to it reports it from `.VAR.name`.
-        crate::value::name_container_cell(entry, &key);
-        Some(entry.clone())
+/// The shared cell a stash publishes under `key` (an `our` scalar's own
+/// container), or `None` when `target` is not a stash, `key` is not a
+/// single string, or the symbol is not a cell.
+// Cost: O(1) expected: one hash probe.
+pub(crate) fn stash_element_cell(target: &Value, key: &Value) -> Option<Value> {
+    let key = match key.view() {
+        ValueView::Str(s) => s.to_string(),
+        _ => return None,
+    };
+    let target = target.descalarize();
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = target.view()
+    else {
+        return None;
+    };
+    if !crate::value::types::is_stash_class_name(class_name.as_str()) {
+        return None;
     }
+    let map = attributes.as_map();
+    let ValueView::Hash(symbols) = map.get("symbols")?.view() else {
+        return None;
+    };
+    let entry = symbols.get(key.as_str())?;
+    if !entry.is_container_ref() {
+        return None;
+    }
+    // The symbol's own name (`$v1`) is the cell's descriptor name, so a
+    // variable bound to it reports it from `.VAR.name`.
+    crate::value::name_container_cell(entry, &key);
+    Some(entry.clone())
 }

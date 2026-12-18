@@ -103,7 +103,7 @@ impl Interpreter {
         // a closure captures up to that root and its `return` targets the
         // routine named there. Eligibility admits such a body only when its
         // inner code is closures (`inner_subs_are_closures`).
-        let closure_frame = Self::light_body_needs_own_frame(cf);
+        let closure_frame = crate::vm::vm_light_closure_frame::light_body_needs_own_frame(cf);
         let outer_is_unit = cf.code.links_frame_to_unit();
         // Only a body that names lexicals by string needs the root forced: the
         // rest may run in the caller's env as before, unmarked.
@@ -178,8 +178,8 @@ impl Interpreter {
         // path deliberately opens no frame, so save the kind and put it back on
         // the way out (every error arm above `break`s to that same tail).
         let saved_topic_readonly = cf.code.is_routine.then(|| {
-            let kind = self.readonly_kind_sym(crate::symbol::wk::topic());
-            self.unmark_readonly_topic();
+            let kind = self.lexicals.readonly_kind_sym(crate::symbol::wk::topic());
+            self.lexicals.unmark_readonly_topic();
             kind
         });
 
@@ -195,7 +195,9 @@ impl Interpreter {
         let seeded_by_name = cf.code.locals_sym.len() != num_locals;
         if !seeded_by_name {
             for (i, sym) in cf.code.locals_sym.iter().enumerate() {
-                if cf.code.is_fresh_local(i) || Self::is_state_slot(&cf.code, i) {
+                if cf.code.is_fresh_local(i)
+                    || crate::vm::vm_call_state_seed::is_state_slot(&cf.code, i)
+                {
                     continue;
                 }
                 if let Some(val) = self.env().get_sym(*sym) {
@@ -255,7 +257,7 @@ impl Interpreter {
         );
         self.bind_lexsub_call_cells(Arc::as_ptr(&cf.code) as usize, fn_name_sym, None);
         let routine_frame_index = self.routine_stack_len() - 1;
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         // Frame-less path: roll back the line the body's ops advanced to manually.
         let saved_line = self.cur_source_line;
         // ADR-19820 §5: a routine a parkable frame calls may join the chain
@@ -377,13 +379,13 @@ impl Interpreter {
                     break;
                 }
             }
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
         self.current_code = frame_caller_code;
         if task_frame {
-            self.leave_task_frame(&result);
+            self.async_state.leave_task_frame(&result);
         }
 
         let ret_val = if result.is_ok() {
@@ -422,7 +424,7 @@ impl Interpreter {
         // value over locals because methods like .push() mutate the Value
         // in the env in-place, and the locals copy may be stale.
         self.sync_routine_state_locals(&cf.code);
-        self.leave_routine_state_scope(saved_state_scope);
+        self.lexicals.leave_routine_state_scope(saved_state_scope);
 
         // Flush any dirty locals to env before restoring, so that captured
         // outer variable modifications (e.g. $a++ where $a is from outer scope)
@@ -513,7 +515,7 @@ impl Interpreter {
         // The readonly marking is not env-scoped, so it is restored on both the
         // scoped and the clone path.
         if let Some(kind) = saved_topic_readonly {
-            self.restore_topic_readonly(kind);
+            self.lexicals.restore_topic_readonly(kind);
         }
 
         self.leave_routine_package(saved_package);
@@ -541,7 +543,7 @@ impl Interpreter {
             let closure_escaped = cf.code.closures_name_inner_routines
                 && self.closures_created != closures_created_before;
             let skip_restore = closure_escaped
-                || matches!(&final_result, Ok(v) if Self::return_value_escapes_routine(v));
+                || matches!(&final_result, Ok(v) if crate::vm::vm_closure_build::return_value_escapes_routine(v));
             if !skip_restore {
                 self.restore_routine_registry(snapshot);
             }

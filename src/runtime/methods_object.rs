@@ -20,19 +20,6 @@ impl Interpreter {
         self.is_native_default_constructible_with(cn_resolved, false)
     }
 
-    /// The class a mixin class name (`Base+{R}+{S}`) is built on, past every
-    /// `+{...}` suffix; any other name as it is.
-    // Cost: O(n), n = length of the name.
-    fn mixin_root_base(name: &str) -> &str {
-        let mut base = name;
-        while base.ends_with('}')
-            && let Some(at) = base.rfind("+{")
-            && at > 0
-        {
-            base = &base[..at];
-        }
-        base
-    }
 
     /// [`Self::is_native_default_constructible`], optionally disregarding user
     /// `new` candidates: with `allow_user_new`, a class qualifies when the
@@ -52,7 +39,7 @@ impl Interpreter {
         // A registered mixin class (`R[Int]+{M}`, what `.new` on a
         // `pun but M` type object builds) is judged by its root base: the
         // roles mixed onto it are vetted with the rest of the MRO below.
-        let parametric_name = Self::mixin_root_base(cn_resolved);
+        let parametric_name = mixin_root_base(cn_resolved);
         if parametric_name.contains('[') && !self.role_pun_native_constructible(parametric_name) {
             return false;
         }
@@ -64,13 +51,13 @@ impl Interpreter {
         // exception-`message` materialization that the interpreter applies after
         // `dispatch_new` is reproduced at the native call sites via
         // `materialize_exception_message_in_result`, so behavior stays identical.
-        if !self.registry().classes.contains_key(cn_resolved) {
+        if !self.types.registry().classes.contains_key(cn_resolved) {
             return false;
         }
         // A CArray-REPR class (a CArray mixin such as upstream NativeCall's
         // `CArray[Str]` included) gets its element storage from
         // `dispatch_new`'s REPR step (`install_carray_storage`).
-        if self.is_carray_repr_class(cn_resolved) {
+        if self.types.is_carray_repr_class(cn_resolved) {
             return false;
         }
         // A grammar's built-in ancestors (`Grammar is Match is Capture`) are
@@ -89,8 +76,8 @@ impl Interpreter {
         // fall through to the interpreter rather than duplicate that logic here.
         {
             let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-            for cls in self.mro_readonly(cn_resolved) {
-                if let Some(cd) = self.registry().classes.get(&cls) {
+            for cls in self.types.mro_readonly(cn_resolved) {
+                if let Some(cd) = self.types.registry().classes.get(&cls) {
                     for attr in &cd.attributes {
                         if !seen.insert(attr.name.clone()) {
                             return false;
@@ -117,23 +104,23 @@ impl Interpreter {
         let mut all_user_declared = true;
         // A Baggy/Setty class stores its elements in a QuantHash, which only
         // the full constructor builds (`construct_baggy_instance`).
-        if self.class_does_baggy_or_setty(cn_resolved) {
+        if self.types.class_does_baggy_or_setty(cn_resolved) {
             return false;
         }
         // `Mu.new` is `self.bless(|%attrinit)`: a class declaring (or
         // composing) its own `bless` must run it for `.new`, which only the
         // full constructor does (`dispatch_new_unallocated`).
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if self
-                .mro_readonly(cn_resolved)
+                .types.mro_readonly(cn_resolved)
                 .iter()
                 .any(|cls| registry.user_method_overloads(cls, "bless").is_some())
             {
                 return false;
             }
         }
-        for cls in self.mro_readonly(cn_resolved) {
+        for cls in self.types.mro_readonly(cn_resolved) {
             if cls == "Exception" {
                 is_exception = true;
             }
@@ -143,12 +130,12 @@ impl Interpreter {
             // Single guard for the whole eligibility check (used by both the
             // class_def lookup and the nested parent contains_key — avoids a
             // same-thread recursive read lock). No user-code re-entry here.
-            let registry = self.registry();
+            let registry = self.types.registry();
             let Some(class_def) = registry.classes.get(&cls) else {
                 // A composed user role is in the MRO too; the class it is
                 // composed into already carries its attributes and
                 // submethods (see the `parents` check below).
-                if Self::native_ctor_composable_role(&registry, &cls) {
+                if native_ctor_composable_role(&registry, &cls) {
                     continue;
                 }
                 // Any other non-class entry — be conservative.
@@ -192,7 +179,7 @@ impl Interpreter {
                 && class_def.parents.iter().all(|p| {
                     builtin_base(p)
                         || registry.classes.contains_key(p)
-                        || Self::native_ctor_composable_role(&registry, p)
+                        || native_ctor_composable_role(&registry, p)
                         // The parametric role a pun is composed from: its type
                         // arguments are this class's bindings, vetted below.
                         || (registry.class_role_param_bindings.contains_key(&cls)
@@ -200,7 +187,7 @@ impl Interpreter {
                                 .is_some_and(|(base, _)| registry.roles.contains_key(base)))
                 })
                 && (!registry.class_role_param_bindings.contains_key(&cls)
-                    || Self::role_bindings_native_ok(&registry, &cls, class_def))
+                    || crate::runtime::methods_object_role_pun_ctor::role_bindings_native_ok(&registry, &cls, class_def))
                 && class_def.attributes.iter().all(
                     |attr| {
                         let name = &attr.name;
@@ -250,7 +237,7 @@ impl Interpreter {
                                     } else {
                                         match class_def.attribute_types.get(name) {
                                             None => true,
-                                            Some(et) => Self::is_simple_native_ctor_constraint(et),
+                                            Some(et) => is_simple_native_ctor_constraint(et),
                                         }
                                     }
                                 }
@@ -265,9 +252,9 @@ impl Interpreter {
                     // type object), or a built-in-target coercion type (`Int()`).
                     // Typed `@`/`%` containers are already rejected by the
                     // per-attribute sigil branch above.
-                    Self::is_simple_native_ctor_constraint(tc)
-                        || Self::native_scalar_default(tc).is_some()
-                        || Self::is_native_coercion_ctor_constraint(tc)
+                    is_simple_native_ctor_constraint(tc)
+                        || native_scalar_default(tc).is_some()
+                        || is_native_coercion_ctor_constraint(tc)
                 });
             // A definedness smiley (`:D`/`:U`/`:_`) on an attribute is allowed:
             // the native builder runs `enforce_attribute_smiley_constraints`
@@ -289,61 +276,9 @@ impl Interpreter {
         has_attribute || is_exception || all_user_declared
     }
 
-    /// A role whose composition the native default constructor serves: a user
-    /// role, not parametric (`R[T]` binds type arguments only the full
-    /// constructor installs) nor a builtin one, and with no MOP
-    /// `Attribute.set_build` override on its attributes.
-    // Cost: O(o), o = registered attribute build overrides.
-    fn native_ctor_composable_role(registry: &super::Registry, name: &str) -> bool {
-        registry.roles.contains_key(name)
-            && !name.contains('[')
-            && !crate::runtime::types::is_builtin_role_name(name)
-            && !registry
-                .attribute_build_overrides
-                .keys()
-                .any(|(owner, _)| owner == name)
-    }
 
-    /// A type constraint the native default constructor can enforce with a plain
-    /// `type_matches_value` check: a normal class/role/subset type (starts
-    /// uppercase). Excludes native lowercase types (`int`/`num`/`str` — they
-    /// coerce and default to `0`/`""`, not a type object), coercion types
-    /// (`Int()`), and parametric types (`Positional[Int]`). Everything excluded
-    /// keeps the interpreter's richer construction semantics.
-    pub(crate) fn is_simple_native_ctor_constraint(tc: &str) -> bool {
-        tc.starts_with(char::is_uppercase) && !tc.contains('(') && !tc.contains('[')
-    }
 
-    /// A coercion-type constraint (`Int()`, `Int(Str)`) whose target is a
-    /// built-in scalar type the native constructor can coerce to without running
-    /// user-defined code. A user-class coercion target (with a `COERCE` method)
-    /// keeps the interpreter, which runs that method. Coercion itself is routed
-    /// through the shared `coerce_value_for_constraint`, so a native-coerced value
-    /// is identical to the interpreter's.
-    pub(crate) fn is_native_coercion_ctor_constraint(tc: &str) -> bool {
-        match crate::runtime::types::parse_coercion_type(tc) {
-            Some((target, _src)) => matches!(
-                target,
-                "Int" | "Num" | "Rat" | "FatRat" | "Complex" | "Str" | "Bool" | "Numeric" | "Real"
-            ),
-            None => false,
-        }
-    }
 
-    /// The default value for an uninitialized native-typed scalar attribute
-    /// (`has int $.x`, `has num $.y`, `has str $.z`): the native zero/empty,
-    /// not a type object. Mirrors the interpreter's `bless` default logic in
-    /// `methods_dispatch_new.rs`. Returns `None` for non-native types so the
-    /// caller can distinguish a native scalar constraint from a class one.
-    pub(crate) fn native_scalar_default(tc: &str) -> Option<Value> {
-        match tc {
-            "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8" | "uint16"
-            | "uint32" | "uint64" | "byte" | "atomicint" => Some(Value::int(0)),
-            "num" | "num32" | "num64" => Some(Value::num(0.0)),
-            "str" => Some(Value::str(String::new())),
-            _ => None,
-        }
-    }
 
     /// True if any class in `cn`'s MRO declares a `BUILD` or `TWEAK` submethod.
     /// The native construction path (`build_native_default_instance`) runs those
@@ -386,7 +321,7 @@ impl Interpreter {
             return plan.clone();
         }
         let cn_resolved = class_name.as_str();
-        let registered = self.registry().classes.contains_key(cn_resolved);
+        let registered = self.types.registry().classes.contains_key(cn_resolved);
         // A built-in type with a native constructor (`ValueObjAt`, `Date`,
         // ...) is not a registered class, so its plan is not frozen below;
         // it is kept here instead, valid while the name stays unregistered
@@ -415,12 +350,12 @@ impl Interpreter {
             attrs_fully_known,
             user_buildall,
         ) = if registered {
-            let class_attrs = std::sync::Arc::new(self.collect_class_attributes(cn_resolved));
+            let class_attrs = std::sync::Arc::new(self.types.collect_class_attributes(cn_resolved));
             let collected = self.collect_attribute_type_constraints(cn_resolved);
             let type_constraints =
                 std::sync::Arc::new(self.role_bound_attribute_constraints(cn_resolved, collected));
-            let mro = self.mro_readonly(cn_resolved);
-            let registry = self.registry();
+            let mro = self.types.mro_readonly(cn_resolved);
+            let registry = self.types.registry();
             let mut has_build = mro
                 .iter()
                 .any(|cls| registry.user_method_overloads(cls, "BUILD").is_some());
@@ -457,7 +392,7 @@ impl Interpreter {
             let has_custom_bless = self.has_user_method(cn_resolved, "bless");
             // Same MRO probe `run_user_buildall_hook` ran per construction.
             let user_buildall = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 let declares = |m: &str| {
                     mro.iter()
                         .any(|cls| registry.user_method_overloads(cls, m).is_some())
@@ -488,7 +423,7 @@ impl Interpreter {
                 }))
                 && !mro.iter().any(|cls| cls == "IO::Handle")
                 && {
-                    let registry = self.registry();
+                    let registry = self.types.registry();
                     mro.iter().all(|cls| {
                         cls != "Exception"
                             && (matches!(cls.as_str(), "Any" | "Mu" | "Cool")
@@ -509,7 +444,7 @@ impl Interpreter {
             // class? `apply_container_attribute_defaults` looks defaults up by
             // the receiver class name only, so a key with a matching class is
             // the exact necessary-and-sufficient condition for it to do work.
-            let registry = self.registry();
+            let registry = self.types.registry();
             let has_container_defaults = registry.class_attribute_defaults.has_class(cn_resolved)
                 || registry
                     .class_attribute_default_exprs
@@ -557,7 +492,7 @@ impl Interpreter {
             class_attrs
                 .iter()
                 .filter_map(|a| {
-                    self.attribute_is_type_in_mro(cn_resolved, &a.name)
+                    self.types.attribute_is_type_in_mro(cn_resolved, &a.name)
                         .map(|t| (a.name.clone(), t))
                 })
                 .collect::<HashMap<String, String>>(),
@@ -629,7 +564,7 @@ impl Interpreter {
             .collect();
         let attr_buildable: std::sync::Arc<[bool]> = class_attrs
             .iter()
-            .map(|a| self.is_attribute_buildable(cn_resolved, &a.name))
+            .map(|a| self.types.is_attribute_buildable(cn_resolved, &a.name))
             .collect();
         let attr_binds = class_attrs
             .iter()
@@ -693,8 +628,8 @@ impl Interpreter {
         // The `has $x` (no twigil) alias metadata every construction adds,
         // collected across the MRO once instead of per construction.
         let alias_attributes: std::sync::Arc<[String]> = {
-            let mro = self.class_mro(cn_resolved);
-            let registry = self.registry();
+            let mro = self.types.class_mro(cn_resolved);
+            let registry = self.types.registry();
             mro.iter()
                 .filter_map(|cn| registry.classes.get(cn.as_str()))
                 .flat_map(|cd| cd.alias_attributes.iter().map(|a| a.to_string()))
@@ -705,9 +640,9 @@ impl Interpreter {
             .collect();
         let has_subset_attr = type_constraints
             .values()
-            .any(|tc| self.constraint_is_user_subset(tc));
+            .any(|tc| self.types.constraint_is_user_subset(tc));
         let new_skips_phases = (has_build || has_tweak)
-            && self.class_mro(cn_resolved).iter().any(|c| {
+            && self.types.class_mro(cn_resolved).iter().any(|c| {
                 crate::sym_in!(*c, "Hash" | "Map" | "Array" | "List" | "Set" | "Bag" | "Mix" | "SetHash" | "BagHash" | "MixHash")
             });
         let deferred_seeds = (0..class_attrs.len())
@@ -721,7 +656,7 @@ impl Interpreter {
             .collect();
         let has_build_overrides = registered
             && self
-                .registry()
+                .types.registry()
                 .attribute_build_overrides
                 .keys()
                 .any(|(owner, _)| owner == cn_resolved);
@@ -805,17 +740,17 @@ impl Interpreter {
             // (rakudo's BUILDPLAN finds it on every class of the MRO), so it
             // takes over this layer's attributes as well (#21182).
             let has_own_build = self
-                .registry()
+                .types.registry()
                 .user_method_overloads(cls, "BUILD")
                 .is_some()
                 || !self
                     .ordered_role_submethods_for_class(cls, "BUILD")
                     .is_empty()
-                || self.inherits_phase_method(&mro, cls, "BUILD");
+                || self.types.inherits_phase_method(&mro, cls, "BUILD");
             if !has_own_build {
                 continue;
             }
-            let registry = self.registry();
+            let registry = self.types.registry();
             if let Some(cd) = registry.classes.get(cls) {
                 for a in cd.attributes.iter() {
                     owned.insert(a.name.clone());
@@ -836,8 +771,8 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         // A class whose BUILDPLAN the MOP replaced runs that plan when the
         // default constructor is the one called (ADR-14162 §4).
-        if self.buildplan_replaced_in_mro(class_name)
-            && (!self.mro_declares_user_new(class_name)
+        if self.types.buildplan_replaced_in_mro(class_name)
+            && (!self.types.mro_declares_user_new(class_name)
                 || match self.user_new_declines(class_name, args) {
                     Ok(declines) => declines,
                     Err(e) => return Some(Err(e)),
@@ -886,7 +821,7 @@ impl Interpreter {
         // A `Proxy` named argument is FETCHed as it lands in the attribute's
         // Scalar (ADR-0040 §9); the builder reads plain values.
         let fetched;
-        let args = if args.iter().any(Self::arg_carries_store_proxy) {
+        let args = if args.iter().any(crate::runtime::proxy_store::arg_carries_store_proxy) {
             match self.fetch_bound_ctor_proxy_args(args, &plan) {
                 Ok(v) => {
                     fetched = v;
@@ -968,17 +903,255 @@ impl Interpreter {
         let cn = class_name.as_str();
         // A punned role constructs through `dispatch_new`'s pun path, which
         // marks the instance as its role's pun; keep it there.
-        Ok(!self.is_role(cn)
+        Ok(!self.types.is_role(cn)
             && args
                 .iter()
                 .all(|a| matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
             && self.lookup_proto_method(cn, "new").is_none()
-            && self.has_visible_user_method(cn, "new")
+            && self.types.has_visible_user_method(cn, "new")
             && self
                 .resolve_method_with_owner_invocant(cn, "new", args, &Value::package(class_name))?
                 .is_none())
     }
 
+
+
+    /// Coerce a provided constructor value to an `is Type` container attribute
+    /// (`has @.a is Buf` / `has %.h is BagHash` / `has @.x is Array[Int]`). A
+    /// parameterized array type (`Array[T]`) is built as pure data (typed array +
+    /// element-type metadata + element type-check); any other container type is
+    /// produced by dispatching to that type's `.new`, mirroring the uninitialized
+    /// `is Type` path. A value that already matches the declared type is kept.
+    /// Resolve an `is Type` name that is (or aliases to) a subclass of `Array[T]`
+    /// to its concrete class name and element type. Handles a per-composition
+    /// alias (`has @.a is G::A` where `G::A` resolves to `R::G::A[Int]`, itself a
+    /// subclass of `Array[Int]`), so such an attribute type-checks its elements
+    /// exactly like a literal `is Array[Int]`. Returns `None` for a literal
+    /// `Array[...]` (handled directly) or a non-array type.
+    fn is_type_array_subclass_element(&mut self, type_name: &str) -> Option<(String, String)> {
+        if type_name.starts_with("Array[") || type_name.starts_with("array[") {
+            return None;
+        }
+        // A bare/aliased name may map to a concrete parameterized class through
+        // the env (the composition alias `G::A` -> `R::G::A[Int]`).
+        let resolved = match self.env.get(type_name).map(|v| v.view()) {
+            Some(ValueView::Package(name)) => name.resolve(),
+            _ => type_name.to_string(),
+        };
+        if !self.types.registry().classes.contains_key(&resolved) {
+            return None;
+        }
+        for anc in self.types.class_mro(&resolved).iter() {
+            let anc = anc.resolve();
+            if let Some(inner) = anc.strip_prefix("Array[").and_then(|s| s.strip_suffix(']')) {
+                return Some((resolved, inner.trim().to_string()));
+            }
+        }
+        None
+    }
+
+    pub(crate) fn coerce_value_to_is_type(
+        &mut self,
+        type_name: &str,
+        sigil: char,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        // The attribute stores its caller's value, not a `Proxy` standing for
+        // it (ADR-0040): a value class's `clone` hands over the `get_value` of
+        // attributes it holds behind a `Proxy`.
+        let value = self.fetch_proxy_for_store(value)?;
+        // A parameterized `Array[T]` is handled below even when the provided
+        // value leniently matches (an untyped array whose current elements
+        // happen to be `T`): it must be rebuilt as a genuinely typed array so
+        // `.^name` is `Array[T]` and later element assignments are checked.
+        let is_parametric_array =
+            type_name.starts_with("Array[") || type_name.starts_with("array[");
+        let array_subclass = self.is_type_array_subclass_element(type_name);
+        let already_declared_container = match type_name {
+            // `Array` is a subtype of `List` for dispatch, but an `is List`
+            // attribute owns a List container specifically. Keep an existing
+            // List and rebuild an Array supplied by a caller (Raku's
+            // `has @.x is List` does not silently change its declared shape).
+            "List" => matches!(
+                value.view(),
+                ValueView::Array(_, crate::value::ArrayKind::List)
+            ),
+            _ => self.type_matches_value(type_name, &value),
+        };
+        if array_subclass.is_none() && !is_parametric_array && already_declared_container {
+            return Ok(value);
+        }
+        // The declared container name (for `.^name`) and the element type: a
+        // literal `Array[T]`, or a resolved subclass of `Array[T]`.
+        let array_target = type_name
+            .strip_prefix("Array[")
+            .or_else(|| type_name.strip_prefix("array["))
+            .and_then(|s| s.strip_suffix(']'))
+            .map(|inner| (type_name.to_string(), inner.trim().to_string()))
+            .or(array_subclass);
+        if let Some((declared, inner)) = array_target {
+            let coerced = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, '@');
+            let items = if let ValueView::Array(items, _) = coerced.view() {
+                (**items).clone()
+            } else {
+                crate::value::ArrayData::new(vec![coerced])
+            };
+            if inner.starts_with(char::is_uppercase) {
+                for it in &items {
+                    if !it.is_nil() && !self.type_matches_value_checked(&inner, it)? {
+                        return Err(self.type_check_element_failure("", &inner, it));
+                    }
+                }
+            }
+            let mut arr = Value::real_array(items.into_items());
+            arr = self.tag_container_metadata(
+                arr,
+                super::ContainerTypeInfo {
+                    value_type: inner,
+                    key_type: None,
+                    declared_type: Some(declared),
+                },
+            );
+            Ok(arr)
+        } else if let Some(base) = if crate::runtime::methods_quanthash_ctor::is_quanthash_ctor_type(type_name) {
+            Some(type_name)
+        } else {
+            self.quanthash_base_kind(type_name)
+        } {
+            // An `is BagHash` attribute is a coercion boundary, not a call to
+            // `BagHash.new`: the latter treats a supplied Hash's pairs as
+            // elements, while the attribute trait treats its values as bag
+            // weights.  Build the native QuantHash first, then wrap it in a
+            // user subclass such as AccountableBagHash so its protocol methods
+            // remain available.
+            let storage = match base {
+                "Set" | "SetHash" => crate::builtins::quanthash_coerce::to_set(value, base)?,
+                "Bag" | "BagHash" => crate::builtins::quanthash_coerce::to_bag(value, base)?,
+                "Mix" | "MixHash" => crate::builtins::quanthash_coerce::to_mix(value, base)?,
+                _ => {
+                    return Err(RuntimeError::new(format!(
+                        "unsupported QuantHash type {base}"
+                    )));
+                }
+            };
+            let storage = if matches!(base, "SetHash" | "BagHash" | "MixHash") {
+                storage.quanthash_with_mutability(true)
+            } else {
+                storage
+            };
+            if type_name == base {
+                Ok(storage)
+            } else {
+                let instance = self.dispatch_bless(
+                    &Value::package(crate::symbol::Symbol::intern(type_name)),
+                    Vec::new(),
+                )?;
+                if let ValueView::Instance { attributes, .. } = instance.view() {
+                    attributes.insert("__baggy_data__", storage);
+                }
+                Ok(instance)
+            }
+        } else if type_name == "List" {
+            // `List.new(@values)` treats `@values` as one positional argument,
+            // but an `is List` attribute receives its caller's list contents.
+            // Convert an Array's contents directly so `:x(@values)` does not
+            // become a one-element List containing the Array. This also
+            // de-itemizes the Array wrapper produced when a named hash is
+            // slurped with `|%args`; Rakudo treats that wrapper's contents as
+            // the values for an `is List` attribute.
+            let items = match value.view() {
+                ValueView::Array(items, _) => items.clone(),
+                _ => {
+                    let coerced = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, '@');
+                    match coerced.view() {
+                        ValueView::Array(items, _) => items.clone(),
+                        _ => crate::gc::Gc::new(crate::value::ArrayData::new(vec![coerced])),
+                    }
+                }
+            };
+            Ok(Value::array_with_kind(items, crate::value::ArrayKind::List))
+        } else {
+            // A non-Array container type (Buf, BagHash, ...): dispatch to its
+            // `.new` with the provided (sigil-coerced) value, just like the
+            // uninitialized `is Type` path builds an empty one with `.new`.
+            let arg = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil);
+            let type_obj = Value::package(crate::symbol::Symbol::intern(type_name));
+            self.call_method_with_values(type_obj, "new", vec![arg])
+        }
+    }
+}
+
+/// The class a mixin class name (`Base+{R}+{S}`) is built on, past every
+/// `+{...}` suffix; any other name as it is.
+// Cost: O(n), n = length of the name.
+fn mixin_root_base(name: &str) -> &str {
+    let mut base = name;
+    while base.ends_with('}')
+        && let Some(at) = base.rfind("+{")
+        && at > 0
+    {
+        base = &base[..at];
+    }
+    base
+}
+
+/// A role whose composition the native default constructor serves: a user
+/// role, not parametric (`R[T]` binds type arguments only the full
+/// constructor installs) nor a builtin one, and with no MOP
+/// `Attribute.set_build` override on its attributes.
+// Cost: O(o), o = registered attribute build overrides.
+fn native_ctor_composable_role(registry: &super::Registry, name: &str) -> bool {
+    registry.roles.contains_key(name)
+        && !name.contains('[')
+        && !crate::runtime::types::is_builtin_role_name(name)
+        && !registry
+            .attribute_build_overrides
+            .keys()
+            .any(|(owner, _)| owner == name)
+}
+
+/// A type constraint the native default constructor can enforce with a plain
+/// `type_matches_value` check: a normal class/role/subset type (starts
+/// uppercase). Excludes native lowercase types (`int`/`num`/`str` — they
+/// coerce and default to `0`/`""`, not a type object), coercion types
+/// (`Int()`), and parametric types (`Positional[Int]`). Everything excluded
+/// keeps the interpreter's richer construction semantics.
+pub(crate) fn is_simple_native_ctor_constraint(tc: &str) -> bool {
+    tc.starts_with(char::is_uppercase) && !tc.contains('(') && !tc.contains('[')
+}
+
+/// A coercion-type constraint (`Int()`, `Int(Str)`) whose target is a
+/// built-in scalar type the native constructor can coerce to without running
+/// user-defined code. A user-class coercion target (with a `COERCE` method)
+/// keeps the interpreter, which runs that method. Coercion itself is routed
+/// through the shared `coerce_value_for_constraint`, so a native-coerced value
+/// is identical to the interpreter's.
+pub(crate) fn is_native_coercion_ctor_constraint(tc: &str) -> bool {
+    match crate::runtime::types::parse_coercion_type(tc) {
+        Some((target, _src)) => matches!(
+            target,
+            "Int" | "Num" | "Rat" | "FatRat" | "Complex" | "Str" | "Bool" | "Numeric" | "Real"
+        ),
+        None => false,
+    }
+}
+
+/// The default value for an uninitialized native-typed scalar attribute
+/// (`has int $.x`, `has num $.y`, `has str $.z`): the native zero/empty,
+/// not a type object. Mirrors the interpreter's `bless` default logic in
+/// `methods_dispatch_new.rs`. Returns `None` for non-native types so the
+/// caller can distinguish a native scalar constraint from a class one.
+pub(crate) fn native_scalar_default(tc: &str) -> Option<Value> {
+    match tc {
+        "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8" | "uint16"
+        | "uint32" | "uint64" | "byte" | "atomicint" => Some(Value::int(0)),
+        "num" | "num32" | "num64" => Some(Value::num(0.0)),
+        "str" => Some(Value::str(String::new())),
+        _ => None,
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Apply `has $.x does Role` attribute traits: mix each declared role into
     /// the attribute's value so `$o.x` does the role and `$o.x.method` dispatches
     /// into it. (raku mixes into the Scalar *container*; mutsu has no
@@ -1059,169 +1232,5 @@ impl Interpreter {
             }
         }
         None
-    }
-
-    /// Coerce a provided constructor value to an `is Type` container attribute
-    /// (`has @.a is Buf` / `has %.h is BagHash` / `has @.x is Array[Int]`). A
-    /// parameterized array type (`Array[T]`) is built as pure data (typed array +
-    /// element-type metadata + element type-check); any other container type is
-    /// produced by dispatching to that type's `.new`, mirroring the uninitialized
-    /// `is Type` path. A value that already matches the declared type is kept.
-    /// Resolve an `is Type` name that is (or aliases to) a subclass of `Array[T]`
-    /// to its concrete class name and element type. Handles a per-composition
-    /// alias (`has @.a is G::A` where `G::A` resolves to `R::G::A[Int]`, itself a
-    /// subclass of `Array[Int]`), so such an attribute type-checks its elements
-    /// exactly like a literal `is Array[Int]`. Returns `None` for a literal
-    /// `Array[...]` (handled directly) or a non-array type.
-    fn is_type_array_subclass_element(&mut self, type_name: &str) -> Option<(String, String)> {
-        if type_name.starts_with("Array[") || type_name.starts_with("array[") {
-            return None;
-        }
-        // A bare/aliased name may map to a concrete parameterized class through
-        // the env (the composition alias `G::A` -> `R::G::A[Int]`).
-        let resolved = match self.env.get(type_name).map(|v| v.view()) {
-            Some(ValueView::Package(name)) => name.resolve(),
-            _ => type_name.to_string(),
-        };
-        if !self.registry().classes.contains_key(&resolved) {
-            return None;
-        }
-        for anc in self.class_mro(&resolved).iter() {
-            let anc = anc.resolve();
-            if let Some(inner) = anc.strip_prefix("Array[").and_then(|s| s.strip_suffix(']')) {
-                return Some((resolved, inner.trim().to_string()));
-            }
-        }
-        None
-    }
-
-    pub(crate) fn coerce_value_to_is_type(
-        &mut self,
-        type_name: &str,
-        sigil: char,
-        value: Value,
-    ) -> Result<Value, RuntimeError> {
-        // The attribute stores its caller's value, not a `Proxy` standing for
-        // it (ADR-0040): a value class's `clone` hands over the `get_value` of
-        // attributes it holds behind a `Proxy`.
-        let value = self.fetch_proxy_for_store(value)?;
-        // A parameterized `Array[T]` is handled below even when the provided
-        // value leniently matches (an untyped array whose current elements
-        // happen to be `T`): it must be rebuilt as a genuinely typed array so
-        // `.^name` is `Array[T]` and later element assignments are checked.
-        let is_parametric_array =
-            type_name.starts_with("Array[") || type_name.starts_with("array[");
-        let array_subclass = self.is_type_array_subclass_element(type_name);
-        let already_declared_container = match type_name {
-            // `Array` is a subtype of `List` for dispatch, but an `is List`
-            // attribute owns a List container specifically. Keep an existing
-            // List and rebuild an Array supplied by a caller (Raku's
-            // `has @.x is List` does not silently change its declared shape).
-            "List" => matches!(
-                value.view(),
-                ValueView::Array(_, crate::value::ArrayKind::List)
-            ),
-            _ => self.type_matches_value(type_name, &value),
-        };
-        if array_subclass.is_none() && !is_parametric_array && already_declared_container {
-            return Ok(value);
-        }
-        // The declared container name (for `.^name`) and the element type: a
-        // literal `Array[T]`, or a resolved subclass of `Array[T]`.
-        let array_target = type_name
-            .strip_prefix("Array[")
-            .or_else(|| type_name.strip_prefix("array["))
-            .and_then(|s| s.strip_suffix(']'))
-            .map(|inner| (type_name.to_string(), inner.trim().to_string()))
-            .or(array_subclass);
-        if let Some((declared, inner)) = array_target {
-            let coerced = Self::coerce_attr_value_by_sigil(value, '@');
-            let items = if let ValueView::Array(items, _) = coerced.view() {
-                (**items).clone()
-            } else {
-                crate::value::ArrayData::new(vec![coerced])
-            };
-            if inner.starts_with(char::is_uppercase) {
-                for it in &items {
-                    if !it.is_nil() && !self.type_matches_value_checked(&inner, it)? {
-                        return Err(self.type_check_element_failure("", &inner, it));
-                    }
-                }
-            }
-            let mut arr = Value::real_array(items.into_items());
-            arr = self.tag_container_metadata(
-                arr,
-                super::ContainerTypeInfo {
-                    value_type: inner,
-                    key_type: None,
-                    declared_type: Some(declared),
-                },
-            );
-            Ok(arr)
-        } else if let Some(base) = if Self::is_quanthash_ctor_type(type_name) {
-            Some(type_name)
-        } else {
-            self.quanthash_base_kind(type_name)
-        } {
-            // An `is BagHash` attribute is a coercion boundary, not a call to
-            // `BagHash.new`: the latter treats a supplied Hash's pairs as
-            // elements, while the attribute trait treats its values as bag
-            // weights.  Build the native QuantHash first, then wrap it in a
-            // user subclass such as AccountableBagHash so its protocol methods
-            // remain available.
-            let storage = match base {
-                "Set" | "SetHash" => crate::builtins::quanthash_coerce::to_set(value, base)?,
-                "Bag" | "BagHash" => crate::builtins::quanthash_coerce::to_bag(value, base)?,
-                "Mix" | "MixHash" => crate::builtins::quanthash_coerce::to_mix(value, base)?,
-                _ => {
-                    return Err(RuntimeError::new(format!(
-                        "unsupported QuantHash type {base}"
-                    )));
-                }
-            };
-            let storage = if matches!(base, "SetHash" | "BagHash" | "MixHash") {
-                storage.quanthash_with_mutability(true)
-            } else {
-                storage
-            };
-            if type_name == base {
-                Ok(storage)
-            } else {
-                let instance = self.dispatch_bless(
-                    &Value::package(crate::symbol::Symbol::intern(type_name)),
-                    Vec::new(),
-                )?;
-                if let ValueView::Instance { attributes, .. } = instance.view() {
-                    attributes.insert("__baggy_data__", storage);
-                }
-                Ok(instance)
-            }
-        } else if type_name == "List" {
-            // `List.new(@values)` treats `@values` as one positional argument,
-            // but an `is List` attribute receives its caller's list contents.
-            // Convert an Array's contents directly so `:x(@values)` does not
-            // become a one-element List containing the Array. This also
-            // de-itemizes the Array wrapper produced when a named hash is
-            // slurped with `|%args`; Rakudo treats that wrapper's contents as
-            // the values for an `is List` attribute.
-            let items = match value.view() {
-                ValueView::Array(items, _) => items.clone(),
-                _ => {
-                    let coerced = Self::coerce_attr_value_by_sigil(value, '@');
-                    match coerced.view() {
-                        ValueView::Array(items, _) => items.clone(),
-                        _ => crate::gc::Gc::new(crate::value::ArrayData::new(vec![coerced])),
-                    }
-                }
-            };
-            Ok(Value::array_with_kind(items, crate::value::ArrayKind::List))
-        } else {
-            // A non-Array container type (Buf, BagHash, ...): dispatch to its
-            // `.new` with the provided (sigil-coerced) value, just like the
-            // uninitialized `is Type` path builds an empty one with `.new`.
-            let arg = Self::coerce_attr_value_by_sigil(value, sigil);
-            let type_obj = Value::package(crate::symbol::Symbol::intern(type_name));
-            self.call_method_with_values(type_obj, "new", vec![arg])
-        }
     }
 }

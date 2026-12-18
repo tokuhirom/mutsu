@@ -90,7 +90,7 @@ impl Interpreter {
             let cn = class_name.resolve();
             let is_exception = !value.is_match_instance()
                 && (value.instance_is_exception_by_name()
-                    || self.mro_readonly(&cn).iter().any(|p| {
+                    || self.types.mro_readonly(&cn).iter().any(|p| {
                         p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")
                     }));
             if is_exception {
@@ -166,7 +166,7 @@ impl Interpreter {
             None => false,
         };
         let err = if has_real_args {
-            self.forget_earlier_throw_site(&args[0]);
+            self.types.forget_earlier_throw_site(&args[0]);
             self.runtime_error_from_die_value(args.first().unwrap(), "Died", false)
         } else if let Some(current) = self.env.get("!").map(Value::deref_container).filter(|c| !c.is_nil()) {
             self.runtime_error_from_die_value(&current, "Died", false)
@@ -277,13 +277,6 @@ impl Interpreter {
         })
     }
 
-    pub(super) fn leave_return_value(args: &[Value]) -> Option<Value> {
-        match args {
-            [] => None,
-            [single] => Some(single.clone()),
-            _ => Some(Value::slip_arc(std::sync::Arc::new(args.to_vec()))),
-        }
-    }
 
     pub(crate) fn builtin_leave(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         self.builtin_leave_with_target(None, args)
@@ -304,7 +297,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut sig = RuntimeError::last_signal();
         sig.is_leave = true;
-        sig.return_value = Self::leave_return_value(args);
+        sig.return_value = leave_return_value(args);
 
         let current_callable_id = self
             .env
@@ -375,15 +368,6 @@ impl Interpreter {
         Err(sig)
     }
 
-    /// Whether a `&*EXIT` slot actually holds something `exit` can invoke. A
-    /// declared-but-unassigned `my &*EXIT;` holds the `Callable` type object,
-    /// which must NOT swallow the exit.
-    fn is_exit_hook_callable(v: &Value) -> bool {
-        matches!(
-            v.view(),
-            ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::WeakSub(_)
-        )
-    }
 
     /// A sunk `start` block died and nothing can observe its promise any more
     /// (#9767). Rakudo's scheduler reports it ("Unhandled exception in code
@@ -397,7 +381,7 @@ impl Interpreter {
         unhandled: crate::value::UnhandledBreak,
     ) -> Result<(), RuntimeError> {
         if !unhandled.output.is_empty() {
-            self.emit_output(&unhandled.output);
+            self.io.emit_output(&unhandled.output);
         }
         if !unhandled.stderr_output.is_empty() {
             self.emit_stderr(&unhandled.stderr_output);
@@ -435,7 +419,7 @@ impl Interpreter {
         // `exit` leaves in rakudo; `my $x = exit 1` keeps going
         // and yields the hook's value. This leaves in every position.
         if let Some(hook) = self.env.get("&*EXIT").cloned()
-            && Self::is_exit_hook_callable(&hook)
+            && is_exit_hook_callable(&hook)
         {
             self.call_sub_value(hook, vec![Value::int(code)])?;
             return self.builtin_leave(&[]);
@@ -469,70 +453,11 @@ impl Interpreter {
             // belong to the main program's interpreter, so a worker hands its
             // `exit` over to it (ADR-11617) instead of returning.
             if self.io.output_sink().is_thread_clone {
-                self.exit_from_worker(code);
+                self.io.exit_from_worker(code);
             }
         }
     }
 
-    /// End the process from a worker thread with status `code` (ADR-11617).
-    /// The worker's buffered output is written first, since it came first; then
-    /// the main program's interpreter is asked to adopt the `exit` — unwind,
-    /// run END, exit with `code`. The main thread may be stuck in a long native
-    /// computation that never polls (`start { sleep 2; exit }; EVAL 'say
-    /// 1.0000001 ** 10**8'`, A01-limits/overflow.t), so if nobody adopts the
-    /// `exit` within `exit_handover::GRACE` the worker ends the process itself,
-    /// without END, as it did before the handover existed.
-    // Cost: O(o), o = this thread's buffered output, plus the wait.
-    pub(crate) fn exit_from_worker(&mut self, code: i64) -> ! {
-        use std::io::Write;
-        let (out, err, shared_out, shared_err) = {
-            let mut sink = self.io.output_sink_mut();
-            (
-                std::mem::take(&mut sink.output),
-                std::mem::take(&mut sink.stderr_output),
-                sink.shared_thread_output.clone(),
-                sink.shared_thread_stderr.clone(),
-            )
-        };
-        // Taken, not copied: the main thread drains the shared buffers again
-        // in `finish` once it adopts the `exit`.
-        let mut stdout = std::io::stdout();
-        if let Some(so) = shared_out {
-            let _ = stdout.write_all(std::mem::take(&mut *so.lock().unwrap()).as_bytes());
-        }
-        let _ = stdout.write_all(out.as_bytes());
-        let _ = stdout.flush();
-        let mut stderr_h = std::io::stderr();
-        if let Some(se) = shared_err {
-            let _ = stderr_h.write_all(std::mem::take(&mut *se.lock().unwrap()).as_bytes());
-        }
-        let _ = stderr_h.write_all(err.as_bytes());
-        let _ = stderr_h.flush();
-        // The browser build runs `start` blocks on its one thread: there is no
-        // main thread to wait for.
-        #[cfg(target_arch = "wasm32")]
-        crate::native_exit_gate::exit_process(code as i32);
-        #[cfg(not(target_arch = "wasm32"))]
-        match crate::exit_handover::request(code) {
-            crate::exit_handover::Request::Made => {
-                // Quiescent while waiting and parked: the main thread may
-                // need a stop-the-world collection on its way to END.
-                let adopted = crate::gc::block_quiescent(|| {
-                    crate::exit_handover::await_adoption(crate::exit_handover::GRACE)
-                });
-                if !adopted {
-                    crate::native_exit_gate::exit_process(code as i32);
-                }
-                crate::gc::block_quiescent(|| crate::exit_handover::park_forever())
-            }
-            // An earlier `exit` owns the status; the main thread (or that
-            // worker's fallback) ends the process.
-            crate::exit_handover::Request::AlreadyExiting => {
-                crate::gc::block_quiescent(|| crate::exit_handover::park_forever())
-            }
-            crate::exit_handover::Request::Closed => crate::native_exit_gate::exit_process(code as i32),
-        }
-    }
 
     pub(super) fn builtin_warn(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let mut message = String::new();
@@ -668,28 +593,11 @@ impl Interpreter {
         self.try_control_inline(message).map(|_| resume)
     }
 
-    pub(super) fn make_stub_exception(message: String) -> Value {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message));
-        Value::make_instance(Symbol::intern("X::StubCode"), attrs)
-    }
 
-    /// The message of a stub operator: its arguments joined, or
-    /// `ast::stub::DEFAULT_MESSAGE` when the source wrote none.
-    fn stub_message(args: &[Value]) -> String {
-        if args.is_empty() {
-            return crate::ast::stub::DEFAULT_MESSAGE.to_string();
-        }
-        let mut message = String::new();
-        for arg in args {
-            message.push_str(&arg.to_string_value());
-        }
-        message
-    }
 
     // Cost: O(m), m = length of the message.
     pub(super) fn builtin_stub_die_signal(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let ex = Self::make_stub_exception(Self::stub_message(args));
+        let ex = make_stub_exception(stub_message(args));
         // Raku's `...` uses `fail` semantics: the stub returns a Failure to
         // its direct caller rather than throwing immediately.  At the top
         // level (or when sunk outside a sub boundary) the Failure propagates
@@ -700,7 +608,7 @@ impl Interpreter {
     /// `!!!`: unlike `...`, the stub dies at once instead of failing.
     // Cost: O(m), m = length of the message.
     pub(super) fn builtin_stub_fatal(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let ex = Self::make_stub_exception(Self::stub_message(args));
+        let ex = make_stub_exception(stub_message(args));
         Err(self.runtime_error_from_die_value(&ex, crate::ast::stub::DEFAULT_MESSAGE, false))
     }
 
@@ -724,7 +632,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_stub_warn(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let message = Self::stub_message(args);
+        let message = stub_message(args);
         // Resolve inline (like `builtin_warn`) rather than returning a bare
         // `warn_signal` error: `???` now parses at list-prefix precedence
         // (#9780) and can appear as the left operand of `or`/`andthen`/...,
@@ -853,5 +761,104 @@ impl Interpreter {
             results.push(apply_hyper_prefix(self, &routine, item)?);
         }
         Ok(Value::array(results))
+    }
+}
+
+pub(super) fn leave_return_value(args: &[Value]) -> Option<Value> {
+    match args {
+        [] => None,
+        [single] => Some(single.clone()),
+        _ => Some(Value::slip_arc(std::sync::Arc::new(args.to_vec()))),
+    }
+}
+
+/// Whether a `&*EXIT` slot actually holds something `exit` can invoke. A
+/// declared-but-unassigned `my &*EXIT;` holds the `Callable` type object,
+/// which must NOT swallow the exit.
+fn is_exit_hook_callable(v: &Value) -> bool {
+    matches!(
+        v.view(),
+        ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::WeakSub(_)
+    )
+}
+
+pub(super) fn make_stub_exception(message: String) -> Value {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message));
+    Value::make_instance(Symbol::intern("X::StubCode"), attrs)
+}
+
+/// The message of a stub operator: its arguments joined, or
+/// `ast::stub::DEFAULT_MESSAGE` when the source wrote none.
+fn stub_message(args: &[Value]) -> String {
+    if args.is_empty() {
+        return crate::ast::stub::DEFAULT_MESSAGE.to_string();
+    }
+    let mut message = String::new();
+    for arg in args {
+        message.push_str(&arg.to_string_value());
+    }
+    message
+}
+
+impl crate::runtime::io_state::IoState {
+    /// End the process from a worker thread with status `code` (ADR-11617).
+    /// The worker's buffered output is written first, since it came first; then
+    /// the main program's interpreter is asked to adopt the `exit` — unwind,
+    /// run END, exit with `code`. The main thread may be stuck in a long native
+    /// computation that never polls (`start { sleep 2; exit }; EVAL 'say
+    /// 1.0000001 ** 10**8'`, A01-limits/overflow.t), so if nobody adopts the
+    /// `exit` within `exit_handover::GRACE` the worker ends the process itself,
+    /// without END, as it did before the handover existed.
+    // Cost: O(o), o = this thread's buffered output, plus the wait.
+    pub(crate) fn exit_from_worker(&mut self, code: i64) -> ! {
+        use std::io::Write;
+        let (out, err, shared_out, shared_err) = {
+            let mut sink = self.output_sink_mut();
+            (
+                std::mem::take(&mut sink.output),
+                std::mem::take(&mut sink.stderr_output),
+                sink.shared_thread_output.clone(),
+                sink.shared_thread_stderr.clone(),
+            )
+        };
+        // Taken, not copied: the main thread drains the shared buffers again
+        // in `finish` once it adopts the `exit`.
+        let mut stdout = std::io::stdout();
+        if let Some(so) = shared_out {
+            let _ = stdout.write_all(std::mem::take(&mut *so.lock().unwrap()).as_bytes());
+        }
+        let _ = stdout.write_all(out.as_bytes());
+        let _ = stdout.flush();
+        let mut stderr_h = std::io::stderr();
+        if let Some(se) = shared_err {
+            let _ = stderr_h.write_all(std::mem::take(&mut *se.lock().unwrap()).as_bytes());
+        }
+        let _ = stderr_h.write_all(err.as_bytes());
+        let _ = stderr_h.flush();
+        // The browser build runs `start` blocks on its one thread: there is no
+        // main thread to wait for.
+        #[cfg(target_arch = "wasm32")]
+        crate::native_exit_gate::exit_process(code as i32);
+        #[cfg(not(target_arch = "wasm32"))]
+        match crate::exit_handover::request(code) {
+            crate::exit_handover::Request::Made => {
+                // Quiescent while waiting and parked: the main thread may
+                // need a stop-the-world collection on its way to END.
+                let adopted = crate::gc::block_quiescent(|| {
+                    crate::exit_handover::await_adoption(crate::exit_handover::GRACE)
+                });
+                if !adopted {
+                    crate::native_exit_gate::exit_process(code as i32);
+                }
+                crate::gc::block_quiescent(|| crate::exit_handover::park_forever())
+            }
+            // An earlier `exit` owns the status; the main thread (or that
+            // worker's fallback) ends the process.
+            crate::exit_handover::Request::AlreadyExiting => {
+                crate::gc::block_quiescent(|| crate::exit_handover::park_forever())
+            }
+            crate::exit_handover::Request::Closed => crate::native_exit_gate::exit_process(code as i32),
+        }
     }
 }

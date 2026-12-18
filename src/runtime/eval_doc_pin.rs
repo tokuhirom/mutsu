@@ -40,7 +40,7 @@ impl Interpreter {
                 continue;
             }
             let id = data.id;
-            pinned.push((id, Self::make_pod_declarator(&doc.doc, routine.clone())));
+            pinned.push((id, crate::runtime::methods_introspect::make_pod_declarator(&doc.doc, routine.clone())));
         }
         pinned
     }

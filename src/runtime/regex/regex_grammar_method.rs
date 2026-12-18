@@ -33,8 +33,8 @@ impl Interpreter {
         {
             return Ok(None);
         }
-        let cursor_position = Self::cursor_call_position(target)
-            .or_else(|| Self::subrule_invocant_position(target));
+        let cursor_position = crate::runtime::regex::regex_cursor::cursor_call_position(target)
+            .or_else(|| crate::runtime::regex::regex_cursor::subrule_invocant_position(target));
         let subject = match &cursor_position {
             Some((orig, _, _)) => Value::str(orig.clone()),
             None => Value::str_from(""),
@@ -67,38 +67,6 @@ impl Interpreter {
         Ok(Some(result))
     }
 
-    /// Capture the Match returned by a plain grammar method. A method
-    /// delegating to its own rule still files the rule's captures so its
-    /// action fires under the delegated rule name (#17179).
-    // Cost: O(1) apart from looking up the delegated rule's saved captures.
-    pub(super) fn grammar_method_captures(
-        pos: usize,
-        end: usize,
-        returned_match: Option<Value>,
-    ) -> RegexCaptures {
-        let ast = returned_match.as_ref().and_then(Value::match_ast);
-        if let Some(rule) = super::regex_token_method::last_token_delegate_for(pos, end) {
-            let mut inner =
-                super::regex_token_method::take_delegate_caps(&rule, pos, end).unwrap_or_default();
-            if ast.is_some() {
-                inner.ast = ast;
-            }
-            inner.set_action_name(Some(Symbol::intern(&rule)));
-            return inner;
-        }
-
-        // A separate match returned by the method has its own capture tree
-        // and actions. The empty name suppresses the caller's method action.
-        let mut inner = RegexCaptures {
-            ast,
-            ..RegexCaptures::default()
-        };
-        inner.set_action_name(Some(Symbol::intern("")));
-        if returned_match.is_some() {
-            inner.rare_mut().returned_match = returned_match;
-        }
-        inner
-    }
 
     /// Call the grammar method `name` of `pkg` on `invocant` (the cursor of the
     /// rule invocation making the call) at `pos` of `chars`, with `args`. The
@@ -238,4 +206,37 @@ impl Interpreter {
         };
         (end <= chars.len()).then(|| (end, v.is_match_instance().then_some(v)))
     }
+}
+
+/// Capture the Match returned by a plain grammar method. A method
+/// delegating to its own rule still files the rule's captures so its
+/// action fires under the delegated rule name (#17179).
+// Cost: O(1) apart from looking up the delegated rule's saved captures.
+pub(super) fn grammar_method_captures(
+    pos: usize,
+    end: usize,
+    returned_match: Option<Value>,
+) -> RegexCaptures {
+    let ast = returned_match.as_ref().and_then(Value::match_ast);
+    if let Some(rule) = super::regex_token_method::last_token_delegate_for(pos, end) {
+        let mut inner =
+            super::regex_token_method::take_delegate_caps(&rule, pos, end).unwrap_or_default();
+        if ast.is_some() {
+            inner.ast = ast;
+        }
+        inner.set_action_name(Some(Symbol::intern(&rule)));
+        return inner;
+    }
+
+    // A separate match returned by the method has its own capture tree
+    // and actions. The empty name suppresses the caller's method action.
+    let mut inner = RegexCaptures {
+        ast,
+        ..RegexCaptures::default()
+    };
+    inner.set_action_name(Some(Symbol::intern("")));
+    if returned_match.is_some() {
+        inner.rare_mut().returned_match = returned_match;
+    }
+    inner
 }

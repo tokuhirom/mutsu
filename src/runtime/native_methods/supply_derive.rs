@@ -122,7 +122,7 @@ impl Interpreter {
         mode: TransformMode,
         callable: Value,
     ) -> Value {
-        Self::make_on_demand_derived_supply_named(source, mode_name(mode), callable)
+        make_on_demand_derived_supply_named(source, mode_name(mode), callable)
     }
 
     /// The derived on-demand Supply for `source.head(count)`, where `source`
@@ -130,7 +130,7 @@ impl Interpreter {
     /// the first `count` values on, then signals done.
     // Cost: O(1).
     pub(in crate::runtime) fn make_on_demand_head_supply(source: Value, count: usize) -> Value {
-        Self::make_on_demand_derived_supply_named(source, "head", Value::int(count as i64))
+        make_on_demand_derived_supply_named(source, "head", Value::int(count as i64))
     }
 
     /// The derived on-demand Supply for `source.reduce(callable)`: per tap of
@@ -138,7 +138,7 @@ impl Interpreter {
     /// (Nil for an empty source) when the source is done.
     // Cost: O(1).
     pub(in crate::runtime) fn make_on_demand_reduce_supply(source: Value, callable: Value) -> Value {
-        Self::make_on_demand_derived_supply_named(source, "reduce", callable)
+        make_on_demand_derived_supply_named(source, "reduce", callable)
     }
 
     /// The derived on-demand Supply for `source.lines(:chomp)`, where
@@ -149,7 +149,7 @@ impl Interpreter {
     /// produced nothing (TAP's `parse-stream` over a file's contents).
     // Cost: O(1).
     pub(in crate::runtime) fn make_on_demand_lines_supply(source: Value, chomp: bool) -> Value {
-        Self::make_on_demand_derived_supply_named(source, "lines", Value::truth(chomp))
+        make_on_demand_derived_supply_named(source, "lines", Value::truth(chomp))
     }
 
     /// The attribute marking a derived Supply as a per-tap recipe over a live
@@ -191,29 +191,6 @@ impl Interpreter {
         Value::make_instance(Symbol::intern("Supply"), attrs)
     }
 
-    pub(super) fn make_on_demand_derived_supply_named(source: Value, mode: &str, callable: Value) -> Value {
-        let mut producer_attrs = HashMap::new();
-        producer_attrs.insert("source".to_string(), source.clone());
-        producer_attrs.insert("mode".to_string(), Value::str(mode.to_string()));
-        producer_attrs.insert("callable".to_string(), callable.clone());
-        let producer = native_method_shim(
-            Value::make_instance(Symbol::intern(CLASS), producer_attrs),
-            "__mutsu_derive_start",
-            true,
-        );
-        let mut attrs = HashMap::new();
-        attrs.insert("values".to_string(), Value::array(Vec::new()));
-        attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        attrs.insert("live".to_string(), Value::FALSE);
-        attrs.insert("on_demand_callback".to_string(), producer);
-        attrs.insert("derived_on_demand".to_string(), Value::TRUE);
-        // Kept so the react drive loop can run a stage over a `Proc::Async`
-        // channel on its own thread (see `wrap_proc_derived_stages`).
-        attrs.insert("derive_source".to_string(), source);
-        attrs.insert("derive_mode".to_string(), Value::str(mode.to_string()));
-        attrs.insert("derive_callable".to_string(), callable);
-        Value::make_instance(Symbol::intern("Supply"), attrs)
-    }
 
     /// Whether an `on_demand_callback` is a `supply { }` block body (which the
     /// parser lowers to `Supply.on-demand(-> $__mutsu_supply_emitter_N { … })`)
@@ -394,7 +371,7 @@ impl Interpreter {
                 let out = match applied {
                     Ok(out) => out,
                     Err(err) => {
-                        let reason = Self::supply_stage_quit_reason(err)?;
+                        let reason = crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(err)?;
                         self.call_method_with_values(emitter.clone(), "quit", vec![reason])?;
                         self.release_derive_source(&emitter)?;
                         return Ok(Value::NIL);
@@ -634,6 +611,30 @@ impl Interpreter {
         }
         Ok(Value::NIL)
     }
+}
+
+pub(super) fn make_on_demand_derived_supply_named(source: Value, mode: &str, callable: Value) -> Value {
+    let mut producer_attrs = HashMap::new();
+    producer_attrs.insert("source".to_string(), source.clone());
+    producer_attrs.insert("mode".to_string(), Value::str(mode.to_string()));
+    producer_attrs.insert("callable".to_string(), callable.clone());
+    let producer = native_method_shim(
+        Value::make_instance(Symbol::intern(CLASS), producer_attrs),
+        "__mutsu_derive_start",
+        true,
+    );
+    let mut attrs = HashMap::new();
+    attrs.insert("values".to_string(), Value::array(Vec::new()));
+    attrs.insert("taps".to_string(), Value::array(Vec::new()));
+    attrs.insert("live".to_string(), Value::FALSE);
+    attrs.insert("on_demand_callback".to_string(), producer);
+    attrs.insert("derived_on_demand".to_string(), Value::TRUE);
+    // Kept so the react drive loop can run a stage over a `Proc::Async`
+    // channel on its own thread (see `wrap_proc_derived_stages`).
+    attrs.insert("derive_source".to_string(), source);
+    attrs.insert("derive_mode".to_string(), Value::str(mode.to_string()));
+    attrs.insert("derive_callable".to_string(), callable);
+    Value::make_instance(Symbol::intern("Supply"), attrs)
 }
 
 fn mode_name(mode: TransformMode) -> &'static str {

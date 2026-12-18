@@ -72,51 +72,52 @@ class GLOBAL::Hash::Ordered is Hash {
 }
 "#;
 
-impl Interpreter {
-    /// Prepend [`HASH_ORDERED_PRELUDE`] to a program (or module) that names
-    /// `Hash::Ordered`. Skipped when the compunit declares its own package of
-    /// that name, or `use`s/`need`s the zef distribution of that name (rakudo
-    /// has the core type and the module side by side; the module's
-    /// `role Hash::Ordered` is what such a compunit means, and a class injected
-    /// over it, or again over the role an earlier compunit loaded, is a
-    /// redeclaration -- BSON::Simple). Parsed once and cached.
-    // Cost: O(n) in the source scan, n = source bytes; the parse is once per process.
-    pub(super) fn inject_hash_ordered_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-        if !source.contains_name("Hash::Ordered")
-            || source.contains_name("use Hash::Ordered")
-            || source.contains_name("need Hash::Ordered")
-            || source.contains_name("class Hash::Ordered")
-            || source.contains_name("role Hash::Ordered")
-            || source.contains_name("module Hash::Ordered")
-            || source.contains_name("package Hash::Ordered")
-        {
-            return;
-        }
-        use std::sync::OnceLock;
-        static HASH_ORDERED_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
-        let prelude = HASH_ORDERED_STMTS.get_or_init(|| {
-            let mut stmts =
-                crate::runtime::prelude_source::parse_prelude_source(HASH_ORDERED_PRELUDE)
-                    .map(|(s, _)| s)
-                    .unwrap_or_default();
-            // The class is a stand-in for rakudo's setting type: marked so
-            // its registration yields to a same-named role a loaded module
-            // declared (`prelude_stand_in_is_shadowed`).
-            for stmt in &mut stmts {
-                if let Stmt::ClassDecl { custom_traits, .. } = stmt {
-                    custom_traits.push((crate::runtime::PRELUDE_SUB_TRAIT.to_string(), None));
-                }
-            }
-            stmts
-        });
-        if prelude.is_empty() {
-            return;
-        }
-        let mut combined = prelude.clone();
-        combined.append(stmts);
-        *stmts = combined;
-    }
 
+/// Prepend [`HASH_ORDERED_PRELUDE`] to a program (or module) that names
+/// `Hash::Ordered`. Skipped when the compunit declares its own package of
+/// that name, or `use`s/`need`s the zef distribution of that name (rakudo
+/// has the core type and the module side by side; the module's
+/// `role Hash::Ordered` is what such a compunit means, and a class injected
+/// over it, or again over the role an earlier compunit loaded, is a
+/// redeclaration -- BSON::Simple). Parsed once and cached.
+// Cost: O(n) in the source scan, n = source bytes; the parse is once per process.
+pub(super) fn inject_hash_ordered_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
+    if !source.contains_name("Hash::Ordered")
+        || source.contains_name("use Hash::Ordered")
+        || source.contains_name("need Hash::Ordered")
+        || source.contains_name("class Hash::Ordered")
+        || source.contains_name("role Hash::Ordered")
+        || source.contains_name("module Hash::Ordered")
+        || source.contains_name("package Hash::Ordered")
+    {
+        return;
+    }
+    use std::sync::OnceLock;
+    static HASH_ORDERED_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+    let prelude = HASH_ORDERED_STMTS.get_or_init(|| {
+        let mut stmts =
+            crate::runtime::prelude_source::parse_prelude_source(HASH_ORDERED_PRELUDE)
+                .map(|(s, _)| s)
+                .unwrap_or_default();
+        // The class is a stand-in for rakudo's setting type: marked so
+        // its registration yields to a same-named role a loaded module
+        // declared (`prelude_stand_in_is_shadowed`).
+        for stmt in &mut stmts {
+            if let Stmt::ClassDecl { custom_traits, .. } = stmt {
+                custom_traits.push((crate::runtime::PRELUDE_SUB_TRAIT.to_string(), None));
+            }
+        }
+        stmts
+    });
+    if prelude.is_empty() {
+        return;
+    }
+    let mut combined = prelude.clone();
+    combined.append(stmts);
+    *stmts = combined;
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Whether the prelude's stand-in class `name` must not be declared
     /// because a loaded module already declared a role of that name (the
     /// distribution `Hash::Ordered` reached through another module, which the

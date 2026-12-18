@@ -6,33 +6,7 @@ use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// Whether `owner` is a role this mixin composes (`__mutsu_role__<owner>`).
-    // Cost: O(1), one hash probe.
-    fn mixin_composes_role(mixins: &crate::value::MixinOverrides, owner: &str) -> bool {
-        mixins
-            .get(MetaNs::Role.str_key_for_str(owner))
-            .is_some_and(Value::truthy)
-    }
 
-    /// The sigil of the attribute `name` a mixed-in role declares.
-    // Cost: O(r * a), r = roles mixed in, a = attributes each declares.
-    pub(super) fn mixin_role_attribute_sigil(
-        &self,
-        mixins: &crate::value::MixinOverrides,
-        name: &str,
-    ) -> Option<char> {
-        mixins
-            .iter()
-            .filter_map(|(key, _)| key.strip_prefix("__mutsu_role__"))
-            .find_map(|role| {
-                self.registry().roles.get(role).and_then(|def| {
-                    def.attributes
-                        .iter()
-                        .find(|attr| attr.name == name)
-                        .map(|attr| attr.sigil)
-                })
-            })
-    }
 
     /// The candidates behind a role method of a mixin whose inner value is an
     /// instance of `base_class`, after the base class's own candidates
@@ -55,11 +29,11 @@ impl Interpreter {
         let mut remaining: Vec<super::DeferralEntry> = ranked
             .into_iter()
             .filter(|(owner, def)| {
-                !Self::mixin_composes_role(mixins, &owner.resolve())
+                !mixin_composes_role(mixins, &owner.resolve())
                     && !def
                         .role_origin
                         .as_deref()
-                        .is_some_and(|role| Self::mixin_composes_role(mixins, role))
+                        .is_some_and(|role| mixin_composes_role(mixins, role))
             })
             .map(|(owner, def)| super::DeferralEntry::Candidate {
                 owner,
@@ -80,5 +54,35 @@ impl Interpreter {
             });
         }
         remaining
+    }
+}
+
+/// Whether `owner` is a role this mixin composes (`__mutsu_role__<owner>`).
+// Cost: O(1), one hash probe.
+fn mixin_composes_role(mixins: &crate::value::MixinOverrides, owner: &str) -> bool {
+    mixins
+        .get(MetaNs::Role.str_key_for_str(owner))
+        .is_some_and(Value::truthy)
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The sigil of the attribute `name` a mixed-in role declares.
+    // Cost: O(r * a), r = roles mixed in, a = attributes each declares.
+    pub(super) fn mixin_role_attribute_sigil(
+        &self,
+        mixins: &crate::value::MixinOverrides,
+        name: &str,
+    ) -> Option<char> {
+        mixins
+            .iter()
+            .filter_map(|(key, _)| key.strip_prefix("__mutsu_role__"))
+            .find_map(|role| {
+                self.registry().roles.get(role).and_then(|def| {
+                    def.attributes
+                        .iter()
+                        .find(|attr| attr.name == name)
+                        .map(|attr| attr.sigil)
+                })
+            })
     }
 }

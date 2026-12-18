@@ -5,168 +5,8 @@ use super::methods_signature_errors::{
 use super::*;
 
 impl Interpreter {
-    // Cost: O(a + d), a = arguments, d = shape dimensions.
-    pub(super) fn shaped_dims_from_new_args(
-        &self,
-        args: &[Value],
-    ) -> Result<Option<Vec<usize>>, RuntimeError> {
-        let shape_val = match args.iter().find_map(|arg| match arg.view() {
-            ValueView::Pair(name, value) if name == "shape" => Some(value.deref_container()),
-            _ => None,
-        }) {
-            Some(v) => v,
-            None => return Ok(None),
-        };
-        let dims_vals = if let Some(items) = shape_val.as_list_items() {
-            items.to_vec()
-        } else {
-            match shape_val.view() {
-                ValueView::Int(i) => vec![Value::int(i)],
-                ValueView::BigInt(n) => vec![Value::bigint_arc(n.clone())],
-                // A non-integer numeric shape (`my @a[2.5]`) coerces toward Int
-                // in the per-dimension loop below (raku: `my Int @a[2.5]` is a
-                // 2-element array).
-                ValueView::Num(_) | ValueView::Rat(_, _) => vec![shape_val.clone()],
-                ValueView::Package(name) => {
-                    // Enum type as shape: use the number of enum variants
-                    if let Some(variants) = self.registry().enum_types.get(&name.resolve()) {
-                        vec![Value::int(variants.len() as i64)]
-                    } else if name == crate::sym!("Bool") {
-                        // Bool is a builtin enum with 2 values (False, True)
-                        vec![Value::int(2)]
-                    } else {
-                        return Ok(None);
-                    }
-                }
-                // An enum VALUE (`my @a[Deuce]`) is its numeric value; only the
-                // enum TYPE object above counts its variants.
-                ValueView::Enum { value, .. } => vec![Value::int(value.as_i64())],
-                _ => return Ok(None),
-            }
-        };
-        let mut dims = Vec::with_capacity(dims_vals.len());
-        for dim in &dims_vals {
-            // A shape dimension sourced from a scalar variable (`my int
-            // @m[$r; $c]`) arrives as a shared `ContainerRef` cell now that a
-            // List `(...)` aliases its scalar-var elements; deref to the held
-            // integer so the dimension is recognized (otherwise the whole
-            // `shape => [...]` Pair falls through to being a stray array element
-            // and native-array element type-checking dies "Cannot unbox a Pair").
-            let dim = dim.deref_container();
-            let n = match dim.view() {
-                ValueView::Int(i) if i > 0 => i as usize,
-                ValueView::Int(i) => {
-                    return Err(RuntimeError::illegal_dimension_in_shape(i));
-                }
-                ValueView::Num(f) if f > 0.0 => f as usize,
-                ValueView::Num(f) => {
-                    return Err(RuntimeError::illegal_dimension_in_shape(f as i64));
-                }
-                // A rational shape truncates toward Int (`2.5` -> 2), matching
-                // raku's `my Int @a[2.5]` -> a 2-element array.
-                ValueView::Rat(n, d) if d != 0 && n / d > 0 => (n / d) as usize,
-                ValueView::Rat(n, d) => {
-                    return Err(RuntimeError::illegal_dimension_in_shape(if d != 0 {
-                        n / d
-                    } else {
-                        0
-                    }));
-                }
-                // A dimension that overflows i64 (parsed as a BigInt) is always
-                // illegal: either negative, or far too large to allocate.
-                ValueView::BigInt(n) => {
-                    return Err(RuntimeError::illegal_dimension_in_shape_bigint(n.as_ref()));
-                }
-                ValueView::Package(name) => {
-                    if let Some(variants) = self.registry().enum_types.get(&name.resolve()) {
-                        variants.len()
-                    } else if name == crate::sym!("Bool") {
-                        2
-                    } else {
-                        return Ok(None);
-                    }
-                }
-                ValueView::Enum { value, .. } => match value.as_i64() {
-                    i if i > 0 => i as usize,
-                    i => return Err(RuntimeError::illegal_dimension_in_shape(i)),
-                },
-                _ => return Ok(None),
-            };
-            dims.push(n);
-        }
-        if dims.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(dims))
-        }
-    }
 
-    /// Build a (possibly multidimensional) shaped array of the given dims, every
-    /// unset cell holding `seed`. Each dimension allocates `dims[i]` slots via
-    /// a fallible reservation, so an absurd declared shape
-    /// (`my @a[1e15]` = `Array.new(:shape(1e15))`) yields a catchable `X::`
-    /// instead of an uncatchable `handle_alloc_error` abort. (raku aborts with
-    /// a MoarVM panic on the same input.) A native element type seeds the
-    /// numeric/string zero (`array[int].new(:shape(5))` is five real `0`s, so
-    /// every slot `:exists`), a boxed one the type object (which stays a hole
-    /// until written).
-    pub(super) fn make_shaped_array_seeded(
-        dims: &[usize],
-        seed: &Value,
-    ) -> Result<Value, RuntimeError> {
-        if dims.is_empty() {
-            return Ok(Value::NIL);
-        }
-        let len = dims[0];
-        if dims.len() == 1 {
-            let mut items = Vec::new();
-            Self::autoviv_resize(&mut items, len, seed.clone())?;
-            // Every leaf slot starts *unassigned*: `my @a[3]; @a[0]:exists` is
-            // False in raku until something is written there, and the embedded
-            // `initialized` set is what tells a gap marker from a real `Any`.
-            let value = Value::shaped_array_unassigned(items);
-            crate::runtime::utils::mark_shaped_array(&value, Some(dims));
-            return Ok(value);
-        }
-        let mut items = Vec::new();
-        items.try_reserve(len).map_err(|_| {
-            RuntimeError::new(format!(
-                "Cannot allocate shaped array of {len} elements: memory allocation failed"
-            ))
-        })?;
-        // Each row must be a DISTINCT container (fresh backing `Gc` per row):
-        // element writes mutate through the shared node (container identity
-        // §3), so rows cloned from one child would all observe each other's
-        // writes (`@md[0;0] = v` would set `[1;0]` too).
-        for _ in 0..len {
-            let mut child = Self::make_shaped_array_seeded(&dims[1..], seed)?;
-            crate::runtime::utils::mark_shaped_array(&child, Some(&dims[1..]));
-            crate::value::shaped_array::mark_row_view(&mut child);
-            items.push(child);
-        }
-        let value = Value::shaped_array(items);
-        crate::runtime::utils::mark_shaped_array(&value, Some(dims));
-        Ok(value)
-    }
 
-    pub(super) fn infer_array_shape(value: &Value) -> Option<Vec<usize>> {
-        if let Some(shape) = crate::runtime::utils::shaped_array_shape(value) {
-            return Some(shape);
-        }
-        let ValueView::Array(items, ..) = value.view() else {
-            return None;
-        };
-        let mut shape = vec![items.len()];
-        let mut current = items.first().cloned();
-        while let Some(cur) = current {
-            let ValueView::Array(inner, ..) = cur.view() else {
-                break;
-            };
-            shape.push(inner.len());
-            current = inner.first().cloned();
-        }
-        Some(shape)
-    }
 
     /// Split `Base[Arg, ...]` into its base name and argument spellings, or
     /// `None` when `name` is not a single parameterisation.
@@ -324,8 +164,8 @@ impl Interpreter {
             // If the method is defined but no multi candidate matched,
             // produce a dispatch error.
             let own_class = class_name.resolve();
-            let method_exists = self.class_mro(&own_class).iter().any(|cn| {
-                self.registry()
+            let method_exists = self.types.class_mro(&own_class).iter().any(|cn| {
+                self.types.registry()
                     .user_method_overloads(cn.as_str(), method)
                     .is_some_and(|ovs| {
                         // A submethod on an ancestor class is not visible to
@@ -351,7 +191,7 @@ impl Interpreter {
             && !method.starts_with('!')
         {
             let class_name = name.resolve();
-            if self.registry().classes.contains_key(class_name.as_str()) {
+            if self.types.registry().classes.contains_key(class_name.as_str()) {
                 let (candidates, any_failed) =
                     self.resolve_methods_per_mro_level(&class_name, method, &args)?;
                 if !candidates.is_empty() {
@@ -375,8 +215,8 @@ impl Interpreter {
                 }
                 // Method is defined somewhere in the MRO but no multi candidate
                 // matched: raise a dispatch error, mirroring the Instance path.
-                let method_exists = self.class_mro(&class_name).iter().any(|cn| {
-                    self.registry()
+                let method_exists = self.types.class_mro(&class_name).iter().any(|cn| {
+                    self.types.registry()
                         .user_method_overloads(cn.as_str(), method)
                         .is_some_and(|ovs| {
                             let is_ancestor = cn.as_str() != class_name.as_str();
@@ -413,5 +253,170 @@ impl Interpreter {
                 kind,
             ),
         );
+    }
+}
+
+/// Build a (possibly multidimensional) shaped array of the given dims, every
+/// unset cell holding `seed`. Each dimension allocates `dims[i]` slots via
+/// a fallible reservation, so an absurd declared shape
+/// (`my @a[1e15]` = `Array.new(:shape(1e15))`) yields a catchable `X::`
+/// instead of an uncatchable `handle_alloc_error` abort. (raku aborts with
+/// a MoarVM panic on the same input.) A native element type seeds the
+/// numeric/string zero (`array[int].new(:shape(5))` is five real `0`s, so
+/// every slot `:exists`), a boxed one the type object (which stays a hole
+/// until written).
+pub(super) fn make_shaped_array_seeded(
+    dims: &[usize],
+    seed: &Value,
+) -> Result<Value, RuntimeError> {
+    if dims.is_empty() {
+        return Ok(Value::NIL);
+    }
+    let len = dims[0];
+    if dims.len() == 1 {
+        let mut items = Vec::new();
+        crate::runtime::Interpreter::autoviv_resize(&mut items, len, seed.clone())?;
+        // Every leaf slot starts *unassigned*: `my @a[3]; @a[0]:exists` is
+        // False in raku until something is written there, and the embedded
+        // `initialized` set is what tells a gap marker from a real `Any`.
+        let value = Value::shaped_array_unassigned(items);
+        crate::runtime::utils::mark_shaped_array(&value, Some(dims));
+        return Ok(value);
+    }
+    let mut items = Vec::new();
+    items.try_reserve(len).map_err(|_| {
+        RuntimeError::new(format!(
+            "Cannot allocate shaped array of {len} elements: memory allocation failed"
+        ))
+    })?;
+    // Each row must be a DISTINCT container (fresh backing `Gc` per row):
+    // element writes mutate through the shared node (container identity
+    // §3), so rows cloned from one child would all observe each other's
+    // writes (`@md[0;0] = v` would set `[1;0]` too).
+    for _ in 0..len {
+        let mut child = make_shaped_array_seeded(&dims[1..], seed)?;
+        crate::runtime::utils::mark_shaped_array(&child, Some(&dims[1..]));
+        crate::value::shaped_array::mark_row_view(&mut child);
+        items.push(child);
+    }
+    let value = Value::shaped_array(items);
+    crate::runtime::utils::mark_shaped_array(&value, Some(dims));
+    Ok(value)
+}
+
+pub(super) fn infer_array_shape(value: &Value) -> Option<Vec<usize>> {
+    if let Some(shape) = crate::runtime::utils::shaped_array_shape(value) {
+        return Some(shape);
+    }
+    let ValueView::Array(items, ..) = value.view() else {
+        return None;
+    };
+    let mut shape = vec![items.len()];
+    let mut current = items.first().cloned();
+    while let Some(cur) = current {
+        let ValueView::Array(inner, ..) = cur.view() else {
+            break;
+        };
+        shape.push(inner.len());
+        current = inner.first().cloned();
+    }
+    Some(shape)
+}
+
+impl crate::runtime::type_state::TypeState {
+    // Cost: O(a + d), a = arguments, d = shape dimensions.
+    pub(super) fn shaped_dims_from_new_args(
+        &self,
+        args: &[Value],
+    ) -> Result<Option<Vec<usize>>, RuntimeError> {
+        let shape_val = match args.iter().find_map(|arg| match arg.view() {
+            ValueView::Pair(name, value) if name == "shape" => Some(value.deref_container()),
+            _ => None,
+        }) {
+            Some(v) => v,
+            None => return Ok(None),
+        };
+        let dims_vals = if let Some(items) = shape_val.as_list_items() {
+            items.to_vec()
+        } else {
+            match shape_val.view() {
+                ValueView::Int(i) => vec![Value::int(i)],
+                ValueView::BigInt(n) => vec![Value::bigint_arc(n.clone())],
+                // A non-integer numeric shape (`my @a[2.5]`) coerces toward Int
+                // in the per-dimension loop below (raku: `my Int @a[2.5]` is a
+                // 2-element array).
+                ValueView::Num(_) | ValueView::Rat(_, _) => vec![shape_val.clone()],
+                ValueView::Package(name) => {
+                    // Enum type as shape: use the number of enum variants
+                    if let Some(variants) = self.registry().enum_types.get(&name.resolve()) {
+                        vec![Value::int(variants.len() as i64)]
+                    } else if name == crate::sym!("Bool") {
+                        // Bool is a builtin enum with 2 values (False, True)
+                        vec![Value::int(2)]
+                    } else {
+                        return Ok(None);
+                    }
+                }
+                // An enum VALUE (`my @a[Deuce]`) is its numeric value; only the
+                // enum TYPE object above counts its variants.
+                ValueView::Enum { value, .. } => vec![Value::int(value.as_i64())],
+                _ => return Ok(None),
+            }
+        };
+        let mut dims = Vec::with_capacity(dims_vals.len());
+        for dim in &dims_vals {
+            // A shape dimension sourced from a scalar variable (`my int
+            // @m[$r; $c]`) arrives as a shared `ContainerRef` cell now that a
+            // List `(...)` aliases its scalar-var elements; deref to the held
+            // integer so the dimension is recognized (otherwise the whole
+            // `shape => [...]` Pair falls through to being a stray array element
+            // and native-array element type-checking dies "Cannot unbox a Pair").
+            let dim = dim.deref_container();
+            let n = match dim.view() {
+                ValueView::Int(i) if i > 0 => i as usize,
+                ValueView::Int(i) => {
+                    return Err(RuntimeError::illegal_dimension_in_shape(i));
+                }
+                ValueView::Num(f) if f > 0.0 => f as usize,
+                ValueView::Num(f) => {
+                    return Err(RuntimeError::illegal_dimension_in_shape(f as i64));
+                }
+                // A rational shape truncates toward Int (`2.5` -> 2), matching
+                // raku's `my Int @a[2.5]` -> a 2-element array.
+                ValueView::Rat(n, d) if d != 0 && n / d > 0 => (n / d) as usize,
+                ValueView::Rat(n, d) => {
+                    return Err(RuntimeError::illegal_dimension_in_shape(if d != 0 {
+                        n / d
+                    } else {
+                        0
+                    }));
+                }
+                // A dimension that overflows i64 (parsed as a BigInt) is always
+                // illegal: either negative, or far too large to allocate.
+                ValueView::BigInt(n) => {
+                    return Err(RuntimeError::illegal_dimension_in_shape_bigint(n.as_ref()));
+                }
+                ValueView::Package(name) => {
+                    if let Some(variants) = self.registry().enum_types.get(&name.resolve()) {
+                        variants.len()
+                    } else if name == crate::sym!("Bool") {
+                        2
+                    } else {
+                        return Ok(None);
+                    }
+                }
+                ValueView::Enum { value, .. } => match value.as_i64() {
+                    i if i > 0 => i as usize,
+                    i => return Err(RuntimeError::illegal_dimension_in_shape(i)),
+                },
+                _ => return Ok(None),
+            };
+            dims.push(n);
+        }
+        if dims.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(dims))
+        }
     }
 }

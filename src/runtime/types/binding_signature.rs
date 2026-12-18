@@ -173,28 +173,6 @@ fn is_pair_arg(arg: &Value) -> bool {
 }
 
 impl Interpreter {
-    /// Evaluate a named parameter's `where` constraint against its currently
-    /// bound value (already stored in `env` under its binding key). The constraint is
-    /// checked whether the value was supplied, defaulted, or fell back to the
-    /// type object for an unsupplied optional named param.
-    /// The name the parameter's value is actually stored under. For a plain
-    /// named param that is `pd.name`; for a rename param (`:min(:$minutes)`,
-    /// `:version($)`) the value lives under the innermost leaf variable
-    /// (`minutes`, `__ANON_STATE#`) because the alias/param names are
-    /// caller-facing keys only and are never bound as body variables.
-    fn rename_leaf_value_name(pd: &ParamDef) -> Option<String> {
-        if !pd.named_alias {
-            return None;
-        }
-        let mut sub = pd.sub_signature.as_ref()?;
-        loop {
-            let child = sub.first()?;
-            match &child.sub_signature {
-                Some(next) => sub = next,
-                None => return Some(child.name.clone()),
-            }
-        }
-    }
 
     fn check_named_param_where_constraint(
         &mut self,
@@ -207,7 +185,7 @@ impl Interpreter {
         };
         // Read the value from the leaf variable for a rename param; fall back to
         // the param's own name for a plain named param.
-        let bound_val = Self::rename_leaf_value_name(pd)
+        let bound_val = rename_leaf_value_name(pd)
             .and_then(|n| self.env.get(&n).cloned())
             .or_else(|| self.env.get(binding_name).cloned())
             .unwrap_or(Value::NIL);
@@ -240,7 +218,7 @@ impl Interpreter {
                 let ph_keys = self.bind_where_placeholders(body, &bound_val);
                 let r = self.eval_param_where_value(pd, true).map(|v| v.truthy());
                 for k in ph_keys {
-                    self.unmark_readonly(&k);
+                    self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
                 }
                 r
@@ -258,7 +236,7 @@ impl Interpreter {
             self.env.remove("_");
         }
         if !ok? {
-            return Err(Self::parameter_where_binding_error(
+            return Err(parameter_where_binding_error(
                 pd,
                 &bound_val,
                 omitted,
@@ -291,7 +269,7 @@ impl Interpreter {
                 let ph_keys = self.bind_where_placeholders(body, value);
                 let r = self.eval_param_where_value(pd, true).map(|v| v.truthy());
                 for k in ph_keys {
-                    self.unmark_readonly(&k);
+                    self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
                 }
                 r
@@ -306,7 +284,7 @@ impl Interpreter {
             self.env.remove("_");
         }
         if !ok? {
-            return Err(Self::parameter_where_binding_error(
+            return Err(parameter_where_binding_error(
                 pd,
                 value,
                 false,
@@ -390,7 +368,7 @@ impl Interpreter {
                     .eval_param_where_value(pd, record_free_var_writes)
                     .map(|v| v.truthy());
                 for k in ph_keys {
-                    self.unmark_readonly(&k);
+                    self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
                 }
                 r
@@ -419,7 +397,7 @@ impl Interpreter {
             }
         }
         if !ok? {
-            return Err(Self::parameter_where_binding_error(
+            return Err(parameter_where_binding_error(
                 pd,
                 value,
                 omitted,
@@ -448,54 +426,13 @@ impl Interpreter {
             self.env.insert(key.clone(), candidate.clone());
             // A `where`-block parameter is read-only, so `where { $^x = ... }`
             // must die rather than silently accept the value.
-            self.mark_readonly(&key);
+            self.lexicals.mark_readonly(&key);
             keys.push(key);
         }
         keys
     }
 
-    /// Build an `X::TypeCheck::Binding::Parameter` for a `where`-constraint
-    /// binding failure, carrying a real `Parameter` object in `.parameter`
-    /// (not just the bare name) — consumers like Cro::HTTP::Router's
-    /// bind-failure classifier call `.parameter.named`/`.parameter.type` on
-    /// whatever this exception's `.parameter` returns.
-    fn parameter_binding_error(
-        message: String,
-        pd: &ParamDef,
-        interp: Option<&Interpreter>,
-    ) -> RuntimeError {
-        let mut err = RuntimeError::new(message);
-        let mut ex_attrs = std::collections::HashMap::new();
-        ex_attrs.insert("message".to_string(), Value::str(err.message.to_string()));
-        let exception =
-            Value::make_instance(Symbol::intern("X::TypeCheck::Binding::Parameter"), ex_attrs);
-        err.exception = Some(Box::new(exception));
-        err.with_parameter_object(pd, interp.map(|i| i as _))
-    }
 
-    /// Build the runtime error used when an anonymous `where` predicate does
-    /// not accept its bound value. Keep this in the binder rather than in the
-    /// call-site formatter: the binder still has the actual value needed for
-    /// Raku's `got TYPE (gist)` text.
-    /// `omitted` marks an unpassed optional whose implicit default was what
-    /// the constraint rejected; Rakudo then explains that in the message.
-    fn parameter_where_binding_error(
-        pd: &ParamDef,
-        value: &Value,
-        omitted: bool,
-        interp: Option<&Interpreter>,
-    ) -> RuntimeError {
-        let err = crate::runtime::utils::typecheck_binding_parameter_where(
-            &param_display_name(pd),
-            value,
-        )
-        .with_parameter_object(pd, interp.map(|i| i as _));
-        if omitted {
-            err.with_omitted_optional_note()
-        } else {
-            err
-        }
-    }
 
     /// Coerce a value which composes `PositionalBindFailover` before checking
     /// an `@` parameter. Raku asks the value for an iterator and binds the
@@ -519,13 +456,13 @@ impl Interpreter {
         // does: its body is reified from birth, so the cached List is read
         // without claiming the sequence's one-shot iterator, and the same
         // HyperSeq binds again later (roast S06-signature/passing-arrays.t).
-        if let Some(list) = Self::hyper_seq_as_list(&value) {
+        if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&value) {
             return Ok(list);
         }
         let has_own_iterator = match value.view() {
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => true,
             ValueView::Instance { class_name, .. } => {
-                self.class_has_user_method(&class_name.resolve(), "iterator")
+                self.types.class_has_user_method(&class_name.resolve(), "iterator")
             }
             _ => false,
         };
@@ -569,40 +506,10 @@ impl Interpreter {
 
     fn callable_signature_for_error(&self, value: &Value) -> String {
         let (_, param_defs) = self.callable_signature(value);
-        Self::signature_constraint_for_error(&param_defs)
+        signature_constraint_for_error(&param_defs)
     }
 
-    fn signature_constraint_for_error(param_defs: &[ParamDef]) -> String {
-        let mut defs = param_defs.to_vec();
-        for pd in &mut defs {
-            if pd.is_type_only() {
-                pd.name = crate::ast::ANON_SCALAR_PARAM.to_string();
-                pd.target = crate::ast::ParamTarget::Anonymous('$');
-            }
-        }
-        format!(":{}", Self::build_signature_string(&defs))
-    }
 
-    fn normalize_coercion_binding_error(
-        err: RuntimeError,
-        pd: &ParamDef,
-        interp: Option<&Interpreter>,
-    ) -> RuntimeError {
-        // A coercion that raised a real exception -- X::Coerce::Impossible, or
-        // whatever the target's `COERCE`/`new` threw (`die "boom"` reads as
-        // X::AdHoc on rakudo) -- propagates unchanged. Only an internal
-        // failure without an exception object becomes the binding error.
-        if err
-            .exception
-            .as_deref()
-            .is_some_and(|ex| matches!(ex.view(), ValueView::Instance { .. }))
-        {
-            err
-        } else {
-            let message = err.message.to_string();
-            Self::parameter_binding_error(message, pd, interp)
-        }
-    }
 
     /// §1.4/§1.5: record the compiler-baked caller slot for each rw-binding source
     /// into `pending_rw_writeback_slots`, so the rw-arg writeback drain hits the
@@ -824,7 +731,7 @@ impl Interpreter {
                             e.with_parameter_object(pd, Some(&*self))
                         }
                         CoercionBindError::Coerce(e) => {
-                            Self::normalize_coercion_binding_error(e, pd, Some(&*self))
+                            normalize_coercion_binding_error(e, pd, Some(&*self))
                         }
                         CoercionBindError::Impossible(e) => e,
                     })?;
@@ -848,7 +755,7 @@ impl Interpreter {
                     );
                     return Err(err.with_parameter_object(pd, Some(&*self)));
                 }
-            } else if !(predicate_verified && self.constraint_is_user_subset(&resolved_constraint))
+            } else if !(predicate_verified && self.types.constraint_is_user_subset(&resolved_constraint))
                 && !nominal_verified
                 // A subset's `where` that throws raises its exception. The
                 // check reads the constraint name through the frame's static
@@ -906,7 +813,7 @@ impl Interpreter {
                 let refinee = if base == "UInt" {
                     Some("Int".to_string())
                 } else {
-                    self.registry()
+                    self.types.registry()
                         .subsets
                         .get(base)
                         .map(|def| def.base.clone())
@@ -946,7 +853,7 @@ impl Interpreter {
             } else {
                 value = self
                     .try_coerce_value_for_constraint(&resolved_constraint, value)
-                    .map_err(|e| Self::normalize_coercion_binding_error(e, pd, Some(&*self)))?;
+                    .map_err(|e| normalize_coercion_binding_error(e, pd, Some(&*self)))?;
             }
             if (resolved_constraint.starts_with("Associative[")
                 || resolved_constraint.starts_with("Hash["))
@@ -1036,7 +943,7 @@ impl Interpreter {
         } else {
             self.bind_function_args_values(param_defs, params, args)
         };
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         bound
     }
 
@@ -2176,7 +2083,7 @@ impl Interpreter {
                         && !handoff_cells.is_empty()
                         && args.len() == call_args.len()
                     {
-                        self.hand_capture_containers(token, call_args, handoff_cells);
+                        self.dispatch.hand_capture_containers(token, call_args, handoff_cells);
                     }
                     // Also collect Pair args that were skipped before positional_idx
                     // (e.g., named args that appeared between positional args)
@@ -2220,7 +2127,7 @@ impl Interpreter {
                                 let ph_keys = self.bind_where_placeholders(body, &capture_value);
                                 let r = self.eval_param_where_value(pd, false).map(|v| v.truthy());
                                 for k in ph_keys {
-                                    self.unmark_readonly(&k);
+                                    self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);
                                 }
                                 r
@@ -2235,7 +2142,7 @@ impl Interpreter {
                             self.env.remove("_");
                         }
                         if !ok? {
-                            return Err(Self::parameter_where_binding_error(
+                            return Err(parameter_where_binding_error(
                                 pd,
                                 &capture_value,
                                 false,
@@ -2706,7 +2613,7 @@ impl Interpreter {
                                 let ph_keys = self.bind_where_placeholders(body, &slurpy_value);
                                 let r = self.eval_param_where_value(pd, false).map(|v| v.truthy());
                                 for k in ph_keys {
-                                    self.unmark_readonly(&k);
+                                    self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);
                                 }
                                 r
@@ -2721,7 +2628,7 @@ impl Interpreter {
                             self.env.remove("_");
                         }
                         if !ok? {
-                            return Err(Self::parameter_where_binding_error(
+                            return Err(parameter_where_binding_error(
                                 pd,
                                 &slurpy_value,
                                 false,
@@ -2788,7 +2695,7 @@ impl Interpreter {
                             && let Some((sig_params, sig_ret)) = &pd.code_signature
                             && !code_signature_matches_value(self, sig_params, sig_ret, val)
                         {
-                            let expected = Self::signature_constraint_for_error(sig_params);
+                            let expected = signature_constraint_for_error(sig_params);
                             let got = self.callable_signature_for_error(val);
                             return Err(RuntimeError::typecheck_binding_parameter_signature(
                                 &param_display_name(pd),
@@ -3270,7 +3177,7 @@ impl Interpreter {
                     if let Some((sig_params, sig_ret)) = &pd.code_signature
                         && !code_signature_matches_value(self, sig_params, sig_ret, &value)
                     {
-                        let expected = Self::signature_constraint_for_error(sig_params);
+                        let expected = signature_constraint_for_error(sig_params);
                         let got = self.callable_signature_for_error(&value);
                         return Err(RuntimeError::typecheck_binding_parameter_signature(
                             &param_display_name(pd),
@@ -4018,7 +3925,7 @@ impl Interpreter {
                             if source_name.starts_with('@') || source_name.starts_with('%') {
                                 let val = unwrap_varref_value(raw_arg.clone());
                                 return self
-                                    .container_type_metadata(&val)
+                                    .types.container_type_metadata(&val)
                                     .filter(|info| !info.value_type.is_empty())
                                     .map(|info| match info.key_type {
                                         Some(kt) => format!("{}{{{}}}", info.value_type, kt),
@@ -4039,7 +3946,7 @@ impl Interpreter {
                             // No typed lexical has ever been declared: neither
                             // spelling can have an entry, so skip the interning
                             // entirely (the same gate `var_type_constraint` applies).
-                            if !Self::env_type_constraint_seen() {
+                            if !crate::runtime::runtime_var_meta::env_type_constraint_seen() {
                                 return None;
                             }
                             // The caller's own baked slot writes no record
@@ -4422,7 +4329,7 @@ impl Interpreter {
                     if let Some((sig_params, sig_ret)) = &pd.code_signature
                         && !code_signature_matches_value(self, sig_params, sig_ret, &value)
                     {
-                        let expected = Self::signature_constraint_for_error(sig_params);
+                        let expected = signature_constraint_for_error(sig_params);
                         let got = self.callable_signature_for_error(&value);
                         return Err(RuntimeError::typecheck_binding_parameter_signature(
                             &param_display_name(pd),
@@ -4963,12 +4870,12 @@ impl Interpreter {
                 if raw_nonlvalue_params.contains(&pd.name)
                     || raw_aggregate_params.contains(&pd.name)
                 {
-                    self.mark_readonly_sym_with(pd_name_sym, ReadonlyKind::Immutable);
+                    self.lexicals.mark_readonly_sym_with(pd_name_sym, ReadonlyKind::Immutable);
                 } else if !has_mutable_trait {
-                    self.mark_readonly_sym_with(
+                    self.lexicals.mark_readonly_sym_with(
                         pd_name_sym,
-                        Self::readonly_kind_for_bind(
-                            self.resolve_param_bind(Self::scalar_param_bind(pd), pd),
+                        crate::vm::vm_scalar_param_bind::readonly_kind_for_bind(
+                            self.resolve_param_bind(crate::vm::vm_scalar_param_bind::scalar_param_bind(pd), pd),
                         ),
                     );
                 } else {
@@ -4978,7 +4885,7 @@ impl Interpreter {
                     // would otherwise leak in and make this writable param appear
                     // readonly. Drop the mark; the surrounding call path restores
                     // the caller's readonly state via `restore_readonly_vars`.
-                    self.unmark_readonly_sym(pd_name_sym);
+                    self.lexicals.unmark_readonly_sym(pd_name_sym);
                 }
             } else if !self.lexicals.readonly_vars.borrow().is_empty() {
                 // The same leak for a fresh, writable `@`/`%` param: an outer
@@ -4986,7 +4893,7 @@ impl Interpreter {
                 // module or role body) made `sub EXPORT(*@names) { @names ||=
                 // ... }` silently unassignable. Journaled, so the frame's exit
                 // restores the outer mark.
-                self.unmark_readonly(&pd.name);
+                self.lexicals.unmark_readonly(&pd.name);
             }
         }
         // Rakudo's container-descriptor `.name` for `@`/`%` parameters
@@ -5021,6 +4928,104 @@ impl Interpreter {
         }
         self.fold_rw_writeback_slots(&rw_bindings, &arg_source_slots);
         Ok(rw_bindings)
+    }
+}
+
+/// Evaluate a named parameter's `where` constraint against its currently
+/// bound value (already stored in `env` under its binding key). The constraint is
+/// checked whether the value was supplied, defaulted, or fell back to the
+/// type object for an unsupplied optional named param.
+/// The name the parameter's value is actually stored under. For a plain
+/// named param that is `pd.name`; for a rename param (`:min(:$minutes)`,
+/// `:version($)`) the value lives under the innermost leaf variable
+/// (`minutes`, `__ANON_STATE#`) because the alias/param names are
+/// caller-facing keys only and are never bound as body variables.
+fn rename_leaf_value_name(pd: &ParamDef) -> Option<String> {
+    if !pd.named_alias {
+        return None;
+    }
+    let mut sub = pd.sub_signature.as_ref()?;
+    loop {
+        let child = sub.first()?;
+        match &child.sub_signature {
+            Some(next) => sub = next,
+            None => return Some(child.name.clone()),
+        }
+    }
+}
+
+/// Build an `X::TypeCheck::Binding::Parameter` for a `where`-constraint
+/// binding failure, carrying a real `Parameter` object in `.parameter`
+/// (not just the bare name) — consumers like Cro::HTTP::Router's
+/// bind-failure classifier call `.parameter.named`/`.parameter.type` on
+/// whatever this exception's `.parameter` returns.
+fn parameter_binding_error(
+    message: String,
+    pd: &ParamDef,
+    interp: Option<&Interpreter>,
+) -> RuntimeError {
+    let mut err = RuntimeError::new(message);
+    let mut ex_attrs = std::collections::HashMap::new();
+    ex_attrs.insert("message".to_string(), Value::str(err.message.to_string()));
+    let exception =
+        Value::make_instance(Symbol::intern("X::TypeCheck::Binding::Parameter"), ex_attrs);
+    err.exception = Some(Box::new(exception));
+    err.with_parameter_object(pd, interp.map(|i| i as _))
+}
+
+/// Build the runtime error used when an anonymous `where` predicate does
+/// not accept its bound value. Keep this in the binder rather than in the
+/// call-site formatter: the binder still has the actual value needed for
+/// Raku's `got TYPE (gist)` text.
+/// `omitted` marks an unpassed optional whose implicit default was what
+/// the constraint rejected; Rakudo then explains that in the message.
+fn parameter_where_binding_error(
+    pd: &ParamDef,
+    value: &Value,
+    omitted: bool,
+    interp: Option<&Interpreter>,
+) -> RuntimeError {
+    let err = crate::runtime::utils::typecheck_binding_parameter_where(
+        &param_display_name(pd),
+        value,
+    )
+    .with_parameter_object(pd, interp.map(|i| i as _));
+    if omitted {
+        err.with_omitted_optional_note()
+    } else {
+        err
+    }
+}
+
+fn signature_constraint_for_error(param_defs: &[ParamDef]) -> String {
+    let mut defs = param_defs.to_vec();
+    for pd in &mut defs {
+        if pd.is_type_only() {
+            pd.name = crate::ast::ANON_SCALAR_PARAM.to_string();
+            pd.target = crate::ast::ParamTarget::Anonymous('$');
+        }
+    }
+    format!(":{}", crate::runtime::Interpreter::build_signature_string(&defs))
+}
+
+fn normalize_coercion_binding_error(
+    err: RuntimeError,
+    pd: &ParamDef,
+    interp: Option<&Interpreter>,
+) -> RuntimeError {
+    // A coercion that raised a real exception -- X::Coerce::Impossible, or
+    // whatever the target's `COERCE`/`new` threw (`die "boom"` reads as
+    // X::AdHoc on rakudo) -- propagates unchanged. Only an internal
+    // failure without an exception object becomes the binding error.
+    if err
+        .exception
+        .as_deref()
+        .is_some_and(|ex| matches!(ex.view(), ValueView::Instance { .. }))
+    {
+        err
+    } else {
+        let message = err.message.to_string();
+        parameter_binding_error(message, pd, interp)
     }
 }
 

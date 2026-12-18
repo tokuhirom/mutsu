@@ -43,35 +43,6 @@ impl Interpreter {
         })
     }
 
-    /// `nqp::ctxouter($ctx)`: the context of the scope enclosing `$ctx`'s
-    /// frame (a closure's creating scope, then the program scope, then the
-    /// empty outermost context), or null past the outermost.
-    // Cost: O(v), v = variables visible in the enclosing scope (flattened into the snapshot).
-    pub(crate) fn nqp_ctxouter(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let Some(ctx) = args
-            .first()
-            .and_then(Self::eval_context_id)
-            .and_then(|id| self.eval.repl_compiler.contexts.get(id))
-        else {
-            return Err(RuntimeError::new("ctxouter needs an MVMContext"));
-        };
-        if ctx.top {
-            return Ok(Value::NIL);
-        }
-        let outer = match ctx.outers.split_first() {
-            Some((first, rest)) => EvalContext {
-                env: first.to_env(),
-                outers: rest.to_vec(),
-                unit: ctx.unit,
-                ..EvalContext::default()
-            },
-            None => EvalContext {
-                top: true,
-                ..EvalContext::default()
-            },
-        };
-        Ok(self.eval.new_eval_context(outer))
-    }
 
     /// A context over `env`, as `nqp::p6getouterctx` answers it for the scope a
     /// closure captured: readable with `nqp::ctxlexpad` like any `nqp::ctx`,
@@ -85,79 +56,15 @@ impl Interpreter {
         })
     }
 
-    /// `nqp::ctxcaller($ctx)`: the context `$ctx`'s frame was called from, or
-    /// `Mu` when that is not known.
-    // Cost: O(1).
-    pub(crate) fn nqp_ctxcaller(&mut self, args: &[Value]) -> Value {
-        let caller = args
-            .first()
-            .and_then(Self::eval_context_id)
-            .and_then(|id| self.eval.repl_compiler.contexts.get(id))
-            .and_then(|ctx| ctx.caller);
-        match caller {
-            Some(id) => {
-                let mut attrs = HashMap::new();
-                attrs.insert(CONTEXT_ID_ATTR.to_string(), Value::int(id as i64));
-                Value::make_instance(Symbol::intern(CONTEXT_CLASS), attrs)
-            }
-            None => Value::package(Symbol::intern("Mu")),
-        }
-    }
 
     /// The env snapshot of the context `ctx` names, if it names one.
     // Cost: O(1).
     pub(crate) fn nqp_ctx_env(&self, ctx: &Value) -> Option<&Env> {
-        let id = Self::eval_context_id(ctx)?;
+        let id = crate::runtime::repl_compiler::eval_context_id(ctx)?;
         self.eval.repl_compiler.contexts.get(id).map(|c| &c.env)
     }
 
-    /// The lexical `name` (`$x` / `@a` / ...) as `ctx` holds it, or as one of
-    /// its callers does when `through_callers`.
-    // Cost: O(m + c), m = chars of the name, c = caller contexts walked.
-    pub(crate) fn nqp_ctx_lookup(
-        &self,
-        ctx: Option<&Value>,
-        name: &str,
-        through_callers: bool,
-    ) -> Option<Value> {
-        let key = name.strip_prefix('$').unwrap_or(name);
-        let mut id = ctx.and_then(Self::eval_context_id);
-        while let Some(i) = id {
-            let frame = self.eval.repl_compiler.contexts.get(i)?;
-            if let Some(v) = frame.env.get(key) {
-                return Some(v.clone().into_deref());
-            }
-            id = if through_callers { frame.caller } else { None };
-        }
-        None
-    }
 
-    /// `nqp::ctxlexpad($ctx)`: the context's user lexicals, as a hash keyed by
-    /// their sigiled names.
-    // Cost: O(v), v = variables in the context.
-    pub(crate) fn nqp_ctxlexpad(&mut self, args: &[Value]) -> Value {
-        let mut pad = crate::value::ValueMap::default();
-        if let Some(ctx) = args
-            .first()
-            .and_then(Self::eval_context_id)
-            .and_then(|id| self.eval.repl_compiler.contexts.get(id))
-        {
-            for (key, value) in ctx.env.iter() {
-                key.with_str(|name| {
-                    if !crate::env::is_plain_user_lexical(name) {
-                        return;
-                    }
-                    let spelled = if name.starts_with(['@', '%', '&']) {
-                        name.to_string()
-                    } else {
-                        format!("${name}")
-                    };
-                    pad.insert(spelled, value.clone());
-                });
-            }
-        }
-        Value::hash(pad)
-    }
 
     /// The static descriptor id of the bytecode chunk executing now.
     // Cost: O(1).
@@ -176,7 +83,106 @@ impl Interpreter {
     /// The static descriptor id recorded for the context `ctx` names.
     // Cost: O(1).
     pub(crate) fn nqp_ctx_static_id(&self, ctx: &Value) -> Option<u64> {
-        let id = Self::eval_context_id(ctx)?;
+        let id = crate::runtime::repl_compiler::eval_context_id(ctx)?;
         self.eval.repl_compiler.contexts.get(id)?.static_id
+    }
+}
+
+impl crate::runtime::eval_state::EvalState {
+    /// `nqp::ctxouter($ctx)`: the context of the scope enclosing `$ctx`'s
+    /// frame (a closure's creating scope, then the program scope, then the
+    /// empty outermost context), or null past the outermost.
+    // Cost: O(v), v = variables visible in the enclosing scope (flattened into the snapshot).
+    pub(crate) fn nqp_ctxouter(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let Some(ctx) = args
+            .first()
+            .and_then(crate::runtime::repl_compiler::eval_context_id)
+            .and_then(|id| self.repl_compiler.contexts.get(id))
+        else {
+            return Err(RuntimeError::new("ctxouter needs an MVMContext"));
+        };
+        if ctx.top {
+            return Ok(Value::NIL);
+        }
+        let outer = match ctx.outers.split_first() {
+            Some((first, rest)) => EvalContext {
+                env: first.to_env(),
+                outers: rest.to_vec(),
+                unit: ctx.unit,
+                ..EvalContext::default()
+            },
+            None => EvalContext {
+                top: true,
+                ..EvalContext::default()
+            },
+        };
+        Ok(self.new_eval_context(outer))
+    }
+
+    /// `nqp::ctxcaller($ctx)`: the context `$ctx`'s frame was called from, or
+    /// `Mu` when that is not known.
+    // Cost: O(1).
+    pub(crate) fn nqp_ctxcaller(&mut self, args: &[Value]) -> Value {
+        let caller = args
+            .first()
+            .and_then(crate::runtime::repl_compiler::eval_context_id)
+            .and_then(|id| self.repl_compiler.contexts.get(id))
+            .and_then(|ctx| ctx.caller);
+        match caller {
+            Some(id) => {
+                let mut attrs = HashMap::new();
+                attrs.insert(CONTEXT_ID_ATTR.to_string(), Value::int(id as i64));
+                Value::make_instance(Symbol::intern(CONTEXT_CLASS), attrs)
+            }
+            None => Value::package(Symbol::intern("Mu")),
+        }
+    }
+
+    /// The lexical `name` (`$x` / `@a` / ...) as `ctx` holds it, or as one of
+    /// its callers does when `through_callers`.
+    // Cost: O(m + c), m = chars of the name, c = caller contexts walked.
+    pub(crate) fn nqp_ctx_lookup(
+        &self,
+        ctx: Option<&Value>,
+        name: &str,
+        through_callers: bool,
+    ) -> Option<Value> {
+        let key = name.strip_prefix('$').unwrap_or(name);
+        let mut id = ctx.and_then(crate::runtime::repl_compiler::eval_context_id);
+        while let Some(i) = id {
+            let frame = self.repl_compiler.contexts.get(i)?;
+            if let Some(v) = frame.env.get(key) {
+                return Some(v.clone().into_deref());
+            }
+            id = if through_callers { frame.caller } else { None };
+        }
+        None
+    }
+
+    /// `nqp::ctxlexpad($ctx)`: the context's user lexicals, as a hash keyed by
+    /// their sigiled names.
+    // Cost: O(v), v = variables in the context.
+    pub(crate) fn nqp_ctxlexpad(&mut self, args: &[Value]) -> Value {
+        let mut pad = crate::value::ValueMap::default();
+        if let Some(ctx) = args
+            .first()
+            .and_then(crate::runtime::repl_compiler::eval_context_id)
+            .and_then(|id| self.repl_compiler.contexts.get(id))
+        {
+            for (key, value) in ctx.env.iter() {
+                key.with_str(|name| {
+                    if !crate::env::is_plain_user_lexical(name) {
+                        return;
+                    }
+                    let spelled = if name.starts_with(['@', '%', '&']) {
+                        name.to_string()
+                    } else {
+                        format!("${name}")
+                    };
+                    pad.insert(spelled, value.clone());
+                });
+            }
+        }
+        Value::hash(pad)
     }
 }

@@ -1,64 +1,6 @@
 use super::*;
 
 impl Interpreter {
-    /// Whether `target` is an immutable core scalar -- a `Str`, `Int`, `Num`,
-    /// `Bool` or `Rat` value, not an instance of a subclass -- so a
-    /// no-argument native method on it neither writes back to the variable
-    /// that held it nor depends on how it was reached. The receivers
-    /// [`Self::try_env_pure_scalar_native_dispatch`] answers.
-    // Cost: O(1).
-    pub(crate) fn is_pure_scalar_receiver(target: &Value) -> bool {
-        !target.is_lazy_match_value()
-            && matches!(
-                target.view(),
-                ValueView::Str(_)
-                    | ValueView::Int(_)
-                    | ValueView::Num(_)
-                    | ValueView::Bool(_)
-                    | ValueView::Rat(..)
-            )
-    }
-
-    /// Method names either `CallMethod` or `CallMethodMut` gives a dedicated
-    /// branch ahead of its general native probe that
-    /// can apply to a plain scalar receiver: the undeclared-type `.new` check on
-    /// a `Str`, `subst-mutate`, the `hyper`/`race` configuration form, the
-    /// xxx-KEY / BIND-POS / `add`/`remove` mutators (their `Nil`/type-object
-    /// arms), the `push`-family autovivification, `VAR` (which
-    /// `exec_call_method_op_impl` hard-codes into its `skip_native` seed), and
-    /// the Lock/Match/WHO arms (receiver-typed, listed for completeness). A call
-    /// to any of them keeps the full dispatch path so that branch still sees it.
-    ///
-    /// The list is shared by both opcodes rather than split per opcode: it only
-    /// ever makes the gate MORE conservative, and a name that has a dedicated
-    /// branch on one path is not worth gating on the other.
-    pub(crate) fn dispatch_branches_before_native_probe(method: &str) -> bool {
-        matches!(
-            method,
-            "new"
-                | "VAR"
-                | "WHO"
-                | "protect"
-                | "protect-or-queue-on-recursion"
-                | "with-lock-hidden-from-recursion-check"
-                | "make"
-                | "subst-mutate"
-                | "hyper"
-                | "race"
-                | "AT-KEY"
-                | "ASSIGN-KEY"
-                | "DELETE-KEY"
-                | "BIND-KEY"
-                | "BIND-POS"
-                | "add"
-                | "remove"
-                | "push"
-                | "unshift"
-                | "append"
-                | "prepend"
-        )
-    }
-
     /// `CallMethodMut` dispatches that provably never look at the lexical
     /// environment, answered ahead of the general dispatch.
     ///
@@ -207,7 +149,7 @@ impl Interpreter {
     /// autothreading deferral, the same `native_lever_a_user_override` gate (an
     /// augmented `Str.uc` still wins), and the methods that own a dedicated
     /// branch on either path are left to it
-    /// ([`Self::dispatch_branches_before_native_probe`]). Both paths' remaining
+    /// ([`crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe`]). Both paths' remaining
     /// pre-probe branches are receiver-typed on values this arm never accepts
     /// (`Junction`, `LazyList`, `Failure`, `Package`, `Instance`, `Array`,
     /// `Regex`, `Proxy`), so none of them is stolen.
@@ -231,10 +173,10 @@ impl Interpreter {
         if modifier.is_some() || quoted || target.is_lazy_match_value() {
             return None;
         }
-        if !Self::is_pure_scalar_receiver(target) {
+        if !is_pure_scalar_receiver(target) {
             return None;
         }
-        if Self::dispatch_branches_before_native_probe(method)
+        if dispatch_branches_before_native_probe(method)
             || args.iter().any(Value::is_junction_value)
             || self.native_lever_a_user_override_sym(target, method_sym)
         {
@@ -248,8 +190,9 @@ impl Interpreter {
         Some(native_result)
     }
 
-    /// `.elems` / `.end` on an `Array` value (the stack top), answered by the
-    /// native method the general `CallMethodMut` path would reach for it.
+    /// `.elems` / `.end` on an `Array` or `Hash` value (the stack top),
+    /// answered by the native method the general `CallMethodMut` /
+    /// `CallMethod` path would reach for it.
     ///
     /// Every branch between that opcode's top and its native probe is keyed on
     /// an argument, a modifier, a method name other than these two, or a
@@ -271,11 +214,15 @@ impl Interpreter {
             return None;
         }
         let target = self.stack.last()?;
-        if !matches!(target.view(), ValueView::Array(_, kind) if !kind.is_lazy()) {
+        if !matches!(
+            target.view(),
+            ValueView::Array(_, kind) if !kind.is_lazy()
+        ) && !matches!(target.view(), ValueView::Hash(_))
+        {
             return None;
         }
         // A wrapped built-in `elems` runs its wrapper on the full path (#22385).
-        if self.wrap_chains_may_reach(target) {
+        if self.types.wrap_chains_may_reach(target) {
             return None;
         }
         let target = target.clone();
@@ -300,7 +247,7 @@ impl Interpreter {
         method: &str,
     ) -> Option<Result<Value, RuntimeError>> {
         if !matches!(method, "HOW" | "WHAT")
-            || self.registry().method_name_ever_wrapped(method)
+            || self.types.registry().method_name_ever_wrapped(method)
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -344,7 +291,8 @@ impl Interpreter {
             || arity != 0
             || quoted
             || arg_sources_idx.is_some()
-            || modifier_idx.map(|idx| Self::const_str(code, idx)) != Some("^")
+            || modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx))
+                != Some("^")
         {
             return None;
         }
@@ -353,7 +301,7 @@ impl Interpreter {
             return None;
         }
         self.dispatch.call_arg_source_slots.clear();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.stack.pop();
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "caret-name");
         Some(self.answer_builtin_caret_name(&target))
@@ -363,14 +311,14 @@ impl Interpreter {
     /// reflection result directly. Shared by the opcode and internal calls.
     // Cost: O(1) amortized, plus a cold method or class lookup.
     pub(super) fn can_answer_builtin_caret_name(&mut self, target: &Value) -> bool {
-        if self.accessor_ref().get() || self.registry().method_name_ever_wrapped("name") {
+        if self.accessor_ref().get() || self.types.registry().method_name_ever_wrapped("name") {
             return false;
         }
         // A plain built-in value names its type, which only `.^set_name` (the
         // interpreter's type state, read by `dispatch_caret_name`) renames
         // (#20195). An object, a mixin, a junction, a code object or a
         // container keeps the general entry.
-        if !target.is_lazy_match_value() && Self::caret_name_is_plain_value(target) {
+        if !target.is_lazy_match_value() && caret_name_is_plain_value(target) {
             return true;
         }
         let class = match target.view() {
@@ -379,7 +327,7 @@ impl Interpreter {
             _ => return false,
         };
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if registry.classes.contains_key(class.as_str()) {
                 if registry.class_has_custom_how(class.as_str()) {
                     return false;
@@ -407,43 +355,11 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // A raw VM collection (`nqp::list_i`, an `IterationBuffer` view) names
         // its `BOOT*` type, as the general entry asks first.
-        if let Some(answer) = Interpreter::vm_collection_method(target, "^name") {
+        if let Some(answer) = crate::runtime::boot_collection::vm_collection_method(target, "^name")
+        {
             return answer;
         }
         self.dispatch_caret_name(target)
-    }
-
-    /// Whether `target` is a built-in value whose `.^name` nothing but its
-    /// type decides.
-    // Cost: O(1), one tag decode.
-    fn caret_name_is_plain_value(target: &Value) -> bool {
-        matches!(
-            target.view(),
-            ValueView::Int(_)
-                | ValueView::BigInt(_)
-                | ValueView::Num(_)
-                | ValueView::Str(_)
-                | ValueView::Bool(_)
-                | ValueView::Rat(..)
-                | ValueView::FatRat(..)
-                | ValueView::BigRat(..)
-                | ValueView::Complex(..)
-                | ValueView::Range(..)
-                | ValueView::RangeExcl(..)
-                | ValueView::RangeExclStart(..)
-                | ValueView::RangeExclBoth(..)
-                | ValueView::GenericRange { .. }
-                | ValueView::Array(..)
-                | ValueView::Hash(..)
-                | ValueView::Set(..)
-                | ValueView::Bag(..)
-                | ValueView::Mix(..)
-                | ValueView::Pair(..)
-                | ValueView::ValuePair(..)
-                | ValueView::Seq(..)
-                | ValueView::Slip(..)
-                | ValueView::Version { .. }
-        )
     }
 
     /// `$obj.^m` / `Type.^m` (unquoted, no arguments) on a class whose
@@ -468,8 +384,9 @@ impl Interpreter {
             || quoted
             || arg_sources_idx.is_some()
             || self.accessor_ref().get()
-            || modifier_idx.map(|idx| Self::const_str(code, idx)) != Some("^")
-            || self.registry().method_name_ever_wrapped(method)
+            || modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx))
+                != Some("^")
+            || self.types.registry().method_name_ever_wrapped(method)
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -481,6 +398,7 @@ impl Interpreter {
             _ => return None,
         };
         let how = self
+            .types
             .registry()
             .class_how_values
             .get(class.as_str())
@@ -491,7 +409,11 @@ impl Interpreter {
         };
         let method_sym = crate::symbol::Symbol::intern(method);
         let caret_sym = crate::symbol::Symbol::intern(&format!("^{method}"));
-        if !self.registry().classes.contains_key(how_class.as_str())
+        if !self
+            .types
+            .registry()
+            .classes
+            .contains_key(how_class.as_str())
             || self.has_user_method_sym(class.as_str(), caret_sym)
             || !self.has_user_method_sym(how_class.as_str(), method_sym)
         {
@@ -504,9 +426,100 @@ impl Interpreter {
             std::slice::from_ref(&target),
         )?;
         self.dispatch.call_arg_source_slots.clear();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.stack.pop();
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "custom-how-caret");
         Some(result)
     }
+}
+
+/// Whether `target` is an immutable core scalar -- a `Str`, `Int`, `Num`,
+/// `Bool` or `Rat` value, not an instance of a subclass -- so a
+/// no-argument native method on it neither writes back to the variable
+/// that held it nor depends on how it was reached. The receivers
+/// [`crate::runtime::Interpreter::try_env_pure_scalar_native_dispatch`] answers.
+// Cost: O(1).
+pub(crate) fn is_pure_scalar_receiver(target: &Value) -> bool {
+    !target.is_lazy_match_value()
+        && matches!(
+            target.view(),
+            ValueView::Str(_)
+                | ValueView::Int(_)
+                | ValueView::Num(_)
+                | ValueView::Bool(_)
+                | ValueView::Rat(..)
+        )
+}
+
+/// Method names either `CallMethod` or `CallMethodMut` gives a dedicated
+/// branch ahead of its general native probe that
+/// can apply to a plain scalar receiver: the undeclared-type `.new` check on
+/// a `Str`, `subst-mutate`, the `hyper`/`race` configuration form, the
+/// xxx-KEY / BIND-POS / `add`/`remove` mutators (their `Nil`/type-object
+/// arms), the `push`-family autovivification, `VAR` (which
+/// `exec_call_method_op_impl` hard-codes into its `skip_native` seed), and
+/// the Lock/Match/WHO arms (receiver-typed, listed for completeness). A call
+/// to any of them keeps the full dispatch path so that branch still sees it.
+///
+/// The list is shared by both opcodes rather than split per opcode: it only
+/// ever makes the gate MORE conservative, and a name that has a dedicated
+/// branch on one path is not worth gating on the other.
+pub(crate) fn dispatch_branches_before_native_probe(method: &str) -> bool {
+    matches!(
+        method,
+        "new"
+            | "VAR"
+            | "WHO"
+            | "protect"
+            | "protect-or-queue-on-recursion"
+            | "with-lock-hidden-from-recursion-check"
+            | "make"
+            | "subst-mutate"
+            | "hyper"
+            | "race"
+            | "AT-KEY"
+            | "ASSIGN-KEY"
+            | "DELETE-KEY"
+            | "BIND-KEY"
+            | "BIND-POS"
+            | "add"
+            | "remove"
+            | "push"
+            | "unshift"
+            | "append"
+            | "prepend"
+    )
+}
+
+/// Whether `target` is a built-in value whose `.^name` nothing but its
+/// type decides.
+// Cost: O(1), one tag decode.
+fn caret_name_is_plain_value(target: &Value) -> bool {
+    matches!(
+        target.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+            | ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. }
+            | ValueView::Array(..)
+            | ValueView::Hash(..)
+            | ValueView::Set(..)
+            | ValueView::Bag(..)
+            | ValueView::Mix(..)
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Seq(..)
+            | ValueView::Slip(..)
+            | ValueView::Version { .. }
+    )
 }

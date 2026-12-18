@@ -28,7 +28,7 @@ pub(crate) enum StrCmp {
 }
 
 impl StrCmp {
-    const ALL: [StrCmp; 6] = [
+    pub(crate) const ALL: [StrCmp; 6] = [
         StrCmp::Eq,
         StrCmp::Ne,
         StrCmp::Lt,
@@ -248,7 +248,9 @@ impl Interpreter {
         let (left, right) = self
             .coerce_numeric_bridge_pair(left.clone(), right.clone())
             .unwrap_or((left, right));
-        let ord = blob_ord.unwrap_or_else(|| Self::spaceship_ordering(&left, &right));
+        let ord = blob_ord.unwrap_or_else(|| {
+            crate::vm::vm_comparison_order_ops::spaceship_ordering(&left, &right)
+        });
         Ok(Value::truth(if is_before {
             ord == std::cmp::Ordering::Less
         } else {

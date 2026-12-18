@@ -17,27 +17,13 @@ impl Interpreter {
     fn make_io_resolve_failure(&self, path: Value, message: String, reason: String) -> Value {
         let mut ex_attrs = HashMap::new();
         ex_attrs.insert("reason".to_string(), Value::str(reason));
-        Self::make_io_failure_from("X::IO::Resolve", path, message, ex_attrs)
+        make_io_failure_from("X::IO::Resolve", path, message, ex_attrs)
     }
 
     fn make_io_failure_with(&self, ex_type: &str, path: Value, message: String) -> Value {
-        Self::make_io_failure_from(ex_type, path, message, HashMap::new())
+        make_io_failure_from(ex_type, path, message, HashMap::new())
     }
 
-    fn make_io_failure_from(
-        ex_type: &str,
-        path: Value,
-        message: String,
-        mut ex_attrs: HashMap<String, Value>,
-    ) -> Value {
-        ex_attrs.insert("message".to_string(), Value::str(message));
-        ex_attrs.insert("path".to_string(), path);
-        let exception = Value::make_instance(Symbol::intern(ex_type), ex_attrs);
-        let mut failure_attrs = HashMap::new();
-        failure_attrs.insert("exception".to_string(), exception);
-        failure_attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
-    }
 
     /// `IO::Path.Numeric`: IO::Path is Cool, so it coerces the *basename* to a
     /// number (raku-doc Type/IO/Path: method Numeric), failing with an
@@ -89,14 +75,14 @@ impl Interpreter {
         let path_buf = self.resolve_io_path_buf(attributes, &p);
         let cwd_path = self.get_cwd_path();
         let original = Path::new(&p);
-        let child_name = Self::positional_value(args, 0)
+        let child_name = crate::runtime::call_helpers::positional_value(args, 0)
             .map(|v| v.to_string_value())
             .unwrap_or_default();
         let joined = Self::io_path_join_child(attributes, &p, &child_name)?;
         let mut new_attrs = attributes.clone();
         new_attrs.insert("path".to_string(), Value::str(joined.clone()));
         let child = Value::make_instance(class_name, new_attrs);
-        if Self::named_bool(args, "secure") {
+        if crate::runtime::call_helpers::named_bool(args, "secure") {
             let parent_abs = if original.is_absolute() {
                 path_buf.clone()
             } else if let Some(cwd) = &instance_cwd {
@@ -112,8 +98,8 @@ impl Interpreter {
             } else {
                 cwd_path.join(child_path)
             };
-            let res_parent = Self::resolve_io_path(&parent_abs, true, &p);
-            let res_child = Self::resolve_io_path(&child_abs, true, &joined);
+            let res_parent = crate::runtime::native_io::resolve::resolve_io_path(&parent_abs, true, &p);
+            let res_child = crate::runtime::native_io::resolve::resolve_io_path(&child_abs, true, &joined);
             match (res_parent, res_child) {
                 (Err(_), _) | (_, Err(_)) => {
                     return Ok(self.make_io_failure("X::IO::Resolve", &p));
@@ -145,8 +131,8 @@ impl Interpreter {
             .map(|v| v.to_string_value())
             .unwrap_or_default();
         let path_buf = self.resolve_io_path_buf(attributes, &p);
-        let completely = Self::named_bool(args, "completely");
-        let resolved = match Self::resolve_io_path(&path_buf, completely, &p) {
+        let completely = crate::runtime::call_helpers::named_bool(args, "completely");
+        let resolved = match crate::runtime::native_io::resolve::resolve_io_path(&path_buf, completely, &p) {
             Ok(r) => r,
             Err(err) => {
                 // rakudo's message renders the `IO::Path` itself with `.raku`,
@@ -206,7 +192,7 @@ impl Interpreter {
         if !root_buf.is_dir() {
             return Ok(Value::NIL);
         }
-        let Ok(outside) = Self::resolve_io_path(&root_buf, true, &root_p) else {
+        let Ok(outside) = crate::runtime::native_io::resolve::resolve_io_path(&root_buf, true, &root_p) else {
             return Ok(Value::NIL);
         };
         let p = attributes
@@ -214,7 +200,7 @@ impl Interpreter {
             .map(|v| v.to_string_value())
             .unwrap_or_default();
         let target_buf = self.resolve_io_path_buf(attributes, &p);
-        let Ok(inside) = Self::resolve_io_path(&target_buf, true, &p) else {
+        let Ok(inside) = crate::runtime::native_io::resolve::resolve_io_path(&target_buf, true, &p) else {
             return Ok(Value::NIL);
         };
         let sep = Self::io_path_sep(attributes);
@@ -299,4 +285,19 @@ impl Interpreter {
             ))),
         }
     }
+}
+
+fn make_io_failure_from(
+    ex_type: &str,
+    path: Value,
+    message: String,
+    mut ex_attrs: HashMap<String, Value>,
+) -> Value {
+    ex_attrs.insert("message".to_string(), Value::str(message));
+    ex_attrs.insert("path".to_string(), path);
+    let exception = Value::make_instance(Symbol::intern(ex_type), ex_attrs);
+    let mut failure_attrs = HashMap::new();
+    failure_attrs.insert("exception".to_string(), exception);
+    failure_attrs.insert("handled".to_string(), Value::FALSE);
+    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
 }

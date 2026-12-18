@@ -28,8 +28,11 @@ impl Interpreter {
         let object = object.descalarize();
         let dispatches = match object.view() {
             ValueView::Mixin(_, mixins) => {
-                self.mixin_composes_method(object, method)
-                    && self.delegated_mixin_attr_key(mixins, method).is_none()
+                self.types.mixin_composes_method(object, method)
+                    && self
+                        .types
+                        .delegated_mixin_attr_key(mixins, method)
+                        .is_none()
             }
             ValueView::Instance { class_name, .. } => {
                 self.has_user_method(class_name.as_str(), method)
@@ -51,7 +54,7 @@ impl Interpreter {
         // `postcircumfix:<[ ]>` hands `ASSIGN-POS` the subscript as an `Int`
         // (`@o[2.9] = v` calls `ASSIGN-POS(2, v)`), as it does for `AT-POS`.
         let idx_arg = if is_positional {
-            Self::positional_index_as_int(idx_arg)
+            crate::vm::vm_positional_index_key::positional_index_as_int(idx_arg)
         } else {
             idx_arg
         };

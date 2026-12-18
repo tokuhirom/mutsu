@@ -73,11 +73,11 @@ impl Interpreter {
     /// from the memo as it stands.
     // Cost: O(1); once per site per JIT compilation.
     pub(super) fn jit_scalar_row_arm(&self, code: &CompiledCode, ip: usize) -> Option<usize> {
-        let name_idx = Self::scalar_row_front_name(&code.ops[ip])?;
-        if !Self::method_site_static_ok(code, ip) {
+        let name_idx = crate::vm::vm_scalar_row_front::scalar_row_front_name(&code.ops[ip])?;
+        if !crate::vm::vm_method_site_static::method_site_static_ok(code, ip) {
             return None;
         }
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let payload =
             code.method_sites
                 .cached(code.constants.len(), name_idx as usize, generation)?;
@@ -109,11 +109,11 @@ impl Interpreter {
             shape => receiver.dispatch_shape() == Some(shape),
         };
         if !shape_ok
-            || self.registry_write_generation() != arm.write_generation
+            || self.types.registry_write_generation() != arm.write_generation
             || !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.wrap_chains_may_reach(receiver)
+            || self.types.wrap_chains_may_reach(receiver)
         {
             return false;
         }

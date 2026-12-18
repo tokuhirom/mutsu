@@ -23,7 +23,7 @@ impl Interpreter {
             }
             TrOp::ShiftIO => {
                 let v = self.opop();
-                let r = Self::nqp_shift_int(&v)?;
+                let r = crate::runtime::nqp_ops_list::nqp_shift_int(&v)?;
                 self.trir.ns.push(r);
             }
             TrOp::PushIO => {
@@ -78,7 +78,7 @@ impl Interpreter {
         let slot = &self.trir.ol[abs];
         match with_list_data_mut(slot, |data| data.shift_front()) {
             Some(elem) => Ok(elem.map_or(0, |v| v.as_int().unwrap_or_else(|| to_int(&v)))),
-            None => Self::nqp_shift_int(slot),
+            None => crate::runtime::nqp_ops_list::nqp_shift_int(slot),
         }
     }
 
@@ -124,7 +124,7 @@ impl Interpreter {
     #[inline(never)]
     fn trir_local_elems_list(&mut self, abs: usize) -> Result<i64, RuntimeError> {
         let slot = &self.trir.ol[abs];
-        match Self::nqp_elems_len_of(slot) {
+        match crate::runtime::nqp_ops_list::nqp_elems_len_of(slot) {
             Some(len) => Ok(len as i64),
             None => {
                 let v = slot.clone();

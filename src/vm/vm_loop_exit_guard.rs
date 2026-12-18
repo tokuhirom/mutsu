@@ -48,7 +48,7 @@ impl Interpreter {
                 }
                 Err(e) => e,
             };
-            if Self::is_gather_take_limit_signal(&err) {
+            if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&err) {
                 // A coroutine suspension, not an exit: the iteration goes on.
                 return Err(self.park_try_catch_gather_suspend(
                     code,
@@ -87,18 +87,19 @@ impl Interpreter {
                 Err(e) => break e,
             }
         };
-        let queue_start = if err.is_next() && Self::label_matches(&err.label, label) {
-            body_end
-        } else if err.is_next()
-            || err.is_last()
-            || err.is_redo()
-            || err.is_return()
-            || (Self::is_inline_catchable(&err) && !self.is_halted())
-        {
-            exit_start as usize
-        } else {
-            return Err(err);
-        };
+        let queue_start =
+            if err.is_next() && crate::vm::vm_helpers_lazy::label_matches(&err.label, label) {
+                body_end
+            } else if err.is_next()
+                || err.is_last()
+                || err.is_redo()
+                || err.is_return()
+                || (Self::is_inline_catchable(&err) && !self.control.is_halted())
+            {
+                exit_start as usize
+            } else {
+                return Err(err);
+            };
         self.stack.truncate(stack_depth);
         // A phaser that itself dies replaces the signal, as in rakudo.
         self.run_range(code, queue_start, end as usize, compiled_fns)?;

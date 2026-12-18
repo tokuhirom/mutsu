@@ -82,7 +82,7 @@ impl Interpreter {
         // passes both (`$request.host` is "localhost:8080" and `$request.port`
         // is 8080), which used to be resolved as "localhost:8080:8080".
         if !host.is_empty() {
-            let (parsed_host, parsed_port) = Self::split_host_port_literal(&host);
+            let (parsed_host, parsed_port) = crate::runtime::methods_collection_ops::tail_rotate::split_host_port_literal(&host);
             if let Some(p) = parsed_port {
                 host = parsed_host;
                 if port == 0 {
@@ -91,7 +91,7 @@ impl Interpreter {
             }
         }
         if !localhost.is_empty() {
-            let (parsed_host, parsed_port) = Self::split_host_port_literal(&localhost);
+            let (parsed_host, parsed_port) = crate::runtime::methods_collection_ops::tail_rotate::split_host_port_literal(&localhost);
             if let Some(p) = parsed_port {
                 localhost = parsed_host;
                 if localport == 0 {
@@ -254,7 +254,7 @@ impl Interpreter {
             if host.is_empty() {
                 host = "127.0.0.1".to_string();
             }
-            self.dispatch_socket_connect(&[Value::str(host), Value::int(port as i64)])
+            self.io.dispatch_socket_connect(&[Value::str(host), Value::int(port as i64)])
         }
     }
 
@@ -506,6 +506,9 @@ impl Interpreter {
         }
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Returns Some(class_name) if target is Promise or a Promise subclass package.
     pub(in crate::runtime) fn promise_class_name(&mut self, target: &Value) -> Option<String> {
         match target.view() {

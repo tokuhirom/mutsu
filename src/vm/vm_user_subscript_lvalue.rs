@@ -91,7 +91,9 @@ impl Interpreter {
         let assign_form_args = vec![target.clone(), index.clone(), assigned];
         let table_assign_form = self
             .resolve_function_with_types(op_name, &assign_form_args)?
-            .is_some_and(|def| Self::is_assign_form_candidate(&def));
+            .is_some_and(|def| {
+                crate::runtime::postcircumfix_assign_form::is_assign_form_candidate(&def)
+            });
         if !table_assign_form
             && !self.lexical_operator_in_scope(op_name)
             && self
@@ -245,29 +247,10 @@ impl Interpreter {
             && self.user_subscript_list_rejected(target)
     }
 
-    /// The memo key of a lexically bound operator family: its dispatcher's
-    /// identity, `None` for one that cannot be remembered (not a captured
-    /// family, one grown by `add_dispatchee`, or one whose `proto` shadows
-    /// CORE, where a declined call is an error rather than the CORE answer).
-    // Cost: O(1).
-    fn lexical_family_memo_id(dispatcher: &Value) -> Option<u64> {
-        let ValueView::Sub(data) = dispatcher.view() else {
-            return None;
-        };
-        if data
-            .env
-            .contains_key_sym(crate::symbol::wk::multi_dispatch_proto_shadows_core())
-            || !data.routine_cell.added_dispatchees().is_empty()
-        {
-            return None;
-        }
-        Some(data.id)
-    }
-
     /// Read-only half of [`Self::lexical_family_rejects_list`].
     // Cost: O(1).
     fn lexical_family_rejects_list_cached(&self, dispatcher: &Value, bit: u8) -> Option<bool> {
-        let id = Self::lexical_family_memo_id(dispatcher)?;
+        let id = lexical_family_memo_id(dispatcher)?;
         self.caches
             .lexical_subscript_list_gate
             .borrow()
@@ -283,7 +266,7 @@ impl Interpreter {
     /// dispatcher alive so its id is not reused.
     // Cost: O(1) once known; O(c * t) once per family and list kind.
     fn lexical_family_rejects_list(&mut self, dispatcher: &Value, target: &Value, bit: u8) -> bool {
-        let Some(id) = Self::lexical_family_memo_id(dispatcher) else {
+        let Some(id) = lexical_family_memo_id(dispatcher) else {
             return false;
         };
         if let Some(answer) = self.lexical_family_rejects_list_cached(dispatcher, bit) {
@@ -326,7 +309,7 @@ impl Interpreter {
     pub(super) fn user_subscript_list_rejected_cached(&self, target: &Value) -> Option<bool> {
         let bit = plain_list_gate_bit(target)?;
         let (version, known, reject) = self.caches.user_subscript_list_gate.get();
-        (version == self.routines().functions.version() && known & bit != 0)
+        (version == self.types.routines().functions.version() && known & bit != 0)
             .then_some(reject & bit != 0)
     }
 
@@ -343,12 +326,12 @@ impl Interpreter {
         if let Some(answer) = self.user_subscript_list_rejected_cached(target) {
             return answer;
         }
-        let version = self.routines().functions.version();
+        let version = self.types.routines().functions.version();
         let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(true);
         let mut defs = Vec::new();
         let mut unknown = false;
         {
-            let functions = &self.routines().functions;
+            let functions = &self.types.routines().functions;
             for key in functions.keys_including_pending() {
                 if !key.as_str().contains(op_name) {
                     continue;
@@ -405,7 +388,7 @@ impl Interpreter {
         if base.is_empty()
             || base.contains(['[', '(', '|', '&'])
             || matches!(base, "Mu" | "Any")
-            || self.is_subset_type_name(base)
+            || self.types.is_subset_type_name(base)
         {
             return false;
         }
@@ -417,7 +400,7 @@ impl Interpreter {
     // Cost: O(1) with an unchanged function table; O(f) once per
     // function-table version, f = registered routines.
     fn function_table_has_user_subscript(&self, op_name: &str, is_positional: bool) -> bool {
-        let version = self.routines().functions.version();
+        let version = self.types.routines().functions.version();
         let (known_bit, answer_bit) = if is_positional {
             (1u8, 2u8)
         } else {
@@ -428,6 +411,7 @@ impl Interpreter {
             return bits & answer_bit != 0;
         }
         let present = self
+            .types
             .routines()
             .functions
             .keys_materialized()
@@ -515,6 +499,25 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// The memo key of a lexically bound operator family: its dispatcher's
+/// identity, `None` for one that cannot be remembered (not a captured
+/// family, one grown by `add_dispatchee`, or one whose `proto` shadows
+/// CORE, where a declined call is an error rather than the CORE answer).
+// Cost: O(1).
+fn lexical_family_memo_id(dispatcher: &Value) -> Option<u64> {
+    let ValueView::Sub(data) = dispatcher.view() else {
+        return None;
+    };
+    if data
+        .env
+        .contains_key_sym(crate::symbol::wk::multi_dispatch_proto_shadows_core())
+        || !data.routine_cell.added_dispatchees().is_empty()
+    {
+        return None;
+    }
+    Some(data.id)
 }
 
 /// The bit of [`crate::runtime::resolution_caches`]'s

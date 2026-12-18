@@ -263,163 +263,19 @@ impl Interpreter {
 
 
 
-    /// Check if a variable is readonly.
-    pub(crate) fn is_readonly(&self, name: &str) -> bool {
-        self.is_readonly_sym(readonly_name_sym(name))
-    }
 
-    /// Check if an already-interned name is readonly.
-    #[inline]
-    pub(crate) fn is_readonly_sym(&self, sym: Symbol) -> bool {
-        self.lexicals.readonly_vars.borrow().contains_key(&sym)
-    }
 
-    /// Why `name` is readonly, or `None` when it is writable.
-    #[inline]
-    pub(crate) fn readonly_kind(&self, name: &str) -> Option<ReadonlyKind> {
-        self.readonly_kind_sym(readonly_name_sym(name))
-    }
 
-    /// [`Self::readonly_kind`] for an already-interned name.
-    #[inline]
-    pub(crate) fn readonly_kind_sym(&self, sym: Symbol) -> Option<ReadonlyKind> {
-        self.lexicals.readonly_vars.borrow().get(&sym).copied()
-    }
 
-    /// Mark a variable as readonly *as a binding alias* — a non-`is rw`
-    /// parameter or a `for`-loop alias. See [`ReadonlyKind`] for the other
-    /// kinds and [`Self::mark_readonly_with`] for how to record them.
-    pub(crate) fn mark_readonly(&mut self, name: &str) {
-        self.mark_readonly_sym(Symbol::intern(name));
-    }
 
-    /// Mark the scalar parameters synthesized for a placeholder block as
-    /// readonly aliases. Placeholder parameters are stored with their twigil
-    /// (`^name`/`:name`) in `SubData::params`, and assignment targets preserve
-    /// that name. Also mark the de-twigilled spelling because reads and some
-    /// lowered writes resolve through that alias. Aggregate placeholders have
-    /// their own container semantics and are deliberately left out here.
-    pub(crate) fn mark_placeholder_params_readonly(&mut self, params: &[String]) {
-        for param in params {
-            let Some(name) = param.strip_prefix('^').or_else(|| param.strip_prefix(':')) else {
-                continue;
-            };
-            if !name.is_empty() {
-                self.mark_readonly(param);
-                self.mark_readonly(name);
-            }
-        }
-    }
 
-    /// Mark a variable as readonly, recording *why*.
-    pub(crate) fn mark_readonly_with(&mut self, name: &str, kind: ReadonlyKind) {
-        self.mark_readonly_sym_with(readonly_name_sym(name), kind);
-    }
 
-    /// Put a name back into the state a previous [`Self::readonly_kind`] read
-    /// observed: writable when `kind` is `None`, readonly *with the same kind*
-    /// otherwise. Used by the save/override/restore pairs around a topic
-    /// (`$_`) whose readonly-ness is borrowed from another lvalue.
-    pub(crate) fn restore_readonly(&mut self, name: &str, kind: Option<ReadonlyKind>) {
-        match kind {
-            Some(kind) => self.mark_readonly_with(name, kind),
-            None => self.unmark_readonly(name),
-        }
-    }
 
-    /// Mark an already-interned name as a readonly binding alias.
-    #[inline]
-    pub(crate) fn mark_readonly_sym(&mut self, sym: Symbol) {
-        self.mark_readonly_sym_with(sym, ReadonlyKind::Alias);
-    }
 
-    /// Mark an already-interned name as readonly with an explicit kind. The
-    /// membership test comes first so a no-op mark (the common case: a
-    /// recursive/monomorphic call re-marking a param the caller's frame
-    /// already marked) journals nothing.
-    #[inline]
-    pub(crate) fn mark_readonly_sym_with(&mut self, sym: Symbol, kind: ReadonlyKind) {
-        // The steady state of a recursive/monomorphic call: the name is already
-        // in the set with exactly this kind (an outer frame marked it), so the
-        // insert would overwrite a value with itself and the journal arm below
-        // would be `Some(_) => {}`. Answering that from the set's direct-mapped
-        // cache turns a hash insert into one array load on the hottest path.
-        let already = self.lexicals.readonly_vars.borrow().marked_with(sym, kind);
-        if already {
-            return;
-        }
-        let previous = self.lexicals.readonly_vars.borrow_mut().insert(sym, kind);
-        if self.lexicals.readonly_frames.get() == 0 {
-            return;
-        }
-        match previous {
-            None => self
-                .lexicals
-                .readonly_undo
-                .borrow_mut()
-                .push(ReadonlyUndo::Marked(sym)),
-            Some(old) if old != kind => self
-                .lexicals
-                .readonly_undo
-                .borrow_mut()
-                .push(ReadonlyUndo::Rekinded(sym, old)),
-            Some(_) => {}
-        }
-    }
 
-    /// True when nothing at all is marked readonly. Lets a caller on the
-    /// declaration hot path skip the sigil-strip + `Symbol::intern` that
-    /// [`Self::unmark_readonly`] would need just to miss.
-    #[inline]
-    pub(crate) fn no_readonly_vars(&self) -> bool {
-        self.lexicals.readonly_vars.borrow().is_empty()
-    }
 
-    /// Remove a variable from the readonly set.
-    pub(crate) fn unmark_readonly(&mut self, name: &str) {
-        self.unmark_readonly_sym(readonly_name_sym(name));
-    }
 
-    /// Clear a readonly mark on the topic `_`, if there is one.
-    ///
-    /// Every routine and method call has to do this before binding its own
-    /// `$_` (a caller's `given`/`with`/`for` may have marked the topic
-    /// read-only, and that must not leak into the callee). The guard used to
-    /// be "is the readonly set non-empty", which is true for any program with
-    /// a single readonly parameter live anywhere on the stack -- so the call
-    /// paid a full hash `remove` that missed. `ReadonlySet` tracks the topic's
-    /// membership directly, so the common case is one branch and no hashing.
-    #[inline]
-    pub(crate) fn unmark_readonly_topic(&mut self) {
-        // Bind first: the `borrow()` must end before `unmark_readonly_sym`
-        // takes a `borrow_mut()`.
-        let marked = self.lexicals.readonly_vars.borrow().topic_marked();
-        if marked {
-            self.unmark_readonly_sym(crate::symbol::wk::topic());
-        }
-    }
 
-    /// Remove an already-interned name from the readonly set. Like
-    /// `mark_readonly_sym`, a no-op unmark journals nothing. A remove that
-    /// exactly cancels the journal's newest entry (the per-iteration
-    /// mark/unmark churn of loop topics) pops it instead of appending, so a
-    /// long loop inside an open scope keeps the journal flat. The scope
-    /// sentinel bounds the cancellation to the current frame's own entries —
-    /// an outer frame's mark stays journaled so its exit re-marks the name.
-    #[inline]
-    pub(crate) fn unmark_readonly_sym(&mut self, sym: Symbol) {
-        let removed = self.lexicals.readonly_vars.borrow_mut().remove(&sym);
-        if let Some(kind) = removed
-            && self.lexicals.readonly_frames.get() > 0
-        {
-            let mut undo = self.lexicals.readonly_undo.borrow_mut();
-            if undo.last() == Some(&ReadonlyUndo::Marked(sym)) {
-                undo.pop();
-            } else {
-                undo.push(ReadonlyUndo::Unmarked(sym, kind));
-            }
-        }
-    }
 
     /// Check if a variable is readonly and return an error if so.
     ///
@@ -459,7 +315,7 @@ impl Interpreter {
         // same assertion without a debug-only `Symbol::intern` call (see
         // `Env::get_for`).
         debug_assert_eq!(name_sym.as_str(), name);
-        match self.readonly_kind_sym(name_sym) {
+        match self.lexicals.readonly_kind_sym(name_sym) {
             None => Ok(()),
             Some(ReadonlyKind::Alias) => Err(RuntimeError::readonly_variable()),
             Some(ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep) => {
@@ -554,9 +410,9 @@ impl Interpreter {
             Some(sym) => {
                 // `lookup`, not `intern` -- see `baked_param_name_sym` (#7766).
                 debug_assert_eq!(Symbol::lookup(name), Some(sym));
-                self.is_readonly_sym(sym)
+                self.lexicals.is_readonly_sym(sym)
             }
-            None => self.is_readonly(name),
+            None => self.lexicals.is_readonly(name),
         };
         if readonly {
             return true;
@@ -614,58 +470,7 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Mirror an `is rw`/`is raw` writeback's final value into `source_name`'s
-    /// `$*`-twigil dynamic-var alias, when one exists.
-    ///
-    /// `apply_rw_bindings_to_env` (and the analogous inline `rw_writeback`
-    /// merge in `vm_method_dispatch.rs`'s compiled-method-call path) writes
-    /// the returned value straight into the caller's env under `source_name`
-    /// (or through an existing shared cell there), bypassing the canonical
-    /// by-name writer (`Interpreter::set_env_with_main_alias`) that every
-    /// OTHER writer of a dynamic var goes through to keep its sigilled
-    /// (`$*OUT`) and sigilless (`*OUT`) env keys in sync. Without this, a
-    /// raw/rw parameter aliasing a dynamic var (`Foo(my $*OUT)` with `method
-    /// CALL-ME(Foo:U: $one is raw)`) updates only one spelling, leaving
-    /// `write_to_named_handle`'s sigilled-key read of `$*OUT` stale (issue
-    /// #8645).
-    ///
-    /// Only mirrors when the alias key already exists in `target_env` — a
-    /// name that merely happens to start with `*`/`$*` but was never seeded
-    /// as a dynamic var's twin (e.g. a sigilless positional alias) must not
-    /// get a fresh, disconnected alias entry planted here.
-    /// Write an `is rw`/`is raw` writeback's final `value` back to
-    /// `source_name` in `target_env`: through the shared cell the name is
-    /// bound to, if any (a closure's captured outer `$x`, whose upvalue reads
-    /// and writes that cell), else as a new binding. Replacing the cell with
-    /// a bare value split the name from the closure's captured cell, so a
-    /// later `$x = ...` in the closure went unseen (Stomp's `$buffer .=
-    /// substr(...)` after `Grammar.subparse($buffer)` with a `|c` method).
-    // Cost: O(1).
-    pub(crate) fn insert_rw_writeback(
-        target_env: &mut crate::env::Env,
-        source_name: &str,
-        value: &Value,
-    ) {
-        if let Some(ValueView::ContainerRef(arc)) = target_env.get(source_name).map(Value::view)
-            && !value.is_container_ref()
-        {
-            arc.store(value.clone());
-        } else {
-            target_env.insert(source_name.to_string(), value.clone());
-        }
-    }
 
-    pub(crate) fn mirror_twigil_alias_writeback(
-        target_env: &mut crate::env::Env,
-        source_name: &str,
-        value: &Value,
-    ) {
-        if let Some(alias) = crate::runtime::utils::twigil_dynamic_alias(source_name)
-            && target_env.contains_key(&alias)
-        {
-            target_env.insert(alias, value.clone());
-        }
-    }
 
     /// The final value of element `elem_idx` of the `*@v is raw` slurpy or
     /// `|c` capture bound as `slurpy_key` in the running env: what a slurpy
@@ -744,7 +549,7 @@ impl Interpreter {
                     } else {
                         target_env.insert(source_name.clone(), elem.clone());
                     }
-                    Self::mirror_twigil_alias_writeback(target_env, source_name, &elem);
+                    mirror_twigil_alias_writeback(target_env, source_name, &elem);
                 }
                 continue;
             }
@@ -784,7 +589,7 @@ impl Interpreter {
                         } else {
                             target_env.insert(source_name.clone(), elem.clone());
                         }
-                        Self::mirror_twigil_alias_writeback(target_env, source_name, &elem);
+                        mirror_twigil_alias_writeback(target_env, source_name, &elem);
                     }
                 }
                 continue;
@@ -852,11 +657,11 @@ impl Interpreter {
                         }
                         let inner = incoming.load();
                         arc.store(inner.clone());
-                        Self::mirror_twigil_alias_writeback(target_env, source_name, &inner);
+                        mirror_twigil_alias_writeback(target_env, source_name, &inner);
                         continue;
                     }
                     arc.store(updated.clone());
-                    Self::mirror_twigil_alias_writeback(target_env, source_name, &updated);
+                    mirror_twigil_alias_writeback(target_env, source_name, &updated);
                     continue;
                 }
                 // A scalar parameter's itemized holder is a distinct word over
@@ -868,7 +673,7 @@ impl Interpreter {
                 {
                     let inner = incoming.load();
                     target_env.insert(source_name.clone(), inner.clone());
-                    Self::mirror_twigil_alias_writeback(target_env, source_name, &inner);
+                    mirror_twigil_alias_writeback(target_env, source_name, &inner);
                     continue;
                 }
                 // A SIGILLESS param aliasing an `@`/`%` variable stores through
@@ -884,7 +689,7 @@ impl Interpreter {
                     updated
                 };
                 target_env.insert(source_name.clone(), updated.clone());
-                Self::mirror_twigil_alias_writeback(target_env, source_name, &updated);
+                mirror_twigil_alias_writeback(target_env, source_name, &updated);
             }
         }
     }
@@ -917,11 +722,11 @@ impl Interpreter {
             value
         };
         let value = if name.starts_with("@!") || name.starts_with("@.") {
-            Self::attributive_array_param_value(value)
+            attributive_array_param_value(value)
         } else if name.starts_with("%!") || name.starts_with("%.") {
-            Self::attributive_hash_param_value(value)
+            attributive_hash_param_value(value)
         } else if name.starts_with('@') {
-            Self::normalize_positional_param_value(value)
+            normalize_positional_param_value(value)
         } else {
             value
         };
@@ -989,7 +794,7 @@ impl Interpreter {
                 let bare = crate::symbol::Symbol::intern(attr_name);
                 let sigil = crate::value::attr_twigil_sigil(name).unwrap_or('$');
                 let key = Self::attr_key_in_map(
-                    self.method_class_stack_top_sym(),
+                    self.types.method_class_stack_top_sym(),
                     bare,
                     name.contains('!'),
                     sigil,
@@ -1040,23 +845,23 @@ impl Interpreter {
         else {
             return value;
         };
-        if self.container_type_metadata(&value).is_some() {
+        if self.types.container_type_metadata(&value).is_some() {
             return value;
         }
         // The slot's own metadata once the attribute is initialized; before
         // that (BUILD runs ahead of the defaults), its declared constraint.
         let map = attributes.as_map();
         let from_slot = Self::attr_key_in_map(
-            self.method_class_stack_top_sym(),
+            self.types.method_class_stack_top_sym(),
             crate::symbol::Symbol::intern(bare),
             name.contains('!'),
             sigil,
             &map,
         )
         .and_then(|key| map.get(key).cloned())
-        .and_then(|current| self.container_type_metadata(&current));
+        .and_then(|current| self.types.container_type_metadata(&current));
         let owner = self
-            .method_class_stack_top_sym()
+            .types.method_class_stack_top_sym()
             .map_or_else(|| class_name.resolve(), |sym| sym.resolve());
         let Some(info) = from_slot.or_else(|| self.declared_attr_container_type(&owner, bare, sigil))
         else {
@@ -1077,7 +882,7 @@ impl Interpreter {
     ) -> Option<crate::runtime::ContainerTypeInfo> {
         let constraints = self.attribute_type_constraints_shared(owner);
         let seed = self.seed_attr_value(owner, bare, sigil, &constraints);
-        self.container_type_metadata(&seed)
+        self.types.container_type_metadata(&seed)
     }
 
     /// [`Self::declared_attr_container_type`] applied to `value`, the value an
@@ -1091,7 +896,7 @@ impl Interpreter {
         sigil: char,
         value: Value,
     ) -> Value {
-        if self.container_type_metadata(&value).is_some() {
+        if self.types.container_type_metadata(&value).is_some() {
             return value;
         }
         match self.declared_attr_container_type(owner, bare, sigil) {
@@ -1100,66 +905,8 @@ impl Interpreter {
         }
     }
 
-    /// The value an attributive `@` parameter (`submethod BUILD(:@!elems)`)
-    /// writes to its attribute. It writes straight through, so a List handed to
-    /// it has to be re-homed into an Array first -- stored raw, `@!elems` ends
-    /// up holding the List itself and iterating the attribute yields that List
-    /// instead of its elements (YAMLish's `Sequence.new(:$elems)`). The
-    /// elements are fresh, writable containers whatever the argument was
-    /// (`@!attr = |$list`), so a body may assign to them (#12741). `= Empty` /
-    /// `= ()` initialises an `@` attribute, which is always an Array: a Slip or
-    /// List left in the slot would make a later `self.attr = |@x` store a Slip.
-    ///
-    /// The binding is the attribute's assignment (`@!attr = @arg`), so an
-    /// Array argument is copied too: the attribute gets its own container,
-    /// and a later `@!attr.push` or `@!attr = ...` leaves the caller's array
-    /// alone, as default construction does (#19399).
-    // Cost: O(n), n = the argument's element count (a List, a Slip or an Array
-    // another holder shares is copied).
-    pub(crate) fn attributive_array_param_value(value: Value) -> Value {
-        let value = Self::normalize_positional_param_value(value);
-        match value.view() {
-            ValueView::Slip(items) => Value::real_array(items.to_vec()),
-            ValueView::Array(items, ArrayKind::List) => Value::real_array(items.to_vec()),
-            ValueView::Array(_, ArrayKind::Array) => value.copy_for_list_assignment(),
-            _ => value,
-        }
-    }
 
-    /// The value an attributive `%` parameter (`submethod TWEAK(:%!h)`)
-    /// writes to its attribute: like [`Self::attributive_array_param_value`],
-    /// the attribute's own copy of a Hash another holder shares (#19399).
-    // Cost: O(n), n = entries of a shared Hash argument; O(1) otherwise.
-    pub(crate) fn attributive_hash_param_value(value: Value) -> Value {
-        match value.view() {
-            ValueView::Hash(_) => value.detach_shared_container(),
-            _ => value,
-        }
-    }
 
-    /// The array an `@`-sigiled parameter binds to for a given argument.
-    ///
-    /// An **itemized** Positional (`$(1,2)` / `$[1,2]` — what a list-assignment
-    /// destructure such as `my ($cls, $elems) = @(...)` leaves in `$elems`)
-    /// de-itemizes: binding it to `@a` makes its elements the array's elements,
-    /// not a single element holding the list. Every other value is passed through
-    /// untouched, so an ordinary Array keeps sharing the caller's container and a
-    /// non-Positional is left for the binder's type check to reject.
-    pub(crate) fn normalize_positional_param_value(value: Value) -> Value {
-        match value.view() {
-            // De-itemize in place: `$[…]` becomes an `Array` and `$(…)` a `List`,
-            // so `.raku` still renders the shape the argument had.
-            ValueView::Array(items, kind @ (ArrayKind::ItemList | ArrayKind::ItemArray)) => {
-                let deitemized = if kind == ArrayKind::ItemArray {
-                    ArrayKind::Array
-                } else {
-                    ArrayKind::List
-                };
-                Value::array_with_kind(items.clone(), deitemized)
-            }
-            _ => value,
-        }
-    }
 
     /// The type object a `::T` capture binds for `value`, like `value.WHAT`.
     ///
@@ -1174,58 +921,175 @@ impl Interpreter {
         {
             return what;
         }
-        Self::captured_type_object(value)
+        captured_type_object(value)
     }
 
-    pub(crate) fn captured_type_object(value: &Value) -> Value {
-        match value.view() {
-            ValueView::Package(name) => Value::package(name),
-            ValueView::ParametricRole { .. } => value.clone(),
-            ValueView::Instance { class_name, .. } => Value::package(class_name),
-            ValueView::Nil => Value::package(crate::symbol::wk::any()),
-            _ => Value::package(Symbol::intern(super::value_type_name(value))),
+
+
+}
+
+/// Mirror an `is rw`/`is raw` writeback's final value into `source_name`'s
+/// `$*`-twigil dynamic-var alias, when one exists.
+///
+/// `apply_rw_bindings_to_env` (and the analogous inline `rw_writeback`
+/// merge in `vm_method_dispatch.rs`'s compiled-method-call path) writes
+/// the returned value straight into the caller's env under `source_name`
+/// (or through an existing shared cell there), bypassing the canonical
+/// by-name writer (`Interpreter::set_env_with_main_alias`) that every
+/// OTHER writer of a dynamic var goes through to keep its sigilled
+/// (`$*OUT`) and sigilless (`*OUT`) env keys in sync. Without this, a
+/// raw/rw parameter aliasing a dynamic var (`Foo(my $*OUT)` with `method
+/// CALL-ME(Foo:U: $one is raw)`) updates only one spelling, leaving
+/// `write_to_named_handle`'s sigilled-key read of `$*OUT` stale (issue
+/// #8645).
+///
+/// Only mirrors when the alias key already exists in `target_env` — a
+/// name that merely happens to start with `*`/`$*` but was never seeded
+/// as a dynamic var's twin (e.g. a sigilless positional alias) must not
+/// get a fresh, disconnected alias entry planted here.
+/// Write an `is rw`/`is raw` writeback's final `value` back to
+/// `source_name` in `target_env`: through the shared cell the name is
+/// bound to, if any (a closure's captured outer `$x`, whose upvalue reads
+/// and writes that cell), else as a new binding. Replacing the cell with
+/// a bare value split the name from the closure's captured cell, so a
+/// later `$x = ...` in the closure went unseen (Stomp's `$buffer .=
+/// substr(...)` after `Grammar.subparse($buffer)` with a `|c` method).
+// Cost: O(1).
+pub(crate) fn insert_rw_writeback(
+    target_env: &mut crate::env::Env,
+    source_name: &str,
+    value: &Value,
+) {
+    if let Some(ValueView::ContainerRef(arc)) = target_env.get(source_name).map(Value::view)
+        && !value.is_container_ref()
+    {
+        arc.store(value.clone());
+    } else {
+        target_env.insert(source_name.to_string(), value.clone());
+    }
+}
+
+pub(crate) fn mirror_twigil_alias_writeback(
+    target_env: &mut crate::env::Env,
+    source_name: &str,
+    value: &Value,
+) {
+    if let Some(alias) = crate::runtime::utils::twigil_dynamic_alias(source_name)
+        && target_env.contains_key(&alias)
+    {
+        target_env.insert(alias, value.clone());
+    }
+}
+
+/// The value an attributive `@` parameter (`submethod BUILD(:@!elems)`)
+/// writes to its attribute. It writes straight through, so a List handed to
+/// it has to be re-homed into an Array first -- stored raw, `@!elems` ends
+/// up holding the List itself and iterating the attribute yields that List
+/// instead of its elements (YAMLish's `Sequence.new(:$elems)`). The
+/// elements are fresh, writable containers whatever the argument was
+/// (`@!attr = |$list`), so a body may assign to them (#12741). `= Empty` /
+/// `= ()` initialises an `@` attribute, which is always an Array: a Slip or
+/// List left in the slot would make a later `self.attr = |@x` store a Slip.
+///
+/// The binding is the attribute's assignment (`@!attr = @arg`), so an
+/// Array argument is copied too: the attribute gets its own container,
+/// and a later `@!attr.push` or `@!attr = ...` leaves the caller's array
+/// alone, as default construction does (#19399).
+// Cost: O(n), n = the argument's element count (a List, a Slip or an Array
+// another holder shares is copied).
+pub(crate) fn attributive_array_param_value(value: Value) -> Value {
+    let value = normalize_positional_param_value(value);
+    match value.view() {
+        ValueView::Slip(items) => Value::real_array(items.to_vec()),
+        ValueView::Array(items, ArrayKind::List) => Value::real_array(items.to_vec()),
+        ValueView::Array(_, ArrayKind::Array) => value.copy_for_list_assignment(),
+        _ => value,
+    }
+}
+
+/// The value an attributive `%` parameter (`submethod TWEAK(:%!h)`)
+/// writes to its attribute: like [`attributive_array_param_value`],
+/// the attribute's own copy of a Hash another holder shares (#19399).
+// Cost: O(n), n = entries of a shared Hash argument; O(1) otherwise.
+pub(crate) fn attributive_hash_param_value(value: Value) -> Value {
+    match value.view() {
+        ValueView::Hash(_) => value.detach_shared_container(),
+        _ => value,
+    }
+}
+
+/// The array an `@`-sigiled parameter binds to for a given argument.
+///
+/// An **itemized** Positional (`$(1,2)` / `$[1,2]` — what a list-assignment
+/// destructure such as `my ($cls, $elems) = @(...)` leaves in `$elems`)
+/// de-itemizes: binding it to `@a` makes its elements the array's elements,
+/// not a single element holding the list. Every other value is passed through
+/// untouched, so an ordinary Array keeps sharing the caller's container and a
+/// non-Positional is left for the binder's type check to reject.
+pub(crate) fn normalize_positional_param_value(value: Value) -> Value {
+    match value.view() {
+        // De-itemize in place: `$[…]` becomes an `Array` and `$(…)` a `List`,
+        // so `.raku` still renders the shape the argument had.
+        ValueView::Array(items, kind @ (ArrayKind::ItemList | ArrayKind::ItemArray)) => {
+            let deitemized = if kind == ArrayKind::ItemArray {
+                ArrayKind::Array
+            } else {
+                ArrayKind::List
+            };
+            Value::array_with_kind(items.clone(), deitemized)
         }
+        _ => value,
     }
+}
 
-    /// Env key recording that `bind_type_capture` bound a capture named `name`.
-    ///
-    /// Deliberately NOT `__type_capture__<name>`: that is also the synthetic
-    /// *parameter name* a bare `::T` / `::T:` capture carries, so the binder's
-    /// own "bind the parameter under its name" step overwrote the marker with
-    /// the argument value. `has_type_capture_binding` then said no, and every
-    /// later `T` resolution — a `--> T` return constraint above all — fell back
-    /// to the literal name `T` (#7984).
-    pub(in crate::runtime) fn type_capture_marker_key(name: &str) -> String {
-        MetaNs::TypeCaptureBound.owned_key_for_str(name)
+pub(crate) fn captured_type_object(value: &Value) -> Value {
+    match value.view() {
+        ValueView::Package(name) => Value::package(name),
+        ValueView::ParametricRole { .. } => value.clone(),
+        ValueView::Instance { class_name, .. } => Value::package(class_name),
+        ValueView::Nil => Value::package(crate::symbol::wk::any()),
+        _ => Value::package(Symbol::intern(super::value_type_name(value))),
     }
+}
 
-    /// The `bind_type_capture` marker a composed role's type-parameter binding
-    /// (`role R[::T]` composed as `does R[Foo]`, stored as `T => Foo`) must
-    /// carry alongside it, or `None` when `value` is not a type object or
-    /// `name` is not a bare type name.
-    ///
-    /// Role composition records its bindings directly instead of running the
-    /// binder, so without this the marker reached a role method's env only by
-    /// leaking out of the env the class was declared in. A bare `T $x` still
-    /// resolved (through the env value), but `T:U $x` / `T:D $x` resolve only
-    /// through the marker, and failed whenever the declaring module was loaded
-    /// transitively rather than `use`d by the caller (MUGS::UI::CLI's
-    /// `Constraint:U $class`).
-    pub(in crate::runtime) fn role_type_capture_marker(
-        name: &str,
-        value: &Value,
-    ) -> Option<(String, Value)> {
-        if !matches!(
-            value.view(),
-            ValueView::Package(_) | ValueView::ParametricRole { .. }
-        ) || name.starts_with(['$', '@', '%', '&'])
-        {
-            return None;
-        }
-        TYPE_CAPTURE_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
-        note_type_capture_name(name);
-        Some((Self::type_capture_marker_key(name), Value::TRUE))
+/// Env key recording that `bind_type_capture` bound a capture named `name`.
+///
+/// Deliberately NOT `__type_capture__<name>`: that is also the synthetic
+/// *parameter name* a bare `::T` / `::T:` capture carries, so the binder's
+/// own "bind the parameter under its name" step overwrote the marker with
+/// the argument value. `has_type_capture_binding` then said no, and every
+/// later `T` resolution — a `--> T` return constraint above all — fell back
+/// to the literal name `T` (#7984).
+pub(in crate::runtime) fn type_capture_marker_key(name: &str) -> String {
+    MetaNs::TypeCaptureBound.owned_key_for_str(name)
+}
+
+/// The `bind_type_capture` marker a composed role's type-parameter binding
+/// (`role R[::T]` composed as `does R[Foo]`, stored as `T => Foo`) must
+/// carry alongside it, or `None` when `value` is not a type object or
+/// `name` is not a bare type name.
+///
+/// Role composition records its bindings directly instead of running the
+/// binder, so without this the marker reached a role method's env only by
+/// leaking out of the env the class was declared in. A bare `T $x` still
+/// resolved (through the env value), but `T:U $x` / `T:D $x` resolve only
+/// through the marker, and failed whenever the declaring module was loaded
+/// transitively rather than `use`d by the caller (MUGS::UI::CLI's
+/// `Constraint:U $class`).
+pub(in crate::runtime) fn role_type_capture_marker(
+    name: &str,
+    value: &Value,
+) -> Option<(String, Value)> {
+    if !matches!(
+        value.view(),
+        ValueView::Package(_) | ValueView::ParametricRole { .. }
+    ) || name.starts_with(['$', '@', '%', '&'])
+    {
+        return None;
     }
+    TYPE_CAPTURE_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
+    note_type_capture_name(name);
+    Some((type_capture_marker_key(name), Value::TRUE))
 }
 
 /// Whether any `::T` type capture has ever been bound (`bind_type_capture`),
@@ -1287,16 +1151,9 @@ impl Interpreter {
         }
         note_type_capture_name(name);
         self.env
-            .insert(Self::type_capture_marker_key(name), Value::TRUE);
+            .insert(type_capture_marker_key(name), Value::TRUE);
     }
 
-    /// Cheap, name-independent version of the same process-global check
-    /// `has_type_capture_binding` gates on, for a caller (like
-    /// `type_matches_value`) that wants to skip a whole resolution attempt
-    /// up front rather than ask about one specific name.
-    pub(crate) fn any_type_capture_seen() -> bool {
-        TYPE_CAPTURE_SEEN.load(std::sync::atomic::Ordering::Relaxed)
-    }
 
     pub(crate) fn has_type_capture_binding(&self, name: &str) -> bool {
         // No `::T` capture has ever been bound anywhere in the process, so no
@@ -1306,7 +1163,7 @@ impl Interpreter {
         // base). Monotonic and process-global for the same reason
         // `ENV_TYPE_CONSTRAINT_SEEN` is: a worker interpreter binds captures
         // into the same env family the parent later reads.
-        if !Self::any_type_capture_seen() || !type_capture_name_possible(name) {
+        if !any_type_capture_seen() || !type_capture_name_possible(name) {
             return false;
         }
         matches!(
@@ -1317,19 +1174,7 @@ impl Interpreter {
         )
     }
 
-    /// [`crate::value::missing_param::optional_type_object_name`].
-    // Cost: O(n), n = length of the constraint.
-    #[inline]
-    pub(in crate::runtime) fn optional_type_object_name(constraint: &str) -> String {
-        crate::value::missing_param::optional_type_object_name(constraint)
-    }
 
-    /// [`crate::value::missing_param::missing_optional_param_value`].
-    // Cost: O(n), n = length of the parameter's constraint.
-    #[inline]
-    pub(crate) fn missing_optional_param_value(pd: &ParamDef) -> Value {
-        crate::value::missing_param::missing_optional_param_value(pd)
-    }
 
     pub(crate) fn nominal_type_object_name_for_constraint(&self, constraint: &str) -> String {
         let (base, _) = strip_type_smiley(constraint);
@@ -1346,7 +1191,7 @@ impl Interpreter {
             // carry the spelling a `CA2[uint16].new` value does.
             self.resolved_type_capture_name(base)
         } else {
-            Self::optional_type_object_name(base)
+            optional_type_object_name(base)
         };
         if let Some(captured_name) = crate::qualified::type_capture_name(&base_name)
             && let Some(ValueView::Package(bound)) = self.env.get(captured_name).map(Value::view)
@@ -1383,7 +1228,7 @@ impl Interpreter {
         {
             return self.nominal_type_object_name_for_constraint(&qualified);
         }
-        if let Some(subset) = self.registry().subsets.get(&base_name) {
+        if let Some(subset) = self.types.registry().subsets.get(&base_name) {
             if language_version_is_6e_or_newer(&subset.version) {
                 // In v6.e, the default for a subset variable is the base type's
                 // type object (the subset's "nominalization").
@@ -1518,7 +1363,7 @@ impl Interpreter {
         // The defaults are evaluated in the role's declaring scope, so the
         // answer depends only on what is declared: remember it for the current
         // registry state.
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if let Some((seen, materialized)) = self.types.default_role_parametrizations.get(&role_sym)
             && *seen == generation
         {
@@ -1545,8 +1390,8 @@ impl Interpreter {
         // used as a type-parameter default is exactly this shape); its
         // candidates are recorded under the group's name. See
         // `types/role_candidate.rs`.
-        let role_name = self.role_group_name(&role_name.resolve());
-        let Some(candidates) = self.registry().role_candidates.get(&role_name).cloned() else {
+        let role_name = self.types.role_group_name(&role_name.resolve());
+        let Some(candidates) = self.types.registry().role_candidates.get(&role_name).cloned() else {
             return Ok(value);
         };
         let Some(candidate) = candidates.into_iter().find(|candidate| {
@@ -1635,23 +1480,46 @@ impl Interpreter {
         Ok(Some(materialized))
     }
 
-    pub(in crate::runtime) fn parse_generic_constraint(constraint: &str) -> Option<(&str, &str)> {
-        // `ends_with` is O(1) and rejects every unparameterized name, so it
-        // runs before the `[` scan rather than after it (#7696).
-        if !constraint.ends_with(']') {
-            return None;
-        }
-        let open = constraint.as_bytes().iter().position(|&b| b == b'[')?;
-        if open == 0 {
-            return None;
-        }
-        let base = &constraint[..open];
-        let inner = &constraint[open + 1..constraint.len() - 1];
-        if base.is_empty() || inner.is_empty() {
-            return None;
-        }
-        Some((base, inner))
+}
+
+/// Cheap, name-independent version of the same process-global check
+/// `has_type_capture_binding` gates on, for a caller (like
+/// `type_matches_value`) that wants to skip a whole resolution attempt
+/// up front rather than ask about one specific name.
+pub(crate) fn any_type_capture_seen() -> bool {
+    TYPE_CAPTURE_SEEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// [`crate::value::missing_param::optional_type_object_name`].
+// Cost: O(n), n = length of the constraint.
+#[inline]
+pub(in crate::runtime) fn optional_type_object_name(constraint: &str) -> String {
+    crate::value::missing_param::optional_type_object_name(constraint)
+}
+
+/// [`crate::value::missing_param::missing_optional_param_value`].
+// Cost: O(n), n = length of the parameter's constraint.
+#[inline]
+pub(crate) fn missing_optional_param_value(pd: &ParamDef) -> Value {
+    crate::value::missing_param::missing_optional_param_value(pd)
+}
+
+pub(in crate::runtime) fn parse_generic_constraint(constraint: &str) -> Option<(&str, &str)> {
+    // `ends_with` is O(1) and rejects every unparameterized name, so it
+    // runs before the `[` scan rather than after it (#7696).
+    if !constraint.ends_with(']') {
+        return None;
     }
+    let open = constraint.as_bytes().iter().position(|&b| b == b'[')?;
+    if open == 0 {
+        return None;
+    }
+    let base = &constraint[..open];
+    let inner = &constraint[open + 1..constraint.len() - 1];
+    if base.is_empty() || inner.is_empty() {
+        return None;
+    }
+    Some((base, inner))
 }
 
 /// A subset predicate that can run inline: a bare block, or a one-parameter
@@ -1685,7 +1553,7 @@ pub(crate) fn subset_inline_predicate_shape(
 
 /// Whether a role parameter's bound value is also its `&name` code variable:
 /// a code object, or the `Callable` type object an unsupplied `&cb?` binds
-/// ([`Interpreter::missing_optional_param_value`]), so the role body reads
+/// ([`crate::runtime::types::missing_optional_param_value`]), so the role body reads
 /// `&cb` as a parameterisation of itself passes it on (Red's
 /// `Red::Attr::Relationship[&rel1, &rel2, ...]` after `does R[&ref]`).
 // Cost: O(1).
@@ -1790,6 +1658,165 @@ impl crate::runtime::lexical_state::LexicalState {
         *self.readonly_vars.borrow_mut() = saved.vars;
         *self.readonly_undo.borrow_mut() = saved.undo;
         self.readonly_frames.set(saved.frames);
+    }
+}
+
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Check if a variable is readonly.
+    pub(crate) fn is_readonly(&self, name: &str) -> bool {
+        self.is_readonly_sym(readonly_name_sym(name))
+    }
+
+    /// Check if an already-interned name is readonly.
+    #[inline]
+    pub(crate) fn is_readonly_sym(&self, sym: Symbol) -> bool {
+        self.readonly_vars.borrow().contains_key(&sym)
+    }
+
+    /// Why `name` is readonly, or `None` when it is writable.
+    #[inline]
+    pub(crate) fn readonly_kind(&self, name: &str) -> Option<ReadonlyKind> {
+        self.readonly_kind_sym(readonly_name_sym(name))
+    }
+
+    /// [`Self::readonly_kind`] for an already-interned name.
+    #[inline]
+    pub(crate) fn readonly_kind_sym(&self, sym: Symbol) -> Option<ReadonlyKind> {
+        self.readonly_vars.borrow().get(&sym).copied()
+    }
+
+    /// Mark a variable as readonly *as a binding alias* — a non-`is rw`
+    /// parameter or a `for`-loop alias. See [`ReadonlyKind`] for the other
+    /// kinds and [`Self::mark_readonly_with`] for how to record them.
+    pub(crate) fn mark_readonly(&mut self, name: &str) {
+        self.mark_readonly_sym(Symbol::intern(name));
+    }
+
+    /// Mark the scalar parameters synthesized for a placeholder block as
+    /// readonly aliases. Placeholder parameters are stored with their twigil
+    /// (`^name`/`:name`) in `SubData::params`, and assignment targets preserve
+    /// that name. Also mark the de-twigilled spelling because reads and some
+    /// lowered writes resolve through that alias. Aggregate placeholders have
+    /// their own container semantics and are deliberately left out here.
+    pub(crate) fn mark_placeholder_params_readonly(&mut self, params: &[String]) {
+        for param in params {
+            let Some(name) = param.strip_prefix('^').or_else(|| param.strip_prefix(':')) else {
+                continue;
+            };
+            if !name.is_empty() {
+                self.mark_readonly(param);
+                self.mark_readonly(name);
+            }
+        }
+    }
+
+    /// Mark a variable as readonly, recording *why*.
+    pub(crate) fn mark_readonly_with(&mut self, name: &str, kind: ReadonlyKind) {
+        self.mark_readonly_sym_with(readonly_name_sym(name), kind);
+    }
+
+    /// Put a name back into the state a previous [`Self::readonly_kind`] read
+    /// observed: writable when `kind` is `None`, readonly *with the same kind*
+    /// otherwise. Used by the save/override/restore pairs around a topic
+    /// (`$_`) whose readonly-ness is borrowed from another lvalue.
+    pub(crate) fn restore_readonly(&mut self, name: &str, kind: Option<ReadonlyKind>) {
+        match kind {
+            Some(kind) => self.mark_readonly_with(name, kind),
+            None => self.unmark_readonly(name),
+        }
+    }
+
+    /// Mark an already-interned name as a readonly binding alias.
+    #[inline]
+    pub(crate) fn mark_readonly_sym(&mut self, sym: Symbol) {
+        self.mark_readonly_sym_with(sym, ReadonlyKind::Alias);
+    }
+
+    /// Mark an already-interned name as readonly with an explicit kind. The
+    /// membership test comes first so a no-op mark (the common case: a
+    /// recursive/monomorphic call re-marking a param the caller's frame
+    /// already marked) journals nothing.
+    #[inline]
+    pub(crate) fn mark_readonly_sym_with(&mut self, sym: Symbol, kind: ReadonlyKind) {
+        // The steady state of a recursive/monomorphic call: the name is already
+        // in the set with exactly this kind (an outer frame marked it), so the
+        // insert would overwrite a value with itself and the journal arm below
+        // would be `Some(_) => {}`. Answering that from the set's direct-mapped
+        // cache turns a hash insert into one array load on the hottest path.
+        let already = self.readonly_vars.borrow().marked_with(sym, kind);
+        if already {
+            return;
+        }
+        let previous = self.readonly_vars.borrow_mut().insert(sym, kind);
+        if self.readonly_frames.get() == 0 {
+            return;
+        }
+        match previous {
+            None => self
+                .readonly_undo
+                .borrow_mut()
+                .push(ReadonlyUndo::Marked(sym)),
+            Some(old) if old != kind => self
+                .readonly_undo
+                .borrow_mut()
+                .push(ReadonlyUndo::Rekinded(sym, old)),
+            Some(_) => {}
+        }
+    }
+
+    /// True when nothing at all is marked readonly. Lets a caller on the
+    /// declaration hot path skip the sigil-strip + `Symbol::intern` that
+    /// [`Self::unmark_readonly`] would need just to miss.
+    #[inline]
+    pub(crate) fn no_readonly_vars(&self) -> bool {
+        self.readonly_vars.borrow().is_empty()
+    }
+
+    /// Remove a variable from the readonly set.
+    pub(crate) fn unmark_readonly(&mut self, name: &str) {
+        self.unmark_readonly_sym(readonly_name_sym(name));
+    }
+
+    /// Clear a readonly mark on the topic `_`, if there is one.
+    ///
+    /// Every routine and method call has to do this before binding its own
+    /// `$_` (a caller's `given`/`with`/`for` may have marked the topic
+    /// read-only, and that must not leak into the callee). The guard used to
+    /// be "is the readonly set non-empty", which is true for any program with
+    /// a single readonly parameter live anywhere on the stack -- so the call
+    /// paid a full hash `remove` that missed. `ReadonlySet` tracks the topic's
+    /// membership directly, so the common case is one branch and no hashing.
+    #[inline]
+    pub(crate) fn unmark_readonly_topic(&mut self) {
+        // Bind first: the `borrow()` must end before `unmark_readonly_sym`
+        // takes a `borrow_mut()`.
+        let marked = self.readonly_vars.borrow().topic_marked();
+        if marked {
+            self.unmark_readonly_sym(crate::symbol::wk::topic());
+        }
+    }
+
+    /// Remove an already-interned name from the readonly set. Like
+    /// `mark_readonly_sym`, a no-op unmark journals nothing. A remove that
+    /// exactly cancels the journal's newest entry (the per-iteration
+    /// mark/unmark churn of loop topics) pops it instead of appending, so a
+    /// long loop inside an open scope keeps the journal flat. The scope
+    /// sentinel bounds the cancellation to the current frame's own entries —
+    /// an outer frame's mark stays journaled so its exit re-marks the name.
+    #[inline]
+    pub(crate) fn unmark_readonly_sym(&mut self, sym: Symbol) {
+        let removed = self.readonly_vars.borrow_mut().remove(&sym);
+        if let Some(kind) = removed
+            && self.readonly_frames.get() > 0
+        {
+            let mut undo = self.readonly_undo.borrow_mut();
+            if undo.last() == Some(&ReadonlyUndo::Marked(sym)) {
+                undo.pop();
+            } else {
+                undo.push(ReadonlyUndo::Unmarked(sym, kind));
+            }
+        }
     }
 }
 

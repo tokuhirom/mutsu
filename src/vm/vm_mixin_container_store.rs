@@ -9,22 +9,6 @@
 use super::*;
 
 impl Interpreter {
-    /// The `Mixin` over a native Hash/Array that `value` holds, if any: a
-    /// wrapper, or the view of a node a `does` composed onto.
-    fn mixin_container(value: &Value) -> Option<Value> {
-        let value = value.deref_container();
-        match value.view() {
-            ValueView::Mixin(inner, _)
-                if matches!(inner.view(), ValueView::Hash(_) | ValueView::Array(..)) =>
-            {
-                Some(value.clone())
-            }
-            // `does` put the role on the shared node itself (ADR-20967).
-            ValueView::Hash(_) | ValueView::Array(..) => Self::aggregate_current_view(&value),
-            _ => None,
-        }
-    }
-
     /// Route an assignment to the `@`/`%` variable `name` (local slot `slot`,
     /// or its env binding) through `STORE` when the variable holds a mixed-in
     /// container. Leaves the container on the stack, as an assignment does.
@@ -43,18 +27,18 @@ impl Interpreter {
         }
         let held = slot
             .and_then(|s| self.locals.get(s).cloned())
-            .and_then(|v| Self::mixin_container(&v))
+            .and_then(|v| mixin_container(&v))
             .or_else(|| {
                 self.get_env_with_main_alias(name)
-                    .and_then(|v| Self::mixin_container(&v))
+                    .and_then(|v| mixin_container(&v))
             })
             // An `@`/`%` attribute (`%!h does R` in a TWEAK) lives in `self`'s
             // attribute cell, not in `env` (#16014).
             .or_else(|| {
-                Self::is_array_hash_attr_twigil(name)
+                crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(name)
                     .then(|| self.read_self_attr_cell(name))
                     .flatten()
-                    .and_then(|v| Self::mixin_container(&v))
+                    .and_then(|v| mixin_container(&v))
             });
         let Some(container) = held else {
             return Ok(None);
@@ -72,5 +56,23 @@ impl Interpreter {
         self.try_compiled_method_or_interpret(container.clone(), "STORE", args)?;
         self.stack.push(container);
         Ok(Some(()))
+    }
+}
+
+/// The `Mixin` over a native Hash/Array that `value` holds, if any: a
+/// wrapper, or the view of a node a `does` composed onto.
+fn mixin_container(value: &Value) -> Option<Value> {
+    let value = value.deref_container();
+    match value.view() {
+        ValueView::Mixin(inner, _)
+            if matches!(inner.view(), ValueView::Hash(_) | ValueView::Array(..)) =>
+        {
+            Some(value.clone())
+        }
+        // `does` put the role on the shared node itself (ADR-20967).
+        ValueView::Hash(_) | ValueView::Array(..) => {
+            crate::runtime::Interpreter::aggregate_current_view(&value)
+        }
+        _ => None,
     }
 }

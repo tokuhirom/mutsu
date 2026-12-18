@@ -89,7 +89,7 @@ impl Interpreter {
                 "Attribute.set_build missing owner or attribute name",
             ));
         }
-        self.registry_mut()
+        self.types.registry_mut()
             .attribute_build_overrides
             .insert((owner, attr_name), build.clone());
         // A build override disqualifies the class from the native
@@ -99,6 +99,92 @@ impl Interpreter {
         Ok(target.clone())
     }
 
+
+
+
+    /// `Attribute.set_value($obj, $value)`: writes the attribute's value in
+    /// `$obj`.
+    // Cost: O(1), a few hash probes.
+    pub(crate) fn attribute_meta_set_value(
+        &self,
+        meta: &InstanceAttrs,
+        obj: &Value,
+        new_val: &Value,
+    ) -> Result<Value, RuntimeError> {
+        let attr_name_value = meta_value(meta, "__mutsu_attr_name");
+        let attr_name = meta_str_of(&attr_name_value);
+        // Write through a Scalar container wrapper: the shared
+        // attribute cell of the underlying instance is what the
+        // object's methods read (a silent no-op here loses e.g.
+        // OO::Monitors' lock installation).
+        let obj = obj.clone().deref_container();
+        // An attribute a mixed-in role declares lives in the
+        // mixin's own role cell, not in the wrapped object.
+        if let ValueView::Mixin(_, mixins) = obj.view() {
+            let owner_value = meta_value(meta, "__mutsu_attr_owner");
+            let owner = meta_str_of(&owner_value);
+            let bare = attr_name.trim_start_matches(['$', '@', '%', '&', '!', '.']);
+            if mixins.role_attribute(&owner, bare).is_some()
+                && mixins.set_role_attribute(&owner, bare, new_val.clone())
+            {
+                return Ok(new_val.clone());
+            }
+        }
+        let obj = match obj.view() {
+            ValueView::Mixin(inner, _) => Value::clone(inner),
+            _ => obj.clone(),
+        };
+        if let ValueView::Instance {
+            attributes: obj_attrs,
+            ..
+        } = obj.view()
+        {
+            let key = attribute_meta_storage_key(meta, &obj_attrs, &attr_name);
+            // `set_value` BINDS the value into the slot: a scalar attribute
+            // given a container-less value holds exactly that value, so a later
+            // `$!a = ...` dies "Cannot assign to an immutable value" (as after
+            // `$!a := 5`); ValueClass's TWEAK freezes attributes this way.
+            // A native integer attribute holds the bare value, wrapped to its
+            // width (Binary::Structured binds a `uint8` 255 into an `int8`
+            // attribute and reads -1); a native slot has no container, so it
+            // stays assignable.
+            let native_int = match meta.as_map().get("type").map(Value::view) {
+                Some(ValueView::Package(ty)) => self
+                    .types.native_int_binding_type(&ty.resolve())
+                    .map(str::to_string),
+                _ => None,
+            };
+            let bound = if let Some(native) = native_int {
+                crate::runtime::types::wrap_native_int_for_binding(self, &native, new_val.clone())?
+            } else if meta_str_of(&meta_value(meta, "sigil")) == "$" {
+                Self::readonly_value_binding(new_val.clone(), crate::ast::ReadonlyKind::Immutable)
+            } else {
+                new_val.clone()
+            };
+            let stored = obj_attrs.set_attribute_value(key, bound);
+            // A `Parameter`'s `$!flags` word is what it binds by, and its
+            // `optional` property is the word's `SIG_ELEM_IS_OPTIONAL` bit: a
+            // trait that sets the bit through the MOP (Deps' `is injected`)
+            // makes it optional for every reader, mixed-in roles included
+            // (#20089).
+            if key == crate::sym!("flags")
+                && let ValueView::Instance { class_name, .. } = obj.view()
+                && class_name == crate::sym!("Parameter")
+                && let ValueView::Int(bits) = new_val.deref_container().view()
+            {
+                let optional = bits & crate::value::sig_elem_flags::IS_OPTIONAL != 0;
+                obj_attrs.set_attribute_value(crate::sym!("optional"), Value::truth(optional));
+            }
+            // An `is repr('CStruct')` object that owns a native body keeps the
+            // field in C memory too (ADR-11209).
+            self.cstruct_store_through(&obj_attrs, key, new_val);
+            return Ok(stored);
+        }
+        Ok(Value::NIL)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The MOP `Attribute.set_build` closure registered for the attribute
     /// `attr_name` of `class_key`, if any: what `.new` and `.bless` run in
     /// place of the attribute's initializer.
@@ -204,87 +290,6 @@ impl Interpreter {
                 "Cannot look up attributes in a {} type object. Did you forget a '.new'?",
                 name.resolve()
             )));
-        }
-        Ok(Value::NIL)
-    }
-
-    /// `Attribute.set_value($obj, $value)`: writes the attribute's value in
-    /// `$obj`.
-    // Cost: O(1), a few hash probes.
-    pub(crate) fn attribute_meta_set_value(
-        &self,
-        meta: &InstanceAttrs,
-        obj: &Value,
-        new_val: &Value,
-    ) -> Result<Value, RuntimeError> {
-        let attr_name_value = meta_value(meta, "__mutsu_attr_name");
-        let attr_name = meta_str_of(&attr_name_value);
-        // Write through a Scalar container wrapper: the shared
-        // attribute cell of the underlying instance is what the
-        // object's methods read (a silent no-op here loses e.g.
-        // OO::Monitors' lock installation).
-        let obj = obj.clone().deref_container();
-        // An attribute a mixed-in role declares lives in the
-        // mixin's own role cell, not in the wrapped object.
-        if let ValueView::Mixin(_, mixins) = obj.view() {
-            let owner_value = meta_value(meta, "__mutsu_attr_owner");
-            let owner = meta_str_of(&owner_value);
-            let bare = attr_name.trim_start_matches(['$', '@', '%', '&', '!', '.']);
-            if mixins.role_attribute(&owner, bare).is_some()
-                && mixins.set_role_attribute(&owner, bare, new_val.clone())
-            {
-                return Ok(new_val.clone());
-            }
-        }
-        let obj = match obj.view() {
-            ValueView::Mixin(inner, _) => Value::clone(inner),
-            _ => obj.clone(),
-        };
-        if let ValueView::Instance {
-            attributes: obj_attrs,
-            ..
-        } = obj.view()
-        {
-            let key = attribute_meta_storage_key(meta, &obj_attrs, &attr_name);
-            // `set_value` BINDS the value into the slot: a scalar attribute
-            // given a container-less value holds exactly that value, so a later
-            // `$!a = ...` dies "Cannot assign to an immutable value" (as after
-            // `$!a := 5`); ValueClass's TWEAK freezes attributes this way.
-            // A native integer attribute holds the bare value, wrapped to its
-            // width (Binary::Structured binds a `uint8` 255 into an `int8`
-            // attribute and reads -1); a native slot has no container, so it
-            // stays assignable.
-            let native_int = match meta.as_map().get("type").map(Value::view) {
-                Some(ValueView::Package(ty)) => self
-                    .native_int_binding_type(&ty.resolve())
-                    .map(str::to_string),
-                _ => None,
-            };
-            let bound = if let Some(native) = native_int {
-                crate::runtime::types::wrap_native_int_for_binding(self, &native, new_val.clone())?
-            } else if meta_str_of(&meta_value(meta, "sigil")) == "$" {
-                Self::readonly_value_binding(new_val.clone(), crate::ast::ReadonlyKind::Immutable)
-            } else {
-                new_val.clone()
-            };
-            let stored = obj_attrs.set_attribute_value(key, bound);
-            // A `Parameter`'s `$!flags` word is what it binds by, and its
-            // `optional` property is the word's `SIG_ELEM_IS_OPTIONAL` bit: a
-            // trait that sets the bit through the MOP (Deps' `is injected`)
-            // makes it optional for every reader, mixed-in roles included
-            // (#20089).
-            if key == crate::sym!("flags")
-                && let ValueView::Instance { class_name, .. } = obj.view()
-                && class_name == crate::sym!("Parameter")
-                && let ValueView::Int(bits) = new_val.deref_container().view()
-            {
-                let optional = bits & crate::value::sig_elem_flags::IS_OPTIONAL != 0;
-                obj_attrs.set_attribute_value(crate::sym!("optional"), Value::truth(optional));
-            }
-            // An `is repr('CStruct')` object that owns a native body keeps the
-            // field in C memory too (ADR-11209).
-            self.cstruct_store_through(&obj_attrs, key, new_val);
-            return Ok(stored);
         }
         Ok(Value::NIL)
     }

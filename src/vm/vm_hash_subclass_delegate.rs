@@ -24,78 +24,6 @@ use super::*;
 use crate::value::ValueMap;
 
 impl Interpreter {
-    /// Methods delegated to `__mutsu_hash_storage`. Broader than the Array
-    /// allowlist needs to be defensive about (Hash's native coverage is
-    /// already comprehensive), but still curated rather than "everything" so
-    /// a method the class genuinely wants handled by ordinary Instance
-    /// dispatch (`.new`, `.WHAT`, `does`, `isa`, an inherited/overridden user
-    /// method — already excluded via `has_user_method` at the call site) is
-    /// never intercepted here.
-    fn is_hash_storage_method(method: &str) -> bool {
-        matches!(
-            method,
-            "AT-KEY"
-                | "ASSIGN-KEY"
-                | "BIND-KEY"
-                | "DELETE-KEY"
-                | "EXISTS-KEY"
-                | "push"
-                | "append"
-                | "elems"
-                | "keys"
-                | "values"
-                | "kv"
-                | "pairs"
-                | "antipairs"
-                | "invert"
-                | "clear"
-                | "list"
-                | "List"
-                | "array"
-                | "Array"
-                | "Seq"
-                | "seq"
-                | "Slip"
-                | "slip"
-                | "hash"
-                | "Hash"
-                | "Map"
-                | "iterator"
-                | "Bool"
-                | "Numeric"
-                | "Int"
-                | "Str"
-                | "gist"
-                | "raku"
-                | "Stringy"
-                | "STORE"
-                | "dynamic"
-                | "min"
-                | "max"
-                | "minmax"
-                | "sum"
-                | "reduce"
-                | "produce"
-                | "sort"
-                | "unique"
-                | "squish"
-                | "flat"
-                | "map"
-                | "grep"
-                | "first"
-                | "classify"
-                | "categorize"
-                | "classify-list"
-                | "categorize-list"
-                | "pick"
-                | "roll"
-                | "all"
-                | "any"
-                | "none"
-                | "one"
-        )
-    }
-
     /// Hash-subclass instance delegation (mut path): when the Instance's
     /// class inherits from `Hash`/`Map` and the method isn't user-defined,
     /// delegate an Associative-protocol method call to the backing
@@ -138,6 +66,7 @@ impl Interpreter {
     // Cost: O(d), d = ancestors.
     fn instance_mro_has_associative_base(&self, class_name: &str) -> bool {
         if self
+            .types
             .mro_readonly(class_name)
             .iter()
             .any(|n| Self::is_associative_base(n))
@@ -146,7 +75,7 @@ impl Interpreter {
         }
         // A parameterized name (`TypedHash[Int]`) keeps its own handling.
         !class_name.contains('[')
-            && !self.registry().classes.contains_key(class_name)
+            && !self.types.registry().classes.contains_key(class_name)
             && crate::builtin_types::catalog::builtin_type_mro_syms(class_name)
                 .is_some_and(|mro| mro.iter().any(|n| Self::is_associative_base(&n.resolve())))
     }
@@ -170,13 +99,13 @@ impl Interpreter {
         else {
             return None;
         };
-        if !Self::is_hash_storage_method(method) {
+        if !is_hash_storage_method(method) {
             return None;
         }
         let cn = inst_class.resolve();
         if honor_user_override
             && (self.has_user_method(&cn, method)
-                || (self.registry().role_associative_base(&cn).is_some()
+                || (self.types.registry().role_associative_base(&cn).is_some()
                     && self.has_user_method_including_role(&cn, method)))
         {
             return None;
@@ -185,7 +114,7 @@ impl Interpreter {
             return None;
         }
         if !self.instance_mro_has_associative_base(&cn)
-            && !self.registry().role_associative_base(&cn).is_some()
+            && !self.types.registry().role_associative_base(&cn).is_some()
         {
             return None;
         }
@@ -261,6 +190,7 @@ impl Interpreter {
             // out a container as rakudo does (PDF::COS::Tie::Hash); only a value
             // that names no variable stays a read-only cell.
             let from_variable = self
+                .dispatch
                 .pending_call_arg_sources()
                 .and_then(|sources| sources.get(1))
                 .is_some_and(|name| name.is_some());
@@ -388,12 +318,12 @@ impl Interpreter {
         else {
             return None;
         };
-        if !Self::is_hash_storage_method(method) {
+        if !is_hash_storage_method(method) {
             return None;
         }
         let cn = inst_class.resolve();
         if self.has_user_method(&cn, method)
-            || (self.registry().role_associative_base(&cn).is_some()
+            || (self.types.registry().role_associative_base(&cn).is_some()
                 && self.has_user_method_including_role(&cn, method))
         {
             return None;
@@ -402,7 +332,7 @@ impl Interpreter {
             return None;
         }
         if !self.instance_mro_has_associative_base(&cn)
-            && !self.registry().role_associative_base(&cn).is_some()
+            && !self.types.registry().role_associative_base(&cn).is_some()
         {
             return None;
         }
@@ -473,4 +403,76 @@ impl Interpreter {
         }
         updated_instance
     }
+}
+
+/// Methods delegated to `__mutsu_hash_storage`. Broader than the Array
+/// allowlist needs to be defensive about (Hash's native coverage is
+/// already comprehensive), but still curated rather than "everything" so
+/// a method the class genuinely wants handled by ordinary Instance
+/// dispatch (`.new`, `.WHAT`, `does`, `isa`, an inherited/overridden user
+/// method — already excluded via `has_user_method` at the call site) is
+/// never intercepted here.
+fn is_hash_storage_method(method: &str) -> bool {
+    matches!(
+        method,
+        "AT-KEY"
+            | "ASSIGN-KEY"
+            | "BIND-KEY"
+            | "DELETE-KEY"
+            | "EXISTS-KEY"
+            | "push"
+            | "append"
+            | "elems"
+            | "keys"
+            | "values"
+            | "kv"
+            | "pairs"
+            | "antipairs"
+            | "invert"
+            | "clear"
+            | "list"
+            | "List"
+            | "array"
+            | "Array"
+            | "Seq"
+            | "seq"
+            | "Slip"
+            | "slip"
+            | "hash"
+            | "Hash"
+            | "Map"
+            | "iterator"
+            | "Bool"
+            | "Numeric"
+            | "Int"
+            | "Str"
+            | "gist"
+            | "raku"
+            | "Stringy"
+            | "STORE"
+            | "dynamic"
+            | "min"
+            | "max"
+            | "minmax"
+            | "sum"
+            | "reduce"
+            | "produce"
+            | "sort"
+            | "unique"
+            | "squish"
+            | "flat"
+            | "map"
+            | "grep"
+            | "first"
+            | "classify"
+            | "categorize"
+            | "classify-list"
+            | "categorize-list"
+            | "pick"
+            | "roll"
+            | "all"
+            | "any"
+            | "none"
+            | "one"
+    )
 }

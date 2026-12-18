@@ -78,7 +78,7 @@ impl Interpreter {
         // forms (`%h{Int}`), and the trivial Any/Mu types.
         if constraint.contains('{')
             || matches!(constraint.as_str(), "" | "Any" | "Mu")
-            || Self::quant_hash_trait_from_constraint(&constraint).is_some()
+            || crate::vm::vm_var_assign_ops::quant_hash_trait_from_constraint(&constraint).is_some()
             || matches!(
                 constraint.split('[').next().unwrap_or(&constraint),
                 "Set"
@@ -97,6 +97,7 @@ impl Interpreter {
         }
         // The bound container's element type (defaults to Mu when untyped).
         let rhs_value_type = self
+            .types
             .container_type_metadata(value)
             .map(|info| info.value_type)
             .filter(|vt| !vt.is_empty())
@@ -189,41 +190,43 @@ impl Interpreter {
             });
             candidate = inner.as_ref().clone();
         }
-        let is_associative = mixin_composes_associative
-            || match candidate.view() {
-                ValueView::Hash(..)
-                | ValueView::Pair(..)
-                | ValueView::ValuePair(..)
-                | ValueView::Set(..)
-                | ValueView::Bag(..)
-                | ValueView::Mix(..) => true,
-                ValueView::Package(name) => {
-                    let name = name.resolve();
-                    let base = name.split('[').next().unwrap_or(&name);
-                    matches!(base, "Associative" | "Hash" | "Map" | "Set" | "Bag" | "Mix")
-                        || (self.registry().classes.contains_key(base)
-                            || self.registry().roles.contains_key(base))
-                            && (self.class_does_role(base, "Associative")
-                                || self
-                                    .class_mro(base)
-                                    .iter()
-                                    .any(|n| *n == crate::sym!("Hash") || *n == crate::sym!("Map")))
-                }
-                ValueView::Instance { class_name, .. } => {
-                    let class_name = class_name.resolve();
-                    matches!(class_name.as_str(), "Hash" | "Map" | "Set" | "Bag" | "Mix")
-                        || self
-                            .class_composed_roles(&class_name)
-                            .is_some_and(|roles| roles.iter().any(|role| role == "Associative"))
-                        || self
-                            .class_mro(&class_name)
-                            .iter()
-                            .any(|n| *n == crate::sym!("Hash") || *n == crate::sym!("Map"))
-                        || self.has_user_method_including_role(&class_name, "STORE")
-                        || self.has_user_method_including_role(&class_name, "AT-KEY")
-                }
-                _ => false,
-            };
+        let is_associative =
+            mixin_composes_associative
+                || match candidate.view() {
+                    ValueView::Hash(..)
+                    | ValueView::Pair(..)
+                    | ValueView::ValuePair(..)
+                    | ValueView::Set(..)
+                    | ValueView::Bag(..)
+                    | ValueView::Mix(..) => true,
+                    ValueView::Package(name) => {
+                        let name = name.resolve();
+                        let base = name.split('[').next().unwrap_or(&name);
+                        matches!(base, "Associative" | "Hash" | "Map" | "Set" | "Bag" | "Mix")
+                            || (self.types.registry().classes.contains_key(base)
+                                || self.types.registry().roles.contains_key(base))
+                                && (self.class_does_role(base, "Associative")
+                                    || self.types.class_mro(base).iter().any(|n| {
+                                        *n == crate::sym!("Hash") || *n == crate::sym!("Map")
+                                    }))
+                    }
+                    ValueView::Instance { class_name, .. } => {
+                        let class_name = class_name.resolve();
+                        matches!(class_name.as_str(), "Hash" | "Map" | "Set" | "Bag" | "Mix")
+                            || self
+                                .types
+                                .class_composed_roles(&class_name)
+                                .is_some_and(|roles| roles.iter().any(|role| role == "Associative"))
+                            || self
+                                .types
+                                .class_mro(&class_name)
+                                .iter()
+                                .any(|n| *n == crate::sym!("Hash") || *n == crate::sym!("Map"))
+                            || self.has_user_method_including_role(&class_name, "STORE")
+                            || self.has_user_method_including_role(&class_name, "AT-KEY")
+                    }
+                    _ => false,
+                };
         if is_associative {
             return Ok(());
         }
@@ -313,38 +316,6 @@ impl Interpreter {
                 let (base, _) = crate::runtime::types::strip_type_smiley(&kc);
                 base == "Str"
             }
-        }
-    }
-
-    /// Replace a `Nil` *pair value* in a hash-initializer list with `default`,
-    /// leaving keys, non-pair items and nested containers untouched. Used by
-    /// `coerce_hash_var_value` so a `Nil` in `%h = (a => 1, b => Nil)` lands in
-    /// the target's `is default(...)` container value rather than being decayed
-    /// to `Any` by the value-level hash builders (which have no access to the
-    /// assignment target). Both `Pair` flavours are handled — ADR-0021 makes
-    /// named-ness a call-site marker, not a semantic difference here.
-    fn substitute_nil_pair_values(value: &Value, default: &Value) -> Value {
-        let map_item = |item: &Value| -> Value {
-            match item.view() {
-                ValueView::Pair(k, v) if v.deref_container().is_nil() => {
-                    Value::pair(k.clone(), default.clone())
-                }
-                ValueView::ValuePair(k, v) if v.deref_container().is_nil() => {
-                    Value::value_pair(k.clone(), default.clone())
-                }
-                _ => item.clone(),
-            }
-        };
-        match value.view() {
-            ValueView::Array(items, kind) => Value::array_with_kind(
-                crate::gc::Gc::new(crate::value::ArrayData::new(
-                    items.iter().map(map_item).collect::<Vec<_>>(),
-                )),
-                kind,
-            ),
-            ValueView::Seq(items) => Value::seq(items.iter().map(map_item).collect::<Vec<_>>()),
-            ValueView::Slip(items) => Value::slip(items.iter().map(map_item).collect::<Vec<_>>()),
-            _ => value.clone(),
         }
     }
 
@@ -445,10 +416,11 @@ impl Interpreter {
             .or_else(|| {
                 current
                     .as_ref()
-                    .and_then(|v| self.container_type_metadata(v))
+                    .and_then(|v| self.types.container_type_metadata(v))
                     .and_then(|i| i.declared_type)
             })
-            && let Some(trait_name) = Self::quant_hash_trait_from_constraint(&constraint)
+            && let Some(trait_name) =
+                crate::vm::vm_var_assign_ops::quant_hash_trait_from_constraint(&constraint)
         {
             // Only coerce if the variable IS a QuantHash container (declared via `is`),
             // not when the constraint is a value type (declared via `of`).
@@ -582,7 +554,7 @@ impl Interpreter {
             .or_else(|| self.var_default(name).cloned());
         let value = match (&target_default, value.view()) {
             (Some(default), ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)) => {
-                Self::substitute_nil_pair_values(&value, default)
+                substitute_nil_pair_values(&value, default)
             }
             _ => value,
         };
@@ -672,6 +644,7 @@ impl Interpreter {
                         | "BagHash"
                         | "MixHash"
                 ) || self
+                    .types
                     .class_composed_roles(&cn)
                     .is_some_and(|roles| roles.iter().any(|r| r == "Associative"));
                 if does_associative {
@@ -868,18 +841,6 @@ impl Interpreter {
         }
     }
 
-    /// The value slot `i` of a slice assignment receives.
-    ///
-    /// A slice assignment ZIPS, so a slot past the end of the RHS gets `pad`
-    /// ([`Self::slice_pad_value`]). The HYPER spelling cycles instead --
-    /// `%h<a b c> »=» (1, 2)` is `a => 1, b => 2, c => 1` -- but that is now
-    /// decided where it belongs, in the hyper op itself: `»=»` lowers to an
-    /// ordinary `Expr::HyperOp` whose dwim rules produce an exact-length list,
-    /// so by the time a slice store sees it there is nothing left to cycle.
-    pub(crate) fn slice_rhs_value(vals: &[Value], i: usize, pad: &Value) -> Value {
-        vals.get(i).cloned().unwrap_or_else(|| pad.clone())
-    }
-
     pub(crate) fn assignment_rhs_values(
         &mut self,
         val: &Value,
@@ -1062,11 +1023,12 @@ impl Interpreter {
         // user-visible scalar bindings. Keep their historical bare cell shape so
         // internal binding paths such as `if $cond -> @items` still decontainerize
         // the temporary before binding the pointy block's `@` parameter.
-        let itemized_container = if binds_value || Self::name_is_itemize_exempt(&name) {
-            container
-        } else {
-            Value::container_ref_itemized(cell)
-        };
+        let itemized_container =
+            if binds_value || crate::vm::vm_run_loop::name_is_itemize_exempt(&name) {
+                container
+            } else {
+                Value::container_ref_itemized(cell)
+            };
         // The scalar owns a distinct container. Its value is the itemized
         // share word, while the source owns the plain word over the same cell.
         // Preserve an existing cell so a `:=` alias or captured lexical sees
@@ -1092,4 +1054,48 @@ impl Interpreter {
         self.flush_local_to_env(code, idx);
         Ok(())
     }
+}
+
+/// Replace a `Nil` *pair value* in a hash-initializer list with `default`,
+/// leaving keys, non-pair items and nested containers untouched. Used by
+/// `coerce_hash_var_value` so a `Nil` in `%h = (a => 1, b => Nil)` lands in
+/// the target's `is default(...)` container value rather than being decayed
+/// to `Any` by the value-level hash builders (which have no access to the
+/// assignment target). Both `Pair` flavours are handled — ADR-0021 makes
+/// named-ness a call-site marker, not a semantic difference here.
+fn substitute_nil_pair_values(value: &Value, default: &Value) -> Value {
+    let map_item = |item: &Value| -> Value {
+        match item.view() {
+            ValueView::Pair(k, v) if v.deref_container().is_nil() => {
+                Value::pair(k.clone(), default.clone())
+            }
+            ValueView::ValuePair(k, v) if v.deref_container().is_nil() => {
+                Value::value_pair(k.clone(), default.clone())
+            }
+            _ => item.clone(),
+        }
+    };
+    match value.view() {
+        ValueView::Array(items, kind) => Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(
+                items.iter().map(map_item).collect::<Vec<_>>(),
+            )),
+            kind,
+        ),
+        ValueView::Seq(items) => Value::seq(items.iter().map(map_item).collect::<Vec<_>>()),
+        ValueView::Slip(items) => Value::slip(items.iter().map(map_item).collect::<Vec<_>>()),
+        _ => value.clone(),
+    }
+}
+
+/// The value slot `i` of a slice assignment receives.
+///
+/// A slice assignment ZIPS, so a slot past the end of the RHS gets `pad`
+/// ([`crate::runtime::Interpreter::slice_pad_value`]). The HYPER spelling cycles instead --
+/// `%h<a b c> »=» (1, 2)` is `a => 1, b => 2, c => 1` -- but that is now
+/// decided where it belongs, in the hyper op itself: `»=»` lowers to an
+/// ordinary `Expr::HyperOp` whose dwim rules produce an exact-length list,
+/// so by the time a slice store sees it there is nothing left to cycle.
+pub(crate) fn slice_rhs_value(vals: &[Value], i: usize, pad: &Value) -> Value {
+    vals.get(i).cloned().unwrap_or_else(|| pad.clone())
 }

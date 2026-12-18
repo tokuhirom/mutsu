@@ -296,7 +296,7 @@ impl ActLoop {
     /// what its outcome means for the loop.
     fn dispatch(&mut self, (value, end_cb, is_done_marker): DispatchUnit) -> Flow {
         use std::io::Write;
-        Interpreter::sleep_for_supply_delay(self.delay_seconds);
+        crate::runtime::native_methods::sleep_for_supply_delay(self.delay_seconds);
         let interp = &mut self.interp;
         let cb = &self.cb;
         // A `done`/`last` thrown by the body is absorbed below — see
@@ -353,7 +353,7 @@ impl ActLoop {
         // main program's END phasers, ADR-11617).
         if interp.control.halted {
             let code = interp.control.exit_code;
-            interp.exit_from_worker(code);
+            interp.io.exit_from_worker(code);
         }
         let Err(mut err) = result else {
             return Flow::Continue;
@@ -375,7 +375,7 @@ impl ActLoop {
         // (ADR-0031 Decision A): the downstream handler lives on the enclosing
         // supply block's emitter, not on this source.
         if let Some(sid) = self.producer_supplier_id {
-            match Interpreter::deliver_act_loop_producer_quit(interp, sid, &err) {
+            match crate::runtime::native_supply_methods::deliver_act_loop_producer_quit(interp, sid, &err) {
                 Ok(true) => return Flow::Finish,
                 Ok(false) => {}
                 // The quit handler itself failed: report *that*, loudly,
@@ -388,7 +388,7 @@ impl ActLoop {
             err.message
         );
         let _ = std::io::stderr().flush();
-        self.interp.exit_from_worker(1);
+        self.interp.io.exit_from_worker(1);
     }
 }
 

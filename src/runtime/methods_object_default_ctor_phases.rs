@@ -117,7 +117,7 @@ impl Interpreter {
                 if let Some(reason) = &attr.is_required {
                     let storage_key =
                         super::attribute_storage_key(class_attrs, attr_name, attr.sigil);
-                    if self.required_attr_unset_after_build(cn_resolved, &attrs, attr_name, storage_key, &build_writes) {
+                    if self.types.required_attr_unset_after_build(cn_resolved, &attrs, attr_name, storage_key, &build_writes) {
                         let attr_full_name = format!("{}!{}", attr.sigil, attr_name);
                         return Some(Err(RuntimeError::attribute_required(
                             &attr_full_name,
@@ -166,12 +166,12 @@ impl Interpreter {
         // full constructor does this last (after BUILD/TWEAK), so do the same.
         // Gated on the program declaring ANY attribute `does`/container mixin:
         // the common case pays no cell snapshot + commit.
-        if (!self.registry().class_attribute_does_roles.is_empty()
-            || !self.registry().class_attribute_container_mixins.is_empty())
+        if (!self.types.registry().class_attribute_does_roles.is_empty()
+            || !self.types.registry().class_attribute_container_mixins.is_empty())
             && let Some(cell) = Self::self_instance_attrs(&inv)
         {
             let mut attrs = cell.to_map();
-            self.apply_attribute_does_role_mixins(cn_resolved, &mut attrs);
+            self.types.apply_attribute_does_role_mixins(cn_resolved, &mut attrs);
             cell.commit_attrs(attrs);
         }
         Some(Ok(inv))
@@ -207,11 +207,6 @@ impl Interpreter {
         seed
     }
 
-    /// Whether `a` and `b` are the same type object.
-    // Cost: O(1).
-    pub(super) fn same_type_object(a: &Value, b: &Value) -> bool {
-        matches!((a.view(), b.view()), (ValueView::Package(x), ValueView::Package(y)) if x == y)
-    }
 
     /// The pre-BUILD `where` and definedness-smiley checks over the assembled
     /// attributes, shared by the full and the native default constructor. An
@@ -259,4 +254,10 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Whether `a` and `b` are the same type object.
+// Cost: O(1).
+pub(super) fn same_type_object(a: &Value, b: &Value) -> bool {
+    matches!((a.view(), b.view()), (ValueView::Package(x), ValueView::Package(y)) if x == y)
 }

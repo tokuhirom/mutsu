@@ -89,7 +89,11 @@ fn merge_generated_lexical(
     // The block scope `$*R.current-scope` answers inside a block, or the unit.
     let into_block = matches!(target.view(), ValueView::RakuAst(node)
         if node.class == crate::rakuast::RakuAstClass::Block);
-    Some(interp.merge_generated_lexical(&name, value, into_block))
+    Some(
+        interp
+            .module
+            .merge_generated_lexical(&name, value, into_block),
+    )
 }
 
 /// `$scope.find-generated-lexical($name)`: no generated declaration is read

@@ -78,9 +78,9 @@ impl Interpreter {
         // A routine gets a fresh, writable `$_` — clear any readonly mark leaked
         // from the caller's topic (see vm_call_light.rs for the full rationale);
         // param binding below re-marks `_` for an explicit `$_` parameter.
-        let caller_topic_readonly = self.is_readonly("_");
+        let caller_topic_readonly = self.lexicals.is_readonly("_");
         if cf.code.is_routine {
-            self.unmark_readonly_topic();
+            self.lexicals.unmark_readonly_topic();
         }
         let return_spec = cf.return_type.clone();
 
@@ -151,8 +151,10 @@ impl Interpreter {
             // Memoized per (package, name) symbol pair: the key is fixed for
             // the routine, and the `format!` + intern of its ~40-byte string
             // used to run on every named call (#7573).
-            let callable_key =
-                crate::runtime::Interpreter::callable_id_key_for_syms(fn_package_sym, fn_name_sym);
+            let callable_key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(
+                fn_package_sym,
+                fn_name_sym,
+            );
             let resolved_callable_id = self.registration_callable_id(callable_key).unwrap_or(0);
             callable_id = (resolved_callable_id != 0).then_some(resolved_callable_id as u64);
             // Only bound when non-zero; readers handle the missing case.
@@ -301,6 +303,9 @@ impl Interpreter {
             }
         };
         self.arm_rw_param_rebinds(&cf.code, &rw_bindings);
+        // The binder resolved the parameter types in this frame's scope: keep
+        // that resolution for the light path's later calls (ADR-22584 §2.4).
+        self.warm_light_nominal_params(cf);
         self.finish_call_capture(&args);
         // The binding is done: the call site's `static_arg_types` must not
         // reach a call the body makes through a route that publishes none.
@@ -330,7 +335,9 @@ impl Interpreter {
         let seeded_by_name = cf.code.locals_sym.len() != cf.code.locals.len();
         if !seeded_by_name {
             for (i, local_sym) in cf.code.locals_sym.iter().enumerate() {
-                if cf.code.is_fresh_local(i) || Self::is_state_slot(&cf.code, i) {
+                if cf.code.is_fresh_local(i)
+                    || crate::vm::vm_call_state_seed::is_state_slot(&cf.code, i)
+                {
                     continue;
                 }
                 if let Some(val) = self.env().get_sym(*local_sym) {
@@ -378,7 +385,7 @@ impl Interpreter {
         // initialized one by name, which the seed above skipped).
         self.load_routine_state_locals(&cf.code, seeded_by_name);
 
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         // A routine body is its own topicalizer for a bare `when`/`default`: a
         // matching `when` sets the global `when_matched` flag, which must not
         // leak to an enclosing `given`/`with` body (see vm_call_light.rs for the
@@ -500,13 +507,13 @@ impl Interpreter {
                     break;
                 }
             }
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
         self.current_code = frame_caller_code;
         if task_frame {
-            self.leave_task_frame(&result);
+            self.async_state.leave_task_frame(&result);
         }
 
         // Restore the caller's `when_matched` — a bare `when` inside this

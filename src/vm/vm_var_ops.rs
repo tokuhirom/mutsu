@@ -10,75 +10,6 @@ pub(super) fn anon_state_per_call(name: &str) -> bool {
 }
 
 impl Interpreter {
-    pub(super) fn range_end_is_unbounded(end: i64) -> bool {
-        end == i64::MAX
-    }
-
-    /// When binding a Proxy to a variable, update the captured envs of its
-    /// FETCH/STORE closures to include the Proxy itself under the variable name.
-    /// This simulates capture-by-reference for the common Proxy binding pattern:
-    ///   `my $proxy := Proxy.new(STORE => -> $, \v { $proxy.VAR... })`
-    pub(super) fn update_proxy_closure_envs(val: Value, var_name: &str) -> Value {
-        let ValueView::Proxy {
-            storer,
-            decontainerized,
-            var_object,
-            ..
-        } = val.view()
-        else {
-            return val;
-        };
-        // `.VAR` hands the Proxy object itself: binding it keeps it that, so a
-        // read does not FETCH it (#15893).
-        if var_object {
-            return val;
-        }
-        // A STORE that does not close over this variable, on a proxy that is
-        // already a container, is bound as it is: rebuilding it unboxed and
-        // reboxed both closures per bind (#15688).
-        if !decontainerized
-            && !matches!(storer.view(), ValueView::Sub(data) if data.env.contains_key(var_name))
-        {
-            return val;
-        }
-        let Some((new_fetcher, mut new_storer, subclass, _)) = val.into_proxy_parts() else {
-            unreachable!("probed as Proxy above");
-        };
-        let mut storer_updated = false;
-
-        // Only update the STORE closure (not FETCH) — STORE is the one that
-        // typically references the Proxy variable (e.g., $proxy.VAR.history.push(...))
-        if let ValueView::Sub(data) = new_storer.view()
-            && data.env.contains_key(var_name)
-        {
-            storer_updated = true;
-        }
-
-        if !storer_updated {
-            return Value::proxy_parts(new_fetcher, new_storer, subclass, false);
-        }
-
-        // Build the final Proxy value with updated closures.
-        // We need two passes: first update the closures, then create the Proxy
-        // that references the updated closures.
-        if storer_updated {
-            // Build a proxy reference to inject into the STORE closure.
-            // Use the original (unmodified) closures to create a stable reference.
-            let proxy_for_env = Value::proxy_parts(
-                new_fetcher.clone(),
-                new_storer.clone(),
-                subclass.clone(),
-                false,
-            );
-            new_storer.with_sub_mut(|data| {
-                let data = crate::gc::Gc::make_mut(data);
-                data.env.insert(var_name.to_string(), proxy_for_env);
-            });
-        }
-
-        Value::proxy_parts(new_fetcher, new_storer, subclass, false)
-    }
-
     pub(crate) fn resolve_hash_entry(
         &self,
         items: &crate::gc::Gc<crate::value::HashData>,
@@ -197,10 +128,6 @@ impl Interpreter {
         }
     }
 
-    fn is_method_not_found(err: &RuntimeError) -> bool {
-        err.is_method_not_found()
-    }
-
     fn call_exists_pos(
         &mut self,
         instance: &Value,
@@ -232,7 +159,7 @@ impl Interpreter {
                 // `EXISTS-KEY` returning an object runs that object's own `Bool`
                 // (Red's AST node throws `CX::Red::Bool` from it).
                 Ok(value) => return self.eval_truthy_result(&value),
-                Err(err) if Self::is_method_not_found(&err) => continue,
+                Err(err) if is_method_not_found(&err) => continue,
                 Err(err) => return Err(err),
             }
         }
@@ -443,7 +370,7 @@ impl Interpreter {
         if target.is_immutable_map() {
             return Value::NIL;
         }
-        if let Some(info) = self.container_type_metadata(target) {
+        if let Some(info) = self.types.container_type_metadata(target) {
             // Native typed arrays default their elements to the native type's
             // zero value rather than the (uninstantiable) type object:
             // int -> 0, num -> 0e0, str -> "".
@@ -563,44 +490,7 @@ impl Interpreter {
         anon_state_per_call(name).then(|| self.anon_state_value(name).unwrap_or(default))
     }
 
-    /// Convert a Failure's exception Value into a RuntimeError.
-    fn failure_to_error(exception: &Value) -> RuntimeError {
-        let message = if let ValueView::Instance { attributes, .. } = exception.view() {
-            attributes
-                .as_map()
-                .get("message")
-                .map(|v| v.to_string_value())
-                .unwrap_or_else(|| "Died".to_string())
-        } else {
-            "Died".to_string()
-        };
-        let mut err = RuntimeError::new(message);
-        err.exception = Some(Box::new(exception.clone()));
-        err
-    }
-
-    /// If the value is a Failure, throw its contained exception.
-    /// The subscript a Failure used as an index stands for: it sinks like any
-    /// other read of it, propagating the exception it wraps (`@a[1 div 0]`),
-    /// unless it was already handled, when a key subscript keys by its `.Str`
-    /// (rakudo answers the message once handled). Any other index as is.
-    // Cost: O(1), plus the message for a handled Failure key.
-    pub(super) fn failure_subscript(
-        index: Value,
-        is_positional: bool,
-    ) -> Result<Value, RuntimeError> {
-        let probe = index.deref_container();
-        if !crate::value::failure_class::is_failure_value(&probe) {
-            return Ok(index);
-        }
-        if !is_positional && probe.is_failure_handled() {
-            return Ok(Value::str(probe.to_string_value()));
-        }
-        Self::throw_if_failure(&probe)?;
-        Ok(index)
-    }
-
-    /// [`Self::failure_subscript`] for the key on top of the stack of a hash
+    /// [`crate::vm::vm_var_ops::failure_subscript`] for the key on top of the stack of a hash
     /// element store (`%h{$f} = v`, `%h{$f} := v`, `%h{$f}++`):
     /// `postcircumfix:<{ }>` coerces the key with `.Str`, which throws an
     /// unhandled `Failure` before anything is stored (#21295).
@@ -612,47 +502,9 @@ impl Interpreter {
             return Ok(());
         }
         let key = self.stack.pop().unwrap_or(Value::NIL);
-        let key = Self::failure_subscript(key, false)?;
+        let key = failure_subscript(key, false)?;
         self.stack.push(key);
         Ok(())
-    }
-
-    pub(super) fn throw_if_failure(value: &Value) -> Result<(), RuntimeError> {
-        match value.view() {
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if crate::value::failure_class::is_failure_class(class_name) => {
-                if let Some(ex) = attributes.as_map().get("exception") {
-                    return Err(Self::failure_to_error(ex));
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    /// Whether a value used as a positional subscript index is a genuine
-    /// type object: a bare type (`ValueView::Package`, e.g. an uninitialized
-    /// `my $i;` read back, or `Int` used literally) or the uninitialized-slot
-    /// sentinel `ValueView::Nil` (itself undefined, like every type object).
-    /// raku's `postcircumfix:<[ ]>` refuses to index with either.
-    pub(super) fn is_type_object_index(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Nil | ValueView::Package(_))
-    }
-
-    /// The error raku raises for `@a[$i]` (also `:exists`/`:delete`) when
-    /// `$i` is a type object: `Unable to call postcircumfix @a[ (Any) ] with
-    /// a type object` / `Indexing requires a defined object`. mutsu does not
-    /// thread the subscripted variable's source name into this VM-level op
-    /// (unlike `ExistsIndexNamedAdv`'s narrower delete-tracker use), so the
-    /// message omits the `@a[ (Any) ]` part raku prints from that name.
-    pub(super) fn type_object_index_error() -> RuntimeError {
-        RuntimeError::new(
-            "Unable to call postcircumfix:<[ ]> with a type object\n\
-             Indexing requires a defined object",
-        )
     }
 
     pub(super) fn anon_state_value(&self, name: &str) -> Option<Value> {
@@ -669,6 +521,151 @@ impl Interpreter {
     pub(crate) fn term_symbol_from_name(name: &str) -> Option<&str> {
         crate::compile_shared::term_symbol_from_name(name)
     }
+}
+
+pub(super) fn range_end_is_unbounded(end: i64) -> bool {
+    end == i64::MAX
+}
+
+/// When binding a Proxy to a variable, update the captured envs of its
+/// FETCH/STORE closures to include the Proxy itself under the variable name.
+/// This simulates capture-by-reference for the common Proxy binding pattern:
+///   `my $proxy := Proxy.new(STORE => -> $, \v { $proxy.VAR... })`
+pub(super) fn update_proxy_closure_envs(val: Value, var_name: &str) -> Value {
+    let ValueView::Proxy {
+        storer,
+        decontainerized,
+        var_object,
+        ..
+    } = val.view()
+    else {
+        return val;
+    };
+    // `.VAR` hands the Proxy object itself: binding it keeps it that, so a
+    // read does not FETCH it (#15893).
+    if var_object {
+        return val;
+    }
+    // A STORE that does not close over this variable, on a proxy that is
+    // already a container, is bound as it is: rebuilding it unboxed and
+    // reboxed both closures per bind (#15688).
+    if !decontainerized
+        && !matches!(storer.view(), ValueView::Sub(data) if data.env.contains_key(var_name))
+    {
+        return val;
+    }
+    let Some((new_fetcher, mut new_storer, subclass, _)) = val.into_proxy_parts() else {
+        unreachable!("probed as Proxy above");
+    };
+    let mut storer_updated = false;
+
+    // Only update the STORE closure (not FETCH) — STORE is the one that
+    // typically references the Proxy variable (e.g., $proxy.VAR.history.push(...))
+    if let ValueView::Sub(data) = new_storer.view()
+        && data.env.contains_key(var_name)
+    {
+        storer_updated = true;
+    }
+
+    if !storer_updated {
+        return Value::proxy_parts(new_fetcher, new_storer, subclass, false);
+    }
+
+    // Build the final Proxy value with updated closures.
+    // We need two passes: first update the closures, then create the Proxy
+    // that references the updated closures.
+    if storer_updated {
+        // Build a proxy reference to inject into the STORE closure.
+        // Use the original (unmodified) closures to create a stable reference.
+        let proxy_for_env = Value::proxy_parts(
+            new_fetcher.clone(),
+            new_storer.clone(),
+            subclass.clone(),
+            false,
+        );
+        new_storer.with_sub_mut(|data| {
+            let data = crate::gc::Gc::make_mut(data);
+            data.env.insert(var_name.to_string(), proxy_for_env);
+        });
+    }
+
+    Value::proxy_parts(new_fetcher, new_storer, subclass, false)
+}
+
+fn is_method_not_found(err: &RuntimeError) -> bool {
+    err.is_method_not_found()
+}
+
+/// Convert a Failure's exception Value into a RuntimeError.
+fn failure_to_error(exception: &Value) -> RuntimeError {
+    let message = if let ValueView::Instance { attributes, .. } = exception.view() {
+        attributes
+            .as_map()
+            .get("message")
+            .map(|v| v.to_string_value())
+            .unwrap_or_else(|| "Died".to_string())
+    } else {
+        "Died".to_string()
+    };
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(exception.clone()));
+    err
+}
+
+/// If the value is a Failure, throw its contained exception.
+/// The subscript a Failure used as an index stands for: it sinks like any
+/// other read of it, propagating the exception it wraps (`@a[1 div 0]`),
+/// unless it was already handled, when a key subscript keys by its `.Str`
+/// (rakudo answers the message once handled). Any other index as is.
+// Cost: O(1), plus the message for a handled Failure key.
+pub(super) fn failure_subscript(index: Value, is_positional: bool) -> Result<Value, RuntimeError> {
+    let probe = index.deref_container();
+    if !crate::value::failure_class::is_failure_value(&probe) {
+        return Ok(index);
+    }
+    if !is_positional && probe.is_failure_handled() {
+        return Ok(Value::str(probe.to_string_value()));
+    }
+    throw_if_failure(&probe)?;
+    Ok(index)
+}
+
+pub(super) fn throw_if_failure(value: &Value) -> Result<(), RuntimeError> {
+    match value.view() {
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if crate::value::failure_class::is_failure_class(class_name) => {
+            if let Some(ex) = attributes.as_map().get("exception") {
+                return Err(failure_to_error(ex));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Whether a value used as a positional subscript index is a genuine
+/// type object: a bare type (`ValueView::Package`, e.g. an uninitialized
+/// `my $i;` read back, or `Int` used literally) or the uninitialized-slot
+/// sentinel `ValueView::Nil` (itself undefined, like every type object).
+/// raku's `postcircumfix:<[ ]>` refuses to index with either.
+pub(super) fn is_type_object_index(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Nil | ValueView::Package(_))
+}
+
+/// The error raku raises for `@a[$i]` (also `:exists`/`:delete`) when
+/// `$i` is a type object: `Unable to call postcircumfix @a[ (Any) ] with
+/// a type object` / `Indexing requires a defined object`. mutsu does not
+/// thread the subscripted variable's source name into this VM-level op
+/// (unlike `ExistsIndexNamedAdv`'s narrower delete-tracker use), so the
+/// message omits the `@a[ (Any) ]` part raku prints from that name.
+pub(super) fn type_object_index_error() -> RuntimeError {
+    RuntimeError::new(
+        "Unable to call postcircumfix:<[ ]> with a type object\n\
+         Indexing requires a defined object",
+    )
 }
 
 impl crate::runtime::lexical_state::LexicalState {

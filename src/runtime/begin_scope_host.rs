@@ -18,22 +18,6 @@ use crate::value::ValueView;
 pub(crate) const UNIT_EXPORT_PACKAGE: &str = "EXPORT";
 
 impl Interpreter {
-    /// Whether `target` is the stash of the loading unit's own `EXPORT`
-    /// package (what `$*R`'s `$!export-package` stands for), as opposed to the
-    /// `EXPORT` stash of an already loaded module.
-    // Cost: O(1).
-    pub(crate) fn stash_is_unit_export_target(&self, target: &Value) -> bool {
-        if self.module.module_load_stack.is_empty() {
-            return false;
-        }
-        let ValueView::Instance { attributes, .. } = target.view() else {
-            return false;
-        };
-        attributes
-            .as_map()
-            .get("name")
-            .is_some_and(|n| n.to_string_value().trim_end_matches("::") == UNIT_EXPORT_PACKAGE)
-    }
 
     /// `EXPORT.WHO.merge-symbols($other-unit's-export-package)`: every symbol
     /// of every `EXPORT::<tag>` the incoming stash holds becomes an export of
@@ -130,51 +114,6 @@ impl Interpreter {
         }
     }
 
-    /// Install `name` with `value` into the unit being compiled, as a BEGIN
-    /// phaser's `$*CU.merge-generated-lexical-declaration` asks (#15371). An
-    /// `&EXPORT` becomes the unit's export hook, run for its importer once its
-    /// body is done; any other name is not supported yet.
-    // Cost: O(1).
-    pub(crate) fn merge_generated_lexical(
-        &mut self,
-        name: &str,
-        value: Value,
-        into_block: bool,
-    ) -> Result<Value, RuntimeError> {
-        if name == "&EXPORT" {
-            let Some(unit) = self.module.module_load_stack.last().cloned() else {
-                return Err(RuntimeError::new(
-                    "merge-generated-lexical-declaration: &EXPORT outside a module load",
-                ));
-            };
-            self.module.pending_inner_export_subs.insert(unit, value);
-            return Ok(Value::NIL);
-        }
-        // A running `sub EXPORT` merges into its importer (`set-unit` /
-        // `set-lexpad` from EXPORT): the importer's env is not the running one,
-        // so the declaration is installed with the hook's map once it returns
-        // (`install_hook_result`).
-        if !self.module.export_hook_importer_envs.is_empty() {
-            self.module
-                .pending_generated_lexicals
-                .push((into_block, name.to_string(), value));
-            return Ok(Value::NIL);
-        }
-        // A module's own BEGIN vivifying its `EXPORTHOW` (CompUnit::Util's
-        // `re-exporthow`): the declarators that reach its importers are the
-        // ones `merge-symbols` then records for the module
-        // (`merge_exporthow_symbols`), so the package itself needs no binding.
-        if name == "EXPORTHOW" && !self.module.module_load_stack.is_empty() {
-            return Ok(Value::NIL);
-        }
-        // TODO: install a generated lexical into the unit's scope from a BEGIN
-        // phaser of the module itself (#15371): the module's BEGIN runs inside
-        // its body, whose top-level scope is not reachable from the phaser's
-        // frame yet.
-        Err(RuntimeError::new(format!(
-            "merge-generated-lexical-declaration of '{name}' is not supported yet"
-        )))
-    }
 
     /// `$*R.resolve-lexical-constant($name)`: a routine, a package or a
     /// sigilless term the running unit's lexical view binds under `name`, as
@@ -205,7 +144,7 @@ impl Interpreter {
             if current_scope_only || self.resolve_code_var(routine).is_nil() {
                 return Ok(Value::NIL);
             }
-            return Ok(Self::lexical_import_declaration(name));
+            return Ok(lexical_import_declaration(name));
         }
         if crate::core_type_names::contains(&name) || name.starts_with(['$', '@', '%']) {
             return Ok(Value::NIL);
@@ -222,13 +161,13 @@ impl Interpreter {
         // `EXPORT` / `EXPORTHOW` are a unit's own lexicals in rakudo: the
         // global packages of those names are no unit's view of them.
         let unit_lexical_only = matches!(name.as_str(), "EXPORT" | "EXPORTHOW");
-        if bound_package || (!unit_lexical_only && self.is_known_package(&name)) {
-            return Ok(Self::lexical_import_declaration(name));
+        if bound_package || (!unit_lexical_only && self.types.is_known_package(&name)) {
+            return Ok(lexical_import_declaration(name));
         }
         // A sigilless term: a constant of the scope, or one a `sub EXPORT`
         // merged into the importing unit or block (`set-unit` / `set-lexpad`).
         if self.compile_time_term(&name).is_some() {
-            return Ok(Self::lexical_import_declaration(name));
+            return Ok(lexical_import_declaration(name));
         }
         Ok(Value::NIL)
     }
@@ -243,14 +182,15 @@ impl Interpreter {
         })
     }
 
-    /// The resolver's `RakuAST::Declaration::Import` for `name`: its
-    /// `compile-time-value` reads the name in the scope that asks.
-    // Cost: O(1).
-    fn lexical_import_declaration(name: String) -> Value {
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("lexical-name".to_string(), Value::str(name));
-        Value::make_instance(Symbol::intern("RakuAST::Declaration::Import"), attrs)
-    }
+}
+
+/// The resolver's `RakuAST::Declaration::Import` for `name`: its
+/// `compile-time-value` reads the name in the scope that asks.
+// Cost: O(1).
+fn lexical_import_declaration(name: String) -> Value {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("lexical-name".to_string(), Value::str(name));
+    Value::make_instance(Symbol::intern("RakuAST::Declaration::Import"), attrs)
 }
 
 impl crate::runtime::control_state::ControlState {
@@ -259,5 +199,70 @@ impl crate::runtime::control_state::ControlState {
     // Cost: O(1).
     fn begin_block_scope_id(&self) -> u32 {
         self.check_phaser_scopes.last().copied().unwrap_or(0)
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Whether `target` is the stash of the loading unit's own `EXPORT`
+    /// package (what `$*R`'s `$!export-package` stands for), as opposed to the
+    /// `EXPORT` stash of an already loaded module.
+    // Cost: O(1).
+    pub(crate) fn stash_is_unit_export_target(&self, target: &Value) -> bool {
+        if self.module_load_stack.is_empty() {
+            return false;
+        }
+        let ValueView::Instance { attributes, .. } = target.view() else {
+            return false;
+        };
+        attributes
+            .as_map()
+            .get("name")
+            .is_some_and(|n| n.to_string_value().trim_end_matches("::") == UNIT_EXPORT_PACKAGE)
+    }
+
+    /// Install `name` with `value` into the unit being compiled, as a BEGIN
+    /// phaser's `$*CU.merge-generated-lexical-declaration` asks (#15371). An
+    /// `&EXPORT` becomes the unit's export hook, run for its importer once its
+    /// body is done; any other name is not supported yet.
+    // Cost: O(1).
+    pub(crate) fn merge_generated_lexical(
+        &mut self,
+        name: &str,
+        value: Value,
+        into_block: bool,
+    ) -> Result<Value, RuntimeError> {
+        if name == "&EXPORT" {
+            let Some(unit) = self.module_load_stack.last().cloned() else {
+                return Err(RuntimeError::new(
+                    "merge-generated-lexical-declaration: &EXPORT outside a module load",
+                ));
+            };
+            self.pending_inner_export_subs.insert(unit, value);
+            return Ok(Value::NIL);
+        }
+        // A running `sub EXPORT` merges into its importer (`set-unit` /
+        // `set-lexpad` from EXPORT): the importer's env is not the running one,
+        // so the declaration is installed with the hook's map once it returns
+        // (`install_hook_result`).
+        if !self.export_hook_importer_envs.is_empty() {
+            self
+                .pending_generated_lexicals
+                .push((into_block, name.to_string(), value));
+            return Ok(Value::NIL);
+        }
+        // A module's own BEGIN vivifying its `EXPORTHOW` (CompUnit::Util's
+        // `re-exporthow`): the declarators that reach its importers are the
+        // ones `merge-symbols` then records for the module
+        // (`merge_exporthow_symbols`), so the package itself needs no binding.
+        if name == "EXPORTHOW" && !self.module_load_stack.is_empty() {
+            return Ok(Value::NIL);
+        }
+        // TODO: install a generated lexical into the unit's scope from a BEGIN
+        // phaser of the module itself (#15371): the module's BEGIN runs inside
+        // its body, whose top-level scope is not reachable from the phaser's
+        // frame yet.
+        Err(RuntimeError::new(format!(
+            "merge-generated-lexical-declaration of '{name}' is not supported yet"
+        )))
     }
 }

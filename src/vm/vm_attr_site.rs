@@ -35,7 +35,7 @@ impl Interpreter {
         self_val: &Value,
     ) -> Option<Value> {
         let (layout_id, slot) = code.attr_sites.cached(code.attr_site_words(), idx)?;
-        if self.method_class_top_is_role() {
+        if self.types.method_class_top_is_role() {
             return None;
         }
         let attributes = Self::self_instance_attrs(self_val)?;
@@ -60,38 +60,38 @@ impl Interpreter {
         let Some((layout_id, slot)) = code.attr_sites.cached(code.attr_site_words(), idx) else {
             return Err(val);
         };
-        if self.method_class_top_is_role() {
+        if self.types.method_class_top_is_role() {
             return Err(val);
         }
         let Some(attributes) = Self::self_instance_attrs(self_val) else {
             return Err(val);
         };
         let key = attributes.store_slot_through(layout_id, slot, val)?;
-        self.record_build_attr_write(&attributes, key);
+        self.types.record_build_attr_write(&attributes, key);
         Ok(())
     }
+}
 
-    /// Remember, for the access at local slot `idx` of `code`, that the general
-    /// resolution picked storage key `key` in `map` -- when `map` is laid out
-    /// and that choice is one the cache may replay.
-    // Cost: O(1).
-    pub(super) fn fill_attr_site(
-        code: &CompiledCode,
-        idx: usize,
-        map: &crate::value::AttrMap,
-        key: crate::symbol::Symbol,
-        bare: crate::symbol::Symbol,
-        is_private: bool,
-    ) {
-        if map.has_undeclared() {
-            return;
-        }
-        let Some(layout) = map.layout() else {
-            return;
-        };
-        if let Some(slot) = layout.site_cacheable_slot(key, bare, is_private) {
-            code.attr_sites
-                .fill(code.attr_site_words(), idx, layout.id(), slot);
-        }
+/// Remember, for the access at local slot `idx` of `code`, that the general
+/// resolution picked storage key `key` in `map` -- when `map` is laid out
+/// and that choice is one the cache may replay.
+// Cost: O(1).
+pub(super) fn fill_attr_site(
+    code: &CompiledCode,
+    idx: usize,
+    map: &crate::value::AttrMap,
+    key: crate::symbol::Symbol,
+    bare: crate::symbol::Symbol,
+    is_private: bool,
+) {
+    if map.has_undeclared() {
+        return;
+    }
+    let Some(layout) = map.layout() else {
+        return;
+    };
+    if let Some(slot) = layout.site_cacheable_slot(key, bare, is_private) {
+        code.attr_sites
+            .fill(code.attr_site_words(), idx, layout.id(), slot);
     }
 }

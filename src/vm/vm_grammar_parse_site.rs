@@ -75,7 +75,7 @@ impl Interpreter {
             _ => return None,
         };
         if self.grammar_has_user_method(&grammar, method)
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || self.user_find_method_lookup(&target, method).is_some()
         {
             return None;
@@ -84,10 +84,11 @@ impl Interpreter {
         if decoded.as_ref().is_some_and(|(_, spreads)| *spreads) {
             return None;
         }
-        self.set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
+        self.dispatch
+            .set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
         let mut full = Vec::with_capacity(arity + 1);
         full.push(target);
-        full.extend(Self::hllize_call_args(
+        full.extend(crate::vm::vm_call_helpers::hllize_call_args(
             self.stack.drain(recv_at + 1..).collect(),
         ));
         self.stack.truncate(recv_at);

@@ -35,7 +35,7 @@ impl Interpreter {
     // Cost: O(1) expected on a memo hit; a miss is O(n), n = chars of the
     // name (two registry probes of its smiley-stripped base).
     pub(crate) fn smartmatch_type_probe(&self, type_name: Symbol) -> TypeProbe {
-        let generation = self.registry_decl_generation();
+        let generation = self.types.registry_decl_generation();
         {
             let memo = self.caches.smartmatch_type_probe.borrow();
             if memo.0 == generation
@@ -48,8 +48,8 @@ impl Interpreter {
         let probe = TypeProbe {
             native: crate::runtime::native_types::is_native_int_type(base)
                 || matches!(base, "num" | "num32" | "num64" | "str")
-                || self.registry().native_decls.contains_key(base),
-            user_subset: self.constraint_is_user_subset(type_name.as_str()),
+                || self.types.registry().native_decls.contains_key(base),
+            user_subset: self.types.constraint_is_user_subset(type_name.as_str()),
         };
         let mut memo = self.caches.smartmatch_type_probe.borrow_mut();
         if memo.0 != generation {

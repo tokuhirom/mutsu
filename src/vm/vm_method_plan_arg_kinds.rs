@@ -56,8 +56,12 @@ pub(super) fn plan_arg_kind_ok(arg: &Value) -> bool {
 // Cost: O(1).
 fn plan_aggregate_kind_ok(arg: &Value) -> bool {
     match arg.view() {
-        ValueView::Array(..) => Interpreter::light_aggregate_arg_admitted('@', arg),
-        ValueView::Hash(..) => Interpreter::light_aggregate_arg_admitted('%', arg),
+        ValueView::Array(..) => {
+            crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted('@', arg)
+        }
+        ValueView::Hash(..) => {
+            crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted('%', arg)
+        }
         _ => false,
     }
 }
@@ -142,7 +146,7 @@ impl Interpreter {
             // container (its element type binds with it), an object hash, a
             // shaped array (`plan_aggregate_kind_ok`).
             if matches!(arg.view(), ValueView::Array(..) | ValueView::Hash(..))
-                && (!plan_aggregate_kind_ok(arg) || self.has_container_type_metadata(arg))
+                && (!plan_aggregate_kind_ok(arg) || self.types.has_container_type_metadata(arg))
             {
                 return false;
             }

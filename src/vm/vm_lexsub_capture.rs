@@ -128,19 +128,8 @@ impl Interpreter {
             return None;
         }
         let key = crate::qualified::qualified(self.current_package_sym(), plan.name);
-        let def = self.routines().functions.get(&key)?.clone();
+        let def = self.types.routines().functions.get(&key)?.clone();
         Some(self.sub_value_from_function_def((*def).clone()))
-    }
-
-    /// Whether `routine` is a code object of a routine declared at the
-    /// program scope: its lexical outer is the unit, not a block or another
-    /// routine.
-    // Cost: O(1).
-    fn routine_is_program_scoped(routine: &Value) -> bool {
-        matches!(routine.view(), ValueView::Sub(data)
-        if data.compiled_routine.as_ref().is_some_and(|cf| {
-            cf.code.outer_is_unit && !cf.code.declared_in_block
-        }))
     }
 
     /// `val`, the code object the declaring `code` just resolved for its own
@@ -242,8 +231,7 @@ impl Interpreter {
             // capture, so the recursion stays in this activation instead of
             // reaching the registry's latest activation of the routine
             // (#18248 shape C).
-            if siblings.iter().any(|(s, _)| *s == name) || !Self::code_names_routine(&cf.code, name)
-            {
+            if siblings.iter().any(|(s, _)| *s == name) || !code_names_routine(&cf.code, name) {
                 continue;
             }
             // A back edge of a sibling cycle: bind the cell the routine's
@@ -261,7 +249,7 @@ impl Interpreter {
             // every activation, and the registry keeps it for the whole run:
             // a by-name call already reaches it. Binding it would only send
             // every such call through the code-variable path (#19928).
-            if Self::routine_is_program_scoped(&sibling) {
+            if routine_is_program_scoped(&sibling) {
                 continue;
             }
             let sibling = self.capture_lexsub_activation_in(code, sibling, building);
@@ -301,21 +289,6 @@ impl Interpreter {
             cell.assign_into_container(captured.clone());
         }
         captured
-    }
-
-    /// Whether `code` (a routine body) names the routine `name` as a call
-    /// target: its constant pool, or that of a closure nested in it, holds the
-    /// name every by-name call op reads.
-    // Cost: O(k), k = the constants of `code` and of its nested closures.
-    fn code_names_routine(code: &CompiledCode, name: Symbol) -> bool {
-        name.with_str(|n| {
-            code.constants
-                .iter()
-                .any(|c| matches!(c.view(), ValueView::Str(s) if s.as_str() == n))
-        }) || code
-            .closure_compiled_codes
-            .iter()
-            .any(|cc| Self::code_names_routine(cc, name))
     }
 
     /// The shared cell behind local `slot` (`name`) of the running frame,
@@ -418,4 +391,30 @@ impl Interpreter {
         }
         Some((data.clone(), Arc::clone(cf)))
     }
+}
+
+/// Whether `routine` is a code object of a routine declared at the
+/// program scope: its lexical outer is the unit, not a block or another
+/// routine.
+// Cost: O(1).
+fn routine_is_program_scoped(routine: &Value) -> bool {
+    matches!(routine.view(), ValueView::Sub(data)
+    if data.compiled_routine.as_ref().is_some_and(|cf| {
+        cf.code.outer_is_unit && !cf.code.declared_in_block
+    }))
+}
+
+/// Whether `code` (a routine body) names the routine `name` as a call
+/// target: its constant pool, or that of a closure nested in it, holds the
+/// name every by-name call op reads.
+// Cost: O(k), k = the constants of `code` and of its nested closures.
+fn code_names_routine(code: &CompiledCode, name: Symbol) -> bool {
+    name.with_str(|n| {
+        code.constants
+            .iter()
+            .any(|c| matches!(c.view(), ValueView::Str(s) if s.as_str() == n))
+    }) || code
+        .closure_compiled_codes
+        .iter()
+        .any(|cc| code_names_routine(cc, name))
 }

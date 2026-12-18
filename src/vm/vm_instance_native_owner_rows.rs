@@ -13,9 +13,9 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         if !args.is_empty()
-            || !Self::native_iterator_row_available(target, method, args)
+            || !crate::vm::vm_native_dispatch::native_iterator_row_available(target, method, args)
             || self.accessor_ref().get()
-            || self.wrap_chains_may_reach(target)
+            || self.types.wrap_chains_may_reach(target)
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -79,7 +79,7 @@ impl Interpreter {
         if method.as_str().starts_with('!')
             || crate::qualified::is_qualified(method)
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || args.iter().any(Value::is_junction_value)
             || self.has_user_method_of(class_name, method)
         {
@@ -212,7 +212,13 @@ impl Interpreter {
                 "IO::Special" => &["IO::Special", "Mu"],
                 "Semaphore" => &["Semaphore"],
                 "Thread" => &["Thread"],
-                _ if self.class_mro(class).contains(&crate::sym!("IO::Path")) => &["IO::Path"],
+                _ if self
+                    .types
+                    .class_mro(class)
+                    .contains(&crate::sym!("IO::Path")) =>
+                {
+                    &["IO::Path"]
+                }
                 _ => return None,
             };
             Some(owners)

@@ -127,7 +127,7 @@ fn stringy_str(target: &Value, _args: &[Value]) -> Answer {
 // Cost: O(1), one registry lookup.
 fn neighbour(interp: &Interpreter, target: &Value, offset: isize) -> Answer {
     let (enum_type, _, _, index) = parts(target)?;
-    let registry = interp.registry();
+    let registry = interp.types.registry();
     let neighbour = index
         .checked_add_signed(offset)
         .and_then(|i| {

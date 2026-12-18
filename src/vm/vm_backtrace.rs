@@ -38,31 +38,6 @@ fn is_anonymous_block(frame: &RoutineFrame) -> bool {
 }
 
 impl Interpreter {
-    /// Does the bottom of `stack` already account for the mainline `<unit>`,
-    /// so that no synthetic `<unit>` frame should be appended beneath it?
-    ///
-    /// Two independent reasons it can:
-    ///
-    /// 1. The outermost frame *is* the mainline boundary — the synthetic
-    ///    `<unit>` frame, or an empty-named non-block frame. (A genuine
-    ///    bare-block callframe is empty-named but `is_block`, and the
-    ///    mainline `<unit>` really does sit below it.)
-    /// 2. This interpreter is a **thread clone**. `spawn_clone` starts
-    ///    the worker with an empty `routine_stack`, so the bottom frame is
-    ///    the thread's entry block and there is no mainline `<unit>` under
-    ///    it at all. Appending one there duplicated the entry block's own
-    ///    line: `Promise.start({ die ... }).cause` rendered
-    ///    `in block <unit> at f line 1` twice, once for the `<pointy-block>`
-    ///    frame and once for the phantom unit frame synthesized beneath it.
-    fn stack_bottom_is_mainline_unit(&self, stack: &[crate::runtime::RoutineFrame]) -> bool {
-        if self.is_thread_clone() {
-            return true;
-        }
-        stack
-            .first()
-            .is_some_and(|f| f.name == crate::sym!("<unit>") || (f.name.is_empty() && !f.is_block))
-    }
-
     /// A callback run by a thread clone can leave only an anonymous block at
     /// the bottom of its stack. That frame is deliberately omitted from concise
     /// backtraces, so retain the source location of the spawn as one synthetic
@@ -70,7 +45,7 @@ impl Interpreter {
     /// must not receive another frame (the Promise.start duplicate-frame case).
     fn thread_origin_frame(&self, stack: &[crate::runtime::RoutineFrame]) -> Option<(String, u32)> {
         let bottom_is_anon_block = stack.first().is_some_and(is_anonymous_block);
-        (self.is_thread_clone() && bottom_is_anon_block)
+        (self.io.is_thread_clone() && bottom_is_anon_block)
             .then_some(self.thread_spawn_origin.as_ref())
             .flatten()
             .map(|(file, line)| (file.resolve(), *line))
@@ -90,7 +65,7 @@ impl Interpreter {
             executing_file: self
                 .executing_file_within_eval(stack, side.iter().rev().find(|f| f.is_eval)),
             thread_origin: self.thread_origin_frame(stack),
-            bottom_is_mainline: self.stack_bottom_is_mainline_unit(stack),
+            bottom_is_mainline: self.io.stack_bottom_is_mainline_unit(stack),
             side,
         })
     }
@@ -141,15 +116,7 @@ impl Interpreter {
     /// best frame set mutsu can offer for the latter.
     pub(crate) fn build_backtrace_value_with_runtime(&self, is_runtime: bool) -> Value {
         let bt = self.build_backtrace_value_with_leading(&[]);
-        Self::stamp_backtrace_runtime(bt, is_runtime)
-    }
-
-    /// Overwrite a freshly built `Backtrace`'s `is-runtime` attribute.
-    fn stamp_backtrace_runtime(bt: Value, is_runtime: bool) -> Value {
-        if let ValueView::Instance { attributes, .. } = bt.view() {
-            attributes.insert("is-runtime".to_string(), Value::truth(is_runtime));
-        }
-        bt
+        stamp_backtrace_runtime(bt, is_runtime)
     }
 
     /// Build a `Backtrace` value from the current routine stack (see
@@ -158,6 +125,14 @@ impl Interpreter {
     pub(crate) fn build_backtrace_value_with_leading(&self, leading: &[&str]) -> Value {
         self.capture_backtrace().render_value(leading)
     }
+}
+
+/// Overwrite a freshly built `Backtrace`'s `is-runtime` attribute.
+fn stamp_backtrace_runtime(bt: Value, is_runtime: bool) -> Value {
+    if let ValueView::Instance { attributes, .. } = bt.view() {
+        attributes.insert("is-runtime".to_string(), Value::truth(is_runtime));
+    }
+    bt
 }
 
 /// A synthetic setting-routine `Backtrace::Frame` (structured-only).
@@ -570,5 +545,32 @@ impl BacktraceCapture {
             (None, Some(l)) => format!(" at line {}", l),
             (None, None) => String::new(),
         }
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// Does the bottom of `stack` already account for the mainline `<unit>`,
+    /// so that no synthetic `<unit>` frame should be appended beneath it?
+    ///
+    /// Two independent reasons it can:
+    ///
+    /// 1. The outermost frame *is* the mainline boundary — the synthetic
+    ///    `<unit>` frame, or an empty-named non-block frame. (A genuine
+    ///    bare-block callframe is empty-named but `is_block`, and the
+    ///    mainline `<unit>` really does sit below it.)
+    /// 2. This interpreter is a **thread clone**. `spawn_clone` starts
+    ///    the worker with an empty `routine_stack`, so the bottom frame is
+    ///    the thread's entry block and there is no mainline `<unit>` under
+    ///    it at all. Appending one there duplicated the entry block's own
+    ///    line: `Promise.start({ die ... }).cause` rendered
+    ///    `in block <unit> at f line 1` twice, once for the `<pointy-block>`
+    ///    frame and once for the phantom unit frame synthesized beneath it.
+    fn stack_bottom_is_mainline_unit(&self, stack: &[crate::runtime::RoutineFrame]) -> bool {
+        if self.is_thread_clone() {
+            return true;
+        }
+        stack
+            .first()
+            .is_some_and(|f| f.name == crate::sym!("<unit>") || (f.name.is_empty() && !f.is_block))
     }
 }

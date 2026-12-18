@@ -152,7 +152,7 @@ impl Interpreter {
         };
         if cursor_class != "Match"
             && !self
-                .class_mro(&cursor_class)
+                .types.class_mro(&cursor_class)
                 .iter()
                 .any(|c| *c == crate::sym!("Match"))
         {
@@ -171,7 +171,7 @@ impl Interpreter {
             (None, Some(c)) => (CURSOR_NOT_STARTED, c.to_f64() as i64),
             (None, None) => (CURSOR_NOT_STARTED, 0),
         };
-        Some(Ok(Self::make_cursor_value(
+        Some(Ok(make_cursor_value(
             &cursor_class,
             &orig,
             from,
@@ -180,95 +180,9 @@ impl Interpreter {
         )))
     }
 
-    /// Build a cursor `Match` value directly from its NQP-level attributes.
-    /// `failed` marks it as a failed match (`.Bool` is `False`), which is what
-    /// a cursor whose regex did not match is.
-    ///
-    /// `pub(crate)`: also used by `methods_grammar_method_start` to build the
-    /// `self` a grammar's method-shaped start rule (`method TOP { ... }`,
-    /// issue #8752) runs with, so a delegating call back into the grammar
-    /// (`self.some-rule`) continues from real parse state.
-    pub(crate) fn make_cursor_value(
-        cursor_class: &str,
-        orig: &str,
-        from: i64,
-        pos: i64,
-        failed: bool,
-    ) -> Value {
-        Self::make_cursor_value_of(cursor_class, Value::str(orig.to_string()), from, pos, failed)
-    }
 
-    /// [`Self::make_cursor_value`] over `orig`, a `Str` the cursor shares (no
-    /// copy of the subject).
-    // Cost: O(1) plus the instance's attribute map.
-    pub(crate) fn make_cursor_value_of(
-        cursor_class: &str,
-        orig: Value,
-        from: i64,
-        pos: i64,
-        failed: bool,
-    ) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("str".to_string(), Value::str_from(""));
-        attrs.insert("from".to_string(), Value::int(from));
-        attrs.insert("to".to_string(), Value::int(pos));
-        // `make_failed_match_value` keeps a redundant `pos` alongside `to`;
-        // mirror that shape so every eager Match instance looks the same.
-        attrs.insert("pos".to_string(), Value::int(pos));
-        attrs.insert("orig".to_string(), orig);
-        attrs.insert("list".to_string(), Value::array(Vec::new()));
-        attrs.insert(
-            "named".to_string(),
-            Value::hash_bare_values(ValueMap::default()),
-        );
-        if failed {
-            attrs.insert("__failed_match__".to_string(), Value::TRUE);
-        }
-        if cursor_class != "Match" {
-            attrs.insert(
-                crate::value::match_view::CURSOR_MATCH_MARKER.to_string(),
-                Value::TRUE,
-            );
-        }
-        Value::make_instance(Symbol::intern(cursor_class), attrs)
-    }
 
-    /// The `(orig, start, anchored)` triple a cursor argument denotes, or
-    /// `None` when `value` is not a cursor. `anchored` is rakudo's
-    /// `$!from != -1`: a `:p` cursor matches exactly at its position, a `:c`
-    /// cursor scans forward from it.
-    ///
-    /// Only an EXPLICIT `$!from == -1` unanchors. Anchoring is what every
-    /// pre-existing caller of a Match-as-cursor means (`regex_token_method`'s
-    /// custom-HOW subrule dispatch above all), so a Match that carries no
-    /// `from` at all must keep it rather than silently start scanning.
-    pub(crate) fn cursor_call_position(value: &Value) -> Option<(String, usize, bool)> {
-        if !value.is_match_instance() {
-            return None;
-        }
-        let orig = value.match_orig()?.to_string_value();
-        let pos = value.match_to().unwrap_or(0);
-        let start = usize::try_from(pos).ok()?;
-        let anchored = value.match_from() != Some(CURSOR_NOT_STARTED);
-        Some((orig, start, anchored))
-    }
 
-    /// The `(orig, pos, anchored)` triple of the grammar instance a method
-    /// subrule is invoked on (`try_regex_subrule_as_method`): a plain
-    /// instance, not a Match, that carries the in-progress `orig`/`pos`.
-    /// `self.tok` inside such a method continues from that position.
-    pub(crate) fn subrule_invocant_position(value: &Value) -> Option<(String, usize, bool)> {
-        let ValueView::Instance { attributes, .. } = value.view() else {
-            return None;
-        };
-        let attrs = attributes.as_map();
-        let orig = attrs.get("orig")?;
-        if !matches!(orig.view(), ValueView::Str(_)) {
-            return None;
-        }
-        let pos = usize::try_from(attrs.get("pos")?.as_int()?).ok()?;
-        Some((orig.to_string_value(), pos, true))
-    }
 
     /// `$regex($cursor)` — run a `Regex` value against the cursor and return
     /// the resulting cursor. `None` when the argument is not a cursor, so an
@@ -286,12 +200,12 @@ impl Interpreter {
         let cursor = args.first()?;
         // A grammar `method`'s own `self` is a cursor too (`/x/(self)`):
         // the in-progress instance carrying `orig`/`pos`.
-        let (orig, start, anchored) = Self::cursor_call_position(cursor)
-            .or_else(|| Self::subrule_invocant_position(cursor))?;
-        let cursor_class = Self::cursor_class_of(cursor);
+        let (orig, start, anchored) = cursor_call_position(cursor)
+            .or_else(|| subrule_invocant_position(cursor))?;
+        let cursor_class = cursor_class_of(cursor);
         let next = self.run_regex_at_cursor(&pattern, &orig, start, anchored, &cursor_class);
         // Remember what produced this cursor, so `CURSOR_MORE` can resume it.
-        Some(Ok(Self::stamp_cursor_regexsub(next, regex)))
+        Some(Ok(stamp_cursor_regexsub(next, regex)))
     }
 
     /// `$cursor."!reduce"($name)` -- the NQP cursor protocol's reduction: the
@@ -319,30 +233,7 @@ impl Interpreter {
         Ok(cursor.clone())
     }
 
-    /// Record `regexsub` (rakudo's `$!regexsub`) on a cursor. Identity is
-    /// preserved: a cursor is handed straight to user code, and the rebuild
-    /// the stamp forces must not mint a new `Match` id under it.
-    fn stamp_cursor_regexsub(cursor: Value, regexsub: &Value) -> Value {
-        cursor
-            .match_with_attrs_keeping_id(vec![(
-                crate::value::match_view::CURSOR_REGEXSUB_ATTR,
-                regexsub.clone(),
-            )])
-            .unwrap_or(cursor)
-    }
 
-    /// The class a cursor reports (`Match`, or a grammar's own type). Every
-    /// cursor that reaches this protocol is an eager `Instance` — one
-    /// `!cursor_init` minted, or one already carrying a stamped regexsub — so
-    /// the instance's own class name is the answer. `match_dispatch_class`
-    /// answers only for a still-lazy `Match`, which is why it is the fallback
-    /// rather than the first choice.
-    fn cursor_class_of(cursor: &Value) -> String {
-        match cursor.view() {
-            ValueView::Instance { class_name, .. } => class_name.resolve(),
-            _ => cursor.match_dispatch_class().to_string(),
-        }
-    }
 
     /// `$cursor.CURSOR_MORE` — the next match of the regex that produced
     /// `cursor`, as a new cursor. See the module doc for the two measured
@@ -369,8 +260,8 @@ impl Interpreter {
         // A zero-width match would otherwise be found again in the same
         // place, forever; rakudo bumps past it by one.
         let next = if from == pos { pos + 1 } else { pos };
-        let cursor_class = Self::cursor_class_of(cursor);
-        let fresh = Self::make_cursor_value(&cursor_class, &orig, CURSOR_NOT_STARTED, next, false);
+        let cursor_class = cursor_class_of(cursor);
+        let fresh = make_cursor_value(&cursor_class, &orig, CURSOR_NOT_STARTED, next, false);
         // Through `CALL-ME`, i.e. the same path `$regex($cursor)` takes, so
         // the resumed call and the original one cannot drift apart.
         self.call_method_with_values(regexsub, "CALL-ME", vec![fresh])
@@ -406,13 +297,129 @@ impl Interpreter {
                 )
                 .with_match_cursor_pos(caps.narrowed_pos())
             }
-            None => Self::cursor_failure(cursor_class, orig, start),
+            None => cursor_failure(cursor_class, orig, start),
         }
     }
 
-    /// The cursor a failed match yields: rakudo leaves `$!from` at the position
-    /// the attempt started from and sets `$!pos` to [`CURSOR_FAIL_POS`].
-    pub(crate) fn cursor_failure(cursor_class: &str, orig: &str, start: usize) -> Value {
-        Self::make_cursor_value(cursor_class, orig, start as i64, CURSOR_FAIL_POS, true)
+}
+
+/// Build a cursor `Match` value directly from its NQP-level attributes.
+/// `failed` marks it as a failed match (`.Bool` is `False`), which is what
+/// a cursor whose regex did not match is.
+///
+/// `pub(crate)`: also used by `methods_grammar_method_start` to build the
+/// `self` a grammar's method-shaped start rule (`method TOP { ... }`,
+/// issue #8752) runs with, so a delegating call back into the grammar
+/// (`self.some-rule`) continues from real parse state.
+pub(crate) fn make_cursor_value(
+    cursor_class: &str,
+    orig: &str,
+    from: i64,
+    pos: i64,
+    failed: bool,
+) -> Value {
+    make_cursor_value_of(cursor_class, Value::str(orig.to_string()), from, pos, failed)
+}
+
+/// [`make_cursor_value`] over `orig`, a `Str` the cursor shares (no
+/// copy of the subject).
+// Cost: O(1) plus the instance's attribute map.
+pub(crate) fn make_cursor_value_of(
+    cursor_class: &str,
+    orig: Value,
+    from: i64,
+    pos: i64,
+    failed: bool,
+) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("str".to_string(), Value::str_from(""));
+    attrs.insert("from".to_string(), Value::int(from));
+    attrs.insert("to".to_string(), Value::int(pos));
+    // `make_failed_match_value` keeps a redundant `pos` alongside `to`;
+    // mirror that shape so every eager Match instance looks the same.
+    attrs.insert("pos".to_string(), Value::int(pos));
+    attrs.insert("orig".to_string(), orig);
+    attrs.insert("list".to_string(), Value::array(Vec::new()));
+    attrs.insert(
+        "named".to_string(),
+        Value::hash_bare_values(ValueMap::default()),
+    );
+    if failed {
+        attrs.insert("__failed_match__".to_string(), Value::TRUE);
     }
+    if cursor_class != "Match" {
+        attrs.insert(
+            crate::value::match_view::CURSOR_MATCH_MARKER.to_string(),
+            Value::TRUE,
+        );
+    }
+    Value::make_instance(Symbol::intern(cursor_class), attrs)
+}
+
+/// The `(orig, start, anchored)` triple a cursor argument denotes, or
+/// `None` when `value` is not a cursor. `anchored` is rakudo's
+/// `$!from != -1`: a `:p` cursor matches exactly at its position, a `:c`
+/// cursor scans forward from it.
+///
+/// Only an EXPLICIT `$!from == -1` unanchors. Anchoring is what every
+/// pre-existing caller of a Match-as-cursor means (`regex_token_method`'s
+/// custom-HOW subrule dispatch above all), so a Match that carries no
+/// `from` at all must keep it rather than silently start scanning.
+pub(crate) fn cursor_call_position(value: &Value) -> Option<(String, usize, bool)> {
+    if !value.is_match_instance() {
+        return None;
+    }
+    let orig = value.match_orig()?.to_string_value();
+    let pos = value.match_to().unwrap_or(0);
+    let start = usize::try_from(pos).ok()?;
+    let anchored = value.match_from() != Some(CURSOR_NOT_STARTED);
+    Some((orig, start, anchored))
+}
+
+/// The `(orig, pos, anchored)` triple of the grammar instance a method
+/// subrule is invoked on (`try_regex_subrule_as_method`): a plain
+/// instance, not a Match, that carries the in-progress `orig`/`pos`.
+/// `self.tok` inside such a method continues from that position.
+pub(crate) fn subrule_invocant_position(value: &Value) -> Option<(String, usize, bool)> {
+    let ValueView::Instance { attributes, .. } = value.view() else {
+        return None;
+    };
+    let attrs = attributes.as_map();
+    let orig = attrs.get("orig")?;
+    if !matches!(orig.view(), ValueView::Str(_)) {
+        return None;
+    }
+    let pos = usize::try_from(attrs.get("pos")?.as_int()?).ok()?;
+    Some((orig.to_string_value(), pos, true))
+}
+
+/// Record `regexsub` (rakudo's `$!regexsub`) on a cursor. Identity is
+/// preserved: a cursor is handed straight to user code, and the rebuild
+/// the stamp forces must not mint a new `Match` id under it.
+fn stamp_cursor_regexsub(cursor: Value, regexsub: &Value) -> Value {
+    cursor
+        .match_with_attrs_keeping_id(vec![(
+            crate::value::match_view::CURSOR_REGEXSUB_ATTR,
+            regexsub.clone(),
+        )])
+        .unwrap_or(cursor)
+}
+
+/// The class a cursor reports (`Match`, or a grammar's own type). Every
+/// cursor that reaches this protocol is an eager `Instance` — one
+/// `!cursor_init` minted, or one already carrying a stamped regexsub — so
+/// the instance's own class name is the answer. `match_dispatch_class`
+/// answers only for a still-lazy `Match`, which is why it is the fallback
+/// rather than the first choice.
+fn cursor_class_of(cursor: &Value) -> String {
+    match cursor.view() {
+        ValueView::Instance { class_name, .. } => class_name.resolve(),
+        _ => cursor.match_dispatch_class().to_string(),
+    }
+}
+
+/// The cursor a failed match yields: rakudo leaves `$!from` at the position
+/// the attempt started from and sets `$!pos` to [`CURSOR_FAIL_POS`].
+pub(crate) fn cursor_failure(cursor_class: &str, orig: &str, start: usize) -> Value {
+    make_cursor_value(cursor_class, orig, start as i64, CURSOR_FAIL_POS, true)
 }

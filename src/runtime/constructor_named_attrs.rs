@@ -31,7 +31,7 @@ impl Interpreter {
         // Defaults are still filled below and BUILD runs afterward.
         let has_build = plan.has_build;
         let build_owned_attrs = if has_build {
-            let mro = self.mro_readonly(cn_resolved);
+            let mro = self.types.mro_readonly(cn_resolved);
             self.build_owning_attr_names(&mro)
         } else {
             Default::default()
@@ -47,7 +47,7 @@ impl Interpreter {
             // the plan; only an undeclared name asks the registry.
             let buildable = match key_idx {
                 Some(i) => plan.attr_buildable[i],
-                None => self.is_attribute_buildable(cn_resolved, key),
+                None => self.types.is_attribute_buildable(cn_resolved, key),
             };
             if !build_owned_attrs.contains(key.as_str()) && buildable {
                 let key_sym = key_idx.map(|i| plan.attr_syms[i]);
@@ -63,7 +63,7 @@ impl Interpreter {
                     ) {
                         return Some(Err(error));
                     }
-                    Self::bind_constructor_attribute(
+                    crate::runtime::constructor_binding::bind_constructor_attribute(
                         &mut attrs, plan.attr_syms[i], key, val.clone(),
                     );
                     continue;
@@ -85,7 +85,7 @@ impl Interpreter {
                         // Coerce exactly as the interpreter's shared helper does
                         // (List/Range -> Array, array-of-Pairs -> Hash, …).
                         let coerced =
-                            Self::coerce_provided_attr_value_by_sigil(val.clone(), sigil_of(key));
+                            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(val.clone(), sigil_of(key));
                         match key_sym {
                             Some(s) => attrs.insert(s, coerced),
                             None => attrs.insert(key.clone(), coerced),
@@ -112,8 +112,8 @@ impl Interpreter {
                         // attributes (`Int()`) are also exempt — their provided
                         // value is coerced in the final pass below, not checked.
                         if let Some(c) = type_constraints.get(key)
-                            && Self::native_scalar_default(c).is_none()
-                            && !Self::is_native_coercion_ctor_constraint(c)
+                            && crate::runtime::methods_object::native_scalar_default(c).is_none()
+                            && !crate::runtime::methods_object::is_native_coercion_ctor_constraint(c)
                             && !self.type_matches_value(c, val)
                         {
                             return None;

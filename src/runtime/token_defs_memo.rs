@@ -39,10 +39,10 @@ impl Interpreter {
     pub(crate) fn resolve_token_defs(&self, name: &str) -> Option<Vec<Arc<FunctionDef>>> {
         // A program that declared no token has none to find (the `&name`
         // resolution of every plain sub asks, #13049).
-        if self.routines().token_defs.is_empty() {
+        if self.types.routines().token_defs.is_empty() {
             return None;
         }
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let key = (
             Symbol::intern(name),
             self.current_package_sym(),
@@ -62,7 +62,7 @@ impl Interpreter {
         let defs = self.resolve_token_defs_uncached(name);
         // A walk that declared something (it never should) is not
         // remembered past its own generation.
-        if self.registry_write_generation() == generation {
+        if self.types.registry_write_generation() == generation {
             let answer: Answer = defs.as_ref().map(|defs| Arc::from(defs.as_slice()));
             MEMO.with(|memo| {
                 let mut memo = memo.borrow_mut();

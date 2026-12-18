@@ -617,7 +617,7 @@ impl Interpreter {
         // scope for the registry index, see the F4c design note section
         // (1), so the role path keeps using that shared helper unchanged).
         let owner = Symbol::intern(class_name);
-        let mut registry = self.registry_mut();
+        let mut registry = self.types.registry_mut();
         for handle in &resolved {
             match handle {
                 ResolvedHandle::Method {
@@ -670,7 +670,7 @@ impl Interpreter {
             match spec {
                 HandleSpec::Name(name) => {
                     // Check if the name refers to a known class or role (type delegation)
-                    let type_methods = self.collect_type_method_names(&name);
+                    let type_methods = self.types.collect_type_method_names(&name);
                     if !type_methods.is_empty() {
                         for method_name in type_methods {
                             result.push(ResolvedHandle::Method {
@@ -695,7 +695,7 @@ impl Interpreter {
                     });
                 }
                 HandleSpec::Type(type_name) => {
-                    for method_name in self.collect_type_method_names(&type_name) {
+                    for method_name in self.types.collect_type_method_names(&type_name) {
                         result.push(ResolvedHandle::Method {
                             exposed: method_name.clone(),
                             target: method_name,
@@ -776,7 +776,7 @@ impl Interpreter {
     /// offers these beside the built-in ones in an `X::Method::NotFound` tip.
     // Cost: O(m), m = methods declared along the MRO and its roles (error path only).
     pub(crate) fn user_method_names_for_suggestions(&mut self, type_name: &str) -> Vec<String> {
-        if !self.registry().classes.contains_key(type_name) {
+        if !self.types.registry().classes.contains_key(type_name) {
             return Vec::new();
         }
         let mut names: Vec<String> = Vec::new();
@@ -791,22 +791,22 @@ impl Interpreter {
                 }
             }
         }
-        let mro = self.class_mro(type_name);
+        let mro = self.types.class_mro(type_name);
         for class in mro.iter() {
             let class = class.resolve();
-            for name in self.collect_type_method_names(&class) {
+            for name in self.types.collect_type_method_names(&class) {
                 if !names.contains(&name) {
                     names.push(name);
                 }
             }
             let composed = self
-                .registry()
+                .types.registry()
                 .class_composed_roles
                 .get(class.as_str())
                 .cloned()
                 .unwrap_or_default();
             for role in composed {
-                for name in self.collect_type_method_names(&role) {
+                for name in self.types.collect_type_method_names(&role) {
                     if !names.contains(&name) {
                         names.push(name);
                     }
@@ -814,7 +814,7 @@ impl Interpreter {
             }
         }
         // The accessors of the public attributes (`has $.attr`).
-        for attr in self.collect_class_attributes_display_order(type_name) {
+        for attr in self.types.collect_class_attributes_display_order(type_name) {
             if attr.is_public && !names.contains(&attr.name) {
                 names.push(attr.name);
             }
@@ -829,41 +829,6 @@ impl Interpreter {
         names
     }
 
-    /// Collect method names from a class or role by name.
-    fn collect_type_method_names(&self, type_name: &str) -> Vec<String> {
-        let mut names = Vec::new();
-        let registry = self.registry();
-        if registry.classes.contains_key(type_name) {
-            // ADR-0019 F4c-1: enumerate via the canonical reverse index
-            // instead of `class_def.methods.keys()` (zero-mismatch
-            // shadow-checked across the full local `t/` suite before this
-            // cutover). The existence check stays on `classes` -- an empty
-            // `owner_method_names(type_name)` cannot distinguish "no class of
-            // this name" from "a class with zero declared methods", and only
-            // the former should fall through to the role branch below.
-            names.extend(
-                registry
-                    .owner_method_names(type_name)
-                    .iter()
-                    .map(Symbol::resolve),
-            );
-        } else if let Some(role_def) = registry.roles.get(type_name) {
-            names.extend(role_def.methods.keys().cloned());
-            // Also include methods from composed roles
-            if let Some(composed) = self.registry().class_composed_roles.get(type_name) {
-                for role_name in composed {
-                    if let Some(rd) = self.registry().roles.get(role_name) {
-                        for key in rd.methods.keys() {
-                            if !names.contains(key) {
-                                names.push(key.clone());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        names
-    }
 
     /// Qualify a bare inheritance-parent name with the current package when a
     /// same-named sibling class/role is declared there. Inside
@@ -912,7 +877,7 @@ impl Interpreter {
             .as_str()
             .to_string();
         let registered = {
-            let reg = self.registry();
+            let reg = self.types.registry();
             reg.classes.contains_key(&qualified) || reg.roles.contains_key(&qualified)
         };
         if registered {
@@ -953,7 +918,7 @@ impl Interpreter {
         // A role's pun class composes exactly that role (#18233, see
         // `register_class_decl`).
         if self.is_self_named_builtin_role_parent(child_name, parent, does_parents)
-            || Self::plain_role_pun_source(child_name) == Some(parent)
+            || crate::runtime::role_plain_pun::plain_role_pun_source(child_name) == Some(parent)
         {
             parent.to_string()
         } else {
@@ -1044,7 +1009,7 @@ impl Interpreter {
         // remapping in the VM, so explicit `my class C is C` remains a genuine
         // self-inheritance error.
         if crate::qualified::is_qualified_str(lookup) {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if registry.classes.contains_key(lookup)
                 || registry.roles.contains_key(lookup)
                 || registry.enum_types.contains_key(lookup)
@@ -1054,7 +1019,7 @@ impl Interpreter {
             // `constant VT = Some::Pkg; role R does VT::Node`: the leading
             // component names a package through a constant.
             if let Some(real) = self.resolve_package_alias_prefix(lookup) {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 if registry.classes.contains_key(real.as_str())
                     || registry.roles.contains_key(real.as_str())
                     || registry.enum_types.contains_key(real.as_str())
@@ -1118,7 +1083,7 @@ impl Interpreter {
                 .unwrap_or(lookup);
             // Single guard for all four lookups (avoids stacking read guards).
             let needs_bare = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 !registry.classes.contains_key(lookup)
                     && !registry.roles.contains_key(lookup)
                     && (registry.classes.contains_key(bare) || registry.roles.contains_key(bare))
@@ -1136,8 +1101,8 @@ impl Interpreter {
             }
             if let ValueView::Package(pkg) = self.resolve_indirect_type_name(bare).view() {
                 let resolved = pkg.resolve();
-                if self.registry().classes.contains_key(resolved.as_str())
-                    || self.registry().roles.contains_key(resolved.as_str())
+                if self.types.registry().classes.contains_key(resolved.as_str())
+                    || self.types.registry().roles.contains_key(resolved.as_str())
                 {
                     return format!("{}{}", resolved, suffix);
                 }
@@ -1149,6 +1114,44 @@ impl Interpreter {
 
 /// True when `name` is itself a registered class or role.
 fn registry_has_lookup(interp: &Interpreter, name: &str) -> bool {
-    let registry = interp.registry();
+    let registry = interp.types.registry();
     registry.classes.contains_key(name) || registry.roles.contains_key(name)
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Collect method names from a class or role by name.
+    fn collect_type_method_names(&self, type_name: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        let registry = self.registry();
+        if registry.classes.contains_key(type_name) {
+            // ADR-0019 F4c-1: enumerate via the canonical reverse index
+            // instead of `class_def.methods.keys()` (zero-mismatch
+            // shadow-checked across the full local `t/` suite before this
+            // cutover). The existence check stays on `classes` -- an empty
+            // `owner_method_names(type_name)` cannot distinguish "no class of
+            // this name" from "a class with zero declared methods", and only
+            // the former should fall through to the role branch below.
+            names.extend(
+                registry
+                    .owner_method_names(type_name)
+                    .iter()
+                    .map(Symbol::resolve),
+            );
+        } else if let Some(role_def) = registry.roles.get(type_name) {
+            names.extend(role_def.methods.keys().cloned());
+            // Also include methods from composed roles
+            if let Some(composed) = self.registry().class_composed_roles.get(type_name) {
+                for role_name in composed {
+                    if let Some(rd) = self.registry().roles.get(role_name) {
+                        for key in rd.methods.keys() {
+                            if !names.contains(key) {
+                                names.push(key.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        names
+    }
 }

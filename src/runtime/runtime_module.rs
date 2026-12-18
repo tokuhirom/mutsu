@@ -117,19 +117,6 @@ impl Interpreter {
     }
 
 
-    /// The innermost open import scope, when it belongs to `importer`'s
-    /// compunit. Only the importing compunit's own scope owns an import: a
-    /// module loaded while the importer's block is open imports its own `use`s
-    /// for itself, and recording them on the block's scope would hand them to
-    /// the block's pad and let the block shadow the module's private copy of
-    /// a routine (`Cro::Iri`'s `decode-percents`).
-    // Cost: O(1).
-    pub(super) fn importing_scope_mut(
-        stack: &mut [crate::runtime::ImportScopeSnapshot],
-        importer: Symbol,
-    ) -> Option<&mut crate::runtime::ImportScopeSnapshot> {
-        stack.last_mut().filter(|top| top.unit == importer)
-    }
 
     /// Record the unit-level facts of an imported `env` name (`key`): the
     /// `&name` the lexical import capture sees and the unit's import table
@@ -141,7 +128,7 @@ impl Interpreter {
 
     /// The import layer an import running now binds into: the innermost open
     /// import scope's, when it belongs to the importing compunit. Only that
-    /// compunit's own scope owns an import (see [`Self::importing_scope_mut`]).
+    /// compunit's own scope owns an import (see [`crate::runtime::runtime_module::importing_scope_mut`]).
     // Cost: O(1).
     fn importing_layer(&self) -> Option<u32> {
         let unit = self.executing_unit_sym_for_module_load();
@@ -195,20 +182,13 @@ impl Interpreter {
         self.note_lexical_import_routine(package, name);
         let alias = Symbol::intern(crate::qualified::qualified_text(package, name).as_str());
         let importer = self.executing_unit_sym_for_module_load();
-        if let Some(top) = Self::importing_scope_mut(&mut self.module.import_scope_stack, importer)
+        if let Some(top) = importing_scope_mut(&mut self.module.import_scope_stack, importer)
         {
             top.own_routine_imports.insert(alias);
         }
         std::sync::Arc::make_mut(&mut self.module.imported_routine_aliases).insert(alias);
     }
 
-    pub(crate) fn imported_routine_alias(&self, package: &str, name: &str) -> bool {
-        self.module
-            .imported_routine_aliases
-            .contains(&Symbol::intern(
-                crate::qualified::qualified_text(package, name).as_str(),
-            ))
-    }
 
     /// Whether `name` is an imported routine alias of any package a bare name
     /// resolves through here (`bare_name_packages_syms`).
@@ -258,10 +238,10 @@ impl Interpreter {
         // The caller has already set `current_package` to the role/class this
         // `use`/`need` statement belongs to (`type_owner`/`base_role_name`).
         let owner_sym = self.current_package_sym();
-        let before: HashSet<Symbol> = self.routines().functions.keys_materialized().copied().collect();
+        let before: HashSet<Symbol> = self.types.routines().functions.keys_materialized().copied().collect();
         let result = body(self);
         let new_keys: Vec<Symbol> = self
-            .routines()
+            .types.routines()
             .functions
             .keys_materialized()
             .filter(|k| !before.contains(*k))
@@ -300,7 +280,7 @@ impl Interpreter {
     pub(crate) fn log_import_write(&mut self, write: crate::runtime::ImportWrite) {
         let importer = self.executing_unit_sym_for_module_load();
         if let Some(scope) =
-            Self::importing_scope_mut(&mut self.module.import_scope_stack, importer)
+            importing_scope_mut(&mut self.module.import_scope_stack, importer)
         {
             scope.import_writes.push(write);
         }
@@ -413,7 +393,7 @@ impl Interpreter {
             let program_path = self.io.program_path_sym;
             let mut changed_keys = self.undo_import_writes(import_writes);
             changed_keys.extend(self.drop_foreign_global_main_candidates(program_path));
-            changed_keys.extend(self.drop_foreign_global_main_proto(program_path));
+            changed_keys.extend(self.types.drop_foreign_global_main_proto(program_path));
             self.io.newline_mode = newline_mode;
             self.module.strict_mode = strict_mode;
             self.module.fatal_mode = fatal_mode;
@@ -430,18 +410,6 @@ impl Interpreter {
         }
     }
 
-    /// The ordinary export tags a `use` of a module with a `sub EXPORT` hook
-    /// still imports. The hook receives the positional `use` arguments, but a
-    /// colonpair tag (`use M :u`) keeps selecting the module's `is export(:u)`
-    /// symbols -- and an undeclared one is still `X::Import::NoSuchTag` -- as
-    /// in rakudo (#9389). `:ALL` requests the whole surface.
-    // Cost: O(t), t = tags.
-    fn export_hook_ordinary_tags(tags: &[String]) -> Vec<String> {
-        if tags.iter().any(|tag| tag.eq_ignore_ascii_case("all")) {
-            return vec!["ALL".to_string()];
-        }
-        tags.to_vec()
-    }
 
     pub fn use_module(&mut self, module: &str) -> Result<(), RuntimeError> {
         self.use_module_with_tags(module, &[])
@@ -627,7 +595,7 @@ impl Interpreter {
                 && crate::qualified::is_qualified_str(module)
             {
                 let is_contributor = {
-                    let registry = self.registry();
+                    let registry = self.types.registry();
                     registry.classes.contains_key(module) || registry.roles.contains_key(module)
                 };
                 if is_contributor {
@@ -652,7 +620,7 @@ impl Interpreter {
             // DBDish::Pg::Native;` must see `PGconn` bare even though
             // `DBDish::Pg::ErrorHandling` loaded it first.
             let alias_tags = if self.module.module_export_defs.contains_key(module) {
-                Self::export_hook_ordinary_tags(tags)
+                export_hook_ordinary_tags(tags)
             } else {
                 tags.to_vec()
             };
@@ -663,7 +631,7 @@ impl Interpreter {
             // is combined with the ordinary `is export` declarations the
             // colonpair tags select (see `export_hook_ordinary_tags`).
             if self.module.module_export_defs.contains_key(module) {
-                let ordinary_tags = Self::export_hook_ordinary_tags(tags);
+                let ordinary_tags = export_hook_ordinary_tags(tags);
                 return match self.import_module(module, &ordinary_tags) {
                     Ok(()) => Ok(()),
                     Err(err) if err.message.starts_with("No exports found for module:") => Ok(()),
@@ -697,15 +665,15 @@ impl Interpreter {
         let outer_reused_types = std::mem::take(&mut self.module.chain_reused_types);
         // Copies of the type tables (reference-count bumps) to diff against
         // after the load; copying their names cost ~1,000 `String`s per `use`.
-        let class_snapshot = self.registry().classes.clone();
-        let role_snapshot = self.registry().roles.clone();
-        let enum_snapshot = self.registry().enum_types.clone();
-        let subset_snapshot = self.registry().subsets.clone();
+        let class_snapshot = self.types.registry().classes.clone();
+        let role_snapshot = self.types.registry().roles.clone();
+        let enum_snapshot = self.types.registry().enum_types.clone();
+        let subset_snapshot = self.types.registry().subsets.clone();
         let env_snapshot: rustc_hash::FxHashSet<Symbol> = self.env.keys().copied().collect();
         let package_symbols_before = self.module.module_toplevel.package_symbols.clone();
         let func_keys_before: rustc_hash::FxHashSet<Symbol> =
-            self.routines().functions.keys_materialized().copied().collect();
-        let proto_keys_before = std::sync::Arc::clone(&self.routines().proto_functions);
+            self.types.routines().functions.keys_materialized().copied().collect();
+        let proto_keys_before = std::sync::Arc::clone(&self.types.routines().proto_functions);
 
         // `Test` and `NativeCall` load rakudo's own `.rakumod` (#7566, #11203),
         // which run their own `is export` declarations.
@@ -788,7 +756,7 @@ impl Interpreter {
                 module
             };
             let class_names: Vec<String> = self
-                .registry()
+                .types.registry()
                 .classes
                 .keys_added_since(&class_snapshot)
                 .cloned()
@@ -864,7 +832,7 @@ impl Interpreter {
                     .map(|(head, tail)| (head.as_str(), tail.as_str()))
             {
                 let module_declares_own_class = {
-                    let registry = self.registry();
+                    let registry = self.types.registry();
                     registry.classes.contains_key(module) || registry.roles.contains_key(module)
                 };
                 let chain_has_package_decl =
@@ -884,7 +852,7 @@ impl Interpreter {
                             .any(|(m, types)| m != module && types.contains(name))
                     };
                     let hide: Vec<String> = {
-                        let registry = self.registry();
+                        let registry = self.types.registry();
                         registry
                             .classes
                             .keys_added_since(&class_snapshot)
@@ -909,7 +877,7 @@ impl Interpreter {
                 }
             }
             let registered: HashSet<String> = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 registry
                     .classes
                     .keys_added_since(&class_snapshot)
@@ -1028,7 +996,7 @@ impl Interpreter {
                     // Also rename multi-dispatch variants (`GLOBAL::name/sig`).
                     let prefix = format!("GLOBAL::{}/", name);
                     let multi_keys: Vec<Symbol> = self
-                        .routines()
+                        .types.routines()
                         .functions
                         .keys_materialized()
                         .filter(|k| {
@@ -1086,7 +1054,7 @@ impl Interpreter {
                 }
             }
             let non_exported_op_globals: Vec<Symbol> = self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_materialized()
                 .filter(|k| {
@@ -1107,7 +1075,7 @@ impl Interpreter {
                         // the source routine was not marked `is export` here.
                         base.contains(":<")
                             && !exported_op_names.contains(base)
-                            && !self.routines().our_scoped_functions.contains_key(k)
+                            && !self.types.routines().our_scoped_functions.contains_key(k)
                     } else {
                         false
                     }
@@ -1154,7 +1122,7 @@ impl Interpreter {
                     }
                 }
                 let leaked_globals: Vec<Symbol> = self
-                    .routines()
+                    .types.routines()
                     .functions
                     .keys_materialized()
                     .filter(|k| {
@@ -1202,7 +1170,7 @@ impl Interpreter {
             //    scope: `{ use Foo } EVAL('foo()')` still dies
             //    (roast S11-modules/lexical.t).
             let module_funcs: Vec<Symbol> = self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_materialized()
                 .filter(|k| !func_keys_before.contains(k))
@@ -1246,7 +1214,7 @@ impl Interpreter {
                 .extend(package_globals);
             }
             let import_tags = if self.module.module_export_defs.contains_key(module) {
-                Self::export_hook_ordinary_tags(tags)
+                export_hook_ordinary_tags(tags)
             } else {
                 tags.to_vec()
             };
@@ -1284,6 +1252,33 @@ impl Interpreter {
         }
         result
     }
+}
+
+/// The innermost open import scope, when it belongs to `importer`'s
+/// compunit. Only the importing compunit's own scope owns an import: a
+/// module loaded while the importer's block is open imports its own `use`s
+/// for itself, and recording them on the block's scope would hand them to
+/// the block's pad and let the block shadow the module's private copy of
+/// a routine (`Cro::Iri`'s `decode-percents`).
+// Cost: O(1).
+pub(super) fn importing_scope_mut(
+    stack: &mut [crate::runtime::ImportScopeSnapshot],
+    importer: Symbol,
+) -> Option<&mut crate::runtime::ImportScopeSnapshot> {
+    stack.last_mut().filter(|top| top.unit == importer)
+}
+
+/// The ordinary export tags a `use` of a module with a `sub EXPORT` hook
+/// still imports. The hook receives the positional `use` arguments, but a
+/// colonpair tag (`use M :u`) keeps selecting the module's `is export(:u)`
+/// symbols -- and an undeclared one is still `X::Import::NoSuchTag` -- as
+/// in rakudo (#9389). `:ALL` requests the whole surface.
+// Cost: O(t), t = tags.
+fn export_hook_ordinary_tags(tags: &[String]) -> Vec<String> {
+    if tags.iter().any(|tag| tag.eq_ignore_ascii_case("all")) {
+        return vec!["ALL".to_string()];
+    }
+    tags.to_vec()
 }
 
 impl crate::runtime::module_state::ModuleState {
@@ -1446,5 +1441,15 @@ impl crate::runtime::type_state::TypeState {
                 table.remove(&importer);
             }
         }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    pub(crate) fn imported_routine_alias(&self, package: &str, name: &str) -> bool {
+        self
+            .imported_routine_aliases
+            .contains(&Symbol::intern(
+                crate::qualified::qualified_text(package, name).as_str(),
+            ))
     }
 }

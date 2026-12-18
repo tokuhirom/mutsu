@@ -71,7 +71,7 @@ impl Interpreter {
             return Ok(());
         }
         match super::eval_var_scan::first_undeclared_var(self, stmts) {
-            Some(found) => Err(Self::undeclared_var_error(found)),
+            Some(found) => Err(undeclared_var_error(found)),
             None => Ok(()),
         }
     }
@@ -99,7 +99,7 @@ impl Interpreter {
     pub(crate) fn check_routine_forward_vars(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
         match super::eval_var_scan::first_var_used_before_unit_declares(self, stmts) {
             Some(found) => {
-                let mut err = Self::undeclared_var_error(found);
+                let mut err = undeclared_var_error(found);
                 err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
                 Err(err)
             }
@@ -107,73 +107,75 @@ impl Interpreter {
         }
     }
 
-    /// The `X::Undeclared` for the variable `(sigil, name, suggestions)`.
-    fn undeclared_var_error(
-        (sigil, var_name, suggestions): super::eval_var_scan::Undeclared,
-    ) -> RuntimeError {
-        let symbol = format!("{}{}", sigil, var_name);
-        let mut attrs = ValueMap::default();
-        attrs.insert("name".to_string(), Value::str(symbol.clone()));
-        attrs.insert("symbol".to_string(), Value::str(symbol.clone()));
-        // `post` is the source text following the eject point. For a bare
-        // undeclared variable reference, that is the symbol itself.
-        attrs.insert("post".to_string(), Value::str(symbol.clone()));
-        // `highexpect` is the list of additional things the parser was
-        // still expecting at the eject point. For an undeclared variable
-        // there is nothing else expected, so it is an empty list.
-        attrs.insert("highexpect".to_string(), Value::array(vec![]));
-        let message = crate::value::exception_message::undeclared_message("Variable", &symbol, &suggestions);
-        attrs.insert(
-            "suggestions".to_string(),
-            Value::array(suggestions.into_iter().map(Value::str).collect()),
-        );
-        attrs.insert("message".to_string(), Value::str(message));
-        RuntimeError::typed("X::Undeclared", attrs)
-    }
 
-    /// An undeclared variable the EVAL'd `source` uses is a compile error at
-    /// the variable (#20012): its `X::Undeclared` gets the `line` and the
-    /// excerpt around `<HERE>` (`pre`/`post`) of the name's first use, and is
-    /// marked compile-time, so `builtin_eval` names the unit and `.gist` is
-    /// the `===SORRY!===` report. Any other error is returned as it is.
-    // Cost: O(s), s = length of `source`.
-    pub(crate) fn place_undeclared_variable(
-        mut err: RuntimeError,
-        source: Option<&str>,
-    ) -> RuntimeError {
-        let Some(source) = source else {
-            return err;
-        };
-        let Some(ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        }) = err.exception.as_deref().map(Value::view)
-        else {
-            return err;
-        };
-        if class_name.as_str() != "X::Undeclared" || attributes.contains_key("pre") {
-            return err;
-        }
-        let Some(symbol) = attributes.as_map().get("symbol").map(Value::to_string_value) else {
-            return err;
-        };
-        let Some(at) = first_use(source, &symbol) else {
-            return err;
-        };
-        let line = 1 + source[..at].matches('\n').count();
-        let pos = source[..at].chars().count();
-        let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
-        attributes.store_through_container("line", Value::int(line as i64));
-        attributes.store_through_container("pos", Value::int(pos as i64));
-        attributes.store_through_container("pre", Value::str(pre));
-        attributes.store_through_container("post", Value::str(post));
-        attributes.store_through_container("is-compile-time", Value::TRUE);
-        err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
-        err.set_line(Some(line));
-        err.set_parse_pos(pos);
-        err
+}
+
+/// The `X::Undeclared` for the variable `(sigil, name, suggestions)`.
+fn undeclared_var_error(
+    (sigil, var_name, suggestions): super::eval_var_scan::Undeclared,
+) -> RuntimeError {
+    let symbol = format!("{}{}", sigil, var_name);
+    let mut attrs = ValueMap::default();
+    attrs.insert("name".to_string(), Value::str(symbol.clone()));
+    attrs.insert("symbol".to_string(), Value::str(symbol.clone()));
+    // `post` is the source text following the eject point. For a bare
+    // undeclared variable reference, that is the symbol itself.
+    attrs.insert("post".to_string(), Value::str(symbol.clone()));
+    // `highexpect` is the list of additional things the parser was
+    // still expecting at the eject point. For an undeclared variable
+    // there is nothing else expected, so it is an empty list.
+    attrs.insert("highexpect".to_string(), Value::array(vec![]));
+    let message = crate::value::exception_message::undeclared_message("Variable", &symbol, &suggestions);
+    attrs.insert(
+        "suggestions".to_string(),
+        Value::array(suggestions.into_iter().map(Value::str).collect()),
+    );
+    attrs.insert("message".to_string(), Value::str(message));
+    RuntimeError::typed("X::Undeclared", attrs)
+}
+
+/// An undeclared variable the EVAL'd `source` uses is a compile error at
+/// the variable (#20012): its `X::Undeclared` gets the `line` and the
+/// excerpt around `<HERE>` (`pre`/`post`) of the name's first use, and is
+/// marked compile-time, so `builtin_eval` names the unit and `.gist` is
+/// the `===SORRY!===` report. Any other error is returned as it is.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn place_undeclared_variable(
+    mut err: RuntimeError,
+    source: Option<&str>,
+) -> RuntimeError {
+    let Some(source) = source else {
+        return err;
+    };
+    let Some(ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    }) = err.exception.as_deref().map(Value::view)
+    else {
+        return err;
+    };
+    if class_name.as_str() != "X::Undeclared" || attributes.contains_key("pre") {
+        return err;
     }
+    let Some(symbol) = attributes.as_map().get("symbol").map(Value::to_string_value) else {
+        return err;
+    };
+    let Some(at) = first_use(source, &symbol) else {
+        return err;
+    };
+    let line = 1 + source[..at].matches('\n').count();
+    let pos = source[..at].chars().count();
+    let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
+    attributes.store_through_container("line", Value::int(line as i64));
+    attributes.store_through_container("pos", Value::int(pos as i64));
+    attributes.store_through_container("pre", Value::str(pre));
+    attributes.store_through_container("post", Value::str(post));
+    attributes.store_through_container("is-compile-time", Value::TRUE);
+    err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+    err.set_line(Some(line));
+    err.set_parse_pos(pos);
+    err
 }
 
 /// The byte offset of the first use of the variable `symbol` (`$nope`) in

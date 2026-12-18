@@ -120,8 +120,8 @@ impl Interpreter {
         // something else entirely (the body autothreads the second one per key
         // and distributes an RHS across the first), and a `WhateverCode` has to
         // be resolved against the container it indexes.
-        if !Self::plain_subscript(&self.stack[stack_len - 1], inner_positional)
-            || !Self::plain_subscript(&self.stack[stack_len - 2], outer_positional)
+        if !plain_subscript(&self.stack[stack_len - 1], inner_positional)
+            || !plain_subscript(&self.stack[stack_len - 2], outer_positional)
         {
             return None;
         }
@@ -148,7 +148,7 @@ impl Interpreter {
         ) {
             return None;
         }
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // The root's own kind follows its sigil, and the FIRST subscript must
         // address it the way that kind is addressed. A `%h[0]` / `@a<k>` root
         // step is not a shape this lane has reasoned about.
@@ -186,7 +186,7 @@ impl Interpreter {
         // a default decides what a `Nil` store writes, a constraint decides what
         // an autovivified intermediate container is allowed to be.
         if self.var_default(var_name).is_some()
-            || self.is_readonly_sym(var_sym)
+            || self.lexicals.is_readonly_sym(var_sym)
             || self.decl_has_type_constraint(self.store_decl(code, target_slot, false), var_sym)
         {
             return None;
@@ -267,7 +267,7 @@ impl Interpreter {
         let step = {
             let elem = match &root {
                 Root::Array(items) => {
-                    let i = Self::plain_index(&self.stack[stack_len - 1])?;
+                    let i = plain_index(&self.stack[stack_len - 1])?;
                     items.items().get(i)?.clone()
                 }
                 Root::Hash(map) => {
@@ -286,7 +286,7 @@ impl Interpreter {
                     {
                         return None;
                     }
-                    let j = Self::plain_index(&self.stack[stack_len - 2])?;
+                    let j = plain_index(&self.stack[stack_len - 2])?;
                     // In range only, for the same reason the first step must
                     // already exist.
                     if j >= items.len() {
@@ -387,28 +387,28 @@ impl Interpreter {
         self.stack.push(stored);
         Some(Ok(()))
     }
+}
 
-    /// A subscript this lane can serve: a plain non-negative `Int` for a
-    /// positional bracket, a plain `Int`/`Str` for an associative one. Every
-    /// other shape -- a slice, a `Junction`, a `Range`, a `Whatever`, a
-    /// `WhateverCode` needing resolution against the container it indexes, a
-    /// `Seq` index -- means something the body handles.
-    #[inline]
-    fn plain_subscript(idx: &Value, positional: bool) -> bool {
-        if positional {
-            matches!(idx.view(), ValueView::Int(n) if n >= 0)
-        } else {
-            matches!(idx.view(), ValueView::Str(_) | ValueView::Int(_))
-        }
+/// A subscript this lane can serve: a plain non-negative `Int` for a
+/// positional bracket, a plain `Int`/`Str` for an associative one. Every
+/// other shape -- a slice, a `Junction`, a `Range`, a `Whatever`, a
+/// `WhateverCode` needing resolution against the container it indexes, a
+/// `Seq` index -- means something the body handles.
+#[inline]
+fn plain_subscript(idx: &Value, positional: bool) -> bool {
+    if positional {
+        matches!(idx.view(), ValueView::Int(n) if n >= 0)
+    } else {
+        matches!(idx.view(), ValueView::Str(_) | ValueView::Int(_))
     }
+}
 
-    /// The `usize` a positional subscript addresses, given
-    /// [`Self::plain_subscript`] has already accepted it.
-    #[inline]
-    fn plain_index(idx: &Value) -> Option<usize> {
-        match idx.view() {
-            ValueView::Int(n) if n >= 0 => usize::try_from(n).ok(),
-            _ => None,
-        }
+/// The `usize` a positional subscript addresses, given
+/// [`plain_subscript`] has already accepted it.
+#[inline]
+fn plain_index(idx: &Value) -> Option<usize> {
+    match idx.view() {
+        ValueView::Int(n) if n >= 0 => usize::try_from(n).ok(),
+        _ => None,
     }
 }

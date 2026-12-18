@@ -33,7 +33,7 @@ impl Interpreter {
         // file bare (`EVAL_0`, or the `:filename` given), even when the EVAL
         // runs inside a module (#21836).
         if let Some(src) = source_file
-            && crate::runtime::eval_unit_parent(self.unit_of_source_sym(Some(src))).is_some()
+            && crate::runtime::eval_unit_parent(self.io.unit_of_source_sym(Some(src))).is_some()
         {
             return file;
         }
@@ -43,39 +43,7 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn collect_named_param_keys(
-        param_defs: &[ParamDef],
-        out: &mut std::collections::HashSet<String>,
-    ) {
-        for pd in param_defs {
-            if pd.named {
-                if pd.is_parens() {
-                    if let Some(key) = &pd.type_constraint {
-                        out.insert(key.clone());
-                    }
-                } else {
-                    out.insert(pd.name.clone());
-                }
-            }
-            if let Some(sub) = &pd.sub_signature {
-                Self::collect_named_param_keys(sub, out);
-            }
-        }
-    }
 
-    pub(super) fn has_named_slurpy_param(param_defs: &[ParamDef]) -> bool {
-        for pd in param_defs {
-            if pd.slurpy && pd.name.starts_with('%') {
-                return true;
-            }
-            if let Some(sub) = &pd.sub_signature
-                && Self::has_named_slurpy_param(sub)
-            {
-                return true;
-            }
-        }
-        false
-    }
 
     pub(crate) fn capture_to_call_args(value: &Value) -> Vec<Value> {
         match value.view() {
@@ -102,10 +70,6 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn varref_parts(value: &Value) -> Option<(String, Value)> {
-        let (name, inner, _) = value.as_varref()?;
-        Some((name.resolve(), inner.clone()))
-    }
 
     /// The `__mutsu_var_target` env-key name a `.VAR` reflection value (or a
     /// `Mixin`-wrapped one) carries, if any. `pub(crate)` (rather than
@@ -326,7 +290,7 @@ impl Interpreter {
         // multi-dispatcher convention above).
         let exact_local = Symbol::intern(crate::qualified::qualified_text(package, name).as_str());
         let exact_global = Symbol::intern(&format!("GLOBAL::{name}"));
-        let registry = self.routines();
+        let registry = self.types.routines();
         if let Some(def) = registry
             .token_defs
             .get(&exact_local)
@@ -399,31 +363,6 @@ impl Interpreter {
             .collect()
     }
 
-    /// The stable identity `sub_signature_value` caches a materialized
-    /// `Signature` Value under. `SubData::id` is NOT stable for this purpose:
-    /// a bareword lookup like `&f` (or `.candidates`, or a method MRO lookup)
-    /// builds a brand new `SubData` -- a fresh id -- on every evaluation, even
-    /// for the same declared sub/candidate (verified via `.WHERE` returning a
-    /// different address each time). What IS stable across those rebuilds is
-    /// the `Arc<CompiledFunction>` / `Arc<CompiledCode>` such a rebuild clones
-    /// from the registry's own `FunctionDef` (an `Arc::clone`, so the pointee
-    /// is the exact same allocation) -- and, crucially, that Arc is per
-    /// DECLARATION, so it also distinguishes between different `multi`
-    /// candidates that happen to share a name (a name-only key does not: it
-    /// collapsed every candidate's signature onto whichever was materialized
-    /// first). Only a callable with neither (e.g. an `.assuming()` wrapper,
-    /// which intentionally builds a fresh identity per call) falls back to
-    /// its own `id`, which IS stable for repeated reads of that one wrapper
-    /// value.
-    fn sub_signature_cache_key(data: &crate::value::SubData) -> SubSignatureKey {
-        if let Some(cr) = &data.compiled_routine {
-            SubSignatureKey::from_routine(cr.clone())
-        } else if let Some(cc) = &data.compiled_code {
-            SubSignatureKey::from_code(cc.clone())
-        } else {
-            SubSignatureKey::from_id(data.id)
-        }
-    }
 
     pub(super) fn sub_signature_value(&self, data: &crate::value::SubData) -> Value {
         // A signature bound to the routine's `$!signature` (ADR-11827 cell).
@@ -447,7 +386,7 @@ impl Interpreter {
         // a signature literal's (an empty routine's) too -- and reads the
         // scope of the closure it was last asked of (#18661, #18728).
         let captured_constraint = |name: &str| {
-            Self::captured_value_constraint(&data.env, name)
+            crate::runtime::signature_type_canon::captured_value_constraint(&data.env, name)
                 .or_else(|| data.routine_cell.value_constraint(name))
         };
         let has_value_constraint = data.param_defs.iter().any(|param| {
@@ -465,7 +404,7 @@ impl Interpreter {
         if per_declaration && let Some(object) = data.routine_cell.signature_object() {
             return object;
         }
-        let cache_key = (!is_primed).then(|| Self::sub_signature_cache_key(data));
+        let cache_key = (!is_primed).then(|| sub_signature_cache_key(data));
         if let Some(key) = &cache_key
             && let Some(cached) = cached_sub_signature(key)
         {
@@ -481,7 +420,7 @@ impl Interpreter {
             return cached;
         }
         let param_defs =
-            Self::assumed_signature_param_defs(data, &data.assumed_positional, &data.assumed_named)
+            crate::runtime::methods_signature::assumed_signature_param_defs(data, &data.assumed_positional, &data.assumed_named)
                 .unwrap_or_else(|| {
                     if !data.params.is_empty() {
                         data.params
@@ -696,32 +635,7 @@ impl Interpreter {
         signature
     }
 
-    pub(super) fn signature_required_positional_count(
-        info: &crate::value::signature::SigInfo,
-    ) -> i64 {
-        info.params
-            .iter()
-            .filter(|p| {
-                !p.named && !p.slurpy && !p.is_capture && !p.has_default && !p.optional_marker
-            })
-            .count() as i64
-    }
 
-    pub(super) fn signature_positional_count(
-        info: &crate::value::signature::SigInfo,
-    ) -> Option<i64> {
-        let mut count = 0i64;
-        for p in &info.params {
-            if p.named || (p.slurpy && p.sigil == '%') {
-                continue;
-            }
-            if p.slurpy || p.is_capture {
-                return None;
-            }
-            count += 1;
-        }
-        Some(count)
-    }
 
     /// `.arity` or `.count` (`which`) of a `Signature` value.
     // Cost: O(p), p = signature parameters.
@@ -732,36 +646,8 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn signature_count_value(info: &crate::value::signature::SigInfo) -> Value {
-        match Self::signature_positional_count(info) {
-            Some(count) => Value::int(count),
-            None => Value::num(f64::INFINITY),
-        }
-    }
 
-    pub(super) fn candidate_arity_value(infos: &[crate::value::signature::SigInfo]) -> Value {
-        let arity = infos
-            .iter()
-            .map(Self::signature_required_positional_count)
-            .min()
-            .unwrap_or(0);
-        Value::int(arity)
-    }
 
-    pub(super) fn candidate_count_value(infos: &[crate::value::signature::SigInfo]) -> Value {
-        let mut max_count = 0i64;
-        for info in infos {
-            match Self::signature_positional_count(info) {
-                Some(count) => {
-                    if count > max_count {
-                        max_count = count;
-                    }
-                }
-                None => return Value::num(f64::INFINITY),
-            }
-        }
-        Value::int(max_count)
-    }
 
     /// `.arity`/`.count` computed from a list of multi-candidate `Sub` VALUES
     /// (as opposed to re-resolving a name in the registry). Shared by the
@@ -796,6 +682,129 @@ impl Interpreter {
         }
         Some(which.of_candidates(&infos))
     }
+}
+
+pub(super) fn collect_named_param_keys(
+    param_defs: &[ParamDef],
+    out: &mut std::collections::HashSet<String>,
+) {
+    for pd in param_defs {
+        if pd.named {
+            if pd.is_parens() {
+                if let Some(key) = &pd.type_constraint {
+                    out.insert(key.clone());
+                }
+            } else {
+                out.insert(pd.name.clone());
+            }
+        }
+        if let Some(sub) = &pd.sub_signature {
+            collect_named_param_keys(sub, out);
+        }
+    }
+}
+
+pub(super) fn has_named_slurpy_param(param_defs: &[ParamDef]) -> bool {
+    for pd in param_defs {
+        if pd.slurpy && pd.name.starts_with('%') {
+            return true;
+        }
+        if let Some(sub) = &pd.sub_signature
+            && has_named_slurpy_param(sub)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub(super) fn varref_parts(value: &Value) -> Option<(String, Value)> {
+    let (name, inner, _) = value.as_varref()?;
+    Some((name.resolve(), inner.clone()))
+}
+
+/// The stable identity `sub_signature_value` caches a materialized
+/// `Signature` Value under. `SubData::id` is NOT stable for this purpose:
+/// a bareword lookup like `&f` (or `.candidates`, or a method MRO lookup)
+/// builds a brand new `SubData` -- a fresh id -- on every evaluation, even
+/// for the same declared sub/candidate (verified via `.WHERE` returning a
+/// different address each time). What IS stable across those rebuilds is
+/// the `Arc<CompiledFunction>` / `Arc<CompiledCode>` such a rebuild clones
+/// from the registry's own `FunctionDef` (an `Arc::clone`, so the pointee
+/// is the exact same allocation) -- and, crucially, that Arc is per
+/// DECLARATION, so it also distinguishes between different `multi`
+/// candidates that happen to share a name (a name-only key does not: it
+/// collapsed every candidate's signature onto whichever was materialized
+/// first). Only a callable with neither (e.g. an `.assuming()` wrapper,
+/// which intentionally builds a fresh identity per call) falls back to
+/// its own `id`, which IS stable for repeated reads of that one wrapper
+/// value.
+fn sub_signature_cache_key(data: &crate::value::SubData) -> SubSignatureKey {
+    if let Some(cr) = &data.compiled_routine {
+        SubSignatureKey::from_routine(cr.clone())
+    } else if let Some(cc) = &data.compiled_code {
+        SubSignatureKey::from_code(cc.clone())
+    } else {
+        SubSignatureKey::from_id(data.id)
+    }
+}
+
+pub(super) fn signature_required_positional_count(
+    info: &crate::value::signature::SigInfo,
+) -> i64 {
+    info.params
+        .iter()
+        .filter(|p| {
+            !p.named && !p.slurpy && !p.is_capture && !p.has_default && !p.optional_marker
+        })
+        .count() as i64
+}
+
+pub(super) fn signature_positional_count(
+    info: &crate::value::signature::SigInfo,
+) -> Option<i64> {
+    let mut count = 0i64;
+    for p in &info.params {
+        if p.named || (p.slurpy && p.sigil == '%') {
+            continue;
+        }
+        if p.slurpy || p.is_capture {
+            return None;
+        }
+        count += 1;
+    }
+    Some(count)
+}
+
+pub(super) fn signature_count_value(info: &crate::value::signature::SigInfo) -> Value {
+    match signature_positional_count(info) {
+        Some(count) => Value::int(count),
+        None => Value::num(f64::INFINITY),
+    }
+}
+
+pub(super) fn candidate_arity_value(infos: &[crate::value::signature::SigInfo]) -> Value {
+    let arity = infos
+        .iter()
+        .map(signature_required_positional_count)
+        .min()
+        .unwrap_or(0);
+    Value::int(arity)
+}
+
+pub(super) fn candidate_count_value(infos: &[crate::value::signature::SigInfo]) -> Value {
+    let mut max_count = 0i64;
+    for info in infos {
+        match signature_positional_count(info) {
+            Some(count) => {
+                if count > max_count {
+                    max_count = count;
+                }
+            }
+            None => return Value::num(f64::INFINITY),
+        }
+    }
+    Value::int(max_count)
 }
 
 /// The object id of the candidate a declaration makes, minted on first use.

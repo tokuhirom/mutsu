@@ -5,7 +5,7 @@
 //! declaring class's type, and the nested-class qualification of that type --
 //! and it depends on nothing but the class, the attribute name and the
 //! registry. So it is memoized per `(class, attribute name)` and keyed on
-//! [`Interpreter::registry_write_generation`]: every registry write goes through
+//! [`crate::runtime::type_state::TypeState::registry_write_generation`]: every registry write goes through
 //! `registry_mut()`, which bumps that generation on acquisition, so a later
 //! class declaration, `augment` or MOP change cannot leave a stale answer
 //! behind. It over-invalidates (any registry write drops every answer), which
@@ -25,20 +25,7 @@ pub(crate) struct AttrTypeConstraintCache {
 impl Interpreter {
     /// The class of the current `self` (the instance under a mixin).
     pub(super) fn self_instance_class(&self) -> Option<Symbol> {
-        Self::instance_class_of(&self.get_env_self()?)
-    }
-
-    /// The class of an invocant value (the instance under a mixin).
-    // Cost: O(1).
-    fn instance_class_of(self_val: &Value) -> Option<Symbol> {
-        self_val.with_deref(|v| match v.view() {
-            ValueView::Instance { class_name, .. } => Some(class_name),
-            ValueView::Mixin(inner, _) => match inner.view() {
-                ValueView::Instance { class_name, .. } => Some(class_name),
-                _ => None,
-            },
-            _ => None,
-        })
+        instance_class_of(&self.get_env_self()?)
     }
 
     /// Look up the declared type constraint of an attribute of the current
@@ -70,7 +57,7 @@ impl Interpreter {
         attr_name: &str,
         attr_sym: Symbol,
     ) -> Option<String> {
-        let class = Self::instance_class_of(self_val)?;
+        let class = instance_class_of(self_val)?;
         self.attr_type_constraint_of_class(class, attr_name, attr_sym)
     }
 
@@ -80,7 +67,7 @@ impl Interpreter {
         attr_name: &str,
         attr_sym: Symbol,
     ) -> Option<String> {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let key = (class, attr_sym);
         {
             let mut cache = self.types.attr_type_constraint_cache.borrow_mut();
@@ -100,7 +87,7 @@ impl Interpreter {
         // The walk reads the registry only, but guard against a write made
         // during it all the same: remember the answer only for the generation
         // it was computed under.
-        if self.registry_write_generation() == generation {
+        if self.types.registry_write_generation() == generation {
             self.types
                 .attr_type_constraint_cache
                 .borrow_mut()
@@ -125,9 +112,10 @@ impl Interpreter {
         // One MRO for the whole lookup: an `Arc` of the registry's cached C3
         // order, where this used to copy it into `String`s up to three times
         // per attribute store (ADR-0121 D1).
-        let mro = self.mro_syms_readonly(class_name);
+        let mro = self.types.mro_syms_readonly(class_name);
         let has_sigil_collision = mro.iter().any(|cls| {
-            self.registry()
+            self.types
+                .registry()
                 .classes
                 .get(cls.as_str())
                 .is_some_and(|class_def| {
@@ -139,7 +127,8 @@ impl Interpreter {
         });
         let tc = if has_sigil_collision {
             mro.iter().find_map(|cls| {
-                self.registry()
+                self.types
+                    .registry()
                     .classes
                     .get(cls.as_str())
                     .and_then(|class_def| {
@@ -156,11 +145,11 @@ impl Interpreter {
         // A nested class type (`class URI { class Authority {}; has Authority
         // $.authority }`) is declared by its short name but registered fully
         // qualified — resolve it so the reset type object dispatches methods.
-        if !self.registry().classes.contains_key(&tc) {
+        if !self.types.registry().classes.contains_key(&tc) {
             let tc_sym = Symbol::intern(&tc);
             for cls in mro.iter() {
                 let qualified = crate::qualified::qualified(*cls, tc_sym).as_str();
-                if self.registry().classes.contains_key(qualified) {
+                if self.types.registry().classes.contains_key(qualified) {
                     return Some(self.with_attr_smiley(&mro, bare, qualified));
                 }
             }
@@ -173,7 +162,8 @@ impl Interpreter {
     // Cost: O(d), d = ancestors in `mro`.
     fn with_attr_smiley(&self, mro: &[Symbol], bare: &str, tc: &str) -> String {
         let smiley = mro.iter().find_map(|cls| {
-            self.registry()
+            self.types
+                .registry()
                 .classes
                 .get(cls.as_str())
                 .and_then(|cd| cd.attribute_smileys.get(bare))
@@ -185,4 +175,17 @@ impl Interpreter {
             None => tc.to_string(),
         }
     }
+}
+
+/// The class of an invocant value (the instance under a mixin).
+// Cost: O(1).
+fn instance_class_of(self_val: &Value) -> Option<Symbol> {
+    self_val.with_deref(|v| match v.view() {
+        ValueView::Instance { class_name, .. } => Some(class_name),
+        ValueView::Mixin(inner, _) => match inner.view() {
+            ValueView::Instance { class_name, .. } => Some(class_name),
+            _ => None,
+        },
+        _ => None,
+    })
 }

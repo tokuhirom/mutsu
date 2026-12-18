@@ -33,7 +33,7 @@ impl Interpreter {
         let name = cx.name;
         // Validate that $!attr references in the method body are declared
         // in this role (same check as for class methods).
-        Self::validate_attr_declared_in_class(&cx.attr_ctx(), &decl.body)?;
+        crate::runtime::registration_class_attr::validate_attr_declared_in_class(&cx.attr_ctx(), &decl.body)?;
         // Validate that type constraints in method parameters are resolvable.
         // Undeclared types like A::C should throw X::Parameter::InvalidType.
         // A role nested in an enclosing package (e.g. `unit class A`)
@@ -154,7 +154,7 @@ impl Interpreter {
                     // short-name match still finds it, mirroring how the
                     // sub pre-pass accepts any type declared in the unit.
                     || (!crate::qualified::is_qualified_str(tc)
-                        && self.type_known_by_short_name(tc_base));
+                        && self.types.type_known_by_short_name(tc_base));
                 if !resolvable_without_deferred {
                     // A type supplied by a module `use`d within this role
                     // body is not yet loaded at registration time (the
@@ -221,7 +221,7 @@ impl Interpreter {
             // the role's lexical and not left in the declaring env (#17833):
             // show the recorded bindings for the evaluation.
             let constants: Vec<(String, Value)> = self
-                .registry()
+                .types.registry()
                 .role_evaluated_constants
                 .iter()
                 .filter(|((role, _), _)| role == name)
@@ -236,7 +236,7 @@ impl Interpreter {
             }
             let evaluated = self.run_decl_expr(chunk);
             for (k, v) in saved {
-                Self::restore_env_entry(&mut self.env, &k, v);
+                crate::runtime::registration_class_compose_body::restore_env_entry(&mut self.env, &k, v);
             }
             evaluated?.to_string_value()
         } else {
@@ -337,14 +337,14 @@ impl Interpreter {
             source_file: self.current_source_file(),
             role_param_bindings: None,
             nested_capture_index: decl.nested_capture_index,
-            captured_readonly: Some(self.capture_declaring_readonly_state()),
+            captured_readonly: Some(self.lexicals.capture_declaring_readonly_state()),
             routine_cell: method_cell,
             augment_epoch: 0,
         };
         // A role method's custom `is` traits dispatch to a user
         // `trait_mod:<is>` at declaration time, with `$*PACKAGE` the role --
         // exactly when rakudo runs them.
-        self.registry_mut()
+        self.types.registry_mut()
             .roles_in_trait_dispatch
             .push(name.to_string());
         let candidate_idx = cx.role_def.methods.get(&resolved_method_name).map_or(0, |defs| {
@@ -364,10 +364,10 @@ impl Interpreter {
             &def.routine_cell,
             candidate_idx,
         );
-        self.registry_mut().roles_in_trait_dispatch.pop();
+        self.types.registry_mut().roles_in_trait_dispatch.pop();
         traits_result?;
-        self.finish_method_value_prototype(def.value_prototype.as_deref(), name, &resolved_method_name, candidate_idx)?;
-        self.registry_mut()
+        self.types.finish_method_value_prototype(def.value_prototype.as_deref(), name, &resolved_method_name, candidate_idx)?;
+        self.types.registry_mut()
             .note_method_value_prototype(Symbol::intern(name), &def);
         // `my method` in roles are role-private, skip method table.
         // Submethods (is_submethod) DO get composed even though
@@ -463,7 +463,7 @@ impl Interpreter {
                     )
                 })
                 || (!crate::qualified::is_qualified_str(&check.tc)
-                    && self.type_known_by_short_name(&check.tc_base))
+                    && self.types.type_known_by_short_name(&check.tc_base))
                 || (resolved_indirect != check.tc_base
                     && self.is_resolvable_type(&resolved_indirect));
             if !resolvable {

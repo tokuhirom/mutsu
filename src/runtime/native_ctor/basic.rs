@@ -10,7 +10,7 @@ impl Interpreter {
         _c: &CtorCall<'_>,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        Self::build_native_int_value(&args)
+        crate::runtime::methods_object_native_ctors_buf_num::build_native_int_value(&args)
     }
 
     /// `Num`.
@@ -19,7 +19,7 @@ impl Interpreter {
         _c: &CtorCall<'_>,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        Self::build_native_num_value(&args)
+        crate::runtime::methods_object_native_ctors_buf_num::build_native_num_value(&args)
     }
 
     /// `Str`: the default constructor ignores positional args and yields the
@@ -41,7 +41,7 @@ impl Interpreter {
         c: &CtorCall<'_>,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        Self::build_native_allomorph_value(&c.class_name.resolve(), &args)
+        crate::runtime::methods_object_native_ctors_misc::build_native_allomorph_value(&c.class_name.resolve(), &args)
     }
 
     /// `ObjAt`, `ValueObjAt`: stores the stringified first positional as `WHICH`.
@@ -50,7 +50,7 @@ impl Interpreter {
         c: &CtorCall<'_>,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        Self::build_native_objat_value(c.class_name, &args)
+        crate::runtime::methods_object_native_ctors_misc::build_native_objat_value(c.class_name, &args)
     }
 
     /// `Failure` (reads `$!` / the MRO).

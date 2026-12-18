@@ -42,7 +42,7 @@ impl Interpreter {
         // even though the export table is keyed by the requested name.
         let proto_source_sym = declared_unit_package
             .map(|package| crate::qualified::qualified(package, Symbol::intern(name)))
-            .filter(|key| self.routines().proto_functions.contains_key(key))
+            .filter(|key| self.types.routines().proto_functions.contains_key(key))
             .unwrap_or(source_single_sym);
         let source_single = source_single_sym.as_str();
         let target_single = crate::qualified::qualified_text(target_pkg, name)
@@ -51,7 +51,7 @@ impl Interpreter {
         // Each family below is listed through `FunctionTable::family_keys`,
         // not by scanning every registry key once per exported name
         // (#11756).
-        let source_family = self.routines().functions.family_keys(source_single);
+        let source_family = self.types.routines().functions.family_keys(source_single);
         // An exported method is represented by synthetic arity-qualified
         // candidates.  A class may also contain a same-named plain sub;
         // that plain sub occupies `source_single` but is not the method's
@@ -59,18 +59,18 @@ impl Interpreter {
         // importing scope, otherwise the exact plain sub steals the
         // export simply because it sorts first in this lookup.
         let exported_method_candidates =
-            self.routines()
+            self.types.routines()
                 .functions
                 .get(&source_single_sym)
                 .is_some_and(|def| def.declarator != crate::ast::RoutineDeclarator::Method)
                 && source_family.iter().any(|key| {
-                    self.routines().functions.get(key).is_some_and(|def| {
+                    self.types.routines().functions.get(key).is_some_and(|def| {
                         def.declarator == crate::ast::RoutineDeclarator::Method
                     })
                 });
         let bare_file_multi = bare_file_module
             && !self
-                .routines()
+                .types.routines()
                 .functions
                 .family_keys(&format!("{module}::EXPORT::ALL::{name}"))
                 .is_empty();
@@ -87,18 +87,18 @@ impl Interpreter {
                 .is_some_and(|own| own.declares_proto(name));
         let imported_real_proto = bare_file_proto
             || self
-                .routines()
+                .types.routines()
                 .proto_functions
                 .contains_key(&proto_source_sym)
             || (unit_global_subs.contains_key(name)
                 && self
-                    .routines()
+                    .types.routines()
                     .proto_functions
                     .contains_key(&Symbol::intern(&global_single)));
         let imported_proto = imported_real_proto || bare_file_multi;
         let global_family_present = bare_file_module
             && !self
-                .routines()
+                .types.routines()
                 .functions
                 .family_keys(&global_single)
                 .is_empty();
@@ -115,12 +115,12 @@ impl Interpreter {
         // `sub iconv`). The export's own `MOD::EXPORT::ALL::name` alias names
         // the exported routine; when it names another one, import that.
         let export_alias = self
-            .routines()
+            .types.routines()
             .functions
             .get(&Symbol::intern(&format!("{module}::EXPORT::ALL::{name}")))
             .cloned();
         if !exported_method_candidates
-            && let Some(def) = self.routines().functions.get(&source_single_sym)
+            && let Some(def) = self.types.routines().functions.get(&source_single_sym)
         {
             let def = match &export_alias {
                 Some(exported)
@@ -134,7 +134,7 @@ impl Interpreter {
             };
             function_entries.push((Symbol::intern(&target_single), def));
         }
-        self.rebase_family_entries(
+        self.types.rebase_family_entries(
             source_single,
             &source_family,
             &target_single,
@@ -149,14 +149,14 @@ impl Interpreter {
         // is imported.
         if function_entries.is_empty() && unit_global_subs.contains_key(name) {
             if let Some(def) = self
-                .routines()
+                .types.routines()
                 .functions
                 .get(&Symbol::intern(&global_single))
             {
                 function_entries.push((Symbol::intern(&target_single), def.clone()));
             }
-            let global_family = self.routines().functions.family_keys(&global_single);
-            self.rebase_family_entries(
+            let global_family = self.types.routines().functions.family_keys(&global_single);
+            self.types.rebase_family_entries(
                 &global_single,
                 &global_family,
                 &target_single,
@@ -169,7 +169,7 @@ impl Interpreter {
             let importer = self.executing_unit_sym_for_module_load();
             function_entries.retain(|(_, def)| {
                 def.source_file.as_deref().is_none_or(|file| {
-                    self.unit_of_source_sym(Some(Symbol::intern(file))) != importer
+                    self.io.unit_of_source_sym(Some(Symbol::intern(file))) != importer
                 })
             });
             // The `GLOBAL::name` family holds this module's candidates only
@@ -182,9 +182,9 @@ impl Interpreter {
             // Core's `trait_mod:<is>` candidate, so `is aliased-by` was an
             // unknown trait).
             let own_alias = format!("{module}::EXPORT::ALL::{name}");
-            let own_family = self.routines().functions.family_keys(&own_alias);
+            let own_family = self.types.routines().functions.family_keys(&own_alias);
             let mut own_entries: Vec<(Symbol, Arc<FunctionDef>)> = Vec::new();
-            self.rebase_family_entries(
+            self.types.rebase_family_entries(
                 &own_alias,
                 &own_family,
                 &target_single,
@@ -212,15 +212,15 @@ impl Interpreter {
                 format!("EXPORT::ALL::{name}"),
             ] {
                 if let Some(def) = self
-                    .routines()
+                    .types.routines()
                     .functions
                     .get(&Symbol::intern(&alias))
                     .cloned()
                 {
                     function_entries.push((Symbol::intern(&target_single), def));
                 }
-                let alias_family = self.routines().functions.family_keys(&alias);
-                self.rebase_family_entries(
+                let alias_family = self.types.routines().functions.family_keys(&alias);
+                self.types.rebase_family_entries(
                     &alias,
                     &alias_family,
                     &target_single,
@@ -232,14 +232,14 @@ impl Interpreter {
             }
         }
         let proto_def = self
-            .routines()
+            .types.routines()
             .proto_functions
             .get(&proto_source_sym)
             .cloned()
             .or_else(|| {
                 (unit_global_subs.contains_key(name) || bare_file_module)
                     .then(|| {
-                        self.routines()
+                        self.types.routines()
                             .proto_functions
                             .get(&Symbol::intern(&global_single))
                             .cloned()
@@ -284,7 +284,7 @@ impl Interpreter {
             plain_operator_bound = true;
         }
         if !plain_operator_bound
-            && (!name.contains(":<") || Self::lexically_bindable_operator(name))
+            && (!name.contains(":<") || crate::runtime::lexical_imports::lexically_bindable_operator(name))
             && (!imported_proto || bodied_proto)
             && !exported_method_candidates
             && let [(key, def)] = function_entries.as_slice()
@@ -326,7 +326,7 @@ impl Interpreter {
             // (`is assoc<list>`) infix reads.
             ((!is_operator && !name.contains(":<"))
                 || crate::lexical_builtin_op::binds_lexically(name)
-                || (Self::lexically_bindable_operator(name)
+                || (crate::runtime::lexical_imports::lexically_bindable_operator(name)
                     && self.import_runs_in_open_block()))
                 && !exported_method_candidates
                 && self.bind_family_lexically(name, &function_entries, proto_def.as_deref())
@@ -370,7 +370,7 @@ impl Interpreter {
                 .into_iter()
                 .flatten()
                 .filter(|_| !family_bound_lexically)
-                .filter_map(|k| self.routines().proto_functions.get(&k).cloned())
+                .filter_map(|k| self.types.routines().proto_functions.get(&k).cloned())
                 .map(|v| (Symbol::intern(&target_single), v))
                 .collect();
         if !family_bound_lexically
@@ -402,13 +402,13 @@ impl Interpreter {
                 // instead, and skip candidates already installed (a
                 // re-import of the same module must stay idempotent).
                 self.note_lexical_import_candidate(name, &v);
-                let (key, inserted) = self.import_multi_candidate_merged(&ks, v);
+                let (key, inserted) = self.types.import_multi_candidate_merged(&ks, v);
                 if inserted {
                     self.log_import_write(crate::runtime::ImportWrite::Function(key, None));
                 }
                 installed_keys.push(key);
             } else {
-                let prior = self.routines().functions.get(&k).cloned();
+                let prior = self.types.routines().functions.get(&k).cloned();
                 self.log_import_write(crate::runtime::ImportWrite::Function(k, prior));
                 self.types.routines_mut().functions_mut().insert(k, v);
                 installed_keys.push(k);
@@ -420,7 +420,7 @@ impl Interpreter {
         self.invalidate_fn_resolution_changing_keys(installed_keys);
 
         for (k, v) in proto_entries {
-            let prior = self.routines().proto_functions.get(&k).cloned();
+            let prior = self.types.routines().proto_functions.get(&k).cloned();
             self.log_import_write(crate::runtime::ImportWrite::Proto(k, prior));
             self.types.routines_mut().proto_functions_mut().insert(k, v);
         }
@@ -436,7 +436,7 @@ impl Interpreter {
         let records_proto_name =
             imported_real_proto || (bare_file_multi && !name.starts_with("infix:<"));
         if records_proto_name && !family_bound_lexically {
-            let was_present = self.routines().proto_subs_contains(&target_single);
+            let was_present = self.types.routines().proto_subs_contains(&target_single);
             if !was_present {
                 self.log_import_write(crate::runtime::ImportWrite::ProtoSub(
                     target_single.clone(),

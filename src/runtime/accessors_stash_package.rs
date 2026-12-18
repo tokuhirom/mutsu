@@ -24,7 +24,7 @@ impl Interpreter {
     // Cost: as `package_stash_value`.
     pub(crate) fn package_stash_value_ref(&self, package: &str) -> Value {
         debug_assert!(
-            !self.routines().functions.has_pending_under(package),
+            !self.types.routines().functions.has_pending_under(package),
             "a `&self` stash read of {package:?} while its routines are deferred (ADR-21203)"
         );
         self.package_stash_value_with(package, false)
@@ -45,7 +45,7 @@ impl Interpreter {
     // Cost: as `package_stash_value`.
     pub(crate) fn globalish_stash_value(&self) -> Value {
         debug_assert!(
-            !self.routines().functions.has_pending(),
+            !self.types.routines().functions.has_pending(),
             "the merged GLOBAL stash read while registrations are deferred (ADR-21203)"
         );
         self.package_stash_value_with("GLOBAL", true)
@@ -134,7 +134,7 @@ impl Interpreter {
             return Self::make_stash_instance(package, self.core_stash_symbols());
         }
 
-        if let Some((module, tag)) = Self::package_export_tag_parts(package) {
+        if let Some((module, tag)) = crate::runtime::accessors_stash::package_export_tag_parts(package) {
             let mut symbols: ValueMap = ValueMap::default();
             // A package-less compunit's exports are recorded under GLOBAL;
             // the module the load attributed them to still names them
@@ -194,7 +194,7 @@ impl Interpreter {
             return Self::make_stash_instance(package, symbols);
         }
 
-        if let Some(module) = Self::package_export_module(&package_name) {
+        if let Some(module) = crate::runtime::accessors_stash::package_export_module(&package_name) {
             let mut tags = std::collections::BTreeSet::new();
             // A package-less compunit's exports are recorded under GLOBAL;
             // the module the load attributed them to still names them
@@ -254,13 +254,13 @@ impl Interpreter {
                 // still yields its head as a sub-package, same as the env
                 // scan below).
                 let effective_key = key.strip_prefix("GLOBAL::").unwrap_or(key.as_str());
-                if let Some(head) = Self::stash_tail_sub_package(effective_key) {
+                if let Some(head) = crate::runtime::accessors_stash::stash_tail_sub_package(effective_key) {
                     // `our_vars` also carries internal bookkeeping markers
                     // qualified the same way a real sub-package would be
                     // (e.g. `__mutsu_sigilless_readonly::EvalPreseedTerm`);
                     // these are not user-visible symbols.
                     if head.is_empty()
-                        || Self::env_tail_has_sigil(head)
+                        || crate::runtime::accessors_stash::env_tail_has_sigil(head)
                         || head.starts_with("__mutsu_")
                     {
                         continue;
@@ -335,7 +335,7 @@ impl Interpreter {
         // names the package index lists can be any (#9171); GLOBAL's members
         // are every bare key, and its scans stay whole.
         let candidates: Option<Vec<Symbol>> =
-            (!pkg_is_global).then(|| Self::named_stash_candidates(&package_name));
+            (!pkg_is_global).then(|| named_stash_candidates(&package_name));
         let env_entries: Vec<(&Symbol, &Value)> = match &candidates {
             Some(names) => names
                 .iter()
@@ -369,7 +369,7 @@ impl Interpreter {
             };
             match self.env_stash_member(&key_s, &package_name) {
                 Some(EnvStashMember::Value(stash_key)) => {
-                    let stash_key = Self::type_member_stash_key(val, &key_s, stash_key);
+                    let stash_key = type_member_stash_key(val, &key_s, stash_key);
                     symbols.insert(stash_key, val.clone());
                 }
                 Some(EnvStashMember::SubPackage(head)) => {
@@ -412,7 +412,7 @@ impl Interpreter {
                 };
                 match self.our_var_stash_member(key, &package_name) {
                     Some(EnvStashMember::Value(stash_key)) => {
-                        let stash_key = Self::type_member_stash_key(&val, key, stash_key);
+                        let stash_key = type_member_stash_key(&val, key, stash_key);
                         symbols.entry(stash_key).or_insert_with(|| val.clone());
                     }
                     // Listed after the direct members, so a sub-package's own
@@ -436,7 +436,7 @@ impl Interpreter {
         // and package bindings. Reconstruct the enum's members here so an
         // indirect package lookup such as `EnumBits::{"OPEN_READONLY"}` can
         // traverse a type object captured through a parametric role.
-        if let Some(variants) = self.registry().enum_types.get(&package_name) {
+        if let Some(variants) = self.types.registry().enum_types.get(&package_name) {
             for (index, (key, value)) in variants.iter().enumerate() {
                 symbols.entry(key.clone()).or_insert_with(|| {
                     Value::enum_parts(
@@ -450,7 +450,7 @@ impl Interpreter {
         }
 
         let mut registered_routines = std::collections::HashSet::new();
-        let registry = self.routines();
+        let registry = self.types.routines();
         let functions: Vec<(Symbol, Arc<FunctionDef>)> = match &candidates {
             Some(names) => names
                 .iter()
@@ -493,7 +493,7 @@ impl Interpreter {
                 continue;
             };
             if let Some(units) = &module_units
-                && self.routine_declared_in_units(def, units)
+                && self.io.routine_declared_in_units(def, units)
             {
                 continue;
             }
@@ -538,7 +538,7 @@ impl Interpreter {
 
         // An `our token` is a stash member like an `our sub`; its value is
         // the Regex `&G::t` names.
-        let our_tokens = std::sync::Arc::clone(&self.routines().our_tokens);
+        let our_tokens = std::sync::Arc::clone(&self.types.routines().our_tokens);
         for key in our_tokens.iter() {
             let key_s = key.resolve();
             let Some(base) = self.routine_stash_member(&key_s, &package_name, true) else {
@@ -608,7 +608,7 @@ impl Interpreter {
         // empty stash and `::('M::&f')` was a Failure. Its candidates are not
         // stash members in Rakudo either (a bare `multi` is lexical); the proto
         // is the one visible name, and it is visible exactly when it is `our`.
-        let registry = self.routines();
+        let registry = self.types.routines();
         let proto_functions: Vec<(Symbol, Arc<FunctionDef>)> = match &candidates {
             Some(names) => names
                 .iter()
@@ -641,7 +641,7 @@ impl Interpreter {
             );
         }
 
-        for class_name in self.registry().classes.keys() {
+        for class_name in self.types.registry().classes.keys() {
             let class_short = crate::qualified::last_segment(Symbol::intern(class_name)).as_str();
             if (package_name == "MY" || pkg_is_global)
                 && (self.module.world.need_hidden_classes.read().contains(class_name)
@@ -653,7 +653,7 @@ impl Interpreter {
             // the role, never by name: neither it nor the packages its name
             // implies are stash members (`role A::R`'s pun must not make `A`
             // a GLOBAL member where the module declaring it is not merged).
-            if Self::plain_role_pun_source(class_name).is_some() {
+            if crate::runtime::role_plain_pun::plain_role_pun_source(class_name).is_some() {
                 continue;
             }
             // Skip classes hidden from package stash lookups (transitive deps)
@@ -683,27 +683,27 @@ impl Interpreter {
             // own): neither it nor the packages its name implies are members, so
             // a fresh `A` stub's stash is empty (Grammar::BNF's `modern-install`).
             if !self.types.user_declared_classes.contains(class_name)
-                && (self.registry().minted_type_names.contains(class_name)
+                && (self.types.registry().minted_type_names.contains(class_name)
                     || super::metamodel_new_type::is_minted_type_name(class_name))
             {
                 continue;
             }
-            let Some(rest) = Self::stash_member_tail(class_name, &package_name) else {
+            let Some(rest) = crate::runtime::accessors_stash::stash_member_tail(class_name, &package_name) else {
                 continue;
             };
             // An anonymous declaration (`class { }`, `anon class Foo { }`) is
             // installed nowhere (#21636).
-            if rest.is_empty() || Self::is_anon_declaration_key(rest) {
+            if rest.is_empty() || crate::runtime::accessors_stash_keyed::is_anon_declaration_key(rest) {
                 continue;
             }
             // `class M::c2` inside `module M` is the plain member `c2`.
-            if let Some(member) = Self::self_qualified_member(rest, &package_name) {
+            if let Some(member) = crate::runtime::accessors_stash_keyed::self_qualified_member(rest, &package_name) {
                 symbols
                     .entry(member.to_string())
                     .or_insert_with(|| Value::package(Symbol::intern(class_name)));
                 continue;
             }
-            if let Some(head) = Self::stash_tail_sub_package(rest) {
+            if let Some(head) = crate::runtime::accessors_stash::stash_tail_sub_package(rest) {
                 symbols.entry(head.to_string()).or_insert_with(|| {
                     Value::package(Symbol::intern(&Self::qualify_stash_name(
                         &package_name,
@@ -719,7 +719,7 @@ impl Interpreter {
                 )))
             });
         }
-        for role_name in self.registry().roles.keys() {
+        for role_name in self.types.registry().roles.keys() {
             // Skip roles hidden from package stash lookups (transitive deps)
             if package_name != "MY"
                 && !pkg_is_global
@@ -730,7 +730,7 @@ impl Interpreter {
             // GLOBAL is the root package: same reasoning as the classes loop
             // above -- only a role the user actually declared is a genuine
             // GLOBAL member, not every built-in role (`Positional`, `Iterable`, ...).
-            if pkg_is_global && !self.registry().user_declared_roles.contains(role_name) {
+            if pkg_is_global && !self.types.registry().user_declared_roles.contains(role_name) {
                 continue;
             }
             // A `my role` is lexical: like a `my class` (classes loop above) it
@@ -738,13 +738,13 @@ impl Interpreter {
             if self.types.is_my_scoped_package_item(role_name) {
                 continue;
             }
-            let Some(rest) = Self::stash_member_tail(role_name, &package_name) else {
+            let Some(rest) = crate::runtime::accessors_stash::stash_member_tail(role_name, &package_name) else {
                 continue;
             };
-            if rest.is_empty() || Self::is_anon_declaration_key(rest) {
+            if rest.is_empty() || crate::runtime::accessors_stash_keyed::is_anon_declaration_key(rest) {
                 continue;
             }
-            if let Some(head) = Self::stash_tail_sub_package(rest) {
+            if let Some(head) = crate::runtime::accessors_stash::stash_tail_sub_package(rest) {
                 symbols.entry(head.to_string()).or_insert_with(|| {
                     Value::package(Symbol::intern(&Self::qualify_stash_name(
                         &package_name,
@@ -764,7 +764,7 @@ impl Interpreter {
         // A qualified `package`/`module` a module's mainline declared is not
         // bound in the frame env (ADR-0084 §7.6), so the env scan above misses
         // it; its kind record is the persistent one.
-        for package_decl in self.registry().package_kinds.keys() {
+        for package_decl in self.types.registry().package_kinds.keys() {
             if !crate::qualified::is_qualified_str(package_decl) {
                 continue;
             }
@@ -784,13 +784,13 @@ impl Interpreter {
             if self.types.is_my_scoped_package_item(package_decl) {
                 continue;
             }
-            let Some(rest) = Self::stash_member_tail(package_decl, &package_name) else {
+            let Some(rest) = crate::runtime::accessors_stash::stash_member_tail(package_decl, &package_name) else {
                 continue;
             };
             if rest.is_empty() {
                 continue;
             }
-            let head = Self::stash_tail_sub_package(rest).unwrap_or(rest);
+            let head = crate::runtime::accessors_stash::stash_tail_sub_package(rest).unwrap_or(rest);
             symbols.entry(head.to_string()).or_insert_with(|| {
                 Value::package(Symbol::intern(&Self::qualify_stash_name(
                     &package_name,
@@ -833,7 +833,7 @@ impl Interpreter {
         let key = crate::runtime::term_names::term_spelling(name).unwrap_or(name);
         // An export qualified with the module's own name (`class M::c3 is
         // export` in `module M`) is the plain member `c3`.
-        let key = Self::self_qualified_member(key, module).unwrap_or(key);
+        let key = crate::runtime::accessors_stash_keyed::self_qualified_member(key, module).unwrap_or(key);
         let is_scalar = self
             .module
             .world.exported_scalar_vars.read()
@@ -846,32 +846,7 @@ impl Interpreter {
         }
     }
 
-    /// `stash_key` unless `val` is the type object `qualified_key` itself: a
-    /// declared type is a package member under its bare name, whatever its
-    /// case (a lowercase `class c1` reads like a `$`-scalar to the name-only
-    /// rule in `stash_symbol_key_from_env_tail`).
-    // Cost: O(1).
-    fn type_member_stash_key(val: &Value, qualified_key: &str, stash_key: String) -> String {
-        match val.view() {
-            ValueView::Package(sym)
-                if sym.resolve() == qualified_key
-                    || sym.resolve().ends_with(&format!("::{qualified_key}")) =>
-            {
-                stash_key.strip_prefix('$').map_or(stash_key.clone(), str::to_string)
-            }
-            _ => stash_key,
-        }
-    }
 
-    fn named_stash_candidates(package: &str) -> Vec<Symbol> {
-        let mut names = crate::qualified_tail_index::names_under_package(package);
-        if crate::runtime::enum_bare_names::enum_bare_keys_in_use() {
-            names.extend(crate::qualified_tail_index::names_under_package(
-                &crate::runtime::enum_bare_names::enum_bare_key(package),
-            ));
-        }
-        names
-    }
 
     /// The code value of `module`'s exported routine `name`, read from the
     /// `Mod::EXPORT::ALL::name` aliases `register_exported_sub` installs —
@@ -892,7 +867,7 @@ impl Interpreter {
         );
         let name_sym = Symbol::intern(name);
         let exact = self
-            .routines()
+            .types.routines()
             .functions
             .get(&qualified(pkg, name_sym))
             .cloned();
@@ -903,7 +878,7 @@ impl Interpreter {
             // Only keys of `name`'s base name match, which the stash read
             // materialized (ADR-21203).
             None => self
-                .routines()
+                .types.routines()
                 .functions
                 .iter_materialized()
                 .filter(|(key, _)| {
@@ -930,7 +905,7 @@ impl Interpreter {
         // body binds the row-security context before `{*}`): the exported
         // `&name` dispatches through it, as a direct import of the family
         // does.
-        let proto = self.declared_family_proto(&candidates[0].1, name_sym);
+        let proto = self.types.declared_family_proto(&candidates[0].1, name_sym);
         candidates.extend(imported);
         let dispatcher = self.sub_value_from_multi_candidates(
             name,
@@ -942,6 +917,36 @@ impl Interpreter {
         }
     }
 
+}
+
+/// `stash_key` unless `val` is the type object `qualified_key` itself: a
+/// declared type is a package member under its bare name, whatever its
+/// case (a lowercase `class c1` reads like a `$`-scalar to the name-only
+/// rule in `stash_symbol_key_from_env_tail`).
+// Cost: O(1).
+fn type_member_stash_key(val: &Value, qualified_key: &str, stash_key: String) -> String {
+    match val.view() {
+        ValueView::Package(sym)
+            if sym.resolve() == qualified_key
+                || sym.resolve().ends_with(&format!("::{qualified_key}")) =>
+        {
+            stash_key.strip_prefix('$').map_or(stash_key.clone(), str::to_string)
+        }
+        _ => stash_key,
+    }
+}
+
+fn named_stash_candidates(package: &str) -> Vec<Symbol> {
+    let mut names = crate::qualified_tail_index::names_under_package(package);
+    if crate::runtime::enum_bare_names::enum_bare_keys_in_use() {
+        names.extend(crate::qualified_tail_index::names_under_package(
+            &crate::runtime::enum_bare_names::enum_bare_key(package),
+        ));
+    }
+    names
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The `proto` declared for `name` in the package and source file
     /// `candidate` was declared in, if any.
     // Cost: O(1), one registry probe.

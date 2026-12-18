@@ -40,25 +40,9 @@ impl Interpreter {
     // Cost: O(n), n = characters of the parsed text.
     pub(crate) fn grammar_locprepost(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         let (orig, pos) = self.grammar_orig_and_pos(target)?;
-        Ok(Self::locprepost_of(&orig, pos))
+        Ok(locprepost_of(&orig, pos))
     }
 
-    fn locprepost_of(orig: &[char], pos: i64) -> Value {
-        let pos = pos.clamp(0, orig.len() as i64) as usize;
-        let prestart = pos.saturating_sub(40);
-        let pre_all: String = orig[prestart..pos].iter().collect();
-        // `.subst(/.*\n/, "")`: the first line break and what precedes it.
-        let pre = match pre_all.find('\n') {
-            Some(at) => pre_all[at + 1..].to_string(),
-            None => pre_all,
-        };
-        let pre = if pre.is_empty() { "<BOL>".to_string() } else { pre };
-        let post_end = (pos + 40).min(orig.len());
-        let post_all: String = orig[pos..post_end].iter().collect();
-        let post = post_all.split('\n').next().unwrap_or("").to_string();
-        let post = if post.is_empty() { "<EOL>".to_string() } else { post };
-        Value::real_array(vec![Value::str(pre), Value::str(post)])
-    }
 
     /// `Grammar.typed_exception(X::Comp $ex, *%opts)`: a `Failure` of `$ex`
     /// built with the line, position and surrounding text of the cursor.
@@ -89,7 +73,7 @@ impl Interpreter {
         };
         let clamped = pos.clamp(0, orig.len() as i64) as usize;
         let line = 1 + orig[..clamped].iter().filter(|&&c| c == '\n').count() as i64;
-        let (pre, post) = match Self::locprepost_of(&orig, pos).view() {
+        let (pre, post) = match locprepost_of(&orig, pos).view() {
             ValueView::Array(items, ..) => (items[0].clone(), items[1].clone()),
             _ => (Value::NIL, Value::NIL),
         };
@@ -144,6 +128,23 @@ impl Interpreter {
             pos,
         )
     }
+}
+
+fn locprepost_of(orig: &[char], pos: i64) -> Value {
+    let pos = pos.clamp(0, orig.len() as i64) as usize;
+    let prestart = pos.saturating_sub(40);
+    let pre_all: String = orig[prestart..pos].iter().collect();
+    // `.subst(/.*\n/, "")`: the first line break and what precedes it.
+    let pre = match pre_all.find('\n') {
+        Some(at) => pre_all[at + 1..].to_string(),
+        None => pre_all,
+    };
+    let pre = if pre.is_empty() { "<BOL>".to_string() } else { pre };
+    let post_end = (pos + 40).min(orig.len());
+    let post_all: String = orig[pos..post_end].iter().collect();
+    let post = post_all.split('\n').next().unwrap_or("").to_string();
+    let post = if post.is_empty() { "<EOL>".to_string() } else { post };
+    Value::real_array(vec![Value::str(pre), Value::str(post)])
 }
 
 /// Whether `v` is an instance, not a type object (or `Nil`).

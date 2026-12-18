@@ -26,35 +26,7 @@ pub(crate) struct PublicAttributeShape {
 }
 
 impl Interpreter {
-    pub(crate) fn class_has_method(&mut self, class_name: &str, method_name: &str) -> bool {
-        // Read guard first: this is a pure question, and `registry_mut()`'s
-        // first mutable deref deep-clones the WHOLE registry whenever a thread
-        // clone shares the `Arc` (`RegistryWriteGuard::deref_mut`). A `supply`
-        // block registering one `whenever` is enough to make that share
-        // permanent, so asking through the write side cost one full registry
-        // copy per dispatch that reached here — 8.7% of the per-frame work in
-        // Cro's HTTP/2 request parser (#7667).
-        if let Some(answer) = self
-            .registry()
-            .class_has_method_readonly(class_name, method_name)
-        {
-            return answer;
-        }
-        self.registry_mut()
-            .class_has_method(class_name, method_name)
-    }
 
-    pub(crate) fn class_has_user_method(&mut self, class_name: &str, method_name: &str) -> bool {
-        // See `class_has_method` above for why the read guard comes first.
-        if let Some(answer) = self
-            .registry()
-            .class_has_user_method_readonly(class_name, method_name)
-        {
-            return answer;
-        }
-        self.registry_mut()
-            .class_has_user_method(class_name, method_name)
-    }
 
     /// Check whether the class (or its MRO ancestors) has a `new` method
     /// variant with a non-named positional parameter whose type matches the
@@ -65,9 +37,9 @@ impl Interpreter {
         class_name: &str,
         value: &Value,
     ) -> bool {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         for cn in mro.iter() {
-            let methods = self.registry().user_method_overloads(cn.as_str(), "new");
+            let methods = self.types.registry().user_method_overloads(cn.as_str(), "new");
             if let Some(overloads) = methods {
                 for method in &overloads {
                     // Look for a positional (non-named, non-invocant) param
@@ -94,119 +66,12 @@ impl Interpreter {
         false
     }
 
-    /// Whether any class in `class_name`'s MRO declares a user-written `new`.
-    /// `false` means every `new` reachable on it is the native/default
-    /// constructor, whose signature is not in the method registry — so
-    /// [`Self::class_has_new_accepting_positional`], which only inspects user
-    /// overloads, cannot answer for it.
-    pub(super) fn class_declares_user_new(&mut self, class_name: &str) -> bool {
-        self.class_mro(class_name).iter().any(|cn| {
-            self.registry()
-                .user_method_overloads(cn.as_str(), "new")
-                .is_some()
-        })
-    }
 
-    /// Hardcoded native-method names for the handful of built-in classes
-    /// whose getters/setters are implemented by dedicated `native_io_*`/
-    /// native dispatch helpers rather than through `ClassDef::native_methods`
-    /// (the `is native(&sym)` trait registry). Exact class-name match only —
-    /// does not apply to subclasses. Shared with `resolve_sequence`'s
-    /// `ResolvedCandidate::NativeCallBinding` detection (ADR-0019 E4b step 3,
-    /// `todo/deep/adr0019-e4b-should-bypass-native-fastpath-decomposition.md`)
-    /// so the two stay in lockstep by construction rather than by discipline.
-    pub(super) fn hardcoded_native_method(class_name: &str, method_name: &str) -> bool {
-        // IO::Pipe has native methods handled by native_io_pipe
-        if class_name == "IO::Pipe"
-            && matches!(
-                method_name,
-                "slurp"
-                    | "slurp-rest"
-                    | "Str"
-                    | "gist"
-                    | "encoding"
-                    | "close"
-                    | "split"
-                    | "print"
-                    | "say"
-                    | "put"
-                    | "flush"
-                    | "write"
-                    | "get"
-                    | "lines"
-                    | "eof"
-                    | "proc"
-                    | "IO"
-                    | "path"
-            )
-        {
-            return true;
-        }
-        // IO::Special has native methods handled by native_io_special: every
-        // declared one is a row of the method table (ADR-11276 §9.22); `new` is
-        // the constructor, `Bool`/`defined` are `Mu`'s.
-        if class_name == "IO::Special"
-            && (matches!(method_name, "new" | "Bool" | "defined")
-                || owner_declares_row(&["IO::Special", "Mu"], method_name))
-        {
-            return true;
-        }
-        // IO::Handle has native methods handled by native_io_handle: every one is
-        // a row of the method table (ADR-11276 §9.20), `perl` being `raku`.
-        if class_name == "IO::Handle" && owner_declares_row(&["IO::Handle", "Mu"], method_name) {
-            return true;
-        }
-        // IO::Path's comb reads file content and combs the result.
-        if class_name == "IO::Path" && method_name == "comb" {
-            return true;
-        }
-        // Thread native methods: rows of the method table (ADR-11276 §9.22).
-        // `run` answers the invocant itself, which the native path's copy
-        // rebuilt from the attributes is not: its late row is reached by the
-        // receiver's MRO (§9.139).
-        if class_name == "Thread"
-            && (method_name == "WHAT"
-                || (method_name != "run" && owner_declares_row(&["Thread"], method_name)))
-        {
-            return true;
-        }
-        // Perl6::SysConfig -- the object `nqp::gethllsym("default",
-        // "SysConfig")` hands back (see `Interpreter::bootstrap_hll_syms`
-        // and `native_sys_config`).
-        if class_name == "Perl6::SysConfig" && method_name == "rakudo-build-config" {
-            return true;
-        }
-        // VM native methods
-        if class_name == "VM"
-            && matches!(
-                method_name,
-                "name"
-                    | "auth"
-                    | "version"
-                    | "osname"
-                    | "precomp-ext"
-                    | "precomp-target"
-                    | "prefix"
-                    | "desc"
-                    | "signature"
-                    | "config"
-                    | "properties"
-                    | "raku"
-                    | "platform-library-name"
-                    | "request-garbage-collection"
-                    | "gist"
-                    | "Str"
-            )
-        {
-            return true;
-        }
-        false
-    }
 
     // Cost: O(1) amortized (the MRO walk is memoized per `(class, method)` for
     // one registry write generation); a miss is O(d), d = MRO depth.
     pub(crate) fn is_native_method(&mut self, class_name: &str, method_name: &str) -> bool {
-        if Self::hardcoded_native_method(class_name, method_name) {
+        if hardcoded_native_method(class_name, method_name) {
             return true;
         }
         // A `%?RESOURCES` entry shares the `IO::Path` rows without an
@@ -224,27 +89,10 @@ impl Interpreter {
         }
         match (probe_key(class_name), probe_key(method_name)) {
             (Some(class), Some(method)) => self.is_native_method_memo(class, method),
-            _ => self.is_native_method_uncached(class_name, method_name),
+            _ => self.types.is_native_method_uncached(class_name, method_name),
         }
     }
 
-    /// The MRO walk behind [`Self::is_native_method`], unmemoized.
-    // Cost: O(d), d = MRO depth.
-    pub(super) fn is_native_method_uncached(
-        &mut self,
-        class_name: &str,
-        method_name: &str,
-    ) -> bool {
-        let mro = self.class_mro(class_name);
-        for cn in mro.iter() {
-            if let Some(class_def) = self.registry().classes.get(cn.as_str())
-                && class_def.native_methods.contains(method_name)
-            {
-                return true;
-            }
-        }
-        false
-    }
 
     /// [`Self::is_native_method`] for a caller that holds both names as
     /// symbols: the memo is keyed by symbol, so neither name is looked up.
@@ -255,7 +103,7 @@ impl Interpreter {
         method: crate::symbol::Symbol,
     ) -> bool {
         let (class_name, method_name) = (class.as_str(), method.as_str());
-        if Self::hardcoded_native_method(class_name, method_name)
+        if hardcoded_native_method(class_name, method_name)
             || class_name == "Distribution::Resource"
         {
             return self.is_native_method(class_name, method_name);
@@ -280,7 +128,7 @@ impl Interpreter {
     ) -> bool {
         match probe_key(class_name) {
             Some(class) => self.has_user_method_memo(class, name_sym),
-            None => self.has_user_method_uncached(class_name, name_sym),
+            None => self.types.has_user_method_uncached(class_name, name_sym),
         }
     }
 
@@ -295,44 +143,7 @@ impl Interpreter {
         self.has_user_method_memo(class, name_sym)
     }
 
-    /// The MRO walk behind [`Self::has_user_method_sym`], unmemoized.
-    // Cost: O(d), d = MRO depth.
-    pub(super) fn has_user_method_uncached(
-        &mut self,
-        class_name: &str,
-        name_sym: crate::symbol::Symbol,
-    ) -> bool {
-        let mro = self.class_mro(class_name);
-        // Symbol-keyed: the MRO is already `Symbol`s, so the per-level probe
-        // interns nothing (the `&str` API re-interned owner AND name at every
-        // level) and clones no candidate list (see
-        // `Registry::user_method_public_presence`).
-        let registry = self.registry();
-        for cn in mro.iter() {
-            if let Some(any_public) = registry.user_method_public_presence(*cn, name_sym) {
-                return any_public;
-            }
-        }
-        false
-    }
 
-    /// Whether `class_name` is a class the program declared whose MRO has no
-    /// `Any` (`class C is Mu`): Rakudo's `Any`-level methods do not exist on
-    /// it. A builtin class (not registered with an MRO) is not one.
-    // Cost: O(d), d = MRO depth.
-    pub(crate) fn is_user_class_without_any(&self, class_name: &str) -> bool {
-        // The registered MRO of a class inheriting a builtin ends at that
-        // builtin (`X::AdHoc` -> `Exception`) without spelling out the
-        // builtin's own `Any`, so a catalog type among the ancestors counts as
-        // an `Any` root; only a chain of declared classes ending at `Mu` has none.
-        self.registry().classes.get(class_name).is_some_and(|def| {
-            !def.mro.is_empty()
-                && def.mro.iter().all(|n| {
-                    let n = n.resolve();
-                    n != "Any" && (n == "Mu" || crate::builtin_types::catalog::builtin_type_mro_syms(&n).is_none())
-                })
-        })
-    }
 
     /// [`Self::has_user_method`] widened to a bare role name. A punned role
     /// (`Role.new`) carries the role as its type name, but the role's methods
@@ -343,7 +154,7 @@ impl Interpreter {
         if self.has_user_method(name, method_name) {
             return true;
         }
-        self.role_declares_public_method(name, method_name)
+        self.types.role_declares_public_method(name, method_name)
     }
 
     /// [`Self::has_user_method_including_role`] for a class and method
@@ -358,18 +169,9 @@ impl Interpreter {
         method: crate::symbol::Symbol,
     ) -> bool {
         self.has_user_method_of(class, method)
-            || self.role_declares_public_method(class.as_str(), method.as_str())
+            || self.types.role_declares_public_method(class.as_str(), method.as_str())
     }
 
-    /// Whether the role named `name` declares a public method `method_name`.
-    // Cost: O(c), c = the role's candidates of the name.
-    fn role_declares_public_method(&self, name: &str, method_name: &str) -> bool {
-        self.registry()
-            .roles
-            .get(name)
-            .and_then(|r| r.methods.get(method_name))
-            .is_some_and(|defs| defs.iter().any(|d| !d.is_private))
-    }
 
     /// Grammar dispatch also has to see public methods declared by an
     /// un-punned role composed onto the grammar. Those methods remain in the
@@ -405,7 +207,7 @@ impl Interpreter {
         }
         let method_name = method_sym.as_str();
         let role_declares_it = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             !registry.roles.is_empty()
                 && registry.roles.values().any(|role_def| {
                     role_def
@@ -415,8 +217,8 @@ impl Interpreter {
                 })
         };
         role_declares_it
-            && self.mro_readonly(name).iter().any(|owner| {
-                self.registry()
+            && self.types.mro_readonly(name).iter().any(|owner| {
+                self.types.registry()
                     .roles
                     .get(owner.as_str())
                     .and_then(|role_def| role_def.methods.get(method_name))
@@ -425,27 +227,6 @@ impl Interpreter {
             && self.class_is_grammar(name)
     }
 
-    /// Check if a class has a public attribute accessor for the given name.
-    ///
-    /// The most-derived declaration of an attribute name decides its
-    /// visibility (mirroring `collect_class_attributes`' override-by-name
-    /// merge), so walk the MRO derived-first and stop at the first class
-    /// declaring the name — a `MethodEntry` table probe per level (ADR-0019
-    /// D2d) instead of a linear scan of that class's attribute vector, since
-    /// this sits on the per-call method-dispatch path.
-    pub(crate) fn has_public_accessor(&mut self, class_name: &str, method_name: &str) -> bool {
-        let mro = self.class_mro(class_name);
-        // Symbol-keyed per level: the MRO entries already ARE symbols, and the
-        // method name is interned once for the whole walk.
-        let name_sym = crate::symbol::Symbol::intern(method_name);
-        let registry = self.registry();
-        for cn in mro.iter() {
-            if let Some(is_public) = registry.accessor_is_public_sym(*cn, name_sym) {
-                return is_public;
-            }
-        }
-        false
-    }
 
     /// Choose the method or accessor at each MRO level. A child's accessor
     /// shadows a parent's method (Zef::Distribution's `has $.name` is one
@@ -498,14 +279,14 @@ impl Interpreter {
         name_sym: crate::symbol::Symbol,
     ) -> Option<UserMethodOrAccessor> {
         let method_name = name_sym.as_str();
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         // The method name is interned once for the whole walk (by the caller),
         // and each level's own name is already a `Symbol` -- the `&str` probes
         // below re-interned both on every MRO level of every dispatch.
         for cn in mro.iter() {
             let is_ancestor = cn.as_str() != class_name;
             let (has_local_method, has_role_method, has_attr, has_class_attr, has_native) = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 if let Some(class_def) = registry.classes.get(cn.as_str()) {
                     let (local, role) =
                         registry.user_method_local_role_presence_sym(*cn, name_sym, is_ancestor);
@@ -527,7 +308,7 @@ impl Interpreter {
                     // never answers the call itself.
                     let local = role_def.methods.get(method_name).is_some_and(|defs| {
                         defs.iter()
-                            .any(|d| !d.is_private && !Self::is_stub_routine_body(&d.body))
+                            .any(|d| !d.is_private && !crate::runtime::registration::is_stub_routine_body(&d.body))
                     });
                     let attr = role_def
                         .attributes
@@ -559,7 +340,7 @@ impl Interpreter {
                 // unreachable as soon as the composing class had any body at
                 // all (an empty body never syncs the accessor column, which is
                 // why `class J does R { }` accidentally behaved correctly).
-                if has_role_method && self.attribute_is_role_contributed(cn.as_str(), method_name) {
+                if has_role_method && self.types.attribute_is_role_contributed(cn.as_str(), method_name) {
                     return Some(UserMethodOrAccessor::Method);
                 }
                 return Some(UserMethodOrAccessor::Accessor);
@@ -591,27 +372,6 @@ impl Interpreter {
         self.first_public_accessor_owner(class_name, name)
     }
 
-    /// Whether `class_name`'s public attribute `attr_name` was contributed by a
-    /// composed role rather than declared in the class body. Used to break the
-    /// accessor-vs-role-method tie in
-    /// [`Self::resolve_user_method_or_accessor`]: a class-declared attribute
-    /// outranks a role method ("Class prioritization", 6.c
-    /// `S14-roles/attributes.t`), but a role-contributed one does not.
-    fn attribute_is_role_contributed(&self, class_name: &str, attr_name: &str) -> bool {
-        let registry = self.registry();
-        let Some(roles) = registry.class_composed_roles.get(class_name) else {
-            return false;
-        };
-        roles.iter().any(|composed| {
-            let base = composed
-                .split_once('[')
-                .map_or(composed.as_str(), |(base, _)| base);
-            registry
-                .roles
-                .get(base)
-                .is_some_and(|role| role.attributes.iter().any(|a| a.name == attr_name))
-        })
-    }
 
     /// Accessor-slot promotion gate: when `method_name` is a public `is rw`
     /// attribute accessor, return `Some(declared type constraint)` (`Some(None)`
@@ -643,20 +403,380 @@ impl Interpreter {
         class_name: &str,
         method_name: &str,
     ) -> Option<Option<String>> {
-        let attrs = self.collect_class_attributes(class_name);
+        let attrs = self.types.collect_class_attributes(class_name);
         let is_rw = attrs
             .iter()
             .any(|attr| attr.is_public && attr.is_rw && attr.name == method_name);
         if !is_rw {
             return None;
         }
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         for cn in mro.iter() {
             if let Some(tc) = self.get_attr_type_constraint(cn.as_str(), method_name) {
                 return Some(Some(tc));
             }
         }
         Some(None)
+    }
+
+
+
+
+
+
+
+
+    /// The positional state every Raku `Cursor` (and hence every grammar
+    /// cursor) exposes. mutsu mints a cursor as an instance of the grammar
+    /// carrying these in its attribute map; the grammar itself declares none of
+    /// them, so the generic accessor path consults this list before applying the
+    /// "user-declared class has only its declared accessors" rule.
+    pub(crate) fn is_cursor_state_attribute(name: &str) -> bool {
+        matches!(name, "pos" | "orig" | "target" | "from" | "to")
+    }
+
+    /// Read the built-in position of a cursor after ordinary method lookup
+    /// declines. An attribute declared on the grammar takes precedence.
+    // Cost: O(a + m), a = declared attributes, m = classes in the MRO,
+    // plus building the cached attribute list if it is absent.
+    pub(crate) fn cursor_state_accessor(
+        &mut self,
+        target: &Value,
+        name: &str,
+        declared: Option<&[ClassAttributeDef]>,
+    ) -> Option<Value> {
+        if !Self::is_cursor_state_attribute(name) {
+            return None;
+        }
+        let ValueView::Instance { class_name, attributes, .. } = target.view() else {
+            return None;
+        };
+        let value = {
+            let map = attributes.as_map();
+            // A cursor stores the subject under `orig`; `target` exposes it too.
+            map.get(name)
+                .or_else(|| (name == "target").then(|| map.get("orig")).flatten())
+                .cloned()?
+        };
+        let cached;
+        let declared = if let Some(attrs) = declared {
+            attrs
+        } else {
+            cached = self.class_attributes_shared(class_name.as_str());
+            cached.as_slice()
+        };
+        if declared.iter().any(|attr| attr.name == name)
+            || !self.types.mro_readonly(class_name.as_str()).iter().any(|class| class == "Grammar")
+        {
+            return None;
+        }
+        Some(value)
+    }
+
+    /// [`crate::runtime::type_state::TypeState::collect_class_attributes`] without the per-call clone of every
+    /// attribute definition: the merged list is built once per class and
+    /// registry `type_stamp`, and handed out shared. For a caller that only
+    /// reads the list.
+    // Cost: O(1) amortized; O(m * a) on a miss, m = classes in the MRO, a =
+    // attributes per class.
+    pub(crate) fn class_attributes_shared(
+        &mut self,
+        class_name: &str,
+    ) -> std::sync::Arc<Vec<ClassAttributeDef>> {
+        let key = Symbol::intern(class_name);
+        if self.caches.class_attributes_stamp == self.types.registry().type_stamp()
+            && let Some(attrs) = self.caches.class_attributes_shared.get(&key)
+        {
+            return std::sync::Arc::clone(attrs);
+        }
+        let attrs = std::sync::Arc::new(self.types.collect_class_attributes(class_name));
+        // Building the list may itself have touched the registry (an MRO
+        // memo): file the entry under the stamp it is valid for now.
+        let stamp = self.types.registry().type_stamp();
+        if self.caches.class_attributes_stamp != stamp {
+            self.caches.class_attributes_shared.clear();
+            self.caches.class_attributes_stamp = stamp;
+        }
+        self.caches
+            .class_attributes_shared
+            .insert(key, std::sync::Arc::clone(&attrs));
+        attrs
+    }
+
+
+
+
+
+}
+
+/// Hardcoded native-method names for the handful of built-in classes
+/// whose getters/setters are implemented by dedicated `native_io_*`/
+/// native dispatch helpers rather than through `ClassDef::native_methods`
+/// (the `is native(&sym)` trait registry). Exact class-name match only —
+/// does not apply to subclasses. Shared with `resolve_sequence`'s
+/// `ResolvedCandidate::NativeCallBinding` detection (ADR-0019 E4b step 3,
+/// `todo/deep/adr0019-e4b-should-bypass-native-fastpath-decomposition.md`)
+/// so the two stay in lockstep by construction rather than by discipline.
+pub(super) fn hardcoded_native_method(class_name: &str, method_name: &str) -> bool {
+    // IO::Pipe has native methods handled by native_io_pipe
+    if class_name == "IO::Pipe"
+        && matches!(
+            method_name,
+            "slurp"
+                | "slurp-rest"
+                | "Str"
+                | "gist"
+                | "encoding"
+                | "close"
+                | "split"
+                | "print"
+                | "say"
+                | "put"
+                | "flush"
+                | "write"
+                | "get"
+                | "lines"
+                | "eof"
+                | "proc"
+                | "IO"
+                | "path"
+        )
+    {
+        return true;
+    }
+    // IO::Special has native methods handled by native_io_special: every
+    // declared one is a row of the method table (ADR-11276 §9.22); `new` is
+    // the constructor, `Bool`/`defined` are `Mu`'s.
+    if class_name == "IO::Special"
+        && (matches!(method_name, "new" | "Bool" | "defined")
+            || owner_declares_row(&["IO::Special", "Mu"], method_name))
+    {
+        return true;
+    }
+    // IO::Handle has native methods handled by native_io_handle: every one is
+    // a row of the method table (ADR-11276 §9.20), `perl` being `raku`.
+    if class_name == "IO::Handle" && owner_declares_row(&["IO::Handle", "Mu"], method_name) {
+        return true;
+    }
+    // IO::Path's comb reads file content and combs the result.
+    if class_name == "IO::Path" && method_name == "comb" {
+        return true;
+    }
+    // Thread native methods: rows of the method table (ADR-11276 §9.22).
+    // `run` answers the invocant itself, which the native path's copy
+    // rebuilt from the attributes is not: its late row is reached by the
+    // receiver's MRO (§9.139).
+    if class_name == "Thread"
+        && (method_name == "WHAT"
+            || (method_name != "run" && owner_declares_row(&["Thread"], method_name)))
+    {
+        return true;
+    }
+    // Perl6::SysConfig -- the object `nqp::gethllsym("default",
+    // "SysConfig")` hands back (see `Interpreter::bootstrap_hll_syms`
+    // and `native_sys_config`).
+    if class_name == "Perl6::SysConfig" && method_name == "rakudo-build-config" {
+        return true;
+    }
+    // VM native methods
+    if class_name == "VM"
+        && matches!(
+            method_name,
+            "name"
+                | "auth"
+                | "version"
+                | "osname"
+                | "precomp-ext"
+                | "precomp-target"
+                | "prefix"
+                | "desc"
+                | "signature"
+                | "config"
+                | "properties"
+                | "raku"
+                | "platform-library-name"
+                | "request-garbage-collection"
+                | "gist"
+                | "Str"
+        )
+    {
+        return true;
+    }
+    false
+}
+
+/// Whether `IO::Path` declares a row for `method` that takes an argument.
+// Cost: two hash lookups.
+pub(super) fn io_path_method_takes_arguments(method: &str) -> bool {
+    let method = Symbol::intern(method);
+    let owner = Symbol::intern("IO::Path");
+    (1..=2).any(|arity| crate::builtins::method_table::owner_row(owner, method, arity).is_some())
+}
+
+/// Whether one of `owners` has a row for `method` at any arity a native call
+/// carries (`perl` is `Mu.raku`'s spelling).
+// Cost: O(o), o = owners, three hash lookups each.
+fn owner_declares_row(owners: &[&str], method: &str) -> bool {
+    let method = Symbol::intern(if method == "perl" { "raku" } else { method });
+    owners.iter().any(|owner| {
+        let owner = Symbol::intern(owner);
+        (0..=2).any(|arity| crate::builtins::method_table::owner_row(owner, method, arity).is_some())
+    })
+}
+
+impl crate::runtime::type_state::TypeState {
+    pub(crate) fn class_has_method(&mut self, class_name: &str, method_name: &str) -> bool {
+        // Read guard first: this is a pure question, and `registry_mut()`'s
+        // first mutable deref deep-clones the WHOLE registry whenever a thread
+        // clone shares the `Arc` (`RegistryWriteGuard::deref_mut`). A `supply`
+        // block registering one `whenever` is enough to make that share
+        // permanent, so asking through the write side cost one full registry
+        // copy per dispatch that reached here — 8.7% of the per-frame work in
+        // Cro's HTTP/2 request parser (#7667).
+        if let Some(answer) = self
+            .registry()
+            .class_has_method_readonly(class_name, method_name)
+        {
+            return answer;
+        }
+        self.registry_mut()
+            .class_has_method(class_name, method_name)
+    }
+
+    pub(crate) fn class_has_user_method(&mut self, class_name: &str, method_name: &str) -> bool {
+        // See `class_has_method` above for why the read guard comes first.
+        if let Some(answer) = self
+            .registry()
+            .class_has_user_method_readonly(class_name, method_name)
+        {
+            return answer;
+        }
+        self.registry_mut()
+            .class_has_user_method(class_name, method_name)
+    }
+
+    /// Whether any class in `class_name`'s MRO declares a user-written `new`.
+    /// `false` means every `new` reachable on it is the native/default
+    /// constructor, whose signature is not in the method registry — so
+    /// [`crate::runtime::Interpreter::class_has_new_accepting_positional`], which only inspects user
+    /// overloads, cannot answer for it.
+    pub(super) fn class_declares_user_new(&mut self, class_name: &str) -> bool {
+        self.class_mro(class_name).iter().any(|cn| {
+            self.registry()
+                .user_method_overloads(cn.as_str(), "new")
+                .is_some()
+        })
+    }
+
+    /// The MRO walk behind [`crate::runtime::Interpreter::is_native_method`], unmemoized.
+    // Cost: O(d), d = MRO depth.
+    pub(super) fn is_native_method_uncached(
+        &mut self,
+        class_name: &str,
+        method_name: &str,
+    ) -> bool {
+        let mro = self.class_mro(class_name);
+        for cn in mro.iter() {
+            if let Some(class_def) = self.registry().classes.get(cn.as_str())
+                && class_def.native_methods.contains(method_name)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The MRO walk behind [`crate::runtime::Interpreter::has_user_method_sym`], unmemoized.
+    // Cost: O(d), d = MRO depth.
+    pub(super) fn has_user_method_uncached(
+        &mut self,
+        class_name: &str,
+        name_sym: crate::symbol::Symbol,
+    ) -> bool {
+        let mro = self.class_mro(class_name);
+        // Symbol-keyed: the MRO is already `Symbol`s, so the per-level probe
+        // interns nothing (the `&str` API re-interned owner AND name at every
+        // level) and clones no candidate list (see
+        // `Registry::user_method_public_presence`).
+        let registry = self.registry();
+        for cn in mro.iter() {
+            if let Some(any_public) = registry.user_method_public_presence(*cn, name_sym) {
+                return any_public;
+            }
+        }
+        false
+    }
+
+    /// Whether `class_name` is a class the program declared whose MRO has no
+    /// `Any` (`class C is Mu`): Rakudo's `Any`-level methods do not exist on
+    /// it. A builtin class (not registered with an MRO) is not one.
+    // Cost: O(d), d = MRO depth.
+    pub(crate) fn is_user_class_without_any(&self, class_name: &str) -> bool {
+        // The registered MRO of a class inheriting a builtin ends at that
+        // builtin (`X::AdHoc` -> `Exception`) without spelling out the
+        // builtin's own `Any`, so a catalog type among the ancestors counts as
+        // an `Any` root; only a chain of declared classes ending at `Mu` has none.
+        self.registry().classes.get(class_name).is_some_and(|def| {
+            !def.mro.is_empty()
+                && def.mro.iter().all(|n| {
+                    let n = n.resolve();
+                    n != "Any" && (n == "Mu" || crate::builtin_types::catalog::builtin_type_mro_syms(&n).is_none())
+                })
+        })
+    }
+
+    /// Whether the role named `name` declares a public method `method_name`.
+    // Cost: O(c), c = the role's candidates of the name.
+    fn role_declares_public_method(&self, name: &str, method_name: &str) -> bool {
+        self.registry()
+            .roles
+            .get(name)
+            .and_then(|r| r.methods.get(method_name))
+            .is_some_and(|defs| defs.iter().any(|d| !d.is_private))
+    }
+
+    /// Check if a class has a public attribute accessor for the given name.
+    ///
+    /// The most-derived declaration of an attribute name decides its
+    /// visibility (mirroring `collect_class_attributes`' override-by-name
+    /// merge), so walk the MRO derived-first and stop at the first class
+    /// declaring the name — a `MethodEntry` table probe per level (ADR-0019
+    /// D2d) instead of a linear scan of that class's attribute vector, since
+    /// this sits on the per-call method-dispatch path.
+    pub(crate) fn has_public_accessor(&mut self, class_name: &str, method_name: &str) -> bool {
+        let mro = self.class_mro(class_name);
+        // Symbol-keyed per level: the MRO entries already ARE symbols, and the
+        // method name is interned once for the whole walk.
+        let name_sym = crate::symbol::Symbol::intern(method_name);
+        let registry = self.registry();
+        for cn in mro.iter() {
+            if let Some(is_public) = registry.accessor_is_public_sym(*cn, name_sym) {
+                return is_public;
+            }
+        }
+        false
+    }
+
+    /// Whether `class_name`'s public attribute `attr_name` was contributed by a
+    /// composed role rather than declared in the class body. Used to break the
+    /// accessor-vs-role-method tie in
+    /// [`crate::runtime::Interpreter::resolve_user_method_or_accessor`]: a class-declared attribute
+    /// outranks a role method ("Class prioritization", 6.c
+    /// `S14-roles/attributes.t`), but a role-contributed one does not.
+    fn attribute_is_role_contributed(&self, class_name: &str, attr_name: &str) -> bool {
+        let registry = self.registry();
+        let Some(roles) = registry.class_composed_roles.get(class_name) else {
+            return false;
+        };
+        roles.iter().any(|composed| {
+            let base = composed
+                .split_once('[')
+                .map_or(composed.as_str(), |(base, _)| base);
+            registry
+                .roles
+                .get(base)
+                .is_some_and(|role| role.attributes.iter().any(|a| a.name == attr_name))
+        })
     }
 
     /// Check if an attribute is buildable (can be set via .new).
@@ -814,83 +934,6 @@ impl Interpreter {
                 .get(cn.as_str())
                 .is_some_and(|cd| cd.attributes.iter().any(|a| a.name == bare))
         })
-    }
-
-    /// The positional state every Raku `Cursor` (and hence every grammar
-    /// cursor) exposes. mutsu mints a cursor as an instance of the grammar
-    /// carrying these in its attribute map; the grammar itself declares none of
-    /// them, so the generic accessor path consults this list before applying the
-    /// "user-declared class has only its declared accessors" rule.
-    pub(crate) fn is_cursor_state_attribute(name: &str) -> bool {
-        matches!(name, "pos" | "orig" | "target" | "from" | "to")
-    }
-
-    /// Read the built-in position of a cursor after ordinary method lookup
-    /// declines. An attribute declared on the grammar takes precedence.
-    // Cost: O(a + m), a = declared attributes, m = classes in the MRO,
-    // plus building the cached attribute list if it is absent.
-    pub(crate) fn cursor_state_accessor(
-        &mut self,
-        target: &Value,
-        name: &str,
-        declared: Option<&[ClassAttributeDef]>,
-    ) -> Option<Value> {
-        if !Self::is_cursor_state_attribute(name) {
-            return None;
-        }
-        let ValueView::Instance { class_name, attributes, .. } = target.view() else {
-            return None;
-        };
-        let value = {
-            let map = attributes.as_map();
-            // A cursor stores the subject under `orig`; `target` exposes it too.
-            map.get(name)
-                .or_else(|| (name == "target").then(|| map.get("orig")).flatten())
-                .cloned()?
-        };
-        let cached;
-        let declared = if let Some(attrs) = declared {
-            attrs
-        } else {
-            cached = self.class_attributes_shared(class_name.as_str());
-            cached.as_slice()
-        };
-        if declared.iter().any(|attr| attr.name == name)
-            || !self.mro_readonly(class_name.as_str()).iter().any(|class| class == "Grammar")
-        {
-            return None;
-        }
-        Some(value)
-    }
-
-    /// [`Self::collect_class_attributes`] without the per-call clone of every
-    /// attribute definition: the merged list is built once per class and
-    /// registry `type_stamp`, and handed out shared. For a caller that only
-    /// reads the list.
-    // Cost: O(1) amortized; O(m * a) on a miss, m = classes in the MRO, a =
-    // attributes per class.
-    pub(crate) fn class_attributes_shared(
-        &mut self,
-        class_name: &str,
-    ) -> std::sync::Arc<Vec<ClassAttributeDef>> {
-        let key = Symbol::intern(class_name);
-        if self.caches.class_attributes_stamp == self.registry().type_stamp()
-            && let Some(attrs) = self.caches.class_attributes_shared.get(&key)
-        {
-            return std::sync::Arc::clone(attrs);
-        }
-        let attrs = std::sync::Arc::new(self.collect_class_attributes(class_name));
-        // Building the list may itself have touched the registry (an MRO
-        // memo): file the entry under the stamp it is valid for now.
-        let stamp = self.registry().type_stamp();
-        if self.caches.class_attributes_stamp != stamp {
-            self.caches.class_attributes_shared.clear();
-            self.caches.class_attributes_stamp = stamp;
-        }
-        self.caches
-            .class_attributes_shared
-            .insert(key, std::sync::Arc::clone(&attrs));
-        attrs
     }
 
     pub(crate) fn collect_class_attributes(&mut self, class_name: &str) -> Vec<ClassAttributeDef> {
@@ -1089,23 +1132,4 @@ impl Interpreter {
         }
         attrs
     }
-}
-
-/// Whether `IO::Path` declares a row for `method` that takes an argument.
-// Cost: two hash lookups.
-pub(super) fn io_path_method_takes_arguments(method: &str) -> bool {
-    let method = Symbol::intern(method);
-    let owner = Symbol::intern("IO::Path");
-    (1..=2).any(|arity| crate::builtins::method_table::owner_row(owner, method, arity).is_some())
-}
-
-/// Whether one of `owners` has a row for `method` at any arity a native call
-/// carries (`perl` is `Mu.raku`'s spelling).
-// Cost: O(o), o = owners, three hash lookups each.
-fn owner_declares_row(owners: &[&str], method: &str) -> bool {
-    let method = Symbol::intern(if method == "perl" { "raku" } else { method });
-    owners.iter().any(|owner| {
-        let owner = Symbol::intern(owner);
-        (0..=2).any(|arity| crate::builtins::method_table::owner_row(owner, method, arity).is_some())
-    })
 }

@@ -6,36 +6,6 @@ pub(super) use super::vm_check_read_only_binding::FreeVarBinding;
 use super::*;
 
 impl Interpreter {
-    /// The `X::Assignment::RO` a whole assignment to the `%` variable `name`
-    /// raises when it holds an immutable associative (a `Map`, or a `Set`,
-    /// `Bag` or `Mix`). Assignment coerces to a `Hash`, so such a value is one
-    /// a `:=` bind or an `is Map` declaration put there, and rakudo refuses to
-    /// reassign it. The value decides, not a by-name readonly mark: a bind to
-    /// a mutable `Hash` stays assignable, writing through to its source.
-    // Cost: O(1), plus the value's text on the error path.
-    pub(super) fn immutable_associative_assignment(
-        name: &str,
-        current: &Value,
-    ) -> Option<RuntimeError> {
-        if !name.starts_with(['%', '@']) {
-            return None;
-        }
-        let current = current.deref_container();
-        let type_name = match current.view() {
-            ValueView::Mix(_, false) => "Mix",
-            ValueView::Set(_, false) => "Set",
-            ValueView::Bag(_, false) => "Bag",
-            _ if current.is_immutable_map() => "Map",
-            _ => return None,
-        };
-        Some(RuntimeError::assignment_ro_typename(
-            type_name,
-            &crate::value::exception_message::shorten_assignment_ro_gist(
-                &crate::value::gist::gist_value(&current),
-            ),
-        ))
-    }
-
     /// Refuse an assignment to the readonly variable `code.constants[name_idx]`,
     /// or let it through. A sigilless/`constant` term bound to an object with a
     /// user `STORE` is let through with the `SIGILLESS_STORE` mark set, so the
@@ -94,8 +64,8 @@ impl Interpreter {
     #[inline]
     fn read_only_check_clear_rest(&self, code: &CompiledCode, sym: crate::symbol::Symbol) -> bool {
         !crate::env::sigilless_readonly_key_possible_for(sym)
-            && !Self::lean_readonly_term_named(code, sym)
-            && !self.is_readonly_sym(sym)
+            && !lean_readonly_term_named(code, sym)
+            && !self.lexicals.is_readonly_sym(sym)
             && !self.light_sigilless_readonly_live()
     }
 
@@ -133,7 +103,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // A readonly sigilless term (ADR-17376): the slot decides, exactly as
         // the marker branch below would.
-        if Self::lean_readonly_term_named(code, code.const_sym(name_idx)) {
+        if lean_readonly_term_named(code, code.const_sym(name_idx)) {
             return self.lean_readonly_term_assign(code, name_idx);
         }
         // A light-bound sigilless parameter whose verdict the frame's record
@@ -159,7 +129,10 @@ impl Interpreter {
             // not has no slot to hold a rebound cell.
             let sym = code.const_sym(name_idx);
             let decision = match code.local_slots_of(sym) {
-                [] => self.free_var_nonlocal_decision(Self::const_str(code, name_idx), sym),
+                [] => self.free_var_nonlocal_decision(
+                    crate::vm::vm_value_helpers::const_str(code, name_idx),
+                    sym,
+                ),
                 [slot] => self.slot_rebind_decision(*slot),
                 _ => None,
             };
@@ -173,7 +146,7 @@ impl Interpreter {
                         self.sigilless_store_context().set(true);
                         return Ok(());
                     }
-                    return Err(Self::readonly_binding_error(kind, &bound));
+                    return Err(readonly_binding_error(kind, &bound));
                 }
                 Some(FreeVarBinding::Writable) => binding_decided_writable = true,
                 None => {}
@@ -183,13 +156,13 @@ impl Interpreter {
         // `check_readonly_for_modify(name)` would re-intern the name on each
         // execution just to miss the set. The error construction (readonly
         // hit) is the cold path.
-        if !binding_decided_writable && self.is_readonly_sym(code.const_sym(name_idx)) {
-            let name = Self::const_str(code, name_idx);
+        if !binding_decided_writable && self.lexicals.is_readonly_sym(code.const_sym(name_idx)) {
+            let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
             // A term that IS its value (`constant term:<$x> =
             // Obj.new`, `constant x = ...`) bound to an object with a
             // user `STORE` is assignable, as a sigilless `my \x` is
             // below (#9566).
-            if self.readonly_kind(name) == Some(crate::ast::ReadonlyKind::ImmutableValue)
+            if self.lexicals.readonly_kind(name) == Some(crate::ast::ReadonlyKind::ImmutableValue)
                 && self.sigilless_value_has_store(code, name)
             {
                 self.sigilless_store_context().set(true);
@@ -202,7 +175,7 @@ impl Interpreter {
         // in a closure).  The readonly_vars set is scope-local
         // and gets restored on frame pop, but the env key persists.
         if crate::env::sigilless_readonly_key_possible_for(code.const_sym(name_idx)) {
-            let name = Self::const_str(code, name_idx);
+            let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
             let readonly_key = crate::runtime::sigilless_readonly_key(name);
             if matches!(
                 self.env().get_sym(readonly_key).map(Value::view),
@@ -230,18 +203,6 @@ impl Interpreter {
             }
         }
         Ok(())
-    }
-
-    /// Whether `name` is this chunk's own readonly sigilless term, readonly by
-    /// its slot's compile-time flags whether or not an env marker was written
-    /// (ADR-17376, [`CompiledCode::readonly_term_slot`]).
-    // Cost: O(1) (one probe of the chunk's slot index).
-    #[inline]
-    pub(super) fn lean_readonly_term_named(
-        code: &CompiledCode,
-        name: crate::symbol::Symbol,
-    ) -> bool {
-        code.names_readonly_term(name)
     }
 
     /// Whether local `slot` is a readonly sigilless term holding a plain value
@@ -297,7 +258,7 @@ impl Interpreter {
             .locals
             .get(slot as usize)
             .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
-            && self.is_readonly("_")
+            && self.lexicals.is_readonly("_")
     }
 
     /// [`Self::for_topic_slot_is_readonly_value`] for the topic named by a
@@ -314,7 +275,7 @@ impl Interpreter {
     ) -> bool {
         slot == u32::MAX
             && sym == crate::symbol::wk::topic()
-            && self.is_readonly("_")
+            && self.lexicals.is_readonly("_")
             && self.env().get_sym(sym).is_some_and(|v| {
                 // The loop's captured topic cell holds the item.
                 let v = v.deref_container();
@@ -371,7 +332,8 @@ impl Interpreter {
         // assignment check. A value-bound slot may still hold a cell (mutsu's
         // representation of the bind), which is not a container the program
         // can write through.
-        self.readonly_kind_sym(sym)
+        self.lexicals
+            .readonly_kind_sym(sym)
             .is_some_and(|kind| kind != crate::ast::ReadonlyKind::Alias)
             && !self
                 .locals
@@ -445,7 +407,7 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> Result<(), RuntimeError> {
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if self.sigilless_value_has_store(code, name) {
             self.sigilless_store_context().set(true);
             return Ok(());
@@ -504,7 +466,7 @@ impl Interpreter {
         name_sym: crate::symbol::Symbol,
         op: &str,
     ) -> Result<(), RuntimeError> {
-        if Self::lean_readonly_term_named(code, name_sym) {
+        if lean_readonly_term_named(code, name_sym) {
             return Err(self.incdec_readonly_error(code, op, name));
         }
         // A light-bound sigilless parameter's verdict (#19455).
@@ -553,7 +515,7 @@ impl Interpreter {
         name: &str,
         name_sym: crate::symbol::Symbol,
     ) -> Result<(), RuntimeError> {
-        if Self::lean_readonly_term_named(code, name_sym) {
+        if lean_readonly_term_named(code, name_sym) {
             return Err(self.readonly_term_error(code, name_sym, name));
         }
         // A light-bound sigilless parameter's verdict (#19455).
@@ -581,29 +543,66 @@ impl Interpreter {
             RuntimeError::readonly_variable()
         })
     }
+}
 
-    /// The error an assignment through a binding readonly for the reason
-    /// `kind` raises, worded from the value `bound` the binding holds (not
-    /// from a by-name lookup, which may see another frame's same-named
-    /// variable).
-    pub(super) fn readonly_binding_error(
-        kind: crate::ast::ReadonlyKind,
-        bound: &Value,
-    ) -> RuntimeError {
-        use crate::ast::ReadonlyKind;
-        match kind {
-            ReadonlyKind::Alias => RuntimeError::readonly_variable(),
-            ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep => {
-                RuntimeError::immutable_value()
-            }
-            ReadonlyKind::ImmutableValue => RuntimeError::assignment_ro_value(bound.clone()),
-            ReadonlyKind::TypeObject => {
-                let type_name = match bound.view() {
-                    ValueView::Package(sym) => sym.to_string(),
-                    _ => "Any".to_string(),
-                };
-                RuntimeError::assign_requires_concrete_object(&type_name)
-            }
+/// The `X::Assignment::RO` a whole assignment to the `%` variable `name`
+/// raises when it holds an immutable associative (a `Map`, or a `Set`,
+/// `Bag` or `Mix`). Assignment coerces to a `Hash`, so such a value is one
+/// a `:=` bind or an `is Map` declaration put there, and rakudo refuses to
+/// reassign it. The value decides, not a by-name readonly mark: a bind to
+/// a mutable `Hash` stays assignable, writing through to its source.
+// Cost: O(1), plus the value's text on the error path.
+pub(super) fn immutable_associative_assignment(
+    name: &str,
+    current: &Value,
+) -> Option<RuntimeError> {
+    if !name.starts_with(['%', '@']) {
+        return None;
+    }
+    let current = current.deref_container();
+    let type_name = match current.view() {
+        ValueView::Mix(_, false) => "Mix",
+        ValueView::Set(_, false) => "Set",
+        ValueView::Bag(_, false) => "Bag",
+        _ if current.is_immutable_map() => "Map",
+        _ => return None,
+    };
+    Some(RuntimeError::assignment_ro_typename(
+        type_name,
+        &crate::value::exception_message::shorten_assignment_ro_gist(
+            &crate::value::gist::gist_value(&current),
+        ),
+    ))
+}
+
+/// Whether `name` is this chunk's own readonly sigilless term, readonly by
+/// its slot's compile-time flags whether or not an env marker was written
+/// (ADR-17376, [`CompiledCode::readonly_term_slot`]).
+// Cost: O(1) (one probe of the chunk's slot index).
+#[inline]
+pub(super) fn lean_readonly_term_named(code: &CompiledCode, name: crate::symbol::Symbol) -> bool {
+    code.names_readonly_term(name)
+}
+
+/// The error an assignment through a binding readonly for the reason
+/// `kind` raises, worded from the value `bound` the binding holds (not
+/// from a by-name lookup, which may see another frame's same-named
+/// variable).
+pub(super) fn readonly_binding_error(
+    kind: crate::ast::ReadonlyKind,
+    bound: &Value,
+) -> RuntimeError {
+    use crate::ast::ReadonlyKind;
+    match kind {
+        ReadonlyKind::Alias => RuntimeError::readonly_variable(),
+        ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep => RuntimeError::immutable_value(),
+        ReadonlyKind::ImmutableValue => RuntimeError::assignment_ro_value(bound.clone()),
+        ReadonlyKind::TypeObject => {
+            let type_name = match bound.view() {
+                ValueView::Package(sym) => sym.to_string(),
+                _ => "Any".to_string(),
+            };
+            RuntimeError::assign_requires_concrete_object(&type_name)
         }
     }
 }

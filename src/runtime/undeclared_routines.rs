@@ -87,7 +87,7 @@ fn known_without_an_interpreter(
 // Cost: O(e + c), e = the EVAL routine list, c = the special call names.
 pub(crate) fn is_core_routine_name(name: &str) -> bool {
     Interpreter::is_builtin_function(name)
-        || Interpreter::is_mop_macro_function(name)
+        || crate::runtime::builtins::is_mop_macro_function(name)
         || Interpreter::is_core_code_ref_function(name)
         || super::system_eval_names::EVAL_KNOWN_ROUTINE_NAMES.contains(&name)
         || COMPILER_SPECIAL_CALL_NAMES.contains(&name)
@@ -399,7 +399,7 @@ pub(crate) fn check_undeclared_routines_without_interpreter(
         return Ok(());
     };
     let suggestions = Interpreter::static_routine_suggestions(name, &found.declared_routines);
-    Err(Interpreter::undeclared_routine_error(
+    Err(undeclared_routine_error(
         name,
         *line,
         suggestions,
@@ -436,7 +436,7 @@ impl PrematureTerm {
     fn into_error(self) -> RuntimeError {
         let suggestions =
             Interpreter::static_routine_suggestions(&self.name, &self.declared_routines);
-        Interpreter::undeclared_routine_error(&self.name, self.line, suggestions)
+        undeclared_routine_error(&self.name, self.line, suggestions)
     }
 }
 
@@ -461,18 +461,6 @@ fn premature_term_use(stmts: &[Stmt]) -> Option<PrematureTerm> {
 }
 
 impl Interpreter {
-    /// Build the X::Undeclared::Symbols error for an undeclared routine call,
-    /// rakudo-style: `Undeclared routine:\n    <name> used at line <N>` plus
-    /// `. Did you mean '<s>'?` when there are suggestions. Marked as a
-    /// compile-time error (ParseGeneric + line) so the CLI renders it as
-    /// `===SORRY!=== Error while compiling ...`.
-    pub(crate) fn undeclared_routine_error(
-        name: &str,
-        line: i64,
-        suggestions: Vec<String>,
-    ) -> RuntimeError {
-        Self::undeclared_routines_report(vec![(name.to_string(), line, suggestions)])
-    }
 
     /// [`check_terms_in_source_order`] for an `EVAL`'d unit: a routine the
     /// caller (or the registry) has under that name explains the bareword.
@@ -535,8 +523,8 @@ impl Interpreter {
         stmts: &[Stmt],
     ) -> Result<Vec<Stmt>, RuntimeError> {
         if let Some((name, line)) = self.undeclared_type_arg_mainline(stmts) {
-            return Err(Self::undeclared_routines_report(vec![
-                self.undeclared_term_entry(&name, line),
+            return Err(undeclared_routines_report(vec![
+                self.types.undeclared_term_entry(&name, line),
             ]));
         }
         let terms = self.undeclared_terms_mainline(stmts);
@@ -575,10 +563,10 @@ impl Interpreter {
             if terms.is_empty() {
                 return Ok(());
             }
-            return Err(Self::undeclared_routines_report(
+            return Err(undeclared_routines_report(
                 terms
                     .iter()
-                    .map(|(name, line)| self.undeclared_term_entry(name, *line))
+                    .map(|(name, line)| self.types.undeclared_term_entry(name, *line))
                     .collect(),
             ));
         };
@@ -654,10 +642,10 @@ impl Interpreter {
             // module's own key only where that module is merged
             // (ADR-11136), like its classes.
             || (self.enum_bare_value(name).is_some() && !self.module_name_hidden_here(name))
-            || self.registry().classes.contains_key(name)
-            || self.registry().roles.contains_key(name)
-            || self.registry().subsets.contains_key(name)
-            || self.registry().enum_types.contains_key(name)
+            || self.types.registry().classes.contains_key(name)
+            || self.types.registry().roles.contains_key(name)
+            || self.types.registry().subsets.contains_key(name)
+            || self.types.registry().enum_types.contains_key(name)
             // A variant of a core enum (`Same`) is a term in every scope.
             || Self::is_builtin_enum_variant(name)
             // A capitalised callee (only judged in `EVAL`) is a coercion
@@ -670,7 +658,7 @@ impl Interpreter {
             })
             || (name.starts_with(|c: char| c.is_ascii_uppercase())
                 && (self.has_type(name)
-                    || self.has_class(name)
+                    || self.types.has_class(name)
                     || Self::is_builtin_type(name)
                     || super::eval_name_scans::is_core_term(name)))
         {
@@ -729,7 +717,7 @@ impl Interpreter {
             // The interpreter's registry does not hold them at this point for
             // every declaration form, and the walker has already collected
             // them, so pass them along as extra candidates.
-            let suggestions = self.suggest_routine_names_including(name, &found.declared_routines);
+            let suggestions = self.types.suggest_routine_names_including(name, &found.declared_routines);
             if found.condition_slots.is_empty() {
                 undeclared.push((name, *line, suggestions));
                 continue;
@@ -748,7 +736,7 @@ impl Interpreter {
         }
         let terms = terms
             .iter()
-            .map(|(name, line)| self.undeclared_term_entry(name, *line));
+            .map(|(name, line)| self.types.undeclared_term_entry(name, *line));
         let entries: Vec<(String, i64, Vec<String>)> = if found.condition_slots.is_empty() {
             undeclared
                 .into_iter()
@@ -761,9 +749,106 @@ impl Interpreter {
         if entries.is_empty() {
             return Ok(());
         }
-        Err(Self::undeclared_routines_report(entries))
+        Err(undeclared_routines_report(entries))
     }
 
+
+}
+
+/// Build the X::Undeclared::Symbols error for an undeclared routine call,
+/// rakudo-style: `Undeclared routine:\n    <name> used at line <N>` plus
+/// `. Did you mean '<s>'?` when there are suggestions. Marked as a
+/// compile-time error (ParseGeneric + line) so the CLI renders it as
+/// `===SORRY!=== Error while compiling ...`.
+pub(crate) fn undeclared_routine_error(
+    name: &str,
+    line: i64,
+    suggestions: Vec<String>,
+) -> RuntimeError {
+    undeclared_routines_report(vec![(name.to_string(), line, suggestions)])
+}
+
+/// rakudo's report of undeclared routines: `Undeclared routine:` for one
+/// name, `Undeclared routines:` for several, sorted by name, and the
+/// error's `.line` that of the first name. An undeclared bareword term is in
+/// the same list, because rakudo compiles `Foo` and `Foo.new` as a call
+/// of a routine named `Foo` (#20060). A name used more than once is
+/// reported at its last use. Each entry carries the suggestions for its
+/// name: routine names for a lowercase one, type names for one that may
+/// be a type. `entries` must not be empty.
+// Cost: O(u^2 + u log u + m), u = the entries, m = chars of the message.
+pub(crate) fn undeclared_routines_report(entries: Vec<(String, i64, Vec<String>)>) -> RuntimeError {
+    let mut undeclared: Vec<(String, i64, Vec<String>)> = Vec::with_capacity(entries.len());
+    for (name, line, suggestions) in entries {
+        match undeclared.iter_mut().find(|(n, ..)| *n == name) {
+            Some(seen) => seen.1 = line,
+            None => undeclared.push((name, line, suggestions)),
+        }
+    }
+    undeclared.sort_by(|a, b| a.0.cmp(&b.0));
+    // rakudo suggests routines for a name that reads as one (`&f`, or one
+    // that sorts at or after `a`) and prints them in the report. Any other
+    // name may be a misspelled type: its type suggestions go to
+    // `type_suggestion` only, and the report shows none.
+    let routine_like = |name: &str| name.starts_with('&') || name >= "a";
+    let lines: Vec<String> = undeclared
+        .iter()
+        .map(|(name, line, suggestions)| {
+            let mut entry = format!("    {name} used at line {line}");
+            if routine_like(name) && !suggestions.is_empty() {
+                entry.push_str(&format!(". Did you mean '{}'?", suggestions.join("', '")));
+            }
+            entry
+        })
+        .collect();
+    let heading = if undeclared.len() == 1 {
+        "Undeclared routine:"
+    } else {
+        "Undeclared routines:"
+    };
+    // rakudo's attributes: every name in `unk_routines` with the line of
+    // its use, its suggestions under `routine_suggestion` or
+    // `type_suggestion`, and the type hashes empty (#20069).
+    let mut unk_routines = ValueMap::default();
+    let mut routine_suggestion = ValueMap::default();
+    let mut type_suggestion = ValueMap::default();
+    for (name, line, suggestions) in &undeclared {
+        unk_routines.insert(name.clone(), Value::array(vec![Value::int(*line)]));
+        let list = Value::array(suggestions.iter().cloned().map(Value::str).collect());
+        if routine_like(name) {
+            routine_suggestion.insert(name.clone(), list);
+        } else {
+            type_suggestion.insert(name.clone(), list);
+        }
+    }
+    let (first, first_line, first_suggestions) = &undeclared[0];
+    let mut attrs = ValueMap::default();
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!("{heading}\n{}", lines.join("\n"))),
+    );
+    attrs.insert("symbol".to_string(), Value::str(first.clone()));
+    attrs.insert("unk_routines".to_string(), Value::hash(unk_routines));
+    attrs.insert("routine_suggestion".to_string(), Value::hash(routine_suggestion));
+    attrs.insert("type_suggestion".to_string(), Value::hash(type_suggestion));
+    attrs.insert("unk_types".to_string(), Value::hash(ValueMap::default()));
+    attrs.insert("post_types".to_string(), Value::hash(ValueMap::default()));
+    // mutsu's flat list of the first name's suggestions, which some
+    // callers read directly.
+    attrs.insert(
+        "suggestions".to_string(),
+        Value::array(first_suggestions.iter().cloned().map(Value::str).collect()),
+    );
+    let mut err = RuntimeError::typed("X::Undeclared::Symbols", attrs);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if *first_line > 0 {
+        err.set_line(Some(*first_line as usize));
+    }
+    err
+}
+
+
+impl crate::runtime::type_state::TypeState {
     /// The report entry of an undeclared bareword term: a name that reads as a
     /// routine carries the routine names close to it, and one that may be a
     /// misspelled type the type names, as rakudo's `routine_suggestion` and
@@ -776,85 +861,6 @@ impl Interpreter {
             self.suggest_type_names(name)
         };
         (name.to_string(), line, suggestions)
-    }
-
-    /// rakudo's report of undeclared routines: `Undeclared routine:` for one
-    /// name, `Undeclared routines:` for several, sorted by name, and the
-    /// error's `.line` that of the first name. An undeclared bareword term is in
-    /// the same list, because rakudo compiles `Foo` and `Foo.new` as a call
-    /// of a routine named `Foo` (#20060). A name used more than once is
-    /// reported at its last use. Each entry carries the suggestions for its
-    /// name: routine names for a lowercase one, type names for one that may
-    /// be a type. `entries` must not be empty.
-    // Cost: O(u^2 + u log u + m), u = the entries, m = chars of the message.
-    pub(crate) fn undeclared_routines_report(entries: Vec<(String, i64, Vec<String>)>) -> RuntimeError {
-        let mut undeclared: Vec<(String, i64, Vec<String>)> = Vec::with_capacity(entries.len());
-        for (name, line, suggestions) in entries {
-            match undeclared.iter_mut().find(|(n, ..)| *n == name) {
-                Some(seen) => seen.1 = line,
-                None => undeclared.push((name, line, suggestions)),
-            }
-        }
-        undeclared.sort_by(|a, b| a.0.cmp(&b.0));
-        // rakudo suggests routines for a name that reads as one (`&f`, or one
-        // that sorts at or after `a`) and prints them in the report. Any other
-        // name may be a misspelled type: its type suggestions go to
-        // `type_suggestion` only, and the report shows none.
-        let routine_like = |name: &str| name.starts_with('&') || name >= "a";
-        let lines: Vec<String> = undeclared
-            .iter()
-            .map(|(name, line, suggestions)| {
-                let mut entry = format!("    {name} used at line {line}");
-                if routine_like(name) && !suggestions.is_empty() {
-                    entry.push_str(&format!(". Did you mean '{}'?", suggestions.join("', '")));
-                }
-                entry
-            })
-            .collect();
-        let heading = if undeclared.len() == 1 {
-            "Undeclared routine:"
-        } else {
-            "Undeclared routines:"
-        };
-        // rakudo's attributes: every name in `unk_routines` with the line of
-        // its use, its suggestions under `routine_suggestion` or
-        // `type_suggestion`, and the type hashes empty (#20069).
-        let mut unk_routines = ValueMap::default();
-        let mut routine_suggestion = ValueMap::default();
-        let mut type_suggestion = ValueMap::default();
-        for (name, line, suggestions) in &undeclared {
-            unk_routines.insert(name.clone(), Value::array(vec![Value::int(*line)]));
-            let list = Value::array(suggestions.iter().cloned().map(Value::str).collect());
-            if routine_like(name) {
-                routine_suggestion.insert(name.clone(), list);
-            } else {
-                type_suggestion.insert(name.clone(), list);
-            }
-        }
-        let (first, first_line, first_suggestions) = &undeclared[0];
-        let mut attrs = ValueMap::default();
-        attrs.insert(
-            "message".to_string(),
-            Value::str(format!("{heading}\n{}", lines.join("\n"))),
-        );
-        attrs.insert("symbol".to_string(), Value::str(first.clone()));
-        attrs.insert("unk_routines".to_string(), Value::hash(unk_routines));
-        attrs.insert("routine_suggestion".to_string(), Value::hash(routine_suggestion));
-        attrs.insert("type_suggestion".to_string(), Value::hash(type_suggestion));
-        attrs.insert("unk_types".to_string(), Value::hash(ValueMap::default()));
-        attrs.insert("post_types".to_string(), Value::hash(ValueMap::default()));
-        // mutsu's flat list of the first name's suggestions, which some
-        // callers read directly.
-        attrs.insert(
-            "suggestions".to_string(),
-            Value::array(first_suggestions.iter().cloned().map(Value::str).collect()),
-        );
-        let mut err = RuntimeError::typed("X::Undeclared::Symbols", attrs);
-        err.set_code(Some(RuntimeErrorCode::ParseGeneric));
-        if *first_line > 0 {
-            err.set_line(Some(*first_line as usize));
-        }
-        err
     }
 }
 

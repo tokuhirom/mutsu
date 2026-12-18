@@ -28,7 +28,7 @@ impl Interpreter {
             ValueView::Package(name) => name.resolve(),
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             ValueView::Mixin(inner, mixins) => match inner.as_ref().view() {
-                ValueView::Package(_) => match self.mixin_class_of_type_object(receiver) {
+                ValueView::Package(_) => match self.types.mixin_class_of_type_object(receiver) {
                     Some(name) => name,
                     None => return Ok(None),
                 },
@@ -40,7 +40,7 @@ impl Interpreter {
                     let roles = Self::mixin_role_applications(mixins);
                     if roles.is_empty()
                         || roles.iter().any(|(name, args)| {
-                            args.is_some() || !self.registry().roles.contains_key(name)
+                            args.is_some() || !self.types.registry().roles.contains_key(name)
                         })
                     {
                         return Ok(None);
@@ -86,22 +86,6 @@ impl Interpreter {
         std::mem::replace(&mut self.regex_state.grammar_rule_dynvar_decls, per_rule)
     }
 
-    /// The environment keys occupied by one grammar dynamic variable. Scalar
-    /// dynamics have both the sigil-less matcher key (`*x`) and the sigiled
-    /// compatibility alias (`$*x`); array/hash dynamics have only their full
-    /// sigiled key.
-    pub(crate) fn grammar_dynvar_env_keys(raw_key: &str) -> Vec<String> {
-        let key = if raw_key.starts_with('$') && raw_key[1..].starts_with('*') {
-            raw_key[1..].to_string()
-        } else {
-            raw_key.to_string()
-        };
-        let mut keys = vec![key.clone()];
-        if key.starts_with('*') {
-            keys.push(format!("${key}"));
-        }
-        keys
-    }
 
     /// Whether some rule of the grammar being parsed declares the dynamic
     /// variable `name` inside a group, so that its `VarDecl` atom owns the
@@ -109,14 +93,14 @@ impl Interpreter {
     // Cost: O(d), d = the dynamic declarations of the grammar; only asked when a
     // declaration atom is reached inside a live rule frame.
     pub(crate) fn grammar_dynvar_is_deferred(&self, name: &str) -> bool {
-        let key = Self::grammar_dynvar_env_keys(name).remove(0);
+        let key = grammar_dynvar_env_keys(name).remove(0);
         self.regex_state
             .grammar_rule_dynvar_decls
             .values()
             .flatten()
             .filter(|decl| decl.starts_with(DEFERRED_DYNVAR_INIT))
-            .filter_map(|decl| Self::dynamic_decl_var_key(decl))
-            .any(|declared| Self::grammar_dynvar_env_keys(&declared)[0] == key)
+            .filter_map(|decl| dynamic_decl_var_key(decl))
+            .any(|declared| grammar_dynvar_env_keys(&declared)[0] == key)
     }
 
     /// Enter one grammar rule's dynamic-variable frame. Initializers are run
@@ -164,7 +148,7 @@ impl Interpreter {
         let mut keys = Vec::new();
         let mut saved = Vec::new();
         for decl in decls {
-            let Some(raw_key) = Self::dynamic_decl_var_key(decl) else {
+            let Some(raw_key) = dynamic_decl_var_key(decl) else {
                 continue;
             };
             // A declaration nested in a group is bound uninitialised here (its
@@ -175,7 +159,7 @@ impl Interpreter {
                 .strip_prefix(DEFERRED_DYNVAR_INIT)
                 .map_or_else(|| decl.clone(), str::to_string);
             let decl = &decl;
-            let env_keys = Self::grammar_dynvar_env_keys(&raw_key);
+            let env_keys = grammar_dynvar_env_keys(&raw_key);
             for key in &env_keys {
                 if !saved.iter().any(|(saved_key, _)| saved_key == key) {
                     saved.push((key.clone(), self.env.get(key).cloned()));
@@ -205,7 +189,7 @@ impl Interpreter {
                 self.eval_block_value_cached(&stmts, id).ok()
             });
             if let (Some(copy), Some(name)) = (copy, bare_temp) {
-                let key = Self::grammar_dynvar_env_keys(name).remove(0);
+                let key = grammar_dynvar_env_keys(name).remove(0);
                 self.env.insert(key, copy);
                 continue;
             }
@@ -226,19 +210,6 @@ impl Interpreter {
         Some(GrammarDynvarFrame { saved, keys, scope })
     }
 
-    /// Take a rule frame apart for an owner that installs and removes it more
-    /// than once (the compiled regex engine's call window, `rx_scope`): what
-    /// the frame's bindings shadowed, and its declared keys. The frame's scope
-    /// marker ends here; the owner marks the keys itself while the frame is
-    /// installed (`grammar_dynvar_scope_push`).
-    // Cost: O(1).
-    pub(crate) fn into_window_parts(
-        frame: GrammarDynvarFrame,
-    ) -> (Vec<(String, Option<Value>)>, Vec<String>) {
-        let GrammarDynvarFrame { saved, keys, scope } = frame;
-        drop(scope);
-        (saved, keys)
-    }
 
     /// Leave a grammar rule's frame and return the values held by its declared
     /// variables at the end of matching. Callers attach these values to the
@@ -305,7 +276,7 @@ impl Interpreter {
     fn establish_grammar_body_statics(&mut self, package: &str) -> Vec<(String, Option<Value>)> {
         let mut packages = vec![package.to_string()];
         packages.extend(
-            self.mro_readonly(package)
+            self.types.mro_readonly(package)
                 .into_iter()
                 .filter(|p| p != package),
         );
@@ -329,334 +300,14 @@ impl Interpreter {
         saved
     }
 
-    /// How many `[ … ]` / `( … )` groups of `pattern` are open at byte offset
-    /// `at`. Quoted strings, `\x` escapes, `{ … }` code blocks and `< … >`
-    /// assertions (which hold character classes of their own) are skipped whole.
-    // Cost: O(at), at = the offset.
-    fn pattern_group_depth_at(pattern: &str, at: usize) -> usize {
-        let bytes = pattern.as_bytes();
-        let mut depth = 0usize;
-        let mut i = 0usize;
-        while i < at {
-            match bytes[i] {
-                b'\\' => i += 1,
-                quote @ (b'\'' | b'"') => {
-                    i += 1;
-                    while i < at && bytes[i] != quote {
-                        if bytes[i] == b'\\' {
-                            i += 1;
-                        }
-                        i += 1;
-                    }
-                }
-                open @ (b'{' | b'<') => {
-                    let close = if open == b'{' { b'}' } else { b'>' };
-                    let mut nested = 1usize;
-                    i += 1;
-                    while i < at && nested > 0 {
-                        match bytes[i] {
-                            b'\\' => i += 1,
-                            c if c == open => nested += 1,
-                            c if c == close => nested -= 1,
-                            _ => {}
-                        }
-                        i += 1;
-                    }
-                    continue;
-                }
-                b'[' | b'(' => depth += 1,
-                b']' | b')' => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-            i += 1;
-        }
-        depth
-    }
 
-    /// Collect `:my $*/%*/@*… = …;` declaration substrings (main-slang code
-    /// between `:my ` and the terminating `;`) from a rule pattern.
-    ///
-    /// Walks the `:` positions rather than every character: the declaration can
-    /// only start at one, and testing a position used to mean materializing the
-    /// whole remaining pattern as an owned `String`, which made the scan
-    /// quadratic in the pattern length (1.3% of a YAMLish parse, and 2.6% of the
-    /// allocations in it, for an answer that is almost always "no declarations").
-    pub(super) fn collect_dynamic_var_decls(pattern: &str, out: &mut Vec<String>) {
-        let mut rest = pattern;
-        while let Some(colon) = rest.find(':') {
-            let at = &rest[colon..];
-            // `:` is one byte, so the tail is on a char boundary.
-            rest = &at[1..];
-            let Some(after) = at
-                .strip_prefix(":my ")
-                .or_else(|| at.strip_prefix(":our "))
-                .or_else(|| at.strip_prefix(":temp "))
-            else {
-                continue;
-            };
-            // Only dynamic (`*`-twigil) declarations concern us.
-            let trimmed = after.trim_start();
-            let mut sigil_and_twigil = trimmed.chars();
-            if matches!(sigil_and_twigil.next(), Some('$' | '@' | '%'))
-                && sigil_and_twigil.next() == Some('*')
-            {
-                // Collect `my … ` up to the `;`.
-                let decl = &at[1..];
-                let decl = decl.split(';').next().unwrap_or(decl);
-                // A declaration inside a group (`[ ';' :my $*x = 1; <b> ]?`)
-                // is visible from the rule's entry (as the uninitialised `Any`,
-                // so the rules it calls and the rule's own code find it) but
-                // its initializer runs when the group is reached, not at entry:
-                // running it up front set the variable even when the group
-                // never matched (#16307). Such a declaration is recorded bare,
-                // behind `DEFERRED_DYNVAR_INIT`.
-                if Self::pattern_group_depth_at(pattern, pattern.len() - at.len()) == 0 {
-                    out.push(decl.trim().to_string());
-                } else {
-                    let bare = decl.split_once('=').map_or(decl, |(name, _)| name);
-                    out.push(format!("{DEFERRED_DYNVAR_INIT}{}", bare.trim()));
-                }
-            }
-        }
-    }
 
-    /// The env key (`%*PLAYED` → `%*PLAYED`) declared by a `my`/`temp`
-    /// `$*/%*/@*NAME …`
-    /// declaration string, or `None` if it is not a simple dynamic declaration.
-    pub(crate) fn dynamic_decl_var_key(decl: &str) -> Option<String> {
-        let decl = decl.strip_prefix(DEFERRED_DYNVAR_INIT).unwrap_or(decl);
-        let rest = decl
-            .strip_prefix("my ")
-            .or_else(|| decl.strip_prefix("our "))
-            .or_else(|| decl.strip_prefix("temp "))?;
-        let rest = rest.trim_start();
-        let mut chars = rest.chars();
-        let sigil = chars.next()?;
-        if !matches!(sigil, '$' | '@' | '%') || chars.next()? != '*' {
-            return None;
-        }
-        let name: String = rest
-            .chars()
-            .skip(2)
-            .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
-            .collect();
-        if name.is_empty() {
-            return None;
-        }
-        Some(format!("{sigil}*{name}"))
-    }
 
-    fn first_goal_name(pattern: &RegexPattern) -> Option<String> {
-        for token in &pattern.tokens {
-            match &token.atom {
-                RegexAtom::GoalMatch { goal_text, .. } => return Some(goal_text.clone()),
-                RegexAtom::Group(inner) | RegexAtom::CaptureGroup(inner) => {
-                    if let Some(goal) = Self::first_goal_name(inner) {
-                        return Some(goal);
-                    }
-                }
-                RegexAtom::Alternation(alts) | RegexAtom::SequentialAlternation(alts) => {
-                    for alt in alts {
-                        if let Some(goal) = Self::first_goal_name(alt) {
-                            return Some(goal);
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        None
-    }
 
-    fn extract_tilde_goal_from_source(pattern: &str) -> Option<String> {
-        Self::tilde_goal_texts_from_source(pattern)
-            .into_iter()
-            .next()
-    }
 
-    /// Advance past a run of pattern *separators* — literal whitespace and the
-    /// explicit `<.ws>` / `<ws>` atoms a `rule`'s sigspace compiles source
-    /// whitespace into. Reports whether any `<.ws>`-style atom was among them.
-    fn skip_regex_separators(chars: &[char], mut i: usize) -> (usize, bool) {
-        const WS_FORMS: [&str; 4] = ["<.ws>", "<ws>", "<.ws?>", "<ws?>"];
-        let mut had_ws_rule = false;
-        loop {
-            while i < chars.len() && chars[i].is_whitespace() {
-                i += 1;
-            }
-            let rest: String = chars[i..chars.len().min(i + 8)].iter().collect();
-            match WS_FORMS
-                .iter()
-                .find(|form| rest.starts_with(**form))
-                .map(|form| form.chars().count())
-            {
-                Some(len) => {
-                    i += len;
-                    had_ws_rule = true;
-                }
-                None => return (i, had_ws_rule),
-            }
-        }
-    }
 
-    /// Every goal a `~` conjunction names in `pattern`, as its *source* text —
-    /// which is what Rakudo hands to `FAILGOAL`. The goal keeps the whitespace
-    /// that separates it from the conjunction's content, so `'[' ~ ']' \w+`
-    /// reports `"']' "` (hence the doubled space in the canonical
-    /// `Cannot find ']'  near position 4`). The matcher's own record is only the
-    /// atom's reconstructed text (`']'`), which cannot carry that spacing.
-    fn tilde_goal_texts_from_source(pattern: &str) -> Vec<String> {
-        let chars: Vec<char> = pattern.chars().collect();
-        let mut out = Vec::new();
-        let mut i = 0usize;
-        while i < chars.len() {
-            match chars[i] {
-                '\\' => {
-                    i += 2;
-                    continue;
-                }
-                '~' => {}
-                _ => {
-                    i += 1;
-                    continue;
-                }
-            }
-            i += 1;
-            // `rule`'s sigspace has already turned the source whitespace around
-            // the goal into explicit `<.ws>` atoms, so skip those too.
-            i = Self::skip_regex_separators(&chars, i).0;
-            if i >= chars.len() {
-                break;
-            }
-            let start = i;
-            match chars[i] {
-                quote @ ('\'' | '"') => {
-                    i += 1;
-                    while i < chars.len() && chars[i] != quote {
-                        if chars[i] == '\\' {
-                            i += 1;
-                        }
-                        i += 1;
-                    }
-                    i = (i + 1).min(chars.len());
-                }
-                '<' => {
-                    let mut depth = 0usize;
-                    while i < chars.len() {
-                        match chars[i] {
-                            '<' => depth += 1,
-                            '>' => {
-                                depth -= 1;
-                                if depth == 0 {
-                                    i += 1;
-                                    break;
-                                }
-                            }
-                            _ => {}
-                        }
-                        i += 1;
-                    }
-                }
-                _ => {
-                    // A bare goal atom (`~ ] ...`, `~ \) ...`) runs to the next
-                    // whitespace.
-                    while i < chars.len() && !chars[i].is_whitespace() {
-                        if chars[i] == '\\' {
-                            i += 1;
-                        }
-                        i += 1;
-                    }
-                    i = i.min(chars.len());
-                }
-            }
-            let atom_end = i;
-            let (next, had_ws_rule) = Self::skip_regex_separators(&chars, i);
-            i = next;
-            let atom: String = chars[start..atom_end].iter().collect();
-            let mut goal = Self::deparse_goal_atom(&atom);
-            if had_ws_rule {
-                // The separator was compiled away into `<.ws>`; the source it
-                // stands for was a single run of whitespace.
-                goal.push(' ');
-            } else {
-                goal.extend(&chars[atom_end..i]);
-            }
-            out.push(goal);
-        }
-        out
-    }
 
-    /// Refine a matcher-recorded goal (`']'`) to the source form Rakudo reports
-    /// (`"']' "`) when `pattern` names the same goal. Falls back to the recorded
-    /// text — a goal that failed inside some *other* rule's pattern is not
-    /// findable in the start rule's source.
-    fn refine_goal_text_from_source(pattern: Option<&str>, recorded: String) -> String {
-        let recorded = Self::deparse_goal_atom(&recorded);
-        let Some(pattern) = pattern else {
-            return recorded;
-        };
-        let candidates = Self::tilde_goal_texts_from_source(pattern);
-        if let Some(found) = candidates
-            .iter()
-            .find(|candidate| candidate.trim_end() == recorded)
-        {
-            return found.clone();
-        }
-        // The matcher only records a single-character or `<name>` goal as text;
-        // a longer literal (`'ab'`) arrives as the placeholder `goal`. With one
-        // `~` in the pattern the source names it unambiguously.
-        if recorded == "goal"
-            && let [only] = candidates.as_slice()
-            && !only.starts_with(['[', '<', '\\'])
-        {
-            return only.clone();
-        }
-        recorded
-    }
 
-    /// A quoted literal goal as rakudo's RakuAST deparse spells it: bare when
-    /// it is all word characters (`'ab'` is `ab`), otherwise double-quoted with
-    /// `\` and `"` escaped (`']'` is `"]"`). Anything that is not a quoted
-    /// literal (`<b>`, `[ ... ]`, `\)`) is kept as written.
-    // Cost: O(n), n = the atom's length.
-    fn deparse_goal_atom(atom: &str) -> String {
-        let mut chars = atom.chars();
-        let (Some(open), Some(close)) = (chars.next(), atom.chars().next_back()) else {
-            return atom.to_string();
-        };
-        if atom.chars().count() < 2 || open != close || !matches!(open, '\'' | '"') {
-            return atom.to_string();
-        }
-        let inner: Vec<char> = atom.chars().skip(1).take(atom.chars().count() - 2).collect();
-        let mut content = String::new();
-        let mut it = inner.iter().copied();
-        while let Some(c) = it.next() {
-            if c == '\\'
-                && let Some(next) = it.next()
-            {
-                if next == open || next == '\\' {
-                    content.push(next);
-                } else {
-                    content.push(c);
-                    content.push(next);
-                }
-            } else {
-                content.push(c);
-            }
-        }
-        if !content.is_empty() && content.chars().all(|c| c.is_alphanumeric() || c == '_') {
-            return content;
-        }
-        let mut out = String::from("\"");
-        for c in content.chars() {
-            if c == '\\' || c == '"' {
-                out.push('\\');
-            }
-            out.push(c);
-        }
-        out.push('"');
-        out
-    }
 
     /// A `~` goal-matching conjunction whose opener matched but whose closer was
     /// never found records the goal (`record_goal_failure`). When the parse then
@@ -673,15 +324,15 @@ impl Interpreter {
         let (goal, pos) = Self::take_pending_goal_failure().or_else(|| {
             let pattern = pattern?;
             let parsed = self.parse_regex(pattern)?;
-            Some((Self::first_goal_name(&parsed)?, text.chars().count()))
+            Some((first_goal_name(&parsed)?, text.chars().count()))
         })?;
-        let goal = Self::refine_goal_text_from_source(pattern, goal);
+        let goal = refine_goal_text_from_source(pattern, goal);
         // Rakudo calls `FAILGOAL` on the *cursor*, so the method's `self.pos`
         // reports where the goal went missing. Mint that cursor as an instance
         // of the grammar (which is how method resolution finds the grammar's own
         // `FAILGOAL`) carrying the Cursor positional state.
         if self
-            .registry()
+            .types.registry()
             .user_method_overloads(package_name, "FAILGOAL")
             .is_some()
         {
@@ -797,7 +448,7 @@ impl Interpreter {
         // A previous parse may have returned a failed Match before consuming a
         // subrule binding error from the thread-local slot. Each parse starts
         // with its own error state, so that failure cannot poison the next one.
-        let _ = Self::take_pending_regex_error();
+        let _ = crate::runtime::runtime_init::take_pending_regex_error();
         crate::runtime::regex_parse::PENDING_ACTION_ERROR.with(|slot| *slot.borrow_mut() = None);
         let mut source_arg: Option<Value> = None;
         let mut start_rule = "TOP".to_string();
@@ -965,7 +616,7 @@ impl Interpreter {
                 package_name,
                 &start_rule,
                 (method, args, cp_position),
-                Self::token_wrap_cursor(text, pos),
+                crate::runtime::regex::regex_token_method::token_wrap_cursor(text, pos),
                 &chain,
             );
         }
@@ -973,7 +624,7 @@ impl Interpreter {
         // every subrule (Grammar::Profiler::Simple counts `TOP` too).
         if !is_method_start_rule
             && !start_bypass
-            && !self.registry().grammar_custom_how.is_empty()
+            && !self.types.registry().grammar_custom_how.is_empty()
         {
             let pos = start_pos.or(continue_pos).unwrap_or(0);
             // The wrapper's own call of the original rule (`$meth($cursor)`)
@@ -1101,7 +752,7 @@ impl Interpreter {
                 Ok(Some(candidates)) => candidates,
                 Ok(None) => {
                     // Check for pending regex error (e.g., <sym> used outside proto regex)
-                    if let Some(err) = Self::take_pending_regex_or_action_error() {
+                    if let Some(err) = crate::runtime::runtime_init::take_pending_regex_or_action_error() {
                         return Err(err);
                     }
                     // No candidate reaches the main match below; a `~`
@@ -1188,7 +839,7 @@ impl Interpreter {
                     self.regex_match_with_captures(&pattern, text)
                 };
                 // Check for pending regex error (e.g., <sym> used outside proto regex)
-                if let Some(err) = Self::take_pending_regex_or_action_error() {
+                if let Some(err) = crate::runtime::runtime_init::take_pending_regex_or_action_error() {
                     return Err(err);
                 }
                 let had_partial = candidate_partial.is_some();
@@ -1454,19 +1105,6 @@ impl Interpreter {
         result
     }
 
-    /// Build the Match object a capture node describes, with `orig` set to the
-    /// whole parse text so `.orig`/`.prematch` work on it.
-    fn match_object_from_captures(caps: &RegexCaptures, text: &str) -> Value {
-        Value::make_match_object_full_with_regex_vars(
-            caps.from as i64,
-            caps.to as i64,
-            &caps.positional,
-            &caps.named,
-            caps.regex_vars(),
-            caps.rare().and_then(|rare| rare.cursor.clone()),
-            caps.target_or_new(text),
-        )
-    }
 
     /// Run the actions over the match tree of a parse that FAILED because the
     /// start rule covered only part of the input: Rakudo dispatched every one of
@@ -1480,7 +1118,7 @@ impl Interpreter {
         start_rule: &str,
         text: &str,
     ) -> Result<(), RuntimeError> {
-        let partial = Self::match_object_from_captures(caps, text);
+        let partial = match_object_from_captures(caps, text);
         self.invoke_grammar_actions(partial, actions, start_rule)?;
         Ok(())
     }
@@ -1499,7 +1137,7 @@ impl Interpreter {
         pattern: Option<&str>,
         known_end: usize,
     ) -> Value {
-        if let Some(goal) = pattern.and_then(Self::extract_tilde_goal_from_source) {
+        if let Some(goal) = pattern.and_then(extract_tilde_goal_from_source) {
             return self.make_goal_failure_value(&goal, text.chars().count());
         }
         let best_end = pattern
@@ -1576,7 +1214,7 @@ impl Interpreter {
         grammar: &str,
         actions: Option<&Value>,
     ) -> Value {
-        let mut failed = Self::make_cursor_value(grammar, text, from as i64, -1, true);
+        let mut failed = crate::runtime::regex::regex_cursor::make_cursor_value(grammar, text, from as i64, -1, true);
         if let Some(actions) = actions
             && let ValueView::Instance { attributes, .. } = failed.view()
         {
@@ -1625,4 +1263,378 @@ impl Interpreter {
         failure_attrs.insert("handled".to_string(), Value::TRUE);
         Value::make_instance(Symbol::intern("Failure"), failure_attrs)
     }
+}
+
+/// The environment keys occupied by one grammar dynamic variable. Scalar
+/// dynamics have both the sigil-less matcher key (`*x`) and the sigiled
+/// compatibility alias (`$*x`); array/hash dynamics have only their full
+/// sigiled key.
+pub(crate) fn grammar_dynvar_env_keys(raw_key: &str) -> Vec<String> {
+    let key = if raw_key.starts_with('$') && raw_key[1..].starts_with('*') {
+        raw_key[1..].to_string()
+    } else {
+        raw_key.to_string()
+    };
+    let mut keys = vec![key.clone()];
+    if key.starts_with('*') {
+        keys.push(format!("${key}"));
+    }
+    keys
+}
+
+/// Take a rule frame apart for an owner that installs and removes it more
+/// than once (the compiled regex engine's call window, `rx_scope`): what
+/// the frame's bindings shadowed, and its declared keys. The frame's scope
+/// marker ends here; the owner marks the keys itself while the frame is
+/// installed (`grammar_dynvar_scope_push`).
+// Cost: O(1).
+pub(crate) fn into_window_parts(
+    frame: GrammarDynvarFrame,
+) -> (Vec<(String, Option<Value>)>, Vec<String>) {
+    let GrammarDynvarFrame { saved, keys, scope } = frame;
+    drop(scope);
+    (saved, keys)
+}
+
+/// How many `[ … ]` / `( … )` groups of `pattern` are open at byte offset
+/// `at`. Quoted strings, `\x` escapes, `{ … }` code blocks and `< … >`
+/// assertions (which hold character classes of their own) are skipped whole.
+// Cost: O(at), at = the offset.
+fn pattern_group_depth_at(pattern: &str, at: usize) -> usize {
+    let bytes = pattern.as_bytes();
+    let mut depth = 0usize;
+    let mut i = 0usize;
+    while i < at {
+        match bytes[i] {
+            b'\\' => i += 1,
+            quote @ (b'\'' | b'"') => {
+                i += 1;
+                while i < at && bytes[i] != quote {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+            }
+            open @ (b'{' | b'<') => {
+                let close = if open == b'{' { b'}' } else { b'>' };
+                let mut nested = 1usize;
+                i += 1;
+                while i < at && nested > 0 {
+                    match bytes[i] {
+                        b'\\' => i += 1,
+                        c if c == open => nested += 1,
+                        c if c == close => nested -= 1,
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            b'[' | b'(' => depth += 1,
+            b']' | b')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        i += 1;
+    }
+    depth
+}
+
+/// Collect `:my $*/%*/@*… = …;` declaration substrings (main-slang code
+/// between `:my ` and the terminating `;`) from a rule pattern.
+///
+/// Walks the `:` positions rather than every character: the declaration can
+/// only start at one, and testing a position used to mean materializing the
+/// whole remaining pattern as an owned `String`, which made the scan
+/// quadratic in the pattern length (1.3% of a YAMLish parse, and 2.6% of the
+/// allocations in it, for an answer that is almost always "no declarations").
+pub(super) fn collect_dynamic_var_decls(pattern: &str, out: &mut Vec<String>) {
+    let mut rest = pattern;
+    while let Some(colon) = rest.find(':') {
+        let at = &rest[colon..];
+        // `:` is one byte, so the tail is on a char boundary.
+        rest = &at[1..];
+        let Some(after) = at
+            .strip_prefix(":my ")
+            .or_else(|| at.strip_prefix(":our "))
+            .or_else(|| at.strip_prefix(":temp "))
+        else {
+            continue;
+        };
+        // Only dynamic (`*`-twigil) declarations concern us.
+        let trimmed = after.trim_start();
+        let mut sigil_and_twigil = trimmed.chars();
+        if matches!(sigil_and_twigil.next(), Some('$' | '@' | '%'))
+            && sigil_and_twigil.next() == Some('*')
+        {
+            // Collect `my … ` up to the `;`.
+            let decl = &at[1..];
+            let decl = decl.split(';').next().unwrap_or(decl);
+            // A declaration inside a group (`[ ';' :my $*x = 1; <b> ]?`)
+            // is visible from the rule's entry (as the uninitialised `Any`,
+            // so the rules it calls and the rule's own code find it) but
+            // its initializer runs when the group is reached, not at entry:
+            // running it up front set the variable even when the group
+            // never matched (#16307). Such a declaration is recorded bare,
+            // behind `DEFERRED_DYNVAR_INIT`.
+            if pattern_group_depth_at(pattern, pattern.len() - at.len()) == 0 {
+                out.push(decl.trim().to_string());
+            } else {
+                let bare = decl.split_once('=').map_or(decl, |(name, _)| name);
+                out.push(format!("{DEFERRED_DYNVAR_INIT}{}", bare.trim()));
+            }
+        }
+    }
+}
+
+/// The env key (`%*PLAYED` → `%*PLAYED`) declared by a `my`/`temp`
+/// `$*/%*/@*NAME …`
+/// declaration string, or `None` if it is not a simple dynamic declaration.
+pub(crate) fn dynamic_decl_var_key(decl: &str) -> Option<String> {
+    let decl = decl.strip_prefix(DEFERRED_DYNVAR_INIT).unwrap_or(decl);
+    let rest = decl
+        .strip_prefix("my ")
+        .or_else(|| decl.strip_prefix("our "))
+        .or_else(|| decl.strip_prefix("temp "))?;
+    let rest = rest.trim_start();
+    let mut chars = rest.chars();
+    let sigil = chars.next()?;
+    if !matches!(sigil, '$' | '@' | '%') || chars.next()? != '*' {
+        return None;
+    }
+    let name: String = rest
+        .chars()
+        .skip(2)
+        .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    if name.is_empty() {
+        return None;
+    }
+    Some(format!("{sigil}*{name}"))
+}
+
+fn first_goal_name(pattern: &RegexPattern) -> Option<String> {
+    for token in &pattern.tokens {
+        match &token.atom {
+            RegexAtom::GoalMatch { goal_text, .. } => return Some(goal_text.clone()),
+            RegexAtom::Group(inner) | RegexAtom::CaptureGroup(inner) => {
+                if let Some(goal) = first_goal_name(inner) {
+                    return Some(goal);
+                }
+            }
+            RegexAtom::Alternation(alts) | RegexAtom::SequentialAlternation(alts) => {
+                for alt in alts {
+                    if let Some(goal) = first_goal_name(alt) {
+                        return Some(goal);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn extract_tilde_goal_from_source(pattern: &str) -> Option<String> {
+    tilde_goal_texts_from_source(pattern)
+        .into_iter()
+        .next()
+}
+
+/// Advance past a run of pattern *separators* — literal whitespace and the
+/// explicit `<.ws>` / `<ws>` atoms a `rule`'s sigspace compiles source
+/// whitespace into. Reports whether any `<.ws>`-style atom was among them.
+fn skip_regex_separators(chars: &[char], mut i: usize) -> (usize, bool) {
+    const WS_FORMS: [&str; 4] = ["<.ws>", "<ws>", "<.ws?>", "<ws?>"];
+    let mut had_ws_rule = false;
+    loop {
+        while i < chars.len() && chars[i].is_whitespace() {
+            i += 1;
+        }
+        let rest: String = chars[i..chars.len().min(i + 8)].iter().collect();
+        match WS_FORMS
+            .iter()
+            .find(|form| rest.starts_with(**form))
+            .map(|form| form.chars().count())
+        {
+            Some(len) => {
+                i += len;
+                had_ws_rule = true;
+            }
+            None => return (i, had_ws_rule),
+        }
+    }
+}
+
+/// Every goal a `~` conjunction names in `pattern`, as its *source* text —
+/// which is what Rakudo hands to `FAILGOAL`. The goal keeps the whitespace
+/// that separates it from the conjunction's content, so `'[' ~ ']' \w+`
+/// reports `"']' "` (hence the doubled space in the canonical
+/// `Cannot find ']'  near position 4`). The matcher's own record is only the
+/// atom's reconstructed text (`']'`), which cannot carry that spacing.
+fn tilde_goal_texts_from_source(pattern: &str) -> Vec<String> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => {
+                i += 2;
+                continue;
+            }
+            '~' => {}
+            _ => {
+                i += 1;
+                continue;
+            }
+        }
+        i += 1;
+        // `rule`'s sigspace has already turned the source whitespace around
+        // the goal into explicit `<.ws>` atoms, so skip those too.
+        i = skip_regex_separators(&chars, i).0;
+        if i >= chars.len() {
+            break;
+        }
+        let start = i;
+        match chars[i] {
+            quote @ ('\'' | '"') => {
+                i += 1;
+                while i < chars.len() && chars[i] != quote {
+                    if chars[i] == '\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                i = (i + 1).min(chars.len());
+            }
+            '<' => {
+                let mut depth = 0usize;
+                while i < chars.len() {
+                    match chars[i] {
+                        '<' => depth += 1,
+                        '>' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                i += 1;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+            }
+            _ => {
+                // A bare goal atom (`~ ] ...`, `~ \) ...`) runs to the next
+                // whitespace.
+                while i < chars.len() && !chars[i].is_whitespace() {
+                    if chars[i] == '\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                i = i.min(chars.len());
+            }
+        }
+        let atom_end = i;
+        let (next, had_ws_rule) = skip_regex_separators(&chars, i);
+        i = next;
+        let atom: String = chars[start..atom_end].iter().collect();
+        let mut goal = deparse_goal_atom(&atom);
+        if had_ws_rule {
+            // The separator was compiled away into `<.ws>`; the source it
+            // stands for was a single run of whitespace.
+            goal.push(' ');
+        } else {
+            goal.extend(&chars[atom_end..i]);
+        }
+        out.push(goal);
+    }
+    out
+}
+
+/// Refine a matcher-recorded goal (`']'`) to the source form Rakudo reports
+/// (`"']' "`) when `pattern` names the same goal. Falls back to the recorded
+/// text — a goal that failed inside some *other* rule's pattern is not
+/// findable in the start rule's source.
+fn refine_goal_text_from_source(pattern: Option<&str>, recorded: String) -> String {
+    let recorded = deparse_goal_atom(&recorded);
+    let Some(pattern) = pattern else {
+        return recorded;
+    };
+    let candidates = tilde_goal_texts_from_source(pattern);
+    if let Some(found) = candidates
+        .iter()
+        .find(|candidate| candidate.trim_end() == recorded)
+    {
+        return found.clone();
+    }
+    // The matcher only records a single-character or `<name>` goal as text;
+    // a longer literal (`'ab'`) arrives as the placeholder `goal`. With one
+    // `~` in the pattern the source names it unambiguously.
+    if recorded == "goal"
+        && let [only] = candidates.as_slice()
+        && !only.starts_with(['[', '<', '\\'])
+    {
+        return only.clone();
+    }
+    recorded
+}
+
+/// A quoted literal goal as rakudo's RakuAST deparse spells it: bare when
+/// it is all word characters (`'ab'` is `ab`), otherwise double-quoted with
+/// `\` and `"` escaped (`']'` is `"]"`). Anything that is not a quoted
+/// literal (`<b>`, `[ ... ]`, `\)`) is kept as written.
+// Cost: O(n), n = the atom's length.
+fn deparse_goal_atom(atom: &str) -> String {
+    let mut chars = atom.chars();
+    let (Some(open), Some(close)) = (chars.next(), atom.chars().next_back()) else {
+        return atom.to_string();
+    };
+    if atom.chars().count() < 2 || open != close || !matches!(open, '\'' | '"') {
+        return atom.to_string();
+    }
+    let inner: Vec<char> = atom.chars().skip(1).take(atom.chars().count() - 2).collect();
+    let mut content = String::new();
+    let mut it = inner.iter().copied();
+    while let Some(c) = it.next() {
+        if c == '\\'
+            && let Some(next) = it.next()
+        {
+            if next == open || next == '\\' {
+                content.push(next);
+            } else {
+                content.push(c);
+                content.push(next);
+            }
+        } else {
+            content.push(c);
+        }
+    }
+    if !content.is_empty() && content.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return content;
+    }
+    let mut out = String::from("\"");
+    for c in content.chars() {
+        if c == '\\' || c == '"' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('"');
+    out
+}
+
+/// Build the Match object a capture node describes, with `orig` set to the
+/// whole parse text so `.orig`/`.prematch` work on it.
+fn match_object_from_captures(caps: &RegexCaptures, text: &str) -> Value {
+    Value::make_match_object_full_with_regex_vars(
+        caps.from as i64,
+        caps.to as i64,
+        &caps.positional,
+        &caps.named,
+        caps.regex_vars(),
+        caps.rare().and_then(|rare| rare.cursor.clone()),
+        caps.target_or_new(text),
+    )
 }

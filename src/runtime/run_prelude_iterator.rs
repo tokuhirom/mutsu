@@ -62,50 +62,49 @@ role GLOBAL::PredictiveIterator does Iterator {
 }
 "#;
 
-impl Interpreter {
-    /// Prepend the `Iterator` role's defaults ([`ITERATOR_ROLE_PRELUDE`]) to a
-    /// program (or module) that composes `Iterator` (`does Iterator`,
-    /// `but Iterator`). Injected for modules too: the class that composes the
-    /// role usually lives in a module the program only `use`s. Parsed once and
-    /// cached, like the other role preludes in `run_prelude.rs`.
-    ///
-    /// Skipped when the compunit declares its own package named `Iterator`
-    /// (`class Iterator does Iterator`, `role Iterator`): the prelude's
-    /// `GLOBAL::Iterator` would be a redeclaration of it. A package merely
-    /// nested under the name (`class Iterator::Chunked`) is no collision.
-    ///
-    // TODO: the defaults belong to the CORE-scope `Iterator` role, outside
-    // every compunit, where rakudo keeps them; a user `class Iterator {}` then
-    // shadows it instead of colliding. Declaring them as `GLOBAL::Iterator` is
-    // why this gate must key on composition rather than on any mention of the
-    // name (`Test::Util` names `Iterator:D` in a signature while its test file
-    // declares `class Iterator {}`), and a module that composes the role still
-    // collides with a program that declares its own global `class Iterator`.
-    pub(super) fn inject_iterator_role_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-        // `PredictiveIterator` is `role PredictiveIterator does Iterator`, so a
-        // class composing it gets the same defaults (`skip-one`, ...).
-        let composes = source.contains_name("does Iterator")
-            || source.contains_name("but Iterator")
-            || source.contains_name("does PredictiveIterator")
-            || source.contains_name("but PredictiveIterator");
-        if !composes
-            || source.contains_name("role Iterator")
-            || source.contains_name("class Iterator")
-        {
-            return;
-        }
-        use std::sync::OnceLock;
-        static ITERATOR_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
-        let prelude = ITERATOR_STMTS.get_or_init(|| {
-            crate::runtime::prelude_source::parse_prelude_source(ITERATOR_ROLE_PRELUDE)
-                .map(|(s, _)| s)
-                .unwrap_or_default()
-        });
-        if prelude.is_empty() {
-            return;
-        }
-        let mut combined = prelude.clone();
-        combined.append(stmts);
-        *stmts = combined;
+
+/// Prepend the `Iterator` role's defaults ([`ITERATOR_ROLE_PRELUDE`]) to a
+/// program (or module) that composes `Iterator` (`does Iterator`,
+/// `but Iterator`). Injected for modules too: the class that composes the
+/// role usually lives in a module the program only `use`s. Parsed once and
+/// cached, like the other role preludes in `run_prelude.rs`.
+///
+/// Skipped when the compunit declares its own package named `Iterator`
+/// (`class Iterator does Iterator`, `role Iterator`): the prelude's
+/// `GLOBAL::Iterator` would be a redeclaration of it. A package merely
+/// nested under the name (`class Iterator::Chunked`) is no collision.
+///
+// TODO: the defaults belong to the CORE-scope `Iterator` role, outside
+// every compunit, where rakudo keeps them; a user `class Iterator {}` then
+// shadows it instead of colliding. Declaring them as `GLOBAL::Iterator` is
+// why this gate must key on composition rather than on any mention of the
+// name (`Test::Util` names `Iterator:D` in a signature while its test file
+// declares `class Iterator {}`), and a module that composes the role still
+// collides with a program that declares its own global `class Iterator`.
+pub(super) fn inject_iterator_role_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
+    // `PredictiveIterator` is `role PredictiveIterator does Iterator`, so a
+    // class composing it gets the same defaults (`skip-one`, ...).
+    let composes = source.contains_name("does Iterator")
+        || source.contains_name("but Iterator")
+        || source.contains_name("does PredictiveIterator")
+        || source.contains_name("but PredictiveIterator");
+    if !composes
+        || source.contains_name("role Iterator")
+        || source.contains_name("class Iterator")
+    {
+        return;
     }
+    use std::sync::OnceLock;
+    static ITERATOR_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+    let prelude = ITERATOR_STMTS.get_or_init(|| {
+        crate::runtime::prelude_source::parse_prelude_source(ITERATOR_ROLE_PRELUDE)
+            .map(|(s, _)| s)
+            .unwrap_or_default()
+    });
+    if prelude.is_empty() {
+        return;
+    }
+    let mut combined = prelude.clone();
+    combined.append(stmts);
+    *stmts = combined;
 }

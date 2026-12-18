@@ -110,7 +110,7 @@ enum NamedArgs {
 
 impl Interpreter {
     pub(crate) fn refresh_method_caches_for_generation(&mut self) {
-        let generation = self.registry().method_generation;
+        let generation = self.types.registry().method_generation;
         if self.caches.method_cache_generation == generation {
             return;
         }
@@ -183,7 +183,10 @@ impl Interpreter {
         args: &[Value],
         site: &CallSite,
     ) -> Option<Vec<crate::symbol::Symbol>> {
-        let mut keys = Vec::with_capacity(args.len());
+        // A variable argument keys its declared type behind a marker too
+        // (three symbols), and a hot call site passes variables: sized for
+        // that, so the key is built without a reallocation (#22600).
+        let mut keys = Vec::with_capacity(args.len() * 3);
         self.multi_arg_type_keys_impl(args, &mut keys, NamedArgs::Refuse, site.literal_native_args)
             .then_some(keys)
     }
@@ -219,7 +222,7 @@ impl Interpreter {
         args: &[Value],
         site: &CallSite,
     ) -> Option<Vec<crate::symbol::Symbol>> {
-        let mut keys = Vec::with_capacity(args.len() + 2);
+        let mut keys = Vec::with_capacity(args.len() * 3 + 2);
         self.multi_arg_type_keys_impl(args, &mut keys, NamedArgs::Key, site.literal_native_args)
             .then_some(keys)
     }
@@ -523,7 +526,7 @@ impl Interpreter {
         // kept every multi method of a role with a named parameter out of the
         // resolution caches (Concurrent::PriorityQueue's `push`, #15786).
         if base.contains(['(', ':']) {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if registry.classes.contains_key(base) || registry.roles.contains_key(base) {
                 return false;
             }
@@ -548,7 +551,7 @@ impl Interpreter {
             return false;
         }
         if base.contains(':') {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if !(registry.classes.contains_key(base) || registry.roles.contains_key(base)) {
                 return true;
             }
@@ -557,7 +560,7 @@ impl Interpreter {
             return true;
         }
         let root = base.split(['[', ' ']).next().unwrap_or(base);
-        if self.registry().subsets.contains_key(root) {
+        if self.types.registry().subsets.contains_key(root) {
             return true;
         }
         // A `constant` bound to a value and written where a type goes
@@ -629,7 +632,7 @@ impl Interpreter {
         class_name: &str,
         method_name: &str,
     ) -> CandidateShape {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let mut any_multi = false;
         let mut multi_where = false;
         let mut value_dependent = false;
@@ -650,6 +653,7 @@ impl Interpreter {
             // true, never the reverse. Winner selection itself
             // (`resolve_via_sequence_cache`) is untouched by this box's rule.
             let Some(overloads) = self
+                .types
                 .registry()
                 .get_method_overloads_with_role_fallback(cn.as_str(), method_name)
             else {
@@ -741,38 +745,6 @@ impl Interpreter {
         self.native_lever_a_user_override_sym(target, crate::symbol::Symbol::intern(method))
     }
 
-    /// [`Self::native_lever_a_user_override`] for a caller that already holds
-    /// the method name interned.
-    ///
-    /// The memo's *type* half is keyed by the ADDRESS of the type name rather
-    /// than by an interned `Symbol` for it. [`value_type_name`] returns a
-    /// `&'static str` — a string literal, or `RakuAstClass::printed_name`'s —
-    /// so the same address always denotes the same text, which is all a cache
-    /// key has to guarantee. (The converse does not hold: two equal `&'static
-    /// str`s could in principle live at different addresses and take two
-    /// entries. Both entries then answer identically, so that costs a slot, not
-    /// correctness.) Keying this way is what lets the gate run with no
-    /// interning at all: a `Symbol::intern` is a thread-local round trip plus a
-    /// string hash and a `memcmp`, and this ran twice per call.
-    ///
-    /// [`value_type_name`]: crate::runtime::utils::value_type_name
-    /// True while a deferral out of an augmentation of `target`'s type runs
-    /// the builtin `method_sym` on this very receiver (`native_base_bypass`,
-    /// #10198): every "did user code augment this?" gate must answer no.
-    pub(crate) fn native_base_bypass_hit(
-        &self,
-        target: &Value,
-        method_sym: crate::symbol::Symbol,
-    ) -> bool {
-        self.dispatch
-            .native_base_bypass
-            .is_some_and(|(ty, sym, bits)| {
-                sym == method_sym
-                    && bits == target.nanbox_bits()
-                    && ty == crate::runtime::utils::value_type_name(target).as_ptr() as usize
-            })
-    }
-
     /// An `augment`ed `multi` joins the built-in method's candidates and is
     /// ranked with them. A candidate that is only a capture or slurpies
     /// (`multi method map(|c)`) ranks after every candidate with a positional
@@ -820,8 +792,8 @@ impl Interpreter {
         // `Mu`, never from the role's own method (#18062).
         if matches!(target.view(), ValueView::Package(_))
             && crate::runtime::role_type_object_keeps_mu_method(method)
-            && !self.registry().classes.contains_key(cn)
-            && self.is_role(cn)
+            && !self.types.registry().classes.contains_key(cn)
+            && self.types.is_role(cn)
         {
             return Ok(None);
         }
@@ -895,19 +867,10 @@ impl Interpreter {
         }
         // 3b. A multi that is type-deterministic but for the `where` clauses
         // of its multi candidates: replay the recorded `where` walk (#22467).
-        if let Some(mut arg_keys) = self.multi_arg_type_keys_with_named(args)
-            && self.multi_dispatch_where_plan_cacheable(class_sym, method_sym, cn, method)
+        if self.multi_dispatch_where_plan_cacheable(class_sym, method_sym, cn, method)
+            && let Some(mkey) = self.where_plan_key(class_sym, method_sym, args, target)
         {
-            if !crate::runtime::types::value_is_concrete(target) {
-                arg_keys.insert(0, key_syms::undefined_arg());
-            }
-            return self.resolve_via_where_plan(
-                cn,
-                method_sym,
-                (class_sym, method_sym, arg_keys),
-                args,
-                target,
-            );
+            return self.resolve_via_where_plan(cn, method_sym, mkey, args, target);
         }
         // 4. Resolve fresh; cache the result when it is non-multi.
         // ADR-0019 E3: resolve via the cached candidate sequence instead of a
@@ -931,6 +894,25 @@ impl Interpreter {
             }
         }
         Ok(resolved_arc)
+    }
+
+    /// The `where` plan key (`where_plan_cache`) of a call of `method_sym`
+    /// on `target` with `args`: the receiver class, the method, the
+    /// argument type keys and the receiver's definedness, as for
+    /// `multi_resolve_cache`.
+    // Cost: O(a), a = arguments.
+    pub(crate) fn where_plan_key(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+        method_sym: crate::symbol::Symbol,
+        args: &[Value],
+        target: &Value,
+    ) -> Option<crate::runtime::where_plan_cache::PlanKey> {
+        let mut arg_keys = self.multi_arg_type_keys_with_named(args)?;
+        if !crate::runtime::types::value_is_concrete(target) {
+            arg_keys.insert(0, key_syms::undefined_arg());
+        }
+        Some((class_sym, method_sym, arg_keys))
     }
 
     /// [`Self::resolve_method_within_boundary`] for a `proto method`'s `{*}`
@@ -1127,9 +1109,9 @@ impl Interpreter {
                 MethodFastHints::unplanned(csm).trusting(skip_constraint_recheck),
             );
             if pushed_dispatch {
-                self.pop_method_dispatch();
+                self.dispatch.pop_method_dispatch();
             }
-            self.pop_method_samewith_context();
+            self.dispatch.pop_method_samewith_context();
             result
         } else {
             // The real receiver, never its type object: a deferral candidate
@@ -1161,9 +1143,9 @@ impl Interpreter {
                 skip_constraint_recheck,
             );
             if pushed_dispatch {
-                self.pop_method_dispatch();
+                self.dispatch.pop_method_dispatch();
             }
-            self.pop_method_samewith_context();
+            self.dispatch.pop_method_samewith_context();
             result
         };
         let (result, reconciled) = method_result?;
@@ -1250,9 +1232,9 @@ impl Interpreter {
             skip_constraint_recheck,
         );
         if pushed_dispatch {
-            self.pop_method_dispatch();
+            self.dispatch.pop_method_dispatch();
         }
-        self.pop_method_samewith_context();
+        self.dispatch.pop_method_samewith_context();
         let (result, reconciled) = result?;
         // Same "only commit a `:=`-adjusted snapshot" reasoning as
         // `dispatch_compiled_method`: an unadjusted result equals the cell
@@ -1347,9 +1329,13 @@ impl Interpreter {
         });
         let has_role_bindings = method_def.role_param_bindings.is_some()
             || self
+                .types
                 .class_role_param_bindings(owner_class.as_str())
                 .is_some()
-            || self.class_role_param_bindings(receiver_class).is_some();
+            || self
+                .types
+                .class_role_param_bindings(receiver_class)
+                .is_some();
         if has_invocant_constraint || has_complex_params || has_role_bindings {
             return;
         }
@@ -1392,6 +1378,38 @@ impl Interpreter {
                 has_defaults,
             },
         );
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// [`crate::runtime::Interpreter::native_lever_a_user_override`] for a caller that already holds
+    /// the method name interned.
+    ///
+    /// The memo's *type* half is keyed by the ADDRESS of the type name rather
+    /// than by an interned `Symbol` for it. [`value_type_name`] returns a
+    /// `&'static str` — a string literal, or `RakuAstClass::printed_name`'s —
+    /// so the same address always denotes the same text, which is all a cache
+    /// key has to guarantee. (The converse does not hold: two equal `&'static
+    /// str`s could in principle live at different addresses and take two
+    /// entries. Both entries then answer identically, so that costs a slot, not
+    /// correctness.) Keying this way is what lets the gate run with no
+    /// interning at all: a `Symbol::intern` is a thread-local round trip plus a
+    /// string hash and a `memcmp`, and this ran twice per call.
+    ///
+    /// [`value_type_name`]: crate::runtime::utils::value_type_name
+    /// True while a deferral out of an augmentation of `target`'s type runs
+    /// the builtin `method_sym` on this very receiver (`native_base_bypass`,
+    /// #10198): every "did user code augment this?" gate must answer no.
+    pub(crate) fn native_base_bypass_hit(
+        &self,
+        target: &Value,
+        method_sym: crate::symbol::Symbol,
+    ) -> bool {
+        self.native_base_bypass.is_some_and(|(ty, sym, bits)| {
+            sym == method_sym
+                && bits == target.nanbox_bits()
+                && ty == crate::runtime::utils::value_type_name(target).as_ptr() as usize
+        })
     }
 }
 

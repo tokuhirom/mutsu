@@ -702,7 +702,7 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
     // `ulong`, say) keeps its declaration whole: it holds no Nil.
     if let Some(tc) = type_constraint.as_deref()
         && tc.starts_with(|c: char| c.is_ascii_lowercase())
-        && crate::runtime::Interpreter::native_scalar_default(tc).is_none()
+        && crate::runtime::methods_object::native_scalar_default(tc).is_none()
         && !name.starts_with(['@', '%'])
     {
         return None;
@@ -714,7 +714,7 @@ pub(crate) fn split_var_decl(stmt: &Stmt) -> Option<(Stmt, Option<Stmt>)> {
         _ => Expr::Literal(
             crate::ast::Literal::from(type_constraint
                 .as_deref()
-                .and_then(crate::runtime::Interpreter::native_scalar_default)
+                .and_then(crate::runtime::methods_object::native_scalar_default)
                 .unwrap_or(Value::NIL)),
         ),
     };

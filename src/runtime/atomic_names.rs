@@ -86,11 +86,11 @@ impl AtomicNameMask {
     }
 
     /// Whether any of the names could be an atomic variable: the
-    /// [`Interpreter::atomic_name_possible`] of each, answered at once.
+    /// [`crate::runtime::atomic_names::atomic_name_possible`] of each, answered at once.
     // Cost: O(w), w ≤ 16 words; O(1) when no atomic exists anywhere.
     #[inline]
     pub(crate) fn any_possible(&self) -> bool {
-        Interpreter::atomic_var_seen_anywhere()
+        crate::runtime::runtime_var_meta::atomic_var_seen_anywhere()
             && self
                 .0
                 .iter()
@@ -107,59 +107,62 @@ impl Interpreter {
     // Cost: O(m), m = name bytes; O(1) after the first call for a name.
     pub(crate) fn mark_atomic_var_seen(&mut self, name: &str) {
         self.lexicals.atomic_var_seen = true;
-        Self::mark_atomic_name_process_wide(name);
+        mark_atomic_name_process_wide(name);
     }
 
-    /// The process-wide half of [`Self::mark_atomic_var_seen`].
-    ///
-    /// A name already recorded returns at once: the 4 threads of a `cas` loop
-    /// all land here per call, and a write to the shared words each time would
-    /// bounce their cache line for nothing.
-    // Cost: O(m), m = name bytes; O(1) after the first call for a name.
-    fn mark_atomic_name_process_wide(name: &str) {
-        if Self::atomic_name_possible(name) {
-            return;
-        }
-        let (word, bit) = atomic_name_slot(name);
-        ATOMIC_NAMES[word].fetch_or(bit, Ordering::Relaxed);
-        Self::note_atomic_var_seen_anywhere();
-        crate::vm::vm_jit::note_atomic_local_read_spoiler();
-    }
 
-    /// Where the JIT's inline local read asks [`Self::atomic_name_possible`] of
-    /// a slot whose name is known when the code is compiled: the address of the
-    /// word of [`ATOMIC_NAMES`] holding `name`, and its bit. The word is a
-    /// static, so the address is stable; a bit that is clear when the emitted
-    /// code runs proves no atomic storage exists under the name, and a name
-    /// registered after the compile sets the bit the emitted code tests.
-    // Cost: O(m), m = name bytes, once per compiled read.
-    #[cfg(feature = "jit")]
-    pub(crate) fn atomic_name_probe(name: &str) -> (usize, u64) {
-        let (word, bit) = atomic_name_slot(name);
-        (std::ptr::addr_of!(ATOMIC_NAMES[word]) as usize, bit)
-    }
 
-    /// Whether `name` could be an atomic variable. `false` proves no
-    /// `atomicint` constraint and no legacy-lane mapping exists under it, so
-    /// the read and reset paths skip the name-keyed cascade for it; `true`
-    /// means "maybe", and the caller does what it did before this gate existed.
-    ///
-    /// A READ gate also asks [`Self::atomic_var_seen`], which a thread cloned
-    /// before the atomic was registered does not have; this set is
-    /// process-wide, and on its own would make that thread read its own
-    /// same-spelled variable from the atomic's lane.
-    ///
-    /// The process-wide flag goes first: a program with no atomic at all pays
-    /// one relaxed load, as it did.
-    // Cost: O(1) when no atomic exists anywhere; O(m) otherwise, m = name bytes.
-    #[inline(always)]
-    pub(crate) fn atomic_name_possible(name: &str) -> bool {
-        if !Self::atomic_var_seen_anywhere() {
-            return false;
-        }
-        let (word, bit) = atomic_name_slot(name);
-        ATOMIC_NAMES[word].load(Ordering::Relaxed) & bit != 0
+}
+
+/// The process-wide half of [`crate::runtime::Interpreter::mark_atomic_var_seen`].
+///
+/// A name already recorded returns at once: the 4 threads of a `cas` loop
+/// all land here per call, and a write to the shared words each time would
+/// bounce their cache line for nothing.
+// Cost: O(m), m = name bytes; O(1) after the first call for a name.
+fn mark_atomic_name_process_wide(name: &str) {
+    if atomic_name_possible(name) {
+        return;
     }
+    let (word, bit) = atomic_name_slot(name);
+    ATOMIC_NAMES[word].fetch_or(bit, Ordering::Relaxed);
+    crate::runtime::runtime_var_meta::note_atomic_var_seen_anywhere();
+    crate::vm::vm_jit::note_atomic_local_read_spoiler();
+}
+
+/// Where the JIT's inline local read asks [`atomic_name_possible`] of
+/// a slot whose name is known when the code is compiled: the address of the
+/// word of [`ATOMIC_NAMES`] holding `name`, and its bit. The word is a
+/// static, so the address is stable; a bit that is clear when the emitted
+/// code runs proves no atomic storage exists under the name, and a name
+/// registered after the compile sets the bit the emitted code tests.
+// Cost: O(m), m = name bytes, once per compiled read.
+#[cfg(feature = "jit")]
+pub(crate) fn atomic_name_probe(name: &str) -> (usize, u64) {
+    let (word, bit) = atomic_name_slot(name);
+    (std::ptr::addr_of!(ATOMIC_NAMES[word]) as usize, bit)
+}
+
+/// Whether `name` could be an atomic variable. `false` proves no
+/// `atomicint` constraint and no legacy-lane mapping exists under it, so
+/// the read and reset paths skip the name-keyed cascade for it; `true`
+/// means "maybe", and the caller does what it did before this gate existed.
+///
+/// A READ gate also asks [`crate::runtime::lexical_state::LexicalState::atomic_var_seen`], which a thread cloned
+/// before the atomic was registered does not have; this set is
+/// process-wide, and on its own would make that thread read its own
+/// same-spelled variable from the atomic's lane.
+///
+/// The process-wide flag goes first: a program with no atomic at all pays
+/// one relaxed load, as it did.
+// Cost: O(1) when no atomic exists anywhere; O(m) otherwise, m = name bytes.
+#[inline(always)]
+pub(crate) fn atomic_name_possible(name: &str) -> bool {
+    if !crate::runtime::runtime_var_meta::atomic_var_seen_anywhere() {
+        return false;
+    }
+    let (word, bit) = atomic_name_slot(name);
+    ATOMIC_NAMES[word].load(Ordering::Relaxed) & bit != 0
 }
 
 #[cfg(test)]
@@ -174,19 +177,19 @@ mod tests {
     fn a_name_is_possible_only_once_it_is_registered() {
         let mut interp = Interpreter::new();
         interp.mark_atomic_var_seen("atomic-names-test-marked");
-        assert!(interp.atomic_var_seen());
-        assert!(Interpreter::atomic_var_seen_anywhere());
-        assert!(Interpreter::atomic_name_possible(
+        assert!(interp.lexicals.atomic_var_seen());
+        assert!(crate::runtime::runtime_var_meta::atomic_var_seen_anywhere());
+        assert!(atomic_name_possible(
             "atomic-names-test-marked"
         ));
-        assert!(Interpreter::atomic_name_possible(
+        assert!(atomic_name_possible(
             "$atomic-names-test-marked"
         ));
         // 1024 bits and a handful of names in this process: pick a spelling
         // whose bit is clear rather than assume the hash never collides.
         let clear = (0..64)
             .map(|n| format!("atomic-names-test-clear-{n}"))
-            .find(|name| !Interpreter::atomic_name_possible(name));
+            .find(|name| !atomic_name_possible(name));
         assert!(
             clear.is_some(),
             "some unrelated name must keep its bit clear"

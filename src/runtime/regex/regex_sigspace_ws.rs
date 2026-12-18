@@ -40,7 +40,7 @@ impl Interpreter {
     /// Whether `pkg` (or an ancestor) declares its own `ws` token or method.
     // Cost: O(1) on a memo hit; a miss is O(d), d = MRO depth.
     fn grammar_ws_override(&mut self, pkg: Symbol) -> WsOverride {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let cached = WS_OVERRIDE_MEMO.with(|memo| {
             let mut memo = memo.borrow_mut();
             if memo.0 != generation {
@@ -62,7 +62,7 @@ impl Interpreter {
         } else {
             WsOverride::Builtin
         };
-        if self.registry_write_generation() == generation {
+        if self.types.registry_write_generation() == generation {
             WS_OVERRIDE_MEMO.with(|memo| {
                 memo.borrow_mut().1.insert(pkg, answer);
             });

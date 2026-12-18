@@ -110,7 +110,7 @@ impl Interpreter {
         // B)]`, what a constant bound to a parameterization writes into a
         // signature) denotes that type: re-running `^parameterize` on the
         // text would split `any(A, B)` at its comma and mint a different one.
-        if constraint.contains('[') && self.registry().subsets.contains_key(constraint) {
+        if constraint.contains('[') && self.types.registry().subsets.contains_key(constraint) {
             return Some(Value::package(Symbol::intern(constraint)));
         }
         let (ty, settled) = self.eval_meta_parameterized(constraint)?;
@@ -164,7 +164,7 @@ impl Interpreter {
         let ValueView::Package(base_name) = base_ty.view() else {
             return None;
         };
-        if self.is_role(&base_name.resolve())
+        if self.types.is_role(&base_name.resolve())
             || !self.has_user_method(base_name.as_str(), "^parameterize")
         {
             return None;
@@ -187,7 +187,7 @@ impl Interpreter {
                 // the spelling is the type. So is a subset this scope does
                 // not bind yet, provisionally (see above).
                 None => {
-                    if self.registry().subsets.contains_key(arg) {
+                    if self.types.registry().subsets.contains_key(arg) {
                         settled = false;
                     }
                     Value::package(Symbol::intern(arg))

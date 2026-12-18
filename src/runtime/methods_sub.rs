@@ -136,7 +136,7 @@ impl Interpreter {
                 self.code_arity_count(&Value::sub_value(strong), which)
             }
             ValueView::Regex(..) | ValueView::RegexWithAdverbs(..) => {
-                Some(Ok(which.of_info(&Self::regex_value_sig_info(target))))
+                Some(Ok(which.of_info(&crate::runtime::methods_regex_routine::regex_value_sig_info(target))))
             }
             // A method object (`.^lookup`, `.^find_method`) carries the
             // `Signature` it was built with; both numbers are read off it, so
@@ -145,7 +145,7 @@ impl Interpreter {
                 class_name,
                 attributes,
                 ..
-            } if self.is_method_object_class(&class_name.resolve()) => {
+            } if self.types.is_method_object_class(&class_name.resolve()) => {
                 let info = attributes
                     .as_map()
                     .get("signature")

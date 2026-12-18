@@ -183,7 +183,7 @@ impl Interpreter {
             // The live iterator reads this very array by index, so its cells
             // can be captured directly without reconstructing provenance.
             return live
-                .filter(|array| Self::array_is_aliasable(array, None))
+                .filter(|array| array_is_aliasable(array, None))
                 .map(|array| ForElementAlias::ArrayValue(array.clone()))
                 .unwrap_or(ForElementAlias::None);
         };
@@ -205,7 +205,9 @@ impl Interpreter {
                     .and_then(|slot| self.locals.get(slot as usize).cloned())
                     .filter(|v| !v.is_nil())
                     .or_else(|| self.get_env_with_main_alias(bare));
-                if current.is_some_and(|v| Self::loop_var_unchanged(&items[0], &v)) {
+                if current.is_some_and(|v| {
+                    crate::vm::vm_loop_writeback::loop_var_unchanged(&items[0], &v)
+                }) {
                     return ForElementAlias::ScalarVar(source.to_string(), source_slot);
                 }
                 return ForElementAlias::None;
@@ -250,7 +252,9 @@ impl Interpreter {
                 .map(|v| v.deref_container())
                 .filter(|v| !v.is_nil())
                 .or_else(|| self.get_env_with_main_alias(source));
-            if current.is_some_and(|v| Self::loop_var_unchanged(&items[0], &v)) {
+            if current
+                .is_some_and(|v| crate::vm::vm_loop_writeback::loop_var_unchanged(&items[0], &v))
+            {
                 return ForElementAlias::ScalarVar(source.to_string(), source_slot);
             }
             return ForElementAlias::None;
@@ -271,7 +275,7 @@ impl Interpreter {
                 .get_env_with_main_alias(source)
                 .map(|v| v.deref_container())
                 .and_then(|h| keys.first().and_then(|k| h.hash_get_str(k)));
-            if items.len() != keys.len() || !Self::items_are_source_elements(items, first) {
+            if items.len() != keys.len() || !items_are_source_elements(items, first) {
                 return ForElementAlias::None;
             }
             return ForElementAlias::HashValue(source.to_string(), keys.to_vec());
@@ -296,13 +300,13 @@ impl Interpreter {
         // A leaf read of the live node; see `for_element_alias`.
         let structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, &arr);
         let (len, first) = match arr.view() {
-            ValueView::Array(data, kind) if Self::array_kind_is_aliasable(&data, kind) => {
+            ValueView::Array(data, kind) if array_kind_is_aliasable(&data, kind) => {
                 (data.len(), data.items().first().cloned())
             }
             _ => return None,
         };
         drop(structure);
-        if items.len() != len || !Self::items_are_source_elements(items, first) {
+        if items.len() != len || !items_are_source_elements(items, first) {
             return None;
         }
         Some(arr)
@@ -391,11 +395,11 @@ impl Interpreter {
             if matches!(slot.view(), ValueView::Proxy { .. }) {
                 continue;
             }
-            if !Self::array_is_aliasable(&arr, Some(i)) {
+            if !array_is_aliasable(&arr, Some(i)) {
                 continue;
             }
             if let Some(cell) = arr.array_slot_ref(i, true) {
-                *slot = Self::name_element_owner(cell, source);
+                *slot = name_element_owner(cell, source);
                 promoted_any = true;
             }
         }
@@ -429,20 +433,17 @@ impl Interpreter {
                 // the live node (ADR-0068, #13016); both are leaves.
                 let _structure =
                     crate::value::container_lock::ContainerStructGuard::acquire_for(None, arr);
-                if !Self::array_is_aliasable(arr, Some(idx)) {
+                if !array_is_aliasable(arr, Some(idx)) {
                     return None;
                 }
-                Some(Self::name_element_owner(
-                    arr.array_slot_ref(idx, true)?,
-                    source,
-                ))
+                Some(name_element_owner(arr.array_slot_ref(idx, true)?, source))
             }
             ForElementAlias::ArrayValue(arr) => Self::for_alias_array_element(arr, idx),
             ForElementAlias::ScalarVar(source, slot) => self.scalar_var_container(source, *slot),
             ForElementAlias::HashValue(source, keys) => {
                 let key = keys.get(idx)?;
                 let hash = self.get_env_with_main_alias(source)?.deref_container();
-                if !Self::hash_is_aliasable(&hash) {
+                if !hash_is_aliasable(&hash) {
                     return None;
                 }
                 // Only an EXISTING key is an element container. `hash_slot_ref`
@@ -450,10 +451,7 @@ impl Interpreter {
                 // which is a path, not an alias — and this loop's key came from
                 // the map, so a miss means the body deleted it.
                 hash.hash_get_str(key)?;
-                Some(Self::name_element_owner(
-                    hash.hash_slot_ref(key, true)?,
-                    source,
-                ))
+                Some(name_element_owner(hash.hash_slot_ref(key, true)?, source))
             }
         }
     }
@@ -500,44 +498,6 @@ impl Interpreter {
         Some(container)
     }
 
-    /// Tell a promoted element cell which container it belongs to, so an
-    /// element type-check failure blames `@a` rather than the bare `@` the
-    /// promotion primitive seeds (ADR-0036 slice 4). A no-op for an untyped
-    /// container, whose cell carries no constraint to name.
-    fn name_element_owner(item: Value, source: &str) -> Value {
-        if let ValueView::ContainerRef(cell) = item.view() {
-            crate::value::retag_element_owner(&cell, source);
-        }
-        item
-    }
-
-    /// Loop-entry guard: does this loop iterate the tagged source's elements
-    /// **one-for-one**, so that iteration position `idx` names element `idx`?
-    ///
-    /// The source tag names a container, but it does not by itself prove that.
-    /// `for @a,` is the counter-example: a trailing comma builds a **one**-
-    /// element list whose single item is the whole `@a`, yet the tag still says
-    /// `@a`, so indexing by iteration position would alias `@a[0]` to a binding
-    /// that holds all of `@a` (`t/for-modifier-trailing-comma.t`). The old
-    /// writeback survived this only because its unchanged-value guard happened
-    /// to make it a no-op.
-    ///
-    /// This is checked **once, before the body has run**, and deliberately not
-    /// per iteration: the item vector is a snapshot taken at loop entry, so once
-    /// the body has mutated an element the snapshot no longer matches it — and
-    /// that is exactly the case an alias must keep serving, not decline (rows
-    /// 04/21/38, where the body writes the source directly). A per-iteration
-    /// version of this test silently re-broke all three.
-    fn items_are_source_elements(items: &[Value], first_element: Option<Value>) -> bool {
-        match (items.first(), first_element) {
-            // An empty loop never binds anything, so the plan is moot; say yes
-            // rather than special-casing the caller.
-            (None, _) => true,
-            (Some(first_item), Some(elem)) => Self::loop_var_unchanged(first_item, &elem),
-            (Some(_), None) => false,
-        }
-    }
-
     /// The backing `Array` value behind a `for` loop's tagged source, for both
     /// tag shapes the compiler emits:
     ///
@@ -572,41 +532,7 @@ impl Interpreter {
     /// whose elements may be promoted.
     fn for_source_is_aliasable_hash(&self, source: &str) -> bool {
         self.get_env_with_main_alias(source)
-            .is_some_and(|raw| Self::hash_is_aliasable(&raw.deref_container()))
-    }
-
-    /// Shared shape test for the array entry points. `idx` additionally
-    /// requires that index to exist today.
-    ///
-    /// The kind test is a **denial list**, not an allow list. `Shaped` and
-    /// `Lazy` are unable to hand out an element container, and an immutable
-    /// `List`/`ItemList` has no element containers to hand out (#10349:
-    /// promoting its items would turn raku's refusal into a silent write into
-    /// the List); every other kind is an ordinary `ArrayData` whose elements
-    /// promote normally. An allow list of `Array | List` looked equivalent and
-    /// was not: ADR-0040 stores an `Array` element *itemized*, so the very
-    /// common `for @m -> @row { for @row <-> $x { … } }` binds `@row` to an
-    /// `ItemArray`, which an allow list silently dropped back onto the
-    /// writeback — and that writeback rebuilds a fresh `ArrayData`, severing
-    /// `@row` from the `@m` element it was sharing (row 37).
-    fn array_kind_is_aliasable(
-        data: &crate::value::ArrayData,
-        kind: crate::value::ArrayKind,
-    ) -> bool {
-        if kind.is_immutable_list()
-            || matches!(kind, crate::value::ArrayKind::Lazy)
-            || data.native_storage_node().is_some()
-        {
-            return false;
-        }
-        // A one-dimensional shaped array (`my @s[3]`, or a row of a
-        // multi-dimensional one) keeps its elements in ordinary slots, which
-        // `promotable_array_len` already hands out; a multi-dimensional one
-        // keeps rows there instead.
-        match &data.shape {
-            None => !matches!(kind, crate::value::ArrayKind::Shaped),
-            Some(shape) => shape.len() == 1,
-        }
+            .is_some_and(|raw| hash_is_aliasable(&raw.deref_container()))
     }
 
     /// The container of element `idx` of `arr`, promoted to a shared cell,
@@ -616,29 +542,10 @@ impl Interpreter {
     // Cost: O(1) -- one promotion of the slot, idempotent.
     pub(crate) fn for_alias_array_element(arr: &Value, idx: usize) -> Option<Value> {
         let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, arr);
-        if !Self::array_is_aliasable(arr, Some(idx)) {
+        if !array_is_aliasable(arr, Some(idx)) {
             return None;
         }
         arr.array_slot_ref(idx, true)
-    }
-
-    fn array_is_aliasable(v: &Value, idx: Option<usize>) -> bool {
-        match v.view() {
-            ValueView::Array(data, kind) => {
-                Self::array_kind_is_aliasable(&data, kind) && idx.is_none_or(|i| i < data.len())
-            }
-            _ => false,
-        }
-    }
-
-    /// A real mutable `Hash`. An immutable `Map` is excluded: its elements are
-    /// not assignable, so promoting one would offer an alias that must not
-    /// exist (slice 5 owns turning that into a bind-time error).
-    fn hash_is_aliasable(v: &Value) -> bool {
-        match v.view() {
-            ValueView::Hash(data) => data.declared_type.as_deref() != Some("Map"),
-            _ => false,
-        }
     }
 
     /// A `for` loop's `@`/`%` parameter carries the implicit `Positional` /
@@ -667,5 +574,95 @@ impl Interpreter {
             return Ok(());
         }
         Err(self.typecheck_binding_parameter_failure(name, expected, bound))
+    }
+}
+
+/// Tell a promoted element cell which container it belongs to, so an
+/// element type-check failure blames `@a` rather than the bare `@` the
+/// promotion primitive seeds (ADR-0036 slice 4). A no-op for an untyped
+/// container, whose cell carries no constraint to name.
+fn name_element_owner(item: Value, source: &str) -> Value {
+    if let ValueView::ContainerRef(cell) = item.view() {
+        crate::value::retag_element_owner(&cell, source);
+    }
+    item
+}
+
+/// Loop-entry guard: does this loop iterate the tagged source's elements
+/// **one-for-one**, so that iteration position `idx` names element `idx`?
+///
+/// The source tag names a container, but it does not by itself prove that.
+/// `for @a,` is the counter-example: a trailing comma builds a **one**-
+/// element list whose single item is the whole `@a`, yet the tag still says
+/// `@a`, so indexing by iteration position would alias `@a[0]` to a binding
+/// that holds all of `@a` (`t/for-modifier-trailing-comma.t`). The old
+/// writeback survived this only because its unchanged-value guard happened
+/// to make it a no-op.
+///
+/// This is checked **once, before the body has run**, and deliberately not
+/// per iteration: the item vector is a snapshot taken at loop entry, so once
+/// the body has mutated an element the snapshot no longer matches it — and
+/// that is exactly the case an alias must keep serving, not decline (rows
+/// 04/21/38, where the body writes the source directly). A per-iteration
+/// version of this test silently re-broke all three.
+fn items_are_source_elements(items: &[Value], first_element: Option<Value>) -> bool {
+    match (items.first(), first_element) {
+        // An empty loop never binds anything, so the plan is moot; say yes
+        // rather than special-casing the caller.
+        (None, _) => true,
+        (Some(first_item), Some(elem)) => {
+            crate::vm::vm_loop_writeback::loop_var_unchanged(first_item, &elem)
+        }
+        (Some(_), None) => false,
+    }
+}
+
+/// Shared shape test for the array entry points. `idx` additionally
+/// requires that index to exist today.
+///
+/// The kind test is a **denial list**, not an allow list. `Shaped` and
+/// `Lazy` are unable to hand out an element container, and an immutable
+/// `List`/`ItemList` has no element containers to hand out (#10349:
+/// promoting its items would turn raku's refusal into a silent write into
+/// the List); every other kind is an ordinary `ArrayData` whose elements
+/// promote normally. An allow list of `Array | List` looked equivalent and
+/// was not: ADR-0040 stores an `Array` element *itemized*, so the very
+/// common `for @m -> @row { for @row <-> $x { … } }` binds `@row` to an
+/// `ItemArray`, which an allow list silently dropped back onto the
+/// writeback — and that writeback rebuilds a fresh `ArrayData`, severing
+/// `@row` from the `@m` element it was sharing (row 37).
+fn array_kind_is_aliasable(data: &crate::value::ArrayData, kind: crate::value::ArrayKind) -> bool {
+    if kind.is_immutable_list()
+        || matches!(kind, crate::value::ArrayKind::Lazy)
+        || data.native_storage_node().is_some()
+    {
+        return false;
+    }
+    // A one-dimensional shaped array (`my @s[3]`, or a row of a
+    // multi-dimensional one) keeps its elements in ordinary slots, which
+    // `promotable_array_len` already hands out; a multi-dimensional one
+    // keeps rows there instead.
+    match &data.shape {
+        None => !matches!(kind, crate::value::ArrayKind::Shaped),
+        Some(shape) => shape.len() == 1,
+    }
+}
+
+fn array_is_aliasable(v: &Value, idx: Option<usize>) -> bool {
+    match v.view() {
+        ValueView::Array(data, kind) => {
+            array_kind_is_aliasable(&data, kind) && idx.is_none_or(|i| i < data.len())
+        }
+        _ => false,
+    }
+}
+
+/// A real mutable `Hash`. An immutable `Map` is excluded: its elements are
+/// not assignable, so promoting one would offer an alias that must not
+/// exist (slice 5 owns turning that into a bind-time error).
+fn hash_is_aliasable(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Hash(data) => data.declared_type.as_deref() != Some("Map"),
+        _ => false,
     }
 }

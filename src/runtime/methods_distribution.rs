@@ -150,18 +150,6 @@ impl Interpreter {
         format!("{:X}", hash_strings(&[prefix]))
     }
 
-    /// `CompUnit::Repository::Installation.loaded`: the compunits this
-    /// repository loaded.
-    pub(crate) fn cur_inst_loaded(&self, prefix: &str) -> Value {
-        let loaded = self
-            .module
-            .world.cur_repo.read()
-            .loaded
-            .get(prefix)
-            .cloned()
-            .unwrap_or_default();
-        Value::array(loaded)
-    }
 
     /// `CompUnit::Repository::Installation.files($file)`: the installed
     /// distributions whose `files` include `search_path`.
@@ -326,5 +314,19 @@ impl Interpreter {
         self.restore_routine_registry_eval(registry_snapshot);
         dispatch_result.map_err(|e| RuntimeError::new(e.message))?;
         Ok(Value::NIL)
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// `CompUnit::Repository::Installation.loaded`: the compunits this
+    /// repository loaded.
+    pub(crate) fn cur_inst_loaded(&self, prefix: &str) -> Value {
+        let loaded = self
+            .world.cur_repo.read()
+            .loaded
+            .get(prefix)
+            .cloned()
+            .unwrap_or_default();
+        Value::array(loaded)
     }
 }

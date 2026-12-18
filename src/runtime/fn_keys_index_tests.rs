@@ -48,7 +48,7 @@ fn evicted_base_names_refill_in_one_pass() {
     // A dirty name the tail index cannot list (spelled with `/`) still
     // refills every dirty name in one pass.
     i.invalidate_fn_resolution_for_keys([alpha[0], gamma[0]]);
-    i.evict_fn_keys_base(Symbol::intern("GLOBAL::infix:</>"));
+    i.dispatch.evict_fn_keys_base(Symbol::intern("GLOBAL::infix:</>"));
     assert!(i.fn_keys_for_base("infix:</>").is_empty());
     assert!(
         indexed(&i, "alpha") && indexed(&i, "gamma"),
@@ -76,7 +76,7 @@ fn an_unqualified_key_is_refilled_without_a_pass() {
     // An unqualified key of `alpha`, announced as every write is.
     let def = {
         let alpha = i.fn_keys_for_base("alpha");
-        i.routines().functions.get(&alpha[0]).cloned().unwrap()
+        i.types.routines().functions.get(&alpha[0]).cloned().unwrap()
     };
     let bare = Symbol::intern("alpha");
     i.types.routines_mut().functions_mut().insert(bare, def);
@@ -93,7 +93,7 @@ fn an_unqualified_key_is_refilled_without_a_pass() {
         v.sort_unstable();
         v
     };
-    assert_eq!(sorted(&alpha), sorted(&i.collect_fn_keys_for_base("alpha")));
+    assert_eq!(sorted(&alpha), sorted(&i.types.collect_fn_keys_for_base("alpha")));
     assert!(!indexed(&i, "beta"), "only the looked-up name is refilled");
     assert_eq!(&*i.fn_keys_for_base("beta"), &*beta);
 
@@ -155,7 +155,7 @@ fn a_functions_map_write_that_missed_its_invalidation_fails_the_audit() {
 
     let existing = i.fn_keys_for_base("alpha")[0];
     let def = i
-        .routines()
+        .types.routines()
         .functions
         .get(&existing)
         .cloned()
@@ -183,7 +183,7 @@ fn a_name_registered_after_completion_is_found() {
     assert!(i.dispatch.fn_keys_index.complete);
 
     i.run("sub delta() { 4 }\n").expect("second program runs");
-    let fresh = i.collect_fn_keys_for_base("delta");
+    let fresh = i.types.collect_fn_keys_for_base("delta");
     assert!(!fresh.is_empty(), "delta is registered");
     assert_eq!(&*i.fn_keys_for_base("delta"), &*fresh);
 }
@@ -218,6 +218,6 @@ fn a_complete_index_answers_a_shared_reader_without_a_scan() {
     i.invalidate_fn_resolution_for_keys([alpha[0]]);
     assert!(i.dispatch.fn_keys_index.dirty.contains("alpha"));
     let peeked = i.peek_fn_keys_for_base("alpha").expect("answered from the tail index");
-    assert_eq!(&*peeked, &*i.collect_fn_keys_for_base("alpha"));
+    assert_eq!(&*peeked, &*i.types.collect_fn_keys_for_base("alpha"));
     assert!(i.dispatch.fn_keys_index.dirty.contains("alpha"));
 }

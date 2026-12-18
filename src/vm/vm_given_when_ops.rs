@@ -119,7 +119,8 @@ impl Interpreter {
         let source_readonly_kind = container_binding.as_deref().and_then(|source| {
             self.name_is_readonly_binding_for(source, crate::symbol::Symbol::lookup(source))
                 .then(|| {
-                    self.readonly_kind(source)
+                    self.lexicals
+                        .readonly_kind(source)
                         .unwrap_or(crate::ast::ReadonlyKind::Alias)
                 })
         });
@@ -128,8 +129,9 @@ impl Interpreter {
             source_readonly || (topic_readonly && !(sigilless_source && alias_cell.is_some()));
         let clears_inherited_topic_readonly = !topic_readonly && pointy_param.is_none();
         let saved_topic_readonly = clears_inherited_topic_readonly.then(|| {
-            let saved = self.readonly_kind_sym(crate::symbol::wk::topic());
-            self.unmark_readonly_sym(crate::symbol::wk::topic());
+            let saved = self.lexicals.readonly_kind_sym(crate::symbol::wk::topic());
+            self.lexicals
+                .unmark_readonly_sym(crate::symbol::wk::topic());
             saved
         });
         // A sigilless source's captured cell IS the topic: every write through
@@ -232,11 +234,11 @@ impl Interpreter {
         // assignment.
         let mark_ro = topic_readonly
             && pointy_param.is_none()
-            && !self.is_readonly_sym(crate::symbol::wk::topic());
+            && !self.lexicals.is_readonly_sym(crate::symbol::wk::topic());
         if mark_ro {
             // `given 42 { $_ = 1 }`: the topic aliases the value itself, with no
             // container behind it.
-            self.mark_readonly_sym_with(
+            self.lexicals.mark_readonly_sym_with(
                 crate::symbol::wk::topic(),
                 source_readonly_kind.unwrap_or(crate::ast::ReadonlyKind::Immutable),
             );
@@ -295,10 +297,11 @@ impl Interpreter {
                 .given_pointy_topic_values
                 .truncate(given_pointy_topic_value_depth);
             if mark_ro {
-                this.unmark_readonly_sym(crate::symbol::wk::topic());
+                this.lexicals
+                    .unmark_readonly_sym(crate::symbol::wk::topic());
             }
             if let Some(saved) = saved_topic_readonly {
-                this.restore_topic_readonly(saved);
+                this.lexicals.restore_topic_readonly(saved);
             }
             if write_back {
                 if let Some(src) = &element_source {
@@ -347,7 +350,7 @@ impl Interpreter {
                     .remove_sym(crate::runtime::sigilless_alias_key(p));
                 this.env_mut()
                     .remove_sym(crate::runtime::sigilless_readonly_key(p));
-                this.unmark_readonly(p);
+                this.lexicals.unmark_readonly(p);
                 // A pointy param (`-> @p`) is block-scoped: its aliased container
                 // value must NOT linger in `@p`'s env/local slot past the block.
                 // If it does, a later block reusing the name — especially an
@@ -410,7 +413,7 @@ impl Interpreter {
                     *ip = end;
                     return Ok(());
                 }
-                let e = if Self::is_gather_take_limit_signal(&e) {
+                let e = if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) {
                     // The topic as the body left it, read before `restore`
                     // puts the outer one back.
                     let topic = topic_local_slot
@@ -433,7 +436,7 @@ impl Interpreter {
                 restore(self, false);
                 return Err(e);
             }
-            if self.topic_state.when_matched() || self.is_halted() {
+            if self.topic_state.when_matched() || self.control.is_halted() {
                 break;
             }
         }
@@ -568,7 +571,11 @@ impl Interpreter {
                 // keep it only where it names the same variable here.
                 self.topic_state.container_ref_var = e.take_container_ref().map(|(n, slot)| {
                     let slot = slot.filter(|&s| code.locals.get(s as usize) == Some(&n));
-                    (Symbol::intern(&n), slot, Self::resume_code_fp(code))
+                    (
+                        Symbol::intern(&n),
+                        slot,
+                        crate::vm::vm_run_loop::resume_code_fp(code),
+                    )
                 });
                 if let Some(v) = e.return_value {
                     last = v;
@@ -681,7 +688,7 @@ impl Interpreter {
             let v = if statement_modifier {
                 Value::slip(Vec::new())
             } else {
-                Self::when_falsy_value(
+                when_falsy_value(
                     matcher_kind,
                     &cond_val,
                     self.env().get_sym(crate::symbol::wk::topic()),
@@ -691,28 +698,6 @@ impl Interpreter {
         }
         *ip = end;
         Ok(())
-    }
-
-    /// The value a *non-matching* `when` clause evaluates to. Rakudo's answer
-    /// is an artifact of the lowering it picked for the matcher's *syntax*, not
-    /// of the comparison's runtime result — see [`WhenMatcherKind`] for the
-    /// measured table this reproduces.
-    fn when_falsy_value(
-        matcher_kind: WhenMatcherKind,
-        matcher: &Value,
-        topic: Option<&Value>,
-    ) -> Value {
-        let is_type_object = |v: &Value| !crate::runtime::types::value_is_defined(v);
-        let zero = match matcher_kind {
-            // `when Str` / `when Foo`: a type-object matcher lowers to an
-            // `nqp::istype` test whose native-int 0 boxes as `Int`. A bare name
-            // that resolved to a *value* (a named `constant`) does not.
-            WhenMatcherKind::BareName => is_type_object(matcher),
-            // `when 2`: the same boxing happens when the topic is undefined.
-            WhenMatcherKind::Literal => is_type_object(matcher) || topic.is_none_or(is_type_object),
-            WhenMatcherKind::Computed => false,
-        };
-        if zero { Value::int(0) } else { Value::FALSE }
     }
 
     pub(super) fn exec_default_op(
@@ -735,7 +720,7 @@ impl Interpreter {
             .unwrap_or(body_start);
         match self.run_range(code, run_start, end, compiled_fns) {
             Ok(()) => {}
-            Err(e) if Self::is_gather_take_limit_signal(&e) => {
+            Err(e) if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) => {
                 return Err(self
                     .park_clause_gather_suspend(code, default_ip, end, e, stack_base)
                     .unwrap_or_else(|e| e));
@@ -770,4 +755,26 @@ impl Interpreter {
         *ip = end;
         Err(sig)
     }
+}
+
+/// The value a *non-matching* `when` clause evaluates to. Rakudo's answer
+/// is an artifact of the lowering it picked for the matcher's *syntax*, not
+/// of the comparison's runtime result — see [`WhenMatcherKind`] for the
+/// measured table this reproduces.
+fn when_falsy_value(
+    matcher_kind: WhenMatcherKind,
+    matcher: &Value,
+    topic: Option<&Value>,
+) -> Value {
+    let is_type_object = |v: &Value| !crate::runtime::types::value_is_defined(v);
+    let zero = match matcher_kind {
+        // `when Str` / `when Foo`: a type-object matcher lowers to an
+        // `nqp::istype` test whose native-int 0 boxes as `Int`. A bare name
+        // that resolved to a *value* (a named `constant`) does not.
+        WhenMatcherKind::BareName => is_type_object(matcher),
+        // `when 2`: the same boxing happens when the topic is undefined.
+        WhenMatcherKind::Literal => is_type_object(matcher) || topic.is_none_or(is_type_object),
+        WhenMatcherKind::Computed => false,
+    };
+    if zero { Value::int(0) } else { Value::FALSE }
 }

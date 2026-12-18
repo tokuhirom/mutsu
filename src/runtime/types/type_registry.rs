@@ -32,14 +32,6 @@ pub(crate) use crate::compile_shared::is_builtin_role_name;
 pub(crate) const ROLE_PRETENDS_TO_BE: &[&str] = &["Cool", "Any", "Mu"];
 
 impl Interpreter {
-    /// Is `name` a role TYPE (a user-declared role, an individual candidate's
-    /// declaration-site key, or one of the natively-modelled core roles)? A
-    /// role type object carries a `ParametricRoleGroupHOW` rather than a
-    /// `ClassHOW`, which is what decides `but` on a type object, `.HOW`
-    /// reporting, and Raku's type pretense.
-    pub(crate) fn is_role_type_name(&self, name: &str) -> bool {
-        self.has_role(name) || is_builtin_role_name(name)
-    }
 
     /// Record whether `name` was declared with a **compound name** at a package
     /// that is not its own parent prefix (`class Foo::List { ... }` at file
@@ -53,48 +45,16 @@ impl Interpreter {
         };
         let enclosing = self.current_package_sym();
         if parent == enclosing {
-            self.registry_mut().compound_declared_types.remove(name);
+            self.types.registry_mut().compound_declared_types.remove(name);
         } else {
-            self.registry_mut()
+            self.types.registry_mut()
                 .compound_declared_types
                 .insert(name.to_string(), enclosing);
         }
     }
 
-    /// True when `qualified` (built as `pkg::<name>`) is only reachable through
-    /// `pkg` because `pkg` was re-derived by splitting a compound declared name
-    /// — i.e. `pkg` is not a real lexical scope for it. The package the
-    /// compound name was declared in is one: `module Core { role A::Item }`
-    /// is reached from `Core` by its relative name `A::Item`. See
-    /// [`crate::runtime::Registry::compound_declared_types`].
-    // Cost: O(1), one hash probe.
-    fn compound_name_segment_is_not_a_scope(&self, qualified: &str, pkg: Symbol) -> bool {
-        self.registry()
-            .compound_declared_types
-            .get(qualified)
-            .is_some_and(|&enclosing| enclosing != pkg)
-    }
 
-    /// Whether `name` was declared with a compound name outside its own
-    /// parent prefix (see [`Self::note_compound_declared_type`]).
-    // Cost: O(1), one hash probe.
-    pub(crate) fn is_compound_declared_name(&self, name: &str) -> bool {
-        self.registry()
-            .compound_declared_types
-            .contains_key(name)
-    }
 
-    /// The scope a type lookup visits after `pkg` on its way outward: the
-    /// package `pkg` was really declared in when it was declared with a
-    /// compound name (`class Foo::Bar` at file scope is declared in GLOBAL,
-    /// not in `Foo`), else `pkg`'s parent prefix.
-    // Cost: O(1), one hash probe.
-    fn enclosing_lookup_scope(&self, pkg: crate::symbol::Symbol) -> Option<crate::symbol::Symbol> {
-        match self.registry().compound_declared_types.get(pkg.as_str()) {
-            Some(&enclosing) => Some(enclosing),
-            None => crate::qualified::package_parent(pkg),
-        }
-    }
 }
 
 impl Interpreter {
@@ -238,7 +198,7 @@ impl Interpreter {
         // package symbol visible to an unrelated compunit. Keep the type
         // available to code running in its declaring package while refusing
         // the imported name from outside it (#8120).
-        if self.is_my_scoped_type_name(name) && !self.my_scoped_type_visible_here(name) {
+        if self.types.is_my_scoped_type_name(name) && !self.my_scoped_type_visible_here(name) {
             return false;
         }
         // A `my`-scoped class/role/enum whose enclosing block has exited is moved
@@ -371,7 +331,7 @@ impl Interpreter {
         // own short name is no lexical binding for code running inside the
         // class: `has Errno $.errno` there names the imported `Errno`, not
         // the class itself (#16035).
-        if self.is_compound_declared_name(target) {
+        if self.types.is_compound_declared_name(target) {
             let target_sym = Symbol::intern(target);
             if crate::qualified::package_ancestors(self.current_package_sym())
                 .any(|pkg| pkg == target_sym)
@@ -581,7 +541,7 @@ impl Interpreter {
                 // does not make `Test` a scope that owns a `Bool`: code
                 // running in `Test` must still see the core `Bool`.
                 if self.has_type_direct(qualified)
-                    && !self.compound_name_segment_is_not_a_scope(qualified, pkg)
+                    && !self.types.compound_name_segment_is_not_a_scope(qualified, pkg)
                 {
                     return Some(qualified);
                 }
@@ -619,24 +579,12 @@ impl Interpreter {
         if !Self::is_builtin_type(name) {
             return false;
         }
-        let reg = self.registry();
+        let reg = self.types.registry();
         !(reg.subsets.contains_key(name)
             || reg.enum_types.contains_key(name)
             || reg.roles.contains_key(name))
     }
 
-    /// Whether a user `subset` is registered under exactly `name`.
-    ///
-    /// The `is_empty` guard is the whole point: a `HashMap` probe hashes its
-    /// key before it can discover the map is empty, and the type-match fast
-    /// accepts ask this question two or three times per typed assignment while
-    /// the overwhelming majority of programs declare no `subset` at all. Same
-    /// answer, no hashing.
-    #[inline]
-    pub(crate) fn is_subset_type_name(&self, name: &str) -> bool {
-        let subsets = &self.registry().subsets;
-        !subsets.is_empty() && subsets.contains_key(name)
-    }
 
     /// The core type a core alias name stands for (`Cursor` is `Match`),
     /// unless the program declared a type of that very name: rakudo keeps
@@ -671,7 +619,7 @@ impl Interpreter {
         // a `JSON::Fast.from-json` parse, at ~372 instructions each -- 2% of
         // the run spent almost entirely on re-acquiring a lock it already had
         // (#8830).
-        let reg = self.registry();
+        let reg = self.types.registry();
         reg.classes.contains_key(name)
             || reg.roles.contains_key(name)
             || reg.enum_types.contains_key(name)
@@ -706,21 +654,6 @@ impl Interpreter {
             || self.has_type(base)
     }
 
-    /// Whether `resolved`, the target an `env` binding of `bare` points at, is
-    /// that same declaration under its real storage name: the lexical mangling
-    /// `bare\0<decl-id>` or a package-qualified `Pkg::bare`. Anything else is
-    /// an unrelated value that merely lives under the same bare key (a scalar
-    /// variable holding a type object).
-    // Cost: O(len of the two names).
-    fn alias_names_same_type(bare: &str, resolved: &str) -> bool {
-        let leaf = |name: &str| {
-            let unmangled = name.split('\u{0}').next().unwrap_or(name);
-            crate::qualified::last_segment(Symbol::intern(unmangled))
-                .as_str()
-                .to_string()
-        };
-        leaf(bare) == leaf(resolved)
-    }
 
     /// Resolve `qualified` against the type registry, tolerating ADR-0047's
     /// unconditional lexical site-key mangling (`Foo\u{0}<decl-id>`). A caller
@@ -759,7 +692,7 @@ impl Interpreter {
         if let Some(ValueView::Package(target)) = self.env.get(qualified).map(Value::view) {
             let resolved = target.resolve();
             if resolved != qualified
-                && Self::alias_names_same_type(qualified, &resolved)
+                && alias_names_same_type(qualified, &resolved)
                 && self.has_type_direct(&resolved)
             {
                 return Some(resolved);
@@ -768,7 +701,7 @@ impl Interpreter {
         if self.has_type_direct(qualified) {
             return Some(qualified.to_string());
         }
-        let reg = self.registry();
+        let reg = self.types.registry();
         // Nothing carries this source-facing name under a mangled key, so the
         // scan below cannot match — skip the `format!` and the four
         // whole-map walks. See `Registry::has_lexical_type_key_for`: this is
@@ -816,26 +749,6 @@ impl Interpreter {
         found
     }
 
-    /// The storage key of the only lexical type (`Name\u{0}<decl-id>`) whose
-    /// source-facing name is `bare`, or `None` when there is none or several.
-    // Cost: O(k), k = the NUL-mangled keys carrying `bare`
-    // (`Registry::lexical_type_keys_for`).
-    pub(crate) fn unique_lexical_type_key(&self, bare: &str) -> Option<String> {
-        // The bare name plus its NUL: where the declaration id starts.
-        let prefix_len = bare.len() + 1;
-        let reg = self.registry();
-        let mut found: Option<&str> = None;
-        let keys = reg.lexical_type_keys_for(bare);
-        for key in keys.iter().filter(|key| {
-            !is_curried_lexical_key(key, prefix_len) && !is_mixin_lexical_key(key, prefix_len)
-        }) {
-            match found {
-                Some(prev) if prev != &**key => return None,
-                _ => found = Some(&**key),
-            }
-        }
-        found.map(str::to_string)
-    }
 
     /// Resolve a type name against the current package chain: inside
     /// `module Foo { class Params {…}; sub mk { Params.new } }` the sub's
@@ -901,7 +814,7 @@ impl Interpreter {
         // storage name demangles to the role's own name, so exclude a package
         // that is no declaration of `name` but a composition of the role `name`.
         let pun_of_role =
-            pkg != name && !self.registry().roles.contains_key(pkg) && self.registry().roles.contains_key(name);
+            pkg != name && !self.types.registry().roles.contains_key(pkg) && self.types.registry().roles.contains_key(name);
         if !pun_of_role
             && self.has_type_direct(pkg)
             && crate::value::user_facing_type_name(pkg).as_ref() == name
@@ -940,7 +853,7 @@ impl Interpreter {
                 }
             }
         } else if let Some(role_pkg) = self.running_package_candidates()[1]
-            && self.registry().roles.contains_key(role_pkg)
+            && self.types.registry().roles.contains_key(role_pkg)
         {
             // A bare name in a ROLE method composed into a GLOBAL class: the
             // role's own enclosing packages (`module M { role R {...}; role
@@ -965,7 +878,7 @@ impl Interpreter {
     ) -> Option<String> {
         let mut scope = Some(start);
         while let Some(pkg) = scope {
-            scope = self.enclosing_lookup_scope(pkg);
+            scope = self.types.enclosing_lookup_scope(pkg);
             if pkg.as_str().is_empty() || crate::qualified::is_global_package(pkg) {
                 return None;
             }
@@ -994,7 +907,7 @@ impl Interpreter {
             // from inside `Foo` through its stash (`unit class Foo; use
             // Foo::Bar; Bar.new`).
             if (crate::qualified::is_qualified(name_sym)
-                || !(self.compound_name_segment_is_not_a_scope(qualified, pkg)
+                || !(self.types.compound_name_segment_is_not_a_scope(qualified, pkg)
                     && self.unshadowed_builtin_type_name(name_sym.as_str())))
                 && let Some(key) = self.resolve_lexical_type_key(qualified)
             {
@@ -1067,7 +980,7 @@ impl Interpreter {
                     let qualified = crate::qualified::qualified(pkg, name_sym).as_str();
                     if qualified != owner
                         && self.has_type_direct(qualified)
-                        && !self.compound_name_segment_is_not_a_scope(qualified, pkg)
+                        && !self.types.compound_name_segment_is_not_a_scope(qualified, pkg)
                     {
                         return qualified.to_string();
                     }
@@ -1095,7 +1008,7 @@ impl Interpreter {
                 // not a declaration inside `Test`, so `Test`'s own `Bool` stays core.
                 if qualified != owner
                     && self.has_type_direct(qualified)
-                    && !self.compound_name_segment_is_not_a_scope(qualified, pkg)
+                    && !self.types.compound_name_segment_is_not_a_scope(qualified, pkg)
                 {
                     return qualified.to_string();
                 }
@@ -1122,7 +1035,7 @@ impl Interpreter {
             // `qualified` reconstructs the class's OWN full name and this loop
             // would "resolve" the attribute's `Supply` type constraint to the
             // enclosing class itself instead of the real core `Supply` type.
-            if !self.compound_name_segment_is_not_a_scope(qualified, pkg)
+            if !self.types.compound_name_segment_is_not_a_scope(qualified, pkg)
                 && let Some(key) = self.resolve_lexical_type_key(qualified)
             {
                 return key;
@@ -1192,7 +1105,7 @@ impl Interpreter {
         // exception: its `Grault` prefix is not a lexical scope, so bare
         // `Supply` inside the body still means the core type rather than the
         // class itself.
-        let is_compound_declared = self.is_compound_declared_name(owner);
+        let is_compound_declared = self.types.is_compound_declared_name(owner);
         if !is_compound_declared
             && self.has_type_direct(owner)
             && (crate::qualified::split_qualified(Symbol::intern(owner))
@@ -1210,89 +1123,12 @@ impl Interpreter {
         self.resolve_type_name_for_owner(owner, name.to_string())
     }
 
-    pub(crate) fn has_enum_type(&self, name: &str) -> bool {
-        self.registry().enum_types.contains_key(name)
-    }
 
-    /// The member `variant_name` of the registered enum `enum_name`, built from
-    /// the registry: what the member's own binding holds, for a reader the
-    /// binding is not visible to (a lexical package's enum read by a routine
-    /// of its module from another scope, #17720).
-    // Cost: O(v), v = the enum's members.
-    pub(crate) fn enum_variant_value(&self, enum_name: &str, variant_name: &str) -> Option<Value> {
-        let registry = self.registry();
-        let variants = registry.enum_types.get(enum_name)?;
-        let index = variants.iter().position(|(name, _)| name == variant_name)?;
-        let (name, value) = &variants[index];
-        Some(Value::enum_parts(
-            Symbol::intern(enum_name),
-            Symbol::intern(name),
-            value.clone(),
-            index,
-        ))
-    }
 
-    pub(crate) fn has_enum_variant(&self, enum_name: &str, variant_name: &str) -> bool {
-        self.registry()
-            .enum_types
-            .get(enum_name)
-            .is_some_and(|variants| variants.iter().any(|(k, _)| k == variant_name))
-    }
 
-    /// Whether any registered class / role / subset / enum is known by the given
-    /// short name — either exactly, or as the last `::`-segment of a qualified
-    /// name (`P::DecodeBuffer` matches short `DecodeBuffer`). Used to relax the
-    /// role-method parameter-type validation so an unqualified reference to a
-    /// sibling type declared in an enclosing package is not falsely rejected,
-    /// mirroring how the sub-registration pre-pass accepts any type declared in
-    /// the compilation unit. A genuinely-undeclared name matches nothing.
-    pub(crate) fn type_known_by_short_name(&self, short: &str) -> bool {
-        if short.is_empty() {
-            return false;
-        }
-        let reg = self.registry();
-        let matches = |key: &str| key == short || key.ends_with(&format!("::{short}"));
-        reg.classes.keys().any(|k| matches(k))
-            || reg.roles.keys().any(|k| matches(k))
-            || reg.subsets.keys().any(|k| matches(k))
-            || reg.enum_types.keys().any(|k| matches(k))
-    }
 
-    pub(crate) fn has_role(&self, name: &str) -> bool {
-        // An individual candidate's declaration-site key (`R\0<role-id>`, see
-        // `types/role_candidate.rs`) names the same role as its group.
-        self.registry().roles.contains_key(name) || self.role_candidate_group(name).is_some()
-    }
 
-    pub(crate) fn role_has_method(&self, role_name: &str, method_name: &str) -> bool {
-        self.registry()
-            .roles
-            .get(role_name)
-            .is_some_and(|r| r.methods.contains_key(method_name))
-    }
 
-    pub(crate) fn role_or_parent_has_method(&self, role_name: &str, method_name: &str) -> bool {
-        let registry = self.registry();
-        let mut stack = vec![role_name.to_string()];
-        let mut seen = std::collections::HashSet::new();
-        while let Some(role) = stack.pop() {
-            let base = role.split_once('[').map_or(role.as_str(), |(base, _)| base);
-            if !seen.insert(base.to_string()) {
-                continue;
-            }
-            if registry
-                .roles
-                .get(base)
-                .is_some_and(|role| role.methods.contains_key(method_name))
-            {
-                return true;
-            }
-            if let Some(parents) = registry.role_parents.get(base) {
-                stack.extend(parents.iter().cloned());
-            }
-        }
-        false
-    }
 
     /// Whether declaring `my <constraint> $x;` without an initializer is a
     /// compile error (`X::Syntax::Variable::MissingInitializer`). This differs
@@ -1325,7 +1161,7 @@ impl Interpreter {
         if smiley == Some(":D") && direct_smiley_counts {
             return true;
         }
-        if let Some(subset) = self.registry().subsets.get(base_constraint) {
+        if let Some(subset) = self.types.registry().subsets.get(base_constraint) {
             // In 6.e+, a subset of a definite type — or one whose predicate requires
             // a defined value — requires an initializer (subset's own declared
             // language version decides this, not the using scope's).
@@ -1357,7 +1193,7 @@ impl Interpreter {
         if let Some((target, _source)) = parse_coercion_type(base_constraint) {
             return self.is_definite_constraint(target);
         }
-        if let Some(subset) = self.registry().subsets.get(base_constraint) {
+        if let Some(subset) = self.types.registry().subsets.get(base_constraint) {
             if self.is_definite_constraint(&subset.base) {
                 return true;
             }
@@ -1501,7 +1337,7 @@ impl Interpreter {
             return true;
         }
         // Check user-defined classes
-        if self.has_class(base) {
+        if self.types.has_class(base) {
             return true;
         }
         // Check user-defined roles (including forward-declared stub roles, e.g.
@@ -1510,14 +1346,14 @@ impl Interpreter {
         // mutual-reference pattern (`role Foo {...}` then `role Bar { method
         // m(Foo $x) {...} }` then `role Foo does Bar {...}`) fails with
         // "Invalid typename 'Foo'".
-        if self.has_role(base) {
+        if self.types.has_role(base) {
             return true;
         }
         // An enum type name is a valid parameter/attribute constraint (and a valid
         // coercion target, `Join::Type(Str)`). `is_resolvable_type` is called with
         // the coercion already stripped to the base, so a qualified enum used as a
         // coercion target in a role-method param resolves here.
-        if self.has_enum_type(base) {
+        if self.types.has_enum_type(base) {
             return true;
         }
         // A `subset` name is a type name like any other, so it belongs in this
@@ -1533,7 +1369,7 @@ impl Interpreter {
         // `License::Software::Year` ([#7993]).
         //
         // [#7993]: https://github.com/tokuhirom/mutsu/issues/7993
-        if self.registry().subsets.contains_key(base) {
+        if self.types.registry().subsets.contains_key(base) {
             return true;
         }
         // A lexically-scoped `my class` / `my role` registers under a MANGLED
@@ -1662,7 +1498,7 @@ impl Interpreter {
                     if target != current
                         && crate::qualified::is_qualified_str(&target)
                         && {
-                            let reg = self.registry();
+                            let reg = self.types.registry();
                             reg.classes.contains_key(target.as_str())
                                 || reg.roles.contains_key(target.as_str())
                         } =>
@@ -1677,6 +1513,194 @@ impl Interpreter {
             }
         }
         None
+    }
+
+}
+
+/// Whether `resolved`, the target an `env` binding of `bare` points at, is
+/// that same declaration under its real storage name: the lexical mangling
+/// `bare\0<decl-id>` or a package-qualified `Pkg::bare`. Anything else is
+/// an unrelated value that merely lives under the same bare key (a scalar
+/// variable holding a type object).
+// Cost: O(len of the two names).
+fn alias_names_same_type(bare: &str, resolved: &str) -> bool {
+    let leaf = |name: &str| {
+        let unmangled = name.split('\u{0}').next().unwrap_or(name);
+        crate::qualified::last_segment(Symbol::intern(unmangled))
+            .as_str()
+            .to_string()
+    };
+    leaf(bare) == leaf(resolved)
+}
+
+impl crate::runtime::module_state::ModuleState {
+    pub(crate) fn set_attributes_pragma(&mut self, smiley: &str) {
+        // smiley is ":D", ":U", ":_", or empty
+        self.attributes_pragma = smiley.to_string();
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Is `name` a role TYPE (a user-declared role, an individual candidate's
+    /// declaration-site key, or one of the natively-modelled core roles)? A
+    /// role type object carries a `ParametricRoleGroupHOW` rather than a
+    /// `ClassHOW`, which is what decides `but` on a type object, `.HOW`
+    /// reporting, and Raku's type pretense.
+    pub(crate) fn is_role_type_name(&self, name: &str) -> bool {
+        self.has_role(name) || is_builtin_role_name(name)
+    }
+
+    /// True when `qualified` (built as `pkg::<name>`) is only reachable through
+    /// `pkg` because `pkg` was re-derived by splitting a compound declared name
+    /// — i.e. `pkg` is not a real lexical scope for it. The package the
+    /// compound name was declared in is one: `module Core { role A::Item }`
+    /// is reached from `Core` by its relative name `A::Item`. See
+    /// [`crate::runtime::Registry::compound_declared_types`].
+    // Cost: O(1), one hash probe.
+    fn compound_name_segment_is_not_a_scope(&self, qualified: &str, pkg: Symbol) -> bool {
+        self.registry()
+            .compound_declared_types
+            .get(qualified)
+            .is_some_and(|&enclosing| enclosing != pkg)
+    }
+
+    /// Whether `name` was declared with a compound name outside its own
+    /// parent prefix (see [`crate::runtime::Interpreter::note_compound_declared_type`]).
+    // Cost: O(1), one hash probe.
+    pub(crate) fn is_compound_declared_name(&self, name: &str) -> bool {
+        self.registry()
+            .compound_declared_types
+            .contains_key(name)
+    }
+
+    /// The scope a type lookup visits after `pkg` on its way outward: the
+    /// package `pkg` was really declared in when it was declared with a
+    /// compound name (`class Foo::Bar` at file scope is declared in GLOBAL,
+    /// not in `Foo`), else `pkg`'s parent prefix.
+    // Cost: O(1), one hash probe.
+    fn enclosing_lookup_scope(&self, pkg: crate::symbol::Symbol) -> Option<crate::symbol::Symbol> {
+        match self.registry().compound_declared_types.get(pkg.as_str()) {
+            Some(&enclosing) => Some(enclosing),
+            None => crate::qualified::package_parent(pkg),
+        }
+    }
+
+    /// Whether a user `subset` is registered under exactly `name`.
+    ///
+    /// The `is_empty` guard is the whole point: a `HashMap` probe hashes its
+    /// key before it can discover the map is empty, and the type-match fast
+    /// accepts ask this question two or three times per typed assignment while
+    /// the overwhelming majority of programs declare no `subset` at all. Same
+    /// answer, no hashing.
+    #[inline]
+    pub(crate) fn is_subset_type_name(&self, name: &str) -> bool {
+        let subsets = &self.registry().subsets;
+        !subsets.is_empty() && subsets.contains_key(name)
+    }
+
+    /// The storage key of the only lexical type (`Name\u{0}<decl-id>`) whose
+    /// source-facing name is `bare`, or `None` when there is none or several.
+    // Cost: O(k), k = the NUL-mangled keys carrying `bare`
+    // (`Registry::lexical_type_keys_for`).
+    pub(crate) fn unique_lexical_type_key(&self, bare: &str) -> Option<String> {
+        // The bare name plus its NUL: where the declaration id starts.
+        let prefix_len = bare.len() + 1;
+        let reg = self.registry();
+        let mut found: Option<&str> = None;
+        let keys = reg.lexical_type_keys_for(bare);
+        for key in keys.iter().filter(|key| {
+            !is_curried_lexical_key(key, prefix_len) && !is_mixin_lexical_key(key, prefix_len)
+        }) {
+            match found {
+                Some(prev) if prev != &**key => return None,
+                _ => found = Some(&**key),
+            }
+        }
+        found.map(str::to_string)
+    }
+
+    pub(crate) fn has_enum_type(&self, name: &str) -> bool {
+        self.registry().enum_types.contains_key(name)
+    }
+
+    /// The member `variant_name` of the registered enum `enum_name`, built from
+    /// the registry: what the member's own binding holds, for a reader the
+    /// binding is not visible to (a lexical package's enum read by a routine
+    /// of its module from another scope, #17720).
+    // Cost: O(v), v = the enum's members.
+    pub(crate) fn enum_variant_value(&self, enum_name: &str, variant_name: &str) -> Option<Value> {
+        let registry = self.registry();
+        let variants = registry.enum_types.get(enum_name)?;
+        let index = variants.iter().position(|(name, _)| name == variant_name)?;
+        let (name, value) = &variants[index];
+        Some(Value::enum_parts(
+            Symbol::intern(enum_name),
+            Symbol::intern(name),
+            value.clone(),
+            index,
+        ))
+    }
+
+    pub(crate) fn has_enum_variant(&self, enum_name: &str, variant_name: &str) -> bool {
+        self.registry()
+            .enum_types
+            .get(enum_name)
+            .is_some_and(|variants| variants.iter().any(|(k, _)| k == variant_name))
+    }
+
+    /// Whether any registered class / role / subset / enum is known by the given
+    /// short name — either exactly, or as the last `::`-segment of a qualified
+    /// name (`P::DecodeBuffer` matches short `DecodeBuffer`). Used to relax the
+    /// role-method parameter-type validation so an unqualified reference to a
+    /// sibling type declared in an enclosing package is not falsely rejected,
+    /// mirroring how the sub-registration pre-pass accepts any type declared in
+    /// the compilation unit. A genuinely-undeclared name matches nothing.
+    pub(crate) fn type_known_by_short_name(&self, short: &str) -> bool {
+        if short.is_empty() {
+            return false;
+        }
+        let reg = self.registry();
+        let matches = |key: &str| key == short || key.ends_with(&format!("::{short}"));
+        reg.classes.keys().any(|k| matches(k))
+            || reg.roles.keys().any(|k| matches(k))
+            || reg.subsets.keys().any(|k| matches(k))
+            || reg.enum_types.keys().any(|k| matches(k))
+    }
+
+    pub(crate) fn has_role(&self, name: &str) -> bool {
+        // An individual candidate's declaration-site key (`R\0<role-id>`, see
+        // `types/role_candidate.rs`) names the same role as its group.
+        self.registry().roles.contains_key(name) || self.role_candidate_group(name).is_some()
+    }
+
+    pub(crate) fn role_has_method(&self, role_name: &str, method_name: &str) -> bool {
+        self.registry()
+            .roles
+            .get(role_name)
+            .is_some_and(|r| r.methods.contains_key(method_name))
+    }
+
+    pub(crate) fn role_or_parent_has_method(&self, role_name: &str, method_name: &str) -> bool {
+        let registry = self.registry();
+        let mut stack = vec![role_name.to_string()];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(role) = stack.pop() {
+            let base = role.split_once('[').map_or(role.as_str(), |(base, _)| base);
+            if !seen.insert(base.to_string()) {
+                continue;
+            }
+            if registry
+                .roles
+                .get(base)
+                .is_some_and(|role| role.methods.contains_key(method_name))
+            {
+                return true;
+            }
+            if let Some(parents) = registry.role_parents.get(base) {
+                stack.extend(parents.iter().cloned());
+            }
+        }
+        false
     }
 
     /// Resolve the ultimate base type of a constraint, following subset chains.
@@ -1697,12 +1721,5 @@ impl Interpreter {
             }
         }
         current
-    }
-}
-
-impl crate::runtime::module_state::ModuleState {
-    pub(crate) fn set_attributes_pragma(&mut self, smiley: &str) {
-        // smiley is ":D", ":U", ":_", or empty
-        self.attributes_pragma = smiley.to_string();
     }
 }

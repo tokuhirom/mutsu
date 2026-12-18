@@ -21,13 +21,13 @@ impl Interpreter {
         if let ValueView::Package(class_name) = invocant.view() {
             let class_name = class_name.resolve();
             if self
-                .registry()
+                .types.registry()
                 .classes
                 .get(&class_name)
                 .is_some_and(|class_def| class_def.native_methods.contains(method_name))
             {
                 let owner = self
-                    .builtin_method_ancestors(&class_name)
+                    .types.builtin_method_ancestors(&class_name)
                     .into_iter()
                     .find(|ancestor| {
                         crate::builtins::method_introspection::native_method_declared(
@@ -87,7 +87,7 @@ impl Interpreter {
         let found = self.classhow_lookup_uncached(invocant, method_name, include_ancestor_submethods);
         // The lookup may itself register something (a punned role's class);
         // only an answer computed at the current generation is stored.
-        if self.registry().method_generation == self.caches.method_cache_generation {
+        if self.types.registry().method_generation == self.caches.method_cache_generation {
             self.caches.classhow_lookup_cache.insert(key, found.clone());
         }
         found
@@ -110,7 +110,7 @@ impl Interpreter {
                 .keys()
                 .filter_map(|key| key.strip_prefix("__mutsu_role__"))
             {
-                let Some(role) = self.role_def_for_mixin_role(mixins, role_name) else {
+                let Some(role) = self.types.role_def_for_mixin_role(mixins, role_name) else {
                     continue;
                 };
                 let Some(defs) = role.methods.get(method_name) else {
@@ -132,7 +132,7 @@ impl Interpreter {
             }
             // The type object of `Class.^mixin(R)` has a mixin class that owns
             // the role's attribute accessors, which `role.methods` lacks.
-            if let Some(mixin_class) = self.mixin_class_of_type_object(invocant)
+            if let Some(mixin_class) = self.types.mixin_class_of_type_object(invocant)
                 && let Some(found) = self.classhow_lookup_impl(
                     &Value::package(Symbol::intern(&mixin_class)),
                     method_name,
@@ -173,12 +173,12 @@ impl Interpreter {
         // stopping at the receiver's own class. Matches the `owner`-not-
         // `class_name` convention `classhow_lookup_all_candidates` below
         // already uses for an inherited method's declaring class.
-        let mro = self.class_mro(&class_name_str);
+        let mro = self.types.class_mro(&class_name_str);
         for (level, owner_sym) in mro.iter().enumerate() {
             let owner_str = owner_sym.as_str();
             let mut lone_proto = false;
             let defs_all: Vec<MethodDef> = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 let usable = registry
                     .user_method_overloads(owner_str, method_name)
                     // `.^lookup`/`.^find_method` never surface a private method by
@@ -278,7 +278,7 @@ impl Interpreter {
             // `Any.key` is not `Pair`'s `key` (#19815).
             if let Some(native_owner) = mro[..level]
                 .iter()
-                .find(|owner| Self::builtin_declares_method(owner.as_str(), method_name))
+                .find(|owner| crate::runtime::resolution_method_rank::builtin_declares_method(owner.as_str(), method_name))
             {
                 return Some(self.make_native_method_object(method_name, native_owner.as_str()));
             }
@@ -349,7 +349,7 @@ impl Interpreter {
             ));
         }
         // Check role methods
-        if let Some(role_def) = self.registry().roles.get(&class_name_str)
+        if let Some(role_def) = self.types.registry().roles.get(&class_name_str)
             && let Some(defs) = role_def.methods.get(method_name)
             && !defs.is_empty()
         {
@@ -368,7 +368,7 @@ impl Interpreter {
         // Check auto-generated accessor methods for public attributes (has $.x, has $.x is rw).
         // These are not stored in class_def.methods but are generated on-the-fly.
         // ClassAttributeDef fields: name, is_public, default, is_rw, is_required, sigil, where_constraint
-        if let Some(class_def) = self.registry().classes.get(&class_name_str) {
+        if let Some(class_def) = self.types.registry().classes.get(&class_name_str) {
             for attr in &class_def.attributes {
                 let (attr_name, is_public, is_rw) = (&attr.name, attr.is_public, attr.is_rw);
                 if is_public && attr_name == method_name {
@@ -395,7 +395,7 @@ impl Interpreter {
         // dedicated write path (`set_class_level_attr`), not by the
         // accessor's own `rw`-ness, matching real Raku (`.^lookup('counter')
         // .rw` is also `False`).
-        if self.has_class_level_attr(&class_name_str, method_name) {
+        if self.types.has_class_level_attr(&class_name_str, method_name) {
             return Some(self.accessor_method_object(
                 method_name,
                 &class_name_str,
@@ -418,7 +418,7 @@ impl Interpreter {
             let token_key = crate::qualified::qualified_text(owner_str, method_name)
                 .as_str()
                 .to_string();
-            if let Some(defs) = self.routines().token_defs.get(&Symbol::intern(&token_key))
+            if let Some(defs) = self.types.routines().token_defs.get(&Symbol::intern(&token_key))
                 && let Some(first) = defs.first()
             {
                 // `Code.line`/`Code.file`: report the first-declared
@@ -442,7 +442,7 @@ impl Interpreter {
             // A `proto token p {*}` has no `token_defs` entry of its own (only
             // its `:sym<..>` candidates do), but it is still a method of the
             // grammar that `.wrap` can target.
-            if self.routines().proto_tokens.contains(&token_key) {
+            if self.types.routines().proto_tokens.contains(&token_key) {
                 return Some(self.make_native_method_object_ex_loc(
                     method_name,
                     owner_str,
@@ -456,7 +456,7 @@ impl Interpreter {
         // Check built-in type methods — return a native Method Instance
         // (`__mutsu_method_callable` carries the Routine marker the runtime
         // dispatches when called).
-        if self.is_builtin_type_method(&class_name_str, method_name) {
+        if self.types.is_builtin_type_method(&class_name_str, method_name) {
             // The method belongs to the built-in ancestor that implements it
             // (`class H is Hash`: `Hash`'s `AT-KEY`): calling the Method
             // object on an `H` must not look the name up on `H` again, where a
@@ -466,7 +466,7 @@ impl Interpreter {
             {
                 // A method a built-in type inherits belongs to the ancestor
                 // that declares it (`Array`'s `pick` is `List`'s).
-                self.builtin_method_ancestors(&class_name_str)
+                self.types.builtin_method_ancestors(&class_name_str)
                     .into_iter()
                     .find(|level| {
                         crate::builtin_types::catalog::builtin_type_info(level).is_some()
@@ -477,7 +477,7 @@ impl Interpreter {
                     })
                     .unwrap_or(class_name_str)
             } else {
-                self.builtin_method_ancestors(&class_name_str)
+                self.types.builtin_method_ancestors(&class_name_str)
                     .into_iter()
                     .find(|level| {
                         crate::builtins::method_introspection::native_method_declared(
@@ -532,7 +532,7 @@ impl Interpreter {
         // §9.226), so `class CI is Int {}` has none. See
         // `types::native_backed_class` and #8856.
         if method_name == "COERCE"
-            && let Some(builtin) = self.native_scalar_backing_parent(&class_name_str)
+            && let Some(builtin) = self.types.native_scalar_backing_parent(&class_name_str)
             && crate::builtins::method_table::owner_declares(builtin, crate::sym!("COERCE"))
         {
             return Some(Value::routine_parts(
@@ -621,8 +621,8 @@ impl Interpreter {
             crate::value::signature::make_signature_value(
                 crate::value::signature::param_defs_to_sig_info(
                     &[
-                        Self::make_invocant_param(&format!("{owner}:D")),
-                        Self::implicit_named_slurpy_param(),
+                        make_invocant_param(&format!("{owner}:D")),
+                        implicit_named_slurpy_param(),
                     ],
                     None,
                 ),
@@ -637,132 +637,9 @@ impl Interpreter {
         Value::make_instance(class_name, attrs)
     }
 
-    /// The callable of `def` that runs its compiled body, when it has one that
-    /// can run on its own: a method that carries its compiled chunk and nests
-    /// no subs runs as bytecode, like a declared routine, instead of
-    /// recompiling the AST through the tree-walk carrier at every call
-    /// (#14572). `env` is what the callable closes over and `param_defs` the
-    /// signature including the invocant.
-    // Cost: O(1).
-    pub(super) fn method_def_compiled_callable(
-        owner: &str,
-        name: &str,
-        def: &MethodDef,
-        param_defs: &[crate::ast::ParamDef],
-        env: &crate::env::Env,
-    ) -> Option<Value> {
-        let code = def.compiled_code.as_ref()?;
-        // A def with no table of nested subs has none: both compile paths
-        // record the table only when it is non-empty.
-        let fns = def.compiled_fns.clone().unwrap_or_default();
-        Some(Value::make_sub_compiled_in(
-            (Symbol::intern(owner), Symbol::intern(name)),
-            (def.params.clone(), param_defs.to_vec(), (*def.body).clone()),
-            def.is_rw,
-            env.clone(),
-            (code.clone(), fns),
-        ))
-    }
 
-    /// Build the callable `Sub` value for a single (non-dispatcher) method
-    /// candidate -- shared by `.^lookup`/`.^find_method`
-    /// (`classhow_lookup_impl`) and the Method `Instance` object's
-    /// `__mutsu_method_callable` payload (`make_method_object_with_owner`),
-    /// so invoking either shape runs the exact same body/params/env. This is
-    /// the ADR-0019 Phase F box F1 Sub-vs-Instance unification: the Instance
-    /// carries introspection attributes generically, while this attached Sub
-    /// is what `CALL-ME` actually runs.
-    pub(super) fn method_def_callable(owner: &str, name: &str, def: &MethodDef) -> Value {
-        let has_explicit_invocant = def
-            .param_defs
-            .iter()
-            .any(|pd| pd.is_invocant);
-        let mut full_param_defs = Vec::with_capacity(def.param_defs.len() + 1);
-        if !has_explicit_invocant {
-            full_param_defs.push(Self::make_invocant_param(owner));
-        }
-        full_param_defs.extend(def.param_defs.iter().cloned());
-        let mut env = crate::env::Env::new();
-        let callable_type = if def.is_submethod {
-            "Submethod"
-        } else {
-            "Method"
-        };
-        env.insert(
-            "__mutsu_callable_type".to_string(),
-            Value::str_from(callable_type),
-        );
-        if let Some(rt) = &def.return_type {
-            env.insert("__mutsu_return_type".to_string(), Value::str(rt.clone()));
-        }
-        let sub = match Self::method_def_compiled_callable(owner, name, def, &full_param_defs, &env) {
-            Some(sub) => sub,
-            None => Value::make_sub(
-                Symbol::intern(owner),
-                Symbol::intern(name),
-                def.params.clone(),
-                full_param_defs,
-                (*def.body).clone(),
-                def.is_rw,
-                env,
-            ),
-        };
-        // The Method object carries its declaration's cell (ADR-21055 M1):
-        // a `.wrap` of it edits that cell, and a direct call runs its chain.
-        match sub.view() {
-            crate::value::ValueView::Sub(data) => {
-                let mut data = (**data).clone();
-                data.routine_cell = def.routine_cell.clone();
-                Value::sub_value(crate::gc::Gc::new(data))
-            }
-            _ => sub,
-        }
-    }
 
-    /// The implicit `*%_` every method carries.
-    pub(super) fn implicit_named_slurpy_param() -> crate::ast::ParamDef {
-        crate::ast::ParamDef {
-            name: "%_".to_string(),
-            multi_invocant: true,
-            slurpy: true,
-            is_invocant: false,
-            type_constraint: None,
-            ..Self::make_invocant_param("")
-        }
-    }
 
-    pub(super) fn make_invocant_param(class_name: &str) -> crate::ast::ParamDef {
-        crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
-            implicit_invocant: Default::default(),
-            does_target: Default::default(),
-            target: Default::default(),
-            type_capture: None,
-            type_capture_smiley: None,
-            name: String::new(),
-            default: None,
-            multi_invocant: true,
-            required: false,
-            named: false,
-            named_alias: false,
-            slurpy: false,
-            double_slurpy: false,
-            onearg: false,
-            sigilless: false,
-            type_constraint: Some(class_name.to_string()),
-            literal_value: None,
-            sub_signature: None,
-            where_constraint: None,
-            is_invocant: true,
-            traits: Vec::new(),
-            optional_marker: false,
-            outer_sub_signature: None,
-            code_signature: None,
-            shape_constraints: None,
-            block_param: false,
-            code: Default::default(),
-            trait_args: Vec::new(),
-        }
-    }
 
     /// Return all multi method candidates for a class method as Sub values.
     ///
@@ -789,7 +666,7 @@ impl Interpreter {
     ) -> Vec<Value> {
         // No user-code re-entry below (pure Value construction), so a let-bound
         // guard is safe.
-        let registry = self.registry();
+        let registry = self.types.registry();
 
         let class_method_is_multi = |cls: &str| -> bool {
             registry
@@ -860,63 +737,7 @@ impl Interpreter {
         out
     }
 
-    /// Check if a method name belongs to a built-in type (Str, Int, etc.)
-    /// by checking the builtin method rows of the type and its ancestors.
-    ///
-    /// A name probe per ancestor, never a materialized `Method` object: this
-    /// runs on call paths (invoking a native method object), and building
-    /// every row's `Method` (each with its own `Signature`) per check cost
-    /// ~48 kB per call (#12981).
-    // Cost: O(d * m), d = ancestors, m = MRO length of a catalog ancestor
-    // (`builtin_method_ancestors`); each row probe is O(1).
-    pub(crate) fn is_builtin_type_method(&self, type_name: &str, method_name: &str) -> bool {
-        let ancestors = self.builtin_method_ancestors(type_name);
-        let registry = self.registry();
-        ancestors
-            .iter()
-            .any(|tn| registry.declares_builtin_method(tn, method_name))
-    }
 
-    /// The ancestors whose builtin method rows `type_name` inherits, in MRO
-    /// order -- the chain `.^mro` reports (ADR-0051, #10132). The registry's
-    /// cached MRO of a bootstrap class can stop at the class itself
-    /// (`Promise` caches `[Promise]`), and a registered class whose MRO is not
-    /// computed yet has none at all, so this walks the parents, splices in
-    /// the builtin type catalog's chain for every catalog type it meets, and
-    /// ends in `Any`/`Mu` like `classhow_mro_names`. It never guesses `Cool`:
-    /// a class is `Cool` only when that chain says so. `Pair`'s real MRO is
-    /// `[Pair, Any, Mu]`, and probing `Cool`'s rows for it made
-    /// `Pair.^can($any_cool_coercion_method)` a false positive (ADR-0019
-    /// Phase F box F3 step 2, `t/native-int-coerce-methods-are-cool-only.t`'s
-    /// "Pair cannot int8" pin).
-    // Cost: O(d * m), d = ancestors, m = MRO length of a catalog ancestor.
-    pub(crate) fn builtin_method_ancestors(&self, type_name: &str) -> Vec<String> {
-        use crate::builtin_types::catalog::builtin_type_info;
-        let own: Vec<String> = match builtin_type_info(type_name) {
-            Some(info) => info.mro.iter().map(|s| s.to_string()).collect(),
-            None => self.mro_readonly(type_name),
-        };
-        let mut chain: Vec<String> = Vec::with_capacity(own.len() + 2);
-        for name in own {
-            let catalog = builtin_type_info(&name);
-            if !chain.contains(&name) {
-                chain.push(name);
-            }
-            for ancestor in catalog.map_or(&[][..], |info| info.mro) {
-                if !chain.iter().any(|n| n == ancestor) {
-                    chain.push(ancestor.to_string());
-                }
-            }
-        }
-        if !chain.iter().any(|n| n == "Mu") {
-            for tail in ["Any", "Mu"] {
-                if !chain.iter().any(|n| n == tail) {
-                    chain.push(tail.to_string());
-                }
-            }
-        }
-        chain
-    }
 
     pub(crate) fn classhow_find_method(
         &mut self,
@@ -996,3 +817,189 @@ impl Interpreter {
     }
 }
 
+/// The callable of `def` that runs its compiled body, when it has one that
+/// can run on its own: a method that carries its compiled chunk and nests
+/// no subs runs as bytecode, like a declared routine, instead of
+/// recompiling the AST through the tree-walk carrier at every call
+/// (#14572). `env` is what the callable closes over and `param_defs` the
+/// signature including the invocant.
+// Cost: O(1).
+pub(super) fn method_def_compiled_callable(
+    owner: &str,
+    name: &str,
+    def: &MethodDef,
+    param_defs: &[crate::ast::ParamDef],
+    env: &crate::env::Env,
+) -> Option<Value> {
+    let code = def.compiled_code.as_ref()?;
+    // A def with no table of nested subs has none: both compile paths
+    // record the table only when it is non-empty.
+    let fns = def.compiled_fns.clone().unwrap_or_default();
+    Some(Value::make_sub_compiled_in(
+        (Symbol::intern(owner), Symbol::intern(name)),
+        (def.params.clone(), param_defs.to_vec(), (*def.body).clone()),
+        def.is_rw,
+        env.clone(),
+        (code.clone(), fns),
+    ))
+}
+
+/// Build the callable `Sub` value for a single (non-dispatcher) method
+/// candidate -- shared by `.^lookup`/`.^find_method`
+/// (`classhow_lookup_impl`) and the Method `Instance` object's
+/// `__mutsu_method_callable` payload (`make_method_object_with_owner`),
+/// so invoking either shape runs the exact same body/params/env. This is
+/// the ADR-0019 Phase F box F1 Sub-vs-Instance unification: the Instance
+/// carries introspection attributes generically, while this attached Sub
+/// is what `CALL-ME` actually runs.
+pub(super) fn method_def_callable(owner: &str, name: &str, def: &MethodDef) -> Value {
+    let has_explicit_invocant = def
+        .param_defs
+        .iter()
+        .any(|pd| pd.is_invocant);
+    let mut full_param_defs = Vec::with_capacity(def.param_defs.len() + 1);
+    if !has_explicit_invocant {
+        full_param_defs.push(make_invocant_param(owner));
+    }
+    full_param_defs.extend(def.param_defs.iter().cloned());
+    let mut env = crate::env::Env::new();
+    let callable_type = if def.is_submethod {
+        "Submethod"
+    } else {
+        "Method"
+    };
+    env.insert(
+        "__mutsu_callable_type".to_string(),
+        Value::str_from(callable_type),
+    );
+    if let Some(rt) = &def.return_type {
+        env.insert("__mutsu_return_type".to_string(), Value::str(rt.clone()));
+    }
+    let sub = match method_def_compiled_callable(owner, name, def, &full_param_defs, &env) {
+        Some(sub) => sub,
+        None => Value::make_sub(
+            Symbol::intern(owner),
+            Symbol::intern(name),
+            def.params.clone(),
+            full_param_defs,
+            (*def.body).clone(),
+            def.is_rw,
+            env,
+        ),
+    };
+    // The Method object carries its declaration's cell (ADR-21055 M1):
+    // a `.wrap` of it edits that cell, and a direct call runs its chain.
+    match sub.view() {
+        crate::value::ValueView::Sub(data) => {
+            let mut data = (**data).clone();
+            data.routine_cell = def.routine_cell.clone();
+            Value::sub_value(crate::gc::Gc::new(data))
+        }
+        _ => sub,
+    }
+}
+
+/// The implicit `*%_` every method carries.
+pub(super) fn implicit_named_slurpy_param() -> crate::ast::ParamDef {
+    crate::ast::ParamDef {
+        name: "%_".to_string(),
+        multi_invocant: true,
+        slurpy: true,
+        is_invocant: false,
+        type_constraint: None,
+        ..make_invocant_param("")
+    }
+}
+
+pub(super) fn make_invocant_param(class_name: &str) -> crate::ast::ParamDef {
+    crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
+        implicit_invocant: Default::default(),
+        does_target: Default::default(),
+        target: Default::default(),
+        type_capture: None,
+        type_capture_smiley: None,
+        name: String::new(),
+        default: None,
+        multi_invocant: true,
+        required: false,
+        named: false,
+        named_alias: false,
+        slurpy: false,
+        double_slurpy: false,
+        onearg: false,
+        sigilless: false,
+        type_constraint: Some(class_name.to_string()),
+        literal_value: None,
+        sub_signature: None,
+        where_constraint: None,
+        is_invocant: true,
+        traits: Vec::new(),
+        optional_marker: false,
+        outer_sub_signature: None,
+        code_signature: None,
+        shape_constraints: None,
+        block_param: false,
+        code: Default::default(),
+        trait_args: Vec::new(),
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Check if a method name belongs to a built-in type (Str, Int, etc.)
+    /// by checking the builtin method rows of the type and its ancestors.
+    ///
+    /// A name probe per ancestor, never a materialized `Method` object: this
+    /// runs on call paths (invoking a native method object), and building
+    /// every row's `Method` (each with its own `Signature`) per check cost
+    /// ~48 kB per call (#12981).
+    // Cost: O(d * m), d = ancestors, m = MRO length of a catalog ancestor
+    // (`builtin_method_ancestors`); each row probe is O(1).
+    pub(crate) fn is_builtin_type_method(&self, type_name: &str, method_name: &str) -> bool {
+        let ancestors = self.builtin_method_ancestors(type_name);
+        let registry = self.registry();
+        ancestors
+            .iter()
+            .any(|tn| registry.declares_builtin_method(tn, method_name))
+    }
+
+    /// The ancestors whose builtin method rows `type_name` inherits, in MRO
+    /// order -- the chain `.^mro` reports (ADR-0051, #10132). The registry's
+    /// cached MRO of a bootstrap class can stop at the class itself
+    /// (`Promise` caches `[Promise]`), and a registered class whose MRO is not
+    /// computed yet has none at all, so this walks the parents, splices in
+    /// the builtin type catalog's chain for every catalog type it meets, and
+    /// ends in `Any`/`Mu` like `classhow_mro_names`. It never guesses `Cool`:
+    /// a class is `Cool` only when that chain says so. `Pair`'s real MRO is
+    /// `[Pair, Any, Mu]`, and probing `Cool`'s rows for it made
+    /// `Pair.^can($any_cool_coercion_method)` a false positive (ADR-0019
+    /// Phase F box F3 step 2, `t/native-int-coerce-methods-are-cool-only.t`'s
+    /// "Pair cannot int8" pin).
+    // Cost: O(d * m), d = ancestors, m = MRO length of a catalog ancestor.
+    pub(crate) fn builtin_method_ancestors(&self, type_name: &str) -> Vec<String> {
+        use crate::builtin_types::catalog::builtin_type_info;
+        let own: Vec<String> = match builtin_type_info(type_name) {
+            Some(info) => info.mro.iter().map(|s| s.to_string()).collect(),
+            None => self.mro_readonly(type_name),
+        };
+        let mut chain: Vec<String> = Vec::with_capacity(own.len() + 2);
+        for name in own {
+            let catalog = builtin_type_info(&name);
+            if !chain.contains(&name) {
+                chain.push(name);
+            }
+            for ancestor in catalog.map_or(&[][..], |info| info.mro) {
+                if !chain.iter().any(|n| n == ancestor) {
+                    chain.push(ancestor.to_string());
+                }
+            }
+        }
+        if !chain.iter().any(|n| n == "Mu") {
+            for tail in ["Any", "Mu"] {
+                if !chain.iter().any(|n| n == tail) {
+                    chain.push(tail.to_string());
+                }
+            }
+        }
+        chain
+    }
+}

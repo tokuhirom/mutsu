@@ -17,7 +17,7 @@ impl Interpreter {
         // `CompiledFunction::source_file_sym` interns the declaring path ONCE
         // per routine. Going through the `&str` form re-hashed the whole path
         // (often 60+ bytes) on every named call (#7736).
-        let unit = self.unit_of_source_sym(cf.source_file_sym());
+        let unit = self.io.unit_of_source_sym(cf.source_file_sym());
         std::mem::replace(&mut self.current_unit, unit)
     }
 
@@ -205,16 +205,6 @@ impl Interpreter {
         }
     }
 
-    /// The `is default(...)` of the container `slot` aliases, when `slot`
-    /// holds a shared cell that carries one.
-    // Cost: O(1).
-    pub(crate) fn container_cell_default(slot: &Value) -> Option<Value> {
-        match slot.view() {
-            ValueView::ContainerRef(cell) => cell.default_value(),
-            _ => None,
-        }
-    }
-
     /// What a `Nil` stored through `cell` resets to: the container's own
     /// `is default`, else its `of` type object, else `Any` -- rakudo's
     /// `$!descriptor`, which belongs to the container whichever name (a sigilless
@@ -261,7 +251,7 @@ impl Interpreter {
         let first = code
             .alias_sym(idx)
             .and_then(|sym| self.env().get_sym(sym))
-            .and_then(Self::alias_target_name)?;
+            .and_then(alias_target_name)?;
         self.sigilless_alias_root_nil_decay(first)
     }
 
@@ -275,16 +265,8 @@ impl Interpreter {
         let first = self
             .env()
             .get_sym(runtime::sigilless_alias_key(name))
-            .and_then(Self::alias_target_name)?;
+            .and_then(alias_target_name)?;
         self.sigilless_alias_root_nil_decay(first)
-    }
-
-    // Cost: O(1).
-    fn alias_target_name(v: &Value) -> Option<String> {
-        match v.view() {
-            ValueView::Str(name) => Some(name.to_string()),
-            _ => None,
-        }
     }
 
     /// Follow the sigilless alias chain from `first` to its root and decay a
@@ -298,7 +280,7 @@ impl Interpreter {
             match self
                 .env()
                 .get_sym(runtime::sigilless_alias_key(&root))
-                .and_then(Self::alias_target_name)
+                .and_then(alias_target_name)
             {
                 Some(next) => root = next,
                 None => break,
@@ -422,23 +404,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Slice 2a: clear the aggregate held inside a shared `ContainerRef` cell
-    /// (`undefine @ary` where `my $r = @ary` promoted `@ary` to a cell). Uses
-    /// `Arc::make_mut` so a copy taken out of the cell (`my @copy = @ary`) is
-    /// detached rather than emptied; every alias of the cell observes the clear.
-    pub(super) fn clear_aggregate_cell(cell: &crate::gc::Gc<crate::value::ContainerCell>) {
-        let mut guard = cell.lock().unwrap();
-        if (*guard)
-            .with_array_mut(|arc, _| crate::gc::Gc::make_mut(arc).clear_items())
-            .is_none()
-            && (*guard)
-                .with_hash_mut(|arc| crate::gc::Gc::make_mut(arc).map.clear())
-                .is_none()
-        {
-            *guard = Value::NIL;
-        }
-    }
-
     /// Build a Backtrace Value from a pre-formatted backtrace string.
     /// Parses the string lines to extract frame info (best-effort).
     /// `is_runtime` stamps the result — see
@@ -532,6 +497,41 @@ impl Interpreter {
         let mut err = RuntimeError::controlflow_return(true);
         self.attach_backtrace_to_error(&mut err);
         err
+    }
+}
+
+/// The `is default(...)` of the container `slot` aliases, when `slot`
+/// holds a shared cell that carries one.
+// Cost: O(1).
+pub(crate) fn container_cell_default(slot: &Value) -> Option<Value> {
+    match slot.view() {
+        ValueView::ContainerRef(cell) => cell.default_value(),
+        _ => None,
+    }
+}
+
+// Cost: O(1).
+fn alias_target_name(v: &Value) -> Option<String> {
+    match v.view() {
+        ValueView::Str(name) => Some(name.to_string()),
+        _ => None,
+    }
+}
+
+/// Slice 2a: clear the aggregate held inside a shared `ContainerRef` cell
+/// (`undefine @ary` where `my $r = @ary` promoted `@ary` to a cell). Uses
+/// `Arc::make_mut` so a copy taken out of the cell (`my @copy = @ary`) is
+/// detached rather than emptied; every alias of the cell observes the clear.
+pub(super) fn clear_aggregate_cell(cell: &crate::gc::Gc<crate::value::ContainerCell>) {
+    let mut guard = cell.lock().unwrap();
+    if (*guard)
+        .with_array_mut(|arc, _| crate::gc::Gc::make_mut(arc).clear_items())
+        .is_none()
+        && (*guard)
+            .with_hash_mut(|arc| crate::gc::Gc::make_mut(arc).map.clear())
+            .is_none()
+    {
+        *guard = Value::NIL;
     }
 }
 

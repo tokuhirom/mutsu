@@ -192,7 +192,7 @@ fn str_coerce(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> A
     }
     // A class's own `COERCE` wins: the call goes on to it (the late walk runs
     // ahead of the user method resolution that answers it).
-    if i.class_has_user_method(&class_name, "COERCE") {
+    if i.types.class_has_user_method(&class_name, "COERCE") {
         return None;
     }
     i.coerce_into_builtin_inheriting_class(&class_name, value)

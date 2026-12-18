@@ -16,88 +16,12 @@ pub(super) type SplitPhasers<'a> = (
 );
 
 impl Interpreter {
-    // Cost: O(n) to scan, n = statements; the body is only copied when a
-    // phaser is split off.
-    /// Whether `stmt` is a block phaser [`Self::split_block_phasers`] takes
-    /// out of the body.
-    fn splits_off(stmt: &Stmt) -> bool {
-        matches!(
-            stmt,
-            Stmt::Phaser {
-                kind: PhaserKind::Pre
-                    | PhaserKind::Enter
-                    | PhaserKind::Post
-                    | PhaserKind::Leave
-                    | PhaserKind::Keep
-                    | PhaserKind::Undo,
-                ..
-            }
-        )
-    }
 
-    /// Lift the exit phasers (`LEAVE`/`KEEP`/`UNDO`) of a variable's `will`
-    /// traits out of their [`Stmt::WillGroup`] so
-    /// [`Self::split_block_phasers`] runs them with the unit's other exit
-    /// phasers. They go to the FRONT of the list, in source order: the split
-    /// queues phasers from the back, so the front ones run last and the
-    /// traits run after every `LEAVE { }` block, each group last declared
-    /// first (measured against rakudo 2026.09, which runs all the blocks
-    /// first, then the variables' traits). The declaration itself stays where
-    /// it was. A list with no such block comes back unchanged.
-    // Cost: O(n), n = top-level statements plus those of each such block.
-    pub(super) fn lift_will_exit_phasers(stmts: Vec<Stmt>) -> Vec<Stmt> {
-        let holds_exit = |stmt: &Stmt| {
-            matches!(stmt, Stmt::WillGroup(inner) if crate::ast::var_will::has_exit(inner))
-        };
-        if !stmts.iter().any(holds_exit) {
-            return stmts;
-        }
-        let mut lifted = Vec::new();
-        let mut out = Vec::with_capacity(stmts.len());
-        for stmt in stmts {
-            match stmt {
-                Stmt::WillGroup(inner) if crate::ast::var_will::has_exit(&inner) => {
-                    let (exits, rest) = crate::ast::var_will::partition_exits(inner);
-                    lifted.extend(exits);
-                    out.push(Stmt::WillGroup(rest));
-                }
-                other => out.push(other),
-            }
-        }
-        lifted.extend(out);
-        lifted
-    }
 
-    /// Whether [`Self::split_block_phasers`] would split anything off `stmts`.
-    // Cost: O(n), n = top-level statements.
-    pub(super) fn block_has_split_phasers(stmts: &[Stmt]) -> bool {
-        stmts.iter().any(Self::splits_off)
-    }
 
-    /// Move the bare top-level `our` declarations (`our @log;`, no initializer)
-    /// out of `body`, in source order, so they can run ahead of the block's
-    /// ENTER phasers. rakudo installs an `our` symbol when the unit is
-    /// compiled, so an ENTER sees the same package container the later
-    /// declaration (which only re-loads it) gives the body.
-    // Cost: O(n), n = top-level statements.
-    pub(crate) fn take_bare_our_decls(body: &mut Vec<Stmt>) -> Vec<Stmt> {
-        let is_bare_our = |stmt: &Stmt| {
-            matches!(
-                stmt,
-                Stmt::VarDecl { is_our: true, expr, has_initializer: false, .. }
-                    if crate::compiler::Compiler::is_synthesized_decl_default(expr)
-            )
-        };
-        if !body.iter().any(is_bare_our) {
-            return Vec::new();
-        }
-        let (decls, rest) = std::mem::take(body).into_iter().partition(is_bare_our);
-        *body = rest;
-        decls
-    }
 
     pub(super) fn split_block_phasers<'a>(&self, stmts: &'a [Stmt]) -> SplitPhasers<'a> {
-        if !Self::block_has_split_phasers(stmts) {
+        if !block_has_split_phasers(stmts) {
             return (
                 Vec::new(),
                 Vec::new(),
@@ -154,22 +78,6 @@ impl Interpreter {
         )
     }
 
-    /// Unwrap a phaser statement as `split_block_phasers` hands it back: the
-    /// body to evaluate, plus a `PRE`/`POST` phaser's verbatim condition source
-    /// text (the empty string when there is none — an old AST, or a body that
-    /// arrived as a bare `Stmt::Block`).
-    pub(super) fn phaser_body_and_condition(stmt: &Stmt) -> (&[Stmt], &str) {
-        match stmt {
-            Stmt::Phaser {
-                body, condition, ..
-            } => (
-                body,
-                condition.as_ref().map(Symbol::as_str).unwrap_or_default(),
-            ),
-            Stmt::Block(body) => (body, ""),
-            other => (std::slice::from_ref(other), ""),
-        }
-    }
 
     /// A `^lookup`/`^find_method`/`.can` result for a *multi* method is a
     /// dispatcher-shaped Sub: its env carries `__mutsu_lookup_class` /
@@ -411,13 +319,13 @@ impl Interpreter {
         // (Red's CHECK-built templates calling an imported `infix:<lt>`), so
         // they are handed to the winner again.
         let arg_sources = self.dispatch.take_pending_call_arg_sources_shared();
-        self.set_pending_call_arg_sources_shared(arg_sources.clone());
+        self.dispatch.set_pending_call_arg_sources_shared(arg_sources.clone());
         if let Some((candidate, remaining, key_decided)) = self.pick_captured_multi_candidate(
             family_name.unwrap_or(""),
             candidates,
             &call_args,
         )? {
-            self.set_pending_call_arg_sources_shared(arg_sources.clone());
+            self.dispatch.set_pending_call_arg_sources_shared(arg_sources.clone());
             // An imported increment candidate joins the native increment's
             // core candidates and takes the call only when it out-ranks them,
             // as a registry candidate does (ADR-8751 stage 2).
@@ -452,7 +360,7 @@ impl Interpreter {
                 && cand_data.param_defs.iter().any(|pd| pd.slurpy)
             {
                 let candidate = self.caches.bind_family_dispatcher(candidate, family_name, func);
-                self.set_pending_call_arg_sources_shared(arg_sources);
+                self.dispatch.set_pending_call_arg_sources_shared(arg_sources);
                 return self.call_sub_value(candidate, call_args);
             }
         }
@@ -485,7 +393,7 @@ impl Interpreter {
         }
         if let Some(candidate) = candidates.first() {
             let candidate = self.caches.bind_family_dispatcher(candidate, family_name, func);
-            self.set_pending_call_arg_sources_shared(arg_sources);
+            self.dispatch.set_pending_call_arg_sources_shared(arg_sources);
             return self.call_sub_value(candidate, call_args);
         }
         Err(self.multi_no_match_error(family_name.unwrap_or(""), &call_args))
@@ -526,7 +434,7 @@ impl Interpreter {
                 .lexical_operator_candidate_defs
                 .get(&data.id)
                 .cloned()
-                .or_else(|| Some(Self::definition_of_captured_candidate(&data)))
+                .or_else(|| Some(definition_of_captured_candidate(&data)))
         {
             // Rank the operands as the values they hold: a `WrapVarRef`-tagged
             // variable operand (`@l ⊆ @r` compiled as an `InfixFunc`) is not
@@ -545,44 +453,6 @@ impl Interpreter {
             .map(Some)
     }
 
-    /// A definition standing for a captured candidate, for ranking it against the
-    /// core candidate set: a family a `sub EXPORT` hook handed out
-    /// (`Map.new(M::EXPORT::DEFAULT.WHO.pairs)`) holds the candidates as values,
-    /// and only their signature takes part in the ranking.
-    // Cost: O(p), p = the candidate's parameters.
-    fn definition_of_captured_candidate(data: &crate::value::SubData) -> Arc<FunctionDef> {
-        Arc::new(FunctionDef {
-            is_cached: false,
-            package: data.package,
-            name: data.name,
-            params: data.params.clone(),
-            param_defs: data.param_defs.clone(),
-            body: Vec::new(),
-            is_test_assertion: false,
-            is_hidden_from_backtrace: false,
-            is_implementation_detail: false,
-            is_rw: data.is_rw,
-            is_raw: data.is_raw,
-            declarator: crate::ast::RoutineDeclarator::Sub,
-            empty_sig: false,
-            is_stub: false,
-            return_type: None,
-            is_default: false,
-            deprecated_message: None,
-            op_prec: None,
-            source_file: None,
-            source_line: None,
-            decl_order: 0,
-            scope_depth: 0,
-            parse_order: None,
-            compiled: Default::default(),
-            dispatchee_host: Default::default(),
-            body_fp_cache: std::sync::OnceLock::new(),
-            captured_readonly_host: Default::default(),
-            body_facts_cache: std::sync::OnceLock::new(),
-            routine_host: Default::default(),
-        })
-    }
 
     /// The built-in operator `name` (`infix:<+>`, `prefix:<->`) itself,
     /// without the user candidates a by-name call would also consider: the
@@ -655,7 +525,7 @@ impl Interpreter {
     }
 
     /// The `{*}` of a proto a captured-candidate dispatcher ran
-    /// ([`Self::push_proto_dispatch_frame_over`]): `args` go to that
+    /// ([`crate::runtime::dispatch_state::DispatchState::push_proto_dispatch_frame_over`]): `args` go to that
     /// dispatcher's own candidates (ADR-8751 stage 2).
     // Cost: O(c * p), as [`Self::call_captured_candidates`].
     pub(crate) fn call_proto_frame_dispatcher(
@@ -801,14 +671,14 @@ impl Interpreter {
             // type's ancestors, so it only runs for a package that is a core
             // type at all.
             if !args.is_empty()
-                && !self.has_class(&package.resolve())
+                && !self.types.has_class(&package.resolve())
                 && crate::builtin_types::catalog::builtin_type_info(&package.resolve()).is_some()
             {
                 let pkg = package.resolve();
                 let method = name.resolve();
                 // A method of a core type with no catalog row (`Match.pos`,
                 // `.from`, `.orig`) still dispatches on an invocant of that type.
-                if self.is_builtin_type_method(&pkg, &method)
+                if self.types.is_builtin_type_method(&pkg, &method)
                     || self.type_matches_value(&pkg, &args[0])
                 {
                     let mut args = args;
@@ -859,7 +729,7 @@ impl Interpreter {
             let pkg = package.resolve();
             if !args.is_empty()
                 && !crate::qualified::is_global_package(crate::qualified::known_symbol(&pkg))
-                && self.has_class(&pkg)
+                && self.types.has_class(&pkg)
             {
                 let invocant = args[0].clone();
                 let method_args = args[1..].to_vec();
@@ -924,7 +794,7 @@ impl Interpreter {
                         &parse_args,
                         cp_position,
                     )?;
-                    return Ok(Self::token_wrap_result_or_failure(
+                    return Ok(crate::runtime::regex::regex_token_method::token_wrap_result_or_failure(
                         &pkg,
                         args.first(),
                         parsed,
@@ -933,7 +803,7 @@ impl Interpreter {
                 let Some(cursor) = args.first() else {
                     return Ok(Value::NIL);
                 };
-                let Some((orig, pos, _)) = Self::cursor_call_position(cursor) else {
+                let Some((orig, pos, _)) = crate::runtime::regex::regex_cursor::cursor_call_position(cursor) else {
                     return Ok(Value::NIL);
                 };
                 // The cursor's own subject when it has one, so a wrapped
@@ -948,7 +818,7 @@ impl Interpreter {
                     target,
                     pos,
                 )?;
-                return Ok(Self::token_wrap_result_or_failure(
+                return Ok(crate::runtime::regex::regex_token_method::token_wrap_result_or_failure(
                     &pkg,
                     args.first(),
                     matched,
@@ -999,13 +869,13 @@ impl Interpreter {
                 // Add the original sub at the end
                 remaining.push(Value::sub_value(data.clone()));
                 let frame = super::WrapDispatchFrame {
-                    sub_id: Self::wrap_frame_id(&data),
+                    sub_id: crate::runtime::accessors_state::wrap_frame_id(&data),
                     remaining,
                     args: sanitized_args.clone(),
-                    arg_sources: self.pending_call_arg_sources().cloned(),
+                    arg_sources: self.dispatch.pending_call_arg_sources().cloned(),
                     dispatch_token: 0,
                 };
-                self.push_wrap_dispatch_frame(frame);
+                self.dispatch.push_wrap_dispatch_frame(frame);
                 let result = self.call_method_wrapper(outermost, sanitized_args);
                 self.dispatch.pop_wrap_dispatch_frame();
                 return result;
@@ -1172,7 +1042,7 @@ impl Interpreter {
                 // comes back to the captured candidates (ADR-8751 stage 2).
                 if let Some(proto) = data.env.get_sym(crate::symbol::wk::multi_dispatch_proto()).cloned()
                 {
-                    self.push_proto_dispatch_frame_over(
+                    self.dispatch.push_proto_dispatch_frame_over(
                         family_name.clone().unwrap_or_default(),
                         call_args.clone(),
                         func_for_family,
@@ -1233,7 +1103,7 @@ impl Interpreter {
                     }
                     _ => !left_variadic && left_params.len() == 1,
                 };
-                let left_args = Self::composed_result_to_args(right_result, left_expects_single);
+                let left_args = crate::runtime::resolution_eval::composed_result_to_args(right_result, left_expects_single);
                 return self.call_sub_value(left, left_args);
             }
             // Reject arguments for blocks with explicitly empty signatures
@@ -1297,6 +1167,142 @@ impl Interpreter {
         }
         Err(RuntimeError::new("Callable expected"))
     }
+}
+
+// Cost: O(n) to scan, n = statements; the body is only copied when a
+// phaser is split off.
+/// Whether `stmt` is a block phaser [`crate::runtime::Interpreter::split_block_phasers`] takes
+/// out of the body.
+fn splits_off(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::Phaser {
+            kind: PhaserKind::Pre
+                | PhaserKind::Enter
+                | PhaserKind::Post
+                | PhaserKind::Leave
+                | PhaserKind::Keep
+                | PhaserKind::Undo,
+            ..
+        }
+    )
+}
+
+/// Lift the exit phasers (`LEAVE`/`KEEP`/`UNDO`) of a variable's `will`
+/// traits out of their [`Stmt::WillGroup`] so
+/// [`crate::runtime::Interpreter::split_block_phasers`] runs them with the unit's other exit
+/// phasers. They go to the FRONT of the list, in source order: the split
+/// queues phasers from the back, so the front ones run last and the
+/// traits run after every `LEAVE { }` block, each group last declared
+/// first (measured against rakudo 2026.09, which runs all the blocks
+/// first, then the variables' traits). The declaration itself stays where
+/// it was. A list with no such block comes back unchanged.
+// Cost: O(n), n = top-level statements plus those of each such block.
+pub(super) fn lift_will_exit_phasers(stmts: Vec<Stmt>) -> Vec<Stmt> {
+    let holds_exit = |stmt: &Stmt| {
+        matches!(stmt, Stmt::WillGroup(inner) if crate::ast::var_will::has_exit(inner))
+    };
+    if !stmts.iter().any(holds_exit) {
+        return stmts;
+    }
+    let mut lifted = Vec::new();
+    let mut out = Vec::with_capacity(stmts.len());
+    for stmt in stmts {
+        match stmt {
+            Stmt::WillGroup(inner) if crate::ast::var_will::has_exit(&inner) => {
+                let (exits, rest) = crate::ast::var_will::partition_exits(inner);
+                lifted.extend(exits);
+                out.push(Stmt::WillGroup(rest));
+            }
+            other => out.push(other),
+        }
+    }
+    lifted.extend(out);
+    lifted
+}
+
+/// Whether [`crate::runtime::Interpreter::split_block_phasers`] would split anything off `stmts`.
+// Cost: O(n), n = top-level statements.
+pub(super) fn block_has_split_phasers(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(splits_off)
+}
+
+/// Move the bare top-level `our` declarations (`our @log;`, no initializer)
+/// out of `body`, in source order, so they can run ahead of the block's
+/// ENTER phasers. rakudo installs an `our` symbol when the unit is
+/// compiled, so an ENTER sees the same package container the later
+/// declaration (which only re-loads it) gives the body.
+// Cost: O(n), n = top-level statements.
+pub(crate) fn take_bare_our_decls(body: &mut Vec<Stmt>) -> Vec<Stmt> {
+    let is_bare_our = |stmt: &Stmt| {
+        matches!(
+            stmt,
+            Stmt::VarDecl { is_our: true, expr, has_initializer: false, .. }
+                if crate::compiler::Compiler::is_synthesized_decl_default(expr)
+        )
+    };
+    if !body.iter().any(is_bare_our) {
+        return Vec::new();
+    }
+    let (decls, rest) = std::mem::take(body).into_iter().partition(is_bare_our);
+    *body = rest;
+    decls
+}
+
+/// Unwrap a phaser statement as `split_block_phasers` hands it back: the
+/// body to evaluate, plus a `PRE`/`POST` phaser's verbatim condition source
+/// text (the empty string when there is none — an old AST, or a body that
+/// arrived as a bare `Stmt::Block`).
+pub(super) fn phaser_body_and_condition(stmt: &Stmt) -> (&[Stmt], &str) {
+    match stmt {
+        Stmt::Phaser {
+            body, condition, ..
+        } => (
+            body,
+            condition.as_ref().map(Symbol::as_str).unwrap_or_default(),
+        ),
+        Stmt::Block(body) => (body, ""),
+        other => (std::slice::from_ref(other), ""),
+    }
+}
+
+/// A definition standing for a captured candidate, for ranking it against the
+/// core candidate set: a family a `sub EXPORT` hook handed out
+/// (`Map.new(M::EXPORT::DEFAULT.WHO.pairs)`) holds the candidates as values,
+/// and only their signature takes part in the ranking.
+// Cost: O(p), p = the candidate's parameters.
+fn definition_of_captured_candidate(data: &crate::value::SubData) -> Arc<FunctionDef> {
+    Arc::new(FunctionDef {
+        is_cached: false,
+        package: data.package,
+        name: data.name,
+        params: data.params.clone(),
+        param_defs: data.param_defs.clone(),
+        body: Vec::new(),
+        is_test_assertion: false,
+        is_hidden_from_backtrace: false,
+        is_implementation_detail: false,
+        is_rw: data.is_rw,
+        is_raw: data.is_raw,
+        declarator: crate::ast::RoutineDeclarator::Sub,
+        empty_sig: false,
+        is_stub: false,
+        return_type: None,
+        is_default: false,
+        deprecated_message: None,
+        op_prec: None,
+        source_file: None,
+        source_line: None,
+        decl_order: 0,
+        scope_depth: 0,
+        parse_order: None,
+        compiled: Default::default(),
+        dispatchee_host: Default::default(),
+        body_fp_cache: std::sync::OnceLock::new(),
+        captured_readonly_host: Default::default(),
+        body_facts_cache: std::sync::OnceLock::new(),
+        routine_host: Default::default(),
+    })
 }
 
 /// Whether `captured`, a dispatcher's candidate list, is exactly `live`, the

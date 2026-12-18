@@ -315,17 +315,17 @@ impl Interpreter {
     /// [`Self::has_proto_token_in_pkg`].
     // Cost: O(s * m), s = enclosing scopes of pkg, m = MRO length.
     fn proto_token_params_in_pkg(&self, name: &str, pkg: Symbol) -> Option<Arc<Vec<ParamDef>>> {
-        if self.routines().proto_token_params.is_empty() {
+        if self.types.routines().proto_token_params.is_empty() {
             return None;
         }
         let name_sym = Symbol::intern(name);
         if crate::qualified::is_qualified(name_sym) {
-            return self.routines().proto_token_params.get(name).cloned();
+            return self.types.routines().proto_token_params.get(name).cloned();
         }
         for scope in self.qualified_name_scopes(pkg) {
-            for owner in self.mro_readonly(scope.as_str()) {
+            for owner in self.types.mro_readonly(scope.as_str()) {
                 let found = crate::runtime::dispatch_key::with_qualified(&owner, name, |key| {
-                    self.routines().proto_token_params.get(key).cloned()
+                    self.types.routines().proto_token_params.get(key).cloned()
                 });
                 if found.is_some() {
                     return found;
@@ -333,7 +333,7 @@ impl Interpreter {
             }
         }
         crate::runtime::dispatch_key::with_qualified("GLOBAL", name, |key| {
-            self.routines().proto_token_params.get(key).cloned()
+            self.types.routines().proto_token_params.get(key).cloned()
         })
     }
 
@@ -542,43 +542,42 @@ impl Interpreter {
     }
 }
 
-impl Interpreter {
-    /// Keep a rule frame's final values on the subrule's own capture node. They
-    /// must not remain in the caller's delta: the subrule's action needs them,
-    /// but its caller's action runs after the subrule frame has ended.
-    pub(super) fn attach_grammar_dynvars_to_named_caps(
-        caps: &mut RegexCaptures,
-        atom: &RegexAtom,
-        values: &[(String, Value)],
-    ) {
-        let RegexAtom::Named(name) = atom else {
-            return;
+
+/// Keep a rule frame's final values on the subrule's own capture node. They
+/// must not remain in the caller's delta: the subrule's action needs them,
+/// but its caller's action runs after the subrule frame has ended.
+pub(super) fn attach_grammar_dynvars_to_named_caps(
+    caps: &mut RegexCaptures,
+    atom: &RegexAtom,
+    values: &[(String, Value)],
+) {
+    let RegexAtom::Named(name) = atom else {
+        return;
+    };
+    let spec = name.spec();
+    let capture_symbols = if spec.silent {
+        vec![spec.silent_marker_sym]
+    } else {
+        let mut symbols = Vec::with_capacity(2);
+        if let Some(capture_sym) = spec.capture_sym {
+            symbols.push(capture_sym);
+        }
+        if !spec.alias_replaces_original && !symbols.contains(&spec.lookup_sym) {
+            symbols.push(spec.lookup_sym);
+        }
+        symbols
+    };
+    for capture_sym in capture_symbols {
+        let Some(slot) = caps.named.get_mut(&capture_sym) else {
+            continue;
         };
-        let spec = name.spec();
-        let capture_symbols = if spec.silent {
-            vec![spec.silent_marker_sym]
-        } else {
-            let mut symbols = Vec::with_capacity(2);
-            if let Some(capture_sym) = spec.capture_sym {
-                symbols.push(capture_sym);
-            }
-            if !spec.alias_replaces_original && !symbols.contains(&spec.lookup_sym) {
-                symbols.push(spec.lookup_sym);
-            }
-            symbols
-        };
-        for capture_sym in capture_symbols {
-            let Some(slot) = caps.named.get_mut(&capture_sym) else {
-                continue;
-            };
-            for node in &mut slot.nodes {
-                let node = std::sync::Arc::make_mut(node);
-                let node_vars = &mut node.kids_mut().regex_vars;
-                for (key, value) in values {
-                    node_vars
-                        .entry(key.clone())
-                        .or_insert_with(|| value.clone());
-                }
+        for node in &mut slot.nodes {
+            let node = std::sync::Arc::make_mut(node);
+            let node_vars = &mut node.kids_mut().regex_vars;
+            for (key, value) in values {
+                node_vars
+                    .entry(key.clone())
+                    .or_insert_with(|| value.clone());
             }
         }
     }

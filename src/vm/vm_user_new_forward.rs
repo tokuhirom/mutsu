@@ -216,7 +216,7 @@ impl Interpreter {
         // The bless lane's proof that `Class.bless` reaches the native
         // `bless` (`vm_bless_lane`), and the guards its early form asks.
         if !self.bless_lane_hit(class_sym)
-            || self.registry().method_name_ever_wrapped("bless")
+            || self.types.registry().method_name_ever_wrapped("bless")
             || !self.native_bless_applies(target)
         {
             return Err(args);
@@ -245,14 +245,16 @@ impl Interpreter {
             self.exec_make_named_arg_op(cc, false, false);
             args.push(self.stack.pop().unwrap_or(Value::NIL));
         }
-        if !Self::bless_lane_args_ok(&args) {
+        if !crate::vm::vm_bless_lane::bless_lane_args_ok(&args) {
             args.truncate(own);
             return Err(args);
         }
         // The bless lane's stretch effect: a deferred `.map`/`.grep` argument
         // is reified for the built-in `bless` (a user `new` binds the Seq
         // itself, so the `new` call left it unread).
-        if args.iter().any(Self::ctor_arg_may_hold_lazy)
+        if args
+            .iter()
+            .any(crate::vm::vm_ctor_early_lane::ctor_arg_may_hold_lazy)
             && let Err(e) = self.reify_map_grep_seq_method_args(
                 target,
                 crate::symbol::wk::bless_method(),
@@ -263,7 +265,7 @@ impl Interpreter {
         }
         // The sources the call site published describe the `new` call's own
         // arguments, not this `bless` call's.
-        self.set_pending_call_arg_sources_shared(None);
+        self.dispatch.set_pending_call_arg_sources_shared(None);
         let result = loan_env!(self, dispatch_bless(target, args));
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "bless-lane");
         Ok(result.map(Value::into_deref))

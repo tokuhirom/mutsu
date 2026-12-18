@@ -98,7 +98,7 @@ impl Interpreter {
             let slot_hint = value.varref_slot();
             return self.capture_rw_arg_cell(code, name.as_str(), inner, slot_hint);
         }
-        Self::unwrap_var_ref_value(value)
+        crate::vm::vm_call_helpers::unwrap_var_ref_value(value)
     }
 
     fn pop_pair_operands_capturing(

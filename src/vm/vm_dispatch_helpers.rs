@@ -25,10 +25,10 @@ impl Interpreter {
         // operand still wins first, as it does for the numeric family.
         let canonical = op.canonical();
         if Self::is_comparison_family_op(canonical) {
-            if Self::value_needs_stringy_bridge(left)
-                || Self::value_needs_stringy_bridge(right)
-                || Self::value_needs_numeric_bridge(left)
-                || Self::value_needs_numeric_bridge(right)
+            if value_needs_stringy_bridge(left)
+                || value_needs_stringy_bridge(right)
+                || value_needs_numeric_bridge(left)
+                || value_needs_numeric_bridge(right)
             {
                 let infix_name = format!("infix:<{canonical}>");
                 if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
@@ -82,7 +82,7 @@ impl Interpreter {
         // wins first, mirroring the `reduction_op_is_numeric` bridge below —
         // `num_eq_values` et al. know nothing about user-declared candidates.
         if matches!(normalized_op, "==" | "!=" | "<" | ">" | "<=" | ">=" | "<=>") {
-            if Self::value_needs_numeric_bridge(left) || Self::value_needs_numeric_bridge(right) {
+            if value_needs_numeric_bridge(left) || value_needs_numeric_bridge(right) {
                 let infix_name = format!("infix:<{}>", normalized_op);
                 if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
                     return Ok(v);
@@ -170,7 +170,7 @@ impl Interpreter {
         // `coerce_numeric_bridge_value`'s decont: an aliased cell numified to
         // `0` rather than reading through to the value it holds.
         if Interpreter::reduction_op_is_numeric(normalized_op)
-            && (Self::value_needs_numeric_bridge(left) || Self::value_needs_numeric_bridge(right))
+            && (value_needs_numeric_bridge(left) || value_needs_numeric_bridge(right))
         {
             let infix_name = format!("infix:<{}>", normalized_op);
             if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
@@ -185,7 +185,7 @@ impl Interpreter {
         // the operand's user `Stringy`/`Str` through `coerce_stringy_operand`.
         // As above, a user `infix:<op>` candidate wins over the coercion.
         if Interpreter::reduction_op_is_stringy(normalized_op)
-            && (Self::value_needs_stringy_bridge(left) || Self::value_needs_stringy_bridge(right))
+            && (value_needs_stringy_bridge(left) || value_needs_stringy_bridge(right))
         {
             let infix_name = format!("infix:<{}>", normalized_op);
             if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
@@ -204,7 +204,7 @@ impl Interpreter {
         // the right operand is a repeat COUNT and must stay numeric, so unlike
         // the symmetric string ops above it must NOT be coerced. Mirrors
         // `exec_string_repeat_op` / `call_repeat_infix`.
-        if normalized_op == "x" && Self::value_needs_stringy_bridge(left) {
+        if normalized_op == "x" && value_needs_stringy_bridge(left) {
             let infix_name = "infix:<x>";
             if let Some(v) = self.try_user_infix(infix_name, left, right)? {
                 return Ok(v);
@@ -336,28 +336,6 @@ impl Interpreter {
         r
     }
 
-    /// Whether `coerce_numeric_bridge_value` would do anything to this operand
-    /// — i.e. whether it is an object that must be numified through a method
-    /// (`Numeric`/`Bridge`, or a `Match`'s matched text) or a container cell
-    /// that must be read through first. Every other operand (the hot
-    /// `Int`/`Num`/`Rat` path) the bridge hands straight back.
-    pub(super) fn value_needs_numeric_bridge(value: &Value) -> bool {
-        matches!(
-            value.view(),
-            ValueView::Instance { .. } | ValueView::ContainerRef(_) | ValueView::Package(_)
-        )
-    }
-
-    /// The string-context counterpart: an object whose class may define a user
-    /// `Stringy`/`Str`. `coerce_stringy_operand` hands every other shape back
-    /// untouched, so there is nothing to gain by routing them through it.
-    pub(super) fn value_needs_stringy_bridge(value: &Value) -> bool {
-        matches!(
-            value.view(),
-            ValueView::Instance { .. } | ValueView::Package(_)
-        )
-    }
-
     pub(super) fn coerce_numeric_bridge_pair(
         &mut self,
         left: Value,
@@ -388,12 +366,12 @@ impl Interpreter {
             if left_real {
                 l
             } else {
-                Self::bridge_builtin_numeric(l)
+                bridge_builtin_numeric(l)
             },
             if right_real {
                 r
             } else {
-                Self::bridge_builtin_numeric(r)
+                bridge_builtin_numeric(r)
             },
         ))
     }
@@ -453,21 +431,6 @@ impl Interpreter {
             && !Self::is_buf_value(value)
             && value.match_str_value().is_none()
             && self.type_matches_value("Real", value)
-    }
-
-    /// `Real.Bridge` for the built-in numeric types is `self.Num`; `Num.Bridge`
-    /// is `self`. Anything that is not a built-in real number is handed back
-    /// untouched (it has already been through the operand bridge).
-    fn bridge_builtin_numeric(value: Value) -> Value {
-        match value.view() {
-            ValueView::Int(_)
-            | ValueView::BigInt(_)
-            | ValueView::Rat(..)
-            | ValueView::FatRat(..)
-            | ValueView::BigRat(..)
-            | ValueView::Bool(_) => Value::num(value.to_f64()),
-            _ => value,
-        }
     }
 
     /// Like [`Self::coerce_numeric_bridge_pair`], but a non-numeric string
@@ -595,7 +558,7 @@ impl Interpreter {
                 // `Bool` (with `ACCEPTS`, `gist`, `raku`, `WHICH`, ...), so
                 // `so R` is False whether or not `R` was punned yet. Red's
                 // `if $ast.?filter` on the `Red::AST` type object depends on it.
-                if self.registry().roles.contains_key(class_name) {
+                if self.types.registry().roles.contains_key(class_name) {
                     return val.truthy();
                 }
                 // No level of the type's MRO declares `Bool` -- the common
@@ -635,7 +598,7 @@ impl Interpreter {
             // ...and so does a `Bool` the wrapped instance's class (or a role it
             // composes) declares: `$all but Role` with `$all`'s own `Bool`.
             ValueView::Mixin(..)
-                if self.mixin_role_has_method(val, "Bool")
+                if self.types.mixin_role_has_method(val, "Bool")
                     || self.mixin_inner_instance_declares_bool(val) =>
             {
                 let caller_code = self.current_code;
@@ -816,7 +779,7 @@ impl Interpreter {
     /// [`value_is_defined`]: crate::runtime::types::value_is_defined
     pub(crate) fn value_is_defined_dispatch(&mut self, val: &Value) -> bool {
         let has_override = match val.view() {
-            ValueView::Mixin(..) => self.mixin_role_has_method(val, "defined"),
+            ValueView::Mixin(..) => self.types.mixin_role_has_method(val, "defined"),
             ValueView::Instance { class_name, .. } => {
                 let cn = class_name.resolve();
                 self.has_user_method(&cn, "defined")
@@ -1319,9 +1282,9 @@ impl Interpreter {
             // `call_sub_value`'s Routine branch).
             if !args.is_empty()
                 && !pkg_is_global
-                && !self.has_class(&pkg)
+                && !self.types.has_class(&pkg)
                 && crate::builtin_types::catalog::builtin_type_info(&pkg).is_some()
-                && (self.is_builtin_type_method(&pkg, &name_str)
+                && (self.types.is_builtin_type_method(&pkg, &name_str)
                     || self.type_matches_value(&pkg, &args[0]))
                 && (!matches!(args[0].view(), ValueView::Package(_)) || name_str != "new")
             {
@@ -1360,7 +1323,7 @@ impl Interpreter {
             }
             // Method dispatch fallback for &?ROUTINE.dispatcher()(self, ...)
             // Only use this when the package is a known class.
-            if !args.is_empty() && !pkg_is_global && self.has_class(&pkg) {
+            if !args.is_empty() && !pkg_is_global && self.types.has_class(&pkg) {
                 let invocant = args[0].clone();
                 let method_args = args[1..].to_vec();
                 // Route through the Interpreter's unified compiled-first dispatch (ledger §1):
@@ -1391,7 +1354,7 @@ impl Interpreter {
             // Check if any mixed-in role provides CALL-ME
             for key in mixins.keys() {
                 if let Some(role_name) = key.strip_prefix("__mutsu_role__")
-                    && self.role_has_method(role_name, "CALL-ME")
+                    && self.types.role_has_method(role_name, "CALL-ME")
                 {
                     // TODO: complex case -- fall back to interpreter for CALL-ME on Mixin
                     return self.try_compiled_method_or_interpret(target, "CALL-ME", args);
@@ -1430,15 +1393,15 @@ impl Interpreter {
                 && matches!(arg.view(), ValueView::Package(_))
                 && Self::is_builtin_type(&name)
                 && Self::parse_parametric_type_name(&name).is_none()
-                && !self.class_has_method(&name, "CALL-ME")
+                && !self.types.class_has_method(&name, "CALL-ME")
             {
                 return self.try_compiled_method_or_interpret(arg.clone(), &name, Vec::new());
             }
-            if !self.class_has_method(&name, "CALL-ME")
-                && (self.has_class(&name)
-                    || self.has_role(&name)
-                    || self.registry().enum_types.contains_key(&name)
-                    || self.is_subset_type_name(&name)
+            if !self.types.class_has_method(&name, "CALL-ME")
+                && (self.types.has_class(&name)
+                    || self.types.has_role(&name)
+                    || self.types.registry().enum_types.contains_key(&name)
+                    || self.types.is_subset_type_name(&name)
                     || Self::is_builtin_type(&name))
             {
                 return self.call_function(&name, args);
@@ -1457,7 +1420,7 @@ impl Interpreter {
             && !args.is_empty()
         {
             let name = enum_type.resolve();
-            if !self.class_has_method(&name, "CALL-ME") {
+            if !self.types.class_has_method(&name, "CALL-ME") {
                 return self.call_function(&name, args);
             }
         }
@@ -1539,5 +1502,42 @@ impl Interpreter {
         }
         let normalized_op = if op == "\u{2218}" { "o" } else { op };
         Interpreter::apply_reduction_op(normalized_op, &left, &right)
+    }
+}
+
+/// Whether `coerce_numeric_bridge_value` would do anything to this operand
+/// — i.e. whether it is an object that must be numified through a method
+/// (`Numeric`/`Bridge`, or a `Match`'s matched text) or a container cell
+/// that must be read through first. Every other operand (the hot
+/// `Int`/`Num`/`Rat` path) the bridge hands straight back.
+pub(super) fn value_needs_numeric_bridge(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Instance { .. } | ValueView::ContainerRef(_) | ValueView::Package(_)
+    )
+}
+
+/// The string-context counterpart: an object whose class may define a user
+/// `Stringy`/`Str`. `coerce_stringy_operand` hands every other shape back
+/// untouched, so there is nothing to gain by routing them through it.
+pub(super) fn value_needs_stringy_bridge(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Instance { .. } | ValueView::Package(_)
+    )
+}
+
+/// `Real.Bridge` for the built-in numeric types is `self.Num`; `Num.Bridge`
+/// is `self`. Anything that is not a built-in real number is handed back
+/// untouched (it has already been through the operand bridge).
+fn bridge_builtin_numeric(value: Value) -> Value {
+    match value.view() {
+        ValueView::Int(_)
+        | ValueView::BigInt(_)
+        | ValueView::Rat(..)
+        | ValueView::FatRat(..)
+        | ValueView::BigRat(..)
+        | ValueView::Bool(_) => Value::num(value.to_f64()),
+        _ => value,
     }
 }

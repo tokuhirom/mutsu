@@ -225,7 +225,7 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Result<bool, RuntimeError> {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let folded_owner = |owner: &Symbol| -> &'static str {
             let folded =
                 crate::builtins::builtin_type_methods::canonical_builtin_owner(owner.as_str());
@@ -257,7 +257,7 @@ impl Interpreter {
         let mut user: Vec<(usize, Symbol, MethodDef)> = Vec::new();
         for (level, owner) in mro.iter().enumerate() {
             let overloads = self
-                .registry()
+                .types.registry()
                 .get_method_overloads(owner.as_str(), method);
             for def in overloads.iter().flatten() {
                 // A class the program declares owns its method: only a core

@@ -327,17 +327,6 @@ impl Interpreter {
         }
     }
 
-    /// The type names this unit declares, without harvesting `use`d modules.
-    pub(super) fn unit_declared_types(stmts: &[Stmt]) -> DeclaredTypes {
-        scan(
-            TypeDecls {
-                harvest: None,
-                out: DeclaredTypes::default(),
-            },
-            stmts,
-        )
-        .out
-    }
 
     /// Reject a type-parameter argument that names an undeclared type, e.g.
     /// `my Array[Numerix] $x` -> X::Undeclared::Symbols (gist mentions `Numerix`).
@@ -359,8 +348,8 @@ impl Interpreter {
         }
         // rakudo reports the argument as an undeclared routine (#20060).
         if let Some((name, line)) = self.first_undeclared_type_arg_in(stmts, &types.types) {
-            return Err(Self::undeclared_routines_report(vec![
-                self.undeclared_term_entry(&name, line),
+            return Err(crate::runtime::undeclared_routines::undeclared_routines_report(vec![
+                self.types.undeclared_term_entry(&name, line),
             ]));
         }
         Ok(())
@@ -374,7 +363,7 @@ impl Interpreter {
         stmts: &[Stmt],
         declared: &HashSet<String>,
     ) -> Option<(String, i64)> {
-        let own = Self::unit_declared_types(stmts).types;
+        let own = unit_declared_types(stmts).types;
         let found = scan(TypeArgs::new(self, declared, &own), stmts);
         found.found.map(|name| (name, found.found_line))
     }
@@ -441,7 +430,7 @@ impl Interpreter {
     /// honored because all declared type names are collected first.
     // Cost: O(n), n = size of the unit's AST.
     pub(crate) fn check_eval_undeclared_trusts(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
-        let declared = Self::unit_declared_types(stmts).types;
+        let declared = unit_declared_types(stmts).types;
         let checker = Trusts {
             interp: self,
             declared: &declared,
@@ -468,9 +457,9 @@ impl Interpreter {
         op_assoc: &HashMap<String, String>,
     ) -> Result<Value, RuntimeError> {
         let user_sub_names = self.collect_eval_user_sub_names();
-        let user_type_names = self.collect_eval_user_type_names();
+        let (user_type_names, world_names) = self.eval_world_names();
         let user_value_term_names = self.collect_eval_user_value_term_names();
-        let caller_names = (self.eval_caller_type_names(), self.eval_caller_enum_value_names());
+        let scope_type_names = self.eval_caller_scope_type_names();
         match crate::parser::parse_program_with_operators_and_user_subs(
             src,
             op_names,
@@ -480,10 +469,14 @@ impl Interpreter {
             &user_value_term_names,
         ) {
             Ok((stmts, _)) => {
-                let (types, terms) = caller_names;
                 let stmts = crate::rakuast::frontend::finish_eval_unit(
                     &stmts,
-                    crate::rakuast::frontend::eval_scope(types, terms, op_names),
+                    crate::rakuast::frontend::eval_scope(
+                        world_names,
+                        scope_type_names,
+                        user_value_term_names.clone(),
+                        op_names,
+                    ),
                 )?;
                 self.check_eval_class_redeclarations(&stmts)?;
                 self.check_eval_undeclared_trusts(&stmts)?;
@@ -542,4 +535,16 @@ impl Interpreter {
         }
         result
     }
+}
+
+/// The type names this unit declares, without harvesting `use`d modules.
+pub(super) fn unit_declared_types(stmts: &[Stmt]) -> DeclaredTypes {
+    scan(
+        TypeDecls {
+            harvest: None,
+            out: DeclaredTypes::default(),
+        },
+        stmts,
+    )
+    .out
 }

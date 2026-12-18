@@ -9,26 +9,6 @@ use crate::value::types::is_stash_class_name;
 pub(crate) type FlushedContext = (Vec<(Symbol, Value)>, Option<(usize, usize)>);
 
 impl Interpreter {
-    pub(super) fn stash_symbol_key_from_env_tail(rest: &str) -> String {
-        // A sigil-less constant's term-namespace key (#9962) is the term it
-        // spells, never a `$`-scalar.
-        if let Some(term) = crate::runtime::term_names::term_spelling(rest) {
-            return term.to_string();
-        }
-        if rest.starts_with('$')
-            || rest.starts_with('@')
-            || rest.starts_with('%')
-            || rest.starts_with('&')
-        {
-            return rest.to_string();
-        }
-        if rest.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-            || crate::qualified::is_qualified(Symbol::intern(rest))
-        {
-            return rest.to_string();
-        }
-        format!("${rest}")
-    }
 
     /// Whether `name` is a package that actually holds something — i.e. some
     /// symbol is stored under `name::`. This is what makes an *implicitly*
@@ -49,145 +29,21 @@ impl Interpreter {
             // (`my package EXPORT { Mod::Name }`) only sees there.
             || self.lexicals.our_table().keys().any(|k| k.starts_with(&prefix))
             || self
-                .registry()
+                .types.registry()
                 .classes
                 .keys()
                 .any(|k| k.starts_with(&prefix))
             || self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_including_pending()
                 .any(|k| k.as_str().starts_with(&prefix))
     }
 
-    /// Whether an env-key tail component carries a variable sigil, in which
-    /// case it names a variable rather than a package component.
-    pub(super) fn env_tail_has_sigil(component: &str) -> bool {
-        component.starts_with('$')
-            || component.starts_with('@')
-            || component.starts_with('%')
-            || component.starts_with('&')
-    }
 
-    /// Whether a single-segment (no `::`), package-qualification-stripped env
-    /// key names a genuine member of the GLOBAL/root package stash, as
-    /// opposed to a dynamic variable (`*CWD`), compile-time magical
-    /// (`?FILE`), POD marker (`=pod`), internal bookkeeping key, or a `my`
-    /// lexical that merely happens to live in the same flat env store.
-    /// Sigiled array/hash/sub/scalar keys (`@arr`, `%h`, `&f`, `$x`) and
-    /// uppercase bare names (types, constants, enum values -- always visible
-    /// from the enclosing package in Raku) are kept; a lowercase bare name is
-    /// a `my` lexical (genuine `our` scalars are covered separately, via the
-    /// dedicated `our_vars` loop in `package_stash_value`).
-    pub(super) fn is_global_root_symbol(rest: &str) -> bool {
-        // A root-scope constant's term key is published by the `our_vars`
-        // loop, like any other `our`; the env copy is its lexical alias.
-        if rest.starts_with("__mutsu_") || crate::runtime::term_names::term_spelling(rest).is_some()
-        {
-            return false;
-        }
-        // A dynamic var / compile-time magical is mirrored into the env
-        // store both bare (`*CWD`) and pre-sigiled (`$*CWD`) -- see
-        // `io_env.rs`'s `$*ARGFILES` / `*ARGFILES` pair -- so the twigil
-        // check must look past a single leading sigil either way.
-        let after_sigil = rest.strip_prefix(['$', '@', '%', '&']).unwrap_or(rest);
-        if after_sigil.starts_with('*')
-            || after_sigil.starts_with('?')
-            || after_sigil.starts_with('!')
-            || after_sigil.starts_with('=')
-        {
-            return false;
-        }
-        if rest.starts_with('@')
-            || rest.starts_with('%')
-            || rest.starts_with('&')
-            || rest.starts_with('$')
-        {
-            return true;
-        }
-        // An uppercase bare name is a type, constant, or enum-member --
-        // legitimately in the env store directly (not via the classes
-        // registry, so `user_declared_classes` below cannot vet it). But a
-        // *well-known built-in* type name (e.g. runtime init's internal
-        // `env.insert("Any", ...)` sentinel) is not a user symbol just
-        // because it happens to be mirrored into env; only a name the
-        // interpreter does not already recognize as a core type is a
-        // genuine root-package member.
-        rest.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-            && !crate::runtime::utils::is_known_type_constraint(rest)
-    }
 
-    /// The stash key for a sigil-leading env / `our` spelling of a member of
-    /// `package` -- `&Foo::bar` (how `Foo::<&bar> := ...`, `BIND-KEY` and
-    /// `our &Foo::bar = ...` store a routine) is `Foo::`'s `&bar`.
-    /// [`Self::stash_member_tail`] only matches the package-leading form, so
-    /// such a member was callable but missing from the stash.
-    pub(super) fn sigil_leading_stash_member(key: &str, package: &str) -> Option<String> {
-        let sigil = key
-            .chars()
-            .next()
-            .filter(|c| matches!(c, '&' | '@' | '%'))?;
-        let rest = &key[1..];
-        let bare = Self::stash_member_tail(rest, package)?;
-        // GLOBAL's "tail" is the whole key (it has no prefix to strip); a root
-        // routine is not spelled this way, so only a real strip counts.
-        if bare.is_empty()
-            || bare.len() == rest.len()
-            || crate::qualified::is_qualified(Symbol::intern(bare))
-        {
-            return None;
-        }
-        Some(format!("{sigil}{bare}"))
-    }
 
-    /// The first `::` segment of a stash member's tail when the tail is itself
-    /// qualified (`foo::bar` -> `foo`, the sub-package it names), else `None`.
-    // Cost: O(1) amortized (memoized per symbol).
-    pub(super) fn stash_tail_sub_package(rest: &str) -> Option<&'static str> {
-        let sym = Symbol::intern(rest);
-        if !crate::qualified::is_qualified(sym) {
-            return None;
-        }
-        crate::qualified::segments(sym)
-            .first()
-            .map(|head| head.as_str())
-    }
 
-    // Cost: O(|key| + |package|) bytes, no allocation. (It used to build two
-    // `format!` strings and three `StrSearcher`s per call, ~1.6k Ir; a whole-stash
-    // build calls it once per registered class, role and package.)
-    pub(super) fn stash_member_tail<'a>(key: &'a str, package: &str) -> Option<&'a str> {
-        let mut package = package;
-        while package.as_bytes().ends_with(b"::") {
-            package = &package[..package.len() - 2];
-        }
-        if package == crate::symbol::wk::global_package().as_str() {
-            return Some(key);
-        }
-        // `Package::rest`
-        if let Some(rest) = key.strip_prefix(package)
-            && rest.as_bytes().starts_with(b"::")
-        {
-            return Some(&rest[2..]);
-        }
-        // The last `::Package::` anywhere in the key.
-        let (kb, pb) = (key.as_bytes(), package.as_bytes());
-        let needle_len = pb.len() + 4;
-        if kb.len() < needle_len {
-            return None;
-        }
-        (0..=kb.len() - needle_len).rev().find_map(|start| {
-            let mid = start + 2;
-            let end = mid + pb.len();
-            // The first byte rejects almost every offset before any slice compare.
-            (kb[start] == b':'
-                && pb.first().is_none_or(|b| kb[mid] == *b)
-                && kb[start + 1] == b':'
-                && &kb[mid..end] == pb
-                && &kb[end..end + 2] == b"::")
-                .then(|| &key[end + 2..])
-        })
-    }
 
     /// Attribute a pseudo-stash carries to remember the package of the frame it
     /// was taken from. It is an *attribute*, not a member of the stash's
@@ -367,70 +223,8 @@ impl Interpreter {
         }
     }
 
-    /// The compilation unit an `EVAL ..., context => $ctx` should compile
-    /// inside — the one `$ctx` was captured from (#7837) — or `None` when the
-    /// context value says nothing about one (it is not a stamped pseudo-stash,
-    /// e.g. `context => SomePackage`, which names a package but no frame and
-    /// so leaves the ambient unit in place).
-    pub(crate) fn eval_context_unit(ctx: &Value) -> Option<Symbol> {
-        match ctx.view() {
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if is_stash_class_name(class_name.as_str()) => attributes
-                .as_map()
-                .get(Self::STASH_ORIGIN_UNIT_ATTR)
-                .map(|v| Symbol::intern(&v.to_string_value())),
-            _ => None,
-        }
-    }
 
-    /// The package an `EVAL ..., context => $ctx` should compile in, or `None`
-    /// when the context value says nothing about a package.
-    pub(crate) fn eval_context_package(ctx: &Value) -> Option<String> {
-        match ctx.view() {
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if is_stash_class_name(class_name.as_str()) => {
-                let map = attributes.as_map();
-                if let Some(origin) = map.get(Self::STASH_ORIGIN_PACKAGE_ATTR) {
-                    return Some(origin.to_string_value());
-                }
-                // A stash for a real package (`Foo::`) compiles in that package.
-                let name = map.get("name")?.to_string_value();
-                let name = Self::normalize_stash_package(&name);
-                (!Self::is_pseudo_package_name(&name)).then_some(name)
-            }
-            ValueView::Package(sym) => {
-                let name = sym.resolve();
-                (!Self::is_pseudo_package_name(&name)).then_some(name)
-            }
-            _ => None,
-        }
-    }
 
-    /// The `package::name` of the routine an `EVAL ..., context => $ctx`'s
-    /// `return` should be classified against (ADR-0037 §2.3), or `None` when
-    /// the context says nothing about one — either it is not a stamped
-    /// pseudo-stash at all, or `CALLER::` was captured from a mainline (no
-    /// enclosing routine; see `stamp_stash_origin_routine`).
-    pub(crate) fn eval_context_routine(ctx: &Value) -> Option<String> {
-        match ctx.view() {
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if is_stash_class_name(class_name.as_str()) => {
-                let map = attributes.as_map();
-                map.get(Self::STASH_ORIGIN_ROUTINE_ATTR)
-                    .map(|v| v.to_string_value())
-            }
-            _ => None,
-        }
-    }
 
     // Cost: O(1), plus O(t) when `package` is CORE / SETTING, t = builtin types.
     pub(crate) fn make_stash_instance(package: &str, mut symbols: ValueMap) -> Value {
@@ -455,36 +249,11 @@ impl Interpreter {
         // `Pkg::<@a>` is the Array itself (`[1, 2]`, not `$[1, 2]`), #10757.
         attrs.insert("symbols".to_string(), Value::hash_bare_values(symbols));
         Value::make_instance(
-            Symbol::intern(Self::stash_class_for_package(package)),
+            Symbol::intern(stash_class_for_package(package)),
             attrs,
         )
     }
 
-    /// The class a stash for `package` carries: `Stash` for a real package
-    /// symbol table, `PseudoStash` for a pseudo-package view of a lexical pad.
-    ///
-    /// Raku keeps the two apart — `PseudoStash.^mro` is
-    /// `(PseudoStash Map Cool Any Mu)`, so it is a *sibling* of `Stash`, not a
-    /// subclass — and the distinction is what lets a future `BIND-KEY` bind
-    /// into a pad rather than into a package. Measured against rakudo:
-    /// `MY OUTER OUTERS LEXICAL DYNAMIC CALLER CALLERS CORE SETTING UNIT
-    /// CLIENT` answer `PseudoStash`; `OUR`, `GLOBAL` and `PROCESS` are genuine
-    /// package symbol tables and stay `Stash`.
-    ///
-    /// A repeated spelling (`CALLER::CALLER::`) is still a pseudo-stash, which
-    /// is why every component has to be one; a qualified name whose head only
-    /// looks pseudo (`CORE::Foo`) is a package.
-    pub(crate) fn stash_class_for_package(package: &str) -> &'static str {
-        let normalized = Self::normalize_stash_package(package);
-        let is_pseudo = !normalized.is_empty()
-            && crate::qualified::segments(Symbol::intern(&normalized))
-                .iter()
-                .map(|part| part.as_str())
-                .all(|part| {
-                    Self::is_pseudo_package_name(part) && !matches!(part, "OUR" | "GLOBAL")
-                });
-        if is_pseudo { "PseudoStash" } else { "Stash" }
-    }
 
     /// Parse a stash made exclusively from repeated `CALLER` components.
     /// `CALLER::` is depth one and `CALLER::CALLER::` is depth two.
@@ -674,20 +443,7 @@ impl Interpreter {
         Ok(value)
     }
 
-    pub(super) fn package_export_tag_parts(package: &str) -> Option<(&str, &str)> {
-        let (module, rest) = package.split_once("::EXPORT::")?;
-        if module.is_empty()
-            || rest.is_empty()
-            || crate::qualified::is_qualified(Symbol::intern(rest))
-        {
-            return None;
-        }
-        Some((module, rest))
-    }
 
-    pub(super) fn package_export_module(package: &str) -> Option<&str> {
-        package.strip_suffix("::EXPORT")
-    }
 
     pub(crate) fn qualify_stash_name(package: &str, symbol: &str) -> String {
         let package = Symbol::intern(package.trim_end_matches("::"));
@@ -730,17 +486,17 @@ impl Interpreter {
             .chain(self.module.module_toplevel.package_symbols.keys())
             .any(|k| k.starts_with(&prefix))
             || self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_including_pending()
                 .any(|k| k.as_str().starts_with(&prefix))
             || self
-                .registry()
+                .types.registry()
                 .classes
                 .keys()
                 .any(|k| k.starts_with(&prefix))
             || self
-                .registry()
+                .types.registry()
                 .package_kinds
                 .keys()
                 .any(|k| k.starts_with(&prefix))
@@ -813,4 +569,260 @@ impl Interpreter {
         failure_attrs.insert("handled".to_string(), Value::FALSE);
         Value::make_instance(Symbol::intern("Failure"), failure_attrs)
     }
+}
+
+pub(super) fn stash_symbol_key_from_env_tail(rest: &str) -> String {
+    // A sigil-less constant's term-namespace key (#9962) is the term it
+    // spells, never a `$`-scalar.
+    if let Some(term) = crate::runtime::term_names::term_spelling(rest) {
+        return term.to_string();
+    }
+    if rest.starts_with('$')
+        || rest.starts_with('@')
+        || rest.starts_with('%')
+        || rest.starts_with('&')
+    {
+        return rest.to_string();
+    }
+    if rest.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        || crate::qualified::is_qualified(Symbol::intern(rest))
+    {
+        return rest.to_string();
+    }
+    format!("${rest}")
+}
+
+/// Whether an env-key tail component carries a variable sigil, in which
+/// case it names a variable rather than a package component.
+pub(super) fn env_tail_has_sigil(component: &str) -> bool {
+    component.starts_with('$')
+        || component.starts_with('@')
+        || component.starts_with('%')
+        || component.starts_with('&')
+}
+
+/// Whether a single-segment (no `::`), package-qualification-stripped env
+/// key names a genuine member of the GLOBAL/root package stash, as
+/// opposed to a dynamic variable (`*CWD`), compile-time magical
+/// (`?FILE`), POD marker (`=pod`), internal bookkeeping key, or a `my`
+/// lexical that merely happens to live in the same flat env store.
+/// Sigiled array/hash/sub/scalar keys (`@arr`, `%h`, `&f`, `$x`) and
+/// uppercase bare names (types, constants, enum values -- always visible
+/// from the enclosing package in Raku) are kept; a lowercase bare name is
+/// a `my` lexical (genuine `our` scalars are covered separately, via the
+/// dedicated `our_vars` loop in `package_stash_value`).
+pub(super) fn is_global_root_symbol(rest: &str) -> bool {
+    // A root-scope constant's term key is published by the `our_vars`
+    // loop, like any other `our`; the env copy is its lexical alias.
+    if rest.starts_with("__mutsu_") || crate::runtime::term_names::term_spelling(rest).is_some()
+    {
+        return false;
+    }
+    // A dynamic var / compile-time magical is mirrored into the env
+    // store both bare (`*CWD`) and pre-sigiled (`$*CWD`) -- see
+    // `io_env.rs`'s `$*ARGFILES` / `*ARGFILES` pair -- so the twigil
+    // check must look past a single leading sigil either way.
+    let after_sigil = rest.strip_prefix(['$', '@', '%', '&']).unwrap_or(rest);
+    if after_sigil.starts_with('*')
+        || after_sigil.starts_with('?')
+        || after_sigil.starts_with('!')
+        || after_sigil.starts_with('=')
+    {
+        return false;
+    }
+    if rest.starts_with('@')
+        || rest.starts_with('%')
+        || rest.starts_with('&')
+        || rest.starts_with('$')
+    {
+        return true;
+    }
+    // An uppercase bare name is a type, constant, or enum-member --
+    // legitimately in the env store directly (not via the classes
+    // registry, so `user_declared_classes` below cannot vet it). But a
+    // *well-known built-in* type name (e.g. runtime init's internal
+    // `env.insert("Any", ...)` sentinel) is not a user symbol just
+    // because it happens to be mirrored into env; only a name the
+    // interpreter does not already recognize as a core type is a
+    // genuine root-package member.
+    rest.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        && !crate::runtime::utils::is_known_type_constraint(rest)
+}
+
+/// The stash key for a sigil-leading env / `our` spelling of a member of
+/// `package` -- `&Foo::bar` (how `Foo::<&bar> := ...`, `BIND-KEY` and
+/// `our &Foo::bar = ...` store a routine) is `Foo::`'s `&bar`.
+/// [`stash_member_tail`] only matches the package-leading form, so
+/// such a member was callable but missing from the stash.
+pub(super) fn sigil_leading_stash_member(key: &str, package: &str) -> Option<String> {
+    let sigil = key
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '&' | '@' | '%'))?;
+    let rest = &key[1..];
+    let bare = stash_member_tail(rest, package)?;
+    // GLOBAL's "tail" is the whole key (it has no prefix to strip); a root
+    // routine is not spelled this way, so only a real strip counts.
+    if bare.is_empty()
+        || bare.len() == rest.len()
+        || crate::qualified::is_qualified(Symbol::intern(bare))
+    {
+        return None;
+    }
+    Some(format!("{sigil}{bare}"))
+}
+
+/// The first `::` segment of a stash member's tail when the tail is itself
+/// qualified (`foo::bar` -> `foo`, the sub-package it names), else `None`.
+// Cost: O(1) amortized (memoized per symbol).
+pub(super) fn stash_tail_sub_package(rest: &str) -> Option<&'static str> {
+    let sym = Symbol::intern(rest);
+    if !crate::qualified::is_qualified(sym) {
+        return None;
+    }
+    crate::qualified::segments(sym)
+        .first()
+        .map(|head| head.as_str())
+}
+
+// Cost: O(|key| + |package|) bytes, no allocation. (It used to build two
+// `format!` strings and three `StrSearcher`s per call, ~1.6k Ir; a whole-stash
+// build calls it once per registered class, role and package.)
+pub(super) fn stash_member_tail<'a>(key: &'a str, package: &str) -> Option<&'a str> {
+    let mut package = package;
+    while package.as_bytes().ends_with(b"::") {
+        package = &package[..package.len() - 2];
+    }
+    if package == crate::symbol::wk::global_package().as_str() {
+        return Some(key);
+    }
+    // `Package::rest`
+    if let Some(rest) = key.strip_prefix(package)
+        && rest.as_bytes().starts_with(b"::")
+    {
+        return Some(&rest[2..]);
+    }
+    // The last `::Package::` anywhere in the key.
+    let (kb, pb) = (key.as_bytes(), package.as_bytes());
+    let needle_len = pb.len() + 4;
+    if kb.len() < needle_len {
+        return None;
+    }
+    (0..=kb.len() - needle_len).rev().find_map(|start| {
+        let mid = start + 2;
+        let end = mid + pb.len();
+        // The first byte rejects almost every offset before any slice compare.
+        (kb[start] == b':'
+            && pb.first().is_none_or(|b| kb[mid] == *b)
+            && kb[start + 1] == b':'
+            && &kb[mid..end] == pb
+            && &kb[end..end + 2] == b"::")
+            .then(|| &key[end + 2..])
+    })
+}
+
+/// The compilation unit an `EVAL ..., context => $ctx` should compile
+/// inside — the one `$ctx` was captured from (#7837) — or `None` when the
+/// context value says nothing about one (it is not a stamped pseudo-stash,
+/// e.g. `context => SomePackage`, which names a package but no frame and
+/// so leaves the ambient unit in place).
+pub(crate) fn eval_context_unit(ctx: &Value) -> Option<Symbol> {
+    match ctx.view() {
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if is_stash_class_name(class_name.as_str()) => attributes
+            .as_map()
+            .get(crate::runtime::Interpreter::STASH_ORIGIN_UNIT_ATTR)
+            .map(|v| Symbol::intern(&v.to_string_value())),
+        _ => None,
+    }
+}
+
+/// The package an `EVAL ..., context => $ctx` should compile in, or `None`
+/// when the context value says nothing about a package.
+pub(crate) fn eval_context_package(ctx: &Value) -> Option<String> {
+    match ctx.view() {
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if is_stash_class_name(class_name.as_str()) => {
+            let map = attributes.as_map();
+            if let Some(origin) = map.get(crate::runtime::Interpreter::STASH_ORIGIN_PACKAGE_ATTR) {
+                return Some(origin.to_string_value());
+            }
+            // A stash for a real package (`Foo::`) compiles in that package.
+            let name = map.get("name")?.to_string_value();
+            let name = crate::runtime::Interpreter::normalize_stash_package(&name);
+            (!crate::runtime::Interpreter::is_pseudo_package_name(&name)).then_some(name)
+        }
+        ValueView::Package(sym) => {
+            let name = sym.resolve();
+            (!crate::runtime::Interpreter::is_pseudo_package_name(&name)).then_some(name)
+        }
+        _ => None,
+    }
+}
+
+/// The `package::name` of the routine an `EVAL ..., context => $ctx`'s
+/// `return` should be classified against (ADR-0037 §2.3), or `None` when
+/// the context says nothing about one — either it is not a stamped
+/// pseudo-stash at all, or `CALLER::` was captured from a mainline (no
+/// enclosing routine; see `stamp_stash_origin_routine`).
+pub(crate) fn eval_context_routine(ctx: &Value) -> Option<String> {
+    match ctx.view() {
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if is_stash_class_name(class_name.as_str()) => {
+            let map = attributes.as_map();
+            map.get(crate::runtime::Interpreter::STASH_ORIGIN_ROUTINE_ATTR)
+                .map(|v| v.to_string_value())
+        }
+        _ => None,
+    }
+}
+
+/// The class a stash for `package` carries: `Stash` for a real package
+/// symbol table, `PseudoStash` for a pseudo-package view of a lexical pad.
+///
+/// Raku keeps the two apart — `PseudoStash.^mro` is
+/// `(PseudoStash Map Cool Any Mu)`, so it is a *sibling* of `Stash`, not a
+/// subclass — and the distinction is what lets a future `BIND-KEY` bind
+/// into a pad rather than into a package. Measured against rakudo:
+/// `MY OUTER OUTERS LEXICAL DYNAMIC CALLER CALLERS CORE SETTING UNIT
+/// CLIENT` answer `PseudoStash`; `OUR`, `GLOBAL` and `PROCESS` are genuine
+/// package symbol tables and stay `Stash`.
+///
+/// A repeated spelling (`CALLER::CALLER::`) is still a pseudo-stash, which
+/// is why every component has to be one; a qualified name whose head only
+/// looks pseudo (`CORE::Foo`) is a package.
+pub(crate) fn stash_class_for_package(package: &str) -> &'static str {
+    let normalized = crate::runtime::Interpreter::normalize_stash_package(package);
+    let is_pseudo = !normalized.is_empty()
+        && crate::qualified::segments(Symbol::intern(&normalized))
+            .iter()
+            .map(|part| part.as_str())
+            .all(|part| {
+                crate::runtime::Interpreter::is_pseudo_package_name(part) && !matches!(part, "OUR" | "GLOBAL")
+            });
+    if is_pseudo { "PseudoStash" } else { "Stash" }
+}
+
+pub(super) fn package_export_tag_parts(package: &str) -> Option<(&str, &str)> {
+    let (module, rest) = package.split_once("::EXPORT::")?;
+    if module.is_empty()
+        || rest.is_empty()
+        || crate::qualified::is_qualified(Symbol::intern(rest))
+    {
+        return None;
+    }
+    Some((module, rest))
+}
+
+pub(super) fn package_export_module(package: &str) -> Option<&str> {
+    package.strip_suffix("::EXPORT")
 }

@@ -111,7 +111,7 @@ impl Interpreter {
                         .seed_defaults
                         .get(attr_idx)
                         .and_then(|m| m.get())
-                        .is_some_and(|known| Self::same_type_object(known, &seed));
+                        .is_some_and(|known| crate::runtime::methods_object_default_ctor_phases::same_type_object(known, &seed));
                 attrs.insert_seed(attr_sym, seed.clone());
                 if !inert {
                     deferred.push(DeferredAttrDefault::of(attr, seed, Some(attr_idx)));
@@ -126,7 +126,7 @@ impl Interpreter {
                     Ok(value) => value,
                     Err(error) => return Some(Err(error)),
                 };
-                Self::bind_constructor_attribute(&mut attrs, attr_sym, attr_name, value);
+                crate::runtime::constructor_binding::bind_constructor_attribute(&mut attrs, attr_sym, attr_name, value);
                 continue;
             }
             let default_literal = default_expr.as_ref().and_then(|arg| self.module.decl_arg_constant(arg));
@@ -153,7 +153,7 @@ impl Interpreter {
                 Some(lit_val) => {
                     let val = Self::itemize_attr_store_value(
                         *sigil,
-                        Self::coerce_attr_value_by_sigil(lit_val.into_owned(), *sigil),
+                        crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), *sigil),
                     );
                     if attr.default_is_seed {
                         attrs.insert_seed(attr_sym, val);
@@ -168,7 +168,7 @@ impl Interpreter {
                 {
                     let val = Self::itemize_attr_store_value(
                         *sigil,
-                        Self::coerce_attr_value_by_sigil(seed.clone(), *sigil),
+                        crate::runtime::methods_signature::coerce_attr_value_by_sigil(seed.clone(), *sigil),
                     );
                     attrs.insert_seed(attr_sym, val);
                 }
@@ -219,8 +219,8 @@ impl Interpreter {
                     // is stored without a type check); coercion-typed attributes
                     // are exempt too (their default is coerced in the final pass).
                     if let Some(c) = attr_type_constraint.as_ref()
-                        && Self::native_scalar_default(c).is_none()
-                        && !Self::is_native_coercion_ctor_constraint(c)
+                        && crate::runtime::methods_object::native_scalar_default(c).is_none()
+                        && !crate::runtime::methods_object::is_native_coercion_ctor_constraint(c)
                         && !self.type_matches_value(c, &val)
                     {
                         typed_default_mismatch = true;
@@ -234,7 +234,7 @@ impl Interpreter {
                     }
                     let val = Self::itemize_attr_store_value(
                         *sigil,
-                        Self::coerce_attr_value_by_sigil(val, *sigil),
+                        crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, *sigil),
                     );
                     if attr.default_is_seed {
                         attrs.insert_seed(attr_sym, val);
@@ -253,7 +253,7 @@ impl Interpreter {
                         '@' => Value::real_array(Vec::new()),
                         '%' => Value::hash(ValueMap::default()),
                         _ => match attr_type_constraint.as_ref() {
-                            Some(c) => Self::native_scalar_default(c).unwrap_or(Value::NIL),
+                            Some(c) => crate::runtime::methods_object::native_scalar_default(c).unwrap_or(Value::NIL),
                             None => Value::package(crate::symbol::wk::any()),
                         },
                     };
@@ -286,7 +286,7 @@ impl Interpreter {
             let Some(tc) = tc else {
                 continue;
             };
-            if Self::is_native_coercion_ctor_constraint(tc)
+            if crate::runtime::methods_object::is_native_coercion_ctor_constraint(tc)
                 && let Some(val) = attrs.get(attr_sym).cloned()
             {
                 let coerced = self.coerce_value_for_constraint(tc, val);

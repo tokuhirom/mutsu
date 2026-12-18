@@ -88,7 +88,7 @@ impl Interpreter {
     fn scalar_type_object_accepts(&mut self, left: &Value, kind: Symbol, type_name: Symbol) -> bool {
         let ty = type_name.as_str();
         let base = ty.strip_suffix(":D").unwrap_or(ty);
-        if !Self::scalar_memo_name_shape(base) {
+        if !scalar_memo_name_shape(base) {
             return self.type_object_accepts_uncached(left, type_name);
         }
         // A user class may be named like a built-in (`class Str`), so a
@@ -97,7 +97,7 @@ impl Interpreter {
         if let Some(hit) = self.remembered_type_check(&key) {
             return hit;
         }
-        if !(self.scalar_memo_type_admissible(base) && self.type_name_names_itself(base)) {
+        if !(self.types.scalar_memo_type_admissible(base) && self.type_name_names_itself(base)) {
             return self.type_object_accepts_uncached(left, type_name);
         }
         self.memoized_instance_type_check(key, |vm| {
@@ -133,7 +133,7 @@ impl Interpreter {
             return;
         };
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             let ty = type_name.as_str();
             if registry.classes.contains_key(ty) || registry.roles.contains_key(ty) {
                 return;
@@ -146,11 +146,34 @@ impl Interpreter {
             .insert((kind, type_name, MemoCheck::ScalarSmartmatch), hit);
     }
 
+    /// What [`Self::type_matches_keyed`] would answer for `value` from the
+    /// memo alone, or `None` when it would run any other row first (a
+    /// `Mu`/`Any` constraint, a non-instance against an instance-only key, a
+    /// class with a configured type check) or the memo holds no answer. Reads
+    /// no scope and writes nothing, so a caller running outside the scope the
+    /// key was resolved in may trust it (ADR-22584 §2.4).
+    // Cost: O(1) expected: the receiver key and one memo probe.
+    pub(crate) fn remembered_keyed_match(
+        &self,
+        constraint: &str,
+        value: &Value,
+        (ty, instance_only): (Symbol, bool),
+    ) -> Option<bool> {
+        if matches!(constraint, "Mu" | "Any")
+            || (instance_only && !matches!(value.view(), ValueView::Instance { .. }))
+            || !self.types.class_type_checks.is_empty()
+        {
+            return None;
+        }
+        let class = self.memo_receiver_key(value)?;
+        self.remembered_type_check(&(class, ty, MemoCheck::Matches))
+    }
+
     /// The memo's answer for `key` under the current registry generation.
     // Cost: O(1) expected.
     pub(crate) fn remembered_type_check(&self, key: &(Symbol, Symbol, MemoCheck)) -> Option<bool> {
         let memo = &self.caches.instance_type_accepts;
-        if memo.0 != self.registry_write_generation() {
+        if memo.0 != self.types.registry_write_generation() {
             return None;
         }
         memo.1.get(key).copied()
@@ -265,7 +288,7 @@ impl Interpreter {
         key: (Symbol, Symbol, MemoCheck),
         check: impl FnOnce(&mut Self) -> bool,
     ) -> bool {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let memo = &mut self.caches.instance_type_accepts;
         if memo.0 != generation {
             memo.1.clear();
@@ -278,7 +301,7 @@ impl Interpreter {
         // The check may have written the registry (a published mixin class
         // adopted on this thread): remember it only under the generation the
         // answer was computed for.
-        if self.registry_write_generation() == generation {
+        if self.types.registry_write_generation() == generation {
             self.caches.instance_type_accepts.1.insert(key, answer);
         }
         answer
@@ -395,42 +418,12 @@ impl Interpreter {
         }
         let name = class.as_str();
         self.types.user_declared_classes.contains(name)
-            || self.registry().classes.contains_key(name)
+            || self.types.registry().classes.contains_key(name)
             || crate::builtin_types::catalog::builtin_type_info(name).is_some()
-            || Self::is_core_meta_object_class(name)
+            || is_core_meta_object_class(name)
     }
 
-    /// Whether `name` is the class of a core meta-object (`.HOW`):
-    /// `Perl6::Metamodel::ClassHOW`, or one with roles mixed in
-    /// (`Perl6::Metamodel::ClassHOW+{AttrX::Mooish::ClassHOW}`).
-    // Cost: O(n) in the name's length plus a binary search of the core names.
-    fn is_core_meta_object_class(name: &str) -> bool {
-        let base = name.split_once("+{").map_or(name, |(base, _)| base);
-        base.strip_prefix("Perl6::Metamodel::")
-            .is_some_and(|bare| bare.ends_with("HOW") && crate::value::is_core_metamodel_name(bare))
-    }
 
-    /// Whether `ty` names a core nominal type whose answer for an instance
-    /// is decided by the instance's class: a core role, a core catalog class
-    /// or a core metamodel name (`Metamodel::GenericHOW`). Never a native
-    /// type, `UInt`/`NativeInt` (value-dependent subsets) or a spelling with
-    /// a smiley, parameterization or lexical-site suffix.
-    // Cost: O(n) in the name's length plus a few table lookups.
-    pub(super) fn memo_core_nominal_type(ty: &str) -> bool {
-        if !ty.starts_with(|c: char| c.is_ascii_uppercase())
-            || matches!(ty, "UInt" | "NativeInt")
-            || ty.contains(['[', '(', '\0', ' '])
-        {
-            return false;
-        }
-        crate::runtime::types::is_builtin_role_name(ty)
-            || crate::builtin_types::catalog::builtin_type_info(ty).is_some()
-            || ty
-                .strip_prefix("Perl6::")
-                .unwrap_or(ty)
-                .strip_prefix("Metamodel::")
-                .is_some_and(crate::value::is_core_metamodel_name)
-    }
 
     /// The built-in type of a plain scalar receiver whose nominal type checks
     /// the memo may answer, else `None` (#17876). A plain scalar has no MRO or
@@ -441,39 +434,7 @@ impl Interpreter {
         left.builtin_scalar_type()
     }
 
-    /// Whether the spelling `base` (a type name with any `:D` removed) can
-    /// name a type the scalar memo admits: not a native type (`int8`, `uint`,
-    /// `num32`, `str`, ... -- all spelled lowercase), not `UInt`, and not a
-    /// smiley or parameterization. A package-qualified name (`A::B`) and a
-    /// lexical type's site key (`AttrProxy\0<id>`, what a `my class` in a
-    /// role body is checked under) are admitted: the type side is then
-    /// decided by `scalar_memo_type_admissible`, which wants a registered
-    /// class or role for them. A `:D` smiley is admitted by the caller (a
-    /// scalar is definite) and kept in the key.
-    // Cost: O(n) in the name's length.
-    fn scalar_memo_name_shape(base: &str) -> bool {
-        base.starts_with(|c: char| c.is_ascii_uppercase())
-            && base != "UInt"
-            && !base.contains('[')
-            && !has_lone_colon(base)
-    }
 
-    /// Whether the registry and the core tables make `base` a nominal type
-    /// whose answer for a built-in scalar reads nothing but the scalar's
-    /// type: a core role, a core class of the catalog, or a registered class
-    /// or role -- never a subset or an enum. Stable for one registry write
-    /// generation.
-    // Cost: up to six hash probes.
-    fn scalar_memo_type_admissible(&self, base: &str) -> bool {
-        let registry = self.registry();
-        if registry.subsets.contains_key(base) || registry.enum_types.contains_key(base) {
-            return false;
-        }
-        registry.classes.contains_key(base)
-            || registry.roles.contains_key(base)
-            || crate::runtime::types::is_builtin_role_name(base)
-            || crate::builtin_types::catalog::builtin_type_info(base).is_some()
-    }
 
     /// Whether the type name `ty` means that very type here: no type capture
     /// or package alias resolves it, and the name is bound in scope to
@@ -489,6 +450,55 @@ impl Interpreter {
             Some(bound) => matches!(bound.view(), ValueView::Package(p) if p.as_str() == ty),
         }
     }
+}
+
+/// Whether `name` is the class of a core meta-object (`.HOW`):
+/// `Perl6::Metamodel::ClassHOW`, or one with roles mixed in
+/// (`Perl6::Metamodel::ClassHOW+{AttrX::Mooish::ClassHOW}`).
+// Cost: O(n) in the name's length plus a binary search of the core names.
+fn is_core_meta_object_class(name: &str) -> bool {
+    let base = name.split_once("+{").map_or(name, |(base, _)| base);
+    base.strip_prefix("Perl6::Metamodel::")
+        .is_some_and(|bare| bare.ends_with("HOW") && crate::value::is_core_metamodel_name(bare))
+}
+
+/// Whether `ty` names a core nominal type whose answer for an instance
+/// is decided by the instance's class: a core role, a core catalog class
+/// or a core metamodel name (`Metamodel::GenericHOW`). Never a native
+/// type, `UInt`/`NativeInt` (value-dependent subsets) or a spelling with
+/// a smiley, parameterization or lexical-site suffix.
+// Cost: O(n) in the name's length plus a few table lookups.
+pub(super) fn memo_core_nominal_type(ty: &str) -> bool {
+    if !ty.starts_with(|c: char| c.is_ascii_uppercase())
+        || matches!(ty, "UInt" | "NativeInt")
+        || ty.contains(['[', '(', '\0', ' '])
+    {
+        return false;
+    }
+    crate::runtime::types::is_builtin_role_name(ty)
+        || crate::builtin_types::catalog::builtin_type_info(ty).is_some()
+        || ty
+            .strip_prefix("Perl6::")
+            .unwrap_or(ty)
+            .strip_prefix("Metamodel::")
+            .is_some_and(crate::value::is_core_metamodel_name)
+}
+
+/// Whether the spelling `base` (a type name with any `:D` removed) can
+/// name a type the scalar memo admits: not a native type (`int8`, `uint`,
+/// `num32`, `str`, ... -- all spelled lowercase), not `UInt`, and not a
+/// smiley or parameterization. A package-qualified name (`A::B`) and a
+/// lexical type's site key (`AttrProxy\0<id>`, what a `my class` in a
+/// role body is checked under) are admitted: the type side is then
+/// decided by `scalar_memo_type_admissible`, which wants a registered
+/// class or role for them. A `:D` smiley is admitted by the caller (a
+/// scalar is definite) and kept in the key.
+// Cost: O(n) in the name's length.
+fn scalar_memo_name_shape(base: &str) -> bool {
+    base.starts_with(|c: char| c.is_ascii_uppercase())
+        && base != "UInt"
+        && !base.contains('[')
+        && !has_lone_colon(base)
 }
 
 /// Whether `name` has a `:` that is not part of a `::` package separator (a
@@ -508,4 +518,23 @@ fn has_lone_colon(name: &str) -> bool {
         i += 1;
     }
     false
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether the registry and the core tables make `base` a nominal type
+    /// whose answer for a built-in scalar reads nothing but the scalar's
+    /// type: a core role, a core class of the catalog, or a registered class
+    /// or role -- never a subset or an enum. Stable for one registry write
+    /// generation.
+    // Cost: up to six hash probes.
+    fn scalar_memo_type_admissible(&self, base: &str) -> bool {
+        let registry = self.registry();
+        if registry.subsets.contains_key(base) || registry.enum_types.contains_key(base) {
+            return false;
+        }
+        registry.classes.contains_key(base)
+            || registry.roles.contains_key(base)
+            || crate::runtime::types::is_builtin_role_name(base)
+            || crate::builtin_types::catalog::builtin_type_info(base).is_some()
+    }
 }

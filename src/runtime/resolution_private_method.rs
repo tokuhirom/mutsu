@@ -2,17 +2,6 @@ use super::*;
 use crate::type_id::TypeId;
 
 impl Interpreter {
-    pub(crate) fn should_skip_defer_method_candidate(
-        &self,
-        receiver_class: &str,
-        candidate_owner: &str,
-    ) -> bool {
-        if receiver_class != candidate_owner && self.registry().is_hidden_class(candidate_owner) {
-            return true;
-        }
-        self.registry()
-            .is_hidden_defer_parent(receiver_class, candidate_owner)
-    }
 
     pub(super) fn resolve_private_method_with_owner(
         &mut self,
@@ -21,15 +10,15 @@ impl Interpreter {
         method_name: &str,
         arg_values: &[Value],
     ) -> Result<Option<(String, MethodDef)>, RuntimeError> {
-        let role_bindings = self.registry().get_role_param_bindings(class_name);
-        let mro = self.class_mro(class_name);
+        let role_bindings = self.types.registry().get_role_param_bindings(class_name);
+        let mro = self.types.class_mro(class_name);
         for cn in mro.iter().map(|s| s.as_str()) {
             if cn != owner_class {
                 continue;
             }
             // Hoist clone to a `let` so the guard drops before re-entry (&mut self).
             let overloads = self
-                .registry()
+                .types.registry()
                 .get_method_overloads_with_role_fallback(cn, method_name);
             if let Some(overloads) = overloads {
                 for def in overloads {
@@ -83,7 +72,7 @@ impl Interpreter {
         {
             return Ok(Some(found));
         }
-        let role_bindings = self.registry().get_role_param_bindings(class_name);
+        let role_bindings = self.types.registry().get_role_param_bindings(class_name);
         if arg_values.is_empty()
             && let Some(cached) = self
                 .caches
@@ -92,7 +81,7 @@ impl Interpreter {
         {
             return Ok(cached.clone());
         }
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         // Fast path: when there are no positional args, avoid cloning the
         // overloads vector by scanning with a shared borrow first. This covers
         // the common case of zero-argument private method calls in tight loops.
@@ -102,14 +91,14 @@ impl Interpreter {
             // candidate, then drop the guard before mutating the cache.
             let mut resolved: Option<(String, MethodDef)> = None;
             'scan: for cn in mro.iter() {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 if let Some(overloads) = registry.user_method_overloads(cn.as_str(), method_name) {
                     // First pass: skip stubs
                     for def in &overloads {
                         if !def.is_private {
                             continue;
                         }
-                        if Self::is_stub_method_body(&def.body) {
+                        if crate::runtime::resolution::is_stub_method_body(&def.body) {
                             continue;
                         }
                         if def
@@ -148,14 +137,14 @@ impl Interpreter {
         for cn in mro.iter().map(|s| s.as_str()) {
             // Hoist clone to a `let` so the guard drops before re-entry (&mut self).
             let overloads = self
-                .registry()
+                .types.registry()
                 .get_method_overloads_with_role_fallback(cn, method_name);
             if let Some(overloads) = overloads {
                 for def in &overloads {
                     if !def.is_private {
                         continue;
                     }
-                    if Self::is_stub_method_body(&def.body) {
+                    if crate::runtime::resolution::is_stub_method_body(&def.body) {
                         continue;
                     }
                     if self.method_args_match_for_invocant(
@@ -209,7 +198,7 @@ impl Interpreter {
         owner_class: Option<&str>,
         method_name: &str,
     ) -> Vec<(String, MethodDef)> {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let mut out = Vec::new();
         for cn in mro.iter().map(|s| s.as_str()) {
             if let Some(owner) = owner_class
@@ -218,11 +207,11 @@ impl Interpreter {
                 continue;
             }
             let overloads = self
-                .registry()
+                .types.registry()
                 .get_method_overloads_with_role_fallback(cn, method_name);
             if let Some(overloads) = overloads {
                 for def in overloads {
-                    if def.is_private && !Self::is_stub_method_body(&def.body) {
+                    if def.is_private && !crate::runtime::resolution::is_stub_method_body(&def.body) {
                         out.push((cn.to_string(), def));
                     }
                 }
@@ -368,7 +357,7 @@ impl Interpreter {
         // no-op unless `MUTSU_VM_STATS` is set: zero behavior change.
         if crate::vm::vm_stats::enabled() {
             let method_sym = Symbol::intern(pm_name);
-            let receiver_mro = self.class_mro(class_name);
+            let receiver_mro = self.types.class_mro(class_name);
             let chain: Vec<TypeId> = match owner_class {
                 Some(owner) => {
                     if receiver_mro.iter().any(|s| s.as_str() == owner) {
@@ -437,7 +426,7 @@ impl Interpreter {
     // Cost: O(1) when the caller is the receiver's class; else one
     // package-name copy and a registry probe.
     fn private_caller_owner(&self, receiver: &str) -> Option<String> {
-        let top = self.method_class_stack_top_str()?;
+        let top = self.types.method_class_stack_top_str()?;
         if top == receiver {
             return None;
         }
@@ -448,9 +437,9 @@ impl Interpreter {
         // that class's own `!m` overrides the role's: map the role to the
         // first class in the receiver's MRO that composes it itself
         // (`class_does_role` would also answer for every subclass).
-        if self.registry().roles.contains_key(caller.as_str()) {
-            let mro = self.class_mro(receiver);
-            let registry = self.registry();
+        if self.types.registry().roles.contains_key(caller.as_str()) {
+            let mro = self.types.class_mro(receiver);
+            let registry = self.types.registry();
             let composer = mro.iter().find(|cn| {
                 registry
                     .class_composed_roles
@@ -460,6 +449,21 @@ impl Interpreter {
             return composer.map(|cn| cn.resolve()).filter(|cn| cn != receiver);
         }
         Some(caller)
+    }
+
+}
+
+impl crate::runtime::type_state::TypeState {
+    pub(crate) fn should_skip_defer_method_candidate(
+        &self,
+        receiver_class: &str,
+        candidate_owner: &str,
+    ) -> bool {
+        if receiver_class != candidate_owner && self.registry().is_hidden_class(candidate_owner) {
+            return true;
+        }
+        self.registry()
+            .is_hidden_defer_parent(receiver_class, candidate_owner)
     }
 
     /// Resolve the MRO for `class_name`. Tries the read-only resolution first

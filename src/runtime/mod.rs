@@ -8,6 +8,7 @@ pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
 mod complex_real;
+pub(crate) mod eval_caller_world;
 mod module_check_restart;
 mod mop_macro_refute;
 impl crate::runtime::lexical_state::LexicalState {
@@ -283,7 +284,9 @@ pub(crate) fn seed_native_subclass_payloads(
     {
         // raku: `Rat.new(\nu, \de)` boxes the reduced fraction into the
         // subclass; no argument is `0/1`. The native constructor builds it.
-        let payload = Interpreter::build_native_rat_value(positional_args);
+        let payload = crate::runtime::methods_object_native_ctors_buf_num::build_native_rat_value(
+            positional_args,
+        );
         attrs.insert(RAT_PAYLOAD, payload);
     }
     if class_mro
@@ -2716,7 +2719,7 @@ mod tests {
             .unwrap();
         assert_eq!(output, "42\n");
         let key = Symbol::intern("GLOBAL::compiled-adapter");
-        let registry = interp.routines();
+        let registry = interp.types.routines();
         let def = registry
             .functions
             .get(&key)
@@ -2732,7 +2735,7 @@ mod tests {
             .unwrap();
         assert_eq!(output, "42\n");
         let key = Symbol::intern("GLOBAL::normalized");
-        let registry = interp.routines();
+        let registry = interp.types.routines();
         let def = registry
             .functions
             .get(&key)
@@ -2758,7 +2761,7 @@ mod tests {
             .unwrap();
         assert_eq!(output, "42\n");
         let def = {
-            let registry = interp.routines();
+            let registry = interp.types.routines();
             let def = registry
                 .functions
                 .get(&Symbol::intern("GLOBAL::code-object-twice"))

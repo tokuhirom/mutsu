@@ -28,7 +28,7 @@ impl Interpreter {
         // inner-instance fallback and .sum is reported as missing.
         if matches!(method, "sum" | "min" | "max" | "minmax")
             && matches!(target.view(), ValueView::Mixin(..))
-            && self.mixin_composes_method(&target, "iterator")
+            && self.types.mixin_composes_method(&target, "iterator")
         {
             let items = match self.drive_user_iterator_items(&target) {
                 Ok(items) => items,
@@ -200,7 +200,7 @@ impl Interpreter {
         // containers, so two positions are one container only when they share a
         // cell. The element values alone cannot say (`[$x, $y]` holds 3 and 3),
         // so the identity chain is decided here on the cells (#16948).
-        if let Some(negate) = Self::container_identity_callable(&callable)
+        if let Some(negate) = container_identity_callable(&callable)
             && let ValueView::Array(elems, kind) = target.deref_container().view()
             && kind.is_real_array()
             && elems.len() > 1
@@ -224,21 +224,6 @@ impl Interpreter {
         self.reduce_items(callable, items)
     }
 
-    /// `Some(false)` for the builtin `=:=` and `Some(true)` for `!=:=` as a
-    /// code object, `None` for any other callable.
-    // Cost: O(1).
-    fn container_identity_callable(callable: &Value) -> Option<bool> {
-        let name = match callable.view() {
-            ValueView::Routine { name, .. } => name.resolve(),
-            ValueView::Sub(data) => data.name.resolve(),
-            _ => return None,
-        };
-        match name.as_str() {
-            "infix:<=:=>" | "=:=" => Some(false),
-            "infix:<!=:=>" | "!=:=" => Some(true),
-            _ => None,
-        }
-    }
 
     /// Dispatch the "elems" method.
     pub(crate) fn dispatch_elems_method(
@@ -294,39 +279,6 @@ impl Interpreter {
         Some(self.call_function("elems", vec![target]))
     }
 
-    /// Dispatch the "map" method.
-    /// Iteration methods (`.map`/`.grep`) on a role mixin over a list-ish
-    /// value iterate the INNER value's elements — including an itemized inner
-    /// (`my $x = (1,2); $x does R; $x.map(...)` iterates 1, 2 in raku).
-    /// A mixin over a scalar stays the single item. Without this,
-    /// JSON::Marshal's `_marshal(Positional:D)` received the whole mixin back
-    /// from `.map` and recursed to a stack overflow (JSON::Class
-    /// t/050-array.t: `Array[TestObject] but JSON::Class`).
-    pub(crate) fn mixin_iteration_target(target: Value) -> Value {
-        if let ValueView::Mixin(inner, _) = target.view()
-            && matches!(
-                inner.view(),
-                ValueView::Array(..)
-                    | ValueView::Seq(_)
-                    | ValueView::HyperSeq(_)
-                    | ValueView::RaceSeq(_)
-                    | ValueView::Slip(_)
-                    | ValueView::LazyList(_)
-                    | ValueView::Hash(_)
-                    | ValueView::Range(..)
-                    | ValueView::RangeExcl(..)
-                    | ValueView::RangeExclStart(..)
-                    | ValueView::RangeExclBoth(..)
-                    | ValueView::GenericRange { .. }
-                    | ValueView::Set(..)
-                    | ValueView::Bag(..)
-                    | ValueView::Mix(..)
-            )
-        {
-            return inner.as_ref().clone();
-        }
-        target
-    }
 
     /// Validate the callback shared by both `.map` dispatch routes.
     // Cost: O(1).
@@ -391,11 +343,11 @@ impl Interpreter {
         if let Some(first) = args.first()
             && let ValueView::Mixin(inner, _) = first.view()
             && let ValueView::Sub(data) = inner.view()
-            && !self.mixin_composes_method(first, "CALL-ME")
+            && !self.types.mixin_composes_method(first, "CALL-ME")
         {
             // A phaser table bound on the mixin (`$!phasers`) replaces the
             // block's loop phasers.
-            args[0] = Self::block_with_bound_phasers(first, &data)
+            args[0] = crate::runtime::block_phaser_table::block_with_bound_phasers(first, &data)
                 .unwrap_or_else(|| inner.as_ref().clone());
         }
         args
@@ -407,7 +359,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let args = self.loop_callback(args);
-        let target = Self::mixin_iteration_target(target);
+        let target = mixin_iteration_target(target);
         let target = self.settle_regex_comb_seq(target)?;
         Self::validate_map_callable(args.first(), &target)?;
         // A not-yet-run `.map`/`.grep` receiver: chain onto its source so the
@@ -436,7 +388,7 @@ impl Interpreter {
         // slurpy). See `is_lazy_pipe_source` / `make_lazy_pipe`.
         if Self::is_lazy_pipe_source(&target)
             && let Some(func) = args.first().cloned()
-            && let Some(pipe) = Self::make_lazy_pipe(target.clone(), func, false)
+            && let Some(pipe) = crate::runtime::methods_collection::make_lazy_pipe(target.clone(), func, false)
         {
             return Ok(pipe);
         }
@@ -449,7 +401,7 @@ impl Interpreter {
         let items = if live_array {
             Vec::new()
         } else if matches!(target.view(), ValueView::Mixin(..))
-            && self.mixin_composes_method(&target, "iterator")
+            && self.types.mixin_composes_method(&target, "iterator")
         {
             // A role-punned Iterable keeps its storage in the wrapped object;
             // the generic list converter cannot see that storage and would
@@ -564,8 +516,8 @@ impl Interpreter {
                 ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
             ) || matches!(a.view(), ValueView::Pair(n, _) if n == "by")
         });
-        if Self::value_is_rangey(&target) && !has_by {
-            let (adverb, _) = Self::extract_extrema_adverbs(&args);
+        if crate::runtime::builtins_collection_minmax::value_is_rangey(&target) && !has_by {
+            let (adverb, _) = crate::runtime::builtins_collection_extrema::extract_extrema_adverbs(&args);
             // The extremum value reuses the (correct, Inf-aware) 0-arg path.
             let want_max = method == "max";
             let value = self.call_method_with_values(target.clone(), method, vec![])?;
@@ -592,7 +544,7 @@ impl Interpreter {
             });
         }
         let mut call_args = vec![self.quanthash_extremum_source(target)?];
-        call_args.extend(Self::extrema_by_args(args));
+        call_args.extend(extrema_by_args(args));
         if method == "max" {
             self.builtin_max(&call_args)
         } else {
@@ -600,25 +552,6 @@ impl Interpreter {
         }
     }
 
-    /// The arguments of `min`/`max`/`minmax` after the target: a positional
-    /// callable first is the `:by` block, and the adverbs after it (`:k`,
-    /// `:p`, ...) are kept, as in `@a.min(*.abs, :k)`.
-    // Cost: O(a), a = arguments.
-    fn extrema_by_args(args: Vec<Value>) -> Vec<Value> {
-        let mut args = args.into_iter();
-        let Some(first) = args.next() else {
-            return Vec::new();
-        };
-        let first = if matches!(
-            first.view(),
-            ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-        ) {
-            Value::pair("by".to_string(), first)
-        } else {
-            first
-        };
-        std::iter::once(first).chain(args).collect()
-    }
 
     /// What `min`/`max`/`minmax` order for `target`. A `Set`/`Bag`/`Mix` (and
     /// their mutable twins) is a collection of `key => weight` pairs, so its
@@ -651,7 +584,7 @@ impl Interpreter {
         // through `sort_value_generic`'s final "any non-list value sorts as a
         // one-element list of itself" arm, so `(%h but R).sort` answered a
         // 1-element list holding the whole unsorted hash.
-        let target = Self::mixin_iteration_target(target);
+        let target = mixin_iteration_target(target);
         let mut caller = crate::runtime::methods_collection_ops::sort::InterpCaller(self);
         crate::runtime::methods_collection_ops::sort::sort_value_generic(&mut caller, target, &args)
     }
@@ -674,7 +607,77 @@ impl Interpreter {
         }
         let target = self.quanthash_extremum_source(target).ok()?;
         let mut call_args = vec![target];
-        call_args.extend(Self::extrema_by_args(args));
+        call_args.extend(extrema_by_args(args));
         Some(self.builtin_minmax(&call_args))
     }
+}
+
+/// `Some(false)` for the builtin `=:=` and `Some(true)` for `!=:=` as a
+/// code object, `None` for any other callable.
+// Cost: O(1).
+fn container_identity_callable(callable: &Value) -> Option<bool> {
+    let name = match callable.view() {
+        ValueView::Routine { name, .. } => name.resolve(),
+        ValueView::Sub(data) => data.name.resolve(),
+        _ => return None,
+    };
+    match name.as_str() {
+        "infix:<=:=>" | "=:=" => Some(false),
+        "infix:<!=:=>" | "!=:=" => Some(true),
+        _ => None,
+    }
+}
+
+/// Dispatch the "map" method.
+/// Iteration methods (`.map`/`.grep`) on a role mixin over a list-ish
+/// value iterate the INNER value's elements — including an itemized inner
+/// (`my $x = (1,2); $x does R; $x.map(...)` iterates 1, 2 in raku).
+/// A mixin over a scalar stays the single item. Without this,
+/// JSON::Marshal's `_marshal(Positional:D)` received the whole mixin back
+/// from `.map` and recursed to a stack overflow (JSON::Class
+/// t/050-array.t: `Array[TestObject] but JSON::Class`).
+pub(crate) fn mixin_iteration_target(target: Value) -> Value {
+    if let ValueView::Mixin(inner, _) = target.view()
+        && matches!(
+            inner.view(),
+            ValueView::Array(..)
+                | ValueView::Seq(_)
+                | ValueView::HyperSeq(_)
+                | ValueView::RaceSeq(_)
+                | ValueView::Slip(_)
+                | ValueView::LazyList(_)
+                | ValueView::Hash(_)
+                | ValueView::Range(..)
+                | ValueView::RangeExcl(..)
+                | ValueView::RangeExclStart(..)
+                | ValueView::RangeExclBoth(..)
+                | ValueView::GenericRange { .. }
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+        )
+    {
+        return inner.as_ref().clone();
+    }
+    target
+}
+
+/// The arguments of `min`/`max`/`minmax` after the target: a positional
+/// callable first is the `:by` block, and the adverbs after it (`:k`,
+/// `:p`, ...) are kept, as in `@a.min(*.abs, :k)`.
+// Cost: O(a), a = arguments.
+fn extrema_by_args(args: Vec<Value>) -> Vec<Value> {
+    let mut args = args.into_iter();
+    let Some(first) = args.next() else {
+        return Vec::new();
+    };
+    let first = if matches!(
+        first.view(),
+        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
+    ) {
+        Value::pair("by".to_string(), first)
+    } else {
+        first
+    };
+    std::iter::once(first).chain(args).collect()
 }

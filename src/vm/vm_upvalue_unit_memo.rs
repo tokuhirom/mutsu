@@ -124,7 +124,7 @@ impl Interpreter {
             return UnitReadProbe::Chain;
         }
         let addr = std::ptr::from_ref(code) as usize;
-        let i = Self::unit_read_memo_index(addr, name_idx);
+        let i = unit_read_memo_index(addr, name_idx);
         let e = &self.lexicals.unit_read_memo.0[i];
         if (e.inv != frame.invocation_id && e.inv != SITE_WIDE)
             || e.code != addr
@@ -135,7 +135,7 @@ impl Interpreter {
         if matches!(e.source, MemoSource::Chain) {
             return UnitReadProbe::Chain;
         }
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if e.generation != self.lexicals.trir_outer_cache_gen()
             || !self.lexsub_free_cache_guards_hold(name)
         {
@@ -157,7 +157,10 @@ impl Interpreter {
             }
             MemoSource::Chain => return UnitReadProbe::Chain,
         };
-        if Self::lex_free_servable(&val, crate::opcode::LexFreeKind::Scalar) {
+        if crate::vm::vm_lexsub_free_slot::lex_free_servable(
+            &val,
+            crate::opcode::LexFreeKind::Scalar,
+        ) {
             UnitReadProbe::Hit(val)
         } else {
             UnitReadProbe::Chain
@@ -177,15 +180,19 @@ impl Interpreter {
     ) -> Option<Value> {
         let frame = self.routine_stack().last()?;
         let inv = frame.invocation_id;
-        let name = Self::const_str(code, name_idx);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let sym = code.const_sym(name_idx);
         if !self.lexsub_free_cache_guards_hold(name) {
-            self.unit_read_memo_record(code, name_idx, i, inv, MemoSource::Chain);
+            self.lexicals
+                .unit_read_memo_record(code, name_idx, i, inv, MemoSource::Chain);
             return None;
         }
         if let Some(env_val) = self.env_answered_read(name, sym) {
             let val = env_val.deref_clone();
-            let servable = Self::lex_free_servable(&val, crate::opcode::LexFreeKind::Scalar);
+            let servable = crate::vm::vm_lexsub_free_slot::lex_free_servable(
+                &val,
+                crate::opcode::LexFreeKind::Scalar,
+            );
             let source = if servable {
                 MemoSource::Env
             } else {
@@ -194,22 +201,23 @@ impl Interpreter {
             // The answer depends on the site, not the activation: keep it
             // for every later call of the method.
             let owner = if servable { SITE_WIDE } else { inv };
-            self.unit_read_memo_record(code, name_idx, i, owner, source);
+            self.lexicals
+                .unit_read_memo_record(code, name_idx, i, owner, source);
             return servable.then_some(val);
         }
         let cell = self.unit_read_cell(name, sym);
-        let val = cell
-            .as_ref()
-            .map(Value::deref_clone)
-            .filter(|v| Self::lex_free_servable(v, crate::opcode::LexFreeKind::Scalar));
+        let val = cell.as_ref().map(Value::deref_clone).filter(|v| {
+            crate::vm::vm_lexsub_free_slot::lex_free_servable(v, crate::opcode::LexFreeKind::Scalar)
+        });
         let source = match cell {
             Some(cell) if val.is_some() => MemoSource::Cell(cell),
             _ => MemoSource::Chain,
         };
-        self.unit_read_memo_record(code, name_idx, i, inv, source);
+        self.lexicals
+            .unit_read_memo_record(code, name_idx, i, inv, source);
         #[cfg(debug_assertions)]
         if let Some(v) = &val
-            && !self.is_thread_clone()
+            && !self.io.is_thread_clone()
             && !crate::value::container_lock::multi_mutator_threads_live()
             && !self.threads.shared_vars_active
         {
@@ -222,27 +230,6 @@ impl Interpreter {
             );
         }
         val
-    }
-
-    /// Store entry `i` for the read of `name_idx` at `code` in activation
-    /// `inv`, stamped with the current outer-store generation.
-    // Cost: O(1).
-    fn unit_read_memo_record(
-        &mut self,
-        code: &CompiledCode,
-        name_idx: u32,
-        i: usize,
-        inv: u64,
-        source: MemoSource,
-    ) {
-        let generation = self.lexicals.trir_outer_cache_gen();
-        self.lexicals.unit_read_memo.0[i] = UnitReadMemoEntry {
-            inv,
-            code: std::ptr::from_ref(code) as usize,
-            name_idx,
-            generation,
-            source,
-        };
     }
 
     /// The running frame's env binding of the plain scalar `name` when the
@@ -277,7 +264,7 @@ impl Interpreter {
     /// for `name`.
     #[cfg(debug_assertions)]
     fn debug_check_env_answer(&self, name: &str, sym: crate::symbol::Symbol, val: &Value) {
-        if self.is_thread_clone()
+        if self.io.is_thread_clone()
             || crate::value::container_lock::multi_mutator_threads_live()
             || self.threads.shared_vars_active
         {
@@ -325,11 +312,34 @@ impl Interpreter {
         self.unit_lexical_slot(name, Some(sym))
             .filter(Value::is_container_ref)
     }
+}
 
-    /// The memo entry a read site maps to.
+/// The memo entry a read site maps to.
+// Cost: O(1).
+#[inline]
+fn unit_read_memo_index(addr: usize, name_idx: u32) -> usize {
+    ((addr >> 4) ^ (name_idx as usize).wrapping_mul(0x9E37)) & (UNIT_READ_MEMO_SIZE - 1)
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Store entry `i` for the read of `name_idx` at `code` in activation
+    /// `inv`, stamped with the current outer-store generation.
     // Cost: O(1).
-    #[inline]
-    fn unit_read_memo_index(addr: usize, name_idx: u32) -> usize {
-        ((addr >> 4) ^ (name_idx as usize).wrapping_mul(0x9E37)) & (UNIT_READ_MEMO_SIZE - 1)
+    fn unit_read_memo_record(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        i: usize,
+        inv: u64,
+        source: MemoSource,
+    ) {
+        let generation = self.trir_outer_cache_gen();
+        self.unit_read_memo.0[i] = UnitReadMemoEntry {
+            inv,
+            code: std::ptr::from_ref(code) as usize,
+            name_idx,
+            generation,
+            source,
+        };
     }
 }

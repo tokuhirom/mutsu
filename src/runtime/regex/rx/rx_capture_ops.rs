@@ -49,7 +49,7 @@ impl Interpreter {
                 let token = &program.toks[tok as usize];
                 let entries = levels.collected_since(regs[base as usize]).to_vec();
                 let folded =
-                    Self::rx_sep_fold(token, &program.name_sets[names as usize], entries, false);
+                    rx_sep_fold(token, &program.name_sets[names as usize], entries, false);
                 let atom_stride = count_capture_groups(token);
                 let fold = if sep {
                     let sep = &token.separator.as_ref().expect("a separated token").pattern;
@@ -230,7 +230,7 @@ impl Interpreter {
                 start,
                 pos_base,
             } => levels.edit(|s| {
-                Self::store_apply_named_capture(
+                crate::runtime::regex::regex_match_core::store_apply_named_capture(
                     s,
                     &program.toks[tok as usize],
                     regs[start as usize],
@@ -251,7 +251,7 @@ impl Interpreter {
                 levels.edit(|s| {
                     s.reserve_nil(&plan.flags);
                     if plan.named_zero_capture {
-                        Self::store_apply_named_capture(
+                        crate::runtime::regex::regex_match_core::store_apply_named_capture(
                             s,
                             token,
                             pos,
@@ -377,7 +377,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             RxOp::EmptyRange => {
-                Self::set_quantifier_value_error("empty-range", "Quantifier range is empty");
+                crate::runtime::regex::regex_eval::set_quantifier_value_error("empty-range", "Quantifier range is empty");
                 return None;
             }
             RxOp::GoalFail { tok } => {
@@ -386,7 +386,7 @@ impl Interpreter {
                     debug_assert!(false, "a GoalFail names a goal-match token");
                     return None;
                 };
-                Self::record_goal_failure(goal_text, pos);
+                crate::runtime::regex::regex_resolve::record_goal_failure(goal_text, pos);
                 return None;
             }
             // Cost: O(n + c), n = the names under the token, c = the
@@ -395,7 +395,7 @@ impl Interpreter {
                 let token = &program.toks[tok as usize];
                 let entries = levels.drain_collected(regs[base as usize]);
                 let delta =
-                    Self::rx_sep_fold(token, &program.name_sets[names as usize], entries, true);
+                    rx_sep_fold(token, &program.name_sets[names as usize], entries, true);
                 levels.edit(|s| s.merge_delta(delta));
             }
             _ => unreachable!("not a capture op: {op:?}"),
@@ -404,38 +404,37 @@ impl Interpreter {
     }
 }
 
-impl Interpreter {
-    /// The capture delta of the separated quantifier `token`'s collected
-    /// iterations, `(is_separator, captures)` in match order, folded side by
-    /// side as the walk's chain does (`separated_capture_delta`). With
-    /// `trailing`, a last separator is a `%%` chain's trailing one.
-    // Cost: O(n + c), n = the names under the token (`names`, interned when
-    // the pattern compiled), c = the iterations' captures.
-    fn rx_sep_fold(
-        token: &crate::runtime::regex_types::RegexToken,
-        names: &[Symbol],
-        mut entries: Vec<(bool, RegexCaptures)>,
-        at_end: bool,
-    ) -> RegexCaptures {
-        let names = names.iter().copied();
-        let trailing = (at_end && entries.last().is_some_and(|(sep, _)| *sep))
-            .then(|| entries.pop().map(|(_, caps)| caps))
-            .flatten();
-        let (seps, atoms): (Vec<_>, Vec<_>) = entries.into_iter().partition(|(s, _)| *s);
-        let atoms: Vec<RegexCaptures> = atoms.into_iter().map(|(_, c)| c).collect();
-        let seps: Vec<RegexCaptures> = seps.into_iter().map(|(_, c)| c).collect();
-        // Zero iterations fold an empty chain: the names marked, and the
-        // atom's and separator's positional slots reserved as empty lists.
-        let sep = &token.separator.as_ref().expect("a separated token").pattern;
-        separated_capture_delta_syms(
-            names,
-            &atoms,
-            &seps,
-            trailing.as_ref(),
-            count_capture_groups(token),
-            separator_stride(sep),
-        )
-    }
+
+/// The capture delta of the separated quantifier `token`'s collected
+/// iterations, `(is_separator, captures)` in match order, folded side by
+/// side as the walk's chain does (`separated_capture_delta`). With
+/// `trailing`, a last separator is a `%%` chain's trailing one.
+// Cost: O(n + c), n = the names under the token (`names`, interned when
+// the pattern compiled), c = the iterations' captures.
+fn rx_sep_fold(
+    token: &crate::runtime::regex_types::RegexToken,
+    names: &[Symbol],
+    mut entries: Vec<(bool, RegexCaptures)>,
+    at_end: bool,
+) -> RegexCaptures {
+    let names = names.iter().copied();
+    let trailing = (at_end && entries.last().is_some_and(|(sep, _)| *sep))
+        .then(|| entries.pop().map(|(_, caps)| caps))
+        .flatten();
+    let (seps, atoms): (Vec<_>, Vec<_>) = entries.into_iter().partition(|(s, _)| *s);
+    let atoms: Vec<RegexCaptures> = atoms.into_iter().map(|(_, c)| c).collect();
+    let seps: Vec<RegexCaptures> = seps.into_iter().map(|(_, c)| c).collect();
+    // Zero iterations fold an empty chain: the names marked, and the
+    // atom's and separator's positional slots reserved as empty lists.
+    let sep = &token.separator.as_ref().expect("a separated token").pattern;
+    separated_capture_delta_syms(
+        names,
+        &atoms,
+        &seps,
+        trailing.as_ref(),
+        count_capture_groups(token),
+        separator_stride(sep),
+    )
 }
 
 /// Does `pattern` hold a `<(` / `)>` marker at its own capture level -- not

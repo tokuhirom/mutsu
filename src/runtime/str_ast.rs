@@ -35,7 +35,7 @@ impl Interpreter {
         let parsing = crate::unit_source_text::UnitParseGuard::enter(false);
         let result = self.parse_ast_unit_with_loader(|| {
             crate::runtime::compile_time_use::parsing_for_ast(|| {
-                crate::rakuast::str_dot_ast_checked(&scope, source, &Self::str_ast_unit_check)
+                crate::rakuast::str_dot_ast_checked(&scope, source, &str_ast_unit_check)
             })
         });
         drop(parsing);
@@ -84,13 +84,6 @@ impl Interpreter {
         result
     }
 
-    /// What `Str.AST` checks on the parsed unit beyond the frontend's own
-    /// checks: a term used before its declaration (ADR-15760 Amendment 1, 1c).
-    fn str_ast_unit_check(
-        stmts: &[crate::ast::Stmt],
-    ) -> Result<(), crate::ast::parse_failure::ParseFailure> {
-        crate::runtime::undeclared_routines::check_terms_in_source_order(stmts).map_err(Into::into)
-    }
 
     /// `Str.AST($slang)`: parse `source` under the localized surface syntax of
     /// the `L10N::<$slang>` distribution.
@@ -122,7 +115,7 @@ impl Interpreter {
                     &scope,
                     source,
                     slang.as_deref(),
-                    &Self::str_ast_unit_check,
+                    &str_ast_unit_check,
                 )
             })
         });
@@ -172,4 +165,12 @@ impl Interpreter {
         terms.extend(self.eval_caller_enum_value_names());
         terms
     }
+}
+
+/// What `Str.AST` checks on the parsed unit beyond the frontend's own
+/// checks: a term used before its declaration (ADR-15760 Amendment 1, 1c).
+fn str_ast_unit_check(
+    stmts: &[crate::ast::Stmt],
+) -> Result<(), crate::ast::parse_failure::ParseFailure> {
+    crate::runtime::undeclared_routines::check_terms_in_source_order(stmts).map_err(Into::into)
 }

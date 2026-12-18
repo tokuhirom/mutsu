@@ -94,8 +94,8 @@ impl Interpreter {
     // Cost: O(k), k = env keys the open import scope recorded (a clone);
     // `Arc` clones and lengths otherwise.
     pub(crate) fn import_effect_probe(&self) -> ImportEffectProbe {
-        let reg = self.registry();
-        let routines = self.routines();
+        let reg = self.types.registry();
+        let routines = self.types.routines();
         ImportEffectProbe {
             functions: routines.functions.len_materialized(),
             proto_functions: std::sync::Arc::as_ptr(&routines.proto_functions) as usize,
@@ -177,8 +177,8 @@ impl Interpreter {
         {
             return None;
         }
-        let reg = self.registry();
-        let routines = self.routines();
+        let reg = self.types.registry();
+        let routines = self.types.routines();
         // The registry functions the import wrote -- a multi candidate the
         // registry keeps -- are the whole growth of the function table; any
         // other registry write (a proto, a `proto_subs` marker) is not replayed.
@@ -239,7 +239,7 @@ impl Interpreter {
             // An imported type name or enum value is the same object on every
             // run. Any other env alias the import wrote (an exported variable,
             // a term, a `&name` hook value) is not replayed.
-            if !Self::replayable_import_value(&value) {
+            if !replayable_import_value(&value) {
                 return None;
             }
             let noted = self.env_key_imported_here(key);
@@ -288,16 +288,6 @@ impl Interpreter {
         })
     }
 
-    /// Whether an imported env binding to `value` is the same on every run
-    /// of the `use`: a type object (a class, role, subset or package), a
-    /// parametric role or an enum value.
-    // Cost: O(1).
-    fn replayable_import_value(value: &Value) -> bool {
-        matches!(
-            value.view(),
-            ValueView::Package(_) | ValueView::Enum { .. } | ValueView::ParametricRole { .. }
-        )
-    }
 
     /// Replay the recorded effects of the `use` filling set `id` instead of
     /// importing again. `false`, having done nothing, without a record or
@@ -323,7 +313,7 @@ impl Interpreter {
         if !replay.function_writes.is_empty() {
             let mut keys = Vec::with_capacity(replay.function_writes.len());
             for (key, def) in &replay.function_writes {
-                let prior = self.routines().functions.get(key).cloned();
+                let prior = self.types.routines().functions.get(key).cloned();
                 self.log_import_write(crate::runtime::ImportWrite::Function(*key, prior));
                 self.types.routines_mut()
                     .functions_mut()
@@ -381,4 +371,15 @@ impl Interpreter {
         }
         true
     }
+}
+
+/// Whether an imported env binding to `value` is the same on every run
+/// of the `use`: a type object (a class, role, subset or package), a
+/// parametric role or an enum value.
+// Cost: O(1).
+fn replayable_import_value(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Package(_) | ValueView::Enum { .. } | ValueView::ParametricRole { .. }
+    )
 }

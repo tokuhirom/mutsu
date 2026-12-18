@@ -28,7 +28,7 @@ impl Interpreter {
         if kernel.disabled.load(Relaxed)
             || !kernels_on()
             || super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-            || self.any_routine_wrapped()
+            || self.dispatch.any_routine_wrapped()
         {
             return None;
         }
@@ -281,13 +281,17 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = receiver.view() else {
             return None;
         };
-        if self.registry().method_sym_ever_wrapped(name) {
+        if self.types.registry().method_sym_ever_wrapped(name) {
             return None;
         }
         let plan = self.method_call_plan_lookup(&(class_name, name, Vec::new()))??;
         let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
             return None;
         };
+        // A guarded plan replays only past its guard.
+        if plan.where_guard.is_some() {
+            return None;
+        }
         // The per-call checks `run_method_call_plan` makes before its kernel
         // that a self-call does not already satisfy: the receiver (and so its
         // alias metadata) and the slot-frame entry state are the caller's.

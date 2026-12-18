@@ -48,7 +48,7 @@ impl Interpreter {
         let mu_base_override = (matches!(method_name, "BUILDALL" | "POPULATE" | "clone" | "CREATE")
             // A container subclass (`is Array`, `is Hash`) defers to its storage's
             // answer instead (`container_protocol_override`).
-            || (!Self::invocant_carries_native_storage(&invocant)
+            || (!crate::runtime::method_dispatch_lazy::invocant_carries_native_storage(&invocant)
                 && (matches!(
                     method_name,
                     "defined" | "Bool" | "so" | "not" | "WHICH" | "WHERE" | "gist" | "perl" | "say"
@@ -75,7 +75,7 @@ impl Interpreter {
         // `Mu`'s own names (`new`, `BUILDALL`, `POPULATE`, `clone`) are answered
         // by the `Mu` base candidate above the storage's: `Array.new` on the
         // backing array is not what `nextwith` from a user `new` reaches.
-        let container_protocol_override = Self::invocant_carries_native_storage(&invocant)
+        let container_protocol_override = crate::runtime::method_dispatch_lazy::invocant_carries_native_storage(&invocant)
             && !matches!(method_name, "new" | "BUILDALL" | "POPULATE" | "clone")
             && self.has_user_method_including_role(receiver_class, method_name);
         // A user method that shadows an ancestor's auto-generated public
@@ -124,7 +124,7 @@ impl Interpreter {
         let builtin_ancestor_override = !matches!(
             invocant.view(),
             ValueView::Package(_) | ValueView::Mixin(..)
-        ) && !Self::invocant_carries_native_storage(&invocant)
+        ) && !crate::runtime::method_dispatch_lazy::invocant_carries_native_storage(&invocant)
             && self.has_user_method(receiver_class, method_name)
             && self.class_reaches_builtin_method(receiver_class, method_name);
         let grammar_rule_override = super::regex::regex_builtin_rule::is_builtin_rule_name(method_name)
@@ -157,7 +157,7 @@ impl Interpreter {
         if !native_base_override
             && !self.has_multiple_dispatch_candidates(receiver_class, method_name)
         {
-            return Ok(Self::empty_method_dispatch_frame(
+            return Ok(empty_method_dispatch_frame(
                 receiver_class,
                 invocant,
                 args,
@@ -183,7 +183,7 @@ impl Interpreter {
             && winner.is_some()
             && self.deferral_expansion_shared(receiver_class, method_name).len() <= 1
         {
-            return Ok(Self::empty_method_dispatch_frame(
+            return Ok(empty_method_dispatch_frame(
                 receiver_class,
                 invocant,
                 args,
@@ -214,7 +214,7 @@ impl Interpreter {
         // A grammar parse / Mu-base override still pushes a frame (empty
         // `remaining`) so its `nextsame`/`nextwith` reaches the native fallback.
         if !native_base_override && all_candidates.len() <= 1 {
-            return Ok(Self::empty_method_dispatch_frame(
+            return Ok(empty_method_dispatch_frame(
                 receiver_class,
                 invocant,
                 args,
@@ -230,7 +230,7 @@ impl Interpreter {
                 skipped_chosen = true;
                 continue;
             }
-            if self.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
+            if self.types.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
                 continue;
             }
             remaining.push((owner, def));
@@ -245,7 +245,7 @@ impl Interpreter {
             &remaining,
         );
         if remaining.is_empty() && !native_base_override {
-            return Ok(Self::empty_method_dispatch_frame(
+            return Ok(empty_method_dispatch_frame(
                 receiver_class,
                 invocant,
                 args,
@@ -293,7 +293,7 @@ impl Interpreter {
                 Some(super::NativeBase::Storage)
             } else if core_type_override
                 || any_base_override
-                || (Self::plain_io_handle_view(&invocant).is_some()
+                || (crate::runtime::builtins_dispatch_next::plain_io_handle_view(&invocant).is_some()
                     && self.has_user_method(receiver_class, method_name))
             {
                 Some(super::NativeBase::Value)
@@ -323,25 +323,26 @@ impl Interpreter {
         }
     }
 
-    // Cost: O(1), independent of the enclosing dispatcher depth.
-    pub(super) fn empty_method_dispatch_frame(
-        receiver_class: &str,
-        invocant: Value,
-        args: Vec<Value>,
-        dispatch_token: u64,
-    ) -> super::MethodDispatchFrame {
-        super::MethodDispatchFrame {
-            receiver_class: receiver_class.to_string(),
-            invocant,
-            args,
-            remaining: Vec::new(),
-            rw_params: Vec::new(),
-            dispatch_token,
-            arg_sources: None,
-            in_wrapper: false,
-            lazy_tail: None,
-            exhausted_falls_through: false,
-        }
+}
+
+// Cost: O(1), independent of the enclosing dispatcher depth.
+pub(super) fn empty_method_dispatch_frame(
+    receiver_class: &str,
+    invocant: Value,
+    args: Vec<Value>,
+    dispatch_token: u64,
+) -> super::MethodDispatchFrame {
+    super::MethodDispatchFrame {
+        receiver_class: receiver_class.to_string(),
+        invocant,
+        args,
+        remaining: Vec::new(),
+        rw_params: Vec::new(),
+        dispatch_token,
+        arg_sources: None,
+        in_wrapper: false,
+        lazy_tail: None,
+        exhausted_falls_through: false,
     }
 }
 

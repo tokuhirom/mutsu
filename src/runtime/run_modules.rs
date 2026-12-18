@@ -45,7 +45,7 @@ impl Interpreter {
                 return Some((path, dist_json, prefix));
             }
         }
-        let path = self.probe_bundled(module)?;
+        let path = self.module.probe_bundled(module)?;
         // A battery is a source distribution whose `META6.json` sits one level
         // above the `lib/` it is searched under: it carries its declared
         // resources as an installed distribution would (BATTERIES.md).
@@ -81,7 +81,7 @@ impl Interpreter {
                         }
                     }
                 }
-                Self::resolve_module_from_meta6(base_path, module).map(|p| (p, None))
+                resolve_module_from_meta6(base_path, module).map(|p| (p, None))
             }
             super::repo_chain::RepoLink::Installation(prefix) => {
                 self.resolve_in_inst_repo(prefix, module)
@@ -90,67 +90,7 @@ impl Interpreter {
         }
     }
 
-    /// The bundled batteries, the implicit tail behind the visible chain.
-    // Cost: O(d * e), d = bundled distributions, e = extension candidates.
-    pub(super) fn probe_bundled(&self, module: &str) -> Option<std::path::PathBuf> {
-        // Nothing implicit sits between the explicit chain and the bundled
-        // batteries: like Rakudo, neither the script's own directory nor a
-        // `packages/` tree above it is searched (#11213). Either would let a
-        // stray file next to — or anywhere above — a script silently shadow a
-        // bundled module. Roast's `Test::Util` is reached through the test
-        // files' own `use lib $?FILE.IO.parent(2).add('packages/Test-Helpers')`.
-        // Bundled batteries are the lowest-priority source, so an explicit
-        // `use lib`/`-I`/`MUTSULIB` module or an `mzef`-installed (site-repo)
-        // version always shadows the bundled copy (BATTERIES.md §3/§6).
-        let base_name = module.replace("::", "/");
-        self.module.bundled_lib_paths().iter().find_map(|base| {
-            let base_path = Path::new(base.as_str());
-            [".rakumod", ".pm6", ".pm"]
-                .iter()
-                .map(|ext| base_path.join(format!("{base_name}{ext}")))
-                .find(|path| crate::bundle_paths::source_exists(path))
-        })
-    }
 
-    /// Resolve a module through a filesystem repository's META6.json.
-    ///
-    /// A distribution may provide a module from a file whose name does not
-    /// match the module's short name.  Rakudo uses the distribution's
-    /// `provides` map for that case, but only for a repository whose prefix
-    /// holds the `META6.json` itself (`-I dist`): `-I dist/lib` does not adopt
-    /// the `META6.json` one level above (measured with `raku`, which answers
-    /// "Could not find M"), so a `use lib` directory nobody pointed at a
-    /// distribution root never reads its parent.
-    fn resolve_module_from_meta6(base_path: &Path, module: &str) -> Option<std::path::PathBuf> {
-        for meta_path in [base_path.join("META6.json")] {
-            let Ok(content) = std::fs::read_to_string(&meta_path) else {
-                continue;
-            };
-            let Ok(meta) = serde_json::from_str::<serde_json::Value>(&content) else {
-                continue;
-            };
-            let Some(provides) = meta.get("provides").and_then(serde_json::Value::as_object) else {
-                continue;
-            };
-            let Some(entry) = provides.get(module) else {
-                continue;
-            };
-            let file = entry
-                .as_str()
-                .or_else(|| entry.get("file").and_then(serde_json::Value::as_str));
-            let Some(file) = file else {
-                continue;
-            };
-            let Some(prefix) = meta_path.parent() else {
-                continue;
-            };
-            let source = prefix.join(file);
-            if source.is_file() {
-                return Some(source);
-            }
-        }
-        None
-    }
 
     /// Resolve `module` inside ONE installed repository (`inst#<prefix>`), whose
     /// sources live at `<prefix>/sources/<file_id>` and whose dist metadata lives
@@ -170,65 +110,26 @@ impl Interpreter {
         module: &str,
     ) -> Option<(std::path::PathBuf, Option<String>)> {
         let prefix_path = Path::new(prefix);
-        let dist_dir = prefix_path.join("dist");
-        if !dist_dir.is_dir() {
+        // The per-process index of this repository's dist metadata, shared
+        // with the parser's import scan (#22601): only the dists that provide
+        // `module` have their metadata read again, for the selectors.
+        let index = mutsu_syntax::installed_repo_index::index_for(prefix_path);
+        let mut candidates: Vec<(std::path::PathBuf, String)> = Vec::new();
+        for provider in index.providers(module) {
+            let source_path = prefix_path.join("sources").join(&provider.file_id);
+            if !source_path.exists() {
+                continue;
+            }
+            let Ok(json_str) = std::fs::read_to_string(&provider.meta_path) else {
+                continue;
+            };
+            candidates.push((source_path, json_str));
+        }
+        if candidates.is_empty() {
             return None;
         }
-        let entries = std::fs::read_dir(&dist_dir).ok()?;
-        let mut candidates: Vec<(std::path::PathBuf, String)> = Vec::new();
-        let mut unmatched_metas: Vec<String> = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            let Ok(json_str) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            if let Some(file_id) = Self::find_module_file_id_in_dist_json(&json_str, module) {
-                let source_path = prefix_path.join("sources").join(&file_id);
-                if source_path.exists() {
-                    candidates.push((source_path, json_str));
-                    continue;
-                }
-            }
-            unmatched_metas.push(json_str);
-        }
-        if !candidates.is_empty() {
-            return self
-                .select_dist_candidate(candidates, &self.module.pending_dist_selectors)
-                .map(|(source_path, json_str)| (source_path, Some(json_str)));
-        }
-        // `find_module_file_id_in_dist_json` is a hand-rolled scan that only
-        // understands `"provides": {"M": {"file": id}}`. Fall back to a real JSON
-        // parse for dists that spell `provides` differently (a bare string value).
-        for json_str in unmatched_metas {
-            let Ok(meta) = self.parse_json_to_value(&json_str) else {
-                continue;
-            };
-            let Some(provides) = meta.hash_get_str("provides") else {
-                continue;
-            };
-            let Some(entry_val) = provides.hash_get_str(module) else {
-                continue;
-            };
-            // entry_val is either {"file": "hash_id"} or just a string
-            let hash_id = match entry_val.view() {
-                ValueView::Hash(map) => map
-                    .get("file")
-                    .map(|v| v.to_string_value())
-                    .unwrap_or_default(),
-                _ => entry_val.to_string_value(),
-            };
-            if hash_id.is_empty() {
-                continue;
-            }
-            let source_path = prefix_path.join("sources").join(&hash_id);
-            if source_path.exists() {
-                return Some((source_path, None));
-            }
-        }
-        None
+        self.select_dist_candidate(candidates, &self.module.pending_dist_selectors)
+            .map(|(source_path, json_str)| (source_path, Some(json_str)))
     }
 
     /// Pick one installed dist among several that provide the requested module:
@@ -383,7 +284,7 @@ impl Interpreter {
             // distribution is the one carrying the core modules; mutsu's is the
             // bundled Rakudo-Core battery (`bundled_core_distribution`, which
             // is built only when something asks for it).
-            if Self::has_bundled_core_distribution()
+            if crate::runtime::run_modules_bundled_repo::has_bundled_core_distribution()
                 && let Some(core_dir) = self.default_repo_dir("core")
             {
                 let mut core_attrs = HashMap::new();
@@ -403,70 +304,7 @@ impl Interpreter {
         self.add_bundled_repos();
     }
 
-    /// Parse a dist JSON string and return the file ID for the given module name.
-    /// Installed distributions store provides as {"ModuleName": {"file": "hexid"}}.
-    fn find_module_file_id_in_dist_json(json_str: &str, module: &str) -> Option<String> {
-        let provides_pos = json_str.find("\"provides\"")?;
-        let after_provides = &json_str[provides_pos + 10..];
-        let colon_pos = after_provides.find(':')?;
-        let after_colon = after_provides[colon_pos + 1..].trim_start();
-        if !after_colon.starts_with('{') {
-            return None;
-        }
-        let module_key = format!("\"{}\"", module);
-        let module_pos = after_colon.find(&module_key)?;
-        let after_module = &after_colon[module_pos + module_key.len()..];
-        let colon2 = after_module.find(':')?;
-        let after_colon2 = after_module[colon2 + 1..].trim_start();
-        if after_colon2.starts_with('{') {
-            let file_key = "\"file\"";
-            let file_pos = after_colon2.find(file_key)?;
-            let after_file = &after_colon2[file_pos + file_key.len()..];
-            let colon3 = after_file.find(':')?;
-            let after_colon3 = after_file[colon3 + 1..].trim_start();
-            if let Some(stripped) = after_colon3.strip_prefix('"') {
-                let end = stripped.find('"')?;
-                return Some(stripped[..end].to_string());
-            }
-        }
-        None
-    }
 
-    /// Extract operator sub names (infix:<..>, prefix:<..>, etc.) that a
-    /// module exports with `is export` (DEFAULT or MANDATORY tag). Used by
-    /// `load_module` to populate `imported_operator_names` so EVAL can see
-    /// operators from imported modules without seeing non-exported subs.
-    /// Walks the already-parsed statements (fresh or from the precomp cache)
-    /// rather than re-reading and re-parsing the source file.
-    pub(super) fn extract_module_exported_operator_names(
-        stmts: &[crate::ast::Stmt],
-    ) -> Vec<String> {
-        let mut out = Vec::new();
-        for stmt in stmts {
-            if let crate::ast::Stmt::SubDecl {
-                name,
-                is_export,
-                export_tags,
-                ..
-            } = stmt
-                && *is_export
-                && export_tags
-                    .iter()
-                    .any(|t| t == "DEFAULT" || t == "MANDATORY")
-            {
-                let n = name.resolve();
-                if n.starts_with("infix:<")
-                    || n.starts_with("prefix:<")
-                    || n.starts_with("postfix:<")
-                    || n.starts_with("circumfix:<")
-                    || n.starts_with("postcircumfix:<")
-                {
-                    out.push(n);
-                }
-            }
-        }
-        out
-    }
 
     /// Parse a module source file, using the precompilation cache when available.
     /// Returns (stmts, was_precompiled).
@@ -564,7 +402,7 @@ impl Interpreter {
             return Ok((stmts, true, unit.effects, false));
         }
 
-        let preprocessed = Self::maybe_preprocess_roast_directives(&code);
+        let preprocessed = crate::runtime::run_roast_preprocess::maybe_preprocess_roast_directives(&code);
         self.set_parser_lib_paths_for_parse();
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         // `$?FILE` inside a module is the module's own file, not the script's.
@@ -640,28 +478,28 @@ impl Interpreter {
         // A module can now load before the program's own preludes register
         // (its `use` loads at parse time, ADR-17558), so it brings the
         // `Rational` role it composes itself, as it brings every other one.
-        Self::inject_prelude_roles(&code, &mut stmts);
-        Self::inject_iosocket_prelude(&code, &mut stmts);
-        Self::inject_repository_spec_prelude(&code, &mut stmts);
-        Self::inject_distribution_locally_prelude(&code, &mut stmts);
-        Self::inject_repository_role_prelude(&code, &mut stmts);
-        Self::inject_trait_mod_does_prelude(&code, &mut stmts);
-        Self::inject_trait_mod_of_prelude(&code, &mut stmts);
-        Self::inject_trait_mod_is_default_prelude(&code, &mut stmts);
-        Self::inject_trait_mod_is_export_prelude(&code, &mut stmts);
-        Self::inject_metamodel_role_prelude(&code, &mut stmts);
-        Self::inject_enumeration_prelude(&code, &mut stmts);
-        Self::inject_iterator_role_prelude(&code, &mut stmts);
-        Self::inject_array_typed_role_prelude(&code, &mut stmts);
-        Self::inject_hash_ordered_prelude(&code, &mut stmts);
-        Self::inject_x_wrapper_prelude(&code, &mut stmts);
-        Self::inject_tappable_prelude(&code, &mut stmts);
-        Self::inject_awaitable_handle_prelude(&code, &mut stmts);
-        Self::inject_x_comp_prelude(&code, &mut stmts);
-        Self::inject_precomp_api_prelude(&code, &mut stmts);
-        Self::inject_formatter_syntax_prelude(&code, &mut stmts);
-        Self::inject_deparse_prelude(&code, &mut stmts);
-        Self::inject_container_descriptor_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude::inject_prelude_roles(&code, &mut stmts);
+        crate::runtime::run_prelude::inject_iosocket_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude::inject_repository_spec_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude::inject_distribution_locally_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_repository_role::inject_repository_role_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude::inject_trait_mod_does_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude::inject_trait_mod_of_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude::inject_trait_mod_is_default_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_trait_export::inject_trait_mod_is_export_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude::inject_metamodel_role_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude::inject_enumeration_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_iterator::inject_iterator_role_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_array_typed::inject_array_typed_role_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_hash_ordered::inject_hash_ordered_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude::inject_x_wrapper_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_tappable::inject_tappable_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_awaitable_handle::inject_awaitable_handle_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_x_comp::inject_x_comp_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_precomp::inject_precomp_api_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_formatter::inject_formatter_syntax_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_deparse::inject_deparse_prelude(&code, &mut stmts);
+        crate::runtime::nqp_descriptor::inject_container_descriptor_prelude(&code, &mut stmts);
 
         // A compile whose parse had an effect a cache hit would skip (a
         // declarator slang action, a package composed at parse time) is not
@@ -680,40 +518,6 @@ impl Interpreter {
         Ok((stmts, precomp_eligible, effects, parse_effects || ran_replay_unsafe))
     }
 
-    /// Return the name of a top-level `unit module/package/class` statement
-    /// in `stmts`, if any. Used by `load_module` to track which unit module
-    /// is currently loading so exports can be mirrored under the module name.
-    pub(crate) fn detect_unit_package_name(stmts: &[crate::ast::Stmt]) -> Option<String> {
-        // `unit module Widgets:ver<0.1>:auth<...>;` lowers to a synthetic block
-        // holding the version/auth metadata call and the package itself: look
-        // one level into it (it is never nested further).
-        let flat = stmts.iter().flat_map(|s| match s {
-            crate::ast::sequence!(inner) => inner.iter().collect::<Vec<_>>(),
-            other => vec![other],
-        });
-        for s in flat {
-            match s {
-                crate::ast::Stmt::Package {
-                    name,
-                    is_unit: true,
-                    ..
-                } => return Some(name.resolve()),
-                // `unit class Foo;` (file-scoped body) has its own `is_unit`
-                // flag on `ClassDecl`, distinct from `Stmt::Package` — DBIish's
-                // driver classes (`unit class DBDish::Pg ... does
-                // DBDish::Driver;`) are exactly this shape, and missing it here
-                // left `unit_module_loading_stack` empty for a `use` reached
-                // from inside such a class's own top-level body.
-                crate::ast::Stmt::ClassDecl {
-                    name,
-                    is_unit: true,
-                    ..
-                } => return Some(name.resolve()),
-                _ => {}
-            }
-        }
-        None
-    }
 
     /// For a module loaded from an inst# installation repo, find the distribution JSON
     /// and build a distribution Value. Returns None if the module is not from an inst# repo.
@@ -748,54 +552,13 @@ impl Interpreter {
                 if let Some(provides) = meta_val.hash_get_str("provides")
                     && provides.hash_get_str(module).is_some()
                 {
-                    return Some(Self::build_inst_distribution(prefix, &meta_val));
+                    return Some(build_inst_distribution(prefix, &meta_val));
                 }
             }
         }
         None
     }
 
-    /// Build a `CompUnit::Repository::Installation::LazyDistribution` instance from an installed dist's
-    /// meta, with its "files" entries resolved to absolute paths under `prefix`.
-    fn build_inst_distribution(prefix: &str, meta_val: &Value) -> Value {
-        use std::collections::HashMap;
-        let prefix_path = Path::new(prefix);
-        let resources_dir = prefix_path.join("resources");
-        let mut resolved_files: ValueMap = ValueMap::default();
-        if let Some(files_val) = meta_val.hash_get_str("files")
-            && let ValueView::Hash(fmap) = files_val.view()
-        {
-            for (k, v) in fmap.iter() {
-                let hash_id = v.to_string_value();
-                // Determine full path based on key prefix
-                let full_path = if k.starts_with("resources/") {
-                    resources_dir.join(&hash_id).to_string_lossy().to_string()
-                } else {
-                    prefix_path.join(&hash_id).to_string_lossy().to_string()
-                };
-                resolved_files.insert(k.clone(), Value::str(full_path));
-            }
-        }
-        let mut meta_map = match meta_val.view() {
-            ValueView::Hash(m) => m.map.clone(),
-            _ => ValueMap::default(),
-        };
-        meta_map.insert(
-            "files".to_string(),
-            Value::hash_with_data(Value::hash_arc(resolved_files)),
-        );
-        meta_map.insert("prefix".to_string(), Value::str(prefix.to_string()));
-        let mut attrs = HashMap::new();
-        attrs.insert(
-            "meta".to_string(),
-            Value::hash_with_data(Value::hash_arc(meta_map)),
-        );
-        attrs.insert("prefix".to_string(), Value::str(prefix.to_string()));
-        Value::make_instance_without_destroy(
-            crate::symbol::Symbol::intern("CompUnit::Repository::Installation::LazyDistribution"),
-            attrs,
-        )
-    }
 
     /// Load and run a module, recording which [`super::end_order`] class the
     /// ENDs its body registers belong to.
@@ -851,9 +614,9 @@ impl Interpreter {
     // first hit), p = names any module published.
     pub(super) fn module_still_registered(&self, module: &str) -> bool {
         let prefix = format!("{module}::");
-        self.is_known_package(module)
+        self.types.is_known_package(module)
             || self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_including_pending()
                 .any(|k| k.as_str().starts_with(&prefix))
@@ -865,7 +628,7 @@ impl Interpreter {
                     .module_name_providers
                     .iter()
                     .any(|(name, provider)| {
-                        *provider == module && self.is_known_package(&name.resolve())
+                        *provider == module && self.types.is_known_package(&name.resolve())
                     })
             })
     }
@@ -923,8 +686,8 @@ impl Interpreter {
         // imported into the caller's scope.
         let saved_suppress = std::mem::replace(&mut self.module.suppress_exports, false);
         let saved_no_import = std::mem::replace(&mut self.module.loading_without_import, true);
-        let func_keys_before: HashSet<Symbol> = self.routines().functions.keys_materialized().copied().collect();
-        let proto_keys_before = std::sync::Arc::clone(&self.routines().proto_functions);
+        let func_keys_before: HashSet<Symbol> = self.types.routines().functions.keys_materialized().copied().collect();
+        let proto_keys_before = std::sync::Arc::clone(&self.types.routines().proto_functions);
         let result = self.load_module_inner(module, Some((source_path, None, repo_root)));
         self.module.suppress_exports = saved_suppress;
         self.module.loading_without_import = saved_no_import;
@@ -937,7 +700,7 @@ impl Interpreter {
             // inside a bare block) dropped e.g. `Gen::helper`, and a later call
             // into the module died with "Unknown function".
             let module_funcs: Vec<Symbol> = self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_materialized()
                 .filter(|k| !func_keys_before.contains(k))
@@ -1015,7 +778,7 @@ impl Interpreter {
             .and_then(|json_str| {
                 let prefix = source_path.parent()?.parent()?;
                 let meta_val = self.parse_json_to_value(&json_str).ok()?;
-                Some(Self::build_inst_distribution(
+                Some(build_inst_distribution(
                     &prefix.to_string_lossy(),
                     &meta_val,
                 ))
@@ -1037,7 +800,7 @@ impl Interpreter {
                     .parent()
                     .map(|dir| std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf()))
             })?;
-            Some(Self::distribution_at_repo_root(&root))
+            Some(crate::runtime::run_dist_synth::distribution_at_repo_root(&root))
         });
         if let Some(dist) = &module_dist {
             crate::runtime::cow_table_mut(&mut self.module.world.source_distributions.write_guard())
@@ -1046,14 +809,14 @@ impl Interpreter {
         // Copies of the type tables (reference-count bumps), not of their
         // ~1,000 names: `ClassTable::keys_added_since` diffs against them.
         let (before_class_names, before_role_names) = (
-            self.registry().classes.clone(),
-            self.registry().roles.clone(),
+            self.types.registry().classes.clone(),
+            self.types.registry().roles.clone(),
         );
         // Lexical (`Name\0<decl-id>`) enum keys present before the load: an
         // enum in a module's `my package` is reached from the module's own
         // routines through its unit's lexical types (`record_unit_lexical_types`).
         let before_lexical_enums: std::collections::HashSet<String> = self
-            .registry()
+            .types.registry()
             .enum_types
             .keys()
             .filter(|k| k.contains('\u{0}'))
@@ -1104,7 +867,7 @@ impl Interpreter {
         // this source, or stores them once its mainline has run.
         let rule_plans = module_unit
             .as_ref()
-            .and_then(|_| self.begin_rule_plans(&source_path, &source_text));
+            .and_then(|_| self.types.begin_rule_plans(&source_path, &source_text));
         // `$*CU` while this module compiles (`unit_source_text`).
         let _unit_text = crate::unit_source_text::UnitSourceTextGuard::enter(&source_text);
         crate::unit_source_text::mark_module_unit();
@@ -1130,7 +893,7 @@ impl Interpreter {
                     &entry.facts,
                     path_text,
                 );
-                Self::verify_load_facts(&source_path, &ast, &entry.facts, &source_text)?;
+                crate::runtime::module_bytecode::verify_load_facts(&source_path, &ast, &entry.facts, &source_text)?;
                 (ast, entry.facts.clone(), entry.effects.clone(), true)
             }
             None => {
@@ -1185,7 +948,7 @@ impl Interpreter {
                 let facts = super::module_load_facts::ModuleLoadFacts::compute(
                     &stmts,
                     prologue_len,
-                    &Self::maybe_preprocess_roast_directives(&source_text),
+                    &crate::runtime::run_roast_preprocess::maybe_preprocess_roast_directives(&source_text),
                 );
                 // Track operator subs exported by this module so EVAL can see them.
                 for name in &facts.exported_operator_names {
@@ -1196,7 +959,7 @@ impl Interpreter {
                 // module: a member named `<directive>::<declarator>` must use a known
                 // directive (DECLARE/SUPERSEDE/COMPOSE), else X::EXPORTHOW::InvalidDirective.
                 // An entry is written only for a unit that got past this.
-                Self::validate_exporthow_directives(&stmts)?;
+                crate::runtime::run_prelude::validate_exporthow_directives(&stmts)?;
                 // A type used before the statement that declares it is a compile
                 // error of the module, as of any unit (ADR-15760 Amendment 1, 1a).
                 crate::rakuast::post_declared::check(&stmts, &crate::scope::NameScope::default())?;
@@ -1223,7 +986,7 @@ impl Interpreter {
         // used to skip that step and therefore saw the importer's (or no)
         // document instead. Keep the source view aligned with the parser,
         // including the roast-directive preprocessing used by the main path.
-        let module_source = Self::maybe_preprocess_roast_directives(&source_text).into_owned();
+        let module_source = crate::runtime::run_roast_preprocess::maybe_preprocess_roast_directives(&source_text).into_owned();
         // A loaded module is its own compilation unit: rakudo rejects a call
         // to a routine declared nowhere in it at CHECK time
         // (X::Undeclared::Symbols), before the module body runs -- the same
@@ -1234,7 +997,7 @@ impl Interpreter {
         // `use` and `require` of an installed/on-path module name. A verdict
         // that depends on a conditional `use` runs right after the prologue.
         let guards = self.guards_for_recorded_calls(facts.recorded_calls.as_ref())?;
-        self.preregister_routine_enums(&facts.routine_enums);
+        self.types.preregister_routine_enums(&facts.routine_enums);
         if !facts.exporthow_declares.is_empty() {
             crate::runtime::cow_table_mut(&mut self.module.world.exporthow_declares.write_guard())
                 .insert(module.to_string(), facts.exporthow_declares.clone());
@@ -1435,7 +1198,7 @@ impl Interpreter {
             // leaks these the same way. See `collect_module_own_dynamic_names`.
             let module_own_dynamic_names = facts.own_dynamic_names.clone();
             let before_function_keys: std::collections::HashSet<crate::symbol::Symbol> =
-                self.routines().functions.keys_materialized().copied().collect();
+                self.types.routines().functions.keys_materialized().copied().collect();
             // Capture the module's compiled sub bodies (keyed by fingerprint) so a
             // caller can dispatch a `state`-bearing module sub through one shared
             // body across threads instead of re-OTF-compiling it per thread (which
@@ -1508,7 +1271,7 @@ impl Interpreter {
             // with -- or silently overwrite -- a same-named one the loading
             // scope already declared.
             let hidden_toplevel = self.hide_toplevel_global_routines();
-            let functions_before_body = std::sync::Arc::clone(&self.routines().functions);
+            let functions_before_body = std::sync::Arc::clone(&self.types.routines().functions);
             // The importer's hoisted `multi`s are already registered; they are
             // lexical to it and must not take part in this module's dispatch
             // (#11310).
@@ -1741,11 +1504,11 @@ impl Interpreter {
             // scope's `MY::`), which is why the registry diff is consulted
             // rather than the name alone.
             let registered_here: std::collections::HashSet<String> = self
-                .registry()
+                .types.registry()
                 .classes
                 .keys_added_since(&before_class_names)
                 .chain(
-                    self.registry()
+                    self.types.registry()
                         .roles
                         .keys()
                         .filter(|k| !before_role_names.contains_key(k.as_str())),
@@ -1754,7 +1517,7 @@ impl Interpreter {
                 .collect();
             self.module.record_unit_lexical_types(module_unit_for_loading_stack, registered_here.iter());
             let lexical_enums_here: Vec<String> = self
-                .registry()
+                .types.registry()
                 .enum_types
                 .keys()
                 .filter(|k| k.contains('\u{0}') && !before_lexical_enums.contains(*k))
@@ -1780,7 +1543,7 @@ impl Interpreter {
                     .into_iter()
                     .chain(std::iter::once(stash_name.clone()))
                     .find(|candidate| {
-                        let reg = self.registry();
+                        let reg = self.types.registry();
                         reg.classes.contains_key(candidate)
                             || reg.roles.contains_key(candidate)
                             || reg.enum_types.contains_key(candidate)
@@ -1824,7 +1587,7 @@ impl Interpreter {
                             // in the importing compunit (#8120).
                             (!exported_type_names.contains(*name)
                                 && self.types.is_my_scoped_package_item(&target))
-                                || (!Self::package_is_owned_by(&target, module)
+                                || (!package_is_owned_by(&target, module)
                                     && !registered_here.contains(&target))
                         }
                         _ => false,
@@ -1845,7 +1608,7 @@ impl Interpreter {
                         let ValueView::Package(target) = value.view() else {
                             return None;
                         };
-                        (Self::package_is_owned_by(&target.resolve(), module)
+                        (package_is_owned_by(&target.resolve(), module)
                             && self.types.is_my_scoped_package_item(&target.resolve()))
                         .then(|| {
                             (
@@ -2071,7 +1834,7 @@ impl Interpreter {
                 if key.is_dynamic_var_env_key()
                     && !module_own_dynamic_names
                         .iter()
-                        .any(|n| Self::dynamic_var_names_match(n, &key.resolve()))
+                        .any(|n| dynamic_var_names_match(n, &key.resolve()))
                 {
                     continue;
                 }
@@ -2096,7 +1859,7 @@ impl Interpreter {
                     key.is_dynamic_var_env_key()
                         && module_own_dynamic_names
                             .iter()
-                            .any(|n| Self::dynamic_var_names_match(n, &key.resolve()))
+                            .any(|n| dynamic_var_names_match(n, &key.resolve()))
                         && !saved_plain_env.contains_key(key)
                 })
                 .copied()
@@ -2120,7 +1883,7 @@ impl Interpreter {
             self.set_current_package(saved_package);
             // The epilogue below moves routines in and out of the registry;
             // the invalidation after it evicts exactly the keys it changed.
-            let fn_keys_before_epilogue = self.fn_key_snapshot();
+            let fn_keys_before_epilogue = self.types.fn_key_snapshot();
             if result.is_ok() {
                 // A `sub MAIN` defined in a used module is NOT the program's MAIN
                 // and must not be auto-dispatched at program end -- unless the
@@ -2154,7 +1917,7 @@ impl Interpreter {
             self.invalidate_fn_resolution_since(&fn_keys_before_epilogue);
             // The export below (`sub EXPORT`, hidden export routines coming
             // back, leaked MAINs leaving) is diffed the same way.
-            let fn_keys_before_export = self.fn_key_snapshot();
+            let fn_keys_before_export = self.types.fn_key_snapshot();
             // If the module defined `sub EXPORT`, call it with the `use` args and
             // install the symbols it returns into the caller's scope. The
             // enclosing compunit's hook comes back either way -- an aborted
@@ -2204,7 +1967,7 @@ impl Interpreter {
                         matches!(v.view(), ValueView::Sub(_) | ValueView::Routine { .. })
                     })
                     || self.parse_time_hook_exports_main(module));
-            Self::remove_leaked_main_routines(
+            crate::runtime::builtins_system_require::remove_leaked_main_routines(
                 self.types.routines_mut().functions_mut(),
                 &before_function_keys,
                 main_exported,
@@ -2222,11 +1985,11 @@ impl Interpreter {
         // its own -- computed unconditionally so the importer-scoped aliasing
         // below always runs for a plain bundled module too.
         let new_types: Vec<String> = self
-            .registry()
+            .types.registry()
             .classes
             .keys_added_since(&before_class_names)
             .chain(
-                self.registry()
+                self.types.registry()
                     .roles
                     .keys()
                     .filter(|k| !before_role_names.contains_key(k.as_str())),
@@ -2536,349 +2299,11 @@ impl Interpreter {
         Ok(precompiled)
     }
 
-    /// Whether `decl_name` (a `VarDecl.name`, sigil-less for a scalar -- see
-    /// [`Self::collect_module_own_dynamic_names`]) and `env_key` (an actual
-    /// `env` storage key, which keeps a scalar dynamic's `$` sigil at file
-    /// scope, e.g. `$*x` rather than `*x`) name the same dynamic variable.
-    /// Comparing both with every sigil character stripped sidesteps that
-    /// spelling difference instead of assuming either one (#8241).
-    fn dynamic_var_names_match(decl_name: &str, env_key: &str) -> bool {
-        decl_name.trim_start_matches(['$', '@', '%', '&'])
-            == env_key.trim_start_matches(['$', '@', '%', '&'])
-    }
 
-    /// The env keys of a `unit` compunit's own file-scope `my`/`state` variables.
-    /// These are lexical to the compunit, so they must not be left sharing an env
-    /// key with the loading scope — see [`LexicalState::unit_lexicals`](crate::runtime::lexical_state::LexicalState::unit_lexicals).
-    ///
-    /// Only top-level declarations qualify: anything nested in a block already has
-    /// its own scope. `our` variables are package variables (legitimately shared),
-    /// `$*dynamic`s are dynamically scoped by definition, and an `is export`
-    /// variable is meant to reach the caller, so all three stay in `env`.
-    ///
-    /// `@`/`%` compunit lexicals are included too (ADR-0039 slice 1) — see
-    /// `docs/adr/0039-container-lexicals-resolve-lexically.md`. Container
-    /// mutation in mutsu is write-through-the-shared-node (ADR-0013 §7,
-    /// `Value::with_array_inplace`/`with_hash_inplace`), not copy-on-write, so
-    /// moving a container into `unit_lexicals` does not detach `@a.push` from
-    /// the read chokepoint that already resolves it (`unit_scope_lexical`) —
-    /// the stale "every mutating method resolves by name out of `self.env`"
-    /// premise this comment used to record was corrected by that ADR.
-    /// See `todo/deep/module-file-scope-array-and-hash-still-share-the-caller.md`.
-    pub(super) fn collect_unit_lexical_names(stmts: &[crate::ast::Stmt]) -> Vec<String> {
-        let mut names: Vec<String> = Vec::new();
-        for s in crate::ast::scope_statements(stmts) {
-            let crate::ast::Stmt::VarDecl {
-                name,
-                is_our,
-                is_dynamic,
-                is_export,
-                constant,
-                ..
-            } = s
-            else {
-                continue;
-            };
-            if *is_our || *is_dynamic || *is_export || crate::qualified::is_qualified_str(name) {
-                continue;
-            }
-            // A `constant` is NOT a compunit lexical, whichever way it is
-            // spelled. [`Interpreter::collect_unit_package_scope_names`] owns
-            // those: they keep their value in `module_scope_names` (and hence in
-            // the package-keyed `module_scope_lexicals`, where the module's own
-            // routines read them) and lose only their bare `env` binding.
-            // Moving one into `unit_lexicals` instead takes it OUT of
-            // `module_scope_names`, and the module's own routines then read it
-            // as `Nil`.
-            //
-            // The `is_our` test above catches the bare `constant @a = ...`
-            // spelling, which parses as `VarDecl { is_our: true }`, but NOT
-            // `my constant @a = ...`, which parses with `is_our: false` — so
-            // discriminate on the `__constant` trait the same way
-            // `collect_unit_package_scope_names` does, rather than on a
-            // scope keyword that only incidentally lines up.
-            if constant.is_some() {
-                continue;
-            }
-            // Anonymous container slots (`@__ANON_ARRAY__`/`%__ANON_HASH__`)
-            // all share one name across every `my @ = EXPR`/`my % = EXPR`
-            // declaration — each is a DISTINCT logical variable that merely
-            // reuses the slot name, so it must never be treated as a single
-            // stable compunit lexical (the same hazard PR #6711/1ec010ba8
-            // fixed for in-place cell reassignment).
-            if name.contains("__ANON") {
-                continue;
-            }
-            // A scalar `my $x` is stored sigil-less (env key `x`); `@`/`%`/`&`
-            // keep their sigil (`@a`/`%h`/`&f`). Twigils and compiler-internal
-            // keys never start with a letter, `@`, `%` or `&`.
-            if !name.chars().next().is_some_and(|c| {
-                c.is_alphabetic()
-                    || c == '_'
-                    || c == '@'
-                    || c == '%'
-                    || (c == '&' && crate::env::is_user_variable_key(name))
-            }) {
-                continue;
-            }
-            if !names.iter().any(|n| n == name) {
-                names.push(name.clone());
-            }
-        }
-        names
-    }
 
-    /// The env keys of a compunit's own file-scope `my $*name`/`my @*name`/
-    /// `my %*name` declarations (#8241) -- the dynamic-variable mirror of
-    /// [`Self::collect_unit_lexical_names`], which explicitly EXCLUDES these
-    /// (a `$*dynamic` is "dynamically scoped by definition", so a plain `my`
-    /// vs `unit_lexicals` split does not apply to it).
-    ///
-    /// That exclusion is right for a module that only WRITES an existing
-    /// dynamic the *caller* already declared (`$*PACKAGE_LOADED++` mutating a
-    /// caller-owned `my $*PACKAGE_LOADED`, #8229) -- the write must survive
-    /// the load. But a module's OWN `my $*x = ...` declaration is a different
-    /// case entirely: the module body runs against the CALLER's `env` (see
-    /// the big comment above `saved_plain_env`), so with no cleanup at all a
-    /// dynamic the module declares for ITSELF is simply left behind as a
-    /// permanent binding in the importer's scope once the load returns --
-    /// `EVAL q[use Own]; say $*MODULE_PRIVATE` printed the module's value
-    /// forever after, when real Raku says the name was never declared in the
-    /// importing scope at all.
-    ///
-    /// Collected unconditionally (unlike `unit_lex_names`, which only matters
-    /// for a `unit`-declared compunit): a bare-file module with no `unit`
-    /// statement leaks its own dynamics the same way, for the same reason
-    /// (the whole body still runs against the caller's `env`).
-    pub(super) fn collect_module_own_dynamic_names(stmts: &[crate::ast::Stmt]) -> Vec<String> {
-        let mut names: Vec<String> = Vec::new();
-        for s in crate::ast::scope_statements(stmts) {
-            let crate::ast::Stmt::VarDecl {
-                name,
-                is_our,
-                is_dynamic,
-                is_export,
-                ..
-            } = s
-            else {
-                continue;
-            };
-            if !*is_dynamic || *is_our || *is_export || crate::qualified::is_qualified_str(name) {
-                continue;
-            }
-            if !names.iter().any(|n| n == name) {
-                names.push(name.clone());
-            }
-        }
-        names
-    }
 
-    /// The file-scope `constant` and `enum`-value names a `unit` compunit
-    /// declares. Like [`Interpreter::collect_unit_lexical_names`] these must not
-    /// stay visible under a plain `env` key once the load finishes — the module
-    /// body runs in the CALLER's env, so `constant FOO = 42` inside
-    /// `unit module M` otherwise leaves a bare `FOO` resolvable in whatever
-    /// scope triggered the load (#7787), and in a transitively-`use`d module it
-    /// leaks two levels out. rakudo makes them package symbols of `M` visible
-    /// only as `M::FOO`.
-    ///
-    /// Unlike the `my` variables above, these are NOT moved into `unit_lexicals`:
-    /// they stay in `module_scope_names` (and hence in the package-keyed
-    /// `module_scope_lexicals`), which is where the module's own routines already
-    /// read them from. Only the `env` binding goes.
-    ///
-    /// `our constant` / `our enum` are collected too. That is not an oversight:
-    /// measured against rakudo v2026.07, `our constant OUR-CONST` in a
-    /// `unit module` is exactly as invisible to the importer as the bare form
-    /// (both resolve only as `M::OUR-CONST`), so the `our`-versus-bare
-    /// discriminator #7787 expected to need does not arise here.
-    ///
-    /// `is export` declarations are excluded — those are meant to reach the
-    /// caller, and `import_module` already owns their lifetime.
-    ///
-    /// Only `unit` compunits qualify. A module file with no `unit` declarator
-    /// (`modules/Log-Async/lib/Log/Async.rakumod`, whose `enum Loglevels` sits at
-    /// file scope beside a braced `class Log::Async { ... }`) makes those names
-    /// visible to the importer under rakudo too, so removing them there would be
-    /// a divergence rather than a fix.
-    pub(super) fn collect_unit_package_scope_names(stmts: &[crate::ast::Stmt]) -> Vec<String> {
-        let mut names: Vec<String> = Vec::new();
-        let mut push = |name: &str| {
-            if crate::qualified::is_qualified_str(name) || name.contains("__ANON") {
-                return;
-            }
-            let bare = name
-                .strip_prefix(['@', '%', '&', '$', crate::runtime::term_names::TERM_PREFIX])
-                .unwrap_or(name);
-            if !bare
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_alphabetic() || c == '_')
-            {
-                return;
-            }
-            if !names.iter().any(|n| n == name) {
-                names.push(name.to_string());
-            }
-        };
-        // Only declarations AFTER the `unit` statement belong to the unit's
-        // package. A `constant`/`enum` written before `unit class Foo;` sits in
-        // the compunit's mainline (GLOBAL), so rakudo leaves it visible to the
-        // importer (Dist::META's `constant %phases-eq` read by its test).
-        let after_unit = stmts
-            .iter()
-            .position(|s| {
-                matches!(
-                    s,
-                    crate::ast::Stmt::Package { is_unit: true, .. }
-                        | crate::ast::Stmt::ClassDecl { is_unit: true, .. }
-                )
-            })
-            .map_or(0, |i| i + 1);
-        // `unit class Foo;` (unlike `unit module`/`unit package`) wraps the rest
-        // of the file in its own `ClassDecl` body rather than leaving it as
-        // sibling statements, so the unit's declarations live there.
-        let unit_class_body = stmts.iter().find_map(|s| match s {
-            crate::ast::Stmt::ClassDecl {
-                is_unit: true,
-                body,
-                ..
-            } => Some(body.as_slice()),
-            _ => None,
-        });
-        for s in stmts[after_unit..]
-            .iter()
-            .chain(unit_class_body.unwrap_or_default())
-        {
-            match s {
-                crate::ast::Stmt::VarDecl {
-                    name,
-                    is_export: _,
-                    is_dynamic,
-                    constant,
-                    ..
-                } => {
-                    // A `constant` parses to `VarDecl { is_our: true, .. }` with
-                    // a `__constant` trait; `is_our` alone cannot tell it from an
-                    // ordinary `our $x`, which is a package variable the loading
-                    // scope may legitimately share.
-                    if *is_dynamic || !constant.is_some() {
-                        continue;
-                    }
-                    // A sigil-less constant is stored under its term key
-                    // (#9962); that is the `env` entry to drop.
-                    if crate::runtime::term_names::is_term_constant_decl(name, *constant) {
-                        push(&crate::runtime::term_names::term_key(name));
-                    } else {
-                        push(name);
-                    }
-                }
-                crate::ast::Stmt::EnumDecl {
-                    name,
-                    variants,
-                    is_export,
-                    ..
-                } => {
-                    if *is_export {
-                        continue;
-                    }
-                    push(&name.resolve());
-                    for (variant, _) in variants {
-                        push(variant);
-                    }
-                }
-                _ => {}
-            }
-        }
-        names
-    }
 
-    /// The env keys of a compunit's file-scope `my constant`s. Such a constant
-    /// is lexical to the compunit in every file, `unit` or not: unlike a bare
-    /// `constant` (an `our` one, which the importer's `EVAL` can still reach), it
-    /// is no symbol of any package. The module body runs in the loader's env, so
-    /// the key is dropped there after the load and the value stays in
-    /// `module_scope_names` for the module's own routines (#14330).
-    // Cost: O(n), n = the unit's top-level statements.
-    pub(super) fn collect_my_constant_names(stmts: &[crate::ast::Stmt]) -> Vec<String> {
-        let mut names: Vec<String> = Vec::new();
-        for s in crate::ast::scope_statements(stmts) {
-            let crate::ast::Stmt::VarDecl {
-                name,
-                is_our: false,
-                is_dynamic: false,
-                is_export: false,
-                constant,
-                ..
-            } = s
-            else {
-                continue;
-            };
-            if !constant.is_some()
-                || crate::qualified::is_qualified_str(name)
-                || name.contains("__ANON")
-            {
-                continue;
-            }
-            let key = if crate::runtime::term_names::is_term_constant_decl(name, *constant) {
-                crate::runtime::term_names::term_key(name)
-            } else {
-                name.clone()
-            };
-            if !names.contains(&key) {
-                names.push(key);
-            }
-        }
-        names
-    }
 
-    /// The env keys of a `unit` compunit's own ordinary `our` variables
-    /// (`our $x` / `our @a` / `our %h`, exported or not), declared after its
-    /// `unit` statement. A `constant` (also `is_our`) and an `our $*x` are
-    /// excluded; see [`Self::collect_unit_package_scope_names`] for the
-    /// constant case and the "after `unit`" rule.
-    // Cost: O(n), n = the unit's top-level statements.
-    pub(super) fn collect_unit_our_var_names(stmts: &[crate::ast::Stmt]) -> Vec<String> {
-        let after_unit = stmts
-            .iter()
-            .position(|s| {
-                matches!(
-                    s,
-                    crate::ast::Stmt::Package { is_unit: true, .. }
-                        | crate::ast::Stmt::ClassDecl { is_unit: true, .. }
-                )
-            })
-            .map_or(0, |i| i + 1);
-        let mut names: Vec<String> = Vec::new();
-        for s in crate::ast::scope_statements(&stmts[after_unit..]) {
-            let crate::ast::Stmt::VarDecl {
-                name,
-                is_our: true,
-                is_dynamic: false,
-                constant,
-                ..
-            } = s
-            else {
-                continue;
-            };
-            if constant.is_some()
-                || crate::qualified::is_qualified(crate::symbol::Symbol::intern(name))
-                || name.contains("__ANON")
-            {
-                continue;
-            }
-            let bare = name.strip_prefix(['@', '%', '&']).unwrap_or(name);
-            if bare
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_alphabetic() || c == '_')
-                && !names.iter().any(|n| n == name)
-            {
-                names.push(name.clone());
-            }
-        }
-        names
-    }
 
     /// The file-scope bare names a module body just installed into `env`: entries
     /// added since `before` under a plain (sigilless, unqualified) name. Those are
@@ -2938,15 +2363,6 @@ impl Interpreter {
         names
     }
 
-    /// Whether the qualified package/type name `target` is `module` itself or
-    /// something nested under it, rather than something `module` reached
-    /// through one of its own `use` statements.
-    fn package_is_owned_by(target: &str, module: &str) -> bool {
-        target == module
-            || target
-                .strip_prefix(module)
-                .is_some_and(crate::qualified::is_type_capture)
-    }
 
     /// The subset of [`Self::collect_module_scope_names`] that are short-name type
     /// aliases: a `Package` naming a *different* registered type
@@ -2989,7 +2405,7 @@ impl Interpreter {
         stmts: &[crate::ast::Stmt],
         slot: Option<&super::module_bytecode::ModuleCodeSlot>,
     ) {
-        if !Self::module_has_state_sub(stmts) {
+        if !crate::runtime::run_modules_scans::module_has_state_sub(stmts) {
             return;
         }
         let _session = slot
@@ -3009,6 +2425,513 @@ impl Interpreter {
     }
 }
 
+/// Resolve a module through a filesystem repository's META6.json.
+///
+/// A distribution may provide a module from a file whose name does not
+/// match the module's short name.  Rakudo uses the distribution's
+/// `provides` map for that case, but only for a repository whose prefix
+/// holds the `META6.json` itself (`-I dist`): `-I dist/lib` does not adopt
+/// the `META6.json` one level above (measured with `raku`, which answers
+/// "Could not find M"), so a `use lib` directory nobody pointed at a
+/// distribution root never reads its parent.
+fn resolve_module_from_meta6(base_path: &Path, module: &str) -> Option<std::path::PathBuf> {
+    for meta_path in [base_path.join("META6.json")] {
+        let Ok(content) = std::fs::read_to_string(&meta_path) else {
+            continue;
+        };
+        let Ok(meta) = serde_json::from_str::<serde_json::Value>(&content) else {
+            continue;
+        };
+        let Some(provides) = meta.get("provides").and_then(serde_json::Value::as_object) else {
+            continue;
+        };
+        let Some(entry) = provides.get(module) else {
+            continue;
+        };
+        let file = entry
+            .as_str()
+            .or_else(|| entry.get("file").and_then(serde_json::Value::as_str));
+        let Some(file) = file else {
+            continue;
+        };
+        let Some(prefix) = meta_path.parent() else {
+            continue;
+        };
+        let source = prefix.join(file);
+        if source.is_file() {
+            return Some(source);
+        }
+    }
+    None
+}
+
+/// Extract operator sub names (infix:<..>, prefix:<..>, etc.) that a
+/// module exports with `is export` (DEFAULT or MANDATORY tag). Used by
+/// `load_module` to populate `imported_operator_names` so EVAL can see
+/// operators from imported modules without seeing non-exported subs.
+/// Walks the already-parsed statements (fresh or from the precomp cache)
+/// rather than re-reading and re-parsing the source file.
+pub(super) fn extract_module_exported_operator_names(
+    stmts: &[crate::ast::Stmt],
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for stmt in stmts {
+        if let crate::ast::Stmt::SubDecl {
+            name,
+            is_export,
+            export_tags,
+            ..
+        } = stmt
+            && *is_export
+            && export_tags
+                .iter()
+                .any(|t| t == "DEFAULT" || t == "MANDATORY")
+        {
+            let n = name.resolve();
+            if n.starts_with("infix:<")
+                || n.starts_with("prefix:<")
+                || n.starts_with("postfix:<")
+                || n.starts_with("circumfix:<")
+                || n.starts_with("postcircumfix:<")
+            {
+                out.push(n);
+            }
+        }
+    }
+    out
+}
+
+/// Return the name of a top-level `unit module/package/class` statement
+/// in `stmts`, if any. Used by `load_module` to track which unit module
+/// is currently loading so exports can be mirrored under the module name.
+pub(crate) fn detect_unit_package_name(stmts: &[crate::ast::Stmt]) -> Option<String> {
+    // `unit module Widgets:ver<0.1>:auth<...>;` lowers to a synthetic block
+    // holding the version/auth metadata call and the package itself: look
+    // one level into it (it is never nested further).
+    let flat = stmts.iter().flat_map(|s| match s {
+        crate::ast::sequence!(inner) => inner.iter().collect::<Vec<_>>(),
+        other => vec![other],
+    });
+    for s in flat {
+        match s {
+            crate::ast::Stmt::Package {
+                name,
+                is_unit: true,
+                ..
+            } => return Some(name.resolve()),
+            // `unit class Foo;` (file-scoped body) has its own `is_unit`
+            // flag on `ClassDecl`, distinct from `Stmt::Package` — DBIish's
+            // driver classes (`unit class DBDish::Pg ... does
+            // DBDish::Driver;`) are exactly this shape, and missing it here
+            // left `unit_module_loading_stack` empty for a `use` reached
+            // from inside such a class's own top-level body.
+            crate::ast::Stmt::ClassDecl {
+                name,
+                is_unit: true,
+                ..
+            } => return Some(name.resolve()),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Build a `CompUnit::Repository::Installation::LazyDistribution` instance from an installed dist's
+/// meta, with its "files" entries resolved to absolute paths under `prefix`.
+fn build_inst_distribution(prefix: &str, meta_val: &Value) -> Value {
+    use std::collections::HashMap;
+    let prefix_path = Path::new(prefix);
+    let resources_dir = prefix_path.join("resources");
+    let mut resolved_files: ValueMap = ValueMap::default();
+    if let Some(files_val) = meta_val.hash_get_str("files")
+        && let ValueView::Hash(fmap) = files_val.view()
+    {
+        for (k, v) in fmap.iter() {
+            let hash_id = v.to_string_value();
+            // Determine full path based on key prefix
+            let full_path = if k.starts_with("resources/") {
+                resources_dir.join(&hash_id).to_string_lossy().to_string()
+            } else {
+                prefix_path.join(&hash_id).to_string_lossy().to_string()
+            };
+            resolved_files.insert(k.clone(), Value::str(full_path));
+        }
+    }
+    let mut meta_map = match meta_val.view() {
+        ValueView::Hash(m) => m.map.clone(),
+        _ => ValueMap::default(),
+    };
+    meta_map.insert(
+        "files".to_string(),
+        Value::hash_with_data(Value::hash_arc(resolved_files)),
+    );
+    meta_map.insert("prefix".to_string(), Value::str(prefix.to_string()));
+    let mut attrs = HashMap::new();
+    attrs.insert(
+        "meta".to_string(),
+        Value::hash_with_data(Value::hash_arc(meta_map)),
+    );
+    attrs.insert("prefix".to_string(), Value::str(prefix.to_string()));
+    Value::make_instance_without_destroy(
+        crate::symbol::Symbol::intern("CompUnit::Repository::Installation::LazyDistribution"),
+        attrs,
+    )
+}
+
+/// Whether `decl_name` (a `VarDecl.name`, sigil-less for a scalar -- see
+/// [`collect_module_own_dynamic_names`]) and `env_key` (an actual
+/// `env` storage key, which keeps a scalar dynamic's `$` sigil at file
+/// scope, e.g. `$*x` rather than `*x`) name the same dynamic variable.
+/// Comparing both with every sigil character stripped sidesteps that
+/// spelling difference instead of assuming either one (#8241).
+fn dynamic_var_names_match(decl_name: &str, env_key: &str) -> bool {
+    decl_name.trim_start_matches(['$', '@', '%', '&'])
+        == env_key.trim_start_matches(['$', '@', '%', '&'])
+}
+
+/// The env keys of a `unit` compunit's own file-scope `my`/`state` variables.
+/// These are lexical to the compunit, so they must not be left sharing an env
+/// key with the loading scope — see [`LexicalState::unit_lexicals`](crate::runtime::lexical_state::LexicalState::unit_lexicals).
+///
+/// Only top-level declarations qualify: anything nested in a block already has
+/// its own scope. `our` variables are package variables (legitimately shared),
+/// `$*dynamic`s are dynamically scoped by definition, and an `is export`
+/// variable is meant to reach the caller, so all three stay in `env`.
+///
+/// `@`/`%` compunit lexicals are included too (ADR-0039 slice 1) — see
+/// `docs/adr/0039-container-lexicals-resolve-lexically.md`. Container
+/// mutation in mutsu is write-through-the-shared-node (ADR-0013 §7,
+/// `Value::with_array_inplace`/`with_hash_inplace`), not copy-on-write, so
+/// moving a container into `unit_lexicals` does not detach `@a.push` from
+/// the read chokepoint that already resolves it (`unit_scope_lexical`) —
+/// the stale "every mutating method resolves by name out of `self.env`"
+/// premise this comment used to record was corrected by that ADR.
+/// See `todo/deep/module-file-scope-array-and-hash-still-share-the-caller.md`.
+pub(super) fn collect_unit_lexical_names(stmts: &[crate::ast::Stmt]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for s in crate::ast::scope_statements(stmts) {
+        let crate::ast::Stmt::VarDecl {
+            name,
+            is_our,
+            is_dynamic,
+            is_export,
+            constant,
+            ..
+        } = s
+        else {
+            continue;
+        };
+        if *is_our || *is_dynamic || *is_export || crate::qualified::is_qualified_str(name) {
+            continue;
+        }
+        // A `constant` is NOT a compunit lexical, whichever way it is
+        // spelled. [`Interpreter::collect_unit_package_scope_names`] owns
+        // those: they keep their value in `module_scope_names` (and hence in
+        // the package-keyed `module_scope_lexicals`, where the module's own
+        // routines read them) and lose only their bare `env` binding.
+        // Moving one into `unit_lexicals` instead takes it OUT of
+        // `module_scope_names`, and the module's own routines then read it
+        // as `Nil`.
+        //
+        // The `is_our` test above catches the bare `constant @a = ...`
+        // spelling, which parses as `VarDecl { is_our: true }`, but NOT
+        // `my constant @a = ...`, which parses with `is_our: false` — so
+        // discriminate on the `__constant` trait the same way
+        // `collect_unit_package_scope_names` does, rather than on a
+        // scope keyword that only incidentally lines up.
+        if constant.is_some() {
+            continue;
+        }
+        // Anonymous container slots (`@__ANON_ARRAY__`/`%__ANON_HASH__`)
+        // all share one name across every `my @ = EXPR`/`my % = EXPR`
+        // declaration — each is a DISTINCT logical variable that merely
+        // reuses the slot name, so it must never be treated as a single
+        // stable compunit lexical (the same hazard PR #6711/1ec010ba8
+        // fixed for in-place cell reassignment).
+        if name.contains("__ANON") {
+            continue;
+        }
+        // A scalar `my $x` is stored sigil-less (env key `x`); `@`/`%`/`&`
+        // keep their sigil (`@a`/`%h`/`&f`). Twigils and compiler-internal
+        // keys never start with a letter, `@`, `%` or `&`.
+        if !name.chars().next().is_some_and(|c| {
+            c.is_alphabetic()
+                || c == '_'
+                || c == '@'
+                || c == '%'
+                || (c == '&' && crate::env::is_user_variable_key(name))
+        }) {
+            continue;
+        }
+        if !names.iter().any(|n| n == name) {
+            names.push(name.clone());
+        }
+    }
+    names
+}
+
+/// The env keys of a compunit's own file-scope `my $*name`/`my @*name`/
+/// `my %*name` declarations (#8241) -- the dynamic-variable mirror of
+/// [`collect_unit_lexical_names`], which explicitly EXCLUDES these
+/// (a `$*dynamic` is "dynamically scoped by definition", so a plain `my`
+/// vs `unit_lexicals` split does not apply to it).
+///
+/// That exclusion is right for a module that only WRITES an existing
+/// dynamic the *caller* already declared (`$*PACKAGE_LOADED++` mutating a
+/// caller-owned `my $*PACKAGE_LOADED`, #8229) -- the write must survive
+/// the load. But a module's OWN `my $*x = ...` declaration is a different
+/// case entirely: the module body runs against the CALLER's `env` (see
+/// the big comment above `saved_plain_env`), so with no cleanup at all a
+/// dynamic the module declares for ITSELF is simply left behind as a
+/// permanent binding in the importer's scope once the load returns --
+/// `EVAL q[use Own]; say $*MODULE_PRIVATE` printed the module's value
+/// forever after, when real Raku says the name was never declared in the
+/// importing scope at all.
+///
+/// Collected unconditionally (unlike `unit_lex_names`, which only matters
+/// for a `unit`-declared compunit): a bare-file module with no `unit`
+/// statement leaks its own dynamics the same way, for the same reason
+/// (the whole body still runs against the caller's `env`).
+pub(super) fn collect_module_own_dynamic_names(stmts: &[crate::ast::Stmt]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for s in crate::ast::scope_statements(stmts) {
+        let crate::ast::Stmt::VarDecl {
+            name,
+            is_our,
+            is_dynamic,
+            is_export,
+            ..
+        } = s
+        else {
+            continue;
+        };
+        if !*is_dynamic || *is_our || *is_export || crate::qualified::is_qualified_str(name) {
+            continue;
+        }
+        if !names.iter().any(|n| n == name) {
+            names.push(name.clone());
+        }
+    }
+    names
+}
+
+/// The file-scope `constant` and `enum`-value names a `unit` compunit
+/// declares. Like [`crate::runtime::run_modules::collect_unit_lexical_names`] these must not
+/// stay visible under a plain `env` key once the load finishes — the module
+/// body runs in the CALLER's env, so `constant FOO = 42` inside
+/// `unit module M` otherwise leaves a bare `FOO` resolvable in whatever
+/// scope triggered the load (#7787), and in a transitively-`use`d module it
+/// leaks two levels out. rakudo makes them package symbols of `M` visible
+/// only as `M::FOO`.
+///
+/// Unlike the `my` variables above, these are NOT moved into `unit_lexicals`:
+/// they stay in `module_scope_names` (and hence in the package-keyed
+/// `module_scope_lexicals`), which is where the module's own routines already
+/// read them from. Only the `env` binding goes.
+///
+/// `our constant` / `our enum` are collected too. That is not an oversight:
+/// measured against rakudo v2026.07, `our constant OUR-CONST` in a
+/// `unit module` is exactly as invisible to the importer as the bare form
+/// (both resolve only as `M::OUR-CONST`), so the `our`-versus-bare
+/// discriminator #7787 expected to need does not arise here.
+///
+/// `is export` declarations are excluded — those are meant to reach the
+/// caller, and `import_module` already owns their lifetime.
+///
+/// Only `unit` compunits qualify. A module file with no `unit` declarator
+/// (`modules/Log-Async/lib/Log/Async.rakumod`, whose `enum Loglevels` sits at
+/// file scope beside a braced `class Log::Async { ... }`) makes those names
+/// visible to the importer under rakudo too, so removing them there would be
+/// a divergence rather than a fix.
+pub(super) fn collect_unit_package_scope_names(stmts: &[crate::ast::Stmt]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut push = |name: &str| {
+        if crate::qualified::is_qualified_str(name) || name.contains("__ANON") {
+            return;
+        }
+        let bare = name
+            .strip_prefix(['@', '%', '&', '$', crate::runtime::term_names::TERM_PREFIX])
+            .unwrap_or(name);
+        if !bare
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_')
+        {
+            return;
+        }
+        if !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    };
+    // Only declarations AFTER the `unit` statement belong to the unit's
+    // package. A `constant`/`enum` written before `unit class Foo;` sits in
+    // the compunit's mainline (GLOBAL), so rakudo leaves it visible to the
+    // importer (Dist::META's `constant %phases-eq` read by its test).
+    let after_unit = stmts
+        .iter()
+        .position(|s| {
+            matches!(
+                s,
+                crate::ast::Stmt::Package { is_unit: true, .. }
+                    | crate::ast::Stmt::ClassDecl { is_unit: true, .. }
+            )
+        })
+        .map_or(0, |i| i + 1);
+    // `unit class Foo;` (unlike `unit module`/`unit package`) wraps the rest
+    // of the file in its own `ClassDecl` body rather than leaving it as
+    // sibling statements, so the unit's declarations live there.
+    let unit_class_body = stmts.iter().find_map(|s| match s {
+        crate::ast::Stmt::ClassDecl {
+            is_unit: true,
+            body,
+            ..
+        } => Some(body.as_slice()),
+        _ => None,
+    });
+    for s in stmts[after_unit..]
+        .iter()
+        .chain(unit_class_body.unwrap_or_default())
+    {
+        match s {
+            crate::ast::Stmt::VarDecl {
+                name,
+                is_export: _,
+                is_dynamic,
+                constant,
+                ..
+            } => {
+                // A `constant` parses to `VarDecl { is_our: true, .. }` with
+                // a `__constant` trait; `is_our` alone cannot tell it from an
+                // ordinary `our $x`, which is a package variable the loading
+                // scope may legitimately share.
+                if *is_dynamic || !constant.is_some() {
+                    continue;
+                }
+                // A sigil-less constant is stored under its term key
+                // (#9962); that is the `env` entry to drop.
+                if crate::runtime::term_names::is_term_constant_decl(name, *constant) {
+                    push(&crate::runtime::term_names::term_key(name));
+                } else {
+                    push(name);
+                }
+            }
+            crate::ast::Stmt::EnumDecl {
+                name,
+                variants,
+                is_export,
+                ..
+            } => {
+                if *is_export {
+                    continue;
+                }
+                push(&name.resolve());
+                for (variant, _) in variants {
+                    push(variant);
+                }
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
+/// The env keys of a compunit's file-scope `my constant`s. Such a constant
+/// is lexical to the compunit in every file, `unit` or not: unlike a bare
+/// `constant` (an `our` one, which the importer's `EVAL` can still reach), it
+/// is no symbol of any package. The module body runs in the loader's env, so
+/// the key is dropped there after the load and the value stays in
+/// `module_scope_names` for the module's own routines (#14330).
+// Cost: O(n), n = the unit's top-level statements.
+pub(super) fn collect_my_constant_names(stmts: &[crate::ast::Stmt]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for s in crate::ast::scope_statements(stmts) {
+        let crate::ast::Stmt::VarDecl {
+            name,
+            is_our: false,
+            is_dynamic: false,
+            is_export: false,
+            constant,
+            ..
+        } = s
+        else {
+            continue;
+        };
+        if !constant.is_some()
+            || crate::qualified::is_qualified_str(name)
+            || name.contains("__ANON")
+        {
+            continue;
+        }
+        let key = if crate::runtime::term_names::is_term_constant_decl(name, *constant) {
+            crate::runtime::term_names::term_key(name)
+        } else {
+            name.clone()
+        };
+        if !names.contains(&key) {
+            names.push(key);
+        }
+    }
+    names
+}
+
+/// The env keys of a `unit` compunit's own ordinary `our` variables
+/// (`our $x` / `our @a` / `our %h`, exported or not), declared after its
+/// `unit` statement. A `constant` (also `is_our`) and an `our $*x` are
+/// excluded; see [`collect_unit_package_scope_names`] for the
+/// constant case and the "after `unit`" rule.
+// Cost: O(n), n = the unit's top-level statements.
+pub(super) fn collect_unit_our_var_names(stmts: &[crate::ast::Stmt]) -> Vec<String> {
+    let after_unit = stmts
+        .iter()
+        .position(|s| {
+            matches!(
+                s,
+                crate::ast::Stmt::Package { is_unit: true, .. }
+                    | crate::ast::Stmt::ClassDecl { is_unit: true, .. }
+            )
+        })
+        .map_or(0, |i| i + 1);
+    let mut names: Vec<String> = Vec::new();
+    for s in crate::ast::scope_statements(&stmts[after_unit..]) {
+        let crate::ast::Stmt::VarDecl {
+            name,
+            is_our: true,
+            is_dynamic: false,
+            constant,
+            ..
+        } = s
+        else {
+            continue;
+        };
+        if constant.is_some()
+            || crate::qualified::is_qualified(crate::symbol::Symbol::intern(name))
+            || name.contains("__ANON")
+        {
+            continue;
+        }
+        let bare = name.strip_prefix(['@', '%', '&']).unwrap_or(name);
+        if bare
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_')
+            && !names.iter().any(|n| n == name)
+        {
+            names.push(name.clone());
+        }
+    }
+    names
+}
+
+/// Whether the qualified package/type name `target` is `module` itself or
+/// something nested under it, rather than something `module` reached
+/// through one of its own `use` statements.
+fn package_is_owned_by(target: &str, module: &str) -> bool {
+    target == module
+        || target
+            .strip_prefix(module)
+            .is_some_and(crate::qualified::is_type_capture)
+}
+
 impl crate::runtime::module_state::ModuleState {
     /// This interpreter's bundled-battery search paths: the process-wide scan
     /// ([`crate::bundle_paths::shared`]), taken on first use.
@@ -3025,5 +2948,29 @@ impl crate::runtime::module_state::ModuleState {
     pub(crate) fn pin_bundled_lib_paths(&mut self, paths: Vec<String>) {
         self.bundled_lib_paths = std::sync::OnceLock::from(Arc::new(paths));
         self.bundle_pinned = true;
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The bundled batteries, the implicit tail behind the visible chain.
+    // Cost: O(d * e), d = bundled distributions, e = extension candidates.
+    pub(super) fn probe_bundled(&self, module: &str) -> Option<std::path::PathBuf> {
+        // Nothing implicit sits between the explicit chain and the bundled
+        // batteries: like Rakudo, neither the script's own directory nor a
+        // `packages/` tree above it is searched (#11213). Either would let a
+        // stray file next to — or anywhere above — a script silently shadow a
+        // bundled module. Roast's `Test::Util` is reached through the test
+        // files' own `use lib $?FILE.IO.parent(2).add('packages/Test-Helpers')`.
+        // Bundled batteries are the lowest-priority source, so an explicit
+        // `use lib`/`-I`/`MUTSULIB` module or an `mzef`-installed (site-repo)
+        // version always shadows the bundled copy (BATTERIES.md §3/§6).
+        let base_name = module.replace("::", "/");
+        self.bundled_lib_paths().iter().find_map(|base| {
+            let base_path = Path::new(base.as_str());
+            [".rakumod", ".pm6", ".pm"]
+                .iter()
+                .map(|ext| base_path.join(format!("{base_name}{ext}")))
+                .find(|path| crate::bundle_paths::source_exists(path))
+        })
     }
 }

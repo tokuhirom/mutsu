@@ -21,22 +21,13 @@ impl Interpreter {
         if matches!(
             class_name.as_str(),
             "Iterator" | "FromLoopIterator" | "HeadIterator" | "RegexCombIterator"
-        ) || !self.class_has_user_method(&class_name, "is-lazy")
+        ) || !self.types.class_has_user_method(&class_name, "is-lazy")
         {
             return Ok(false);
         }
         Ok(self
             .try_compiled_method_or_interpret(iterator.clone(), "is-lazy", Vec::new())?
             .truthy())
-    }
-
-    /// The lazy array value over `iterator`, pulled on demand.
-    // Cost: O(1).
-    pub(super) fn lazy_list_over_user_iterator(iterator: Value) -> Value {
-        let mut list =
-            crate::value::LazyList::new_cat_pull(iterator, crate::value::CatPullMode::UserIterator);
-        list.mark_lazy();
-        Value::lazy_list(crate::gc::Gc::new(list))
     }
 
     /// `my @a = <Seq>`: when the Seq is an unpulled `Seq.new($it)` over a lazy
@@ -55,7 +46,7 @@ impl Interpreter {
         }
         Ok(body
             .take_iterator_source()?
-            .map(Self::lazy_list_over_user_iterator))
+            .map(lazy_list_over_user_iterator))
     }
 
     /// `my @a = $iterable` for an instance with its own `iterator`: the lazy
@@ -73,11 +64,20 @@ impl Interpreter {
             self.try_compiled_method_or_interpret(iterable.clone(), "iterator", vec![])?
         };
         if self.is_lazy_user_iterator(&iterator)? {
-            return Ok(Self::lazy_list_over_user_iterator(iterator));
+            return Ok(lazy_list_over_user_iterator(iterator));
         }
         let (items, _) = self.drive_iterator_value_items(iterator)?;
         Ok(crate::runtime::coerce_to_array(Value::real_array(items)))
     }
+}
+
+/// The lazy array value over `iterator`, pulled on demand.
+// Cost: O(1).
+pub(super) fn lazy_list_over_user_iterator(iterator: Value) -> Value {
+    let mut list =
+        crate::value::LazyList::new_cat_pull(iterator, crate::value::CatPullMode::UserIterator);
+    list.mark_lazy();
+    Value::lazy_list(crate::gc::Gc::new(list))
 }
 
 impl Interpreter {
@@ -109,7 +109,7 @@ impl Interpreter {
         let iterator =
             self.try_compiled_method_or_interpret(iterable.clone(), "iterator", vec![])?;
         if self.is_lazy_user_iterator(&iterator)? {
-            return Ok(Some(Self::lazy_list_over_user_iterator(iterator)));
+            return Ok(Some(lazy_list_over_user_iterator(iterator)));
         }
         // A finite iterator is drained here: it was already obtained, and
         // asking the class for `iterator` again could repeat its side effects.
@@ -136,7 +136,7 @@ impl Interpreter {
         iterator: &Value,
         out: &mut crate::value::PullOut,
     ) -> Result<bool, RuntimeError> {
-        let Some(class_name) = self.user_iterator_class_with(iterator, "push-all") else {
+        let Some(class_name) = self.types.user_iterator_class_with(iterator, "push-all") else {
             return Ok(false);
         };
         let target = self.nqp_create(Value::package(Symbol::intern("IterationBuffer")))?;
@@ -145,7 +145,7 @@ impl Interpreter {
         }
         self.try_compiled_method_or_interpret(iterator.clone(), "push-all", vec![target.clone()])?;
         out.produced
-            .extend(Self::nqp_elems_of(&target).unwrap_or_default());
+            .extend(crate::runtime::nqp_ops_list::nqp_elems_of(&target).unwrap_or_default());
         Ok(true)
     }
 
@@ -159,7 +159,7 @@ impl Interpreter {
         &mut self,
         iterator: &Value,
     ) -> Result<bool, RuntimeError> {
-        let Some(class_name) = self.user_iterator_class_with(iterator, "sink-all") else {
+        let Some(class_name) = self.types.user_iterator_class_with(iterator, "sink-all") else {
             return Ok(false);
         };
         if self.is_iterator_role_default(&class_name, "sink-all", &[])? {
@@ -167,24 +167,6 @@ impl Interpreter {
         }
         self.try_compiled_method_or_interpret(iterator.clone(), "sink-all", vec![])?;
         Ok(true)
-    }
-
-    /// The class of `iterator` when it is an instance of a user class that
-    /// declares or inherits a user `method` -- `None` for a built-in iterator.
-    // Cost: O(1) amortized (the memoized user-method probe).
-    fn user_iterator_class_with(&mut self, iterator: &Value, method: &str) -> Option<String> {
-        let class_name = match iterator.view() {
-            ValueView::Instance { class_name, .. } => class_name.resolve(),
-            _ => return None,
-        };
-        if matches!(
-            class_name.as_str(),
-            "Iterator" | "FromLoopIterator" | "HeadIterator" | "RegexCombIterator"
-        ) || !self.class_has_user_method(&class_name, method)
-        {
-            return None;
-        }
-        Some(class_name.to_string())
     }
 
     /// Whether the `method` candidate `class_name` dispatches for `args` is
@@ -209,5 +191,25 @@ impl Interpreter {
                     "Iterator" | "PredictiveIterator"
                 )
             }))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The class of `iterator` when it is an instance of a user class that
+    /// declares or inherits a user `method` -- `None` for a built-in iterator.
+    // Cost: O(1) amortized (the memoized user-method probe).
+    fn user_iterator_class_with(&mut self, iterator: &Value, method: &str) -> Option<String> {
+        let class_name = match iterator.view() {
+            ValueView::Instance { class_name, .. } => class_name.resolve(),
+            _ => return None,
+        };
+        if matches!(
+            class_name.as_str(),
+            "Iterator" | "FromLoopIterator" | "HeadIterator" | "RegexCombIterator"
+        ) || !self.class_has_user_method(&class_name, method)
+        {
+            return None;
+        }
+        Some(class_name.to_string())
     }
 }

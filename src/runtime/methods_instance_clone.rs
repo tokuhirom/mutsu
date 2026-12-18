@@ -22,7 +22,7 @@ impl Interpreter {
             return None;
         };
         // Build sigil map from class attributes to coerce values properly
-        let class_attrs_info = self.collect_class_attributes(&class_name.resolve());
+        let class_attrs_info = self.types.collect_class_attributes(&class_name.resolve());
         let initialized: std::collections::HashSet<&str> = class_attrs_info
             .iter()
             .filter(|attr| attr.default.is_some() && matches!(attr.sigil, '@' | '%'))
@@ -68,7 +68,7 @@ impl Interpreter {
         }
         for arg in args {
             if let ValueView::Pair(key, boxed) = arg.view()
-                && (self.is_attribute_buildable(&cn, key) || public_attrs.contains(key.as_str()))
+                && (self.types.is_attribute_buildable(&cn, key) || public_attrs.contains(key.as_str()))
             {
                 let sigil = sigil_map.get(key.as_str()).copied().unwrap_or('$');
                 // A twiddle is an assignment to the attribute: a typed one
@@ -108,7 +108,7 @@ impl Interpreter {
                 // The twiddle is assigned into the clone's own container, as
                 // `new` does: a later write through the clone's `@`/`%`
                 // attribute must not reach the caller's Array/Hash (#21522).
-                let coerced = Self::coerce_provided_attr_value_by_sigil(checked, sigil);
+                let coerced = crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(checked, sigil);
                 attrs.insert(key.clone(), coerced);
             }
         }

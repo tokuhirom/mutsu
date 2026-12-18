@@ -53,34 +53,6 @@ impl Interpreter {
         result
     }
 
-    /// Whether ANY registered user class or role defines a `DESTROY`
-    /// submethod. This is exactly the predicate `run_pending_instance_destroys`
-    /// dispatches on (`class_def.methods.get("DESTROY")` / role submethods) —
-    /// builtin native-method DESTROYs (IO::Handle etc.) live in
-    /// `native_methods` and are not queued through the GC finalize path, so
-    /// they do not count. Used to skip the program-end cycle collect when no
-    /// DESTROY could possibly fire (`gc::collect_at_program_end`). Called once
-    /// at exit.
-    ///
-    /// Scans the method table's rows for a user `DESTROY` and checks the
-    /// owner is a class, instead of probing `(class, "DESTROY")` for every
-    /// registered class: that interned two names per class — 892 interns of
-    /// already-interned names on a bare script's exit (#10961).
-    // Cost: O(m + r), m = method-table rows, r = roles.
-    pub(crate) fn registry_has_destroy_methods(&self) -> bool {
-        let reg = self.registry();
-        // A name nothing ever interned cannot be a method-table key.
-        Symbol::lookup("DESTROY").is_some_and(|destroy| {
-            reg.method_entries.iter().any(|(key, entry)| {
-                key.name == destroy
-                    && !entry.user_candidates.is_empty()
-                    && reg.classes.contains_key(key.owner.as_str())
-            })
-        }) || reg
-            .roles
-            .values()
-            .any(|rd| rd.methods.contains_key("DESTROY"))
-    }
 
 
     fn run_pending_instance_destroys_inner(
@@ -98,7 +70,7 @@ impl Interpreter {
             let is_6e = self.types.type_decl_is_6e(&instance_class);
             // Collect the MRO so we call DESTROY on each class in order (child → parent).
             let mro: std::sync::Arc<[crate::symbol::Symbol]> = self
-                .registry()
+                .types.registry()
                 .classes
                 .get(&instance_class)
                 .map(|cd| cd.mro.clone())
@@ -108,17 +80,17 @@ impl Interpreter {
             // Walk the MRO; submethods are per-class, not inherited.
             for mro_class in mro.iter().map(|s| s.as_str()) {
                 // Skip role entries in MRO
-                if self.registry().roles.contains_key(mro_class)
-                    && !self.registry().classes.contains_key(mro_class)
+                if self.types.registry().roles.contains_key(mro_class)
+                    && !self.types.registry().classes.contains_key(mro_class)
                 {
                     continue;
                 }
                 // Clone DESTROY overloads out and drop the guard before re-entering
                 // user code (run_resolved_method_compiled_or_treewalk).
-                if !self.registry().classes.contains_key(mro_class) {
+                if !self.types.registry().classes.contains_key(mro_class) {
                     continue;
                 }
-                let destroy_overloads = self.registry().user_method_overloads(mro_class, "DESTROY");
+                let destroy_overloads = self.types.registry().user_method_overloads(mro_class, "DESTROY");
                 // Call the class's own DESTROY. rakudo's destroyer list takes
                 // each MRO class's own DESTROY whether it was declared as a
                 // `submethod` or a plain `method` (or added via `^add_method`).
@@ -178,44 +150,7 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Whether two multi-method candidates whose positional type signatures
-    /// match are nonetheless distinguished by value-level constraints: a
-    /// differing literal parameter (`multi method f(1)` vs `f(3)`) or a
-    /// `where` clause on either side. Raku composes such candidates from
-    /// different roles into one candidate set instead of demanding the class
-    /// resolve a conflict (`where` equality is undecidable, so any `where` is
-    /// treated as distinguishing).
-    fn multi_constraints_distinguish(a: &MethodDef, b: &MethodDef) -> bool {
-        let positionals = |def: &MethodDef| -> Vec<(Option<Value>, bool)> {
-            def.param_defs
-                .iter()
-                .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
-                .map(|pd| {
-                    (
-                        pd.literal_value.as_ref().map(|lit| lit.to_value()),
-                        pd.where_constraint.is_some(),
-                    )
-                })
-                .collect()
-        };
-        let pa = positionals(a);
-        let pb = positionals(b);
-        pa.iter()
-            .zip(pb.iter())
-            .any(|((lit_a, wh_a), (lit_b, wh_b))| {
-                *wh_a
-                    || *wh_b
-                    || match (lit_a, lit_b) {
-                        (Some(va), Some(vb)) => va != vb,
-                        (None, None) => false,
-                        _ => true,
-                    }
-            })
-    }
 
-    pub(super) fn role_base_name(name: &str) -> &str {
-        name.split_once('[').map(|(base, _)| base).unwrap_or(name)
-    }
 
     /// Whether `child` inherits methods from `ancestor` through its role
     /// parents. A role's methods are flattened while it is registered, so a
@@ -224,8 +159,8 @@ impl Interpreter {
     /// than on MethodDef: the latter deliberately stores the source role, not
     /// the role graph that made the source reachable.
     pub(super) fn role_is_descendant_of(&self, child: &str, ancestor: &str) -> bool {
-        let child = Self::role_base_name(child);
-        let ancestor = Self::role_base_name(ancestor);
+        let child = role_base_name(child);
+        let ancestor = role_base_name(ancestor);
         if child == ancestor {
             return false;
         }
@@ -236,17 +171,17 @@ impl Interpreter {
                 continue;
             }
             let parents = self
-                .registry()
+                .types.registry()
                 .role_parents
                 .get(&role_name)
                 .cloned()
                 .unwrap_or_default();
             for parent in parents {
-                let parent = Self::role_base_name(&parent);
+                let parent = role_base_name(&parent);
                 if parent == ancestor {
                     return true;
                 }
-                if self.registry().roles.contains_key(parent) {
+                if self.types.registry().roles.contains_key(parent) {
                     pending.push(parent.to_string());
                 }
             }
@@ -265,17 +200,17 @@ impl Interpreter {
         sources: &[String],
     ) -> bool {
         let direct_role_bases: HashSet<String> = self
-            .registry()
+            .types.registry()
             .class_direct_composed_roles
             .get(class_name)
             .into_iter()
             .flat_map(|roles| roles.iter())
-            .map(|role| Self::role_base_name(role).to_string())
+            .map(|role| role_base_name(role).to_string())
             .collect();
-        let source = Self::role_base_name(source);
+        let source = role_base_name(source);
         !direct_role_bases.contains(source)
             && sources.iter().any(|child| {
-                let child = Self::role_base_name(child);
+                let child = role_base_name(child);
                 child != source && self.role_is_descendant_of(child, source)
             })
     }
@@ -325,7 +260,7 @@ impl Interpreter {
                 else {
                     return true;
                 };
-                let source = Self::role_base_name(source);
+                let source = role_base_name(source);
                 !all.iter().any(|other| {
                     // The invocant's own constraint is part of what makes a
                     // multi candidate distinct: `multi method Str(::?ROLE:U:)`
@@ -337,10 +272,10 @@ impl Interpreter {
                     // died with "Cannot resolve caller Str(Hash::Ordered:U:)"
                     // — rakudo answers the parent's `:U:` candidate there.
                     if !other.is_multi
-                        || !Self::method_signatures_match_with_invocant_definedness(
+                        || !crate::runtime::registration::method_signatures_match_with_invocant_definedness(
                             candidate, other,
                         )
-                        || Self::multi_constraints_distinguish(candidate, other)
+                        || multi_constraints_distinguish(candidate, other)
                     {
                         return false;
                     }
@@ -353,7 +288,7 @@ impl Interpreter {
                         // most derived participant by construction.
                         None => true,
                         Some(other_source) => {
-                            self.role_is_descendant_of(Self::role_base_name(other_source), source)
+                            self.role_is_descendant_of(role_base_name(other_source), source)
                         }
                     }
                 })
@@ -384,8 +319,8 @@ impl Interpreter {
                 // overrides only the `:D:` half of a `:U:`/`:D:` multi pair
                 // does not shadow the parent's `:U:` half.
                 other.is_multi
-                    && Self::method_signatures_match_with_invocant_definedness(candidate, other)
-                    && !Self::multi_constraints_distinguish(candidate, other)
+                    && crate::runtime::registration::method_signatures_match_with_invocant_definedness(candidate, other)
+                    && !multi_constraints_distinguish(candidate, other)
             })
             .filter_map(|other| {
                 other
@@ -412,7 +347,7 @@ impl Interpreter {
         // empirically via that same shadow check reporting zero mismatches
         // across the full local `t/` suite (3185 files) and the S12/S14
         // role-composition roast subset (122 files) before this cutover.
-        let registry = self.registry();
+        let registry = self.types.registry();
         for method_name in registry.owner_method_names(class_name) {
             let method_name = method_name.resolve();
             let Some(defs) = registry.user_method_overloads(class_name, &method_name) else {
@@ -433,7 +368,7 @@ impl Interpreter {
                     .filter(|d| {
                         !d.is_multi
                             && d.is_private == is_private
-                            && !Self::is_stub_routine_body(&d.body)
+                            && !crate::runtime::registration::is_stub_routine_body(&d.body)
                     })
                     .collect();
                 let class_defined_non_multi = non_multi.iter().any(|d| d.role_origin.is_none());
@@ -470,14 +405,14 @@ impl Interpreter {
             // Check multi methods: detect per-signature conflicts from different roles
             let multi_defs: Vec<&MethodDef> = defs
                 .iter()
-                .filter(|d| d.is_multi && !Self::is_stub_routine_body(&d.body))
+                .filter(|d| d.is_multi && !crate::runtime::registration::is_stub_routine_body(&d.body))
                 .collect();
             if multi_defs.len() > 1 {
                 // Group by signature, check if any signature has methods from multiple roles
                 // without a class-provided resolution
                 let mut checked: Vec<Vec<String>> = Vec::new();
                 for (i, def_a) in multi_defs.iter().enumerate() {
-                    let sig = Self::method_positional_signature(def_a);
+                    let sig = crate::runtime::registration::method_positional_signature(def_a);
                     if checked.contains(&sig) {
                         continue;
                     }
@@ -498,8 +433,8 @@ impl Interpreter {
                         roles_for_sig.push(r.clone());
                     }
                     for def_b in multi_defs.iter().skip(i + 1) {
-                        if Self::method_signatures_match(def_a, def_b)
-                            && !Self::multi_constraints_distinguish(def_a, def_b)
+                        if crate::runtime::registration::method_signatures_match(def_a, def_b)
+                            && !multi_constraints_distinguish(def_a, def_b)
                         {
                             if def_b.role_origin.is_none() {
                                 class_resolves = true;
@@ -545,15 +480,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Compute the C3 MRO for `class_name`. Delegates to the pure-registry
-    /// [`Registry::compute_class_mro`] under a single read guard.
-    pub(super) fn compute_class_mro(
-        &mut self,
-        class_name: &str,
-        stack: &mut Vec<String>,
-    ) -> Result<Vec<String>, RuntimeError> {
-        self.registry().compute_class_mro(class_name, stack)
-    }
 
     /// Format the candidate signatures of a (multi) method across the
     /// receiver class's MRO, e.g. `(WorkingTie: Int $z, *%_)`. Used to build a
@@ -571,7 +497,7 @@ impl Interpreter {
         boundary_owner: Option<Symbol>,
     ) -> Vec<String> {
         let mut sigs = Vec::new();
-        let mro = self.mro_readonly(receiver_class_name);
+        let mro = self.types.mro_readonly(receiver_class_name);
         let truncate_at =
             boundary_owner.and_then(|owner| mro.iter().position(|cn| Symbol::intern(cn) == owner));
         let mro = match truncate_at {
@@ -582,7 +508,7 @@ impl Interpreter {
             let is_ancestor = cn.as_str() != receiver_class_name;
             // No user-code re-entry in this loop body (pure signature-string
             // building), so a let-bound guard is safe.
-            let registry = self.registry();
+            let registry = self.types.registry();
             let Some(overloads) = registry.user_method_overloads(cn.as_str(), method_name) else {
                 continue;
             };
@@ -590,83 +516,123 @@ impl Interpreter {
                 if def.is_private || (def.is_my && is_ancestor) {
                     continue;
                 }
-                sigs.push(Self::format_method_def_signature(def, receiver_class_name));
+                sigs.push(format_method_def_signature(def, receiver_class_name));
             }
         }
         sigs
     }
 
-    /// One candidate's signature as `X::Multi::NoMatch` lists it:
-    /// `(Inv $:: Int $x, *%_)`, the invocant typed `receiver` unless the
-    /// candidate declares its own.
-    // Cost: O(p), p = the candidate's parameters.
-    pub(crate) fn format_method_def_signature(
-        def: &MethodDef,
-        receiver_class_name: &str,
-    ) -> String {
-        let mut parts = Vec::new();
-        for pd in def.param_defs.iter() {
-            if pd.is_invocant {
-                continue;
-            }
-            // Skip the implicit `*%_` slurpy named param; we append it
-            // explicitly at the end of every candidate signature. Not
-            // gated on `pd.named`: `implicit_method_named_slurpy_param`
-            // (method_signature_shared.rs) sets `named: false` on this
-            // param even though its `%`-sigiled name makes it a named
-            // slurpy, so requiring `pd.named` here let it fall through
-            // to the normal per-param rendering and produced a
-            // duplicate `Any *%_, *%_` tail.
-            if (pd.slurpy || pd.double_slurpy)
-                && (pd.name == "%_" || pd.name == "_" || pd.name.is_empty())
-            {
-                continue;
-            }
-            let sigil_prefix = if pd.slurpy || pd.double_slurpy {
-                "*"
-            } else {
-                ""
-            };
-            let name = if pd.name.is_empty() {
-                String::new()
-            } else if pd.name.starts_with('$')
-                || pd.name.starts_with('@')
-                || pd.name.starts_with('%')
-            {
-                format!("{}{}", sigil_prefix, pd.name)
-            } else {
-                format!("{}${}", sigil_prefix, pd.name)
-            };
-            // A named param renders as `:$name` (dropping the
-            // redundant `Any` type raku's own gist omits for an
-            // untyped named param), with a trailing `!` when
-            // required and none when optional — e.g. `:$x!`,
-            // `Int :$y!`. A positional param keeps the existing
-            // `{type} $name` shape.
-            parts.push(if pd.named {
-                let bang = if pd.required { "!" } else { "" };
-                match pd.type_constraint.as_deref() {
-                    Some(ty) => format!("{ty} :{name}{bang}"),
-                    None => format!(":{name}{bang}"),
+}
+
+/// Whether two multi-method candidates whose positional type signatures
+/// match are nonetheless distinguished by value-level constraints: a
+/// differing literal parameter (`multi method f(1)` vs `f(3)`) or a
+/// `where` clause on either side. Raku composes such candidates from
+/// different roles into one candidate set instead of demanding the class
+/// resolve a conflict (`where` equality is undecidable, so any `where` is
+/// treated as distinguishing).
+fn multi_constraints_distinguish(a: &MethodDef, b: &MethodDef) -> bool {
+    let positionals = |def: &MethodDef| -> Vec<(Option<Value>, bool)> {
+        def.param_defs
+            .iter()
+            .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
+            .map(|pd| {
+                (
+                    pd.literal_value.as_ref().map(|lit| lit.to_value()),
+                    pd.where_constraint.is_some(),
+                )
+            })
+            .collect()
+    };
+    let pa = positionals(a);
+    let pb = positionals(b);
+    pa.iter()
+        .zip(pb.iter())
+        .any(|((lit_a, wh_a), (lit_b, wh_b))| {
+            *wh_a
+                || *wh_b
+                || match (lit_a, lit_b) {
+                    (Some(va), Some(vb)) => va != vb,
+                    (None, None) => false,
+                    _ => true,
                 }
-            } else {
-                let ty = pd.type_constraint.as_deref().unwrap_or("Any");
-                format!("{ty} {name}")
-            });
+        })
+}
+
+pub(super) fn role_base_name(name: &str) -> &str {
+    name.split_once('[').map(|(base, _)| base).unwrap_or(name)
+}
+
+/// One candidate's signature as `X::Multi::NoMatch` lists it:
+/// `(Inv $:: Int $x, *%_)`, the invocant typed `receiver` unless the
+/// candidate declares its own.
+// Cost: O(p), p = the candidate's parameters.
+pub(crate) fn format_method_def_signature(
+    def: &MethodDef,
+    receiver_class_name: &str,
+) -> String {
+    let mut parts = Vec::new();
+    for pd in def.param_defs.iter() {
+        if pd.is_invocant {
+            continue;
         }
-        let invocant_pd = def.param_defs.iter().find(|pd| pd.is_invocant);
-        let inv_type = invocant_pd
-            .and_then(|pd| pd.type_constraint.as_deref())
-            .unwrap_or(receiver_class_name);
-        let inv_name = invocant_pd.map(|pd| pd.name.as_str()).unwrap_or("");
-        let mut sig = format!("({} ${}:: ", inv_type, inv_name);
-        sig.push_str(&parts.join(", "));
-        if !parts.is_empty() {
-            sig.push_str(", ");
+        // Skip the implicit `*%_` slurpy named param; we append it
+        // explicitly at the end of every candidate signature. Not
+        // gated on `pd.named`: `implicit_method_named_slurpy_param`
+        // (method_signature_shared.rs) sets `named: false` on this
+        // param even though its `%`-sigiled name makes it a named
+        // slurpy, so requiring `pd.named` here let it fall through
+        // to the normal per-param rendering and produced a
+        // duplicate `Any *%_, *%_` tail.
+        if (pd.slurpy || pd.double_slurpy)
+            && (pd.name == "%_" || pd.name == "_" || pd.name.is_empty())
+        {
+            continue;
         }
-        sig.push_str("*%_)");
-        sig
+        let sigil_prefix = if pd.slurpy || pd.double_slurpy {
+            "*"
+        } else {
+            ""
+        };
+        let name = if pd.name.is_empty() {
+            String::new()
+        } else if pd.name.starts_with('$')
+            || pd.name.starts_with('@')
+            || pd.name.starts_with('%')
+        {
+            format!("{}{}", sigil_prefix, pd.name)
+        } else {
+            format!("{}${}", sigil_prefix, pd.name)
+        };
+        // A named param renders as `:$name` (dropping the
+        // redundant `Any` type raku's own gist omits for an
+        // untyped named param), with a trailing `!` when
+        // required and none when optional — e.g. `:$x!`,
+        // `Int :$y!`. A positional param keeps the existing
+        // `{type} $name` shape.
+        parts.push(if pd.named {
+            let bang = if pd.required { "!" } else { "" };
+            match pd.type_constraint.as_deref() {
+                Some(ty) => format!("{ty} :{name}{bang}"),
+                None => format!(":{name}{bang}"),
+            }
+        } else {
+            let ty = pd.type_constraint.as_deref().unwrap_or("Any");
+            format!("{ty} {name}")
+        });
     }
+    let invocant_pd = def.param_defs.iter().find(|pd| pd.is_invocant);
+    let inv_type = invocant_pd
+        .and_then(|pd| pd.type_constraint.as_deref())
+        .unwrap_or(receiver_class_name);
+    let inv_name = invocant_pd.map(|pd| pd.name.as_str()).unwrap_or("");
+    let mut sig = format!("({} ${}:: ", inv_type, inv_name);
+    sig.push_str(&parts.join(", "));
+    if !parts.is_empty() {
+        sig.push_str(", ");
+    }
+    sig.push_str("*%_)");
+    sig
 }
 
 impl crate::runtime::type_state::TypeState {
@@ -683,6 +649,48 @@ impl crate::runtime::type_state::TypeState {
             Some(ValueView::Str(rev)) => rev.as_str() >= "e",
             _ => crate::parser::current_language_version().starts_with("6.e"),
         }
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether ANY registered user class or role defines a `DESTROY`
+    /// submethod. This is exactly the predicate `run_pending_instance_destroys`
+    /// dispatches on (`class_def.methods.get("DESTROY")` / role submethods) —
+    /// builtin native-method DESTROYs (IO::Handle etc.) live in
+    /// `native_methods` and are not queued through the GC finalize path, so
+    /// they do not count. Used to skip the program-end cycle collect when no
+    /// DESTROY could possibly fire (`gc::collect_at_program_end`). Called once
+    /// at exit.
+    ///
+    /// Scans the method table's rows for a user `DESTROY` and checks the
+    /// owner is a class, instead of probing `(class, "DESTROY")` for every
+    /// registered class: that interned two names per class — 892 interns of
+    /// already-interned names on a bare script's exit (#10961).
+    // Cost: O(m + r), m = method-table rows, r = roles.
+    pub(crate) fn registry_has_destroy_methods(&self) -> bool {
+        let reg = self.registry();
+        // A name nothing ever interned cannot be a method-table key.
+        Symbol::lookup("DESTROY").is_some_and(|destroy| {
+            reg.method_entries.iter().any(|(key, entry)| {
+                key.name == destroy
+                    && !entry.user_candidates.is_empty()
+                    && reg.classes.contains_key(key.owner.as_str())
+            })
+        }) || reg
+            .roles
+            .values()
+            .any(|rd| rd.methods.contains_key("DESTROY"))
+    }
+
+    /// Compute the C3 MRO for `class_name`. Delegates to the pure-registry
+    /// [`Registry::compute_class_mro`] under a single read guard.
+    pub(super) fn compute_class_mro(
+        &mut self,
+        class_name: &str,
+        stack: &mut Vec<String>,
+    ) -> Result<Vec<String>, RuntimeError> {
+        self.registry().compute_class_mro(class_name, stack)
     }
 }
 

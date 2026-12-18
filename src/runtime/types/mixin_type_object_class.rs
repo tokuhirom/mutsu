@@ -35,7 +35,7 @@ impl Interpreter {
             return Ok(None);
         };
         let base = base.resolve();
-        if !self.registry().classes.contains_key(base.as_str()) {
+        if !self.types.registry().classes.contains_key(base.as_str()) {
             return Ok(None);
         }
         let roles = Self::mixin_role_applications(mixins);
@@ -48,7 +48,7 @@ impl Interpreter {
         // very class the type object names (#20753).
         let mut names = Vec::with_capacity(roles.len());
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             for (role, args) in &roles {
                 if !registry.roles.contains_key(role) {
                     return Ok(None);

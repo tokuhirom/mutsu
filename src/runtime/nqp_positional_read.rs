@@ -29,49 +29,51 @@ impl Interpreter {
         // A slot bound to a bare value (`nqp::bindpos`, `BIND-POS`)
         // has no container, so it reads as that value.
         if list.is_iteration_buffer_view() {
-            if let Some(bare) = Self::reified_slot_bound_value(list, idx) {
+            if let Some(bare) = reified_slot_bound_value(list, idx) {
                 return Ok(bare);
             }
-            if let Some(cell) = Self::reified_slot_container(list, idx) {
+            if let Some(cell) = reified_slot_container(list, idx) {
                 return Ok(cell);
             }
         }
         crate::runtime::nqp_backing::elem_at(list, idx).map(|e| e.unwrap_or(Value::NIL))
     }
 
-    /// The value slot `idx` of an `IterationBuffer` view was bound to, when it
-    /// holds no container: a bare value bound into an element sits in a
-    /// read-only holder cell ([`Value::bound_element`]), which is no Scalar.
-    /// `None` for any other slot.
-    // Cost: O(1).
-    fn reified_slot_bound_value(view: &Value, idx: i64) -> Option<Value> {
-        let elem = crate::runtime::nqp_backing::elem_at(view, idx).ok()??;
-        match elem.view() {
-            ValueView::ContainerRef(cell)
-                if cell.readonly_kind() == Some(crate::ast::ReadonlyKind::Immutable) =>
-            {
-                Some(cell.load())
-            }
-            _ => None,
-        }
-    }
 
-    /// The container of slot `idx` of an Array's `$!reified` view; `None`
-    /// past the end or for a hole, which read as the op's plain answer.
-    // Cost: O(1) (the slot is promoted to a shared cell once).
-    fn reified_slot_container(view: &Value, idx: i64) -> Option<Value> {
-        // A buffer of bare values hands out no container (#20121).
-        if let ValueView::Array(data, _) = view.view()
-            && data.bare_slots.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The value slot `idx` of an `IterationBuffer` view was bound to, when it
+/// holds no container: a bare value bound into an element sits in a
+/// read-only holder cell ([`Value::bound_element`]), which is no Scalar.
+/// `None` for any other slot.
+// Cost: O(1).
+fn reified_slot_bound_value(view: &Value, idx: i64) -> Option<Value> {
+    let elem = crate::runtime::nqp_backing::elem_at(view, idx).ok()??;
+    match elem.view() {
+        ValueView::ContainerRef(cell)
+            if cell.readonly_kind() == Some(crate::ast::ReadonlyKind::Immutable) =>
         {
-            return None;
+            Some(cell.load())
         }
-        let len = Self::nqp_elems_len_of(view)?;
-        let i = crate::runtime::nqp_backing::resolve_index(idx, len).ok()?;
-        if i >= len || Self::nqp_elem_at(view, i).is_none_or(|e| e.is_nil()) {
-            return None;
-        }
-        view.array_slot_ref(i, true)
-            .filter(|cell| matches!(cell.view(), ValueView::ContainerRef(_)))
+        _ => None,
     }
+}
+
+/// The container of slot `idx` of an Array's `$!reified` view; `None`
+/// past the end or for a hole, which read as the op's plain answer.
+// Cost: O(1) (the slot is promoted to a shared cell once).
+fn reified_slot_container(view: &Value, idx: i64) -> Option<Value> {
+    // A buffer of bare values hands out no container (#20121).
+    if let ValueView::Array(data, _) = view.view()
+        && data.bare_slots.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return None;
+    }
+    let len = crate::runtime::nqp_ops_list::nqp_elems_len_of(view)?;
+    let i = crate::runtime::nqp_backing::resolve_index(idx, len).ok()?;
+    if i >= len || crate::runtime::nqp_ops_list::nqp_elem_at(view, i).is_none_or(|e| e.is_nil()) {
+        return None;
+    }
+    view.array_slot_ref(i, true)
+        .filter(|cell| matches!(cell.view(), ValueView::ContainerRef(_)))
 }

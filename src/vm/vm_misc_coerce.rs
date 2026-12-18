@@ -83,7 +83,8 @@ impl Interpreter {
         // (#9791).
         crate::runtime::require_numeric_candidate(&val)?;
         let is_range_instance = if let ValueView::Instance { class_name, .. } = val.view() {
-            self.class_mro(&class_name.resolve())
+            self.types
+                .class_mro(&class_name.resolve())
                 .iter()
                 .any(|name| *name == crate::sym!("Range"))
         } else {
@@ -93,7 +94,7 @@ impl Interpreter {
         // dispatch a role-provided Numeric method before falling back to the
         // generic value coercion (which cannot see the mixin's method table).
         if matches!(val.view(), ValueView::Instance { .. })
-            || self.mixin_role_has_method(&val, "Numeric")
+            || self.types.mixin_role_has_method(&val, "Numeric")
             || self.mixin_inner_instance_has_user_method(&val, "Numeric")
         {
             // Slice F: a user `Numeric` method can mutate a captured-outer caller
@@ -170,7 +171,7 @@ impl Interpreter {
         }
         // `+(5 but R)` is `(5 but R).Numeric`, which is the value itself.
         if crate::value::mixin_identity::prefix_coercion_keeps_mixin(&val, "Numeric")
-            && !self.mixin_composes_method(&val, "Numeric")
+            && !self.types.mixin_composes_method(&val, "Numeric")
         {
             self.stack.push(val);
             return Ok(());
@@ -215,7 +216,7 @@ impl Interpreter {
         let val = self.object_endpoint_range_for_str(val)?;
         // `~("s" but R)` is the value itself, as `.Str` of a Str is.
         if crate::value::mixin_identity::prefix_coercion_keeps_mixin(&val, "Str")
-            && !self.mixin_composes_method(&val, "Str")
+            && !self.types.mixin_composes_method(&val, "Str")
         {
             self.stack.push(val);
             return Ok(());
@@ -266,7 +267,7 @@ impl Interpreter {
             )));
         }
         if !lazy_match && Self::is_buf_value(&val) {
-            let s = Self::concat_operand_stringy(val)?;
+            let s = crate::vm::vm_coerce_concat_ops::concat_operand_stringy(val)?;
             self.stack.push(s);
             return Ok(());
         }
@@ -536,13 +537,13 @@ impl Interpreter {
         use crate::builtins::method_table;
         let receiver = method_table::Receiver::of(val)?;
         if crate::runtime::find_method_intercept::any_user_find_method()
-            || self.wrap_chains_may_reach(val)
+            || self.types.wrap_chains_may_reach(val)
             || self.dispatch.native_base_bypass.is_some()
         {
             return None;
         }
         let method = crate::symbol::wk::str_method();
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let row = match self.caches.str_coerce_row {
             Some((r, g, row)) if r == receiver && g == generation => row?,
             _ => {
@@ -616,7 +617,7 @@ impl Interpreter {
         // `CArray`) is FETCHed first, as `prefix:<+>` does.
         let bound = loan_env!(self, auto_fetch_proxy(&bound))?;
         let bound = self.numify_container_endpoint(bound)?;
-        let value = Self::scalarize_range_endpoint(bound);
+        let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);
         // An object doing `Real` stays the endpoint (`(^$l).raku` is
         // `0..^EC.new(...)`); iteration reads its `.Bridge` (#20783).
         if matches!(value.view(), ValueView::Bool(_))
@@ -625,11 +626,15 @@ impl Interpreter {
             return Ok(Value::generic_range(Value::int(0), value, false, true));
         }
         let numeric = match value.view() {
-            ValueView::Str(text) => Self::parse_range_string_endpoint(&text)?,
+            ValueView::Str(text) => {
+                crate::vm::vm_misc_typed_range::parse_range_string_endpoint(&text)?
+            }
             _ if value.is_numeric() => value,
             _ => runtime::coerce_to_numeric(value),
         };
-        if let Some(err) = Self::check_range_invalid_arg(&Value::int(0), &numeric) {
+        if let Some(err) =
+            crate::vm::vm_misc_typed_range::check_range_invalid_arg(&Value::int(0), &numeric)
+        {
             return Err(err);
         }
         let result = if let Some(i) = numeric.as_int() {

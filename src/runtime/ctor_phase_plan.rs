@@ -33,7 +33,7 @@ impl Interpreter {
         cn: &str,
         method_name: &str,
     ) -> Vec<ConstructionPhaseStep> {
-        let mro = self.class_mro(cn);
+        let mro = self.types.class_mro(cn);
         let class_lang_rev = self
             .types
             .type_metadata
@@ -57,14 +57,14 @@ impl Interpreter {
                 continue;
             }
             // Skip role entries in MRO
-            if self.registry().roles.contains_key(mro_class)
-                && !self.registry().classes.contains_key(mro_class)
+            if self.types.registry().roles.contains_key(mro_class)
+                && !self.types.registry().classes.contains_key(mro_class)
             {
                 continue;
             }
             // Does the class itself declare the submethod (not role-composed)?
             let class_has_own = self
-                .registry()
+                .types.registry()
                 .user_method_overloads(mro_class, method_name)
                 .is_some_and(|overloads| overloads.iter().any(|md| md.role_origin.is_none()));
             // Role-composed submethods, with the same 6.c/6.e rules as the
@@ -113,7 +113,7 @@ impl Interpreter {
             // role-composed regular method) — dispatched with `mro_class` as
             // the receiver, exactly as before.
             let has_non_submethod = self
-                .registry()
+                .types.registry()
                 .user_method_overloads(mro_class, method_name)
                 .is_some_and(|overloads| {
                     overloads
@@ -126,7 +126,7 @@ impl Interpreter {
             // (#20791, #21182).
             let inherits_method = !has_non_submethod
                 && matches!(method_name, "TWEAK" | "BUILD")
-                && self.inherits_phase_method(&mro, mro_class, method_name);
+                && self.types.inherits_phase_method(&mro, mro_class, method_name);
             if has_non_submethod || inherits_method {
                 let pinned = self.try_pin_phase_candidate(mro_class, method_name);
                 let bind_only = pinned
@@ -155,25 +155,6 @@ impl Interpreter {
         steps
     }
 
-    /// Whether `class` inherits a non-submethod `method_name` from a class
-    /// after it in `mro` (submethods are not inherited).
-    // Cost: O(m), m = MRO length, one registry probe per ancestor.
-    pub(crate) fn inherits_phase_method(
-        &self,
-        mro: &[Symbol],
-        class: &str,
-        method_name: &str,
-    ) -> bool {
-        mro.iter()
-            .skip_while(|c| c.as_str() != class)
-            .skip(1)
-            .filter(|c| !matches!(c.as_str(), "Any" | "Mu"))
-            .any(|ancestor| {
-                self.registry()
-                    .user_method_overloads(ancestor.as_str(), method_name)
-                    .is_some_and(|defs| defs.iter().any(|d| !d.is_submethod && !d.is_private))
-            })
-    }
 
     /// Pin the phase candidate for a `Class` step when full method resolution
     /// is provably equivalent to "run this one def": exactly one visible
@@ -186,7 +167,7 @@ impl Interpreter {
     /// `None` and keeps the full resolution path.
     fn try_pin_phase_candidate(&mut self, mro_class: &str, method_name: &str) -> Option<MethodDef> {
         let overloads = self
-            .registry()
+            .types.registry()
             .get_method_overloads(mro_class, method_name)?;
         let mut visible = overloads.iter().filter(|d| !d.is_private);
         let only = visible.next()?;
@@ -210,14 +191,14 @@ impl Interpreter {
         // A second visible candidate anywhere in the MRO (e.g. an inherited
         // non-submethod of the same name) needs the dispatch frame for
         // `nextsame` — keep the full path.
-        if self.count_visible_method_candidates(mro_class, method_name) > 1 {
+        if self.types.count_visible_method_candidates(mro_class, method_name) > 1 {
             return None;
         }
         let mut def = only.clone();
         // Compile once at plan build instead of per construction.
         if def.compiled_code.is_none() {
             let dist = self.module.resolve_package_distribution(mro_class);
-            Self::compile_method_def_in_place_with_dist(&mut def, mro_class, dist);
+            crate::runtime::accessors_resolve::compile_method_def_in_place_with_dist(&mut def, mro_class, dist);
             def.compiled_code.as_ref()?;
         }
         Some(def)
@@ -334,7 +315,7 @@ impl Interpreter {
                 } => {
                     let attr_slots = match pinned {
                         Some(def) => attr_slots
-                            .get_or_init(|| Self::attr_slot_hint(*mro_sym, def, &cell.as_map()))
+                            .get_or_init(|| crate::vm::vm_attr_param_slots::attr_slot_hint(*mro_sym, def, &cell.as_map()))
                             .as_ref(),
                         None => None,
                     };
@@ -344,7 +325,7 @@ impl Interpreter {
                     if *bind_only
                         && !live_has_alias
                         && let Some(def) = pinned
-                        && !self.has_any_wrap_chains()
+                        && !self.types.has_any_wrap_chains()
                         && self.run_bind_only_phase_step(
                             *mro_sym,
                             def,
@@ -366,7 +347,7 @@ impl Interpreter {
                     // The lean frame (`vm_phase_step_lean`), for the
                     // calls whose arguments it admits.
                     let lean_result = match (lean, pinned) {
-                        (Some(lean), Some(def)) if !self.has_any_wrap_chains() => {
+                        (Some(lean), Some(def)) if !self.types.has_any_wrap_chains() => {
                             self.push_method_samewith_context_named(
                                 *mro_sym,
                                 std::borrow::Cow::Borrowed(method_name),
@@ -380,7 +361,7 @@ impl Interpreter {
                                 &pargs,
                                 attr_slots,
                             );
-                            self.pop_method_samewith_context();
+                            self.dispatch.pop_method_samewith_context();
                             r
                         }
                         _ => None,
@@ -388,7 +369,7 @@ impl Interpreter {
                     let r = if let Some(r) = lean_result {
                         r
                     } else if let Some(def) = pinned
-                        && !self.has_any_wrap_chains()
+                        && !self.types.has_any_wrap_chains()
                     {
                         // The class and method arrive interned and the name is
                         // `'static`: no per-call intern or `String` for them.
@@ -407,7 +388,7 @@ impl Interpreter {
                             args.to_vec(),
                             Some(inv.clone()),
                         );
-                        self.pop_method_samewith_context();
+                        self.dispatch.pop_method_samewith_context();
                         r
                     } else {
                         self.run_instance_method_celled(
@@ -463,4 +444,26 @@ impl Interpreter {
 // Cost: O(1).
 fn revision_is_6e(rev: &str) -> bool {
     rev >= "e"
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `class` inherits a non-submethod `method_name` from a class
+    /// after it in `mro` (submethods are not inherited).
+    // Cost: O(m), m = MRO length, one registry probe per ancestor.
+    pub(crate) fn inherits_phase_method(
+        &self,
+        mro: &[Symbol],
+        class: &str,
+        method_name: &str,
+    ) -> bool {
+        mro.iter()
+            .skip_while(|c| c.as_str() != class)
+            .skip(1)
+            .filter(|c| !matches!(c.as_str(), "Any" | "Mu"))
+            .any(|ancestor| {
+                self.registry()
+                    .user_method_overloads(ancestor.as_str(), method_name)
+                    .is_some_and(|defs| defs.iter().any(|d| !d.is_submethod && !d.is_private))
+            })
+    }
 }

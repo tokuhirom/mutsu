@@ -171,8 +171,8 @@ impl Interpreter {
         let Some(v) = self.env.get(name).or_else(|| self.env.get(alias)) else {
             return false;
         };
-        match Self::handle_id_from_value(v) {
-            Some(id) => self.io_handles().contains(id),
+        match crate::runtime::handle_io::handle_id_from_value(v) {
+            Some(id) => self.io.io_handles().contains(id),
             None => !v.is_nil(),
         }
     }
@@ -228,12 +228,12 @@ impl Interpreter {
             self.env.insert("*CWD".to_string(), cwd_val);
         }
         if !(for_thread_clone && self.inherited_io_entry_usable("$*TMPDIR", "*TMPDIR")) {
-            let tmpdir_val = self.make_io_path_instance(Self::cached_tmpdir_string());
+            let tmpdir_val = self.make_io_path_instance(cached_tmpdir_string());
             self.env.insert("$*TMPDIR".to_string(), tmpdir_val.clone());
             self.env.insert("*TMPDIR".to_string(), tmpdir_val);
         }
         if !(for_thread_clone && self.inherited_io_entry_usable("$*HOME", "*HOME")) {
-            let home_val = match Self::cached_home_string() {
+            let home_val = match cached_home_string() {
                 Some(home) => self.make_io_path_instance(home),
                 None => Value::NIL,
             };
@@ -242,7 +242,7 @@ impl Interpreter {
         }
         // $*EXECUTABLE - path to the interpreter binary
         if !(for_thread_clone && self.inherited_io_entry_usable("$*EXECUTABLE", "*EXECUTABLE")) {
-            let exe_path = Self::cached_executable_path_string();
+            let exe_path = cached_executable_path_string();
             let exe_io = self.make_io_path_instance(exe_path);
             self.env.insert("$*EXECUTABLE".to_string(), exe_io.clone());
             self.env.insert("*EXECUTABLE".to_string(), exe_io);
@@ -250,7 +250,7 @@ impl Interpreter {
         if !(for_thread_clone
             && self.inherited_io_entry_usable("$*EXECUTABLE-NAME", "*EXECUTABLE-NAME"))
         {
-            let exe_path = Self::cached_executable_path_string();
+            let exe_path = cached_executable_path_string();
             self.env.insert(
                 "$*EXECUTABLE-NAME".to_string(),
                 Value::str(
@@ -291,16 +291,16 @@ impl Interpreter {
     /// this only decides *when* that first build happens.
     pub(crate) fn lazy_magic_dynamic_var(name: &str) -> Option<Value> {
         Some(match name {
-            "*DISTRO" | "?DISTRO" => Self::cached_distro_instance(),
-            "*PERL" | "?PERL" => Self::cached_perl_instance(),
-            "*RAKU" | "?RAKU" => Self::cached_raku_instance(),
-            "$*VM" | "*VM" | "?VM" => Self::cached_vm_instance(),
-            "*KERNEL" | "?KERNEL" => Self::cached_kernel_instance(),
+            "*DISTRO" | "?DISTRO" => cached_distro_instance(),
+            "*PERL" | "?PERL" => cached_perl_instance(),
+            "*RAKU" | "?RAKU" => cached_raku_instance(),
+            "$*VM" | "*VM" | "?VM" => cached_vm_instance(),
+            "*KERNEL" | "?KERNEL" => cached_kernel_instance(),
             // `$?NL`: the newline a `\n` stands for. `use newline :crlf` binds
             // its own value in the scope that runs it; everywhere else it is
             // the default line feed.
             "?NL" => Value::str_from("\n"),
-            "$*COLLATION" | "*COLLATION" => Self::cached_collation_instance(),
+            "$*COLLATION" | "*COLLATION" => cached_collation_instance(),
             // `$*TOLERANCE` is a plain `Num` constant, not an expensive instance,
             // but it belongs here rather than in the `Interpreter::new` env seed
             // for the same reason: a program that never compares with `=~=`
@@ -331,152 +331,22 @@ impl Interpreter {
             // `use` runs while it compiles (`unit_source_text`).
             // `$*CU` is answered by the caller (`get_env_with_main_alias_inner`),
             // which can tell the routines the unit has imported.
-            "*USER" => Self::cached_user_instance(),
-            "*GROUP" => Self::cached_group_instance(),
+            "*USER" => cached_user_instance(),
+            "*GROUP" => cached_group_instance(),
             _ => return None,
         })
     }
 
-    /// The process-wide `$*COLLATION` singleton, materialized on first read.
-    ///
-    /// Rakudo declares `$*COLLATION` in `PROCESS::` as one mutable `Collation`
-    /// object with every level enabled (`collation-level => 85`), and
-    /// `Collation.set` mutates *that* object and returns it — so a `.set` made
-    /// anywhere is observed everywhere afterwards, including inside a called sub
-    /// and by the `coll`/`unicmp` operators. Handing out clones of one cached
-    /// `Value` reproduces exactly that: an instance's attributes live in a shared
-    /// `Gc<InstanceAttrs>` cell that `Value::write_back_sharing` (the `set` arm in
-    /// `collation_temporal.rs`) commits into in place, so every holder — and every
-    /// later read of the magic var — sees the update. A `my $*COLLATION =
-    /// Collation.new` still shadows it lexically, exactly as in rakudo.
-    fn cached_collation_instance() -> Value {
-        static CACHE: OnceLock<Value> = OnceLock::new();
-        CACHE
-            .get_or_init(|| Self::make_collation_instance(1, 1, 1, 1))
-            .clone()
-    }
 
-    /// Process-constant `Distro` instance (docs/per-task-clone-slimming.md
-    /// slice 3; built lazily since Slice 2 of
-    /// todo/tickets/magic-vars-should-be-built-lazily.md — see
-    /// `lazy_magic_dynamic_var`): built once, on first read, via
-    /// `make_distro_instance` (which shells out to `sw_vers` on macOS and
-    /// reads `/etc/os-release` on Linux) and shared by `Value` clone (a cheap
-    /// handle copy, see `Value`'s internal `Arc`/`Gc` reprs) into every
-    /// interpreter/thread that reads it thereafter.
-    pub(in crate::runtime) fn cached_distro_instance() -> Value {
-        static CACHE: OnceLock<Value> = OnceLock::new();
-        CACHE.get_or_init(Self::make_distro_instance).clone()
-    }
 
-    /// Process-constant `$*PERL` instance. Cached separately from
-    /// [`Self::cached_raku_instance`] even though both build from the same
-    /// `make_perl_instance()` body: `$*PERL` and `$*RAKU` are historically
-    /// distinct objects (`$*PERL !=== $*RAKU`), so they get their own cache
-    /// slot rather than aliasing one shared instance.
-    fn cached_perl_instance() -> Value {
-        static CACHE: OnceLock<Value> = OnceLock::new();
-        CACHE.get_or_init(Self::make_perl_instance).clone()
-    }
 
-    /// Process-constant `$*RAKU` instance (see [`Self::cached_perl_instance`]).
-    /// `make_perl_instance`'s "version" attribute is read from
-    /// `current_language_version()` at construction time, so the first read
-    /// (whenever it happens, always after its compile unit's own parse)
-    /// already reflects that unit's `use v6.x`. `update_raku_version_from_parser`
-    /// additionally mutates an ALREADY-materialized instance in place via
-    /// `Value::write_back_sharing` (commits into the same shared attrs cell,
-    /// does not rebind to a new object) for a later parse in the same process
-    /// (e.g. a nested `EVAL` with a different version) — matching the
-    /// long-standing assumption that `$*RAKU`/`$*PERL` hold one process-wide
-    /// value.
-    fn cached_raku_instance() -> Value {
-        static CACHE: OnceLock<Value> = OnceLock::new();
-        CACHE.get_or_init(Self::make_perl_instance).clone()
-    }
 
-    /// Process-constant `$*VM` instance.
-    pub(in crate::runtime) fn cached_vm_instance() -> Value {
-        static CACHE: OnceLock<Value> = OnceLock::new();
-        CACHE.get_or_init(Self::make_vm_instance).clone()
-    }
 
-    /// Process-constant `$*KERNEL` instance.
-    pub(in crate::runtime) fn cached_kernel_instance() -> Value {
-        static CACHE: OnceLock<Value> = OnceLock::new();
-        CACHE.get_or_init(Self::make_kernel_instance).clone()
-    }
 
-    /// Process-constant `$*USER` instance (see
-    /// `Interpreter::make_user_instance` in `io_sysinfo_user.rs`).
-    fn cached_user_instance() -> Value {
-        static CACHE: OnceLock<Value> = OnceLock::new();
-        CACHE.get_or_init(Self::make_user_instance).clone()
-    }
 
-    /// Process-constant `$*GROUP` instance (see
-    /// `Interpreter::make_group_instance` in `io_sysinfo_user.rs`).
-    fn cached_group_instance() -> Value {
-        static CACHE: OnceLock<Value> = OnceLock::new();
-        CACHE.get_or_init(Self::make_group_instance).clone()
-    }
 
-    /// Process-constant interpreter-executable path string, computed once via
-    /// `resolved_current_executable_path()` (a `current_exe()` syscall). The
-    /// `IO::Path` `Value` itself is still built fresh per call
-    /// (`make_io_path_instance` embeds the CURRENT `$*SPEC`/`$*CWD`), only the
-    /// expensive path string is cached.
-    pub(super) fn cached_executable_path_string() -> &'static str {
-        static CACHE: OnceLock<String> = OnceLock::new();
-        CACHE.get_or_init(|| {
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                Self::resolved_current_executable_path()
-                    .to_string_lossy()
-                    .to_string()
-            }
-            #[cfg(target_arch = "wasm32")]
-            {
-                "mutsu".to_string()
-            }
-        })
-    }
 
-    /// Process-constant temp-dir path string, computed once via
-    /// `env::temp_dir()`. See [`Self::cached_executable_path_string`] for why
-    /// only the string (not the `IO::Path` `Value`) is cached.
-    fn cached_tmpdir_string() -> &'static str {
-        static CACHE: OnceLock<String> = OnceLock::new();
-        CACHE.get_or_init(|| {
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                env::temp_dir().to_string_lossy().to_string()
-            }
-            #[cfg(target_arch = "wasm32")]
-            {
-                "/tmp".to_string()
-            }
-        })
-    }
 
-    /// Process-constant `$HOME` path string, computed once via `env::var`.
-    /// `None` when the process has no `HOME` (matches the prior per-call
-    /// behavior of falling back to `Value::NIL`).
-    fn cached_home_string() -> Option<&'static str> {
-        static CACHE: OnceLock<Option<String>> = OnceLock::new();
-        CACHE
-            .get_or_init(|| {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    env::var("HOME").ok()
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    None
-                }
-            })
-            .as_deref()
-    }
 
     /// `$*ARGFILES`: an `IO::ArgFiles` cat that reads `@*ARGS` when it first
     /// opens a source, so a program that sets `@*ARGS` before reading sees
@@ -545,7 +415,7 @@ impl Interpreter {
             {
                 return wrapped.map(|_| ());
             }
-            if Self::handle_id_from_value(&handle).is_some() {
+            if crate::runtime::handle_io::handle_id_from_value(&handle).is_some() {
                 return self.write_to_handle_value(&handle, text, newline);
             }
             let payload = if newline {
@@ -580,7 +450,7 @@ impl Interpreter {
             if name == "$*ERR" {
                 self.io.output_sink_mut().stderr_output.push_str(&payload);
             }
-            self.emit_output(&payload);
+            self.io.emit_output(&payload);
             return Ok(());
         }
         let payload = if newline {
@@ -591,7 +461,7 @@ impl Interpreter {
         if name == "$*ERR" {
             self.io.output_sink_mut().stderr_output.push_str(&payload);
         }
-        self.emit_output(&payload);
+        self.io.emit_output(&payload);
         Ok(())
     }
 
@@ -885,9 +755,6 @@ impl Interpreter {
     }
 
 
-    pub(super) fn stringify_path(path: &Path) -> String {
-        path.to_string_lossy().to_string()
-    }
 
     pub(crate) fn make_io_path_instance(&self, path: &str) -> Value {
         self.make_io_path_instance_with(path, false)
@@ -939,6 +806,151 @@ impl Interpreter {
         };
         Value::make_instance(Symbol::intern(class), attrs)
     }
+}
+
+/// The process-wide `$*COLLATION` singleton, materialized on first read.
+///
+/// Rakudo declares `$*COLLATION` in `PROCESS::` as one mutable `Collation`
+/// object with every level enabled (`collation-level => 85`), and
+/// `Collation.set` mutates *that* object and returns it — so a `.set` made
+/// anywhere is observed everywhere afterwards, including inside a called sub
+/// and by the `coll`/`unicmp` operators. Handing out clones of one cached
+/// `Value` reproduces exactly that: an instance's attributes live in a shared
+/// `Gc<InstanceAttrs>` cell that `Value::write_back_sharing` (the `set` arm in
+/// `collation_temporal.rs`) commits into in place, so every holder — and every
+/// later read of the magic var — sees the update. A `my $*COLLATION =
+/// Collation.new` still shadows it lexically, exactly as in rakudo.
+fn cached_collation_instance() -> Value {
+    static CACHE: OnceLock<Value> = OnceLock::new();
+    CACHE
+        .get_or_init(|| crate::runtime::Interpreter::make_collation_instance(1, 1, 1, 1))
+        .clone()
+}
+
+/// Process-constant `Distro` instance (docs/per-task-clone-slimming.md
+/// slice 3; built lazily since Slice 2 of
+/// todo/tickets/magic-vars-should-be-built-lazily.md — see
+/// `lazy_magic_dynamic_var`): built once, on first read, via
+/// `make_distro_instance` (which shells out to `sw_vers` on macOS and
+/// reads `/etc/os-release` on Linux) and shared by `Value` clone (a cheap
+/// handle copy, see `Value`'s internal `Arc`/`Gc` reprs) into every
+/// interpreter/thread that reads it thereafter.
+pub(in crate::runtime) fn cached_distro_instance() -> Value {
+    static CACHE: OnceLock<Value> = OnceLock::new();
+    CACHE.get_or_init(crate::runtime::io_sysinfo::make_distro_instance).clone()
+}
+
+/// Process-constant `$*PERL` instance. Cached separately from
+/// [`cached_raku_instance`] even though both build from the same
+/// `make_perl_instance()` body: `$*PERL` and `$*RAKU` are historically
+/// distinct objects (`$*PERL !=== $*RAKU`), so they get their own cache
+/// slot rather than aliasing one shared instance.
+fn cached_perl_instance() -> Value {
+    static CACHE: OnceLock<Value> = OnceLock::new();
+    CACHE.get_or_init(crate::runtime::Interpreter::make_perl_instance).clone()
+}
+
+/// Process-constant `$*RAKU` instance (see [`cached_perl_instance`]).
+/// `make_perl_instance`'s "version" attribute is read from
+/// `current_language_version()` at construction time, so the first read
+/// (whenever it happens, always after its compile unit's own parse)
+/// already reflects that unit's `use v6.x`. `update_raku_version_from_parser`
+/// additionally mutates an ALREADY-materialized instance in place via
+/// `Value::write_back_sharing` (commits into the same shared attrs cell,
+/// does not rebind to a new object) for a later parse in the same process
+/// (e.g. a nested `EVAL` with a different version) — matching the
+/// long-standing assumption that `$*RAKU`/`$*PERL` hold one process-wide
+/// value.
+fn cached_raku_instance() -> Value {
+    static CACHE: OnceLock<Value> = OnceLock::new();
+    CACHE.get_or_init(crate::runtime::Interpreter::make_perl_instance).clone()
+}
+
+/// Process-constant `$*VM` instance.
+pub(in crate::runtime) fn cached_vm_instance() -> Value {
+    static CACHE: OnceLock<Value> = OnceLock::new();
+    CACHE.get_or_init(crate::runtime::io_sysinfo::make_vm_instance).clone()
+}
+
+/// Process-constant `$*KERNEL` instance.
+pub(in crate::runtime) fn cached_kernel_instance() -> Value {
+    static CACHE: OnceLock<Value> = OnceLock::new();
+    CACHE.get_or_init(crate::runtime::io_sysinfo_kernel::make_kernel_instance).clone()
+}
+
+/// Process-constant `$*USER` instance (see
+/// `Interpreter::make_user_instance` in `io_sysinfo_user.rs`).
+fn cached_user_instance() -> Value {
+    static CACHE: OnceLock<Value> = OnceLock::new();
+    CACHE.get_or_init(crate::runtime::io_sysinfo_user::make_user_instance).clone()
+}
+
+/// Process-constant `$*GROUP` instance (see
+/// `Interpreter::make_group_instance` in `io_sysinfo_user.rs`).
+fn cached_group_instance() -> Value {
+    static CACHE: OnceLock<Value> = OnceLock::new();
+    CACHE.get_or_init(crate::runtime::io_sysinfo_user::make_group_instance).clone()
+}
+
+/// Process-constant interpreter-executable path string, computed once via
+/// `resolved_current_executable_path()` (a `current_exe()` syscall). The
+/// `IO::Path` `Value` itself is still built fresh per call
+/// (`make_io_path_instance` embeds the CURRENT `$*SPEC`/`$*CWD`), only the
+/// expensive path string is cached.
+pub(super) fn cached_executable_path_string() -> &'static str {
+    static CACHE: OnceLock<String> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            crate::runtime::io::resolved_current_executable_path()
+                .to_string_lossy()
+                .to_string()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            "mutsu".to_string()
+        }
+    })
+}
+
+/// Process-constant temp-dir path string, computed once via
+/// `env::temp_dir()`. See [`cached_executable_path_string`] for why
+/// only the string (not the `IO::Path` `Value`) is cached.
+fn cached_tmpdir_string() -> &'static str {
+    static CACHE: OnceLock<String> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            env::temp_dir().to_string_lossy().to_string()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            "/tmp".to_string()
+        }
+    })
+}
+
+/// Process-constant `$HOME` path string, computed once via `env::var`.
+/// `None` when the process has no `HOME` (matches the prior per-call
+/// behavior of falling back to `Value::NIL`).
+fn cached_home_string() -> Option<&'static str> {
+    static CACHE: OnceLock<Option<String>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                env::var("HOME").ok()
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                None
+            }
+        })
+        .as_deref()
+}
+
+pub(super) fn stringify_path(path: &Path) -> String {
+    path.to_string_lossy().to_string()
 }
 
 impl crate::runtime::io_state::IoState {

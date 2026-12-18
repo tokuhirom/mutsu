@@ -62,8 +62,8 @@ impl Interpreter {
             && infix_name.is_none_or(|op| !self.is_candidate_less_proto(op))
             && let Some(value) = self.core_infix_values(
                 name,
-                &Self::unwrap_operand_value(call_args[0].clone()),
-                &Self::unwrap_operand_value(call_args[1].clone()),
+                &unwrap_operand_value(call_args[0].clone()),
+                &unwrap_operand_value(call_args[1].clone()),
                 code,
             )?
         {
@@ -89,24 +89,34 @@ impl Interpreter {
                 // `(Any, Any)` one (`core_infix_verdict`) lands here.
                 "(<=)" | "⊆" | "(>=)" | "⊇" | "(<)" | "⊂" | "(>)" | "⊃" => {
                     let (left, right) = self.walk_set_operands(
-                        Self::unwrap_operand_value(call_args[0].clone()),
-                        Self::unwrap_operand_value(call_args[1].clone()),
+                        unwrap_operand_value(call_args[0].clone()),
+                        unwrap_operand_value(call_args[1].clone()),
                     )?;
                     let relation: fn(
                         &mut Interpreter,
                         Value,
                         Value,
                     ) -> Result<Value, RuntimeError> = match name {
-                        "(<=)" | "⊆" => {
-                            |_, l, r| Ok(Value::truth(Self::quant_hash_subset(&l, &r)))
-                        }
-                        "(>=)" | "⊇" => {
-                            |_, l, r| Ok(Value::truth(Self::quant_hash_subset(&r, &l)))
-                        }
-                        "(<)" | "⊂" => {
-                            |_, l, r| Ok(Value::truth(Self::quant_hash_strict_subset(&l, &r)))
-                        }
-                        _ => |_, l, r| Ok(Value::truth(Self::quant_hash_strict_subset(&r, &l))),
+                        "(<=)" | "⊆" => |_, l, r| {
+                            Ok(Value::truth(crate::vm::vm_set_ops::quant_hash_subset(
+                                &l, &r,
+                            )))
+                        },
+                        "(>=)" | "⊇" => |_, l, r| {
+                            Ok(Value::truth(crate::vm::vm_set_ops::quant_hash_subset(
+                                &r, &l,
+                            )))
+                        },
+                        "(<)" | "⊂" => |_, l, r| {
+                            Ok(Value::truth(
+                                crate::vm::vm_set_ops::quant_hash_strict_subset(&l, &r),
+                            ))
+                        },
+                        _ => |_, l, r| {
+                            Ok(Value::truth(
+                                crate::vm::vm_set_ops::quant_hash_strict_subset(&r, &l),
+                            ))
+                        },
                     };
                     return self.eval_binary_with_junctions(left, right, relation);
                 }
@@ -121,10 +131,10 @@ impl Interpreter {
         // native Range variants and would order an `is Range` instance by its
         // representation instead of its bounds.
         if call_args.len() == 2 && name == "cmp" {
-            let left = Self::unwrap_operand_value(call_args[0].clone())
+            let left = unwrap_operand_value(call_args[0].clone())
                 .deref_container()
                 .deitemize_element();
-            let right = Self::unwrap_operand_value(call_args[1].clone())
+            let right = unwrap_operand_value(call_args[1].clone())
                 .deref_container()
                 .deitemize_element();
             return self.cmp_value(left, right);
@@ -135,8 +145,8 @@ impl Interpreter {
         if call_args.len() == 2
             && let Some(result) = self.range_instance_arithmetic(
                 name,
-                &Self::unwrap_operand_value(call_args[0].clone()),
-                &Self::unwrap_operand_value(call_args[1].clone()),
+                &unwrap_operand_value(call_args[0].clone()),
+                &unwrap_operand_value(call_args[1].clone()),
             )?
         {
             return Ok(result);
@@ -148,11 +158,11 @@ impl Interpreter {
             // that would extend the left operand's rows.
             let mut operands = Vec::with_capacity(call_args.len());
             for arg in &call_args {
-                operands.push(self.fetch_proxy_for_store(Self::unwrap_operand_value(arg.clone()))?);
+                operands.push(self.fetch_proxy_for_store(unwrap_operand_value(arg.clone()))?);
             }
             // An infinite operand makes the product a lazy stage, as for the
             // meta-operator form.
-            let combine = Self::meta_row_combine(Symbol::intern(""), false);
+            let combine = crate::vm::vm_meta_ops::meta_row_combine(Symbol::intern(""), false);
             if let Some(pipe) = Self::lazy_cross_pipe(&operands, combine) {
                 return Ok(pipe);
             }
@@ -172,10 +182,8 @@ impl Interpreter {
         // reduction table below compared two equal Red columns structurally
         // (GH-15203).
         if name == "eqv" && call_args.len() == 2 {
-            let left =
-                self.fetch_proxy_for_store(Self::unwrap_operand_value(call_args[0].clone()))?;
-            let right =
-                self.fetch_proxy_for_store(Self::unwrap_operand_value(call_args[1].clone()))?;
+            let left = self.fetch_proxy_for_store(unwrap_operand_value(call_args[0].clone()))?;
+            let right = self.fetch_proxy_for_store(unwrap_operand_value(call_args[1].clone()))?;
             return self.eqv_values(left, right);
         }
         // `x` coerces its operands through their methods (the count by
@@ -185,7 +193,7 @@ impl Interpreter {
         if name == "x" && call_args.len() >= 2 {
             let mut operands = Vec::with_capacity(call_args.len());
             for arg in call_args {
-                operands.push(self.fetch_proxy_for_store(Self::unwrap_operand_value(arg.clone()))?);
+                operands.push(self.fetch_proxy_for_store(unwrap_operand_value(arg.clone()))?);
             }
             return self.call_repeat_infix("x", &operands);
         }
@@ -203,11 +211,10 @@ impl Interpreter {
             // the native op reads plain values, and the operand only reaches
             // this point raw because user `multi infix:<op>` candidates with
             // `is rw` parameters were tried first and declined.
-            let mut acc =
-                self.fetch_proxy_for_store(Self::unwrap_operand_value(call_args[0].clone()))?;
+            let mut acc = self.fetch_proxy_for_store(unwrap_operand_value(call_args[0].clone()))?;
             let mut reduced = true;
             for rhs in &call_args[1..] {
-                let rhs = self.fetch_proxy_for_store(Self::unwrap_operand_value(rhs.clone()))?;
+                let rhs = self.fetch_proxy_for_store(unwrap_operand_value(rhs.clone()))?;
                 match crate::runtime::Interpreter::apply_reduction_op(name, &acc, &rhs) {
                     Ok(value) => acc = value,
                     Err(_) => {
@@ -232,7 +239,7 @@ impl Interpreter {
         {
             return Ok(v);
         }
-        if Self::should_retry_with_canonical_infix_name(name)
+        if crate::vm::vm_meta_ops::should_retry_with_canonical_infix_name(name)
             && let Some(op_name) = infix_name
             && let Ok(v) =
                 self.call_function_compiled_first(op_name, call_args.clone(), compiled_fns)
@@ -313,7 +320,7 @@ impl Interpreter {
                     {
                         return Ok(v);
                     }
-                    if Self::should_retry_with_canonical_infix_name(name)
+                    if crate::vm::vm_meta_ops::should_retry_with_canonical_infix_name(name)
                         && let Some(op_name) = infix_name
                         && let Ok(v) =
                             self.call_function_compiled_first(op_name, Vec::new(), compiled_fns)
@@ -415,6 +422,7 @@ impl Interpreter {
                 return Ok(None);
             };
             if !this
+                .types
                 .class_mro(&class_name.resolve())
                 .iter()
                 .any(|name| *name == crate::sym!("Range"))
@@ -455,18 +463,18 @@ impl Interpreter {
         };
         Ok(result)
     }
+}
 
-    /// A native operator's operand: the value behind the `WrapVarRef` tag of a
-    /// variable operand and behind the container cell (`IndexArgRef`) of a
-    /// subscripted one, which an `is rw` candidate would have bound but a core
-    /// operator reads through.
-    // Cost: O(1).
-    pub(super) fn unwrap_operand_value(value: Value) -> Value {
-        let value = Self::unwrap_var_ref_value(value);
-        if value.is_container_ref() {
-            value.into_deref()
-        } else {
-            value
-        }
+/// A native operator's operand: the value behind the `WrapVarRef` tag of a
+/// variable operand and behind the container cell (`IndexArgRef`) of a
+/// subscripted one, which an `is rw` candidate would have bound but a core
+/// operator reads through.
+// Cost: O(1).
+pub(super) fn unwrap_operand_value(value: Value) -> Value {
+    let value = crate::vm::vm_call_helpers::unwrap_var_ref_value(value);
+    if value.is_container_ref() {
+        value.into_deref()
+    } else {
+        value
     }
 }

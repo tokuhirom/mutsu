@@ -3,30 +3,7 @@ use super::*;
 use std::cmp::Ordering;
 
 impl Interpreter {
-    /// The parameters a method candidate is ranked on: every one but the
-    /// invocant (and the synthetic type-capture slots), for the walks shared
-    /// with multi-sub dispatch.
-    // Cost: O(p), p = parameters.
-    pub(super) fn method_rank_params(def: &MethodDef) -> Vec<&ParamDef> {
-        def.param_defs
-            .iter()
-            .filter(|p| !p.is_invocant && !p.is_bare_type_capture())
-            .collect()
-    }
 
-    /// Number of positional parameters that participate in method specificity.
-    /// Named and variadic parameters bind differently from ordinary positions.
-    pub(super) fn method_specificity_positions(def: &MethodDef) -> usize {
-        def.param_defs
-            .iter()
-            .filter(|p| {
-                !p.is_invocant
-                    && !p.named
-                    && !p.is_variadic()
-                    && !p.is_bare_type_capture()
-            })
-            .count()
-    }
 
     /// Rank constraints only at positions shared by all competing owners.
     /// The invocant is compared before a position that another candidate does
@@ -53,7 +30,7 @@ impl Interpreter {
             if !p.named
                 && ((p.where_constraint.is_some() && !p.is_variadic())
                     || p.type_constraint.as_deref().is_some_and(|tc| {
-                        self.constraint_is_subset(Self::constraint_base_for_distance(tc))
+                        self.types.constraint_is_subset(crate::runtime::resolution_method::constraint_base_for_distance(tc))
                     }))
             {
                 rank.1 += 1;
@@ -80,7 +57,7 @@ impl Interpreter {
     /// `method_candidate_type_distance_profile` — both the walks multi-SUB
     /// dispatch ranks by —, the refinement tier of
     /// [`Self::method_candidate_narrowness`] at `shared_positions`, and
-    /// `decl_order` (see [`Self::method_decl_order`]).
+    /// `decl_order` (see [`crate::runtime::resolution_method_rank::method_decl_order`]).
     // Cost: O(p) plus one hierarchy walk per positional parameter, p = parameters.
     pub(super) fn method_rank_key(
         &self,
@@ -90,7 +67,7 @@ impl Interpreter {
         decl_order: u64,
         owner: Symbol,
     ) -> MultiRank {
-        let params = Self::method_rank_params(def);
+        let params = method_rank_params(def);
         // A literal is nominally as narrow as the argument it equals, so
         // `multi method m($f, 'khz')` beats `multi method m(Numeric $n, Str:D
         // $u)` for `m(0.1, 'khz')` although its first parameter is untyped
@@ -114,7 +91,7 @@ impl Interpreter {
             // An explicit invocant type (`multi method m(RM:D:)`) is the
             // parameter rakudo ranks, not the class that owns the candidate: a
             // role-typed invocant is narrower than `Mu:D:` in the same class.
-            invocant: Some(Self::explicit_invocant_type(def).unwrap_or(owner)),
+            invocant: Some(explicit_invocant_type(def).unwrap_or(owner)),
             tier: 0,
             tiered: false,
             tier_bind_check: false,
@@ -123,28 +100,6 @@ impl Interpreter {
         }
     }
 
-    /// The nominal type an explicit invocant constraint (`(RM:D:)`) names, if
-    /// the candidate writes one that is a plain type name (no type capture,
-    /// no parameterization).
-    // Cost: O(p), p = parameters.
-    fn explicit_invocant_type(def: &MethodDef) -> Option<Symbol> {
-        let constraint = def
-            .param_defs
-            .iter()
-            .find(|p| p.is_invocant)?
-            .type_constraint
-            .as_deref()?;
-        let constraint = ["D", "U", "_"]
-            .iter()
-            .find_map(|smiley| constraint.strip_suffix(&format!(":{smiley}")))
-            .unwrap_or(constraint);
-        let plain = !constraint.is_empty()
-            && constraint
-                .chars()
-                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ':' | '\''))
-            && !constraint.starts_with(':');
-        plain.then(|| Symbol::intern(constraint))
-    }
 
     /// Whether the MRO of `class_name` reaches a built-in method named
     /// `method_name` (`builtin_method_level(..).is_some()`), memoized per
@@ -160,8 +115,8 @@ impl Interpreter {
         if let Some(&reached) = self.caches.builtin_method_reached.get(&key) {
             return reached;
         }
-        let mro = self.class_mro(class_name);
-        let reached = Self::builtin_method_level(&mro, method_name).is_some();
+        let mro = self.types.class_mro(class_name);
+        let reached = builtin_method_level(&mro, method_name).is_some();
         self.caches.builtin_method_reached.insert(key, reached);
         reached
     }
@@ -178,29 +133,13 @@ impl Interpreter {
         if let Some(&from_mu) = self.caches.builtin_method_from_mu.get(&key) {
             return from_mu;
         }
-        let mro = self.class_mro(class_sym.as_str());
-        let from_mu = Self::builtin_method_level(&mro, method_sym.as_str())
+        let mro = self.types.class_mro(class_sym.as_str());
+        let from_mu = builtin_method_level(&mro, method_sym.as_str())
             .is_some_and(|level| mro[level] == crate::sym!("Mu"));
         self.caches.builtin_method_from_mu.insert(key, from_mu);
         from_mu
     }
 
-    /// The MRO index of the most-derived level with a built-in method
-    /// `method_name`, or `None`.
-    // Cost: O(m), m = MRO depth.
-    pub(super) fn builtin_method_level(mro: &[Symbol], method_name: &str) -> Option<usize> {
-        let name: &'static str = Symbol::intern(method_name).as_str();
-        mro.iter().position(|owner| {
-            let folded =
-                crate::builtins::builtin_type_methods::canonical_builtin_owner(owner.as_str());
-            let owner = if folded.is_empty() {
-                owner.as_str()
-            } else {
-                folded
-            };
-            crate::builtins::method_introspection::native_method_row_exists(owner, name)
-        })
-    }
 
     /// Whether `class_name` has user candidates for `method_name` and every one
     /// is declared above the level that declares the built-in (a plain method
@@ -216,8 +155,8 @@ impl Interpreter {
         class_name: &str,
         method_name: &str,
     ) -> bool {
-        let mro = self.class_mro(class_name);
-        let Some(builtin_level) = Self::builtin_method_level(&mro, method_name) else {
+        let mro = self.types.class_mro(class_name);
+        let Some(builtin_level) = builtin_method_level(&mro, method_name) else {
             return false;
         };
         // Rakudo derives a built-in class's multi dispatcher from its parent's
@@ -228,11 +167,11 @@ impl Interpreter {
         // its signature. Only a level at or above the declaring one can win.
         let declared_level = mro
             .iter()
-            .position(|owner| Self::builtin_declares_method(owner.as_str(), method_name));
+            .position(|owner| builtin_declares_method(owner.as_str(), method_name));
         let mut any = false;
         for (level, owner) in mro.iter().enumerate() {
             let overloads = self
-                .registry()
+                .types.registry()
                 .get_method_overloads(owner.as_str(), method_name);
             for def in overloads.iter().flatten() {
                 if def.is_private {
@@ -258,15 +197,6 @@ impl Interpreter {
         any
     }
 
-    /// Whether the built-in class `owner` declares `method` itself (folding
-    /// an alias such as `Array` onto the class whose rows it shares): the
-    /// level from which a user method on an ancestor no longer wins (#19815).
-    // Cost: O(1) amortized (a row-table probe).
-    pub(crate) fn builtin_declares_method(owner: &str, method: &str) -> bool {
-        let folded = crate::builtins::builtin_type_methods::canonical_builtin_owner(owner);
-        let owner = if folded.is_empty() { owner } else { folded };
-        crate::builtins::method_introspection::native_method_declared(owner, method)
-    }
 
     /// Whether `def` takes nothing but a capture or slurpies (`|c`, `*@a`,
     /// `*%h`, and the implicit `*%_`): the candidates Rakudo ranks after every
@@ -292,7 +222,7 @@ impl Interpreter {
     /// `resolve_method_with_owner_impl` (ADR-0019 E4a) so a candidate list
     /// collected a different way — e.g. `resolution_sequence::resolve_sequence`'s
     /// TypeId-chain walk — is ranked with the exact same rules. `mro` is
-    /// consulted only for [`Self::method_owner_tiebreak`].
+    /// consulted only for [`crate::runtime::resolution_method_rank::method_owner_tiebreak`].
     ///
     /// The candidates are ranked by [`MultiRank`], the relation multi-sub
     /// dispatch uses: rakudo's `is_narrower` partial order
@@ -326,9 +256,9 @@ impl Interpreter {
         // is only a rival of the others when nothing else matched.
         if all_matches
             .iter()
-            .any(|(_, def)| !Self::has_native_positional_param(def))
+            .any(|(_, def)| !has_native_positional_param(def))
         {
-            all_matches.retain(|(_, def)| !Self::has_native_positional_param(def));
+            all_matches.retain(|(_, def)| !has_native_positional_param(def));
             if all_matches.len() <= 1 {
                 return all_matches.into_iter().next();
             }
@@ -337,7 +267,7 @@ impl Interpreter {
             .iter()
             .enumerate()
             .map(|(i, (owner, def))| {
-                let order = Self::method_decl_order(mro, *owner, def, i);
+                let order = method_decl_order(mro, *owner, def, i);
                 self.method_rank_key(arg_values, def, usize::MAX, order, *owner)
             })
             .collect();
@@ -356,7 +286,7 @@ impl Interpreter {
         {
             let shared = lead_tied
                 .iter()
-                .map(|&i| Self::method_specificity_positions(&all_matches[i].1))
+                .map(|&i| method_specificity_positions(&all_matches[i].1))
                 .min()
                 .unwrap_or(0);
             for (rank, (_, def)) in ranks.iter_mut().zip(all_matches.iter()) {
@@ -369,7 +299,7 @@ impl Interpreter {
         let matched = ranks.len();
         let mut tiered: Vec<MultiRank> = ranks.clone();
         tiered.extend(rivals.iter().enumerate().map(|(j, (owner, def))| {
-            let order = Self::method_decl_order(mro, *owner, def, matched + j);
+            let order = method_decl_order(mro, *owner, def, matched + j);
             self.method_rank_key(arg_values, def, usize::MAX, order, *owner)
         }));
         {
@@ -418,7 +348,7 @@ impl Interpreter {
         {
             return Some(all_matches.swap_remove(i));
         }
-        let (winner, still_tied) = Self::method_owner_tiebreak(&tied, &all_matches, mro);
+        let (winner, still_tied) = method_owner_tiebreak(&tied, &all_matches, mro);
         // Ambiguous dispatch: two or more candidates remain equally specific
         // (same tiers and the same most-derived owner class) and none is
         // marked `is default`. Raku raises X::Multi::Ambiguous here.
@@ -445,7 +375,7 @@ impl Interpreter {
         if still_tied > 1
             && !best.bind_check
             && invocant.is_some()
-            && !self.params_use_order_sensitive_dispatch(
+            && !self.types.params_use_order_sensitive_dispatch(
                 all_matches[winner]
                     .1
                     .param_defs
@@ -458,73 +388,8 @@ impl Interpreter {
         Some(all_matches.swap_remove(winner))
     }
 
-    /// Whether `def` declares a positional parameter of a native type
-    /// (`int`, `uint32`, `num`, `str`, ...).
-    // Cost: O(p), p = parameters of the candidate.
-    fn has_native_positional_param(def: &MethodDef) -> bool {
-        def.param_defs.iter().any(|p| {
-            !p.is_invocant
-                && !p.named
-                && p.type_constraint.as_deref().is_some_and(|tc| {
-                    let base = crate::type_smiley::strip_type_smiley(tc);
-                    crate::native_types::native_family(base).is_some()
-                })
-        })
-    }
 
-    /// The declaration order of match `index` (the MRO-ordered match list),
-    /// owned by `owner`: rakudo derives a subclass's multi dispatcher from its
-    /// parent's and appends the subclass's own candidates, so an ancestor's
-    /// candidates are declared first and, within one owner, the list order
-    /// is the declaration order. This is what decides between incomparable
-    /// candidates of different owners: rakudo answers `P` for
-    /// `class P { multi method m(Int $x, Any $y) }` and
-    /// `class C is P { multi method m(Any $x where True, Int $y) }` called as
-    /// `C.new.m(1, 2)`. An owner missing from `mro` ranks as the receiver's
-    /// own class. Candidates flattened from roles follow the owner's own
-    /// declarations, regardless of when composition populated the registry.
-    // Cost: O(r), r = MRO length.
-    fn method_decl_order(mro: &[Symbol], owner: Symbol, def: &MethodDef, index: usize) -> u64 {
-        let depth = mro.iter().position(|cn| *cn == owner).unwrap_or(0);
-        (((mro.len() - depth) as u64) << 33)
-            | (u64::from(def.role_origin.is_some()) << 32)
-            | index as u64
-    }
 
-    /// Break a tie between equally narrow method candidates (`tied`, indices
-    /// into `matches` in declaration order) by their owners: a `multi method`
-    /// defined on the receiver's own class is more specific than one
-    /// inherited from an ancestor, so the most-derived owner (earliest in
-    /// `mro`) wins; then a candidate the class declares itself outranks an
-    /// equally narrow one composed into it from a role (rakudo: the class's
-    /// own `multi method new(A:U: :$raw-error)` beats the role's
-    /// `new(::?CLASS: :$raw-error = False, *%in)`), whatever order the
-    /// registry happened to push them in; then the first declared. Returns
-    /// the winner and how many candidates were still tied with it before
-    /// declaration order, for the ambiguity check.
-    // Cost: O(t * r), t = tied candidates, r = MRO length.
-    fn method_owner_tiebreak(
-        tied: &[usize],
-        matches: &[(Symbol, MethodDef)],
-        mro: &[Symbol],
-    ) -> (usize, usize) {
-        let mro_index =
-            |owner: Symbol| mro.iter().position(|cn| *cn == owner).unwrap_or(usize::MAX);
-        let best_mro = tied
-            .iter()
-            .map(|&i| mro_index(matches[i].0))
-            .min()
-            .unwrap_or(usize::MAX);
-        let mut narrowed: Vec<usize> = tied
-            .iter()
-            .copied()
-            .filter(|&i| mro_index(matches[i].0) == best_mro)
-            .collect();
-        if narrowed.iter().any(|&i| matches[i].1.role_origin.is_none()) {
-            narrowed.retain(|&i| matches[i].1.role_origin.is_none());
-        }
-        (narrowed[0], narrowed.len())
-    }
 
     /// The nominal distance of an argument from the implicit constraint of an
     /// unconstrained `@`/`%` parameter (`Positional`/`Associative`), shared by
@@ -539,4 +404,147 @@ impl Interpreter {
             self.type_hierarchy_distance(implicit, &Value::package(Symbol::intern("List")))
         })
     }
+}
+
+/// The parameters a method candidate is ranked on: every one but the
+/// invocant (and the synthetic type-capture slots), for the walks shared
+/// with multi-sub dispatch.
+// Cost: O(p), p = parameters.
+pub(super) fn method_rank_params(def: &MethodDef) -> Vec<&ParamDef> {
+    def.param_defs
+        .iter()
+        .filter(|p| !p.is_invocant && !p.is_bare_type_capture())
+        .collect()
+}
+
+/// Number of positional parameters that participate in method specificity.
+/// Named and variadic parameters bind differently from ordinary positions.
+pub(super) fn method_specificity_positions(def: &MethodDef) -> usize {
+    def.param_defs
+        .iter()
+        .filter(|p| {
+            !p.is_invocant
+                && !p.named
+                && !p.is_variadic()
+                && !p.is_bare_type_capture()
+        })
+        .count()
+}
+
+/// The nominal type an explicit invocant constraint (`(RM:D:)`) names, if
+/// the candidate writes one that is a plain type name (no type capture,
+/// no parameterization).
+// Cost: O(p), p = parameters.
+fn explicit_invocant_type(def: &MethodDef) -> Option<Symbol> {
+    let constraint = def
+        .param_defs
+        .iter()
+        .find(|p| p.is_invocant)?
+        .type_constraint
+        .as_deref()?;
+    let constraint = ["D", "U", "_"]
+        .iter()
+        .find_map(|smiley| constraint.strip_suffix(&format!(":{smiley}")))
+        .unwrap_or(constraint);
+    let plain = !constraint.is_empty()
+        && constraint
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ':' | '\''))
+        && !constraint.starts_with(':');
+    plain.then(|| Symbol::intern(constraint))
+}
+
+/// The MRO index of the most-derived level with a built-in method
+/// `method_name`, or `None`.
+// Cost: O(m), m = MRO depth.
+pub(super) fn builtin_method_level(mro: &[Symbol], method_name: &str) -> Option<usize> {
+    let name: &'static str = Symbol::intern(method_name).as_str();
+    mro.iter().position(|owner| {
+        let folded =
+            crate::builtins::builtin_type_methods::canonical_builtin_owner(owner.as_str());
+        let owner = if folded.is_empty() {
+            owner.as_str()
+        } else {
+            folded
+        };
+        crate::builtins::method_introspection::native_method_row_exists(owner, name)
+    })
+}
+
+/// Whether the built-in class `owner` declares `method` itself (folding
+/// an alias such as `Array` onto the class whose rows it shares): the
+/// level from which a user method on an ancestor no longer wins (#19815).
+// Cost: O(1) amortized (a row-table probe).
+pub(crate) fn builtin_declares_method(owner: &str, method: &str) -> bool {
+    let folded = crate::builtins::builtin_type_methods::canonical_builtin_owner(owner);
+    let owner = if folded.is_empty() { owner } else { folded };
+    crate::builtins::method_introspection::native_method_declared(owner, method)
+}
+
+/// Whether `def` declares a positional parameter of a native type
+/// (`int`, `uint32`, `num`, `str`, ...).
+// Cost: O(p), p = parameters of the candidate.
+fn has_native_positional_param(def: &MethodDef) -> bool {
+    def.param_defs.iter().any(|p| {
+        !p.is_invocant
+            && !p.named
+            && p.type_constraint.as_deref().is_some_and(|tc| {
+                let base = crate::type_smiley::strip_type_smiley(tc);
+                crate::native_types::native_family(base).is_some()
+            })
+    })
+}
+
+/// The declaration order of match `index` (the MRO-ordered match list),
+/// owned by `owner`: rakudo derives a subclass's multi dispatcher from its
+/// parent's and appends the subclass's own candidates, so an ancestor's
+/// candidates are declared first and, within one owner, the list order
+/// is the declaration order. This is what decides between incomparable
+/// candidates of different owners: rakudo answers `P` for
+/// `class P { multi method m(Int $x, Any $y) }` and
+/// `class C is P { multi method m(Any $x where True, Int $y) }` called as
+/// `C.new.m(1, 2)`. An owner missing from `mro` ranks as the receiver's
+/// own class. Candidates flattened from roles follow the owner's own
+/// declarations, regardless of when composition populated the registry.
+// Cost: O(r), r = MRO length.
+fn method_decl_order(mro: &[Symbol], owner: Symbol, def: &MethodDef, index: usize) -> u64 {
+    let depth = mro.iter().position(|cn| *cn == owner).unwrap_or(0);
+    (((mro.len() - depth) as u64) << 33)
+        | (u64::from(def.role_origin.is_some()) << 32)
+        | index as u64
+}
+
+/// Break a tie between equally narrow method candidates (`tied`, indices
+/// into `matches` in declaration order) by their owners: a `multi method`
+/// defined on the receiver's own class is more specific than one
+/// inherited from an ancestor, so the most-derived owner (earliest in
+/// `mro`) wins; then a candidate the class declares itself outranks an
+/// equally narrow one composed into it from a role (rakudo: the class's
+/// own `multi method new(A:U: :$raw-error)` beats the role's
+/// `new(::?CLASS: :$raw-error = False, *%in)`), whatever order the
+/// registry happened to push them in; then the first declared. Returns
+/// the winner and how many candidates were still tied with it before
+/// declaration order, for the ambiguity check.
+// Cost: O(t * r), t = tied candidates, r = MRO length.
+fn method_owner_tiebreak(
+    tied: &[usize],
+    matches: &[(Symbol, MethodDef)],
+    mro: &[Symbol],
+) -> (usize, usize) {
+    let mro_index =
+        |owner: Symbol| mro.iter().position(|cn| *cn == owner).unwrap_or(usize::MAX);
+    let best_mro = tied
+        .iter()
+        .map(|&i| mro_index(matches[i].0))
+        .min()
+        .unwrap_or(usize::MAX);
+    let mut narrowed: Vec<usize> = tied
+        .iter()
+        .copied()
+        .filter(|&i| mro_index(matches[i].0) == best_mro)
+        .collect();
+    if narrowed.iter().any(|&i| matches[i].1.role_origin.is_none()) {
+        narrowed.retain(|&i| matches[i].1.role_origin.is_none());
+    }
+    (narrowed[0], narrowed.len())
 }

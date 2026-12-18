@@ -34,7 +34,7 @@ impl Interpreter {
         if name.contains('[') {
             return true;
         }
-        let reg = self.registry();
+        let reg = self.types.registry();
         let generations = (
             reg.classes.key_generation(),
             reg.roles.key_generation(),

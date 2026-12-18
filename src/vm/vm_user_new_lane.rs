@@ -99,7 +99,7 @@ fn user_new_shape_ok(def: &crate::runtime::MethodDef) -> bool {
                     && !crate::runtime::raw_invocant::param_is_raw_invocant(pd);
             }
             (pd.slurpy && pd.name == "%_" && pd.type_constraint.is_none())
-                || Interpreter::method_named_slurpy_light(pd)
+                || crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd)
         })
 }
 
@@ -127,8 +127,11 @@ impl Interpreter {
         self.caches.ctor_lane_candidate = None;
         if self.caches.user_new_lane.contains_key(&class_sym)
             || !self.plain_method_lane_class_eligible(class_sym)
-            || self.is_role(class_sym.as_str())
-            || self.count_visible_method_candidates(class_sym.as_str(), "new") != 1
+            || self.types.is_role(class_sym.as_str())
+            || self
+                .types
+                .count_visible_method_candidates(class_sym.as_str(), "new")
+                != 1
         {
             return;
         }
@@ -141,10 +144,10 @@ impl Interpreter {
         }
         let ctor_plan = self.native_ctor_plan(class_sym);
         let facts = (!self.types.published_mixins.may_hold(owner.as_str())).then(|| {
-            let owner_is_role = self.is_role(owner.as_str());
+            let owner_is_role = self.types.is_role(owner.as_str());
             MethodFrameFacts {
                 owner_is_role,
-                has_role_bindings: self.method_has_role_bindings(
+                has_role_bindings: self.types.method_has_role_bindings(
                     def,
                     owner.as_str(),
                     class_sym.as_str(),
@@ -198,7 +201,7 @@ impl Interpreter {
             || !plain
             || self.accessor_ref().get()
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.registry().method_name_ever_wrapped("new")
+            || self.types.registry().method_name_ever_wrapped("new")
         {
             return None;
         }
@@ -209,7 +212,8 @@ impl Interpreter {
         let ValueView::Package(class_sym) = self.stack[target_idx].view() else {
             return None;
         };
-        let scan = Self::ctor_early_args_scan(&self.stack[target_idx + 1..], true)?;
+        let scan =
+            crate::vm::vm_ctor_arg_scan::ctor_early_args_scan(&self.stack[target_idx + 1..], true)?;
         let plan = self.user_new_lane_hit(class_sym)?;
         // The `Any` reading's rare type lookup (a type object or an object
         // argument), which needs `&mut self`.
@@ -238,7 +242,8 @@ impl Interpreter {
         // What the stretch leaves behind for a call with these arguments.
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
-        self.set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
+        self.dispatch
+            .set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
         if scan.may_hold_lazy
             && let Err(e) = self.reify_map_grep_seq_method_args(&target, method_sym, &args)
         {
@@ -283,7 +288,7 @@ impl Interpreter {
         ) {
             Ok(pushed) => pushed,
             Err(e) => {
-                self.disarm_raw_invocant_arrival(armed);
+                self.dispatch.disarm_raw_invocant_arrival(armed);
                 return Some(Err(e));
             }
         };
@@ -309,10 +314,10 @@ impl Interpreter {
             },
         );
         if pushed_dispatch {
-            self.pop_method_dispatch();
+            self.dispatch.pop_method_dispatch();
         }
-        self.pop_method_samewith_context();
-        self.disarm_raw_invocant_arrival(armed);
+        self.dispatch.pop_method_samewith_context();
+        self.dispatch.disarm_raw_invocant_arrival(armed);
         let result =
             self.finish_compiled_method_mut_call(class_sym, None, None, def, method_result);
         Some(result.map(|value| self.stack.push(value)))

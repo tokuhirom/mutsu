@@ -110,7 +110,7 @@ impl Interpreter {
                 if dist_identity(&existing_meta) == new_identity && force {
                     // `:force` installs over the identical distribution: the
                     // old one's files go first, so it is not listed twice.
-                    Self::remove_installed_dist_files(prefix_path, &path, &existing_meta);
+                    crate::runtime::methods_distribution_cur_uninstall::remove_installed_dist_files(prefix_path, &path, &existing_meta);
                 } else if dist_identity(&existing_meta) == new_identity {
                     let name = meta
                         .hash_get_str("name")
@@ -320,7 +320,7 @@ impl Interpreter {
                 _ => Value::NIL,
             }
         };
-        let best = Self::best_candidate(&candidates);
+        let best = crate::runtime::methods_distribution_cur_compunit::best_candidate(&candidates);
         let Some(dist) = best else {
             return Err(RuntimeError::new(format!(
                 "Could not find {short_name} in the installation repository"
@@ -354,9 +354,9 @@ impl Interpreter {
         // Load the module source in isolation: capture the classes/roles it
         // registers so we can keep them invisible to `::()` until merged.
         let class_before: std::collections::HashSet<String> =
-            self.registry().classes.keys().cloned().collect();
+            self.types.registry().classes.keys().cloned().collect();
         let role_before: std::collections::HashSet<String> =
-            self.registry().roles.keys().cloned().collect();
+            self.types.registry().roles.keys().cloned().collect();
         if source_path.exists() {
             // An ordinary compunit load (the same machinery as a `use`, minus
             // the import), as a FileSystem repository's `need` does: the
@@ -371,12 +371,12 @@ impl Interpreter {
                 .insert(short_name.clone());
         }
         let mut new_symbols: Vec<String> = Vec::new();
-        for k in self.registry().classes.keys() {
+        for k in self.types.registry().classes.keys() {
             if !class_before.contains(k) {
                 new_symbols.push(k.clone());
             }
         }
-        for k in self.registry().roles.keys() {
+        for k in self.types.registry().roles.keys() {
             if !role_before.contains(k) {
                 new_symbols.push(k.clone());
             }
@@ -392,7 +392,7 @@ impl Interpreter {
         }
 
         // Build the CompUnit returned to the caller.
-        let version = Self::parse_version_string(&version_str);
+        let version = crate::runtime::io_sysinfo::parse_version_string(&version_str);
         let mut attrs = HashMap::new();
         attrs.insert("short-name".to_string(), Value::str(short_name.clone()));
         attrs.insert("version".to_string(), version);
@@ -403,7 +403,7 @@ impl Interpreter {
         );
         attrs.insert(
             "repo-id".to_string(),
-            Value::str(Self::compunit_repo_id(prefix, &dist, &short_name)),
+            Value::str(crate::runtime::methods_distribution_cur_compunit::compunit_repo_id(prefix, &dist, &short_name)),
         );
         attrs.insert("repo".to_string(), repo.clone());
         attrs.insert("distribution".to_string(), dist);

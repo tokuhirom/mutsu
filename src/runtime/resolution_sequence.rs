@@ -228,7 +228,7 @@ impl Interpreter {
         // ambiguous outcome" rule) need it reset here too.
         self.dispatch.dispatch_ambiguous = false;
         let owner = TypeId::intern(cn);
-        let mro_arc = self.class_mro(cn);
+        let mro_arc = self.types.class_mro(cn);
         let mro: Vec<Symbol> = mro_arc.iter().copied().collect();
         let seq = match self
             .caches
@@ -250,7 +250,7 @@ impl Interpreter {
                 built
             }
         };
-        let role_bindings = self.registry().get_role_param_bindings(cn);
+        let role_bindings = self.types.registry().get_role_param_bindings(cn);
         self.pick_method_winner_from_sequence(
             &mro,
             cn,
@@ -275,13 +275,13 @@ impl Interpreter {
         visibility: MethodVisibility,
         role_fallback: RoleFallback,
     ) -> ResolvedSequence {
-        let generation = self.registry().method_generation;
+        let generation = self.types.registry().method_generation;
         let mut candidates = Vec::new();
         let mut native_binding_found = false;
         // `augment`ed candidates the class's own multi dispatcher predates are
         // not part of it (#16049).
         let augment_cutoff = {
-            let reg = self.registry();
+            let reg = self.types.registry();
             if reg.frozen_dispatchers.is_empty() {
                 None
             } else {
@@ -294,16 +294,16 @@ impl Interpreter {
             let owner_str = owner.as_str();
             let overloads = match role_fallback {
                 RoleFallback::Disabled
-                    if level == 0 && !self.registry().classes.contains_key(owner_str) =>
+                    if level == 0 && !self.types.registry().classes.contains_key(owner_str) =>
                 {
-                    self.registry()
+                    self.types.registry()
                         .get_method_overloads_with_role_fallback(owner_str, name.as_str())
                 }
                 RoleFallback::Disabled => self
-                    .registry()
+                    .types.registry()
                     .user_method_overloads(owner_str, name.as_str()),
                 RoleFallback::Enabled => self
-                    .registry()
+                    .types.registry()
                     .get_method_overloads_with_role_fallback(owner_str, name.as_str()),
             };
             if let Some(overloads) = overloads {
@@ -336,9 +336,9 @@ impl Interpreter {
             // never checked against an ancestor level.
             if !native_binding_found {
                 let hardcoded =
-                    level == 0 && Interpreter::hardcoded_native_method(owner_str, name.as_str());
+                    level == 0 && crate::runtime::class_introspection::hardcoded_native_method(owner_str, name.as_str());
                 let registered = self
-                    .registry()
+                    .types.registry()
                     .classes
                     .get(owner_str)
                     .is_some_and(|cd| cd.native_methods.contains(name.as_str()));
@@ -348,65 +348,13 @@ impl Interpreter {
                 }
             }
         }
-        Self::drop_flattened_role_duplicate_candidates(&mut candidates);
+        drop_flattened_role_duplicate_candidates(&mut candidates);
         ResolvedSequence {
             generation,
             candidates,
         }
     }
 
-    /// ADR-0019 E8a: the sequence-builder twin of
-    /// `resolve_all_methods_with_owner`'s post-match
-    /// `drop_flattened_role_duplicates` (`resolution_method.rs`), applied here
-    /// at sequence *build* time instead — before any per-call argument
-    /// matching, per design decision 1 ("submethod visibility and
-    /// `drop_flattened_role_duplicates` are applied at sequence build time").
-    /// Moving the dedup earlier is behavior-preserving: it removes candidates
-    /// purely by owner identity (a role's own raw copy once a class level
-    /// already carries the role-flattened copy), which does not interact with
-    /// per-call argument matching -- the flattened copy has the same
-    /// signature as the raw one it replaces, so filtering by owner before or
-    /// after a `method_args_match_for_invocant` pass yields the same final
-    /// matched set. See `resolution_method.rs`'s `drop_flattened_role_duplicates`
-    /// doc comment for why the duplicate exists at all (mutsu keeps a composed
-    /// role in the class's MRO; rakudo does not).
-    ///
-    /// **Self-owned pun exclusion (ADR-0019 F6 mut-dispatch family, found by its
-    /// shadow-check sweep, `t/role-bless-pun.t`):** a role pun (`Service.bless`/
-    /// `.new` on a bare role) copies the role's own methods into a synthetic
-    /// class registered under the role's OWN name (`ensure_role_punned_to_class`),
-    /// tagging each copy `role_origin = Some(role_name)` — the same name as the
-    /// copy's own `owner`. That single MRO level would otherwise land in
-    /// `flattened` from its own candidate and immediately delete itself, since
-    /// the check below only compares owner identity, not whether some OTHER,
-    /// differently-owned level actually carries the flattened copy this dedup
-    /// exists to remove. Only a role_origin that names a DIFFERENT owner than
-    /// the candidate carrying it indicates a genuine flattened-elsewhere
-    /// duplicate (`class Foo does R`: the "Foo"-owned flattened copy has
-    /// `role_origin = Some("R")`, owner != role_origin, and it is that fact
-    /// which makes the separate raw "R"-owned MRO level redundant) — matching
-    /// `resolve_method_with_owner_impl`, which this sequence is meant to
-    /// reproduce and which never drops a pun's own single-level candidate.
-    fn drop_flattened_role_duplicate_candidates(candidates: &mut Vec<ResolvedCandidate>) {
-        let flattened: HashSet<String> = candidates
-            .iter()
-            .filter_map(|c| match c {
-                ResolvedCandidate::User { owner, def, .. } => def
-                    .role_origin
-                    .as_deref()
-                    .filter(|ro| *ro != owner.as_str())
-                    .map(str::to_string),
-                ResolvedCandidate::NativeCallBinding => None
-            })
-            .collect();
-        if flattened.is_empty() {
-            return;
-        }
-        candidates.retain(|c| match c {
-            ResolvedCandidate::User { owner, .. } => !flattened.contains(owner.as_str()),
-            ResolvedCandidate::NativeCallBinding => true,
-        });
-    }
 
     /// ADR-0019 E3: reproduce `resolve_method_with_owner_impl`'s exact
     /// non-multi/multi decision algorithm — see the module doc — over a
@@ -512,7 +460,7 @@ impl Interpreter {
                 let ResolvedCandidate::User { owner, def, .. } = c else {
                     unreachable!("group only contains User candidates")
                 };
-                let lazy_where = def.is_multi && Self::method_def_has_where(def);
+                let lazy_where = def.is_multi && crate::runtime::resolution_lazy_where::method_def_has_where(def);
                 let matched = if lazy_where {
                     self.method_args_match_nominal(
                         &super::resolution_lazy_where::CallShape {
@@ -704,7 +652,7 @@ impl Interpreter {
             self.dispatch.dispatch_ambiguous = saved_ambiguous;
             return;
         }
-        let role_bindings = self.registry().get_role_param_bindings(class_name);
+        let role_bindings = self.types.registry().get_role_param_bindings(class_name);
         let mro: Vec<Symbol> = chain.iter().map(|t| t.symbol()).collect();
         // A probe: a `MUTSU_VM_STATS` shadow check over candidates with no
         // `where` clause (skipped above); the real resolution drives dispatch.
@@ -793,7 +741,7 @@ impl Interpreter {
             return;
         }
         let method_sym = Symbol::intern(method);
-        let mro = self.class_mro(receiver_class);
+        let mro = self.types.class_mro(receiver_class);
         let chain: Vec<TypeId> = mro.iter().map(|s| TypeId::from_symbol(*s)).collect();
         // RoleFallback::Enabled — the whole point of this ticket's fix: the
         // real deferral walker (`resolve_deferral_expansion`, E9a) consults
@@ -816,7 +764,7 @@ impl Interpreter {
         if has_where_candidate {
             return;
         }
-        let role_bindings = self.registry().get_role_param_bindings(receiver_class);
+        let role_bindings = self.types.registry().get_role_param_bindings(receiver_class);
         // A probe: a `MUTSU_VM_STATS` shadow check over candidates with no
         // `where` clause (skipped above); the real frame build drives dispatch.
         let matched = self
@@ -842,7 +790,7 @@ impl Interpreter {
                 skipped_chosen = true;
                 continue;
             }
-            if self.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
+            if self.types.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
                 continue;
             }
             shadow_fps.push(fp);
@@ -860,6 +808,59 @@ impl Interpreter {
             )
         });
     }
+}
+
+/// ADR-0019 E8a: the sequence-builder twin of
+/// `resolve_all_methods_with_owner`'s post-match
+/// `drop_flattened_role_duplicates` (`resolution_method.rs`), applied here
+/// at sequence *build* time instead — before any per-call argument
+/// matching, per design decision 1 ("submethod visibility and
+/// `drop_flattened_role_duplicates` are applied at sequence build time").
+/// Moving the dedup earlier is behavior-preserving: it removes candidates
+/// purely by owner identity (a role's own raw copy once a class level
+/// already carries the role-flattened copy), which does not interact with
+/// per-call argument matching -- the flattened copy has the same
+/// signature as the raw one it replaces, so filtering by owner before or
+/// after a `method_args_match_for_invocant` pass yields the same final
+/// matched set. See `resolution_method.rs`'s `drop_flattened_role_duplicates`
+/// doc comment for why the duplicate exists at all (mutsu keeps a composed
+/// role in the class's MRO; rakudo does not).
+///
+/// **Self-owned pun exclusion (ADR-0019 F6 mut-dispatch family, found by its
+/// shadow-check sweep, `t/role-bless-pun.t`):** a role pun (`Service.bless`/
+/// `.new` on a bare role) copies the role's own methods into a synthetic
+/// class registered under the role's OWN name (`ensure_role_punned_to_class`),
+/// tagging each copy `role_origin = Some(role_name)` — the same name as the
+/// copy's own `owner`. That single MRO level would otherwise land in
+/// `flattened` from its own candidate and immediately delete itself, since
+/// the check below only compares owner identity, not whether some OTHER,
+/// differently-owned level actually carries the flattened copy this dedup
+/// exists to remove. Only a role_origin that names a DIFFERENT owner than
+/// the candidate carrying it indicates a genuine flattened-elsewhere
+/// duplicate (`class Foo does R`: the "Foo"-owned flattened copy has
+/// `role_origin = Some("R")`, owner != role_origin, and it is that fact
+/// which makes the separate raw "R"-owned MRO level redundant) — matching
+/// `resolve_method_with_owner_impl`, which this sequence is meant to
+/// reproduce and which never drops a pun's own single-level candidate.
+fn drop_flattened_role_duplicate_candidates(candidates: &mut Vec<ResolvedCandidate>) {
+    let flattened: HashSet<String> = candidates
+        .iter()
+        .filter_map(|c| match c {
+            ResolvedCandidate::User { owner, def, .. } => def
+                .role_origin
+                .as_deref()
+                .filter(|ro| *ro != owner.as_str())
+                .map(str::to_string),
+            ResolvedCandidate::NativeCallBinding => None
+        })
+        .collect();
+    if flattened.is_empty() {
+        return;
+    }
+    candidates.retain(|c| match c {
+        ResolvedCandidate::User { owner, .. } => !flattened.contains(owner.as_str()),
+        ResolvedCandidate::NativeCallBinding => true,
+    });
 }
 
 impl crate::runtime::resolution_caches::ResolutionCaches {
@@ -1093,7 +1094,7 @@ mod tests {
         let mut i = interp();
         i.run("role R { method greet { 'r' } }\nclass C does R { }")
             .unwrap();
-        let mro = i.class_mro("C");
+        let mro = i.types.class_mro("C");
         let chain: Vec<TypeId> = mro.iter().map(|s| TypeId::from_symbol(*s)).collect();
         assert!(
             chain.iter().any(|t| t.as_str() == "R"),

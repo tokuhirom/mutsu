@@ -28,41 +28,7 @@ const NATIVE_SCALAR_BACKING_TYPES: &[&str] =
     &["Str", "Int", "Num", "Rat", "FatRat", "Complex", "Bool"];
 
 impl Interpreter {
-    /// The built-in scalar type `class_name` inherits, if any -- the type
-    /// whose coerced payload a `T(value)` / `T.COERCE(value)` call on this
-    /// class would box. `None` for a class with no such built-in ancestor --
-    /// including `class_name` itself naming a built-in scalar type (its MRO
-    /// trivially "contains" itself, but coercing e.g. `Str` into `Str` is the
-    /// ordinary built-in coercion, not this mechanism) or naming no
-    /// user-registered class at all. Without the registry guard, a bare
-    /// coercion target like the "Str" in `Str:D(Rat)` recursed into this
-    /// class-coercion path via `try_coerce_value_with_method`'s own last-resort
-    /// call, building a "Str" instance and back into the same coercion —
-    /// unbounded (stack overflow, `t/oo/subset-coercive-nested.t`).
-    pub(crate) fn native_scalar_backing_parent(
-        &mut self,
-        class_name: &str,
-    ) -> Option<&'static str> {
-        if NATIVE_SCALAR_BACKING_TYPES.contains(&class_name)
-            || !self.registry().classes.contains_key(class_name)
-        {
-            return None;
-        }
-        let mro = self.class_mro(class_name);
-        NATIVE_SCALAR_BACKING_TYPES
-            .iter()
-            .find(|&&builtin| mro.iter().any(|c| c.as_str() == builtin))
-            .copied()
-    }
 
-    /// The coerced native payload a native-scalar-backed instance carries,
-    /// if `target` is one.
-    pub(crate) fn native_backing_value(target: &Value) -> Option<Value> {
-        let ValueView::Instance { attributes, .. } = target.view() else {
-            return None;
-        };
-        attributes.as_map().get(NATIVE_BACKING_ATTR).cloned()
-    }
 
     /// Coerce `value` into `class_name`, when that class inherits a built-in
     /// scalar type. Rakudo answers `CM('hello')` (`class CM is Str {}`)
@@ -81,7 +47,7 @@ impl Interpreter {
         class_name: &str,
         value: &Value,
     ) -> Option<Result<Value, RuntimeError>> {
-        let builtin = self.native_scalar_backing_parent(class_name)?;
+        let builtin = self.types.native_scalar_backing_parent(class_name)?;
         Some(self.build_native_backed_instance(class_name, builtin, value))
     }
 
@@ -146,6 +112,15 @@ impl Interpreter {
     }
 }
 
+/// The coerced native payload a native-scalar-backed instance carries,
+/// if `target` is one.
+pub(crate) fn native_backing_value(target: &Value) -> Option<Value> {
+    let ValueView::Instance { attributes, .. } = target.view() else {
+        return None;
+    };
+    attributes.as_map().get(NATIVE_BACKING_ATTR).cloned()
+}
+
 /// Box a coerced built-in `payload` into a native-scalar-backed `instance`.
 ///
 /// The instance was built by the class's own argument-less construction, which
@@ -168,4 +143,33 @@ pub(crate) fn box_native_backing(instance: &Value, payload: Value) {
         attributes.insert("__mutsu_str_value", payload.clone());
     }
     attributes.insert(NATIVE_BACKING_ATTR, payload);
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The built-in scalar type `class_name` inherits, if any -- the type
+    /// whose coerced payload a `T(value)` / `T.COERCE(value)` call on this
+    /// class would box. `None` for a class with no such built-in ancestor --
+    /// including `class_name` itself naming a built-in scalar type (its MRO
+    /// trivially "contains" itself, but coercing e.g. `Str` into `Str` is the
+    /// ordinary built-in coercion, not this mechanism) or naming no
+    /// user-registered class at all. Without the registry guard, a bare
+    /// coercion target like the "Str" in `Str:D(Rat)` recursed into this
+    /// class-coercion path via `try_coerce_value_with_method`'s own last-resort
+    /// call, building a "Str" instance and back into the same coercion —
+    /// unbounded (stack overflow, `t/oo/subset-coercive-nested.t`).
+    pub(crate) fn native_scalar_backing_parent(
+        &mut self,
+        class_name: &str,
+    ) -> Option<&'static str> {
+        if NATIVE_SCALAR_BACKING_TYPES.contains(&class_name)
+            || !self.registry().classes.contains_key(class_name)
+        {
+            return None;
+        }
+        let mro = self.class_mro(class_name);
+        NATIVE_SCALAR_BACKING_TYPES
+            .iter()
+            .find(|&&builtin| mro.iter().any(|c| c.as_str() == builtin))
+            .copied()
+    }
 }

@@ -30,22 +30,7 @@ fn fallback_sym() -> Symbol {
 }
 
 impl Interpreter {
-    /// Extract `action_name` from a Match object (set for aliased captures).
-    pub(crate) fn get_action_name(match_obj: &Value) -> Option<String> {
-        match_obj.match_action_name()
-    }
 
-    /// The class an actions object dispatches its methods on, if it names one.
-    /// A stateless `:actions(Actions)` is often passed as the bare type object,
-    /// so a `Package` counts just as much as an `Instance`.
-    // Cost: O(1).
-    pub(crate) fn actions_class_sym(actions: &Value) -> Option<Symbol> {
-        match actions.view() {
-            ValueView::Instance { class_name, .. } => Some(class_name),
-            ValueView::Package(name) => Some(name),
-            _ => None,
-        }
-    }
 
     /// Whether an action can answer through a declared method or a fallback.
     /// MOP fallback conditions run during the call, when the match exists.
@@ -54,7 +39,7 @@ impl Interpreter {
     pub(crate) fn actions_answer_method_of(&mut self, class: Symbol, method: Symbol) -> bool {
         self.has_user_method_of(class, method) || self.has_user_method_of(class, fallback_sym())
             || (!self.types.method_fallbacks.is_empty()
-                && self.class_mro(class.as_str()).iter().any(|owner| {
+                && self.types.class_mro(class.as_str()).iter().any(|owner| {
                     self.types.method_fallbacks.contains_key(owner.as_str())
                 }))
     }
@@ -126,32 +111,6 @@ impl Interpreter {
         result
     }
 
-    /// The walk's view of an eager (or already materialized) Match: the same
-    /// [`ActionWalkNode`] a lazy node answers, read from its attribute map.
-    // Cost: O(k), k = the node's capture slots.
-    fn eager_action_walk_node(match_obj: &Value) -> Option<ActionWalkNode> {
-        let ValueView::Instance { attributes, .. } = match_obj.view() else {
-            return None;
-        };
-        let amap = attributes.as_map();
-        let silent = match amap.get(wk::match_silent_caps()).map(Value::view) {
-            Some(ValueView::Array(items, _)) => items.iter().cloned().collect(),
-            _ => Vec::new(),
-        };
-        let mut walk = ActionWalkNode::eager(
-            amap.get(wk::match_named()).cloned(),
-            amap.get(wk::match_list()).cloned(),
-            silent,
-        );
-        if let Some(ValueView::Hash(vars)) = amap.get(wk::match_reduce_time_vars()).map(Value::view)
-        {
-            walk.reduce_vars = vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        }
-        if let Some(ValueView::Str(sym)) = amap.get(wk::match_sym_variant()).map(Value::view) {
-            walk.sym = Some(Symbol::intern(&sym));
-        }
-        Some(walk)
-    }
 
     /// Which action method the node dispatches to: its `:sym<...>`
     /// variant's when the actions class answers it, else the rule's own.
@@ -208,7 +167,7 @@ impl Interpreter {
                 let own = match target {
                     Some(target) => target,
                     None => {
-                        let actions_class = Self::actions_class_sym(actions);
+                        let actions_class = actions_class_sym(actions);
                         self.node_action_method(actions_class, Symbol::intern(rule_name), sym)
                     }
                 };
@@ -224,7 +183,7 @@ impl Interpreter {
         };
         let node = match done_node.or_else(|| match_obj.match_action_walk_node()) {
             Some(node) => node,
-            None => match Self::eager_action_walk_node(&match_obj) {
+            None => match eager_action_walk_node(&match_obj) {
                 Some(found) => found,
                 None => return Ok(match_obj),
             },
@@ -232,7 +191,7 @@ impl Interpreter {
         let (own_action, sym_method_name) = match target {
             Some(target) => target,
             None => {
-                let actions_class = Self::actions_class_sym(actions);
+                let actions_class = actions_class_sym(actions);
                 self.node_action_method(actions_class, Symbol::intern(rule_name), node.sym)
             }
         };
@@ -250,7 +209,7 @@ impl Interpreter {
         // the child walk restores only bindings owned by the child itself.
         let mut saved_reduce_vars: Vec<(String, Option<Value>)> = Vec::new();
         for (k, v) in &node.reduce_vars {
-            for env_key in Self::grammar_dynvar_env_keys(k) {
+            for env_key in crate::runtime::methods_grammar::grammar_dynvar_env_keys(k) {
                 if !saved_reduce_vars.iter().any(|(saved_key, _)| saved_key == &env_key) {
                     saved_reduce_vars.push((env_key.clone(), self.env.get(&env_key).cloned()));
                 }
@@ -339,12 +298,12 @@ impl Interpreter {
             let mut seen: Vec<usize> = Vec::new();
             for (child_name, child_match) in children {
                 let Some(child_name) = child_name else {
-                    let dispatch_name = Self::get_action_name(&child_match).unwrap_or_default();
+                    let dispatch_name = get_action_name(&child_match).unwrap_or_default();
                     self.invoke_grammar_actions(child_match, actions, &dispatch_name)?;
                     continue;
                 };
                 let dispatch_name =
-                    Self::get_action_name(&child_match).unwrap_or_else(|| child_name.resolve());
+                    get_action_name(&child_match).unwrap_or_else(|| child_name.resolve());
                 self.invoke_grammar_actions_once(&mut seen, child_match, actions, &dispatch_name)?;
             }
         }
@@ -356,7 +315,7 @@ impl Interpreter {
         // )*` with per-token actions — and their `.made` lands on the Match
         // objects reachable via `$0[…]`.
         for item in &node.positional_children {
-            let dispatch_name = Self::get_action_name(item).unwrap_or_default();
+            let dispatch_name = get_action_name(item).unwrap_or_default();
             self.invoke_grammar_actions(item.clone(), actions, &dispatch_name)?;
         }
 
@@ -367,7 +326,7 @@ impl Interpreter {
             let mut items = node.silent.clone();
             items.sort_by_key(|m| m.match_from().unwrap_or(0));
             for item in items {
-                let dispatch_name = Self::get_action_name(&item).unwrap_or_default();
+                let dispatch_name = get_action_name(&item).unwrap_or_default();
                 self.invoke_grammar_actions(item, actions, &dispatch_name)?;
             }
         }
@@ -389,8 +348,8 @@ impl Interpreter {
         match_obj: &Value,
         method: Symbol,
     ) -> Option<(Symbol, std::sync::Arc<crate::runtime::MethodDef>)> {
-        let class = Self::actions_class_sym(actions)?;
-        if self.has_any_wrap_chains() {
+        let class = actions_class_sym(actions)?;
+        if self.types.has_any_wrap_chains() {
             return None;
         }
         let args = std::slice::from_ref(match_obj);
@@ -468,4 +427,48 @@ impl Interpreter {
         self.restore_action_positional_captures(saved_positional);
         method_result
     }
+}
+
+/// Extract `action_name` from a Match object (set for aliased captures).
+pub(crate) fn get_action_name(match_obj: &Value) -> Option<String> {
+    match_obj.match_action_name()
+}
+
+/// The class an actions object dispatches its methods on, if it names one.
+/// A stateless `:actions(Actions)` is often passed as the bare type object,
+/// so a `Package` counts just as much as an `Instance`.
+// Cost: O(1).
+pub(crate) fn actions_class_sym(actions: &Value) -> Option<Symbol> {
+    match actions.view() {
+        ValueView::Instance { class_name, .. } => Some(class_name),
+        ValueView::Package(name) => Some(name),
+        _ => None,
+    }
+}
+
+/// The walk's view of an eager (or already materialized) Match: the same
+/// [`ActionWalkNode`] a lazy node answers, read from its attribute map.
+// Cost: O(k), k = the node's capture slots.
+fn eager_action_walk_node(match_obj: &Value) -> Option<ActionWalkNode> {
+    let ValueView::Instance { attributes, .. } = match_obj.view() else {
+        return None;
+    };
+    let amap = attributes.as_map();
+    let silent = match amap.get(wk::match_silent_caps()).map(Value::view) {
+        Some(ValueView::Array(items, _)) => items.iter().cloned().collect(),
+        _ => Vec::new(),
+    };
+    let mut walk = ActionWalkNode::eager(
+        amap.get(wk::match_named()).cloned(),
+        amap.get(wk::match_list()).cloned(),
+        silent,
+    );
+    if let Some(ValueView::Hash(vars)) = amap.get(wk::match_reduce_time_vars()).map(Value::view)
+    {
+        walk.reduce_vars = vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    }
+    if let Some(ValueView::Str(sym)) = amap.get(wk::match_sym_variant()).map(Value::view) {
+        walk.sym = Some(Symbol::intern(&sym));
+    }
+    Some(walk)
 }

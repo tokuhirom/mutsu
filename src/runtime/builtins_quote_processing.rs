@@ -182,81 +182,84 @@ impl Interpreter {
 
     // Cost: O(n + w), n = input bytes and collection elements, w = words produced.
     pub(super) fn builtin_quotewords_atom(&self, args: &[Value]) -> Result<Value, RuntimeError> {
-        Ok(Self::quotewords_args_result(args, true))
+        Ok(quotewords_args_result(args, true))
     }
 
     // Cost: O(n + w), n = input bytes and collection elements, w = words produced.
     pub(super) fn builtin_words_atom(&self, args: &[Value]) -> Result<Value, RuntimeError> {
-        Ok(Self::quotewords_args_result(args, false))
+        Ok(quotewords_args_result(args, false))
     }
 
-    fn quotewords_args_result(args: &[Value], allomorphic: bool) -> Value {
-        let mut items = Vec::new();
-        let mut pending_literal = String::new();
-        for value in args {
-            if let Some(literal) = Self::quotewords_literal_value(value) {
-                pending_literal.push_str(&literal);
-                continue;
-            }
-            if !pending_literal.is_empty() {
-                items.push(Value::str(std::mem::take(&mut pending_literal)));
-            }
-            Self::quotewords_value_into(value, &mut items, allomorphic);
+
+
+
+}
+
+fn quotewords_args_result(args: &[Value], allomorphic: bool) -> Value {
+    let mut items = Vec::new();
+    let mut pending_literal = String::new();
+    for value in args {
+        if let Some(literal) = quotewords_literal_value(value) {
+            pending_literal.push_str(&literal);
+            continue;
         }
         if !pending_literal.is_empty() {
-            items.push(Value::str(pending_literal));
+            items.push(Value::str(std::mem::take(&mut pending_literal)));
         }
-        if !allomorphic {
-            return Value::array(items);
+        quotewords_value_into(value, &mut items, allomorphic);
+    }
+    if !pending_literal.is_empty() {
+        items.push(Value::str(pending_literal));
+    }
+    if !allomorphic {
+        return Value::array(items);
+    }
+    match items.len() {
+        0 => Value::array(Vec::new()),
+        1 => items.into_iter().next().unwrap(),
+        _ => Value::array(items),
+    }
+}
+
+fn quotewords_literal_value(value: &Value) -> Option<String> {
+    let ValueView::Scalar(inner) = value.view() else {
+        return None;
+    };
+    let ValueView::Pair(marker, payload) = inner.view() else {
+        return None;
+    };
+    if marker == "__mutsu_qw_literal" {
+        Some(payload.to_string_value())
+    } else {
+        None
+    }
+}
+
+fn quotewords_value_into(value: &Value, out: &mut Vec<Value>, allomorphic: bool) {
+    match value.view() {
+        ValueView::Array(items, kind) if !kind.is_itemized() => {
+            for item in items.iter() {
+                quotewords_value_into(item, out, allomorphic);
+            }
         }
-        match items.len() {
-            0 => Value::array(Vec::new()),
-            1 => items.into_iter().next().unwrap(),
-            _ => Value::array(items),
+        ValueView::Seq(items) => {
+            for item in items.iter() {
+                quotewords_value_into(item, out, allomorphic);
+            }
+        }
+        ValueView::Slip(items) => {
+            for item in items.iter() {
+                quotewords_value_into(item, out, allomorphic);
+            }
+        }
+        _ => {
+            for word in value.to_string_value().split_whitespace() {
+                if allomorphic {
+                    out.push(crate::parser::angle_word_literal(word).into_value());
+                } else {
+                    out.push(Value::str(word.to_string()));
+                }
+            }
         }
     }
-
-    fn quotewords_literal_value(value: &Value) -> Option<String> {
-        let ValueView::Scalar(inner) = value.view() else {
-            return None;
-        };
-        let ValueView::Pair(marker, payload) = inner.view() else {
-            return None;
-        };
-        if marker == "__mutsu_qw_literal" {
-            Some(payload.to_string_value())
-        } else {
-            None
-        }
-    }
-
-    fn quotewords_value_into(value: &Value, out: &mut Vec<Value>, allomorphic: bool) {
-        match value.view() {
-            ValueView::Array(items, kind) if !kind.is_itemized() => {
-                for item in items.iter() {
-                    Self::quotewords_value_into(item, out, allomorphic);
-                }
-            }
-            ValueView::Seq(items) => {
-                for item in items.iter() {
-                    Self::quotewords_value_into(item, out, allomorphic);
-                }
-            }
-            ValueView::Slip(items) => {
-                for item in items.iter() {
-                    Self::quotewords_value_into(item, out, allomorphic);
-                }
-            }
-            _ => {
-                for word in value.to_string_value().split_whitespace() {
-                    if allomorphic {
-                        out.push(crate::parser::angle_word_literal(word).into_value());
-                    } else {
-                        out.push(Value::str(word.to_string()));
-                    }
-                }
-            }
-        }
-    }
-
 }

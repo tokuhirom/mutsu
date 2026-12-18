@@ -23,10 +23,10 @@ impl Interpreter {
             // yields that parent's subtree directly (`[X, [Any, [Mu]]]`); multiple
             // direct parents yield a List of subtrees
             // (`([P1, ...], [P2, ...])`). `:all` does not change the tree.
-            let parents = if Self::is_role_mixed_type(&args[0]) {
+            let parents = if crate::runtime::methods_classhow_mro::is_role_mixed_type(&args[0]) {
                 vec![class_name.clone()]
             } else {
-                self.tree_effective_parents(&class_name)
+                self.types.tree_effective_parents(&class_name)
             };
             let subtrees: Vec<Value> = parents.iter().map(|p| self.parent_node_tree(p)).collect();
             return Ok(match subtrees.len() {
@@ -42,20 +42,20 @@ impl Interpreter {
             // explicit superclass — or a built-in type — falls back to the first
             // non-role entry of the MRO (`Any` for a bare class, `Cool` for Int).
             let registered: Vec<String> = self
-                .registry()
+                .types.registry()
                 .classes
                 .get(&class_name)
                 .map(|cd| cd.parents.clone())
                 .unwrap_or_default()
                 .into_iter()
-                .filter(|p| !self.parent_is_role(p))
+                .filter(|p| !self.types.parent_is_role(p))
                 .collect();
-            let locals = if Self::is_role_mixed_type(&args[0]) {
+            let locals = if crate::runtime::methods_classhow_mro::is_role_mixed_type(&args[0]) {
                 vec![class_name.clone()]
             } else if registered.is_empty() {
                 mro.iter()
                     .skip(1)
-                    .find(|p| *p != &class_name && !self.parent_is_role(p))
+                    .find(|p| *p != &class_name && !self.types.parent_is_role(p))
                     .cloned()
                     .into_iter()
                     .collect()
@@ -70,14 +70,14 @@ impl Interpreter {
             // `:all` walks the full MRO but still excludes composed roles.
             mro.into_iter()
                 .skip(1)
-                .filter(|p| !self.parent_is_role(p))
+                .filter(|p| !self.types.parent_is_role(p))
                 .map(|p| Value::package(Symbol::intern(&p)))
                 .collect()
         } else {
             // The default form stops at Cool/Any/Mu and drops composed roles.
             mro.into_iter()
                 .skip(1)
-                .filter(|p| p != "Any" && p != "Mu" && p != "Cool" && !self.parent_is_role(p))
+                .filter(|p| p != "Any" && p != "Mu" && p != "Cool" && !self.types.parent_is_role(p))
                 .map(|p| Value::package(Symbol::intern(&p)))
                 .collect()
         };
@@ -86,52 +86,14 @@ impl Interpreter {
         Ok(Value::array(parents))
     }
 
-    /// Whether `name` names a role (parameterization stripped), so it should be
-    /// excluded from a class's parent list — `.^parents` reports parent classes
-    /// only, never composed roles.
-    fn parent_is_role(&self, name: &str) -> bool {
-        let base = name.split_once('[').map(|(b, _)| b).unwrap_or(name);
-        // The core `Grammar` every grammar inherits stays a class parent beside a
-        // user role group of the same name (`role Grammar[...]`, #16888).
-        if base == "Grammar" && !name.contains('[') {
-            return false;
-        }
-        self.is_role_type_name(base)
-    }
 
-    /// The direct parents used to build a `:tree`, filling in the implicit
-    /// `Any`/`Mu` chain. A base class (no explicit parent) inherits `Any`;
-    /// `Any` inherits `Mu`; `Mu` is the root (no parents). Composed roles are
-    /// excluded — only parent classes participate in the tree.
-    fn tree_effective_parents(&self, class_name: &str) -> Vec<String> {
-        if let Some(parent) = crate::rakuast::type_object_direct_parent(class_name) {
-            return vec![parent];
-        }
-        let registered: Vec<String> = self
-            .registry()
-            .classes
-            .get(class_name)
-            .map(|cd| cd.parents.clone())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|p| !self.parent_is_role(p))
-            .collect();
-        if !registered.is_empty() {
-            return registered;
-        }
-        match class_name {
-            "Mu" => Vec::new(),
-            "Any" => vec!["Mu".to_string()],
-            _ => vec!["Any".to_string()],
-        }
-    }
 
     /// The subtree for a single node: `[node]` for a leaf (`Mu`), `[node, sub]`
     /// for one parent, and `[node, (sub1, sub2, ...)]` (children in a List) for
     /// multiple parents — matching Rakudo's `.^parents(:tree)` shape.
     fn parent_node_tree(&self, class_name: &str) -> Value {
         let node = Value::package(Symbol::intern(class_name));
-        let parents = self.tree_effective_parents(class_name);
+        let parents = self.types.tree_effective_parents(class_name);
         if parents.is_empty() {
             return Value::real_array(vec![node]);
         }
@@ -165,7 +127,7 @@ impl Interpreter {
         // symbol exists for yet is interned once, so its later asks are hits.
         let class_sym = Symbol::lookup(class_name).unwrap_or_else(|| Symbol::intern(class_name));
         let role_sym = Symbol::lookup(role).unwrap_or_else(|| Symbol::intern(role));
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let key = (class_sym, role_sym);
         {
             let mut memo = self.types.class_does_role_memo.borrow_mut();
@@ -182,7 +144,7 @@ impl Interpreter {
             }
         }
         let answer = self.class_does_role_uncached(class_name, role);
-        if self.registry_write_generation() == generation {
+        if self.types.registry_write_generation() == generation {
             self.types
                 .class_does_role_memo
                 .borrow_mut()
@@ -317,12 +279,12 @@ impl Interpreter {
             .split_once('[')
             .map(|(b, _)| b)
             .filter(|b| !is_instance
-                    && !self.registry().classes.contains_key(class_name)
-                    && self.registry().role_type_params.contains_key(*b))
+                    && !self.types.registry().classes.contains_key(class_name)
+                    && self.types.registry().role_type_params.contains_key(*b))
             .unwrap_or(class_name);
-        let is_role = self.is_role(role_base)
+        let is_role = self.types.is_role(role_base)
             || (crate::runtime::types::is_builtin_role_name(class_name)
-                && !self.registry().classes.contains_key(class_name));
+                && !self.types.registry().classes.contains_key(class_name));
         if is_role {
             let mut result = Vec::new();
             // For instances of punned roles, include the role itself first
@@ -331,11 +293,11 @@ impl Interpreter {
             }
             if non_transitive {
                 if !is_instance {
-                    result.extend(self.specialize_role_parents(class_name, self.role_only_parents_of(role_base)));
+                    result.extend(self.types.specialize_role_parents(class_name, self.types.role_only_parents_of(role_base)));
                 }
                 return result;
             }
-            let parents = self.specialize_role_parents(class_name, self.role_only_parents_of(role_base));
+            let parents = self.types.specialize_role_parents(class_name, self.types.role_only_parents_of(role_base));
             let mut seen: std::collections::HashSet<String> = result.iter().cloned().collect();
             for p in &parents {
                 if seen.insert(p.clone()) {
@@ -355,7 +317,7 @@ impl Interpreter {
             // composition is still one of this class's roles, so
             // `class L is Int {}; L.^roles(:!transitive)` is `Real` -- Int's
             // direct role -- rather than nothing (measured against raku).
-            let mro = self.roles_walk_mro(class_name);
+            let mro = self.types.roles_walk_mro(class_name);
             // The NEAREST contributor wins and the walk stops: a class that
             // composes nothing of its own reports its ancestor's direct roles
             // (`class L is Int {}` is `Real`), but one that composes something
@@ -380,7 +342,7 @@ impl Interpreter {
         }
         if local_only {
             let roles = self
-                .registry()
+                .types.registry()
                 .class_composed_roles
                 .get(class_name)
                 .cloned()
@@ -394,7 +356,7 @@ impl Interpreter {
                 }
             }
         } else {
-            let mro = self.roles_walk_mro(class_name);
+            let mro = self.types.roles_walk_mro(class_name);
             for cn in mro.iter().map(|s| s.as_str()) {
                 if cn == "Any" || cn == "Mu" {
                     continue;
@@ -403,7 +365,7 @@ impl Interpreter {
                 // held across `collect_transitive_roles` (avoids a same-thread
                 // recursive read lock).
                 let roles = self
-                    .registry()
+                    .types.registry()
                     .class_composed_roles
                     .get(cn)
                     .cloned()
@@ -432,13 +394,13 @@ impl Interpreter {
     /// `Rat`'s direct list kept `Real`. Otherwise directness is derived, by
     /// dropping every entry reachable from another entry's own `does`.
     fn direct_composed_roles(&self, class_name: &str) -> Vec<String> {
-        if let Some(direct) = self.registry().class_direct_composed_roles.get(class_name)
+        if let Some(direct) = self.types.registry().class_direct_composed_roles.get(class_name)
             && !direct.is_empty()
         {
             return direct.clone();
         }
         let Some(all) = self
-            .registry()
+            .types.registry()
             .class_composed_roles
             .get(class_name)
             .cloned()
@@ -451,7 +413,7 @@ impl Interpreter {
         let mut transitive = std::collections::HashSet::new();
         for r in &all {
             let base = r.split_once('[').map(|(b, _)| b).unwrap_or(r.as_str());
-            for p in self.registry().role_parents_of(base) {
+            for p in self.types.registry().role_parents_of(base) {
                 transitive.insert(p.clone());
                 self.collect_transitive_set(&p, &mut transitive);
             }
@@ -479,28 +441,6 @@ impl Interpreter {
             .unwrap_or_default()
     }
 
-    /// The MRO `.^roles` walks for `class_name`: the registered class's, or
-    /// for an unregistered member of the `Code` family (`Sub`, `Block`,
-    /// `Method`, ...) the catalog's, which reaches `Code` and its `Callable`
-    /// (#20032); else the name alone.
-    // Cost: O(m), m = MRO length.
-    fn roles_walk_mro(&self, class_name: &str) -> Vec<crate::symbol::Symbol> {
-        if let Some(cd) = self.registry().classes.get(class_name)
-            && !cd.mro.is_empty()
-        {
-            return cd.mro.to_vec();
-        }
-        if let Some(info) = crate::builtin_types::catalog::builtin_type_info(class_name)
-            && info.mro.contains(&"Code")
-        {
-            return info
-                .mro
-                .iter()
-                .map(|name| crate::symbol::Symbol::intern(name))
-                .collect();
-        }
-        vec![crate::symbol::Symbol::intern(class_name)]
-    }
 
     /// Collect all transitively reachable roles into a set (for filtering).
     fn collect_transitive_set(
@@ -512,86 +452,14 @@ impl Interpreter {
             .split_once('[')
             .map(|(b, _)| b)
             .unwrap_or(role_name);
-        for p in self.registry().role_parents_of(base) {
+        for p in self.types.registry().role_parents_of(base) {
             if result.insert(p.clone()) {
                 self.collect_transitive_set(&p, result);
             }
         }
     }
 
-    /// The parents of a role that are themselves roles. A role's `is P` (P a
-    /// class) shares `role_parents` with its `does` parents, but a class is
-    /// not a role and must not be listed by `.^roles`.
-    // Cost: O(p), p = the role's parents, two hash lookups each.
-    /// Substitute a parametric role's type parameters in the names of its
-    /// composed roles: `R[Str]` of `role R[::T] does Positional[T]` composes
-    /// `Positional[Str]`, not the declaration's `Positional[T]`.
-    // Cost: O(p * n), p = the parents, n = chars of a parent name.
-    fn specialize_role_parents(&self, role_name: &str, parents: Vec<String>) -> Vec<String> {
-        let Some((base, rest)) = role_name.split_once('[') else {
-            return parents;
-        };
-        let Some(inner) = rest.strip_suffix(']') else {
-            return parents;
-        };
-        let Some(params) = self.registry().role_type_params.get(base).cloned() else {
-            return parents;
-        };
-        let mut args: Vec<&str> = Vec::new();
-        let (mut start, mut depth) = (0, 0usize);
-        for (i, b) in inner.bytes().enumerate() {
-            match b {
-                b'[' => depth += 1,
-                b']' => depth = depth.saturating_sub(1),
-                b',' if depth == 0 => {
-                    args.push(inner[start..i].trim());
-                    start = i + 1;
-                }
-                _ => {}
-            }
-        }
-        args.push(inner[start..].trim());
-        if params.is_empty() || params.len() != args.len() {
-            return parents;
-        }
-        parents
-            .into_iter()
-            .map(|parent| {
-                let mut out = String::with_capacity(parent.len());
-                let mut word = String::new();
-                let flush = |word: &mut String, out: &mut String| {
-                    if let Some(i) = params.iter().position(|p| p == word) {
-                        out.push_str(args[i]);
-                    } else {
-                        out.push_str(word);
-                    }
-                    word.clear();
-                };
-                for c in parent.chars() {
-                    if c.is_alphanumeric() || c == '_' || c == '-' {
-                        word.push(c);
-                    } else {
-                        flush(&mut word, &mut out);
-                        out.push(c);
-                    }
-                }
-                flush(&mut word, &mut out);
-                out
-            })
-            .collect()
-    }
 
-    fn role_only_parents_of(&self, role_name: &str) -> Vec<String> {
-        let reg = self.registry();
-        let mut parents = reg.role_parents_of(role_name);
-        parents.retain(|p| {
-            let base = p.split_once('[').map(|(b, _)| b).unwrap_or(p.as_str());
-            reg.roles.contains_key(base)
-                || crate::runtime::types::is_builtin_role_name(base)
-                || !reg.classes.contains_key(base)
-        });
-        parents
-    }
 
     fn collect_transitive_roles(
         &self,
@@ -603,7 +471,7 @@ impl Interpreter {
             .split_once('[')
             .map(|(b, _)| b)
             .unwrap_or(role_name);
-        for p in self.specialize_role_parents(role_name, self.role_only_parents_of(base)) {
+        for p in self.types.specialize_role_parents(role_name, self.types.role_only_parents_of(base)) {
             if seen.insert(p.clone()) {
                 result.push(p.clone());
                 self.collect_transitive_roles(&p, result, seen);
@@ -706,4 +574,143 @@ fn typed_container_roles(
     roles.push(bare.to_string());
     roles.push("Iterable".to_string());
     Some(roles)
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `name` names a role (parameterization stripped), so it should be
+    /// excluded from a class's parent list — `.^parents` reports parent classes
+    /// only, never composed roles.
+    fn parent_is_role(&self, name: &str) -> bool {
+        let base = name.split_once('[').map(|(b, _)| b).unwrap_or(name);
+        // The core `Grammar` every grammar inherits stays a class parent beside a
+        // user role group of the same name (`role Grammar[...]`, #16888).
+        if base == "Grammar" && !name.contains('[') {
+            return false;
+        }
+        self.is_role_type_name(base)
+    }
+
+    /// The direct parents used to build a `:tree`, filling in the implicit
+    /// `Any`/`Mu` chain. A base class (no explicit parent) inherits `Any`;
+    /// `Any` inherits `Mu`; `Mu` is the root (no parents). Composed roles are
+    /// excluded — only parent classes participate in the tree.
+    fn tree_effective_parents(&self, class_name: &str) -> Vec<String> {
+        if let Some(parent) = crate::rakuast::type_object_direct_parent(class_name) {
+            return vec![parent];
+        }
+        let registered: Vec<String> = self
+            .registry()
+            .classes
+            .get(class_name)
+            .map(|cd| cd.parents.clone())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| !self.parent_is_role(p))
+            .collect();
+        if !registered.is_empty() {
+            return registered;
+        }
+        match class_name {
+            "Mu" => Vec::new(),
+            "Any" => vec!["Mu".to_string()],
+            _ => vec!["Any".to_string()],
+        }
+    }
+
+    /// The MRO `.^roles` walks for `class_name`: the registered class's, or
+    /// for an unregistered member of the `Code` family (`Sub`, `Block`,
+    /// `Method`, ...) the catalog's, which reaches `Code` and its `Callable`
+    /// (#20032); else the name alone.
+    // Cost: O(m), m = MRO length.
+    fn roles_walk_mro(&self, class_name: &str) -> Vec<crate::symbol::Symbol> {
+        if let Some(cd) = self.registry().classes.get(class_name)
+            && !cd.mro.is_empty()
+        {
+            return cd.mro.to_vec();
+        }
+        if let Some(info) = crate::builtin_types::catalog::builtin_type_info(class_name)
+            && info.mro.contains(&"Code")
+        {
+            return info
+                .mro
+                .iter()
+                .map(|name| crate::symbol::Symbol::intern(name))
+                .collect();
+        }
+        vec![crate::symbol::Symbol::intern(class_name)]
+    }
+
+    /// The parents of a role that are themselves roles. A role's `is P` (P a
+    /// class) shares `role_parents` with its `does` parents, but a class is
+    /// not a role and must not be listed by `.^roles`.
+    // Cost: O(p), p = the role's parents, two hash lookups each.
+    /// Substitute a parametric role's type parameters in the names of its
+    /// composed roles: `R[Str]` of `role R[::T] does Positional[T]` composes
+    /// `Positional[Str]`, not the declaration's `Positional[T]`.
+    // Cost: O(p * n), p = the parents, n = chars of a parent name.
+    fn specialize_role_parents(&self, role_name: &str, parents: Vec<String>) -> Vec<String> {
+        let Some((base, rest)) = role_name.split_once('[') else {
+            return parents;
+        };
+        let Some(inner) = rest.strip_suffix(']') else {
+            return parents;
+        };
+        let Some(params) = self.registry().role_type_params.get(base).cloned() else {
+            return parents;
+        };
+        let mut args: Vec<&str> = Vec::new();
+        let (mut start, mut depth) = (0, 0usize);
+        for (i, b) in inner.bytes().enumerate() {
+            match b {
+                b'[' => depth += 1,
+                b']' => depth = depth.saturating_sub(1),
+                b',' if depth == 0 => {
+                    args.push(inner[start..i].trim());
+                    start = i + 1;
+                }
+                _ => {}
+            }
+        }
+        args.push(inner[start..].trim());
+        if params.is_empty() || params.len() != args.len() {
+            return parents;
+        }
+        parents
+            .into_iter()
+            .map(|parent| {
+                let mut out = String::with_capacity(parent.len());
+                let mut word = String::new();
+                let flush = |word: &mut String, out: &mut String| {
+                    if let Some(i) = params.iter().position(|p| p == word) {
+                        out.push_str(args[i]);
+                    } else {
+                        out.push_str(word);
+                    }
+                    word.clear();
+                };
+                for c in parent.chars() {
+                    if c.is_alphanumeric() || c == '_' || c == '-' {
+                        word.push(c);
+                    } else {
+                        flush(&mut word, &mut out);
+                        out.push(c);
+                    }
+                }
+                flush(&mut word, &mut out);
+                out
+            })
+            .collect()
+    }
+
+    fn role_only_parents_of(&self, role_name: &str) -> Vec<String> {
+        let reg = self.registry();
+        let mut parents = reg.role_parents_of(role_name);
+        parents.retain(|p| {
+            let base = p.split_once('[').map(|(b, _)| b).unwrap_or(p.as_str());
+            reg.roles.contains_key(base)
+                || crate::runtime::types::is_builtin_role_name(base)
+                || !reg.classes.contains_key(base)
+        });
+        parents
+    }
 }

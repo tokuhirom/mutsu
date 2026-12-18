@@ -28,7 +28,8 @@ impl crate::runtime::Interpreter {
         // it through the shared dispatch helper (Mixin + caller
         // reconciliation) exactly as `//` (`JumpIfNotNil`) does, so
         // `orelse`/`andthen`/`notandthen` agree on the override.
-        if matches!(val.view(), ValueView::Mixin(..)) && self.mixin_role_has_method(&val, "defined")
+        if matches!(val.view(), ValueView::Mixin(..))
+            && self.types.mixin_role_has_method(&val, "defined")
         {
             let defined = self.value_is_defined_dispatch(&val);
             return Ok((Value::truth(defined), false));

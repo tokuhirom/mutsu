@@ -74,6 +74,139 @@ fn native_decl_elem(decl: &super::native_decl::NativeDecl) -> Option<(u8, ElemKi
 }
 
 impl Interpreter {
+
+
+
+
+    /// `nqp::create` of `class`, a CArray-REPR class, reached as type `ty`
+    /// (the class itself, or a mixin of it whose roles may say what the
+    /// elements are). The instance gets empty element storage of the type's
+    /// `.^array_type`: native elements for a native numeric type, an address
+    /// table with its child table for a reference type.
+    // Cost: O(a + r), a = attributes of the class, r = roles of a mixin `ty`.
+    pub(crate) fn create_carray_instance(
+        &mut self,
+        class: Symbol,
+        ty: &Value,
+    ) -> Result<Value, RuntimeError> {
+        let instance = self.create_instance(class);
+        self.install_carray_elem_storage(ty, &instance)?;
+        Ok(instance)
+    }
+
+    /// Give `instance`, just allocated as type `ty`, the element storage of
+    /// `ty`'s `.^array_type`: native elements for a native numeric type, an
+    /// address table with its child table for a reference type.
+    // Cost: O(r), r = roles of a mixin `ty`.
+    fn install_carray_elem_storage(
+        &mut self,
+        ty: &Value,
+        instance: &Value,
+    ) -> Result<(), RuntimeError> {
+        let Some(elem) = self.type_array_type(ty)? else {
+            return Ok(());
+        };
+        let attributes = match instance.view() {
+            ValueView::Instance { attributes, .. } => attributes,
+            ValueView::Mixin(inner, _) => match inner.view() {
+                ValueView::Instance { attributes, .. } => attributes,
+                _ => return Ok(()),
+            },
+            _ => return Ok(()),
+        };
+        match self.types.native_elem_encoding(&elem) {
+            Some((width, kind)) => {
+                crate::value::value_buf::install_empty_storage(&attributes, width, kind)
+            }
+            // A reference element: a table of addresses plus the objects they
+            // stand for (ADR-0015 P3c, `carray_ref`).
+            None => super::carray_ref::install_ref_storage(&attributes, elem),
+        }
+        Ok(())
+    }
+
+    /// The REPR step of `bless`/`.new`: when `ty` (a class, or a mixin of
+    /// one) is a CArray-REPR class, give `instance` its element storage.
+    // Cost: O(1) for any other class; O(r) otherwise, r = roles of a mixin `ty`.
+    pub(crate) fn install_carray_storage(
+        &mut self,
+        ty: &Value,
+        instance: &Value,
+    ) -> Result<(), RuntimeError> {
+        if self.types.registry().carray_classes.is_empty() {
+            return Ok(());
+        }
+        let class = match ty.view() {
+            ValueView::Package(name) => name,
+            ValueView::Mixin(inner, _) => match inner.view() {
+                ValueView::Package(name) => name,
+                _ => return Ok(()),
+            },
+            _ => return Ok(()),
+        };
+        // Storage the base class's own allocation already gave a mixin's
+        // instance is replaced while it is still empty: the mixin's roles,
+        // not the base class, say what the elements are.
+        if !self.types.is_carray_repr_class(class.as_str())
+            || crate::value::value_buf::buf_target(instance)
+                .is_some_and(|(_, attrs)| crate::value::value_buf::buf_len_or_zero(&attrs) > 0)
+        {
+            return Ok(());
+        }
+        self.install_carray_elem_storage(ty, instance)
+    }
+
+    /// `nqp::create` of a mixin type object (`Base.^mixin(R)`, a
+    /// `Mixin(Package, ..)`) or of an object with roles mixed in: an instance
+    /// of the base class -- with CArray storage when the base is a
+    /// CArray-REPR class -- carrying the same roles, so `nqp::create(self)`
+    /// inside a role method keeps the role's methods. `None` when `ty` is not
+    /// a mixin of a class.
+    // Cost: O(a + r), a = attributes of the base class, r = roles mixed in.
+    pub(crate) fn nqp_create_mixin(&mut self, ty: &Value) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Mixin(inner, mixins) = ty.view() else {
+            return None;
+        };
+        let class = match inner.view() {
+            ValueView::Package(class) => class,
+            ValueView::Instance { class_name, .. } => class_name,
+            _ => return None,
+        };
+        if matches!(inner.view(), ValueView::Package(_)) {
+            let registered = self.types.mixin_class_of_type_object(ty).map(Some);
+            match registered.map_or_else(|| self.mixin_type_object_class(inner, mixins), Ok) {
+                Ok(Some(mixin_class)) => {
+                    // The composed class records the array type its roles
+                    // set (`record_carray_mixin_array_type`): read it there
+                    // instead of re-resolving every role candidate per
+                    // allocation, as the mixin type object would.
+                    let storage_ty = if self.types.recorded_array_type(&mixin_class).is_some() {
+                        Value::package(Symbol::intern(&mixin_class))
+                    } else {
+                        ty.clone()
+                    };
+                    let mixin_class = Symbol::intern(&mixin_class);
+                    return Some(if self.types.is_carray_repr_class(class.as_str()) {
+                        self.create_carray_instance(mixin_class, &storage_ty)
+                    } else {
+                        self.nqp_create(Value::package(mixin_class))
+                    });
+                }
+                Ok(None) => {}
+                Err(err) => return Some(Err(err)),
+            }
+        }
+        let base = if self.types.is_carray_repr_class(class.as_str()) {
+            self.create_carray_instance(class, ty)
+        } else {
+            self.nqp_create(Value::package(class))
+        };
+        Some(base.and_then(|base| self.compose_mixin_type_roles_unbuilt(base, mixins)))
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
     /// Record a class declared `is repr('CArray')`.
     // Cost: O(n), n = chars of the name.
     pub(crate) fn register_carray_class(&mut self, name: &str) {
@@ -124,132 +257,6 @@ impl Interpreter {
             Some(decl) => native_decl_elem(&decl),
             None => crate::value::value_buf::native_elem_type(name.as_str()),
         }
-    }
-
-    /// `nqp::create` of `class`, a CArray-REPR class, reached as type `ty`
-    /// (the class itself, or a mixin of it whose roles may say what the
-    /// elements are). The instance gets empty element storage of the type's
-    /// `.^array_type`: native elements for a native numeric type, an address
-    /// table with its child table for a reference type.
-    // Cost: O(a + r), a = attributes of the class, r = roles of a mixin `ty`.
-    pub(crate) fn create_carray_instance(
-        &mut self,
-        class: Symbol,
-        ty: &Value,
-    ) -> Result<Value, RuntimeError> {
-        let instance = self.create_instance(class);
-        self.install_carray_elem_storage(ty, &instance)?;
-        Ok(instance)
-    }
-
-    /// Give `instance`, just allocated as type `ty`, the element storage of
-    /// `ty`'s `.^array_type`: native elements for a native numeric type, an
-    /// address table with its child table for a reference type.
-    // Cost: O(r), r = roles of a mixin `ty`.
-    fn install_carray_elem_storage(
-        &mut self,
-        ty: &Value,
-        instance: &Value,
-    ) -> Result<(), RuntimeError> {
-        let Some(elem) = self.type_array_type(ty)? else {
-            return Ok(());
-        };
-        let attributes = match instance.view() {
-            ValueView::Instance { attributes, .. } => attributes,
-            ValueView::Mixin(inner, _) => match inner.view() {
-                ValueView::Instance { attributes, .. } => attributes,
-                _ => return Ok(()),
-            },
-            _ => return Ok(()),
-        };
-        match self.native_elem_encoding(&elem) {
-            Some((width, kind)) => {
-                crate::value::value_buf::install_empty_storage(&attributes, width, kind)
-            }
-            // A reference element: a table of addresses plus the objects they
-            // stand for (ADR-0015 P3c, `carray_ref`).
-            None => super::carray_ref::install_ref_storage(&attributes, elem),
-        }
-        Ok(())
-    }
-
-    /// The REPR step of `bless`/`.new`: when `ty` (a class, or a mixin of
-    /// one) is a CArray-REPR class, give `instance` its element storage.
-    // Cost: O(1) for any other class; O(r) otherwise, r = roles of a mixin `ty`.
-    pub(crate) fn install_carray_storage(
-        &mut self,
-        ty: &Value,
-        instance: &Value,
-    ) -> Result<(), RuntimeError> {
-        if self.registry().carray_classes.is_empty() {
-            return Ok(());
-        }
-        let class = match ty.view() {
-            ValueView::Package(name) => name,
-            ValueView::Mixin(inner, _) => match inner.view() {
-                ValueView::Package(name) => name,
-                _ => return Ok(()),
-            },
-            _ => return Ok(()),
-        };
-        // Storage the base class's own allocation already gave a mixin's
-        // instance is replaced while it is still empty: the mixin's roles,
-        // not the base class, say what the elements are.
-        if !self.is_carray_repr_class(class.as_str())
-            || crate::value::value_buf::buf_target(instance)
-                .is_some_and(|(_, attrs)| crate::value::value_buf::buf_len_or_zero(&attrs) > 0)
-        {
-            return Ok(());
-        }
-        self.install_carray_elem_storage(ty, instance)
-    }
-
-    /// `nqp::create` of a mixin type object (`Base.^mixin(R)`, a
-    /// `Mixin(Package, ..)`) or of an object with roles mixed in: an instance
-    /// of the base class -- with CArray storage when the base is a
-    /// CArray-REPR class -- carrying the same roles, so `nqp::create(self)`
-    /// inside a role method keeps the role's methods. `None` when `ty` is not
-    /// a mixin of a class.
-    // Cost: O(a + r), a = attributes of the base class, r = roles mixed in.
-    pub(crate) fn nqp_create_mixin(&mut self, ty: &Value) -> Option<Result<Value, RuntimeError>> {
-        let ValueView::Mixin(inner, mixins) = ty.view() else {
-            return None;
-        };
-        let class = match inner.view() {
-            ValueView::Package(class) => class,
-            ValueView::Instance { class_name, .. } => class_name,
-            _ => return None,
-        };
-        if matches!(inner.view(), ValueView::Package(_)) {
-            let registered = self.mixin_class_of_type_object(ty).map(Some);
-            match registered.map_or_else(|| self.mixin_type_object_class(inner, mixins), Ok) {
-                Ok(Some(mixin_class)) => {
-                    // The composed class records the array type its roles
-                    // set (`record_carray_mixin_array_type`): read it there
-                    // instead of re-resolving every role candidate per
-                    // allocation, as the mixin type object would.
-                    let storage_ty = if self.recorded_array_type(&mixin_class).is_some() {
-                        Value::package(Symbol::intern(&mixin_class))
-                    } else {
-                        ty.clone()
-                    };
-                    let mixin_class = Symbol::intern(&mixin_class);
-                    return Some(if self.is_carray_repr_class(class.as_str()) {
-                        self.create_carray_instance(mixin_class, &storage_ty)
-                    } else {
-                        self.nqp_create(Value::package(mixin_class))
-                    });
-                }
-                Ok(None) => {}
-                Err(err) => return Some(Err(err)),
-            }
-        }
-        let base = if self.is_carray_repr_class(class.as_str()) {
-            self.create_carray_instance(class, ty)
-        } else {
-            self.nqp_create(Value::package(class))
-        };
-        Some(base.and_then(|base| self.compose_mixin_type_roles_unbuilt(base, mixins)))
     }
 }
 

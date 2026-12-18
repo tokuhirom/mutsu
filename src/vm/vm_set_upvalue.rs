@@ -62,7 +62,7 @@ impl Interpreter {
             || !self.lexicals.escaping_our_lexical_names.is_empty()
             || !self.coherence.pending_alias_bind_names.is_empty()
             || self.module.lexical_fatal_mode
-            || Self::env_type_constraint_seen_for(sym)
+            || crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym)
         {
             return Ok(false);
         }
@@ -73,8 +73,8 @@ impl Interpreter {
         {
             return Ok(false);
         }
-        let name = Self::const_str(code, name_idx);
-        if Self::atomic_name_possible(name)
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if crate::runtime::atomic_names::atomic_name_possible(name)
             || crate::sigilless_alias_index::alias_key_possible(
                 crate::meta_ns::MetaNs::SigillessAlias.key(sym),
             )
@@ -113,13 +113,15 @@ impl Interpreter {
         #[cfg(debug_assertions)]
         self.debug_assert_upvalue_cell_is_binding(name, sym, &arc);
         let decision = if crate::value::readonly_binding_cells_possible() {
-            Self::binding_chain_decision(cell.clone())
+            crate::vm::vm_check_read_only_binding::binding_chain_decision(cell.clone())
         } else {
             None
         };
         match decision {
             Some(crate::vm::vm_check_read_only::FreeVarBinding::Readonly(kind, bound)) => {
-                return Err(Self::readonly_binding_error(kind, &bound));
+                return Err(crate::vm::vm_check_read_only::readonly_binding_error(
+                    kind, &bound,
+                ));
             }
             Some(crate::vm::vm_check_read_only::FreeVarBinding::Writable) => {}
             None => self.check_readonly_for_modify_sym(name, sym)?,

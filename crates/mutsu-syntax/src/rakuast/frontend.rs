@@ -182,13 +182,22 @@ pub fn finish_eval_unit(stmts: &[Stmt], names: NameScope) -> Result<Vec<Stmt>, P
 /// and the operator routines it makes visible.
 // Cost: O(n), n = number of caller names and operators.
 pub fn eval_scope(
+    world: std::sync::Arc<crate::scope::CallerWorld>,
     types: Vec<String>,
     terms: Vec<String>,
     operators: &[String],
 ) -> crate::scope::NameScope {
     crate::scope::NameScope::default()
-        .with_caller_names(types, terms, |n| super::core_term_names::kind(n).is_some())
+        .with_caller_names(types, terms, is_setting_term)
+        .with_caller_world(world)
         .with_caller_operators(operators)
+}
+
+/// Whether `name` is a setting term (`Less`, `PromiseStatus::Kept`), which
+/// keeps its setting classification even where a calling scope declares it.
+// Cost: O(k), k = length of `name`.
+pub fn is_setting_term(name: &str) -> bool {
+    super::core_term_names::kind(name).is_some()
 }
 
 /// The scope a `Str.AST` runs in: the terms its calling scope declares, and the

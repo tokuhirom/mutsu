@@ -95,7 +95,7 @@ impl Interpreter {
             super::vm_method_site_ic::site_key(body, ctor.call_ip as usize),
             class,
             &ctor.keys,
-            self.registry_write_generation(),
+            self.types.registry_write_generation(),
             spec_epoch,
         )?;
         if !memo.lazy_ok {
@@ -103,32 +103,32 @@ impl Interpreter {
         }
         let slots = memo.direct.as_deref()?;
         match args.len() {
-            0..=2 => Self::kernel_construct_from::<2>(class, &memo, slots, args),
-            3..=4 => Self::kernel_construct_from::<4>(class, &memo, slots, args),
-            _ => Self::kernel_construct_from::<MAX_CTOR_ARGS>(class, &memo, slots, args),
+            0..=2 => kernel_construct_from::<2>(class, &memo, slots, args),
+            3..=4 => kernel_construct_from::<4>(class, &memo, slots, args),
+            _ => kernel_construct_from::<MAX_CTOR_ARGS>(class, &memo, slots, args),
         }
     }
+}
 
-    /// [`Self::run_ctor_kernel_direct`] over `args` moved into an `N`-slot
-    /// array (`N >= args.len()`), so a short argument list neither fills nor
-    /// drops the longest one's slots.
-    // Cost: O(a + n), a = arguments, n = attributes.
-    fn kernel_construct_from<const N: usize>(
-        class: Symbol,
-        memo: &crate::runtime::CtorKvSiteMemo,
-        slots: &[u32],
-        args: &mut [KV],
-    ) -> Option<Value> {
-        let mut values: [Value; N] = std::array::from_fn(|_| Value::NIL);
-        for (value, arg) in values.iter_mut().zip(args.iter_mut()) {
-            *value = std::mem::replace(arg, KV::I(0)).into_value();
-        }
-        Self::run_ctor_kernel_direct(
-            class,
-            &memo.plan,
-            &memo.kernel,
-            slots,
-            values.get(..args.len())?,
-        )
+/// [`crate::runtime::Interpreter::run_ctor_kernel_direct`] over `args` moved into an `N`-slot
+/// array (`N >= args.len()`), so a short argument list neither fills nor
+/// drops the longest one's slots.
+// Cost: O(a + n), a = arguments, n = attributes.
+fn kernel_construct_from<const N: usize>(
+    class: Symbol,
+    memo: &crate::runtime::CtorKvSiteMemo,
+    slots: &[u32],
+    args: &mut [KV],
+) -> Option<Value> {
+    let mut values: [Value; N] = std::array::from_fn(|_| Value::NIL);
+    for (value, arg) in values.iter_mut().zip(args.iter_mut()) {
+        *value = std::mem::replace(arg, KV::I(0)).into_value();
     }
+    crate::runtime::Interpreter::run_ctor_kernel_direct(
+        class,
+        &memo.plan,
+        &memo.kernel,
+        slots,
+        values.get(..args.len())?,
+    )
 }

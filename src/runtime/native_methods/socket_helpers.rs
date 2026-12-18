@@ -1,32 +1,6 @@
 use crate::runtime::*;
 
 impl Interpreter {
-    /// Extract bytes from a Buf/Blob instance or array
-    pub(in crate::runtime) fn extract_bytes(val: &Value) -> Option<Vec<u8>> {
-        match val.view() {
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if {
-                let cn = class_name.resolve();
-                crate::runtime::utils::is_buf_or_blob_class(&cn)
-            } =>
-            {
-                Some(crate::value::value_buf::buf_bytes_or_empty(&attributes))
-            }
-            ValueView::Array(elems, ..) => Some(
-                elems
-                    .iter()
-                    .map(|v| match v.view() {
-                        ValueView::Int(i) => i as u8,
-                        _ => 0,
-                    })
-                    .collect(),
-            ),
-            _ => None,
-        }
-    }
 
     /// Socket recv: read N chars (or all available) in text or binary mode
     pub(in crate::runtime) fn socket_recv(
@@ -37,7 +11,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         use std::io::Read;
         let handle = self
-            .io_handles()
+            .io.io_handles()
             .get(handle_id)
             .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
         let mut guard = io_handles::write(&handle);
@@ -153,7 +127,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         use std::io::Read;
         let handle = self
-            .io_handles()
+            .io.io_handles()
             .get(handle_id)
             .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
         let mut guard = io_handles::write(&handle);
@@ -178,6 +152,45 @@ impl Interpreter {
         Ok(Self::make_buf(buf))
     }
 
+
+
+    /// Create a Buf instance from raw bytes
+    pub(crate) fn make_buf(bytes: Vec<u8>) -> Value {
+        crate::value::value_buf::make_buf_from_bytes(
+            crate::symbol::Symbol::intern("Buf[uint8]"),
+            &bytes,
+        )
+    }
+}
+
+/// Extract bytes from a Buf/Blob instance or array
+pub(in crate::runtime) fn extract_bytes(val: &Value) -> Option<Vec<u8>> {
+    match val.view() {
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if {
+            let cn = class_name.resolve();
+            crate::runtime::utils::is_buf_or_blob_class(&cn)
+        } =>
+        {
+            Some(crate::value::value_buf::buf_bytes_or_empty(&attributes))
+        }
+        ValueView::Array(elems, ..) => Some(
+            elems
+                .iter()
+                .map(|v| match v.view() {
+                    ValueView::Int(i) => i as u8,
+                    _ => 0,
+                })
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+impl crate::runtime::io_state::IoState {
     /// Socket get: read one line using the handle's line separators
     pub(in crate::runtime) fn socket_get_line(
         &mut self,
@@ -243,13 +256,5 @@ impl Interpreter {
             lines.push(line);
         }
         Ok(Value::seq(lines))
-    }
-
-    /// Create a Buf instance from raw bytes
-    pub(crate) fn make_buf(bytes: Vec<u8>) -> Value {
-        crate::value::value_buf::make_buf_from_bytes(
-            crate::symbol::Symbol::intern("Buf[uint8]"),
-            &bytes,
-        )
     }
 }

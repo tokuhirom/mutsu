@@ -292,6 +292,18 @@ impl ComposedRoleTable {
         }
     }
 
+    /// Whether `self` and `other` are the same, unwritten snapshot.
+    // Cost: O(1).
+    pub(crate) fn shares_with(&self, other: &Self) -> bool {
+        self.overlay.shares_with(&other.overlay)
+            && self.catalogue == other.catalogue
+            && match (&self.hidden, &other.hidden) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                _ => false,
+            }
+    }
+
     /// Restore every entry of `snapshot` that `self` no longer has, keeping
     /// the ones it still has (an EVAL rollback).
     // Cost: O(s + R), s = the snapshot's overlay entries.
@@ -323,7 +335,7 @@ mod tests {
     /// `role_parents`.
     #[test]
     fn every_row_computes_what_the_eager_loop_wrote() {
-        let registry = crate::runtime::Interpreter::shared_builtin_registry();
+        let registry = crate::runtime::runtime_init::shared_builtin_registry();
         // The `X::` rows: a core row has no `does` list of its own (the
         // built-in value types' are seed rows, below).
         for index in 0..catalogue::X_LEN {
@@ -362,7 +374,7 @@ mod tests {
     /// lists, and the `does`-only registry not at all.
     #[test]
     fn seed_rows_answer_their_stated_lists() {
-        let registry = crate::runtime::Interpreter::shared_builtin_registry();
+        let registry = crate::runtime::runtime_init::shared_builtin_registry();
         let strings = |roles: &[&str]| roles.iter().map(|r| r.to_string()).collect::<Roles>();
         assert_eq!(
             registry.class_composed_roles.get("Rat"),
@@ -388,7 +400,7 @@ mod tests {
 
     #[test]
     fn writes_copy_up_and_removal_hides() {
-        let registry = crate::runtime::Interpreter::shared_builtin_registry();
+        let registry = crate::runtime::runtime_init::shared_builtin_registry();
         let mut table = registry.class_direct_composed_roles.clone();
         let name = "X::Anon::Augment";
         table.get_mut(name).expect("row").push("Probe".to_string());

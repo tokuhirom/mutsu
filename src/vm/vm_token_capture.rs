@@ -23,7 +23,7 @@ impl Interpreter {
         }
         let owner_sym = Symbol::intern(owner);
         let rules: Vec<(Symbol, Vec<String>)> = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             registry
                 .token_defs
                 .iter()

@@ -1,28 +1,7 @@
 use super::*;
 
 impl Interpreter {
-    pub(in crate::runtime) fn failure_exception_from_value(value: &Value) -> Option<Value> {
-        match value.view() {
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if crate::value::failure_class::is_failure_class(class_name) => attributes.as_map().get("exception").cloned(),
-            ValueView::Mixin(inner, mixins) => {
-                if let Some(mixed) = mixins.get("Failure")
-                    && let Some(ex) = Self::failure_exception_from_value(mixed)
-                {
-                    return Some(ex);
-                }
-                Self::failure_exception_from_value(inner)
-            }
-            _ => None,
-        }
-    }
 
-    fn is_failure_like(value: &Value) -> bool {
-        Self::failure_exception_from_value(value).is_some()
-    }
 
     /// Determine the arity of a callable for min/max/minmax by-block dispatch.
     /// Returns 1 for sort-key extractors, 2 for comparators.
@@ -72,116 +51,11 @@ impl Interpreter {
         // Determine if by-block is arity-1 (sort key) or arity-2 (comparator)
         // before borrowing self mutably for the block-call closure.
         let by_arity = by.map(|b| self.extrema_callable_arity(b));
-        Self::extrema_from_values_generic(args, want_max, by, by_arity, |c, a| {
+        extrema_from_values_generic(args, want_max, by, by_arity, |c, a| {
             self.call_sub_value(c.clone(), a)
         })
     }
 
-    /// The min/max fold over a flat list of values; the `:by` block is called
-    /// through `call`. The `min`/`max` rows and the `min`/`max` routines reach it
-    /// through `extrema_from_values_by` (the VM's `try_native_extrema` is gone,
-    /// ADR-11276 §9.204), so the flatten / failure / `Any`-filter / fold logic
-    /// exists once. `by_arity` is the resolved arity of `by`
-    /// (`extrema_callable_arity`); 1 = sort-key mapper, otherwise a comparator.
-    pub(crate) fn extrema_from_values_generic<F>(
-        args: &[Value],
-        want_max: bool,
-        by: Option<&Value>,
-        by_arity: Option<usize>,
-        mut call: F,
-    ) -> Result<Value, RuntimeError>
-    where
-        F: FnMut(&Value, Vec<Value>) -> Result<Value, RuntimeError>,
-    {
-        if args.is_empty() {
-            return Ok(Value::NIL);
-        }
-
-        // Flatten: if a single array/seq/list arg is provided, use its items.
-        // `as_list_items` cannot cover `LazyList` (its cache lives behind a
-        // `Mutex`, so there is no `&[Value]` to borrow), so a finite one
-        // (e.g. a closure `...` sequence the caller already reified via
-        // `reify_closure_seq_endpoint`) is handled here instead, by cloning
-        // its cached elements. `!is_genuinely_lazy()` excludes an infinite
-        // one (`1..Inf`, `... *`) whose cache, if populated at all, is only
-        // ever a prefix — that stays a single candidate, same as before.
-        let expanded: Vec<Value> = if args.len() == 1 {
-            if let Some(items) = args[0].as_list_items() {
-                items.to_vec()
-            } else if let ValueView::LazyList(ll) = args[0].view()
-                && !ll.is_genuinely_lazy()
-                && let Some(cached) = ll.cache.lock().unwrap().clone()
-            {
-                cached
-            } else {
-                args.to_vec()
-            }
-        } else {
-            args.to_vec()
-        };
-
-        if expanded.is_empty() {
-            // Empty list: return Inf for min, -Inf for max
-            return Ok(if want_max {
-                Value::num(f64::NEG_INFINITY)
-            } else {
-                Value::num(f64::INFINITY)
-            });
-        }
-
-        let failures: Vec<Value> = expanded
-            .iter()
-            .filter(|v| Self::is_failure_like(v))
-            .cloned()
-            .collect();
-        if failures.len() >= 2
-            && let Some(ex) = Self::failure_exception_from_value(&failures[0])
-        {
-            let mut err = RuntimeError::new(ex.to_string_value());
-            err.exception = Some(Box::new(ex));
-            return Err(err);
-        }
-        if failures.len() == 1 {
-            return Ok(failures[0].clone());
-        }
-
-        let mut filtered: Vec<Value> = expanded
-            .iter()
-            .filter(|v| crate::runtime::types::value_is_defined(v))
-            .cloned()
-            .collect();
-        if filtered.is_empty() {
-            return Ok(args[0].clone());
-        }
-
-        let mut best = filtered.remove(0);
-        for value in filtered {
-            let cmp = if let Some(by_block) = by {
-                if by_arity == Some(1) {
-                    // Arity-1: use as sort key extractor
-                    let key_a = call(by_block, vec![value.clone()])?;
-                    let key_b = call(by_block, vec![best.clone()])?;
-                    crate::runtime::compare_values(&key_a, &key_b)
-                } else {
-                    // Arity-2: use as comparator ($^a, $^b) => Order
-                    let result = call(by_block, vec![value.clone(), best.clone()])?;
-                    Self::order_to_int(&result)
-                }
-            } else {
-                // `min`/`max` compare with `cmp`, which has one candidate tie.
-                if let Some(err) =
-                    crate::runtime::cmp_candidate_tie::cmp_candidate_tie(&value, &best)
-                {
-                    return Err(err);
-                }
-                crate::runtime::compare_values(&value, &best)
-            };
-            if (want_max && cmp > 0) || (!want_max && cmp < 0) {
-                best = value;
-            }
-        }
-        Ok(best)
-    }
 
     fn extrema_from_hash(
         &mut self,
@@ -220,47 +94,11 @@ impl Interpreter {
         Ok(best_pair.unwrap_or(Value::NIL))
     }
 
-    /// Extract named adverbs (:k, :v, :kv, :p) from args for min/max.
-    pub(crate) fn extract_extrema_adverbs(args: &[Value]) -> (Option<String>, Vec<Value>) {
-        let mut adverb = None;
-        let mut positional = Vec::new();
-        let mut by_found = false;
-        for arg in args {
-            match arg.view() {
-                ValueView::Pair(name, _) if name == "by" => {
-                    by_found = true;
-                    positional.push(arg.clone()); // keep by pair for later extraction
-                }
-                ValueView::ValuePair(key, _) if matches!(key.view(), ValueView::Str(name) if name.as_str() == "by") =>
-                {
-                    by_found = true;
-                    positional.push(arg.clone());
-                }
-                // `:k`/`:v`/`:kv`/`:p` select what the extremum reports. A negated
-                // form (`:!k`, Bool false) means "the value" (the default), but in
-                // either case the adverb pair must be stripped from the positional
-                // candidates so it never participates in the min/max comparison.
-                ValueView::Pair(name, value) if matches!(name.as_str(), "k" | "v" | "kv" | "p") => {
-                    if matches!(value.view(), ValueView::Bool(true)) {
-                        adverb = Some(name.clone());
-                    }
-                }
-                // Any other NAMED argument is swallowed by the implicit `*%_`
-                // every Raku method carries -- it is not a min/max candidate.
-                // (A *positional* `Pair`, the `ValuePair` flavour of ADR-0021,
-                // still is one: `min((a => 1), (b => 2))` compares Pairs.)
-                ValueView::Pair(..) => {}
-                _ => positional.push(arg.clone()),
-            }
-        }
-        let _ = by_found;
-        (adverb, positional)
-    }
 
     /// Cost: O(e) comparisons (or `:by` calls), e = elements of the flattened
     /// arguments; O(1) on a Range.
     pub(super) fn builtin_min(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let (adverb, filtered_args) = Self::extract_extrema_adverbs(args);
+        let (adverb, filtered_args) = extract_extrema_adverbs(args);
         if let Some(r) = self.range_extrema_sub_form(&filtered_args, "min", adverb.as_deref()) {
             return r;
         }
@@ -278,7 +116,7 @@ impl Interpreter {
         adverb: Option<&str>,
     ) -> Option<Result<Value, RuntimeError>> {
         let [only] = filtered_args else { return None };
-        if !Self::value_is_rangey(only) {
+        if !crate::runtime::builtins_collection_minmax::value_is_rangey(only) {
             return None;
         }
         let has_by = filtered_args.iter().any(|a| {
@@ -334,7 +172,7 @@ impl Interpreter {
     /// Cost: O(e) comparisons (or `:by` calls), e = elements of the flattened
     /// arguments; O(1) on a Range.
     pub(super) fn builtin_max(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let (adverb, filtered_args) = Self::extract_extrema_adverbs(args);
+        let (adverb, filtered_args) = extract_extrema_adverbs(args);
         if let Some(r) = self.range_extrema_sub_form(&filtered_args, "max", adverb.as_deref()) {
             return r;
         }
@@ -375,4 +213,170 @@ impl Interpreter {
         }
         self.extrema_from_values_by(&positional, true, by.as_ref())
     }
+}
+
+pub(in crate::runtime) fn failure_exception_from_value(value: &Value) -> Option<Value> {
+    match value.view() {
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if crate::value::failure_class::is_failure_class(class_name) => attributes.as_map().get("exception").cloned(),
+        ValueView::Mixin(inner, mixins) => {
+            if let Some(mixed) = mixins.get("Failure")
+                && let Some(ex) = failure_exception_from_value(mixed)
+            {
+                return Some(ex);
+            }
+            failure_exception_from_value(inner)
+        }
+        _ => None,
+    }
+}
+
+fn is_failure_like(value: &Value) -> bool {
+    failure_exception_from_value(value).is_some()
+}
+
+/// The min/max fold over a flat list of values; the `:by` block is called
+/// through `call`. The `min`/`max` rows and the `min`/`max` routines reach it
+/// through `extrema_from_values_by` (the VM's `try_native_extrema` is gone,
+/// ADR-11276 §9.204), so the flatten / failure / `Any`-filter / fold logic
+/// exists once. `by_arity` is the resolved arity of `by`
+/// (`extrema_callable_arity`); 1 = sort-key mapper, otherwise a comparator.
+pub(crate) fn extrema_from_values_generic<F>(
+    args: &[Value],
+    want_max: bool,
+    by: Option<&Value>,
+    by_arity: Option<usize>,
+    mut call: F,
+) -> Result<Value, RuntimeError>
+where
+    F: FnMut(&Value, Vec<Value>) -> Result<Value, RuntimeError>,
+{
+    if args.is_empty() {
+        return Ok(Value::NIL);
+    }
+
+    // Flatten: if a single array/seq/list arg is provided, use its items.
+    // `as_list_items` cannot cover `LazyList` (its cache lives behind a
+    // `Mutex`, so there is no `&[Value]` to borrow), so a finite one
+    // (e.g. a closure `...` sequence the caller already reified via
+    // `reify_closure_seq_endpoint`) is handled here instead, by cloning
+    // its cached elements. `!is_genuinely_lazy()` excludes an infinite
+    // one (`1..Inf`, `... *`) whose cache, if populated at all, is only
+    // ever a prefix — that stays a single candidate, same as before.
+    let expanded: Vec<Value> = if args.len() == 1 {
+        if let Some(items) = args[0].as_list_items() {
+            items.to_vec()
+        } else if let ValueView::LazyList(ll) = args[0].view()
+            && !ll.is_genuinely_lazy()
+            && let Some(cached) = ll.cache.lock().unwrap().clone()
+        {
+            cached
+        } else {
+            args.to_vec()
+        }
+    } else {
+        args.to_vec()
+    };
+
+    if expanded.is_empty() {
+        // Empty list: return Inf for min, -Inf for max
+        return Ok(if want_max {
+            Value::num(f64::NEG_INFINITY)
+        } else {
+            Value::num(f64::INFINITY)
+        });
+    }
+
+    let failures: Vec<Value> = expanded
+        .iter()
+        .filter(|v| is_failure_like(v))
+        .cloned()
+        .collect();
+    if failures.len() >= 2
+        && let Some(ex) = failure_exception_from_value(&failures[0])
+    {
+        let mut err = RuntimeError::new(ex.to_string_value());
+        err.exception = Some(Box::new(ex));
+        return Err(err);
+    }
+    if failures.len() == 1 {
+        return Ok(failures[0].clone());
+    }
+
+    let mut filtered: Vec<Value> = expanded
+        .iter()
+        .filter(|v| crate::runtime::types::value_is_defined(v))
+        .cloned()
+        .collect();
+    if filtered.is_empty() {
+        return Ok(args[0].clone());
+    }
+
+    let mut best = filtered.remove(0);
+    for value in filtered {
+        let cmp = if let Some(by_block) = by {
+            if by_arity == Some(1) {
+                // Arity-1: use as sort key extractor
+                let key_a = call(by_block, vec![value.clone()])?;
+                let key_b = call(by_block, vec![best.clone()])?;
+                crate::runtime::compare_values(&key_a, &key_b)
+            } else {
+                // Arity-2: use as comparator ($^a, $^b) => Order
+                let result = call(by_block, vec![value.clone(), best.clone()])?;
+                crate::runtime::builtins_collection_minmax::order_to_int(&result)
+            }
+        } else {
+            // `min`/`max` compare with `cmp`, which has one candidate tie.
+            if let Some(err) =
+                crate::runtime::cmp_candidate_tie::cmp_candidate_tie(&value, &best)
+            {
+                return Err(err);
+            }
+            crate::runtime::compare_values(&value, &best)
+        };
+        if (want_max && cmp > 0) || (!want_max && cmp < 0) {
+            best = value;
+        }
+    }
+    Ok(best)
+}
+
+/// Extract named adverbs (:k, :v, :kv, :p) from args for min/max.
+pub(crate) fn extract_extrema_adverbs(args: &[Value]) -> (Option<String>, Vec<Value>) {
+    let mut adverb = None;
+    let mut positional = Vec::new();
+    let mut by_found = false;
+    for arg in args {
+        match arg.view() {
+            ValueView::Pair(name, _) if name == "by" => {
+                by_found = true;
+                positional.push(arg.clone()); // keep by pair for later extraction
+            }
+            ValueView::ValuePair(key, _) if matches!(key.view(), ValueView::Str(name) if name.as_str() == "by") =>
+            {
+                by_found = true;
+                positional.push(arg.clone());
+            }
+            // `:k`/`:v`/`:kv`/`:p` select what the extremum reports. A negated
+            // form (`:!k`, Bool false) means "the value" (the default), but in
+            // either case the adverb pair must be stripped from the positional
+            // candidates so it never participates in the min/max comparison.
+            ValueView::Pair(name, value) if matches!(name.as_str(), "k" | "v" | "kv" | "p") => {
+                if matches!(value.view(), ValueView::Bool(true)) {
+                    adverb = Some(name.clone());
+                }
+            }
+            // Any other NAMED argument is swallowed by the implicit `*%_`
+            // every Raku method carries -- it is not a min/max candidate.
+            // (A *positional* `Pair`, the `ValuePair` flavour of ADR-0021,
+            // still is one: `min((a => 1), (b => 2))` compares Pairs.)
+            ValueView::Pair(..) => {}
+            _ => positional.push(arg.clone()),
+        }
+    }
+    let _ = by_found;
+    (adverb, positional)
 }

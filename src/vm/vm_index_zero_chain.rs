@@ -37,36 +37,6 @@ pub(super) fn collapsed_chain_len(kept: usize, depth: usize) -> usize {
 }
 
 impl Interpreter {
-    /// Classify the chain `indices` (root level first) over `root`, read-only.
-    // Cost: O(d), d = subscript depth.
-    pub(super) fn index_zero_chain(
-        root: Option<&Value>,
-        indices: &[String],
-        positional: &[bool],
-    ) -> Result<IndexZeroChain, RuntimeError> {
-        let depth = indices.len();
-        let mut current = root.cloned();
-        for level in 0..depth {
-            let Some(value) = current.as_ref() else {
-                break;
-            };
-            let value = value.deref_container();
-            if Self::scalar_slot_position(&value, positional[level], &indices[level]).is_some() {
-                // Every level from here indexes the same scalar.
-                for rest in level..depth {
-                    match Self::scalar_slot_position(&value, positional[rest], &indices[rest]) {
-                        Some(Ok(())) => {}
-                        Some(Err(err)) => return Err(err),
-                        None => return Ok(IndexZeroChain::AsWritten),
-                    }
-                }
-                return Ok(IndexZeroChain::Keep(level));
-            }
-            current = Self::subscript_peek_step(&value, &indices[level], positional[level]);
-        }
-        Ok(IndexZeroChain::AsWritten)
-    }
-
     /// Store `val` through `kept_indices` (root level first), the levels a
     /// collapsed chain keeps (see [`collapsed_chain_len`]); none assigns the
     /// variable itself, which holds the scalar.
@@ -105,4 +75,48 @@ impl Interpreter {
             )
         }
     }
+}
+
+/// Classify the chain `indices` (root level first) over `root`, read-only.
+// Cost: O(d), d = subscript depth.
+pub(super) fn index_zero_chain(
+    root: Option<&Value>,
+    indices: &[String],
+    positional: &[bool],
+) -> Result<IndexZeroChain, RuntimeError> {
+    let depth = indices.len();
+    let mut current = root.cloned();
+    for level in 0..depth {
+        let Some(value) = current.as_ref() else {
+            break;
+        };
+        let value = value.deref_container();
+        if crate::vm::vm_var_assign_index_named::scalar_slot_position(
+            &value,
+            positional[level],
+            &indices[level],
+        )
+        .is_some()
+        {
+            // Every level from here indexes the same scalar.
+            for rest in level..depth {
+                match crate::vm::vm_var_assign_index_named::scalar_slot_position(
+                    &value,
+                    positional[rest],
+                    &indices[rest],
+                ) {
+                    Some(Ok(())) => {}
+                    Some(Err(err)) => return Err(err),
+                    None => return Ok(IndexZeroChain::AsWritten),
+                }
+            }
+            return Ok(IndexZeroChain::Keep(level));
+        }
+        current = crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+            &value,
+            &indices[level],
+            positional[level],
+        );
+    }
+    Ok(IndexZeroChain::AsWritten)
 }

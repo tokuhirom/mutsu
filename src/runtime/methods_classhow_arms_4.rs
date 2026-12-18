@@ -47,7 +47,7 @@ impl Interpreter {
                 ValueView::Str(name) => name.to_string(),
                 // The type object of `Class.^mixin(R)`: its mixin class.
                 ValueView::Mixin(_, composition) => {
-                    match self.mixin_class_of_type_object(&args[0]) {
+                    match self.types.mixin_class_of_type_object(&args[0]) {
                         Some(class_name) => class_name,
                         // A value mixin (`"x" but R`) has no registered class:
                         // its type is the composition node, which keeps the
@@ -57,7 +57,7 @@ impl Interpreter {
                             let name = args[1].to_string_value();
                             let key = if private { format!("!{name}") } else { name };
                             composition.add_method(&key, args[2].clone());
-                            self.registry_mut().bump_method_generation();
+                            self.types.registry_mut().bump_method_generation();
                             return Ok(Value::NIL);
                         }
                     }
@@ -80,8 +80,8 @@ impl Interpreter {
             ) {
                 Some(short)
                     if short != class_name
-                        && !self.registry().classes.contains_key(&class_name)
-                        && self.registry().classes.contains_key(short) =>
+                        && !self.types.registry().classes.contains_key(&class_name)
+                        && self.types.registry().classes.contains_key(short) =>
                 {
                     short.to_string()
                 }
@@ -107,7 +107,7 @@ impl Interpreter {
                     &package.resolve(),
                     &name.resolve(),
                 );
-                let Some(source_defs) = self.routines().token_defs.get(&source_key).cloned()
+                let Some(source_defs) = self.types.routines().token_defs.get(&source_key).cloned()
                 else {
                     return Ok(Value::NIL);
                 };
@@ -129,7 +129,7 @@ impl Interpreter {
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 // A `.^find_method` answer memoized before the rule existed
                 // (a miss) must not outlive it.
-                self.registry_mut().bump_method_generation();
+                self.types.registry_mut().bump_method_generation();
                 return Ok(Value::NIL);
             }
             // A regex value (`EVAL 'regex { a | b }'`, `token { ... }`)
@@ -157,7 +157,7 @@ impl Interpreter {
                     false,
                     None,
                 )?;
-                self.registry_mut().bump_method_generation();
+                self.types.registry_mut().bump_method_generation();
                 return Ok(Value::NIL);
             }
             // An attribute accessor (`Foo.^method_table<val>`, AttrX::Mooish's
@@ -173,12 +173,12 @@ impl Interpreter {
             } = method_value.view()
                 && !private
                 && let Some(is_rw) = self
-                    .collect_class_attributes(&package.resolve())
+                    .types.collect_class_attributes(&package.resolve())
                     .iter()
                     .find(|attr| attr.is_public && attr.name == name.resolve())
                     .map(|attr| attr.is_rw)
                 && self
-                    .registry()
+                    .types.registry()
                     .user_method_overloads(&package.resolve(), &name.resolve())
                     .is_none()
             {
@@ -268,7 +268,7 @@ impl Interpreter {
                 // here, not optional, confirmed against real Rakudo (a
                 // role-owned multi aliased this way keeps every
                 // candidate, not just the carrier's own signature).
-                self.registry()
+                self.types.registry()
                     .get_method_overloads_with_role_fallback(
                         src_class.as_ref(),
                         src_method.as_ref(),
@@ -283,18 +283,18 @@ impl Interpreter {
             // made `R.^add_method(...)` invisible to every composer --
             // above all a role built with `Metamodel::ParametricRoleHOW`
             // (Tinky's per-workflow transition role).
-            if !self.registry().classes.contains_key(&class_name)
-                && self.registry().roles.contains_key(&class_name)
+            if !self.types.registry().classes.contains_key(&class_name)
+                && self.types.registry().roles.contains_key(&class_name)
             {
                 let mut defs = multi_family.unwrap_or_else(|| vec![def]);
                 for d in &mut defs {
                     d.is_private = private;
                 }
-                return self.add_methods_to_role(&class_name, &method_name, defs);
+                return self.types.add_methods_to_role(&class_name, &method_name, defs);
             }
             // If the class doesn't exist yet (e.g. built-in types like Rat, Int, Str),
             // create a stub ClassDef so methods can be added dynamically.
-            self.ensure_stub_class_def(&class_name);
+            self.types.ensure_stub_class_def(&class_name);
             // The `Method` object keeps the code's own name (`my method dm`
             // added as `m` is `dm`, an anonymous one ``), #18225.
             let own_name = multi_family.is_none().then(|| sub_data.name.resolve());
@@ -309,19 +309,19 @@ impl Interpreter {
             // with both `method stop` and `method !stop` lost `self!stop`
             // (Timer::Stopwatch).
             if let Some(existing) = self
-                .registry()
+                .types.registry()
                 .user_method_overloads(&class_name, &method_name)
             {
                 // `add_private_method` is the mirror image: it keeps the public ones.
                 defs.extend(existing.into_iter().filter(|def| def.is_private != private));
             }
-            self.registry_mut().set_user_methods(
+            self.types.registry_mut().set_user_methods(
                 Symbol::intern(&class_name),
                 Symbol::intern(&method_name),
                 defs,
             );
             if let Some(own_name) = own_name {
-                self.registry_mut().rename_method_candidate(&class_name, &method_name, 0, &own_name);
+                self.types.registry_mut().rename_method_candidate(&class_name, &method_name, 0, &own_name);
             }
             // Class shape changed (an added BUILD/TWEAK/new flips ctor
             // eligibility) — drop cached construction plans.
@@ -333,6 +333,9 @@ impl Interpreter {
             // sufficient for eval-lives-ok tests.
             Ok(Value::NIL)
     }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Give a type that has no `ClassDef` yet (a built-in like `Rat`, an
     /// `enum` before any method was added to it) an empty one, so a
     /// `^add_method`/`^add_multi_method` has a method table to write to.

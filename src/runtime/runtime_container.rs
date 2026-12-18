@@ -68,75 +68,7 @@ impl Interpreter {
         })
     }
 
-    /// Attach container type metadata to `value`, returning the (possibly
-    /// rebuilt) value. For hashes and Set/Bag/Mix the metadata is embedded in
-    /// the backing data struct (via copy-on-write `Arc::make_mut`), so callers
-    /// MUST use the returned value — store it back into the env/local slot it
-    /// came from. For other container types this defers to the Arc-pointer
-    /// side tables (unchanged) and returns the value untouched.
-    /// Whether walking `arr`'s rows to tag them is worth doing at all.
-    ///
-    /// This runs on the declared-constraint assignment chokepoint, i.e. once per
-    /// store into a typed container, so it has to be O(1) on the steady state.
-    /// Two cheap exits cover everything:
-    ///
-    /// - a **native** array's cells hold real zeros, never a type object, so
-    ///   `ArrayData::hole_at` never consults `value_type` for one and the walk
-    ///   would be pure cost;
-    /// - the tagging is all-or-nothing, so if the first shaped row already
-    ///   carries the type, the whole array was tagged on an earlier pass.
-    ///
-    /// Without this, `my int @mat[10001; 10001]` walked its 10001 rows on every
-    /// one of its element stores and
-    /// `roast/integration/deep-recursion-initing-native-array.t` timed out.
-    fn shaped_rows_need_value_type(arr: &crate::gc::Gc<crate::value::ArrayData>) -> bool {
-        let Some(want) = arr.value_type.as_deref() else {
-            return false;
-        };
-        // A native element type has no type object, so a native array's cells
-        // hold real zeros and `hole_at` never consults `value_type` for one.
-        if crate::runtime::native_types::is_native_array_element_type(want) {
-            return false;
-        }
-        let want = Some(want);
-        arr.items()
-            .iter()
-            .find_map(|item| match item.view() {
-                ValueView::Array(row, crate::value::ArrayKind::Shaped) => {
-                    Some(row.value_type.as_deref() != want)
-                }
-                _ => None,
-            })
-            .unwrap_or(false)
-    }
 
-    /// Give every SHAPED row of a multidimensional array the element type its
-    /// parent carries, recursively.
-    ///
-    /// Only shaped rows: a shaped array's rows are themselves shaped (built by
-    /// `make_shaped_array_seeded`), so this cannot wander into an ordinary
-    /// nested array that merely happens to sit in a typed array's element --
-    /// there the element type describes the element, not the element's own
-    /// elements.
-    fn tag_shaped_rows_value_type(data: &mut crate::value::ArrayData, value_type: &str) {
-        // Each row keeps its identity; only its metadata changes.
-        data.rewrite_items_raw(|_, item| {
-            if !matches!(
-                item.view(),
-                ValueView::Array(_, crate::value::ArrayKind::Shaped)
-            ) {
-                return;
-            }
-            item.with_array_mut(|arc, _| {
-                if arc.value_type.as_deref() == Some(value_type) {
-                    return;
-                }
-                let row = crate::gc::ContainerMakeMut::container_make_mut(arc);
-                row.value_type = Some(value_type.to_string());
-                Self::tag_shaped_rows_value_type(row, value_type);
-            });
-        });
-    }
 
     pub(crate) fn tag_container_metadata(
         &mut self,
@@ -204,11 +136,11 @@ impl Interpreter {
                 // both already right, because only the top-level array is
                 // tagged here.
                 if *kind == crate::value::ArrayKind::Shaped
-                    && Self::shaped_rows_need_value_type(arc)
+                    && shaped_rows_need_value_type(arc)
                     && let Some(vt) = arc.value_type.clone()
                 {
                     let data = crate::gc::ContainerMakeMut::container_make_mut(arc);
-                    Self::tag_shaped_rows_value_type(data, &vt);
+                    tag_shaped_rows_value_type(data, &vt);
                 }
             })
             .is_some()
@@ -357,17 +289,7 @@ impl Interpreter {
         value
     }
 
-    pub(crate) fn container_type_metadata(&self, value: &Value) -> Option<ContainerTypeInfo> {
-        container_type_metadata_with(value, &self.types.instance_type_metadata)
-    }
 
-    /// Whether [`Self::container_type_metadata`] would answer `Some`, without
-    /// cloning the type names it carries: the presence check a hot accessor or
-    /// element-store path makes before deciding to tag a container.
-    // Cost: O(1), no allocation.
-    pub(crate) fn has_container_type_metadata(&self, value: &Value) -> bool {
-        has_container_type_metadata_with(value, &self.types.instance_type_metadata)
-    }
 
     // Object-hash original keys are embedded in `HashData.original_keys`
     // (see `runtime::utils::set_hash_original_keys` / `hash_original_keys_snapshot`),
@@ -478,7 +400,7 @@ impl Interpreter {
     /// sub), and it is the only source that can answer for a differently-named
     /// bound alias (ADR-0042 §3).
     pub(crate) fn element_constraint_for(&self, var_name: &str, value: &Value) -> Option<String> {
-        if let Some(info) = self.container_type_metadata(value) {
+        if let Some(info) = self.types.container_type_metadata(value) {
             if info.value_type.is_empty() {
                 return None;
             }
@@ -527,7 +449,7 @@ impl Interpreter {
         values: &[Value],
         name: &str,
     ) -> Result<(), RuntimeError> {
-        if let Some(info) = self.container_type_metadata(target) {
+        if let Some(info) = self.types.container_type_metadata(target) {
             let constraint = &info.value_type;
             if !constraint.is_empty() && constraint != "Mu" && constraint != "Any" {
                 for val in values {
@@ -713,7 +635,7 @@ impl Interpreter {
 
 
     pub(crate) fn is_var_dynamic(&self, name: &str) -> bool {
-        let bare = Self::normalize_var_meta_name(name);
+        let bare = crate::runtime::runtime_var_meta::normalize_var_meta_name(name);
         // The implicit special variables `$_`, `$/`, `$!` are dynamic by nature
         // (no `*` twigil, but `.VAR.dynamic` is True and they are visible through
         // CALLER::), so report them as dynamic even without an explicit flag.
@@ -748,6 +670,76 @@ impl Interpreter {
     }
 }
 
+/// Attach container type metadata to `value`, returning the (possibly
+/// rebuilt) value. For hashes and Set/Bag/Mix the metadata is embedded in
+/// the backing data struct (via copy-on-write `Arc::make_mut`), so callers
+/// MUST use the returned value — store it back into the env/local slot it
+/// came from. For other container types this defers to the Arc-pointer
+/// side tables (unchanged) and returns the value untouched.
+/// Whether walking `arr`'s rows to tag them is worth doing at all.
+///
+/// This runs on the declared-constraint assignment chokepoint, i.e. once per
+/// store into a typed container, so it has to be O(1) on the steady state.
+/// Two cheap exits cover everything:
+///
+/// - a **native** array's cells hold real zeros, never a type object, so
+///   `ArrayData::hole_at` never consults `value_type` for one and the walk
+///   would be pure cost;
+/// - the tagging is all-or-nothing, so if the first shaped row already
+///   carries the type, the whole array was tagged on an earlier pass.
+///
+/// Without this, `my int @mat[10001; 10001]` walked its 10001 rows on every
+/// one of its element stores and
+/// `roast/integration/deep-recursion-initing-native-array.t` timed out.
+fn shaped_rows_need_value_type(arr: &crate::gc::Gc<crate::value::ArrayData>) -> bool {
+    let Some(want) = arr.value_type.as_deref() else {
+        return false;
+    };
+    // A native element type has no type object, so a native array's cells
+    // hold real zeros and `hole_at` never consults `value_type` for one.
+    if crate::runtime::native_types::is_native_array_element_type(want) {
+        return false;
+    }
+    let want = Some(want);
+    arr.items()
+        .iter()
+        .find_map(|item| match item.view() {
+            ValueView::Array(row, crate::value::ArrayKind::Shaped) => {
+                Some(row.value_type.as_deref() != want)
+            }
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
+/// Give every SHAPED row of a multidimensional array the element type its
+/// parent carries, recursively.
+///
+/// Only shaped rows: a shaped array's rows are themselves shaped (built by
+/// `make_shaped_array_seeded`), so this cannot wander into an ordinary
+/// nested array that merely happens to sit in a typed array's element --
+/// there the element type describes the element, not the element's own
+/// elements.
+fn tag_shaped_rows_value_type(data: &mut crate::value::ArrayData, value_type: &str) {
+    // Each row keeps its identity; only its metadata changes.
+    data.rewrite_items_raw(|_, item| {
+        if !matches!(
+            item.view(),
+            ValueView::Array(_, crate::value::ArrayKind::Shaped)
+        ) {
+            return;
+        }
+        item.with_array_mut(|arc, _| {
+            if arc.value_type.as_deref() == Some(value_type) {
+                return;
+            }
+            let row = crate::gc::ContainerMakeMut::container_make_mut(arc);
+            row.value_type = Some(value_type.to_string());
+            tag_shaped_rows_value_type(row, value_type);
+        });
+    });
+}
+
 
 /// Whether two `declared_type`s name the same container type. An object hash
 /// declared `my %h{K}` carries no declared type, while a constraint parsed
@@ -779,5 +771,19 @@ impl crate::runtime::lexical_state::LexicalState {
     pub(crate) fn var_dynamic_flags_is_empty(&self) -> bool {
         self.var_dynamic_flags.is_empty()
             && !crate::runtime::var_dynamic_scope::plain_var_dynamic_possible()
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    pub(crate) fn container_type_metadata(&self, value: &Value) -> Option<ContainerTypeInfo> {
+        container_type_metadata_with(value, &self.instance_type_metadata)
+    }
+
+    /// Whether [`Self::container_type_metadata`] would answer `Some`, without
+    /// cloning the type names it carries: the presence check a hot accessor or
+    /// element-store path makes before deciding to tag a container.
+    // Cost: O(1), no allocation.
+    pub(crate) fn has_container_type_metadata(&self, value: &Value) -> bool {
+        has_container_type_metadata_with(value, &self.instance_type_metadata)
     }
 }

@@ -98,7 +98,8 @@ impl CompiledFunction {
             // `Mu`-only.
             Some(FastParamCheck::Unconstrained | FastParamCheck::RequiresAny) => Some(value),
             // A filled `&c?` would need the general binder's `Callable` check.
-            Some(FastParamCheck::ImplicitCallable) => None,
+            // (`of_param` never plans a `Nominal`, and one has no default.)
+            Some(FastParamCheck::ImplicitCallable | FastParamCheck::Nominal { .. }) => None,
             Some(FastParamCheck::Fast {
                 kind,
                 name_sym,

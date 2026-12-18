@@ -148,7 +148,7 @@ impl Interpreter {
             let entries = entries
                 .into_iter()
                 .map(|site| ArmEntry {
-                    direct: self.direct_entry_ok(&site, method, arity),
+                    direct: self.types.direct_entry_ok(&site, method, arity),
                     site,
                 })
                 .collect();
@@ -195,29 +195,11 @@ impl Interpreter {
             && super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0
             && super::vm_jit::local_read_unspoiled()
             && !crate::env::return_rebound_possible()
-            && !Interpreter::atomic_var_seen_anywhere()
-            && !self.atomic_var_seen()
-            && !self.shared_vars_dirty_any()
-            && !self.any_routine_wrapped()
+            && !crate::runtime::runtime_var_meta::atomic_var_seen_anywhere()
+            && !self.lexicals.atomic_var_seen()
+            && !self.threads.shared_vars_dirty_any()
+            && !self.dispatch.any_routine_wrapped()
             && self.dispatch.lexical_operator_scopes.is_empty()
-    }
-
-    /// Whether `site`, an entry for a call of `method` with `arity`
-    /// arguments, may take the direct path: its plan passes the kernel
-    /// lane's static checks (`try_method_site_ic_kernel`), and the method is
-    /// not wrapped under the registry the entry is current for (the site
-    /// tables only hand out current entries, and a wrap moves a generation).
-    // Cost: O(1).
-    fn direct_entry_ok(&self, site: &KernelSiteEntry, method: Symbol, arity: usize) -> bool {
-        let plan = &site.plan;
-        plan.kernel.is_some()
-            && plan.kernel_body.is_some()
-            && plan.lean
-            && !plan.private
-            && !plan.container_params
-            && !plan.named_slurpy
-            && site.arg_keys.len() == arity
-            && !self.registry().method_name_ever_wrapped(method.as_str())
     }
 
     /// The per-call half of the direct path's guard for `site`: this
@@ -231,8 +213,8 @@ impl Interpreter {
             && !self.rw_return_context
             && self.lexicals.var_bindings.is_empty()
             && super::vm_method_kernel_run::kernels_on()
-            && self.registry().method_generation == site.method_generation
-            && self.registry_write_generation() == site.write_generation
+            && self.types.registry().method_generation == site.method_generation
+            && self.types.registry_write_generation() == site.write_generation
     }
 
     /// Run `site`'s kernel for the call at `code.ops[ip]` on the direct path:
@@ -282,7 +264,7 @@ impl Interpreter {
         if !args
             .iter()
             .zip(site.arg_keys.iter())
-            .all(|(arg, key)| direct_arg_keyed(arg, *key))
+            .all(|(arg, key)| super::vm_method_site_ic_kernel::direct_arg_keyed(arg, *key))
         {
             return None;
         }
@@ -352,14 +334,14 @@ impl Interpreter {
             return None;
         }
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if registry.method_generation != entry.method_generation
                 || registry.method_name_ever_wrapped(arm.method.as_str())
             {
                 return None;
             }
         }
-        if self.registry_write_generation() != entry.write_generation {
+        if self.types.registry_write_generation() != entry.write_generation {
             return None;
         }
         // As a site-cache hit does: no armed site outlives this call.
@@ -399,22 +381,24 @@ pub(super) unsafe extern "C" fn call_method_arm(
     })
 }
 
-/// Whether the argument `arg` is one the entry's argument key `key` was
-/// recorded for, read on its tag alone: a plain object of exactly that
-/// class, or a plain `Int`, `Num` or `Str` (no container, no allomorph, no
-/// subclass instance) under its own type name, which is the key
-/// `multi_arg_type_keys` gives such a value. Anything else declines the
-/// direct path, and the site cache asks the full question.
-// Cost: O(1).
-#[inline]
-fn direct_arg_keyed(arg: &Value, key: Symbol) -> bool {
-    match arg.plain_instance_class() {
-        Some(class) => class == key,
-        None => match arg.view() {
-            ValueView::Int(_) => key == crate::sym!("Int"),
-            ValueView::Num(_) => key == crate::sym!("Num"),
-            ValueView::Str(_) => key == crate::sym!("Str"),
-            _ => false,
-        },
+impl crate::runtime::type_state::TypeState {
+    /// Whether `site`, an entry for a call of `method` with `arity`
+    /// arguments, may take the direct path: its plan passes the kernel
+    /// lane's static checks (`try_method_site_ic_kernel`), and the method is
+    /// not wrapped under the registry the entry is current for (the site
+    /// tables only hand out current entries, and a wrap moves a generation).
+    // Cost: O(1).
+    fn direct_entry_ok(&self, site: &KernelSiteEntry, method: Symbol, arity: usize) -> bool {
+        let plan = &site.plan;
+        plan.kernel.is_some()
+            && plan.kernel_body.is_some()
+            // A guarded plan replays only past its guard.
+            && plan.where_guard.is_none()
+            && plan.lean
+            && !plan.private
+            && !plan.container_params
+            && !plan.named_slurpy
+            && site.arg_keys.len() == arity
+            && !self.registry().method_name_ever_wrapped(method.as_str())
     }
 }

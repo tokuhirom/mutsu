@@ -53,7 +53,7 @@ impl Interpreter {
                 key_type: None,
             })
         } else {
-            self.container_type_metadata(old)
+            self.types.container_type_metadata(old)
         };
         if let Some(info) = info {
             // Coerce elements to the inherited element type (a bound
@@ -115,47 +115,12 @@ impl Interpreter {
                 key_type: self.decl_hash_key_constraint(decl, name),
             })
         } else {
-            self.container_type_metadata(old)
+            self.types.container_type_metadata(old)
         };
         if let Some(info) = info {
             val = self.tag_container_metadata(val, info);
         }
         Ok(val)
-    }
-
-    pub(super) fn normalize_scalar_assignment_value(val: Value) -> Value {
-        let is_nilish = |v: &Value| match v.view() {
-            ValueView::Nil => true,
-            ValueView::Package(sym) => sym.resolve() == "Any",
-            _ => false,
-        };
-        // Only a 1-element Seq/Slip of a nilish value collapses to Nil (a
-        // cross-metaop intermediate shape, #872). A real Array must survive:
-        // `my \r = [Any]` / `my $x = [Any]` keep the array, matching Rakudo
-        // (DBIish reads a NULL row as `[Any]` and binds it with `\r = ...`).
-        let single_nilish = match val.view() {
-            // A `Str.comb` / `.lines` / `.words` cursor (or a lazy `.keys` /
-            // `.combinations` / ... iterator) yields only defined elements, so
-            // it is never nilish; asking its length would pull all of it.
-            ValueView::Seq(items) if items.has_unread_defined_source() => false,
-            // Nor is one nothing has read yet: a cursor over a live list
-            // (`my $s := @a.values`) must stay unread until it is consumed,
-            // so a later `@a.push` shows through (#17938). The one-nilish
-            // collapse is for an intermediate that is already there, and
-            // rakudo keeps `[Any].values` as the Seq it is.
-            ValueView::Seq(items) if items.has_unread_pure_source() => false,
-            ValueView::Seq(items) => items.len() == 1 && items.first().is_some_and(is_nilish),
-            ValueView::Slip(items) => items.len() == 1 && items.first().is_some_and(is_nilish),
-            _ => false,
-        };
-        if single_nilish { Value::NIL } else { val }
-    }
-
-    pub(crate) fn extract_varref_binding(raw_val: Value) -> (Value, Option<String>) {
-        match raw_val.as_varref() {
-            Some((name, inner, _)) => (inner.clone(), Some(name.resolve())),
-            None => (raw_val, None),
-        }
     }
 
     /// Follow the `__mutsu_sigilless_alias::` chain from `source_name` to the
@@ -192,31 +157,6 @@ impl Interpreter {
             resolved = next;
         }
         resolved.to_string()
-    }
-
-    /// Try to reconstruct a typed value from a stringified hash key.
-    /// Hash keys are always stored as strings, but for key-constrained hashes
-    /// (e.g. `%h{Int}`), we need to check the original type. If the string
-    /// looks like a valid value of the target type, return that typed value.
-    pub(crate) fn try_reconstruct_typed_key(key: &str, target_type: &str) -> Value {
-        match target_type {
-            "Int" => {
-                if let Ok(n) = key.parse::<i64>() {
-                    return Value::int(n);
-                }
-            }
-            "Num" => {
-                if let Ok(n) = key.parse::<f64>() {
-                    return Value::num(n);
-                }
-            }
-            "Numeric" | "Real" | "Cool" | "Any" | "Mu" => {
-                // These accept strings, so just return the string
-                return Value::str(key.to_string());
-            }
-            _ => {}
-        }
-        Value::str(key.to_string())
     }
 
     pub(super) fn coerce_typed_container_assignment(
@@ -358,7 +298,7 @@ impl Interpreter {
                         .as_ref()
                         .and_then(|orig| orig.get(key))
                         .cloned()
-                        .unwrap_or_else(|| Self::try_reconstruct_typed_key(key, &target_type));
+                        .unwrap_or_else(|| try_reconstruct_typed_key(key, &target_type));
                     if !loan_env!(self, type_matches_value(&target_type, &key_as_typed_value)) {
                         return Err(self.typecheck_binding_parameter_failure(
                             "key",
@@ -664,93 +604,6 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn slice_indices_from_index(idx: &Value) -> Option<Vec<usize>> {
-        match idx.view() {
-            ValueView::Range(a, b) => {
-                let start = a.max(0);
-                let end = if b == i64::MAX {
-                    b.min(start.saturating_add(crate::runtime::utils::MAX_LAZY_RANGE_PREFIX))
-                } else {
-                    b
-                };
-                if end < start {
-                    return Some(Vec::new());
-                }
-                Some(
-                    (start..=end)
-                        .filter_map(|i| usize::try_from(i).ok())
-                        .collect(),
-                )
-            }
-            ValueView::RangeExcl(a, b) => {
-                let start = a.max(0);
-                let end_excl = if b == i64::MAX {
-                    b.max(0)
-                        .min(start.saturating_add(crate::runtime::utils::MAX_LAZY_RANGE_PREFIX))
-                } else {
-                    b.max(0)
-                };
-                if start >= end_excl {
-                    return Some(Vec::new());
-                }
-                Some(
-                    (start..end_excl)
-                        .filter_map(|i| usize::try_from(i).ok())
-                        .collect(),
-                )
-            }
-            ValueView::RangeExclStart(a, b) => {
-                let start = a.saturating_add(1).max(0);
-                let end = if b == i64::MAX {
-                    b.min(start.saturating_add(crate::runtime::utils::MAX_LAZY_RANGE_PREFIX))
-                } else {
-                    b
-                };
-                if end < start {
-                    return Some(Vec::new());
-                }
-                Some(
-                    (start..=end)
-                        .filter_map(|i| usize::try_from(i).ok())
-                        .collect(),
-                )
-            }
-            ValueView::RangeExclBoth(a, b) => {
-                let start = a.saturating_add(1).max(0);
-                let end_excl = if b == i64::MAX {
-                    b.max(0)
-                        .min(start.saturating_add(crate::runtime::utils::MAX_LAZY_RANGE_PREFIX))
-                } else {
-                    b.max(0)
-                };
-                if start >= end_excl {
-                    return Some(Vec::new());
-                }
-                Some(
-                    (start..end_excl)
-                        .filter_map(|i| usize::try_from(i).ok())
-                        .collect(),
-                )
-            }
-            _ => None,
-        }
-    }
-
-    /// Create an X::OutOfRange RuntimeError for negative index assignment
-    pub(crate) fn make_out_of_range_error(effective_index: i64) -> RuntimeError {
-        let mut attrs = ValueMap::default();
-        attrs.insert(
-            "message".to_string(),
-            Value::str_from(&format!(
-                "Effective index out of range. Is: {}, should be in 0..^Inf",
-                effective_index
-            )),
-        );
-        attrs.insert("got".to_string(), Value::int(effective_index));
-        attrs.insert("range".to_string(), Value::str_from("0..^Inf"));
-        RuntimeError::typed("X::OutOfRange", attrs)
-    }
-
     pub(super) fn exec_string_concat_plain(
         &mut self,
         n: u32,
@@ -913,7 +766,7 @@ impl Interpreter {
                 && Self::is_buf_value(&v)
                 && crate::value::value_buf::has_buf_elems(&attributes)
             {
-                let str_result = Self::concat_operand_stringy(v)?;
+                let str_result = crate::vm::vm_coerce_concat_ops::concat_operand_stringy(v)?;
                 result.push_str(&str_result.to_string_value());
                 continue;
             }
@@ -1055,15 +908,15 @@ impl Interpreter {
         // Rakudo: its payload steps, and a user `.succ` on the subclass is not
         // consulted (`builtins::native_base`).
         if let Some(payload) = crate::builtins::native_base::numeric_subclass_payload(val) {
-            return Ok(Self::increment_value(&payload));
+            return Ok(crate::vm::vm_value_helpers::increment_value(&payload));
         }
         if matches!(val.view(), ValueView::Instance { .. })
             || self.mixin_inner_instance_has_user_method(val, "succ")
-            || self.mixin_role_has_method(val, "succ")
+            || self.types.mixin_role_has_method(val, "succ")
         {
             return self.try_compiled_method_or_interpret(val.clone(), "succ", Vec::new());
         }
-        Ok(Self::increment_value(val))
+        Ok(crate::vm::vm_value_helpers::increment_value(val))
     }
 
     /// Enforce a scalar variable's declared type/subset constraint on the result
@@ -1177,13 +1030,15 @@ impl Interpreter {
         }
         let old = self.normalize_incdec_source_with_type(name, guard.clone());
         let new_val = if increment {
-            Self::increment_value(&old)
+            crate::vm::vm_value_helpers::increment_value(&old)
         } else {
-            Self::decrement_value(&old)
+            crate::vm::vm_value_helpers::decrement_value(&old)
         };
         let new_val = match cell_constraint.as_ref().or(env_constraint.as_ref()) {
             Some(constraint) => {
-                Self::wrap_native_int_arithmetic_for_constraint(constraint, new_val)
+                crate::vm::vm_value_helpers::wrap_native_int_arithmetic_for_constraint(
+                    constraint, new_val,
+                )
             }
             None => new_val,
         };
@@ -1222,15 +1077,15 @@ impl Interpreter {
         // Rakudo: its payload steps, and a user `.pred` on the subclass is not
         // consulted (`builtins::native_base`).
         if let Some(payload) = crate::builtins::native_base::numeric_subclass_payload(val) {
-            return Ok(Self::decrement_value(&payload));
+            return Ok(crate::vm::vm_value_helpers::decrement_value(&payload));
         }
         if matches!(val.view(), ValueView::Instance { .. })
             || self.mixin_inner_instance_has_user_method(val, "pred")
-            || self.mixin_role_has_method(val, "pred")
+            || self.types.mixin_role_has_method(val, "pred")
         {
             return self.try_compiled_method_or_interpret(val.clone(), "pred", Vec::new());
         }
-        Ok(Self::decrement_value(val))
+        Ok(crate::vm::vm_value_helpers::decrement_value(val))
     }
 
     /// Propagate a scalar write along the `__mutsu_sigilless_alias::` chain from
@@ -1275,7 +1130,7 @@ impl Interpreter {
     ) {
         // Fast path: no sigilless-parameter alias has ever been registered, so the
         // chain is empty — skip the `format!` + env lookup entirely.
-        if !self.sigilless_alias_seen() {
+        if !self.lexicals.sigilless_alias_seen() {
             return;
         }
         let alias_key = match slot.and_then(|s| code.alias_sym(s)) {
@@ -1378,7 +1233,10 @@ impl Interpreter {
         let new_val = match held {
             Some(idx) => {
                 let constraint = self.held_slot_scalar_type(code, idx, name);
-                let new_val = Self::wrap_native_int_for_constraint(constraint.as_deref(), new_val);
+                let new_val = crate::vm::vm_value_helpers::wrap_native_int_for_constraint(
+                    constraint.as_deref(),
+                    new_val,
+                );
                 self.check_incdec_type_constraint_with(name, constraint, &new_val)?;
                 new_val
             }
@@ -1476,6 +1334,153 @@ impl Interpreter {
         }
         Ok(new_val)
     }
+}
+
+pub(super) fn normalize_scalar_assignment_value(val: Value) -> Value {
+    let is_nilish = |v: &Value| match v.view() {
+        ValueView::Nil => true,
+        ValueView::Package(sym) => sym.resolve() == "Any",
+        _ => false,
+    };
+    // Only a 1-element Seq/Slip of a nilish value collapses to Nil (a
+    // cross-metaop intermediate shape, #872). A real Array must survive:
+    // `my \r = [Any]` / `my $x = [Any]` keep the array, matching Rakudo
+    // (DBIish reads a NULL row as `[Any]` and binds it with `\r = ...`).
+    let single_nilish = match val.view() {
+        // A `Str.comb` / `.lines` / `.words` cursor (or a lazy `.keys` /
+        // `.combinations` / ... iterator) yields only defined elements, so
+        // it is never nilish; asking its length would pull all of it.
+        ValueView::Seq(items) if items.has_unread_defined_source() => false,
+        // Nor is one nothing has read yet: a cursor over a live list
+        // (`my $s := @a.values`) must stay unread until it is consumed,
+        // so a later `@a.push` shows through (#17938). The one-nilish
+        // collapse is for an intermediate that is already there, and
+        // rakudo keeps `[Any].values` as the Seq it is.
+        ValueView::Seq(items) if items.has_unread_pure_source() => false,
+        ValueView::Seq(items) => items.len() == 1 && items.first().is_some_and(is_nilish),
+        ValueView::Slip(items) => items.len() == 1 && items.first().is_some_and(is_nilish),
+        _ => false,
+    };
+    if single_nilish { Value::NIL } else { val }
+}
+
+pub(crate) fn extract_varref_binding(raw_val: Value) -> (Value, Option<String>) {
+    match raw_val.as_varref() {
+        Some((name, inner, _)) => (inner.clone(), Some(name.resolve())),
+        None => (raw_val, None),
+    }
+}
+
+/// Try to reconstruct a typed value from a stringified hash key.
+/// Hash keys are always stored as strings, but for key-constrained hashes
+/// (e.g. `%h{Int}`), we need to check the original type. If the string
+/// looks like a valid value of the target type, return that typed value.
+pub(crate) fn try_reconstruct_typed_key(key: &str, target_type: &str) -> Value {
+    match target_type {
+        "Int" => {
+            if let Ok(n) = key.parse::<i64>() {
+                return Value::int(n);
+            }
+        }
+        "Num" => {
+            if let Ok(n) = key.parse::<f64>() {
+                return Value::num(n);
+            }
+        }
+        "Numeric" | "Real" | "Cool" | "Any" | "Mu" => {
+            // These accept strings, so just return the string
+            return Value::str(key.to_string());
+        }
+        _ => {}
+    }
+    Value::str(key.to_string())
+}
+
+pub(crate) fn slice_indices_from_index(idx: &Value) -> Option<Vec<usize>> {
+    match idx.view() {
+        ValueView::Range(a, b) => {
+            let start = a.max(0);
+            let end = if b == i64::MAX {
+                b.min(start.saturating_add(crate::runtime::utils::MAX_LAZY_RANGE_PREFIX))
+            } else {
+                b
+            };
+            if end < start {
+                return Some(Vec::new());
+            }
+            Some(
+                (start..=end)
+                    .filter_map(|i| usize::try_from(i).ok())
+                    .collect(),
+            )
+        }
+        ValueView::RangeExcl(a, b) => {
+            let start = a.max(0);
+            let end_excl = if b == i64::MAX {
+                b.max(0)
+                    .min(start.saturating_add(crate::runtime::utils::MAX_LAZY_RANGE_PREFIX))
+            } else {
+                b.max(0)
+            };
+            if start >= end_excl {
+                return Some(Vec::new());
+            }
+            Some(
+                (start..end_excl)
+                    .filter_map(|i| usize::try_from(i).ok())
+                    .collect(),
+            )
+        }
+        ValueView::RangeExclStart(a, b) => {
+            let start = a.saturating_add(1).max(0);
+            let end = if b == i64::MAX {
+                b.min(start.saturating_add(crate::runtime::utils::MAX_LAZY_RANGE_PREFIX))
+            } else {
+                b
+            };
+            if end < start {
+                return Some(Vec::new());
+            }
+            Some(
+                (start..=end)
+                    .filter_map(|i| usize::try_from(i).ok())
+                    .collect(),
+            )
+        }
+        ValueView::RangeExclBoth(a, b) => {
+            let start = a.saturating_add(1).max(0);
+            let end_excl = if b == i64::MAX {
+                b.max(0)
+                    .min(start.saturating_add(crate::runtime::utils::MAX_LAZY_RANGE_PREFIX))
+            } else {
+                b.max(0)
+            };
+            if start >= end_excl {
+                return Some(Vec::new());
+            }
+            Some(
+                (start..end_excl)
+                    .filter_map(|i| usize::try_from(i).ok())
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
+}
+
+/// Create an X::OutOfRange RuntimeError for negative index assignment
+pub(crate) fn make_out_of_range_error(effective_index: i64) -> RuntimeError {
+    let mut attrs = ValueMap::default();
+    attrs.insert(
+        "message".to_string(),
+        Value::str_from(&format!(
+            "Effective index out of range. Is: {}, should be in 0..^Inf",
+            effective_index
+        )),
+    );
+    attrs.insert("got".to_string(), Value::int(effective_index));
+    attrs.insert("range".to_string(), Value::str_from("0..^Inf"));
+    RuntimeError::typed("X::OutOfRange", attrs)
 }
 
 /// `X::Cannot::Lazy` for initializing an `array[<constraint>]` from a lazy list.

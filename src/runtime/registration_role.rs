@@ -101,7 +101,7 @@ impl Interpreter {
                 .map_err(RuntimeError::from)
                 .and_then(|(stmts, _)| self.eval_block_value(&stmts))
             {
-                Ok(value) => values.push(Self::namify_reparsed_colonpair_role_arg(expr, value)),
+                Ok(value) => values.push(namify_reparsed_colonpair_role_arg(expr, value)),
                 Err(_) if looks_like_type_arg_expr(expr) => {
                     values.push(Value::package(Symbol::intern(expr.trim())));
                 }
@@ -111,68 +111,8 @@ impl Interpreter {
         Ok(values)
     }
 
-    /// A role type/parameter argument (`R[:a(1)]`) is re-parsed and evaluated
-    /// as a standalone source string, outside any argument-list AST node —
-    /// so the compiler's call-site named-ness detection (ADR-0021 I3, keyed
-    /// off `is_named_arg_expr`) never sees it, and a genuine colonpair
-    /// argument compiles through the data-minting default (positional)
-    /// instead of the named flavour `role_candidate_arity_ok` expects for a
-    /// `:$name`-shaped role parameter. `R[:a(1)]` IS argument-list syntax
-    /// conceptually (this is exactly the "internal runtime argument
-    /// synthesis" case the ADR carves out as correct to mint named on
-    /// purpose) — restore the named flavour when the source was a genuine
-    /// bareword colonpair (`:name(...)`/`:name`/`:!name`, not `::Type`).
-    fn namify_reparsed_colonpair_role_arg(source: &str, value: Value) -> Value {
-        let trimmed = source.trim_start();
-        if !trimmed.starts_with(':') || crate::qualified::is_type_capture(trimmed) {
-            return value;
-        }
-        match value.view() {
-            ValueView::ValuePair(key, val) => match key.view() {
-                ValueView::Str(s) => Value::pair(s.to_string(), val.clone()),
-                _ => value,
-            },
-            _ => value,
-        }
-    }
 
-    fn role_constraint_specificity(&self, constraint: Option<&str>) -> i32 {
-        let Some(constraint) = constraint else {
-            return 0;
-        };
-        if crate::qualified::is_type_capture(constraint) {
-            return 1;
-        }
-        if constraint == "Any" || constraint == "Mu" {
-            return 2;
-        }
-        if let Some(def) = self.registry().classes.get(constraint) {
-            return 10 + def.parents.len() as i32;
-        }
-        if self.registry().roles.contains_key(constraint) {
-            return 9;
-        }
-        8
-    }
 
-    fn role_candidate_specificity_score(&self, param_defs: &[ParamDef]) -> i32 {
-        let mut score = 0i32;
-        for pd in param_defs.iter().filter(|pd| !pd.named) {
-            // A bare `::T` type parameter is generic: it scores 1, like the
-            // legacy `"::T"` constraint spelling it replaced (#7984).
-            score += match (pd.type_constraint.as_deref(), pd.captured_type_name()) {
-                (None, Some(_)) => 1,
-                (constraint, _) => self.role_constraint_specificity(constraint),
-            };
-            if pd.where_constraint.is_some() {
-                score += 20;
-            }
-            if pd.literal_value.is_some() {
-                score += 30;
-            }
-        }
-        score
-    }
 
     fn role_candidate_arity_ok(&self, args: &[Value], param_defs: &[ParamDef]) -> bool {
         if param_defs.is_empty() {
@@ -206,43 +146,6 @@ impl Interpreter {
         true
     }
 
-    /// The variable half of a `::T $x` role parameter. A role parameter list
-    /// entry that both captures a type and names a variable binds two names
-    /// (`T` and `$x`); the resolved candidate lists only the capture's name,
-    /// so the variable's binding is recovered here, keyed by its storage name
-    /// (the spelling the role body reads from the env).
-    // Cost: O(c + p) scanning the base role's candidates and their parameters,
-    // c = candidates, p = parameters of the matched candidate.
-    pub(crate) fn role_capture_variable_bindings(
-        &self,
-        base_role_name: &str,
-        role_id: u64,
-        param_names: &[String],
-        values: &[Value],
-    ) -> Vec<(String, Value)> {
-        let registry = self.registry();
-        let Some(candidates) = registry.role_candidates.get(base_role_name) else {
-            return Vec::new();
-        };
-        let Some(candidate) = candidates
-            .iter()
-            .find(|c| c.role_def.role_id == role_id && c.type_params.len() == param_names.len())
-        else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        for (i, pd) in candidate.type_param_defs.iter().enumerate() {
-            let Some(value) = values.get(i) else { break };
-            if pd.captured_type_name().is_none() || pd.is_bare_type_capture() {
-                continue;
-            }
-            let key = pd.storage_name().into_owned();
-            if param_names.get(i).is_none_or(|n| *n != key) {
-                out.push((key, value.clone()));
-            }
-        }
-        out
-    }
 
     pub(crate) fn resolve_role_candidate(
         &mut self,
@@ -295,8 +198,8 @@ impl Interpreter {
         } else {
             parent
         };
-        let Some(candidates) = self.registry().role_candidates.get(base_role_name).cloned() else {
-            if let Some(role) = self.registry().roles.get(base_role_name).map(|r| RoleDef::clone(r)) {
+        let Some(candidates) = self.types.registry().role_candidates.get(base_role_name).cloned() else {
+            if let Some(role) = self.types.registry().roles.get(base_role_name).map(|r| RoleDef::clone(r)) {
                 return Ok(Some((role, Vec::new(), Vec::new())));
             }
             if matches!(base_role_name, "Positional" | "Associative" | "Callable") {
@@ -398,7 +301,7 @@ impl Interpreter {
                 values.map(|values| {
                     (
                         candidate.clone(),
-                        self.role_candidate_specificity_score(&candidate.type_param_defs),
+                        self.types.role_candidate_specificity_score(&candidate.type_param_defs),
                         idx,
                         values,
                     )
@@ -466,7 +369,7 @@ impl Interpreter {
         // Like a class, a role remembers the compilation unit that declared
         // it, so a lexical (`my role R`) one is visible in that unit's own
         // `UNIT::` and not in an importer's (`my_scoped_type_visible_here`).
-        let declaring_unit = self.unit_of_declaring_file(self.current_source_file().as_deref());
+        let declaring_unit = self.io.unit_of_declaring_file(self.current_source_file().as_deref());
         crate::runtime::cow_table_mut(&mut self.module.world.class_declaring_units.write_guard())
             .insert(name.to_string(), declaring_unit);
 
@@ -491,7 +394,7 @@ impl Interpreter {
         if is_stub_body
             && type_params.is_empty()
             && self
-                .registry()
+                .types.registry()
                 .roles
                 .get(name)
                 .is_some_and(|existing| !existing.is_stub_role)
@@ -502,7 +405,7 @@ impl Interpreter {
         // not a declaration inside `PDF::COS`, exactly as for a class: a bare
         // `Bool` in code under `PDF::COS` stays the core `Bool` (#12907).
         self.note_compound_declared_type(name);
-        let prev_parents = self.reset_role_registration_state(name, type_params);
+        let prev_parents = self.types.reset_role_registration_state(name, type_params);
         let role_def = RoleDef {
             attributes: Vec::new(),
             attribute_built: HashMap::new(),
@@ -552,12 +455,12 @@ impl Interpreter {
             compiled_fns,
         };
         let previously_declaring = self
-            .registry_mut()
+            .types.registry_mut()
             .declaring_role_ids
             .insert(name.to_string(), role_id);
         let walked = self.walk_role_body(body_plan, &mut cx);
         {
-            let mut reg = self.registry_mut();
+            let mut reg = self.types.registry_mut();
             match previously_declaring {
                 Some(prev) => reg.declaring_role_ids.insert(name.to_string(), prev),
                 None => reg.declaring_role_ids.remove(name),
@@ -573,5 +476,108 @@ impl Interpreter {
             prev_parents,
         );
         Ok(())
+    }
+}
+
+/// A role type/parameter argument (`R[:a(1)]`) is re-parsed and evaluated
+/// as a standalone source string, outside any argument-list AST node —
+/// so the compiler's call-site named-ness detection (ADR-0021 I3, keyed
+/// off `is_named_arg_expr`) never sees it, and a genuine colonpair
+/// argument compiles through the data-minting default (positional)
+/// instead of the named flavour `role_candidate_arity_ok` expects for a
+/// `:$name`-shaped role parameter. `R[:a(1)]` IS argument-list syntax
+/// conceptually (this is exactly the "internal runtime argument
+/// synthesis" case the ADR carves out as correct to mint named on
+/// purpose) — restore the named flavour when the source was a genuine
+/// bareword colonpair (`:name(...)`/`:name`/`:!name`, not `::Type`).
+fn namify_reparsed_colonpair_role_arg(source: &str, value: Value) -> Value {
+    let trimmed = source.trim_start();
+    if !trimmed.starts_with(':') || crate::qualified::is_type_capture(trimmed) {
+        return value;
+    }
+    match value.view() {
+        ValueView::ValuePair(key, val) => match key.view() {
+            ValueView::Str(s) => Value::pair(s.to_string(), val.clone()),
+            _ => value,
+        },
+        _ => value,
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    fn role_constraint_specificity(&self, constraint: Option<&str>) -> i32 {
+        let Some(constraint) = constraint else {
+            return 0;
+        };
+        if crate::qualified::is_type_capture(constraint) {
+            return 1;
+        }
+        if constraint == "Any" || constraint == "Mu" {
+            return 2;
+        }
+        if let Some(def) = self.registry().classes.get(constraint) {
+            return 10 + def.parents.len() as i32;
+        }
+        if self.registry().roles.contains_key(constraint) {
+            return 9;
+        }
+        8
+    }
+
+    fn role_candidate_specificity_score(&self, param_defs: &[ParamDef]) -> i32 {
+        let mut score = 0i32;
+        for pd in param_defs.iter().filter(|pd| !pd.named) {
+            // A bare `::T` type parameter is generic: it scores 1, like the
+            // legacy `"::T"` constraint spelling it replaced (#7984).
+            score += match (pd.type_constraint.as_deref(), pd.captured_type_name()) {
+                (None, Some(_)) => 1,
+                (constraint, _) => self.role_constraint_specificity(constraint),
+            };
+            if pd.where_constraint.is_some() {
+                score += 20;
+            }
+            if pd.literal_value.is_some() {
+                score += 30;
+            }
+        }
+        score
+    }
+
+    /// The variable half of a `::T $x` role parameter. A role parameter list
+    /// entry that both captures a type and names a variable binds two names
+    /// (`T` and `$x`); the resolved candidate lists only the capture's name,
+    /// so the variable's binding is recovered here, keyed by its storage name
+    /// (the spelling the role body reads from the env).
+    // Cost: O(c + p) scanning the base role's candidates and their parameters,
+    // c = candidates, p = parameters of the matched candidate.
+    pub(crate) fn role_capture_variable_bindings(
+        &self,
+        base_role_name: &str,
+        role_id: u64,
+        param_names: &[String],
+        values: &[Value],
+    ) -> Vec<(String, Value)> {
+        let registry = self.registry();
+        let Some(candidates) = registry.role_candidates.get(base_role_name) else {
+            return Vec::new();
+        };
+        let Some(candidate) = candidates
+            .iter()
+            .find(|c| c.role_def.role_id == role_id && c.type_params.len() == param_names.len())
+        else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (i, pd) in candidate.type_param_defs.iter().enumerate() {
+            let Some(value) = values.get(i) else { break };
+            if pd.captured_type_name().is_none() || pd.is_bare_type_capture() {
+                continue;
+            }
+            let key = pd.storage_name().into_owned();
+            if param_names.get(i).is_none_or(|n| *n != key) {
+                out.push((key, value.clone()));
+            }
+        }
+        out
     }
 }

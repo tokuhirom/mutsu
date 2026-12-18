@@ -8,13 +8,13 @@ impl Interpreter {
         self.write_to_named_handle("$*OUT", &gist, true)?;
         // `Mu.say` is `say(self)`: its value is what `$*OUT`'s own `print`
         // answered (a sandbox's `$*OUT` returns a marker it later tests for).
-        Ok(self.take_output_handle_result().unwrap_or(Value::TRUE))
+        Ok(self.io.take_output_handle_result().unwrap_or(Value::TRUE))
     }
 
     pub(crate) fn dispatch_print(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         let content = self.render_str_value(target);
         self.write_to_named_handle("$*OUT", &content, false)?;
-        Ok(self.take_output_handle_result().unwrap_or(Value::TRUE))
+        Ok(self.io.take_output_handle_result().unwrap_or(Value::TRUE))
     }
 
     pub(super) fn dispatch_printf(&mut self, target: &Value) -> Result<Value, RuntimeError> {
@@ -56,7 +56,7 @@ impl Interpreter {
         // (e.g. `$*RAKU.put` printed `Perl()` instead of `Raku`).
         let content = self.render_str_value(target);
         self.write_to_named_handle("$*OUT", &content, true)?;
-        Ok(self.take_output_handle_result().unwrap_or(Value::TRUE))
+        Ok(self.io.take_output_handle_result().unwrap_or(Value::TRUE))
     }
 
     pub(crate) fn dispatch_note(&mut self, target: &Value) -> Result<Value, RuntimeError> {
@@ -109,27 +109,13 @@ impl Interpreter {
                 // passed to the logger and must not appear in dd's output.
                 let saved_sources = self.dispatch.take_pending_call_arg_sources();
                 let result = self.call_sub_value(snitcher.clone(), vec![logged_arg]);
-                self.set_pending_call_arg_sources(saved_sources);
+                self.dispatch.set_pending_call_arg_sources(saved_sources);
                 result
             }
         };
         Some(logged.map(|_| target.clone()))
     }
 
-    /// Apply a Unicode normalization form before encoding. Accepts the short
-    /// names (`C`/`D`/`KC`/`KD`) and the full `NF*` names; an unrecognized value
-    /// is left as-is (encode as written), so a non-form second positional never
-    /// changes the bytes.
-    fn normalize_for_encode(s: &str, form: &str) -> String {
-        use unicode_normalization::UnicodeNormalization;
-        match form {
-            "C" | "NFC" => s.nfc().collect(),
-            "D" | "NFD" => s.nfd().collect(),
-            "KC" | "NFKC" => s.nfkc().collect(),
-            "KD" | "NFKD" => s.nfkd().collect(),
-            _ => s.to_string(),
-        }
-    }
 
     // Cost: O(n + p + r), n = input bytes, p = replacement bytes, r = output bytes.
     pub(crate) fn dispatch_encode(
@@ -168,11 +154,11 @@ impl Interpreter {
         // stringified it to `"False"` and used THAT as the replacement text,
         // so `.encode('ascii', :!replacement)` silently substituted bytes
         // from "False" for every non-ASCII codepoint instead of throwing.
-        let replacement_value = Self::named_value(args, "replacement");
-        let replacement = Self::encoding_replacement(replacement_value.as_ref());
+        let replacement_value = crate::runtime::call_helpers::named_value(args, "replacement");
+        let replacement = crate::runtime::methods_string_encoding::encoding_replacement(replacement_value.as_ref());
         let raw_input = target.to_string_value();
         let input = match positionals.get(1).map(|v| v.to_string_value()) {
-            Some(nf) => Self::normalize_for_encode(&raw_input, &nf),
+            Some(nf) => normalize_for_encode(&raw_input, &nf),
             None => raw_input,
         };
         self.encode_string_buffer(&input, &encoding, replacement.as_deref())
@@ -218,10 +204,10 @@ impl Interpreter {
                 }
             });
             let normalized_encoding = self
-                .find_encoding(&encoding)
+                .io.find_encoding(&encoding)
                 .map(|e| e.name.as_str().to_lowercase())
                 .unwrap_or_else(|| encoding.to_lowercase());
-            if self.find_encoding(&encoding).is_none()
+            if self.io.find_encoding(&encoding).is_none()
                 && crate::builtins::normalize_builtin_encoding_label(&encoding).is_none()
             {
                 return Some(Err(RuntimeError::new(format!(
@@ -286,7 +272,7 @@ impl Interpreter {
         }
         if let ValueView::Array(_, kind) = target.view() {
             if kind == crate::value::ArrayKind::Shaped
-                && let Some(shape) = Self::infer_array_shape(target)
+                && let Some(shape) = crate::runtime::methods_signature_shaped::infer_array_shape(target)
             {
                 return Some(Ok(Value::array(
                     shape.into_iter().map(|n| Value::int(n as i64)).collect(),
@@ -309,5 +295,20 @@ impl Interpreter {
             ValueView::Array(a, _) => a.default.as_deref().cloned(),
             _ => None,
         }
+    }
+}
+
+/// Apply a Unicode normalization form before encoding. Accepts the short
+/// names (`C`/`D`/`KC`/`KD`) and the full `NF*` names; an unrecognized value
+/// is left as-is (encode as written), so a non-form second positional never
+/// changes the bytes.
+fn normalize_for_encode(s: &str, form: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    match form {
+        "C" | "NFC" => s.nfc().collect(),
+        "D" | "NFD" => s.nfd().collect(),
+        "KC" | "NFKC" => s.nfkc().collect(),
+        "KD" | "NFKD" => s.nfkd().collect(),
+        _ => s.to_string(),
     }
 }

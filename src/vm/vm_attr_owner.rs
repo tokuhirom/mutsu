@@ -23,14 +23,14 @@ impl Interpreter {
     ) -> (Option<crate::symbol::Symbol>, bool) {
         let method_owner = || {
             (
-                self.method_class_stack_top_sym(),
-                self.method_class_top_is_role(),
+                self.types.method_class_stack_top_sym(),
+                self.types.method_class_top_is_role(),
             )
         };
         let Some((code, _)) = site else {
             return method_owner();
         };
-        if Self::is_method_body(code) {
+        if crate::vm::vm_var_assign_computed_attr::is_method_body(code) {
             return method_owner();
         }
         let Some(fixtures) = self.frame_fixtures() else {
@@ -77,7 +77,7 @@ impl Interpreter {
         };
         let role_root = |name: &str| name.split(['[', '\0']).next().unwrap_or(name).to_string();
         let role = role_root(role.as_str());
-        let registry = self.registry();
+        let registry = self.types.registry();
         let mro = registry.classes.get(class.as_str())?.mro.clone();
         mro.iter()
             .find(|level| {
@@ -86,7 +86,9 @@ impl Interpreter {
                     .get(level.as_str())
                     .is_some_and(|roles| roles.iter().any(|r| role_root(r) == role))
                     && {
-                        let keys = Self::qualified_attr_keys(**level, bare, sigil);
+                        let keys = crate::vm::vm_var_assign_computed_attr::qualified_attr_keys(
+                            **level, bare, sigil,
+                        );
                         map.contains_key(keys.with_sigil) || map.contains_key(keys.plain)
                     }
             })

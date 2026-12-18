@@ -30,12 +30,12 @@ impl Interpreter {
         // Seq's Str is `...` even when its elements are finite; converting it
         // before the shared binary/junction evaluator keeps that evaluator
         // from pulling the sequence merely to compare two strings.
-        let left = if Self::lazy_compare_placeholder(&left) {
+        let left = if lazy_compare_placeholder(&left) {
             Value::str_from("...")
         } else {
             self.coerce_stringy_operand(left)?
         };
-        let right = if Self::lazy_compare_placeholder(&right) {
+        let right = if lazy_compare_placeholder(&right) {
             Value::str_from("...")
         } else {
             self.coerce_stringy_operand(right)?
@@ -55,8 +55,8 @@ impl Interpreter {
             (left, right)
         } else {
             (
-                Self::decode_utf8_compare_operand(left),
-                Self::decode_utf8_compare_operand(right),
+                decode_utf8_compare_operand(left),
+                decode_utf8_compare_operand(right),
             )
         };
         self.reconcile_caller_after_internal_dispatch(caller_code);
@@ -67,29 +67,6 @@ impl Interpreter {
             return Err(Self::buf_as_str_error(&right, "Stringy"));
         }
         Ok((left, right))
-    }
-
-    // Cost: O(1), one laziness flag read for a Seq or lazy list.
-    fn lazy_compare_placeholder(value: &Value) -> bool {
-        match value.view() {
-            ValueView::LazyList(list) => list.is_genuinely_lazy(),
-            ValueView::Seq(body) => body.is_lazy(),
-            _ => false,
-        }
-    }
-
-    /// `utf8` and `utf16` are the Blob types with a working `.Str` (they
-    /// decode), so a string comparison against one compares the decoded text
-    /// in rakudo:
-    /// `"bumble".encode eq "bumble"` is True. Undecodable bytes fall through to
-    /// the byte-wise Buf comparison rather than erroring. Only the comparators
-    /// do this — infix `~` concatenates two Blobs into a Blob, so
-    /// `coerce_stringy_operand` itself must leave a utf8 alone.
-    fn decode_utf8_compare_operand(v: Value) -> Value {
-        if let Some(Ok(decoded)) = crate::builtins::decode_encoded_string(&v) {
-            return decoded;
-        }
-        v
     }
 
     // Cost: O(1) for a plain Str (borrowed); O(n) otherwise, n = chars of the
@@ -125,13 +102,7 @@ impl Interpreter {
                 "Type check failed in binding to parameter 'other'; expected {left_class} but got {right_class}"
             )));
         }
-        Ok(Some(Self::buf_cmp_bytes(left, right)))
-    }
-
-    fn buf_cmp_bytes(l: &Value, r: &Value) -> std::cmp::Ordering {
-        let lb = Self::extract_buf_bytes(l);
-        let rb = Self::extract_buf_bytes(r);
-        lb.cmp(&rb)
+        Ok(Some(buf_cmp_bytes(left, right)))
     }
 
     /// The six string-comparison opcodes: pop the operands and run the shared
@@ -166,258 +137,6 @@ impl Interpreter {
         self.exec_str_cmp_op(StrCmp::Ne)
     }
 
-    pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Ordering {
-        // Unwrap Mixin for comparison
-        let left = match left.view() {
-            ValueView::Mixin(inner, _) => inner.as_ref(),
-            _ => left,
-        };
-        let right = match right.view() {
-            ValueView::Mixin(inner, _) => inner.as_ref(),
-            _ => right,
-        };
-        // A Bool numifies (False → 0, True → 1) in ordered comparison, so
-        // `0 cmp False` / `0 <=> False` / `False before 0` all treat it as its
-        // Int value, matching Rakudo. Without this it hits the string-comparison
-        // fallback below ("0" vs "False") and mis-orders.
-        let normalize_bool = |v: &Value| -> Option<Value> {
-            match v.view() {
-                ValueView::Bool(flag) => Some(Value::int(if flag { 1 } else { 0 })),
-                _ => None,
-            }
-        };
-        let left_norm = normalize_bool(left);
-        let right_norm = normalize_bool(right);
-        let left = left_norm.as_ref().unwrap_or(left);
-        let right = right_norm.as_ref().unwrap_or(right);
-        match (left.view(), right.view()) {
-            (ValueView::Int(a), ValueView::Int(b)) => a.cmp(&b),
-            (_, _)
-                if (is_rationalish(left) || is_rationalish(right))
-                    && matches!(
-                        left.view(),
-                        ValueView::Int(_)
-                            | ValueView::BigInt(_)
-                            | ValueView::Rat(_, _)
-                            | ValueView::FatRat(_, _)
-                            | ValueView::BigRat(_, _)
-                    )
-                    && matches!(
-                        right.view(),
-                        ValueView::Int(_)
-                            | ValueView::BigInt(_)
-                            | ValueView::Rat(_, _)
-                            | ValueView::FatRat(_, _)
-                            | ValueView::BigRat(_, _)
-                    ) =>
-            {
-                runtime::to_big_rat_parts(left)
-                    .zip(runtime::to_big_rat_parts(right))
-                    .and_then(|(a, b)| runtime::compare_big_rat_parts(a, b))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            }
-            (ValueView::Num(a), ValueView::Num(b)) => {
-                a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
-            }
-            // Big integers compare exactly; the f64 fallback below would
-            // collapse neighbours beyond 2**53 into `Same`.
-            (ValueView::BigInt(a), ValueView::BigInt(b)) => a.as_ref().cmp(b.as_ref()),
-            (ValueView::BigInt(a), ValueView::Int(b)) => {
-                a.as_ref().cmp(&num_bigint::BigInt::from(b))
-            }
-            (ValueView::Int(a), ValueView::BigInt(b)) => {
-                num_bigint::BigInt::from(a).cmp(b.as_ref())
-            }
-            (ValueView::Int(a), ValueView::Num(b)) => (a as f64)
-                .partial_cmp(&b)
-                .unwrap_or(std::cmp::Ordering::Equal),
-            (ValueView::Num(a), ValueView::Int(b)) => a
-                .partial_cmp(&(b as f64))
-                .unwrap_or(std::cmp::Ordering::Equal),
-            (
-                ValueView::Instance {
-                    attributes: left_attrs,
-                    ..
-                },
-                ValueView::Instance {
-                    attributes: right_attrs,
-                    ..
-                },
-            ) if left_attrs.contains_key("year")
-                && left_attrs.contains_key("month")
-                && left_attrs.contains_key("day")
-                && left_attrs.contains_key("hour")
-                && left_attrs.contains_key("minute")
-                && left_attrs.contains_key("second")
-                && left_attrs.contains_key("timezone")
-                && right_attrs.contains_key("year")
-                && right_attrs.contains_key("month")
-                && right_attrs.contains_key("day")
-                && right_attrs.contains_key("hour")
-                && right_attrs.contains_key("minute")
-                && right_attrs.contains_key("second")
-                && right_attrs.contains_key("timezone") =>
-            {
-                let (ly, lm, ld, lh, lmin, ls, ltz) =
-                    crate::builtins::methods_0arg::temporal::datetime_attrs(&(left_attrs).as_map());
-                let (ry, rm, rd, rh, rmin, rs, rtz) =
-                    crate::builtins::methods_0arg::temporal::datetime_attrs(
-                        &(right_attrs).as_map(),
-                    );
-                let left_instant =
-                    crate::builtins::methods_0arg::temporal::datetime_to_instant_leap_aware(
-                        ly, lm, ld, lh, lmin, ls, ltz,
-                    );
-                let right_instant =
-                    crate::builtins::methods_0arg::temporal::datetime_to_instant_leap_aware(
-                        ry, rm, rd, rh, rmin, rs, rtz,
-                    );
-                left_instant
-                    .partial_cmp(&right_instant)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            }
-            (_, _)
-                if matches!(
-                    left.view(),
-                    ValueView::Int(_)
-                        | ValueView::BigInt(_)
-                        | ValueView::Num(_)
-                        | ValueView::Rat(_, _)
-                        | ValueView::FatRat(_, _)
-                        | ValueView::BigRat(_, _)
-                ) && matches!(
-                    right.view(),
-                    ValueView::Int(_)
-                        | ValueView::BigInt(_)
-                        | ValueView::Num(_)
-                        | ValueView::Rat(_, _)
-                        | ValueView::FatRat(_, _)
-                        | ValueView::BigRat(_, _)
-                ) =>
-            {
-                value_to_f64(left)
-                    .partial_cmp(&value_to_f64(right))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            }
-            // Complex cmp: compare real parts first, then imaginary parts
-            // NaN sorts as Greater (More) in Raku
-            (ValueView::Complex(ar, ai), ValueView::Complex(br, bi)) => {
-                if ar.is_nan() || ai.is_nan() {
-                    return std::cmp::Ordering::Greater;
-                }
-                match ar.partial_cmp(&br).unwrap_or(std::cmp::Ordering::Greater) {
-                    std::cmp::Ordering::Equal => {
-                        ai.partial_cmp(&bi).unwrap_or(std::cmp::Ordering::Greater)
-                    }
-                    ord => ord,
-                }
-            }
-            // Complex vs Real: treat Real as Complex with im=0. Anything else
-            // (a Str, say) falls to the Stringy comparison below, like Rakudo's
-            // `infix:<cmp>(\a, \b)` candidate: `"0+NaNi" cmp 0i` is More.
-            (ValueView::Complex(ar, ai), _) if is_real_value(right) => {
-                if ar.is_nan() || ai.is_nan() {
-                    return std::cmp::Ordering::Greater;
-                }
-                let br = value_to_f64(right);
-                match ar.partial_cmp(&br).unwrap_or(std::cmp::Ordering::Greater) {
-                    std::cmp::Ordering::Equal => {
-                        ai.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Greater)
-                    }
-                    ord => ord,
-                }
-            }
-            (_, ValueView::Complex(br, bi)) if is_real_value(left) => {
-                if br.is_nan() || bi.is_nan() {
-                    return std::cmp::Ordering::Greater;
-                }
-                let ar = value_to_f64(left);
-                match ar.partial_cmp(&br).unwrap_or(std::cmp::Ordering::Greater) {
-                    std::cmp::Ordering::Equal => 0.0f64
-                        .partial_cmp(&bi)
-                        .unwrap_or(std::cmp::Ordering::Greater),
-                    ord => ord,
-                }
-            }
-            (
-                ValueView::Version {
-                    parts: ap,
-                    plus: apl,
-                    minus: ami,
-                    ..
-                },
-                ValueView::Version {
-                    parts: bp,
-                    plus: bpl,
-                    minus: bmi,
-                    ..
-                },
-            ) => runtime::version_cmp(ap, apl, ami, bp, bpl, bmi),
-            // Enum values: compare by their integer value
-            (ValueView::Enum { value: av, .. }, ValueView::Enum { value: bv, .. }) => {
-                av.as_i64().cmp(&bv.as_i64())
-            }
-            // Range cmp Range (both must be ranges; Range vs List handled below)
-            (_, _) if is_range_value(left) && is_range_value(right) => range_cmp(left, right),
-            // Real cmp Range (where Real is not a list/range)
-            (_, _)
-                if is_range_value(right)
-                    && !is_range_value(left)
-                    && get_list_elements(left).is_none() =>
-            {
-                let as_range = Value::generic_range(left.clone(), left.clone(), false, false);
-                range_cmp(&as_range, right)
-            }
-            // Range cmp Real (where Real is not a list/range)
-            (_, _)
-                if is_range_value(left)
-                    && !is_range_value(right)
-                    && get_list_elements(right).is_none() =>
-            {
-                let as_range = Value::generic_range(right.clone(), right.clone(), false, false);
-                range_cmp(left, &as_range)
-            }
-            // List/Array cmp (including Range vs List: expand range to list)
-            (_, _)
-                if get_list_elements(left).is_some()
-                    || get_list_elements(right).is_some()
-                    || is_range_value(left)
-                    || is_range_value(right) =>
-            {
-                let l_vec;
-                let l_elems: &[Value] = if let Some(elems) = get_list_elements(left) {
-                    elems
-                } else if is_range_value(left) {
-                    l_vec = expand_range_to_list(left);
-                    &l_vec
-                } else {
-                    l_vec = vec![left.clone()];
-                    &l_vec
-                };
-                let r_vec;
-                let r_elems: &[Value] = if let Some(elems) = get_list_elements(right) {
-                    elems
-                } else if is_range_value(right) {
-                    r_vec = expand_range_to_list(right);
-                    &r_vec
-                } else {
-                    r_vec = vec![right.clone()];
-                    &r_vec
-                };
-                for (le, re) in l_elems.iter().zip(r_elems.iter()) {
-                    let ord = cmp_values(le, re);
-                    if ord != std::cmp::Ordering::Equal {
-                        return ord;
-                    }
-                }
-                l_elems.len().cmp(&r_elems.len())
-            }
-            // Str cmp Str lands here.
-            // Cost: O(p), p = common prefix (plain Str operands are borrowed).
-            _ => left.string_value_cow().cmp(&right.string_value_cow()),
-        }
-    }
-
     /// The full `infix:<<=>>>` semantics, shared so the routine form
     /// (`&infix:<<=>>>($a, $b)`, reached by the real `Test.rakumod`'s
     /// `cmp-ok`) behaves identically to the `$a <=> $b` operator form — see
@@ -440,7 +159,7 @@ impl Interpreter {
             // Complex <=> Real: check $*TOLERANCE for imaginary part
             let l = vm.coerce_complex_to_real_if_tolerant(&l)?;
             let r = vm.coerce_complex_to_real_if_tolerant(&r)?;
-            let ord = Self::numeric_spaceship_ordering(&l, &r)?;
+            let ord = crate::vm::vm_comparison_ops::numeric_spaceship_ordering(&l, &r)?;
             Ok(runtime::make_order(ord))
         })
     }
@@ -486,19 +205,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Whether `v` is an `is Range` instance (not a native `Range` variant —
-    /// callers check that separately). Used to decide whether `cmp` needs the
-    /// dispatch-based structural path in [`Self::instance_range_cmp`] at all.
-    /// `v` is descalarized first: a scalar-assigned range/instance
-    /// (`my $r = 3..6`) is itemized into a `Scalar` container to survive list
-    /// context, which is transparent to `cmp` the same way it is to method
-    /// dispatch.
-    fn is_range_mro_instance(&mut self, v: &Value) -> bool {
-        let v = v.descalarize();
-        matches!(v.view(), ValueView::Instance { class_name, .. }
-            if self.class_mro(&class_name.resolve()).iter().any(|s| *s == crate::sym!("Range")))
-    }
-
     /// `(min, max, excludes-min, excludes-max)` for a range-like value: a
     /// native `Range` variant is read directly (no dispatch); an `is Range`
     /// instance is read via `min`/`max`/`excludes-min`/`excludes-max` method
@@ -517,6 +223,7 @@ impl Interpreter {
             return Ok(None);
         };
         if !self
+            .types
             .class_mro(&class_name.resolve())
             .iter()
             .any(|s| *s == crate::sym!("Range"))
@@ -548,7 +255,7 @@ impl Interpreter {
         left: &Value,
         right: &Value,
     ) -> Result<Option<std::cmp::Ordering>, RuntimeError> {
-        if !self.is_range_mro_instance(left) && !self.is_range_mro_instance(right) {
+        if !self.types.is_range_mro_instance(left) && !self.types.is_range_mro_instance(right) {
             return Ok(None);
         }
         let l = self.range_parts_via_dispatch(left)?;
@@ -617,7 +324,7 @@ impl Interpreter {
         let (left, right) = self
             .coerce_numeric_bridge_pair(left, right)
             .unwrap_or((fallback_left, fallback_right));
-        let ord = Self::spaceship_ordering(&left, &right);
+        let ord = spaceship_ordering(&left, &right);
         Ok(runtime::make_order(ord))
     }
 
@@ -747,20 +454,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// The `.WHAT`-flavoured type tag of a *genuinely lazy* iterable (one that
-    /// `eqv` cannot compare without iterating forever), or `None` when the value
-    /// is not lazy. The tag follows `.WHAT`: a bare lazy `Seq` is `Seq`, a
-    /// `.List`-coerced one is `List`, a lazy-tailed `Array` is `Array`.
-    fn lazy_eqv_type(v: &Value) -> Option<&'static str> {
-        match v.view() {
-            ValueView::LazyList(ll) if ll.eqv_would_hang() => {
-                Some(if ll.in_list_context() { "List" } else { "Seq" })
-            }
-            ValueView::Array(_, kind) if kind.is_lazy() => Some("Array"),
-            _ => None,
-        }
-    }
-
     /// `Value::eqv` is a pure, interpreter-free comparison (see the
     /// `resolve_proxies_in_value` comment below for the general shape of
     /// this problem): it reads a `ValueView::Seq` body's elements directly
@@ -873,7 +566,7 @@ impl Interpreter {
         // and so is a lazy operand against a non-lazy one: Rakudo's `eqv`
         // compares `.is-lazy` before any element, and an infinite list cannot
         // be forced to compare its elements anyway (#10846).
-        match (Self::lazy_eqv_type(&left), Self::lazy_eqv_type(&right)) {
+        match (lazy_eqv_type(&left), lazy_eqv_type(&right)) {
             (Some(a), Some(b)) if a == b => return Err(RuntimeError::cannot_lazy("eqv")),
             (Some(_), Some(_)) => return Ok(Value::FALSE),
             (Some(_), None) | (None, Some(_)) => return Ok(Value::FALSE),
@@ -1000,6 +693,295 @@ impl Interpreter {
     }
 }
 
+// Cost: O(1), one laziness flag read for a Seq or lazy list.
+fn lazy_compare_placeholder(value: &Value) -> bool {
+    match value.view() {
+        ValueView::LazyList(list) => list.is_genuinely_lazy(),
+        ValueView::Seq(body) => body.is_lazy(),
+        _ => false,
+    }
+}
+
+/// `utf8` and `utf16` are the Blob types with a working `.Str` (they
+/// decode), so a string comparison against one compares the decoded text
+/// in rakudo:
+/// `"bumble".encode eq "bumble"` is True. Undecodable bytes fall through to
+/// the byte-wise Buf comparison rather than erroring. Only the comparators
+/// do this — infix `~` concatenates two Blobs into a Blob, so
+/// `coerce_stringy_operand` itself must leave a utf8 alone.
+fn decode_utf8_compare_operand(v: Value) -> Value {
+    if let Some(Ok(decoded)) = crate::builtins::decode_encoded_string(&v) {
+        return decoded;
+    }
+    v
+}
+
+fn buf_cmp_bytes(l: &Value, r: &Value) -> std::cmp::Ordering {
+    let lb = crate::runtime::Interpreter::extract_buf_bytes(l);
+    let rb = crate::runtime::Interpreter::extract_buf_bytes(r);
+    lb.cmp(&rb)
+}
+
+pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Ordering {
+    // Unwrap Mixin for comparison
+    let left = match left.view() {
+        ValueView::Mixin(inner, _) => inner.as_ref(),
+        _ => left,
+    };
+    let right = match right.view() {
+        ValueView::Mixin(inner, _) => inner.as_ref(),
+        _ => right,
+    };
+    // A Bool numifies (False → 0, True → 1) in ordered comparison, so
+    // `0 cmp False` / `0 <=> False` / `False before 0` all treat it as its
+    // Int value, matching Rakudo. Without this it hits the string-comparison
+    // fallback below ("0" vs "False") and mis-orders.
+    let normalize_bool = |v: &Value| -> Option<Value> {
+        match v.view() {
+            ValueView::Bool(flag) => Some(Value::int(if flag { 1 } else { 0 })),
+            _ => None,
+        }
+    };
+    let left_norm = normalize_bool(left);
+    let right_norm = normalize_bool(right);
+    let left = left_norm.as_ref().unwrap_or(left);
+    let right = right_norm.as_ref().unwrap_or(right);
+    match (left.view(), right.view()) {
+        (ValueView::Int(a), ValueView::Int(b)) => a.cmp(&b),
+        (_, _)
+            if (is_rationalish(left) || is_rationalish(right))
+                && matches!(
+                    left.view(),
+                    ValueView::Int(_)
+                        | ValueView::BigInt(_)
+                        | ValueView::Rat(_, _)
+                        | ValueView::FatRat(_, _)
+                        | ValueView::BigRat(_, _)
+                )
+                && matches!(
+                    right.view(),
+                    ValueView::Int(_)
+                        | ValueView::BigInt(_)
+                        | ValueView::Rat(_, _)
+                        | ValueView::FatRat(_, _)
+                        | ValueView::BigRat(_, _)
+                ) =>
+        {
+            runtime::to_big_rat_parts(left)
+                .zip(runtime::to_big_rat_parts(right))
+                .and_then(|(a, b)| runtime::compare_big_rat_parts(a, b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }
+        (ValueView::Num(a), ValueView::Num(b)) => {
+            a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
+        }
+        // Big integers compare exactly; the f64 fallback below would
+        // collapse neighbours beyond 2**53 into `Same`.
+        (ValueView::BigInt(a), ValueView::BigInt(b)) => a.as_ref().cmp(b.as_ref()),
+        (ValueView::BigInt(a), ValueView::Int(b)) => a.as_ref().cmp(&num_bigint::BigInt::from(b)),
+        (ValueView::Int(a), ValueView::BigInt(b)) => num_bigint::BigInt::from(a).cmp(b.as_ref()),
+        (ValueView::Int(a), ValueView::Num(b)) => (a as f64)
+            .partial_cmp(&b)
+            .unwrap_or(std::cmp::Ordering::Equal),
+        (ValueView::Num(a), ValueView::Int(b)) => a
+            .partial_cmp(&(b as f64))
+            .unwrap_or(std::cmp::Ordering::Equal),
+        (
+            ValueView::Instance {
+                attributes: left_attrs,
+                ..
+            },
+            ValueView::Instance {
+                attributes: right_attrs,
+                ..
+            },
+        ) if left_attrs.contains_key("year")
+            && left_attrs.contains_key("month")
+            && left_attrs.contains_key("day")
+            && left_attrs.contains_key("hour")
+            && left_attrs.contains_key("minute")
+            && left_attrs.contains_key("second")
+            && left_attrs.contains_key("timezone")
+            && right_attrs.contains_key("year")
+            && right_attrs.contains_key("month")
+            && right_attrs.contains_key("day")
+            && right_attrs.contains_key("hour")
+            && right_attrs.contains_key("minute")
+            && right_attrs.contains_key("second")
+            && right_attrs.contains_key("timezone") =>
+        {
+            let (ly, lm, ld, lh, lmin, ls, ltz) =
+                crate::builtins::methods_0arg::temporal::datetime_attrs(&(left_attrs).as_map());
+            let (ry, rm, rd, rh, rmin, rs, rtz) =
+                crate::builtins::methods_0arg::temporal::datetime_attrs(&(right_attrs).as_map());
+            let left_instant =
+                crate::builtins::methods_0arg::temporal::datetime_to_instant_leap_aware(
+                    ly, lm, ld, lh, lmin, ls, ltz,
+                );
+            let right_instant =
+                crate::builtins::methods_0arg::temporal::datetime_to_instant_leap_aware(
+                    ry, rm, rd, rh, rmin, rs, rtz,
+                );
+            left_instant
+                .partial_cmp(&right_instant)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }
+        (_, _)
+            if matches!(
+                left.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Rat(_, _)
+                    | ValueView::FatRat(_, _)
+                    | ValueView::BigRat(_, _)
+            ) && matches!(
+                right.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Rat(_, _)
+                    | ValueView::FatRat(_, _)
+                    | ValueView::BigRat(_, _)
+            ) =>
+        {
+            value_to_f64(left)
+                .partial_cmp(&value_to_f64(right))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }
+        // Complex cmp: compare real parts first, then imaginary parts
+        // NaN sorts as Greater (More) in Raku
+        (ValueView::Complex(ar, ai), ValueView::Complex(br, bi)) => {
+            if ar.is_nan() || ai.is_nan() {
+                return std::cmp::Ordering::Greater;
+            }
+            match ar.partial_cmp(&br).unwrap_or(std::cmp::Ordering::Greater) {
+                std::cmp::Ordering::Equal => {
+                    ai.partial_cmp(&bi).unwrap_or(std::cmp::Ordering::Greater)
+                }
+                ord => ord,
+            }
+        }
+        // Complex vs Real: treat Real as Complex with im=0. Anything else
+        // (a Str, say) falls to the Stringy comparison below, like Rakudo's
+        // `infix:<cmp>(\a, \b)` candidate: `"0+NaNi" cmp 0i` is More.
+        (ValueView::Complex(ar, ai), _) if is_real_value(right) => {
+            if ar.is_nan() || ai.is_nan() {
+                return std::cmp::Ordering::Greater;
+            }
+            let br = value_to_f64(right);
+            match ar.partial_cmp(&br).unwrap_or(std::cmp::Ordering::Greater) {
+                std::cmp::Ordering::Equal => {
+                    ai.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Greater)
+                }
+                ord => ord,
+            }
+        }
+        (_, ValueView::Complex(br, bi)) if is_real_value(left) => {
+            if br.is_nan() || bi.is_nan() {
+                return std::cmp::Ordering::Greater;
+            }
+            let ar = value_to_f64(left);
+            match ar.partial_cmp(&br).unwrap_or(std::cmp::Ordering::Greater) {
+                std::cmp::Ordering::Equal => 0.0f64
+                    .partial_cmp(&bi)
+                    .unwrap_or(std::cmp::Ordering::Greater),
+                ord => ord,
+            }
+        }
+        (
+            ValueView::Version {
+                parts: ap,
+                plus: apl,
+                minus: ami,
+                ..
+            },
+            ValueView::Version {
+                parts: bp,
+                plus: bpl,
+                minus: bmi,
+                ..
+            },
+        ) => runtime::version_cmp(ap, apl, ami, bp, bpl, bmi),
+        // Enum values: compare by their integer value
+        (ValueView::Enum { value: av, .. }, ValueView::Enum { value: bv, .. }) => {
+            av.as_i64().cmp(&bv.as_i64())
+        }
+        // Range cmp Range (both must be ranges; Range vs List handled below)
+        (_, _) if is_range_value(left) && is_range_value(right) => range_cmp(left, right),
+        // Real cmp Range (where Real is not a list/range)
+        (_, _)
+            if is_range_value(right)
+                && !is_range_value(left)
+                && get_list_elements(left).is_none() =>
+        {
+            let as_range = Value::generic_range(left.clone(), left.clone(), false, false);
+            range_cmp(&as_range, right)
+        }
+        // Range cmp Real (where Real is not a list/range)
+        (_, _)
+            if is_range_value(left)
+                && !is_range_value(right)
+                && get_list_elements(right).is_none() =>
+        {
+            let as_range = Value::generic_range(right.clone(), right.clone(), false, false);
+            range_cmp(left, &as_range)
+        }
+        // List/Array cmp (including Range vs List: expand range to list)
+        (_, _)
+            if get_list_elements(left).is_some()
+                || get_list_elements(right).is_some()
+                || is_range_value(left)
+                || is_range_value(right) =>
+        {
+            let l_vec;
+            let l_elems: &[Value] = if let Some(elems) = get_list_elements(left) {
+                elems
+            } else if is_range_value(left) {
+                l_vec = expand_range_to_list(left);
+                &l_vec
+            } else {
+                l_vec = vec![left.clone()];
+                &l_vec
+            };
+            let r_vec;
+            let r_elems: &[Value] = if let Some(elems) = get_list_elements(right) {
+                elems
+            } else if is_range_value(right) {
+                r_vec = expand_range_to_list(right);
+                &r_vec
+            } else {
+                r_vec = vec![right.clone()];
+                &r_vec
+            };
+            for (le, re) in l_elems.iter().zip(r_elems.iter()) {
+                let ord = cmp_values(le, re);
+                if ord != std::cmp::Ordering::Equal {
+                    return ord;
+                }
+            }
+            l_elems.len().cmp(&r_elems.len())
+        }
+        // Str cmp Str lands here.
+        // Cost: O(p), p = common prefix (plain Str operands are borrowed).
+        _ => left.string_value_cow().cmp(&right.string_value_cow()),
+    }
+}
+
+/// The `.WHAT`-flavoured type tag of a *genuinely lazy* iterable (one that
+/// `eqv` cannot compare without iterating forever), or `None` when the value
+/// is not lazy. The tag follows `.WHAT`: a bare lazy `Seq` is `Seq`, a
+/// `.List`-coerced one is `List`, a lazy-tailed `Array` is `Array`.
+fn lazy_eqv_type(v: &Value) -> Option<&'static str> {
+    match v.view() {
+        ValueView::LazyList(ll) if ll.eqv_would_hang() => {
+            Some(if ll.in_list_context() { "List" } else { "Seq" })
+        }
+        ValueView::Array(_, kind) if kind.is_lazy() => Some("Array"),
+        _ => None,
+    }
+}
+
 /// Whether `v` is a `Real` numeric value (the operand kinds a `Complex`
 /// compares against numerically).
 fn is_real_value(v: &Value) -> bool {
@@ -1012,4 +994,19 @@ fn is_real_value(v: &Value) -> bool {
             | ValueView::FatRat(_, _)
             | ValueView::BigRat(_, _)
     )
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `v` is an `is Range` instance (not a native `Range` variant —
+    /// callers check that separately). Used to decide whether `cmp` needs the
+    /// dispatch-based structural path in [`crate::runtime::Interpreter::instance_range_cmp`] at all.
+    /// `v` is descalarized first: a scalar-assigned range/instance
+    /// (`my $r = 3..6`) is itemized into a `Scalar` container to survive list
+    /// context, which is transparent to `cmp` the same way it is to method
+    /// dispatch.
+    fn is_range_mro_instance(&mut self, v: &Value) -> bool {
+        let v = v.descalarize();
+        matches!(v.view(), ValueView::Instance { class_name, .. }
+            if self.class_mro(&class_name.resolve()).iter().any(|s| *s == crate::sym!("Range")))
+    }
 }

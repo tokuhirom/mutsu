@@ -350,7 +350,7 @@ pub(super) fn sub_value(
                 .or_else(|| crate::rakuast::declared_package_name(node))?;
             // A named subset is declared when the unit runs; the analysis needs
             // its type (and `.^refinee`) at CHECK time, as rakudo has it.
-            if !interp.registry().subsets.contains_key(&name) {
+            if !interp.types.registry().subsets.contains_key(&name) {
                 let statement =
                     crate::rakuast::as_statement(&crate::rakuast::Item::from_value(target));
                 if let Err(err) = interp.eval_rakuast_node(&statement.to_value()) {

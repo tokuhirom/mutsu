@@ -63,7 +63,7 @@ impl Interpreter {
         // differently depending on which unit is asking. The refinement must
         // refuse it for the same reason — it is not a value-dependence verdict
         // it can narrow away.
-        if self.is_unit_scoped_routine_name(name) {
+        if self.module.is_unit_scoped_routine_name(name) {
             return false;
         }
         // Tagged per entry with the registry generation, like the family gate's
@@ -102,28 +102,7 @@ impl Interpreter {
         cacheable
     }
 
-    /// Whether binding `pd` runs user code to check its constraint: a `where`
-    /// clause, or a type constraint naming a user `subset` (whose predicate
-    /// is the subset's `where`). Multi dispatch already ran exactly these
-    /// checks to pick a winner, so the binder may trust that verdict
-    /// (`CallSite::skip_constraint_recheck`, #8697 / #10986).
-    // Cost: O(1) — one registry lookup of the constraint's base name.
-    pub(crate) fn param_runs_constraint_predicate(&self, pd: &crate::ast::ParamDef) -> bool {
-        pd.where_constraint.is_some()
-            || pd
-                .type_constraint
-                .as_deref()
-                .is_some_and(|tc| self.constraint_is_user_subset(tc))
-    }
 
-    /// Whether a parameter type constraint is a plain user `subset` name,
-    /// optionally with a smiley (`P`, `P:D`). Parameterized and coercion
-    /// spellings are not: their check is more than the subset's predicate.
-    // Cost: O(1) — one registry lookup.
-    pub(crate) fn constraint_is_user_subset(&self, tc: &str) -> bool {
-        let (base, _smiley) = crate::runtime::types::strip_type_smiley(tc);
-        !base.contains(['[', '(', ' ']) && self.registry().subsets.contains_key(base)
-    }
 
     /// Whether any parameter of `def` makes the enclosing multi's winner depend
     /// on something other than the `(type, definedness)` pair the resolve caches
@@ -199,7 +178,7 @@ impl Interpreter {
         let mut max = 0usize;
         let mut variadic = false;
         for pd in &positional_params {
-            if Self::param_is_variadic_slot(pd) {
+            if param_is_variadic_slot(pd) {
                 variadic = true;
                 continue;
             }
@@ -225,7 +204,7 @@ impl Interpreter {
             let Some(arg) = positional_args.get(slot) else {
                 break;
             };
-            if Self::param_is_variadic_slot(pd) {
+            if param_is_variadic_slot(pd) {
                 break;
             }
             // A `::T` capture is *bound* before the nominal check at the same
@@ -233,7 +212,7 @@ impl Interpreter {
             if pd.type_capture.is_some() {
                 break;
             }
-            if let Some(base) = self.param_nominal_base(pd) {
+            if let Some(base) = self.types.param_nominal_base(pd) {
                 let arg = unwrap_varref_value((*arg).clone()).deref_container();
                 if !self.type_matches_value(&base, &arg) {
                     return true;
@@ -250,12 +229,57 @@ impl Interpreter {
         false
     }
 
-    /// A positional slot that absorbs an unbounded number of arguments.
-    fn param_is_variadic_slot(pd: &ParamDef) -> bool {
-        pd.is_variadic()
-            || pd.name == "_capture"
-            || (pd.slurpy && pd.sigilless)
-            || pd.is_capture_subsignature()
+
+
+
+    /// Whether checking `pd` against an argument can run user code — a `where`
+    /// clause, a subset predicate, a coercion, a sub-/code-signature match, or
+    /// the evaluation of a default for an unsupplied optional.
+    fn param_check_runs_user_code(&self, pd: &ParamDef) -> bool {
+        if pd.where_constraint.is_some()
+            || pd.sub_signature.is_some()
+            || pd.outer_sub_signature.is_some()
+            || pd.code_signature.is_some()
+            || pd.default.is_some()
+        {
+            return true;
+        }
+        pd.type_constraint
+            .as_deref()
+            .is_some_and(|tc| self.type_constraint_is_value_dependent(tc))
+    }
+}
+
+/// A positional slot that absorbs an unbounded number of arguments.
+fn param_is_variadic_slot(pd: &ParamDef) -> bool {
+    pd.is_variadic()
+        || pd.name == "_capture"
+        || (pd.slurpy && pd.sigilless)
+        || pd.is_capture_subsignature()
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether binding `pd` runs user code to check its constraint: a `where`
+    /// clause, or a type constraint naming a user `subset` (whose predicate
+    /// is the subset's `where`). Multi dispatch already ran exactly these
+    /// checks to pick a winner, so the binder may trust that verdict
+    /// (`CallSite::skip_constraint_recheck`, #8697 / #10986).
+    // Cost: O(1) — one registry lookup of the constraint's base name.
+    pub(crate) fn param_runs_constraint_predicate(&self, pd: &crate::ast::ParamDef) -> bool {
+        pd.where_constraint.is_some()
+            || pd
+                .type_constraint
+                .as_deref()
+                .is_some_and(|tc| self.constraint_is_user_subset(tc))
+    }
+
+    /// Whether a parameter type constraint is a plain user `subset` name,
+    /// optionally with a smiley (`P`, `P:D`). Parameterized and coercion
+    /// spellings are not: their check is more than the subset's predicate.
+    // Cost: O(1) — one registry lookup.
+    pub(crate) fn constraint_is_user_subset(&self, tc: &str) -> bool {
+        let (base, _smiley) = crate::runtime::types::strip_type_smiley(tc);
+        !base.contains(['[', '(', ' ']) && self.registry().subsets.contains_key(base)
     }
 
     /// The declared nominal type an argument in `pd`'s slot must conform to,
@@ -339,22 +363,5 @@ impl Interpreter {
             || self.registry().classes.contains_key(root)
             || self.registry().enum_types.contains_key(root)
             || self.is_role_type_name(root)
-    }
-
-    /// Whether checking `pd` against an argument can run user code — a `where`
-    /// clause, a subset predicate, a coercion, a sub-/code-signature match, or
-    /// the evaluation of a default for an unsupplied optional.
-    fn param_check_runs_user_code(&self, pd: &ParamDef) -> bool {
-        if pd.where_constraint.is_some()
-            || pd.sub_signature.is_some()
-            || pd.outer_sub_signature.is_some()
-            || pd.code_signature.is_some()
-            || pd.default.is_some()
-        {
-            return true;
-        }
-        pd.type_constraint
-            .as_deref()
-            .is_some_and(|tc| self.type_constraint_is_value_dependent(tc))
     }
 }

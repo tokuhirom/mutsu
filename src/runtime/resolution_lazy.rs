@@ -133,11 +133,11 @@ impl Interpreter {
         self.push_block_scope_depth();
         // The body's `samewith` names the routine the gather was WRITTEN in —
         // see `push_captured_samewith_context`.
-        let pushed_samewith = self.push_captured_samewith_context(&list.env);
+        let pushed_samewith = self.dispatch.push_captured_samewith_context(&list.env);
         // A lazy gather body runs in its own captured env, not the forcing
         // frame's, so it blocks the inline CATCH chain (ADR-0072).
         let run_res = self.with_catch_marker(|this| this.run_gather_body(list));
-        self.pop_captured_samewith_context(pushed_samewith);
+        self.dispatch.pop_captured_samewith_context(pushed_samewith);
         self.pop_block_scope_depth();
         let items = self.async_state.gather_items.pop().unwrap_or_default();
         self.async_state.gather_take_limits.pop();
@@ -177,7 +177,7 @@ impl Interpreter {
         self.async_state.gather_take_limits.push(Some(needed_len));
         self.async_state.gather_suspend_pending = false;
         // See `push_captured_samewith_context`.
-        let pushed_samewith = self.push_captured_samewith_context(&list.env);
+        let pushed_samewith = self.dispatch.push_captured_samewith_context(&list.env);
         // See `force_lazy_list_bridge`: restore the package the gather was
         // WRITTEN in for a bare call in the body.
         let gather_scope = self.enter_gather_scope(list);
@@ -185,7 +185,7 @@ impl Interpreter {
         // frame's, so it blocks the inline CATCH chain (ADR-0072).
         let run_res = self.with_catch_marker(|this| this.run_gather_body(list));
         self.leave_gather_scope(gather_scope);
-        self.pop_captured_samewith_context(pushed_samewith);
+        self.dispatch.pop_captured_samewith_context(pushed_samewith);
         // Clear the deferred-suspension flag on exit — see the matching clear
         // in force_lazy_list_vm_n_inner.
         self.async_state.gather_suspend_pending = false;

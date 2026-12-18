@@ -36,7 +36,7 @@ impl Interpreter {
                 );
                 // Copy-on-write snapshot: the classes this declaration adds are
                 // the keys missing from it if the declaration dies.
-                let classes_before = self.registry().classes.clone();
+                let classes_before = self.types.registry().classes.clone();
                 match self.exec_register_class_op(code, plan_idx, compiled_fns) {
                     Ok(()) => {
                         // A lexical (`my`) class is not in GLOBAL: no session
@@ -139,7 +139,8 @@ impl Interpreter {
             // Store language revision metadata from the version captured at parse time
             if !name.resolve().is_empty() {
                 let key = self.enum_registry_key(&name.resolve());
-                self.store_language_revision_from_version(&key, language_version);
+                self.types
+                    .store_language_revision_from_version(&key, language_version);
             }
             // Push the enum's Map value. In expression position — `my $e = enum Foo
             // <a b c>` or a bare `enum <a b c>` — this Map is the declaration's value;
@@ -217,7 +218,7 @@ impl Interpreter {
         // roast whitelist subset (5 mismatches): every mismatch was exactly that
         // no-op shape. See the box's progress notes in
         // `docs/adr/0019-compiled-declarations-and-unified-method-dispatch.md`.
-        let f5_gen_before = self.registry().method_generation;
+        let f5_gen_before = self.types.registry().method_generation;
         if let Some(crate::opcode::CompiledClassDeclPlan {
             name,
             name_is_prequalified,
@@ -274,7 +275,7 @@ impl Interpreter {
                 // declaration a nested `Foo::Foo`, as does a declared
                 // `module`/`package` of that name (`module Dn { class Dn {} }`
                 // declares `Dn::Dn`, #22311).
-                || (resolved_name == current_package && !self.is_known_package(current_package))
+                || (resolved_name == current_package && !self.types.is_known_package(current_package))
             {
                 resolved_name.clone()
             } else {
@@ -298,7 +299,7 @@ impl Interpreter {
                     .dispatch
                     .parse_composed_packages
                     .contains(&qualified_sym)
-                && self.has_class(&qualified_name);
+                && self.types.has_class(&qualified_name);
             // A body with a run-time part (`my $count = 10`, whose static half
             // the compose declared) keeps the type and runs that part where
             // the declaration stands, as a re-entered site does (#18070). A
@@ -323,7 +324,7 @@ impl Interpreter {
                     method_outer_lexical_slots,
                 ) || adopted
                 {
-                    self.registry_mut().bump_method_generation();
+                    self.types.registry_mut().bump_method_generation();
                 }
                 self.capture_declared_token_envs(code, &qualified_name, method_outer_lexical_slots);
                 self.types.last_registered_class_key = Some(qualified_name);
@@ -349,7 +350,7 @@ impl Interpreter {
             if custom_traits
                 .iter()
                 .any(|(t, _)| t == crate::runtime::PRELUDE_SUB_TRAIT)
-                && self.prelude_stand_in_is_shadowed(&qualified_name)
+                && self.types.prelude_stand_in_is_shadowed(&qualified_name)
             {
                 self.types.last_registered_class_key = Some(qualified_name);
                 return Ok(());
@@ -359,9 +360,10 @@ impl Interpreter {
             if !*is_lexical
                 && resolved_is_qualified
                 && qualified_name != resolved_name
-                && self.has_class(&resolved_name)
+                && self.types.has_class(&resolved_name)
             {
-                self.registry_mut()
+                self.types
+                    .registry_mut()
                     .compound_name_overrides
                     .insert(resolved_name.clone(), qualified_name.clone());
             }
@@ -405,7 +407,7 @@ impl Interpreter {
             // (since a plain `class` never mangles), leaving the stub's
             // `Foo\u{0}<decl-id>` entry permanently registered as a stub —
             // "packages were stubbed but not defined" at program exit.
-            let storage_name = match self.lexical_class_pending_stub(&qualified_name) {
+            let storage_name = match self.types.lexical_class_pending_stub(&qualified_name) {
                 Some(pending_storage) => pending_storage,
                 // A `my class F { }` completes a package-scoped stub
                 // `class F { ... }` of the same package: rakudo finds the stub
@@ -413,7 +415,7 @@ impl Interpreter {
                 // too) and the definition is that type (Build::Graph, #21778).
                 None if *is_lexical
                     && !*is_stub
-                    && self.registry().class_stubs.contains(&qualified_name) =>
+                    && self.types.registry().class_stubs.contains(&qualified_name) =>
                 {
                     qualified_name.clone()
                 }
@@ -634,32 +636,36 @@ impl Interpreter {
                 if repr_name == "CUnion" {
                     self.register_cunion_class(&storage_name);
                 } else if repr_name == "CStruct" {
-                    self.register_cstruct_class(&storage_name);
+                    self.types.register_cstruct_class(&storage_name);
                 } else if repr_name == "CPPStruct" {
-                    self.register_cppstruct_class(&storage_name);
+                    self.types.register_cppstruct_class(&storage_name);
                 } else if repr_name == "CPointer" {
-                    self.register_cpointer_class(&storage_name);
+                    self.types.register_cpointer_class(&storage_name);
                 } else if repr_name == "CArray" {
-                    self.register_carray_class(&storage_name);
+                    self.types.register_carray_class(&storage_name);
                 } else if repr_name == "Uninstantiable" {
-                    self.registry_mut()
+                    self.types
+                        .registry_mut()
                         .uninstantiable_classes
                         .insert(storage_name.to_string());
                 } else if repr_name == "NativeCall" {
-                    self.register_nativecall_class(&storage_name);
+                    self.types.register_nativecall_class(&storage_name);
                 } else if repr_name == "CStr" {
-                    self.registry_mut()
+                    self.types
+                        .registry_mut()
                         .cstr_classes
                         .insert(storage_name.to_string());
                 } else if let Some(repr) = ["ConcBlockingQueue", "AsyncTask"]
                     .into_iter()
                     .find(|r| *r == repr_name)
                 {
-                    self.registry_mut()
+                    self.types
+                        .registry_mut()
                         .async_repr_classes
                         .insert(storage_name.to_string(), repr);
                 } else if repr_name == "VMArray" || repr_name == "VMHash" {
-                    self.register_vm_storage_class(&storage_name, repr_name == "VMHash");
+                    self.types
+                        .register_vm_storage_class(&storage_name, repr_name == "VMHash");
                 }
             }
             // TODO: Detect redeclaration of package-scoped classes across
@@ -681,6 +687,7 @@ impl Interpreter {
             let traits_ran_in_shell = !is_hoisted_shell
                 && *decl_id != 0
                 && self
+                    .types
                     .registry()
                     .nested_shell_traits_applied
                     .contains(decl_id);
@@ -786,20 +793,20 @@ impl Interpreter {
                     .dispatch
                     .parse_composed_packages
                     .contains(&Symbol::intern(&storage_name))
-                && self.has_class(&storage_name);
+                && self.types.has_class(&storage_name);
             if parse_composed && !is_hoisted_shell {
                 self.dispatch
                     .parse_composed_packages
                     .remove(&Symbol::intern(&storage_name));
                 if self.adopt_unit_compiled_methods(&storage_name, method_decls, compiled_fns) {
-                    self.registry_mut().bump_method_generation();
+                    self.types.registry_mut().bump_method_generation();
                 }
             }
             let reuse_site = parse_composed
                 || body_runs
                 || site_stamp
                     .as_ref()
-                    .is_some_and(|stamp| self.class_site_is_registered(&storage_name, stamp));
+                    .is_some_and(|stamp| self.types.class_site_is_registered(&storage_name, stamp));
             let modifiers = crate::runtime::ClassDeclModifiers {
                 class_is_rw: *class_is_rw,
                 is_hidden: *is_hidden,
@@ -839,7 +846,7 @@ impl Interpreter {
                             compiled_fns,
                         )
                     {
-                        self.registry_mut().bump_method_generation();
+                        self.types.registry_mut().bump_method_generation();
                     }
                     self.reenter_class_decl(&storage_name, modifiers)?;
                 }
@@ -848,7 +855,10 @@ impl Interpreter {
                 self.register_class_decl(&storage_name, &mapped_parents, modifiers)
                     .inspect_err(|_| {
                         if declare_how_installed {
-                            self.registry_mut().class_how_values.remove(&storage_name);
+                            self.types
+                                .registry_mut()
+                                .class_how_values
+                                .remove(&storage_name);
                         }
                     })?
             };
@@ -858,7 +868,7 @@ impl Interpreter {
             // augmented candidates (#16314).
             if !is_hoisted_shell && !reuse_site {
                 let class_sym = crate::symbol::Symbol::intern(&storage_name);
-                let mut reg = self.registry_mut();
+                let mut reg = self.types.registry_mut();
                 if !reg.frozen_dispatchers.is_empty() {
                     reg.frozen_dispatchers
                         .retain(|(class, _), _| *class != class_sym);
@@ -877,7 +887,7 @@ impl Interpreter {
             // -- does not affect the eager `invalidate_method_dispatch_caches()`
             // call above.
             if !reuse_site {
-                let f5_gen_after = self.registry().method_generation;
+                let f5_gen_after = self.types.registry().method_generation;
                 crate::vm::vm_stats::record_class_reg_gen_shadow_check(
                     f5_gen_after != f5_gen_before,
                     || format!("class={qualified_name} is_stub={is_stub}"),
@@ -885,7 +895,10 @@ impl Interpreter {
             }
             // Check for assignment to native read-only params before
             // compiling (X::Assignment::RO::Comp).
-            if let Some(err) = self.check_class_native_readonly_param_errors(&storage_name) {
+            if let Some(err) = self
+                .types
+                .check_class_native_readonly_param_errors(&storage_name)
+            {
                 return Err(err);
             }
             // Compile method bodies to bytecode for the fast path.
@@ -928,10 +941,10 @@ impl Interpreter {
                     // capture, which a full registration would have dropped
                     // with its generation bump.
                     if recaptured {
-                        self.registry_mut().bump_method_generation();
+                        self.types.registry_mut().bump_method_generation();
                     }
                 } else if let Some(stamp) = site_stamp {
-                    self.stamp_class_site(&storage_name, stamp);
+                    self.types.stamp_class_site(&storage_name, stamp);
                 }
             }
             // Register the class name in the lexical env so that
@@ -1028,7 +1041,7 @@ impl Interpreter {
             let in_parent_method =
                 qualified_parent.is_some_and(|parent| self.running_method_of(parent));
             let parent_is_class = qualified_parent
-                .is_some_and(|parent| self.has_class(parent.as_str()) && !in_parent_method);
+                .is_some_and(|parent| self.types.has_class(parent.as_str()) && !in_parent_method);
             if qualified_name != resolved_name && !resolved_is_qualified && in_parent_method {
                 self.env_mut().insert(
                     resolved_name.clone(),
@@ -1048,7 +1061,7 @@ impl Interpreter {
                 && !parent_is_class
                 && !in_parent_method
                 && qualified_parent == Some(current_package_sym)
-                && !self.is_role(current_package_sym.as_str())
+                && !self.types.is_role(current_package_sym.as_str())
             {
                 self.env_mut().insert(
                     resolved_name.clone(),
@@ -1084,7 +1097,7 @@ impl Interpreter {
             // suppressed: a role body is not a package boundary that hides an
             // outer same-named type from the rest of the file.
             let parent_is_role =
-                qualified_parent.is_some_and(|parent| self.is_role(parent.as_str()));
+                qualified_parent.is_some_and(|parent| self.types.is_role(parent.as_str()));
             if qualified_name != resolved_name && !resolved_is_qualified && parent_is_role {
                 self.types.register_class_scoped_short_name(&resolved_name);
             }
@@ -1163,11 +1176,13 @@ impl Interpreter {
                 // Also mark as my-scoped so it's excluded from the parent package stash
                 self.types.mark_my_scoped_package_item(storage_name.clone());
                 if crate::qualified::is_qualified(Symbol::intern(&resolved_name)) {
-                    self.mark_namespaced_lexical_type(qualified_name.clone());
+                    self.types
+                        .mark_namespaced_lexical_type(qualified_name.clone());
                 }
             }
             // Store language revision metadata from the version captured at parse time
-            self.store_language_revision_from_version(&storage_name, language_version);
+            self.types
+                .store_language_revision_from_version(&storage_name, language_version);
 
             // The HOW instance was installed before the class body so body
             // traits could dispatch through it.  Drive the user protocol only
@@ -1186,7 +1201,8 @@ impl Interpreter {
                 // again), so a HOW accumulating state in `compose` would see the
                 // class composed twice (#15022).
                 if declare_how_has_compose && !is_hoisted_shell {
-                    self.registry_mut()
+                    self.types
+                        .registry_mut()
                         .pending_class_compose
                         .push(storage_name.clone());
                 }
@@ -1240,7 +1256,9 @@ impl Interpreter {
                             Ok(_) => {}
                             Err(err) if Self::is_trait_mod_no_candidate(&err) => {
                                 self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
-                                return Err(self.unknown_parent_error(&storage_name, trait_name));
+                                return Err(self
+                                    .types
+                                    .unknown_parent_error(&storage_name, trait_name));
                             }
                             Err(err) => return Err(err),
                         }
@@ -1268,7 +1286,9 @@ impl Interpreter {
                             Ok(_) => {}
                             Err(err) if Self::is_trait_mod_no_candidate(&err) => {
                                 self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
-                                return Err(self.unknown_parent_error(&storage_name, trait_name));
+                                return Err(self
+                                    .types
+                                    .unknown_parent_error(&storage_name, trait_name));
                             }
                             Err(err) => return Err(err),
                         }
@@ -1303,7 +1323,8 @@ impl Interpreter {
                 }
 
                 if hoisted_shell == crate::runtime::HoistedShell::Nested && *decl_id != 0 {
-                    self.registry_mut()
+                    self.types
+                        .registry_mut()
                         .nested_shell_traits_applied
                         .insert(*decl_id);
                 }
@@ -1329,9 +1350,9 @@ impl Interpreter {
                 // user `compose` sees that state and wraps the class's methods
                 // (`advent2011-day14` AOP). `compose` receives the class type object.
                 let pending: Vec<String> =
-                    std::mem::take(&mut self.registry_mut().pending_class_compose);
+                    std::mem::take(&mut self.types.registry_mut().pending_class_compose);
                 for cname in pending {
-                    let how_val = self.registry().class_how_values.get(&cname).cloned();
+                    let how_val = self.types.registry().class_how_values.get(&cname).cloned();
                     if let Some(how_val) = how_val {
                         let type_obj = Value::package(Symbol::intern(&cname));
                         // While this hook runs, `cname`'s own auto-generated
@@ -1352,7 +1373,11 @@ impl Interpreter {
                 // exists, drive the native step here so subsequent class-body
                 // runtime statements observe the composed MOP view.
                 if !self.class_how_compose_hook(&storage_name)
-                    && !self.registry().composed_classes.contains(&storage_name)
+                    && !self
+                        .types
+                        .registry()
+                        .composed_classes
+                        .contains(&storage_name)
                 {
                     self.mop_compose(vec![Value::package(Symbol::intern(&storage_name))])?;
                 }
@@ -1448,7 +1473,8 @@ impl Interpreter {
                     )
                 })
                 .or_else(|| {
-                    this.registry()
+                    this.types
+                        .registry()
                         .classes
                         .contains_key(name.as_str())
                         .then(|| Value::package(name))
@@ -1458,7 +1484,7 @@ impl Interpreter {
             .or_else(|| probe(self, "EXPORTHOW::SUPERSEDE"))
             .or_else(|| self.exporthow_stash_entry("DECLARE", keyword))
             .or_else(|| self.exporthow_stash_entry("SUPERSEDE", keyword))
-            .or_else(|| self.slang_declarator_how(keyword))
+            .or_else(|| self.regex_state.slang_declarator_how(keyword))
     }
 
     /// Push the role group most recently installed by `RegisterRole`.
@@ -1501,7 +1527,10 @@ impl Interpreter {
         // path after the failed declaration.
         if !snapshot.had_previous_class() {
             crate::runtime::cow_table_mut(&mut self.types.user_declared_classes).remove(&name);
-            self.registry_mut().compound_declared_types.remove(&name);
+            self.types
+                .registry_mut()
+                .compound_declared_types
+                .remove(&name);
         }
     }
 
@@ -1616,7 +1645,7 @@ impl Interpreter {
             return;
         };
         let group = name.resolve();
-        let Some(role_id) = self.registry().roles.get(&group).map(|r| r.role_id) else {
+        let Some(role_id) = self.types.registry().roles.get(&group).map(|r| r.role_id) else {
             return;
         };
         if role_id == 0 {
@@ -1675,7 +1704,7 @@ impl Interpreter {
             } else if current_package_sym == crate::symbol::wk::global_package()
                 // A same-named declared package around it makes the role a
                 // nested `R::R`, as for a class (#22311).
-                || (name_str == current_package && !self.is_known_package(&current_package))
+                || (name_str == current_package && !self.types.is_known_package(&current_package))
                 || *name_is_prequalified
             {
                 name_str.clone()
@@ -1694,7 +1723,7 @@ impl Interpreter {
             // A `my role` is stored under its declaration-site storage name
             // (ADR-0047 P1, #9894); see `lexical_role_storage_name`.
             let source_qualified_name = qualified_name;
-            let (qualified_name, is_mangled) = self.lexical_role_storage_name(
+            let (qualified_name, is_mangled) = self.types.lexical_role_storage_name(
                 &name_str,
                 &source_qualified_name,
                 &current_package,
@@ -1712,7 +1741,7 @@ impl Interpreter {
                     .dispatch
                     .parse_composed_role_decls
                     .contains_key(decl_id)
-                && self.is_role(&qualified_name)
+                && self.types.is_role(&qualified_name)
             {
                 if pass.hoisted {
                     return Ok(());
@@ -1722,7 +1751,7 @@ impl Interpreter {
                     .parse_composed_role_decls
                     .remove(decl_id)
                     .expect("parse-composed role site has an identity");
-                let adopted = self.adopt_unit_compiled_role_methods(
+                let adopted = self.types.adopt_unit_compiled_role_methods(
                     &qualified_name,
                     role_id,
                     role_index,
@@ -1747,9 +1776,10 @@ impl Interpreter {
                     Some(role_id),
                 );
                 if adopted {
-                    self.registry_mut().bump_method_generation();
+                    self.types.registry_mut().bump_method_generation();
                 }
-                self.give_role_captures_to_composed_classes(&qualified_name, role_id);
+                self.types
+                    .give_role_captures_to_composed_classes(&qualified_name, role_id);
                 // The declaration's value is the role, as for one it registers.
                 self.types.last_registered_role_key = Some(qualified_name.clone());
                 return Ok(());
@@ -1869,12 +1899,12 @@ impl Interpreter {
             // the short name so `resolve_suppressed_type` resolves it through the
             // owner package chain from the class's own methods — the bare env
             // alias does not outlive the class body.
-            if !name_is_qualified && self.has_class(&current_package) {
+            if !name_is_qualified && self.types.has_class(&current_package) {
                 self.types.register_class_scoped_short_name(&name_str);
             } else if !name_is_qualified
                 && current_package_sym != crate::symbol::wk::global_package()
                 && source_qualified_name != name_str
-                && !self.is_role(&current_package)
+                && !self.types.is_role(&current_package)
             {
                 // A role a module or package block declared (#18481).
                 self.types.register_package_block_type(
@@ -1896,7 +1926,8 @@ impl Interpreter {
                 self.register_exported_var(export_pkg, export_short, export_tags.clone());
             }
             // Store language revision metadata from the version captured at parse time
-            self.store_language_revision_from_version(&qualified_name, language_version);
+            self.types
+                .store_language_revision_from_version(&qualified_name, language_version);
             // Compile role method bodies to bytecode. A hoisted
             // forward-reference shell is skipped for the same reason the class
             // side skips it (see `exec_register_class_op`): `add_role_decl_plan`
@@ -1979,10 +2010,12 @@ impl Interpreter {
 
             // `is array_type(...)` is a core trait, applied to each composing
             // class (`runtime::array_type_trait`).
-            self.record_role_array_type_trait(&qualified_name, custom_traits);
+            self.types
+                .record_role_array_type_trait(&qualified_name, custom_traits);
 
             // Gather deferred custom traits from role registration
             let role_deferred = self
+                .types
                 .get_role_def(&qualified_name)
                 .map(|r| r.deferred_custom_traits)
                 .unwrap_or_default();
@@ -2002,6 +2035,7 @@ impl Interpreter {
             //   later entry rebuilds its definition from the declaration.
             let traits_already_ran = *decl_id != 0
                 && self
+                    .types
                     .registry()
                     .nested_shell_traits_applied
                     .contains(decl_id);
@@ -2009,7 +2043,8 @@ impl Interpreter {
                 && !traits_already_ran
                 && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
             if (!pass.hoisted || pass.hoisted_nested) && *decl_id != 0 {
-                self.registry_mut()
+                self.types
+                    .registry_mut()
                     .nested_shell_traits_applied
                     .insert(*decl_id);
             }
@@ -2030,7 +2065,9 @@ impl Interpreter {
                     match self.vm_call_trait_mod_is(vec![type_obj.clone(), named_arg]) {
                         Ok(_) => {}
                         Err(err) if Self::is_trait_mod_no_candidate(&err) => {
-                            return Err(self.unknown_parent_error(&qualified_name, trait_name));
+                            return Err(self
+                                .types
+                                .unknown_parent_error(&qualified_name, trait_name));
                         }
                         Err(err) => return Err(err),
                     }
@@ -2044,7 +2081,9 @@ impl Interpreter {
                     match self.vm_call_trait_mod_is(vec![type_obj.clone(), named_arg]) {
                         Ok(_) => {}
                         Err(err) if Self::is_trait_mod_no_candidate(&err) => {
-                            return Err(self.unknown_parent_error(&qualified_name, trait_name));
+                            return Err(self
+                                .types
+                                .unknown_parent_error(&qualified_name, trait_name));
                         }
                         Err(err) => return Err(err),
                     }
@@ -2066,7 +2105,8 @@ impl Interpreter {
             self.record_role_body_bind_cells(code, &qualified_name, body_bind_source_slots);
             // A class composed before this registration ran (a hoisted shell)
             // copied the role's methods and attributes without these captures.
-            self.give_role_captures_to_composed_classes(&qualified_name, *role_id);
+            self.types
+                .give_role_captures_to_composed_classes(&qualified_name, *role_id);
 
             // A role declared through a superseded `role` declarator (or a
             // role-kind slang declarator) is built with that declarator's HOW.
@@ -2079,11 +2119,13 @@ impl Interpreter {
                 // candidate-keyed type object, whose `.HOW` is keyed apart from
                 // the group's.
                 let role_id = self
+                    .types
                     .registry()
                     .roles
                     .get(&qualified_name)
                     .map(|r| r.role_id);
                 let how = self
+                    .types
                     .registry()
                     .class_how_values
                     .get(&qualified_name)
@@ -2096,8 +2138,12 @@ impl Interpreter {
                         crate::runtime::types::role_candidate_type_name(&qualified_name, role_id);
                     // Rakudo builds the role's own (candidate) metaobject with
                     // the superseding HOW; the role group keeps its default.
-                    self.registry_mut().class_how_values.remove(&qualified_name);
-                    self.registry_mut()
+                    self.types
+                        .registry_mut()
+                        .class_how_values
+                        .remove(&qualified_name);
+                    self.types
+                        .registry_mut()
                         .class_how_values
                         .insert(candidate.clone(), how.clone());
                     composed_by = Some((how, candidate));
@@ -2181,7 +2227,7 @@ impl Interpreter {
             // during construction — the bare env alias `register_subset_decl`
             // leaves behind does not outlive the class body.
             let name_split = crate::qualified::split_qualified(*name);
-            if name_split.is_none() && self.has_class(&subset_package) {
+            if name_split.is_none() && self.types.has_class(&subset_package) {
                 self.types.register_class_scoped_short_name(&resolved_name);
             }
             // When a subset is declared `is export` inside a module, record it

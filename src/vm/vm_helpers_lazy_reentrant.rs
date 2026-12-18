@@ -11,19 +11,19 @@
 //! re-entrant pull answers from that collector.
 use super::*;
 
-impl Interpreter {
-    /// Mark `list`'s gather body as running with its take collector at
-    /// `collector` on the gather-items stack (or as no longer running).
-    // Cost: O(1).
-    pub(super) fn set_gather_running_collector(list: &LazyList, collector: Option<usize>) {
-        if let Some(ref coro_mutex) = list.coroutine {
-            coro_mutex
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .running_collector = collector;
-        }
+/// Mark `list`'s gather body as running with its take collector at
+/// `collector` on the gather-items stack (or as no longer running).
+// Cost: O(1).
+pub(super) fn set_gather_running_collector(list: &LazyList, collector: Option<usize>) {
+    if let Some(ref coro_mutex) = list.coroutine {
+        coro_mutex
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .running_collector = collector;
     }
+}
 
+impl crate::runtime::async_state::AsyncState {
     /// When `list`'s gather body is running further up the call stack, the
     /// first `needed` elements it has taken so far. `None` when the body is
     /// not running (the ordinary pull path applies).
@@ -43,7 +43,7 @@ impl Interpreter {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .running_collector?;
-        let taken = self.async_state.gather_items_at(depth)?;
+        let taken = self.gather_items_at(depth)?;
         if needed <= taken.len() {
             return Some(Ok(taken[..needed].to_vec()));
         }

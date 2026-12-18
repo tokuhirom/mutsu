@@ -24,7 +24,7 @@ impl Interpreter {
     ) -> HashMap<String, Vec<String>> {
         let mut packages = vec![package.to_string()];
         packages.extend(
-            self.mro_readonly(package)
+            self.types.mro_readonly(package)
                 .into_iter()
                 .filter(|p| p != package),
         );
@@ -34,7 +34,7 @@ impl Interpreter {
         // (and drop) an owned `String` for every key in the registry on every
         // `.parse` call.
         let defs: Vec<(String, std::sync::Arc<FunctionDef>)> = self
-            .routines()
+            .types.routines()
             .token_defs
             .iter()
             .filter(|(k, _)| {
@@ -47,7 +47,7 @@ impl Interpreter {
                 let ks = k.as_str();
                 let name =
                     crate::qualified::last_segment(crate::qualified::known_symbol(ks)).as_str();
-                let key = Self::grammar_dynvar_rule_key(name).into_owned();
+                let key = grammar_dynvar_rule_key(name).into_owned();
                 v.iter().map(move |d| (key.clone(), d.clone()))
             })
             .collect();
@@ -57,7 +57,7 @@ impl Interpreter {
                 continue;
             };
             let mut rule_decls: Vec<String> = Vec::new();
-            Self::collect_dynamic_var_decls(&pat, &mut rule_decls);
+            crate::runtime::methods_grammar::collect_dynamic_var_decls(&pat, &mut rule_decls);
             if !rule_decls.is_empty() {
                 per_rule.entry(rule.clone()).or_default().extend(rule_decls);
             }
@@ -65,23 +65,6 @@ impl Interpreter {
         per_rule
     }
 
-    /// The key a rule's declarations are filed under: the bare name of a
-    /// plain rule or a proto (`statement`), and `rule:sym<x>` for a candidate
-    /// however its adverb is spelled (`statement:sym<for>`, `statement:for`,
-    /// `statement:<for>`). A package-qualified name is left as it is.
-    // Cost: O(n), n = the name's length; allocates only for a candidate name.
-    pub(crate) fn grammar_dynvar_rule_key(name: &str) -> Cow<'_, str> {
-        let Some(colon) = name.find(':') else {
-            return Cow::Borrowed(name);
-        };
-        if name[colon + 1..].starts_with(':') {
-            return Cow::Borrowed(name);
-        }
-        match Self::extract_variant_ident(name) {
-            Some(sym) => Cow::Owned(format!("{}:sym<{sym}>", &name[..colon])),
-            None => Cow::Borrowed(name),
-        }
-    }
 
     /// Whether a call of the rule `name` enters declarations of its own (a
     /// proto's are its body's; each candidate's are entered with the
@@ -90,7 +73,7 @@ impl Interpreter {
     // grammar declares no `:my $*x`.
     pub(crate) fn grammar_rule_declares_dynvars(&self, name: &str) -> bool {
         let table = &self.regex_state.grammar_rule_dynvar_decls;
-        !table.is_empty() && table.contains_key(Self::grammar_dynvar_rule_key(name).as_ref())
+        !table.is_empty() && table.contains_key(grammar_dynvar_rule_key(name).as_ref())
     }
 
     /// The declarations a match of `name` runs in: the rule's own, plus, when
@@ -106,7 +89,7 @@ impl Interpreter {
         if table.is_empty() {
             return None;
         }
-        let own = table.get(Self::grammar_dynvar_rule_key(name).as_ref());
+        let own = table.get(grammar_dynvar_rule_key(name).as_ref());
         let candidate = sym
             .filter(|_| !name.contains(':'))
             .and_then(|sym| table.get(&format!("{name}:sym<{sym}>")));
@@ -117,6 +100,24 @@ impl Interpreter {
         }
     }
 
+}
+
+/// The key a rule's declarations are filed under: the bare name of a
+/// plain rule or a proto (`statement`), and `rule:sym<x>` for a candidate
+/// however its adverb is spelled (`statement:sym<for>`, `statement:for`,
+/// `statement:<for>`). A package-qualified name is left as it is.
+// Cost: O(n), n = the name's length; allocates only for a candidate name.
+pub(crate) fn grammar_dynvar_rule_key(name: &str) -> Cow<'_, str> {
+    let Some(colon) = name.find(':') else {
+        return Cow::Borrowed(name);
+    };
+    if name[colon + 1..].starts_with(':') {
+        return Cow::Borrowed(name);
+    }
+    match crate::runtime::Interpreter::extract_variant_ident(name) {
+        Some(sym) => Cow::Owned(format!("{}:sym<{sym}>", &name[..colon])),
+        None => Cow::Borrowed(name),
+    }
 }
 
 impl crate::runtime::regex_grammar_state::RegexGrammarState {

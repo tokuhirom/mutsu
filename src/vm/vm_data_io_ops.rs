@@ -237,31 +237,6 @@ impl OutputKind {
 }
 
 impl Interpreter {
-    /// Flatten top-level `Slip` arguments into the surrounding argument list.
-    /// A `|(...)` slip passed to a list operator (say/put/print/note) spreads its
-    /// elements as individual arguments, exactly like the parenthesized-call path.
-    fn flatten_slip_args(values: Vec<Value>) -> Vec<Value> {
-        if !values
-            .iter()
-            .any(|v| matches!(v.view(), ValueView::Slip(_)))
-        {
-            return values
-                .into_iter()
-                .filter(|value| !value.is_string_pair_value())
-                .collect();
-        }
-        let mut out = Vec::with_capacity(values.len());
-        for v in values {
-            match v.view() {
-                ValueView::Slip(items) => out.extend(items.iter().cloned()),
-                _ => out.push(v),
-            }
-        }
-        out.into_iter()
-            .filter(|value| !value.is_string_pair_value())
-            .collect()
-    }
-
     /// The four output opcodes: pop `n` arguments and hand them to
     /// [`Interpreter::render_output`].
     // Cost: as `render_output`.
@@ -272,7 +247,7 @@ impl Interpreter {
         // output routine runs its wrapper, as the by-name call does. The wrapper
         // reaches the real renderer through `callsame`, which does not come back
         // through this opcode.
-        if self.any_routine_wrapped()
+        if self.dispatch.any_routine_wrapped()
             && let Some(wrapped) = self.wrapped_sub_for_call(kind.name())
         {
             self.vm_call_sub_value(wrapped, values)?;
@@ -301,7 +276,7 @@ impl Interpreter {
         kind: OutputKind,
         values: Vec<Value>,
     ) -> Result<(), RuntimeError> {
-        let values = Self::flatten_slip_args(values);
+        let values = flatten_slip_args(values);
         if kind == OutputKind::Note && values.is_empty() {
             return self.write_to_named_handle("$*ERR", "Noted", true);
         }
@@ -453,4 +428,29 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Flatten top-level `Slip` arguments into the surrounding argument list.
+/// A `|(...)` slip passed to a list operator (say/put/print/note) spreads its
+/// elements as individual arguments, exactly like the parenthesized-call path.
+fn flatten_slip_args(values: Vec<Value>) -> Vec<Value> {
+    if !values
+        .iter()
+        .any(|v| matches!(v.view(), ValueView::Slip(_)))
+    {
+        return values
+            .into_iter()
+            .filter(|value| !value.is_string_pair_value())
+            .collect();
+    }
+    let mut out = Vec::with_capacity(values.len());
+    for v in values {
+        match v.view() {
+            ValueView::Slip(items) => out.extend(items.iter().cloned()),
+            _ => out.push(v),
+        }
+    }
+    out.into_iter()
+        .filter(|value| !value.is_string_pair_value())
+        .collect()
 }

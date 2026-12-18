@@ -20,7 +20,7 @@ impl Interpreter {
         args: &[Value],
         inv: &Value,
     ) -> Result<MethodDef, RuntimeError> {
-        let role_bindings = self.registry().get_role_param_bindings(class_name);
+        let role_bindings = self.types.registry().get_role_param_bindings(class_name);
         let mut matches = Vec::new();
         let mut rivals = Vec::new();
         for def in defs {
@@ -43,7 +43,7 @@ impl Interpreter {
         // does not list: the error names them directly.
         let sigs = || {
             defs.iter()
-                .map(|def| Self::format_method_def_signature(def, class_name))
+                .map(|def| crate::runtime::class::format_method_def_signature(def, class_name))
                 .collect::<Vec<_>>()
         };
         if ambiguous {

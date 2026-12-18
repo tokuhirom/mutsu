@@ -89,7 +89,7 @@ impl Interpreter {
                 return None;
             }
         }
-        let is_thread_clone = self.is_thread_clone();
+        let is_thread_clone = self.io.is_thread_clone();
         if is_thread_clone {
             // Drop env's private copy so the shared cell holds the only Arc and
             // make_mut mutates in place (the thread's env is discarded anyway).
@@ -188,7 +188,7 @@ impl Interpreter {
                 return None;
             }
         }
-        let is_thread_clone = self.is_thread_clone();
+        let is_thread_clone = self.io.is_thread_clone();
         if is_thread_clone {
             // Drop env's private copy so the shared cell holds the only Arc and
             // make_mut mutates in place (the thread's env is discarded anyway).
@@ -236,11 +236,6 @@ impl Interpreter {
         }
     }
 
-    /// Read a shared variable. If the variable is in shared_vars, return
-    /// the shared version (which may have been mutated by another thread).
-    pub(crate) fn get_shared_var(&self, key: &str) -> Option<Value> {
-        self.threads.shared_vars.get(key)
-    }
 
     /// Whether the name-keyed cross-thread lane (`shared_vars`,
     /// `__mutsu_atomic_arr::` / `__mutsu_atomic_hash::`) may stand for the
@@ -264,25 +259,7 @@ impl Interpreter {
         Self::is_plain_lexical_name(key) && !key.contains("__")
     }
 
-    /// Returns true if the given key is in the shared_vars_dirty set
-    /// (i.e., was modified by an atomic/CAS operation).
-    /// Whether any shared variable is marked dirty.
-    // Cost: O(1) — one read lock.
-    pub(crate) fn shared_vars_dirty_any(&self) -> bool {
-        self.threads
-            .shared_vars_dirty
-            .read()
-            .map(|d| !d.is_empty())
-            .unwrap_or(true)
-    }
 
-    pub(crate) fn is_shared_var_dirty(&self, key: &str) -> bool {
-        self.threads
-            .shared_vars_dirty
-            .read()
-            .map(|d| d.contains(key))
-            .unwrap_or(false)
-    }
 
     /// Enter a critical section (Semaphore/Lock). Increments the depth so that
     /// writes performed while held mark `shared_critical_dirty`, and refreshes
@@ -347,23 +324,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether storing `new` over `old` is provably not a change, for the
-    /// immutable scalars only: an aggregate may be mutated in place behind an
-    /// unchanged pointer, so writing the same container back is how a worker
-    /// announces an element update and must keep marking the name dirty.
-    // Cost: O(1).
-    pub(crate) fn is_unchanged_scalar_write(old: &Value, new: &Value) -> bool {
-        matches!(
-            old.view(),
-            ValueView::Int(_)
-                | ValueView::Num(_)
-                | ValueView::Bool(_)
-                | ValueView::Rat(..)
-                | ValueView::Package(_)
-                | ValueView::Nil
-                | ValueView::Str(_)
-        ) && crate::vm::vm_method_dispatch::cheaply_unchanged(old, new)
-    }
 
 
     /// Write a shared variable. Updates both the local env and shared_vars.
@@ -453,7 +413,7 @@ impl Interpreter {
                     .threads
                     .shared_vars
                     .get(key)
-                    .is_some_and(|current| Self::is_unchanged_scalar_write(&current, &value))
+                    .is_some_and(|current| is_unchanged_scalar_write(&current, &value))
                 {
                     return;
                 }
@@ -472,27 +432,7 @@ impl Interpreter {
         }
     }
 
-    /// Clear atomic array CAS state for a variable. Called when the variable
-    /// is genuinely re-declared (e.g., new loop iteration with `my @arr`).
-    pub(crate) fn clear_atomic_array_state(&self, key: &str) {
-        if !key.starts_with('@') {
-            return;
-        }
-        let atomic_key = atomic_lane_str_key(key, false);
-        self.threads.shared_vars.remove(atomic_key);
-    }
 
-    /// Hash analogue of `clear_atomic_array_state`: drop the
-    /// `__mutsu_atomic_hash::` shared-store entry when a `%`-variable is
-    /// (re-)declared, so a fresh `my %h` does not seed from a previous lexical's
-    /// concurrent element writes (e.g. inside a loop body).
-    pub(crate) fn clear_atomic_hash_state(&self, key: &str) {
-        if !key.starts_with('%') {
-            return;
-        }
-        let atomic_key = atomic_lane_str_key(key, true);
-        self.threads.shared_vars.remove(atomic_key);
-    }
 
     /// Sync shared variables back from shared_vars into the local env.
     /// Only syncs keys that were explicitly updated via `set_shared_var`
@@ -668,7 +608,7 @@ impl Interpreter {
         // env probe, and the `shared_vars` read lock. This runs on EVERY scalar
         // assignment, so the guard belongs here rather than at the (three,
         // easily-missed) call sites — one of which already had it.
-        if !Self::atomic_name_possible(name) {
+        if !crate::runtime::atomic_names::atomic_name_possible(name) {
             return;
         }
         let name_key = MetaNs::AtomicName.owned_key_for_str(name);
@@ -709,7 +649,7 @@ impl Interpreter {
     pub(crate) fn reset_atomic_var_key_decl(&mut self, name: &str) {
         // Same guard as `reset_atomic_var_key`: nothing to clear before this
         // name was registered atomic, and this runs on every declaration.
-        if !Self::atomic_name_possible(name) {
+        if !crate::runtime::atomic_names::atomic_name_possible(name) {
             return;
         }
         let name_key = MetaNs::AtomicName.owned_key_for_str(name);
@@ -791,6 +731,24 @@ impl Interpreter {
     }
 }
 
+/// Whether storing `new` over `old` is provably not a change, for the
+/// immutable scalars only: an aggregate may be mutated in place behind an
+/// unchanged pointer, so writing the same container back is how a worker
+/// announces an element update and must keep marking the name dirty.
+// Cost: O(1).
+pub(crate) fn is_unchanged_scalar_write(old: &Value, new: &Value) -> bool {
+    matches!(
+        old.view(),
+        ValueView::Int(_)
+            | ValueView::Num(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+            | ValueView::Package(_)
+            | ValueView::Nil
+            | ValueView::Str(_)
+    ) && crate::vm::vm_method_dispatch::cheaply_unchanged(old, new)
+}
+
 impl crate::runtime::thread_sharing::ThreadSharing {
     /// Leave a critical section.
     pub(crate) fn leave_critical_section(&mut self) {
@@ -842,6 +800,57 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         self.private_zeroarg_method_cache.clear();
         self.private_resolve_cache.clear();
         self.private_type_cacheable.clear();
+    }
+}
+
+
+impl crate::runtime::thread_sharing::ThreadSharing {
+    /// Read a shared variable. If the variable is in shared_vars, return
+    /// the shared version (which may have been mutated by another thread).
+    pub(crate) fn get_shared_var(&self, key: &str) -> Option<Value> {
+        self.shared_vars.get(key)
+    }
+
+    /// Returns true if the given key is in the shared_vars_dirty set
+    /// (i.e., was modified by an atomic/CAS operation).
+    /// Whether any shared variable is marked dirty.
+    // Cost: O(1) — one read lock.
+    pub(crate) fn shared_vars_dirty_any(&self) -> bool {
+        self
+            .shared_vars_dirty
+            .read()
+            .map(|d| !d.is_empty())
+            .unwrap_or(true)
+    }
+
+    pub(crate) fn is_shared_var_dirty(&self, key: &str) -> bool {
+        self
+            .shared_vars_dirty
+            .read()
+            .map(|d| d.contains(key))
+            .unwrap_or(false)
+    }
+
+    /// Clear atomic array CAS state for a variable. Called when the variable
+    /// is genuinely re-declared (e.g., new loop iteration with `my @arr`).
+    pub(crate) fn clear_atomic_array_state(&self, key: &str) {
+        if !key.starts_with('@') {
+            return;
+        }
+        let atomic_key = atomic_lane_str_key(key, false);
+        self.shared_vars.remove(atomic_key);
+    }
+
+    /// Hash analogue of `clear_atomic_array_state`: drop the
+    /// `__mutsu_atomic_hash::` shared-store entry when a `%`-variable is
+    /// (re-)declared, so a fresh `my %h` does not seed from a previous lexical's
+    /// concurrent element writes (e.g. inside a loop body).
+    pub(crate) fn clear_atomic_hash_state(&self, key: &str) {
+        if !key.starts_with('%') {
+            return;
+        }
+        let atomic_key = atomic_lane_str_key(key, true);
+        self.shared_vars.remove(atomic_key);
     }
 }
 

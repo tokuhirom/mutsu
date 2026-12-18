@@ -118,8 +118,8 @@ impl Interpreter {
         let inlines = self.loop_obj_inlines(code, sites, carried, &virts)?;
         let calls = self.loop_obj_calls(code, sites, &virts, spec_epoch)?;
         let guard = ObjGuard {
-            method_generation: self.registry().method_generation,
-            write_generation: self.registry_write_generation(),
+            method_generation: self.types.registry().method_generation,
+            write_generation: self.types.registry_write_generation(),
             spec_epoch,
         };
         let objs = ObjPrograms {
@@ -147,7 +147,7 @@ impl Interpreter {
         // number of instances built must not be observable.
         if self.caches.ctor_lane.is_empty()
             || self.accessor_ref().get()
-            || self.registry_has_destroy_methods()
+            || self.types.registry_has_destroy_methods()
         {
             return None;
         }
@@ -160,7 +160,7 @@ impl Interpreter {
             super::vm_method_site_ic::site_key(code, call_ip),
             class_sym,
             &spec.keys,
-            self.registry_write_generation(),
+            self.types.registry_write_generation(),
             spec_epoch,
         )?;
         let attrs = memo.direct.clone().filter(|_| memo.lazy_ok)?;
@@ -210,8 +210,7 @@ impl Interpreter {
             // The direct construction takes every `Int` and `Num`, so this
             // always builds one; were it to refuse, the declaration would
             // keep the object it held at entry, which nothing reads.
-            let Some(obj) = Self::loop_virt_materialize(&info.objs, memos, *slot, kinds, lanes)
-            else {
+            let Some(obj) = loop_virt_materialize(&info.objs, memos, *slot, kinds, lanes) else {
                 continue;
             };
             self.exec_set_var_dynamic_op(code, &code.ops[*decl_ip as usize]);
@@ -224,35 +223,35 @@ impl Interpreter {
         }
         Ok(())
     }
+}
 
-    /// The object of the scalar-replaced `slot`, built from its lane words
-    /// (`kinds`) as its site builds it. `None` when the construction refuses
-    /// a value.
-    // Cost: O(a + n), a = lanes, n = attributes.
-    fn loop_virt_materialize(
-        objs: &ObjPrograms,
-        memos: &[Arc<CtorKvSiteMemo>],
-        slot: u32,
-        kinds: &[SlotKind],
-        lanes: &[u64],
-    ) -> Option<Value> {
-        let memo = memos.get(objs.virts.iter().position(|v| v.slot == slot)?)?;
-        let values: Vec<Value> = kinds
-            .iter()
-            .zip(lanes)
-            .map(|(k, &w)| match k {
-                SlotKind::Num => Value::num(f64::from_bits(w)),
-                _ => Value::int(w as i64),
-            })
-            .collect();
-        Self::run_ctor_kernel_direct(
-            memo.class,
-            &memo.plan,
-            &memo.kernel,
-            memo.direct.as_deref()?,
-            &values,
-        )
-    }
+/// The object of the scalar-replaced `slot`, built from its lane words
+/// (`kinds`) as its site builds it. `None` when the construction refuses
+/// a value.
+// Cost: O(a + n), a = lanes, n = attributes.
+fn loop_virt_materialize(
+    objs: &ObjPrograms,
+    memos: &[Arc<CtorKvSiteMemo>],
+    slot: u32,
+    kinds: &[SlotKind],
+    lanes: &[u64],
+) -> Option<Value> {
+    let memo = memos.get(objs.virts.iter().position(|v| v.slot == slot)?)?;
+    let values: Vec<Value> = kinds
+        .iter()
+        .zip(lanes)
+        .map(|(k, &w)| match k {
+            SlotKind::Num => Value::num(f64::from_bits(w)),
+            _ => Value::int(w as i64),
+        })
+        .collect();
+    crate::runtime::Interpreter::run_ctor_kernel_direct(
+        memo.class,
+        &memo.plan,
+        &memo.kernel,
+        memo.direct.as_deref()?,
+        &values,
+    )
 }
 
 impl Walk<'_> {

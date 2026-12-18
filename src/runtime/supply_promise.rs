@@ -69,7 +69,7 @@ impl Interpreter {
         let _serialize_guard = if stamped {
             emitter
                 .as_ref()
-                .and_then(Self::emitter_supplier_id_of)
+                .and_then(emitter_supplier_id_of)
                 .map(crate::runtime::native_methods::acquire_supply_serialize)
         } else {
             None
@@ -138,7 +138,7 @@ impl Interpreter {
                     // A consumer's error (a downstream tap that died during
                     // this body's `emit`) is not the block's own (#16083).
                     || err.from_downstream_tap())
-                    && Self::emitter_supplier_id_of(&e).is_some() =>
+                    && emitter_supplier_id_of(&e).is_some() =>
             {
                 let reason = err
                     .exception
@@ -196,16 +196,6 @@ impl Interpreter {
         res
     }
 
-    /// `Some(supplier_id)` when `emitter` is a `Supplier` instance carrying a
-    /// `supplier_id` attribute (i.e. it stands for a live `supply` block's
-    /// emitter, as opposed to the id-less emitter `run_on_demand_body` mints
-    /// for the replay path, which has nothing registered against it to quit).
-    pub(crate) fn emitter_supplier_id_of(emitter: &Value) -> Option<u64> {
-        match emitter.view() {
-            ValueView::Instance { attributes, .. } => supplier_id_from_attrs(&attributes.as_map()),
-            _ => None,
-        }
-    }
 
     /// Phase A of the on-demand supply runtime, shared by `tap`/`act`, the react
     /// event loop, `await`/`.Promise`, and `supply_get_values`. Builds an emitter
@@ -355,13 +345,13 @@ impl Interpreter {
     /// [`Self::arm_pending_promise_whenevers`] once the consumer has registered
     /// its taps.
     pub(crate) fn normalize_promise_whenever_markers(&mut self, emitted: Vec<Value>) -> Vec<Value> {
-        if !emitted.iter().any(Self::is_promise_whenever_marker) {
+        if !emitted.iter().any(is_promise_whenever_marker) {
             return emitted;
         }
         emitted
             .into_iter()
             .map(|item| {
-                if !Self::is_promise_whenever_marker(&item) {
+                if !is_promise_whenever_marker(&item) {
                     return item;
                 }
                 let ValueView::Array(arr, ..) = item.view() else {
@@ -400,11 +390,6 @@ impl Interpreter {
             .collect()
     }
 
-    /// True for a `whenever` subscription marker whose source is a `Promise`.
-    pub(crate) fn is_promise_whenever_marker(item: &Value) -> bool {
-        matches!(item.view(), ValueView::Array(arr, ..)
-            if arr.len() == 5 && matches!(arr[0].view(), ValueView::Promise(_)))
-    }
 
     /// Arm every promise parked by [`Self::normalize_promise_whenever_markers`]:
     /// when the promise resolves, push its result into the supplier that now
@@ -665,7 +650,7 @@ impl Interpreter {
             // A `whenever <Promise>` source is a subscription too; the loop
             // below drives it through a one-shot channel, exactly as the react
             // loop does for a promise source.
-            if is_supply_sub || Self::is_promise_whenever_marker(&item) {
+            if is_supply_sub || is_promise_whenever_marker(&item) {
                 subscriptions.push(item);
             } else {
                 plain_values.push(item);
@@ -713,11 +698,11 @@ impl Interpreter {
                 let callback = items[1].clone();
                 let last_cbs = items
                     .get(2)
-                    .and_then(Self::value_array_items)
+                    .and_then(crate::runtime::react_whenever::value_array_items)
                     .unwrap_or_default();
                 let quit_cbs = items
                     .get(3)
-                    .and_then(Self::value_array_items)
+                    .and_then(crate::runtime::react_whenever::value_array_items)
                     .unwrap_or_default();
                 // A promise source fires once, through the same one-shot
                 // stream the react loop builds for `react { whenever $promise
@@ -1087,7 +1072,7 @@ impl Interpreter {
             let emitter_sid = emitter
                 .as_ref()
                 .filter(|_| stamped)
-                .and_then(Interpreter::emitter_supplier_id_of);
+                .and_then(emitter_supplier_id_of);
             let done_before = emitter_sid.map(supplier_done_call_count);
             this.async_state
                 .supply_emit_buffer
@@ -1301,4 +1286,21 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// `Some(supplier_id)` when `emitter` is a `Supplier` instance carrying a
+/// `supplier_id` attribute (i.e. it stands for a live `supply` block's
+/// emitter, as opposed to the id-less emitter `run_on_demand_body` mints
+/// for the replay path, which has nothing registered against it to quit).
+pub(crate) fn emitter_supplier_id_of(emitter: &Value) -> Option<u64> {
+    match emitter.view() {
+        ValueView::Instance { attributes, .. } => supplier_id_from_attrs(&attributes.as_map()),
+        _ => None,
+    }
+}
+
+/// True for a `whenever` subscription marker whose source is a `Promise`.
+pub(crate) fn is_promise_whenever_marker(item: &Value) -> bool {
+    matches!(item.view(), ValueView::Array(arr, ..)
+        if arr.len() == 5 && matches!(arr[0].view(), ValueView::Promise(_)))
 }

@@ -37,7 +37,10 @@ pub(super) fn external_value(
     if let Some(routine) = name.strip_prefix('&') {
         if class_name == Symbol::intern("RakuAST::Declaration::Import") {
             let chain = interp.compile_time_import_chain();
-            if let Some(binding) = interp.lexical_import_binding(&chain, Symbol::intern(routine)) {
+            if let Some(binding) = interp
+                .module
+                .lexical_import_binding(&chain, Symbol::intern(routine))
+            {
                 let value = match binding {
                     LexicalImport::Code(value) => value,
                     LexicalImport::Routine(def) => {

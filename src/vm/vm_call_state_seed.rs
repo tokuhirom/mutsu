@@ -15,17 +15,9 @@
 use super::*;
 
 impl Interpreter {
-    /// Whether `slot` of `code` holds a `state` variable, so the by-name seed
-    /// at frame entry is left to [`Self::load_routine_state_locals`].
-    // Cost: O(s), s = state slots of `code` (a handful); O(1) when it has none.
-    #[inline]
-    pub(super) fn is_state_slot(code: &CompiledCode, slot: usize) -> bool {
-        !code.state_locals.is_empty() && code.state_locals.iter().any(|(s, _)| *s == slot)
-    }
-
     /// Load `code`'s persisted `state` values into the frame. A slot whose
     /// keys all miss the store (the variable is not initialized yet) gets the
-    /// by-name env seed its frame entry skipped (see [`Self::is_state_slot`]),
+    /// by-name env seed its frame entry skipped (see [`crate::vm::vm_call_state_seed::is_state_slot`]),
     /// so the frame holds exactly what seeding every slot and then loading the
     /// store produced. `seeded` says whether the caller already seeded every
     /// slot by name (a hand-built chunk with no `locals_sym`).
@@ -33,7 +25,7 @@ impl Interpreter {
     // initialized; plus O(s^2 + env-chain depth) per uninitialized slot.
     pub(super) fn load_routine_state_locals(&mut self, code: &CompiledCode, seeded: bool) {
         for (slot, key) in &code.state_locals {
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
                 continue;
@@ -47,7 +39,7 @@ impl Interpreter {
                 *s == *slot
                     && self
                         .lexicals
-                        .get_state_var(self.scoped_state_key(*k))
+                        .get_state_var(self.lexicals.scoped_state_key(*k))
                         .is_some()
             });
             if !any_hit
@@ -71,7 +63,7 @@ impl Interpreter {
     // by-name probe (none for an env-free slot).
     pub(super) fn sync_routine_state_locals(&mut self, code: &CompiledCode) {
         for (slot, key) in &code.state_locals {
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             let env_free = code.state_env_free.get(*slot).copied().unwrap_or(false);
             let current = if env_free {
                 self.locals.get(*slot)
@@ -90,4 +82,12 @@ impl Interpreter {
             self.sync_state_var(scoped_key, val);
         }
     }
+}
+
+/// Whether `slot` of `code` holds a `state` variable, so the by-name seed
+/// at frame entry is left to [`crate::runtime::Interpreter::load_routine_state_locals`].
+// Cost: O(s), s = state slots of `code` (a handful); O(1) when it has none.
+#[inline]
+pub(super) fn is_state_slot(code: &CompiledCode, slot: usize) -> bool {
+    !code.state_locals.is_empty() && code.state_locals.iter().any(|(s, _)| *s == slot)
 }

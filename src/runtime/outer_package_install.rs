@@ -49,7 +49,7 @@ impl Interpreter {
         };
         let own_head = format!("{outer}{head}");
         !self.has_type_direct(&own_head)
-            && !self.registry().package_kinds.contains_key(&own_head)
+            && !self.types.registry().package_kinds.contains_key(&own_head)
             && (matches!(head, "X" | "CX") || self.has_type_direct(head))
     }
 }

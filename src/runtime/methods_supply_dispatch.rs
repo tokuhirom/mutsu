@@ -153,7 +153,7 @@ impl Interpreter {
         });
 
         if has_channel_supply {
-            return Self::create_channel_zip_supply(&supplies);
+            return create_channel_zip_supply(&supplies);
         }
 
         // All-static path: collect values from all supplies
@@ -188,142 +188,6 @@ impl Interpreter {
         ))
     }
 
-    /// Create a channel-based zip supply when at least one source is channel-based.
-    /// Spawns a coordination thread that reads from all sources and emits zipped values.
-    fn create_channel_zip_supply(supplies: &[Value]) -> Result<Value, RuntimeError> {
-        use super::native_methods::supply_channel::{SupplyReceiver, supply_event_channel};
-        use super::native_methods::{
-            SupplyEvent, next_supply_id, supply_channel_map_pub, take_supply_channel,
-        };
-        use std::sync::mpsc;
-
-        let zip_supply_id = next_supply_id();
-        let (zip_tx, zip_rx) = supply_event_channel();
-
-        enum SourceKind {
-            Channel(SupplyReceiver),
-            Static(Vec<Value>),
-        }
-        let mut sources: Vec<SourceKind> = Vec::with_capacity(supplies.len());
-
-        for supply in supplies {
-            if let ValueView::Instance { attributes, .. } = supply.view() {
-                if let Some(ValueView::Int(sid)) =
-                    attributes.as_map().get("supply_id").map(Value::view)
-                    && let Some(rx) = take_supply_channel(sid as u64)
-                {
-                    sources.push(SourceKind::Channel(rx));
-                    continue;
-                }
-                let items = match attributes.as_map().get("values").map(Value::view) {
-                    Some(ValueView::Array(items, ..)) => items.to_vec(),
-                    _ => Vec::new(),
-                };
-                sources.push(SourceKind::Static(items));
-            }
-        }
-
-        // Buffers and emits `Value`s (Gc nodes): registered GC mutator; the
-        // poll loop parks at a GC park point each round so a stop-the-world
-        // can proceed while it idles. Pooled (ADR-0020 slice 3): the pump
-        // borrows a worker for the supply's lifetime and returns it on done —
-        // warm reuse when supplies are created/torn down repeatedly.
-        crate::runtime::worker_pool::submit(move || {
-            let n = sources.len();
-            let mut buffers: Vec<std::collections::VecDeque<Value>> =
-                vec![std::collections::VecDeque::new(); n];
-            let mut done: Vec<bool> = vec![false; n];
-
-            // Pre-fill buffers from static sources
-            for (i, source) in sources.iter().enumerate() {
-                if let SourceKind::Static(vals) = source {
-                    for v in vals {
-                        buffers[i].push_back(v.clone());
-                    }
-                    done[i] = true;
-                }
-            }
-
-            // Sources poke this waker on every send/hangup; the loop blocks
-            // on it when a poll round makes no progress (the timeout is only
-            // a safety net, not the delivery latency).
-            let waker = crate::value::waker::ReactWaker::new();
-            for source in &sources {
-                if let SourceKind::Channel(rx) = source {
-                    rx.register_waker(&waker);
-                }
-            }
-            let timeout = std::time::Duration::from_millis(100);
-
-            loop {
-                crate::gc::gc_park_point();
-                // Emit zipped values while all buffers have at least one value
-                while buffers.iter().all(|b| !b.is_empty()) {
-                    let tuple: Vec<Value> =
-                        buffers.iter_mut().map(|b| b.pop_front().unwrap()).collect();
-                    if zip_tx.send(SupplyEvent::Emit(Value::array(tuple))).is_err() {
-                        return;
-                    }
-                }
-
-                // If any done source has an empty buffer, zip is complete
-                let any_done_empty = (0..n).any(|i| done[i] && buffers[i].is_empty());
-                if any_done_empty {
-                    let _ = zip_tx.send(SupplyEvent::Done);
-                    return;
-                }
-
-                // Drain channel sources without blocking
-                let mut progressed = false;
-                for (i, source) in sources.iter().enumerate() {
-                    if done[i] {
-                        continue;
-                    }
-                    if let SourceKind::Channel(rx) = source {
-                        loop {
-                            match rx.try_recv() {
-                                Ok(SupplyEvent::Emit(v)) => {
-                                    buffers[i].push_back(v);
-                                    progressed = true;
-                                }
-                                Ok(SupplyEvent::Done) | Ok(SupplyEvent::Quit(_)) => {
-                                    done[i] = true;
-                                    progressed = true;
-                                    break;
-                                }
-                                Err(mpsc::TryRecvError::Empty) => break,
-                                Err(mpsc::TryRecvError::Disconnected) => {
-                                    done[i] = true;
-                                    progressed = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // If all sources are done, finish
-                if done.iter().all(|d| *d) {
-                    let _ = zip_tx.send(SupplyEvent::Done);
-                    return;
-                }
-                if !progressed {
-                    waker.wait_activity(timeout);
-                }
-            }
-        });
-
-        if let Ok(mut map) = supply_channel_map_pub().lock() {
-            map.insert(zip_supply_id, zip_rx);
-        }
-
-        let mut attrs = HashMap::new();
-        attrs.insert("values".to_string(), Value::array(Vec::new()));
-        attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        attrs.insert("supply_id".to_string(), Value::int(zip_supply_id as i64));
-        attrs.insert("live".to_string(), Value::FALSE);
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
-    }
 
     /// Handle Supply.from-list class method
     pub(crate) fn dispatch_supply_from_list(
@@ -362,7 +226,7 @@ impl Interpreter {
                     .unwrap_or_else(|| Value::str(err.message.to_string()));
                 // The values taken before the `die` are emitted first, then
                 // the quit is delivered.
-                return Ok(Self::static_supply_from_stage(
+                return Ok(static_supply_from_stage(
                     body.to_vec(),
                     &AttrMap::default(),
                     Some(reason),
@@ -589,53 +453,19 @@ impl Interpreter {
             match self.call_supply_callback(mapper.clone(), vec![value]) {
                 Ok(mapped) => mapped_values.push(mapped),
                 Err(e) => {
-                    quit = Some(Self::supply_stage_quit_reason(e)?);
+                    quit = Some(supply_stage_quit_reason(e)?);
                     break;
                 }
             }
         }
-        Ok(Self::static_supply_from_stage(
+        Ok(static_supply_from_stage(
             mapped_values,
             attributes,
             quit,
         ))
     }
 
-    /// A transform stage over a materialized Supply died with `err`: what the
-    /// derived supply quits with, after the values the stage produced before
-    /// the failure (#12986). A control signal (`done`, `last`, ...) is not a
-    /// failure and propagates as before.
-    // Cost: O(1).
-    pub(in crate::runtime) fn supply_stage_quit_reason(
-        err: RuntimeError,
-    ) -> Result<Value, RuntimeError> {
-        if Self::is_exceptional_block_exit(&err) {
-            Ok(err.exception_value())
-        } else {
-            Err(err)
-        }
-    }
 
-    /// The materialized Supply a transform stage over a materialized `source`
-    /// produced: `values`, then a quit with `quit` when the stage died.
-    // Cost: O(1).
-    pub(in crate::runtime) fn static_supply_from_stage(
-        values: Vec<Value>,
-        source: &AttrMap,
-        quit: Option<Value>,
-    ) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert("values".to_string(), Value::array(values));
-        attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        attrs.insert(
-            "live".to_string(),
-            source.get("live").cloned().unwrap_or(Value::FALSE),
-        );
-        if let Some(reason) = quit {
-            attrs.insert("quit_reason".to_string(), reason);
-        }
-        Value::make_instance(Symbol::intern("Supply"), attrs)
-    }
 
     /// If `attributes` describes a live (Supplier-backed) supply, register a
     /// `grep`/`map` transform tap on it and return a new live derived Supply
@@ -848,7 +678,7 @@ impl Interpreter {
                     downstream_supplier_id,
                 );
                 let tap = self.tap_supply_into(&value, sid)?;
-                Self::migrate_own_inner(sid, tap);
+                crate::runtime::supply_live_recipe::migrate_own_inner(sid, tap);
             } else {
                 // A cold (non-live) supply: forward its already-known values now.
                 let vals = self.supply_list_values(&attributes.as_map(), true)?;
@@ -922,7 +752,7 @@ impl Interpreter {
         downstream_supplier_id: u64,
         err: RuntimeError,
     ) -> Result<(), RuntimeError> {
-        let reason = Self::supply_stage_quit_reason(err)?;
+        let reason = supply_stage_quit_reason(err)?;
         crate::runtime::native_methods::supplier_quit(downstream_supplier_id, reason.clone());
         self.propagate_supplier_quit(downstream_supplier_id, reason)
     }
@@ -1009,4 +839,177 @@ impl Interpreter {
             ))
         }
     }
+}
+
+/// Create a channel-based zip supply when at least one source is channel-based.
+/// Spawns a coordination thread that reads from all sources and emits zipped values.
+fn create_channel_zip_supply(supplies: &[Value]) -> Result<Value, RuntimeError> {
+    use super::native_methods::supply_channel::{SupplyReceiver, supply_event_channel};
+    use super::native_methods::{
+        SupplyEvent, next_supply_id, supply_channel_map_pub, take_supply_channel,
+    };
+    use std::sync::mpsc;
+
+    let zip_supply_id = next_supply_id();
+    let (zip_tx, zip_rx) = supply_event_channel();
+
+    enum SourceKind {
+        Channel(SupplyReceiver),
+        Static(Vec<Value>),
+    }
+    let mut sources: Vec<SourceKind> = Vec::with_capacity(supplies.len());
+
+    for supply in supplies {
+        if let ValueView::Instance { attributes, .. } = supply.view() {
+            if let Some(ValueView::Int(sid)) =
+                attributes.as_map().get("supply_id").map(Value::view)
+                && let Some(rx) = take_supply_channel(sid as u64)
+            {
+                sources.push(SourceKind::Channel(rx));
+                continue;
+            }
+            let items = match attributes.as_map().get("values").map(Value::view) {
+                Some(ValueView::Array(items, ..)) => items.to_vec(),
+                _ => Vec::new(),
+            };
+            sources.push(SourceKind::Static(items));
+        }
+    }
+
+    // Buffers and emits `Value`s (Gc nodes): registered GC mutator; the
+    // poll loop parks at a GC park point each round so a stop-the-world
+    // can proceed while it idles. Pooled (ADR-0020 slice 3): the pump
+    // borrows a worker for the supply's lifetime and returns it on done —
+    // warm reuse when supplies are created/torn down repeatedly.
+    crate::runtime::worker_pool::submit(move || {
+        let n = sources.len();
+        let mut buffers: Vec<std::collections::VecDeque<Value>> =
+            vec![std::collections::VecDeque::new(); n];
+        let mut done: Vec<bool> = vec![false; n];
+
+        // Pre-fill buffers from static sources
+        for (i, source) in sources.iter().enumerate() {
+            if let SourceKind::Static(vals) = source {
+                for v in vals {
+                    buffers[i].push_back(v.clone());
+                }
+                done[i] = true;
+            }
+        }
+
+        // Sources poke this waker on every send/hangup; the loop blocks
+        // on it when a poll round makes no progress (the timeout is only
+        // a safety net, not the delivery latency).
+        let waker = crate::value::waker::ReactWaker::new();
+        for source in &sources {
+            if let SourceKind::Channel(rx) = source {
+                rx.register_waker(&waker);
+            }
+        }
+        let timeout = std::time::Duration::from_millis(100);
+
+        loop {
+            crate::gc::gc_park_point();
+            // Emit zipped values while all buffers have at least one value
+            while buffers.iter().all(|b| !b.is_empty()) {
+                let tuple: Vec<Value> =
+                    buffers.iter_mut().map(|b| b.pop_front().unwrap()).collect();
+                if zip_tx.send(SupplyEvent::Emit(Value::array(tuple))).is_err() {
+                    return;
+                }
+            }
+
+            // If any done source has an empty buffer, zip is complete
+            let any_done_empty = (0..n).any(|i| done[i] && buffers[i].is_empty());
+            if any_done_empty {
+                let _ = zip_tx.send(SupplyEvent::Done);
+                return;
+            }
+
+            // Drain channel sources without blocking
+            let mut progressed = false;
+            for (i, source) in sources.iter().enumerate() {
+                if done[i] {
+                    continue;
+                }
+                if let SourceKind::Channel(rx) = source {
+                    loop {
+                        match rx.try_recv() {
+                            Ok(SupplyEvent::Emit(v)) => {
+                                buffers[i].push_back(v);
+                                progressed = true;
+                            }
+                            Ok(SupplyEvent::Done) | Ok(SupplyEvent::Quit(_)) => {
+                                done[i] = true;
+                                progressed = true;
+                                break;
+                            }
+                            Err(mpsc::TryRecvError::Empty) => break,
+                            Err(mpsc::TryRecvError::Disconnected) => {
+                                done[i] = true;
+                                progressed = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // If all sources are done, finish
+            if done.iter().all(|d| *d) {
+                let _ = zip_tx.send(SupplyEvent::Done);
+                return;
+            }
+            if !progressed {
+                waker.wait_activity(timeout);
+            }
+        }
+    });
+
+    if let Ok(mut map) = supply_channel_map_pub().lock() {
+        map.insert(zip_supply_id, zip_rx);
+    }
+
+    let mut attrs = HashMap::new();
+    attrs.insert("values".to_string(), Value::array(Vec::new()));
+    attrs.insert("taps".to_string(), Value::array(Vec::new()));
+    attrs.insert("supply_id".to_string(), Value::int(zip_supply_id as i64));
+    attrs.insert("live".to_string(), Value::FALSE);
+    Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+}
+
+/// A transform stage over a materialized Supply died with `err`: what the
+/// derived supply quits with, after the values the stage produced before
+/// the failure (#12986). A control signal (`done`, `last`, ...) is not a
+/// failure and propagates as before.
+// Cost: O(1).
+pub(in crate::runtime) fn supply_stage_quit_reason(
+    err: RuntimeError,
+) -> Result<Value, RuntimeError> {
+    if crate::vm::vm_misc_block::is_exceptional_block_exit(&err) {
+        Ok(err.exception_value())
+    } else {
+        Err(err)
+    }
+}
+
+/// The materialized Supply a transform stage over a materialized `source`
+/// produced: `values`, then a quit with `quit` when the stage died.
+// Cost: O(1).
+pub(in crate::runtime) fn static_supply_from_stage(
+    values: Vec<Value>,
+    source: &AttrMap,
+    quit: Option<Value>,
+) -> Value {
+    let mut attrs = HashMap::new();
+    attrs.insert("values".to_string(), Value::array(values));
+    attrs.insert("taps".to_string(), Value::array(Vec::new()));
+    attrs.insert(
+        "live".to_string(),
+        source.get("live").cloned().unwrap_or(Value::FALSE),
+    );
+    if let Some(reason) = quit {
+        attrs.insert("quit_reason".to_string(), reason);
+    }
+    Value::make_instance(Symbol::intern("Supply"), attrs)
 }

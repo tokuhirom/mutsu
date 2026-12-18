@@ -1,42 +1,6 @@
 use super::*;
 
 impl Interpreter {
-    pub(crate) fn dispatch_encoding_registry_find(
-        &self,
-        args: &[Value],
-    ) -> Result<Value, RuntimeError> {
-        let name = args
-            .first()
-            .map(|v| v.to_string_value())
-            .unwrap_or_default();
-        if let Some(entry) = self.find_encoding(&name) {
-            if let Some(ref user_type) = entry.user_type {
-                // User-registered encoding: return an instance of the user's type
-                return Ok(user_type.clone());
-            }
-            // Built-in encoding: create an Encoding::Builtin instance
-            let mut attrs = HashMap::new();
-            attrs.insert("name".to_string(), Value::str(entry.name.clone()));
-            let alt_names: Vec<Value> = entry
-                .alternative_names
-                .iter()
-                .map(|s| Value::str(s.clone()))
-                .collect();
-            attrs.insert("alternative-names".to_string(), Value::array(alt_names));
-            Ok(Value::make_instance(
-                Symbol::intern("Encoding::Builtin"),
-                attrs,
-            ))
-        } else {
-            // Throw X::Encoding::Unknown
-            let mut ex_attrs = HashMap::new();
-            ex_attrs.insert("name".to_string(), Value::str(name.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Encoding::Unknown"), ex_attrs);
-            let mut err = RuntimeError::new(format!("Unknown encoding '{}'", name));
-            err.exception = Some(Box::new(ex));
-            Err(err)
-        }
-    }
 
     pub(crate) fn dispatch_encoding_registry_register(
         &mut self,
@@ -82,21 +46,6 @@ impl Interpreter {
         }
     }
 
-    /// The `X::OutOfRange` raku throws for a `rotor`/`batch` sublist length
-    /// outside `1..^Inf`. A length of 0 (or negative) is rejected eagerly because
-    /// a zero-length batch never advances the cursor and would loop forever.
-    fn rotor_count_out_of_range(count: i64) -> RuntimeError {
-        let msg =
-            format!("Batching sublist length is out of range. Is: {count}, should be in 1..^Inf");
-        let mut attrs = HashMap::new();
-        attrs.insert("got".to_string(), Value::int(count));
-        attrs.insert("range".to_string(), Value::str("1..^Inf".to_string()));
-        attrs.insert("message".to_string(), Value::str(msg.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
-        let mut err = RuntimeError::new(format!("X::OutOfRange: {msg}"));
-        err.exception = Some(Box::new(ex));
-        err
-    }
 
     /// Cost: O(1) per call on a non-shaped Array whose specs cannot step before
     /// the start (a lazy Seq, `ListGen::Rotor`), then O(n) per sublist of n
@@ -177,7 +126,7 @@ impl Interpreter {
                     // infinite-loop case (a full spec cycle that never advances the
                     // cursor, e.g. a lone `rotor(0)`) is caught in the loop below.
                     if count < 0 {
-                        return Err(Self::rotor_count_out_of_range(count));
+                        return Err(rotor_count_out_of_range(count));
                     }
                     rotor_specs.push(RotorSpec {
                         count: RotorCount::Fixed(count as usize),
@@ -462,6 +411,22 @@ impl Interpreter {
     }
 }
 
+/// The `X::OutOfRange` raku throws for a `rotor`/`batch` sublist length
+/// outside `1..^Inf`. A length of 0 (or negative) is rejected eagerly because
+/// a zero-length batch never advances the cursor and would loop forever.
+fn rotor_count_out_of_range(count: i64) -> RuntimeError {
+    let msg =
+        format!("Batching sublist length is out of range. Is: {count}, should be in 1..^Inf");
+    let mut attrs = HashMap::new();
+    attrs.insert("got".to_string(), Value::int(count));
+    attrs.insert("range".to_string(), Value::str("1..^Inf".to_string()));
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
+    let mut err = RuntimeError::new(format!("X::OutOfRange: {msg}"));
+    err.exception = Some(Box::new(ex));
+    err
+}
+
 /// One of `.toggle`'s `*@conditions` arguments, consumed in order.
 enum ToggleSource {
     /// A Callable test.
@@ -470,4 +435,43 @@ enum ToggleSource {
     Iterable(Value),
     /// The iterator of an iterable argument being drained.
     Pulling(Value, std::collections::VecDeque<Value>, usize),
+}
+
+impl crate::runtime::io_state::IoState {
+    pub(crate) fn dispatch_encoding_registry_find(
+        &self,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let name = args
+            .first()
+            .map(|v| v.to_string_value())
+            .unwrap_or_default();
+        if let Some(entry) = self.find_encoding(&name) {
+            if let Some(ref user_type) = entry.user_type {
+                // User-registered encoding: return an instance of the user's type
+                return Ok(user_type.clone());
+            }
+            // Built-in encoding: create an Encoding::Builtin instance
+            let mut attrs = HashMap::new();
+            attrs.insert("name".to_string(), Value::str(entry.name.clone()));
+            let alt_names: Vec<Value> = entry
+                .alternative_names
+                .iter()
+                .map(|s| Value::str(s.clone()))
+                .collect();
+            attrs.insert("alternative-names".to_string(), Value::array(alt_names));
+            Ok(Value::make_instance(
+                Symbol::intern("Encoding::Builtin"),
+                attrs,
+            ))
+        } else {
+            // Throw X::Encoding::Unknown
+            let mut ex_attrs = HashMap::new();
+            ex_attrs.insert("name".to_string(), Value::str(name.clone()));
+            let ex = Value::make_instance(Symbol::intern("X::Encoding::Unknown"), ex_attrs);
+            let mut err = RuntimeError::new(format!("Unknown encoding '{}'", name));
+            err.exception = Some(Box::new(ex));
+            Err(err)
+        }
+    }
 }

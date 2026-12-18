@@ -14,7 +14,7 @@ impl Interpreter {
         // its own attributes, which the class registry does not hold
         // (Config::BINDish's `Container.^candidates[0]
         // .^get_attribute_for_usage('$!payload')`, #14186).
-        let own = match self.role_candidate_receiver(receiver, &owner_class) {
+        let own = match self.types.role_candidate_receiver(receiver, &owner_class) {
             Some(candidate) => self.role_candidate_own_attribute_objects(&owner_class, candidate),
             None => self.collect_attribute_objects(&owner_class, true),
         };

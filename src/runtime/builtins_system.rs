@@ -407,7 +407,7 @@ impl Interpreter {
         // `.keep`/`.break`/`.vow` on it is X::Promise::Vowed.
         promise.mark_vowed();
         let ret = Value::promise(promise.clone());
-        let block = Self::strip_start_block_topics(block);
+        let block = crate::runtime::methods_promise_scheduler::strip_start_block_topics(block);
 
         // Pooled (ADR-0020 slice 1): `start` is the hottest spawner, and its
         // body may block (`await`) — the elastic pool reuses a warm worker or

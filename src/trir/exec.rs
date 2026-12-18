@@ -347,23 +347,32 @@ impl Interpreter {
                     // Read in place: the operand is not consumed, so cloning
                     // it (a refcount pair) bought nothing.
                     let t = &mut self.trir;
-                    let cp =
-                        Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[obase + *n as usize], pos);
+                    let cp = crate::trir::exec_str::trir_ord_at_memo(
+                        &mut t.str_memo,
+                        &t.ol[obase + *n as usize],
+                        pos,
+                    );
                     self.trir.ns.push(cp);
                 }
                 TrOp::OrdAtLocalSlot { text, pos } => {
                     let pos = self.trir.nl[nbase + *pos as usize];
                     let t = &mut self.trir;
-                    let cp =
-                        Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[obase + *text as usize], pos);
+                    let cp = crate::trir::exec_str::trir_ord_at_memo(
+                        &mut t.str_memo,
+                        &t.ol[obase + *text as usize],
+                        pos,
+                    );
                     self.trir.ns.push(cp);
                 }
                 TrOp::OrdAtLocalRef { text, pos_ref } => {
                     let r = self.trir.nl[nbase + *pos_ref as usize] as usize;
                     let pos = self.trir.nl[r];
                     let t = &mut self.trir;
-                    let cp =
-                        Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[obase + *text as usize], pos);
+                    let cp = crate::trir::exec_str::trir_ord_at_memo(
+                        &mut t.str_memo,
+                        &t.ol[obase + *text as usize],
+                        pos,
+                    );
                     self.trir.ns.push(cp);
                 }
                 TrOp::AddLocalIC { slot, c } => {
@@ -387,7 +396,7 @@ impl Interpreter {
                     let idx = self.ipop();
                     let abs = cbase + *outer as usize;
                     self.trir.ensure_outer(abs);
-                    let v = Self::trir_atpos_i(self.trir.outer(abs), idx)?;
+                    let v = crate::trir::exec_str::trir_atpos_i(self.trir.outer(abs), idx)?;
                     if (v != 0) == *on {
                         ip = *target as usize;
                         continue;
@@ -404,8 +413,11 @@ impl Interpreter {
                     let r = self.trir.nl[nbase + *pos_ref as usize] as usize;
                     let pos = self.trir.nl[r];
                     let t = &mut self.trir;
-                    let cp =
-                        Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[obase + *text as usize], pos);
+                    let cp = crate::trir::exec_str::trir_ord_at_memo(
+                        &mut t.str_memo,
+                        &t.ol[obase + *text as usize],
+                        pos,
+                    );
                     if cmp.eval(cp, *c as i64) == *on {
                         ip = *target as usize;
                         continue;
@@ -421,8 +433,11 @@ impl Interpreter {
                 } => {
                     let pos = self.trir.nl[nbase + *pos as usize];
                     let t = &mut self.trir;
-                    let cp =
-                        Self::trir_ord_at_memo(&mut t.str_memo, &t.ol[obase + *text as usize], pos);
+                    let cp = crate::trir::exec_str::trir_ord_at_memo(
+                        &mut t.str_memo,
+                        &t.ol[obase + *text as usize],
+                        pos,
+                    );
                     if cmp.eval(cp, *c as i64) == *on {
                         ip = *target as usize;
                         continue;
@@ -445,7 +460,7 @@ impl Interpreter {
                     // Read in place: the operand is not consumed, so cloning
                     // it (a refcount pair) bought nothing.
                     let t = &mut self.trir;
-                    let cp = Self::trir_ord_at_memo(
+                    let cp = crate::trir::exec_str::trir_ord_at_memo(
                         &mut t.str_memo,
                         t.outers[abs].as_ref().unwrap_or(&crate::value::NIL_VALUE),
                         pos,
@@ -454,30 +469,34 @@ impl Interpreter {
                 }
                 TrOp::AtPosILocal(n) => {
                     let idx = self.ipop();
-                    let v = Self::trir_atpos_i(&self.trir.ol[obase + *n as usize], idx)?;
+                    let v = crate::trir::exec_str::trir_atpos_i(
+                        &self.trir.ol[obase + *n as usize],
+                        idx,
+                    )?;
                     self.trir.ns.push(v);
                 }
                 TrOp::AtPosIOuter(n) => {
                     let idx = self.ipop();
                     let abs = cbase + *n as usize;
                     self.trir.ensure_outer(abs);
-                    let v = Self::trir_atpos_i(self.trir.outer(abs), idx)?;
+                    let v = crate::trir::exec_str::trir_atpos_i(self.trir.outer(abs), idx)?;
                     self.trir.ns.push(v);
                 }
                 TrOp::CharsLocal(n) => {
-                    let len = Self::trir_chars_len(&self.trir.ol[obase + *n as usize]);
+                    let len =
+                        crate::trir::exec_str::trir_chars_len(&self.trir.ol[obase + *n as usize]);
                     self.trir.ns.push(len);
                 }
                 TrOp::OrdAt => {
                     let pos = self.ipop();
                     let s = self.opop();
-                    let cp = Self::trir_ord_at(&s, pos);
+                    let cp = crate::trir::exec_str::trir_ord_at(&s, pos);
                     self.trir.ns.push(cp);
                 }
                 TrOp::AtPosI => {
                     let idx = self.ipop();
                     let v = self.opop();
-                    let e = Self::trir_atpos_i(&v, idx)?;
+                    let e = crate::trir::exec_str::trir_atpos_i(&v, idx)?;
                     self.trir.ns.push(e);
                 }
                 TrOp::DupObj => {
@@ -539,7 +558,7 @@ impl Interpreter {
                 }
                 TrOp::CharsS => {
                     let v = self.opop();
-                    let n = Self::trir_chars_len(&v);
+                    let n = crate::trir::exec_str::trir_chars_len(&v);
                     self.trir.ns.push(n);
                 }
                 TrOp::SubstrS => {
@@ -649,7 +668,7 @@ impl Interpreter {
                     };
                     let v = match code_do {
                         Some(body) => conv.read(Some(body?)),
-                        None => conv.read(Self::nqp_getattr_named(&obj, name)),
+                        None => conv.read(crate::runtime::nqp_attr::nqp_getattr_named(&obj, name)),
                     };
                     self.trir.os.push(v);
                 }
@@ -668,7 +687,12 @@ impl Interpreter {
                         Some(done) => {
                             done?;
                         }
-                        None => Self::nqp_bindattr_named(conv.bind_op(), &obj, name, val.clone())?,
+                        None => crate::runtime::nqp_attr::nqp_bindattr_named(
+                            conv.bind_op(),
+                            &obj,
+                            name,
+                            val.clone(),
+                        )?,
                     }
                     self.trir.os.push(val);
                 }

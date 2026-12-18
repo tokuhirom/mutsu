@@ -284,10 +284,10 @@ impl UndeclaredName<'_> {
             || crate::qualified::is_qualified_str(name)
             || self.declared.contains(name)
             || interp.has_type(name)
-            || interp.has_class(name)
+            || interp.types.has_class(name)
             // A top-level `package`/`module` another thread declared: its
             // GLOBAL entry is world state (ADR-17216), its env binding is not.
-            || interp.is_bare_package_decl(name)
+            || interp.types.is_bare_package_decl(name)
             || interp.has_function(name)
             || interp.has_multi_function_unindexed(name)
             // A type of the CORE setting mutsu has no registry entry for
@@ -298,7 +298,7 @@ impl UndeclaredName<'_> {
             || interp.lexically_imported_routine(name)
             || (!self.unit_sets.is_empty()
                 && interp
-                    .lexical_import_binding(&self.unit_sets, Symbol::intern(name))
+                    .module.lexical_import_binding(&self.unit_sets, Symbol::intern(name))
                     .is_some())
             // The env entry `_` is the topic `$_`, never a term: a sigilless
             // `_` lives under its term key `\_` (ADR-12441).
@@ -640,14 +640,14 @@ impl Interpreter {
         }
         let mut entries: Vec<(String, i64, Vec<String>)> = undeclared
             .iter()
-            .map(|(name, line)| self.undeclared_term_entry(name, *line))
+            .map(|(name, line)| self.types.undeclared_term_entry(name, *line))
             .collect();
         for (name, line) in self.eval_undeclared_call_names(stmts) {
             if !entries.iter().any(|(n, ..)| *n == name) {
                 entries.push((name, line, Vec::new()));
             }
         }
-        Err(Self::undeclared_routines_report(entries))
+        Err(crate::runtime::undeclared_routines::undeclared_routines_report(entries))
     }
 }
 

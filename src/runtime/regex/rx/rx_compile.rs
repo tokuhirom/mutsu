@@ -355,7 +355,7 @@ impl Compiler {
 
     /// The names under the quantified `token`, interned (`name_set`).
     pub(super) fn quantified_names(&mut self, token: &RegexToken) -> u32 {
-        self.name_set(crate::runtime::Interpreter::collect_quantified_names_for_token(token))
+        self.name_set(crate::runtime::regex::regex_match_core::collect_quantified_names_for_token(token))
     }
 
     /// Add `atom` to the atom table, tested under the current level's `:i`.
@@ -781,7 +781,7 @@ impl Compiler {
         self.ops.push(RxOp::Jmp(0)); // patched below
         let zero = self.pc();
         let mut list_names = std::collections::HashSet::new();
-        crate::runtime::Interpreter::collect_nested_list_quantified_names(
+        crate::runtime::regex::regex_match_core::collect_nested_list_quantified_names(
             &token.atom,
             &mut list_names,
         );

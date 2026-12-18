@@ -194,7 +194,7 @@ impl Interpreter {
         arg_keys: Option<&[Symbol]>,
         site: &CallSite,
     ) -> Option<BareMultiPlanKey> {
-        let units = self.is_unit_scoped_routine_name(name).then(|| {
+        let units = self.module.is_unit_scoped_routine_name(name).then(|| {
             (
                 self.current_unit,
                 self.executing_unit_sym(),
@@ -222,8 +222,8 @@ impl Interpreter {
                 .routine_stack()
                 .last()
                 .and_then(|frame| frame.lexical_package),
-            proto_generation: self.routines().proto_generation(),
-            subsets: self.registry().subsets.len(),
+            proto_generation: self.types.routines().proto_generation(),
+            subsets: self.types.registry().subsets.len(),
             visibility,
             units,
             captured: None,
@@ -254,7 +254,7 @@ impl Interpreter {
             .collect();
         let base_keys = self.fn_keys_for_base(name);
         let mut candidates: Vec<(String, Arc<FunctionDef>)> = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             base_keys
                 .iter()
                 .filter_map(|key| registry.functions.get(key).map(|def| (key, def)))
@@ -334,12 +334,12 @@ impl Interpreter {
     /// S06-multi/type-based.t).
     // Cost: O(p), p = parameters of `def`.
     pub(super) fn candidate_rank_reads_value(&self, def: &FunctionDef) -> bool {
-        Self::dispatch_visible_params(def)
+        crate::runtime::dispatch::dispatch_visible_params(def)
             .iter()
             .filter(|p| !p.named)
             .filter_map(|p| p.type_constraint.as_deref())
             .any(|tc| {
-                let base = Self::constraint_base_name(tc);
+                let base = crate::runtime::dispatch::constraint_base_name(tc);
                 base == "Inf"
                     || base == "NaN"
                     || (!crate::runtime::utils::is_known_type_constraint(base)
@@ -366,10 +366,10 @@ impl Interpreter {
         stage: &[PlanEntry],
         site: &CallSite,
     ) -> Resolved {
-        let core_outranks = Self::core_io_path_candidate_applies(name, args);
+        let core_outranks = crate::runtime::core_io_candidates::core_io_path_candidate_applies(name, args);
         let mut ranked: Vec<(MultiRank, Arc<FunctionDef>)> = Vec::with_capacity(stage.len());
         for entry in stage {
-            if core_outranks && Self::candidate_is_untyped_where(&entry.def) {
+            if core_outranks && crate::runtime::core_io_candidates::candidate_is_untyped_where(&entry.def) {
                 continue;
             }
             let key = if entry.reads_value {
@@ -444,8 +444,8 @@ impl Interpreter {
                     .last()
                     .and_then(|frame| frame.lexical_package)
             && {
-                let registry = self.registry();
-                let routines = self.routines();
+                let registry = self.types.registry();
+                let routines = self.types.routines();
                 key.proto_generation == routines.proto_generation()
                     && key.subsets == registry.subsets.len()
             }
@@ -465,13 +465,14 @@ impl Interpreter {
         }
     }
 
-    /// The candidates `plan`'s stage program can pick (empty without one).
-    // Cost: O(s), s = program steps.
-    pub(crate) fn plan_program_candidates(plan: &BareMultiPlan) -> Vec<Arc<FunctionDef>> {
-        match plan.program.get() {
-            Some(Some(program)) => program.candidates().cloned().collect(),
-            _ => Vec::new(),
-        }
+}
+
+/// The candidates `plan`'s stage program can pick (empty without one).
+// Cost: O(s), s = program steps.
+pub(crate) fn plan_program_candidates(plan: &BareMultiPlan) -> Vec<Arc<FunctionDef>> {
+    match plan.program.get() {
+        Some(Some(program)) => program.candidates().cloned().collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -547,7 +548,7 @@ impl Interpreter {
         // re-ranks, takes the general bind walk.
         let program = if plan.keyed
             && !plan.stage.is_empty()
-            && !Self::core_io_path_candidate_applies(family, args)
+            && !crate::runtime::core_io_candidates::core_io_path_candidate_applies(family, args)
         {
             plan.program
                 .get_or_init(|| self.build_stage_program(args, &plan.stage, true, &site))
@@ -588,7 +589,7 @@ impl Interpreter {
                 _ => false,
             })
             .filter_map(|code| {
-                let mut def = Self::dispatchee_function_def(code, family)?;
+                let mut def = crate::runtime::dispatch_proto_dispatchee::dispatchee_function_def(code, family)?;
                 // Its `where` clauses and defaults run in its declaring unit.
                 if let ValueView::Sub(data) = code.view() {
                     def.source_file = data.source_file.clone();

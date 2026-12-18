@@ -342,3 +342,15 @@ these preconditions:
   that touch one holder but also call other `Interpreter` methods, and 2,396 that touch no
   `self` state at all. The crate split (D7) needs this half, because an inherent `impl` cannot
   leave the crate that defines its type.
+- Method half, second pass (2026-12-18): following the calls closes the gap. A method moves when
+  its only state is one holder and every `self.m()` it makes moves to the same holder (a fixpoint
+  over the 9,492 `impl Interpreter` functions); 508 moved (`TypeState` 359, `LexicalState` 40,
+  `IoState` 33, `DispatchState` 28, `ModuleState` 22, eight more holders 28). What stays reads a
+  frame field (about 2,300), spans holders (about 350), passes `self` on, or touches no state
+  (about 6,400 functions, mostly the VM's own orchestration): by D1 these stay on `Interpreter`.
+- Associated functions (2026-12-18): 1,664 functions in `impl Interpreter` blocks took no `self`
+  at all, so the type was only a namespace for them. They are now free functions in the module
+  that already held them (`runtime` 1,078, `vm` 577, `trir` 9). About 430 stay: they name `Self`
+  as a type, are part of the public API, share a name with another function, or are reached
+  through a private module. With this the D1 method half is done; what remains on `Interpreter`
+  needs the frame or more than one holder, which D1 keeps there.

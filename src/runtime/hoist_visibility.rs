@@ -66,7 +66,7 @@ impl Interpreter {
         if !multi {
             return vec![single_sym];
         }
-        let mut keys = self.routines().functions.family_keys(single_sym.as_str());
+        let mut keys = self.types.routines().functions.family_keys(single_sym.as_str());
         keys.push(single_sym);
         keys
     }
@@ -79,7 +79,7 @@ impl Interpreter {
         multi: bool,
     ) -> Vec<(Symbol, Arc<FunctionDef>)> {
         let keys = self.routine_registry_keys(name, multi);
-        let registry = self.routines();
+        let registry = self.types.routines();
         keys.into_iter()
             .filter_map(|k| registry.functions.get(&k).map(|def| (k, def.clone())))
             .collect()
@@ -96,7 +96,7 @@ impl Interpreter {
     ) {
         let mut entries: HoistedDeclRecord = Vec::new();
         for key in self.routine_registry_keys(name, multi) {
-            let installed = self.routines().functions.get(&key).cloned();
+            let installed = self.types.routines().functions.get(&key).cloned();
             let displaced = before
                 .iter()
                 .find(|(k, _)| *k == key)
@@ -117,7 +117,7 @@ impl Interpreter {
         // A key present before but gone after is a displacement too (a plain
         // `sub` lexically shadowing a `multi` family clears its candidate keys).
         for (key, def) in before {
-            if entries.iter().any(|e| e.key == key) || self.routines().functions.contains_key(&key)
+            if entries.iter().any(|e| e.key == key) || self.types.routines().functions.contains_key(&key)
             {
                 continue;
             }
@@ -169,7 +169,7 @@ impl Interpreter {
             self.materialize_pending_base(
                 crate::runtime::function_table_pending::pending_base_of(entry.key),
             );
-            let live = self.routines().functions.get(&entry.key).cloned();
+            let live = self.types.routines().functions.get(&entry.key).cloned();
             // Staleness guard: only roll back a key the hoist still owns.
             let still_owned = match (&live, &entry.installed) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
@@ -180,7 +180,7 @@ impl Interpreter {
                 continue;
             }
             undo.push((entry.key, live));
-            self.apply_registry_entry(entry.key, entry.displaced);
+            self.types.apply_registry_entry(entry.key, entry.displaced);
         }
         if !undo.is_empty() {
             self.invalidate_fn_resolution();
@@ -198,21 +198,11 @@ impl Interpreter {
             return;
         }
         for (key, def) in undo {
-            self.apply_registry_entry(key, def);
+            self.types.apply_registry_entry(key, def);
         }
         self.invalidate_fn_resolution();
     }
 
-    fn apply_registry_entry(&mut self, key: Symbol, def: Option<Arc<FunctionDef>>) {
-        match def {
-            Some(def) => {
-                self.types.routines_mut().functions_mut().insert(key, def);
-            }
-            None => {
-                self.types.routines_mut().functions_mut().remove(&key);
-            }
-        }
-    }
 
     /// Unwind BEGIN-time regions left open by a throw, back to `depth` — the
     /// `begin_time_hidden` length the enclosing scope was entered with. A
@@ -233,5 +223,18 @@ impl crate::runtime::control_state::ControlState {
     // Cost: O(1).
     pub(crate) fn in_begin_time(&self) -> bool {
         !self.begin_time_hidden.is_empty()
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    fn apply_registry_entry(&mut self, key: Symbol, def: Option<Arc<FunctionDef>>) {
+        match def {
+            Some(def) => {
+                self.routines_mut().functions_mut().insert(key, def);
+            }
+            None => {
+                self.routines_mut().functions_mut().remove(&key);
+            }
+        }
     }
 }

@@ -227,13 +227,6 @@ impl Interpreter {
         );
     }
 
-    pub(crate) fn value_array_items(value: &Value) -> Option<Vec<Value>> {
-        if let ValueView::Array(items, ..) = value.view() {
-            Some(items.to_vec())
-        } else {
-            None
-        }
-    }
 
     /// Run a `whenever` scope: subscribe `callback` (the body) with its
     /// `LAST` and `QUIT` phaser callbacks to `supply_val`.
@@ -251,7 +244,7 @@ impl Interpreter {
         quit_callbacks: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let whenever_id = crate::runtime::native_methods::next_whenever_id();
-        let stamp_tap = |tap: Value| Self::stamp_whenever_tap(tap, whenever_id);
+        let stamp_tap = |tap: Value| stamp_whenever_tap(tap, whenever_id);
         let result_tap = |tap: Value| {
             if yields_value {
                 stamp_tap(tap)
@@ -332,10 +325,10 @@ impl Interpreter {
         // `Interpreter::sub_with_source_file`.
         let decl_file = self.executing_source_file();
         let stamp = |cb: Value| {
-            let cb = Self::sub_with_source_file(cb, decl_file.as_deref());
+            let cb = crate::runtime::native_supply_methods::sub_with_source_file(cb, decl_file.as_deref());
             match own_emitter {
                 Some(ref e) => {
-                    Self::sub_with_env_key(&cb, Self::WHENEVER_EMITTER_ENV_KEY, e.clone())
+                    crate::runtime::native_supply_methods::sub_with_env_key(&cb, Self::WHENEVER_EMITTER_ENV_KEY, e.clone())
                 }
                 None => cb,
             }
@@ -377,7 +370,7 @@ impl Interpreter {
             // callback so `Tap.close` can suppress it too. Do this only after
             // the listener return above: sub_with_env_key shares closure state,
             // and listener `.act` needs its original lexical `self`.
-            let callback_with_id = Self::sub_with_env_key(
+            let callback_with_id = crate::runtime::native_supply_methods::sub_with_env_key(
                 &callback,
                 "__mutsu_whenever_id",
                 Value::int(whenever_id as i64),
@@ -490,7 +483,7 @@ impl Interpreter {
                 }
             }
 
-            return Ok(result_tap(Self::new_whenever_tap(whenever_id)));
+            return Ok(result_tap(new_whenever_tap(whenever_id)));
         }
 
         // Not in react mode: original behavior.
@@ -511,10 +504,10 @@ impl Interpreter {
                 _ => None,
             })
             .filter(|gid| crate::runtime::native_methods::whenever_done_group_increment(*gid))
-            .map(Self::make_whenever_done_group_marker);
+            .map(crate::runtime::native_supply_methods::make_whenever_done_group_marker);
         // The enclosing block records the subscription as its child, so
         // closing (or completing) the block closes it too (#12864).
-        let parent_emitter_id = own_emitter.as_ref().and_then(Self::emitter_supplier_id_of);
+        let parent_emitter_id = own_emitter.as_ref().and_then(crate::runtime::supply_promise::emitter_supplier_id_of);
         if let ValueView::Instance { class_name, .. } = supply_val.view()
             && crate::value::supply_class::is_supply_class(class_name)
         {
@@ -523,14 +516,14 @@ impl Interpreter {
             done_chain.extend(group_marker.clone());
             done_chain.extend(
                 parent_emitter_id
-                    .map(|sid| Self::make_supply_child_tap_done_marker(sid, whenever_id)),
+                    .map(|sid| crate::runtime::native_methods::state_supply_child_taps::make_supply_child_tap_done_marker(sid, whenever_id)),
             );
             match done_chain.len() {
                 0 => {}
                 1 => tap_args.push(Value::pair("done".to_string(), done_chain.pop().unwrap())),
                 _ => tap_args.push(Value::pair(
                     "done".to_string(),
-                    Self::make_supply_done_chain(done_chain),
+                    crate::runtime::native_supply_methods::make_supply_done_chain(done_chain),
                 )),
             }
             if let Some(quit_cb) = quit_callbacks.first().cloned() {
@@ -629,28 +622,38 @@ impl Interpreter {
             // group join so the enclosing supply's done is not held hostage.
             self.invoke_done_callback(marker)?;
         }
-        Ok(result_tap(Self::new_whenever_tap(whenever_id)))
+        Ok(result_tap(new_whenever_tap(whenever_id)))
     }
 
-    fn new_whenever_tap(whenever_id: u64) -> Value {
-        let mut attributes = HashMap::new();
-        attributes.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
-        Value::make_instance(Symbol::intern("Tap"), attributes)
-    }
 
-    fn stamp_whenever_tap(tap: Value, whenever_id: u64) -> Value {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = tap.view()
-        else {
-            return Self::new_whenever_tap(whenever_id);
-        };
-        let mut attributes = attributes.as_map().clone();
-        attributes.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
-        Value::make_instance(class_name, attributes)
+}
+
+pub(crate) fn value_array_items(value: &Value) -> Option<Vec<Value>> {
+    if let ValueView::Array(items, ..) = value.view() {
+        Some(items.to_vec())
+    } else {
+        None
     }
+}
+
+fn new_whenever_tap(whenever_id: u64) -> Value {
+    let mut attributes = HashMap::new();
+    attributes.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
+    Value::make_instance(Symbol::intern("Tap"), attributes)
+}
+
+fn stamp_whenever_tap(tap: Value, whenever_id: u64) -> Value {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = tap.view()
+    else {
+        return new_whenever_tap(whenever_id);
+    };
+    let mut attributes = attributes.as_map().clone();
+    attributes.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
+    Value::make_instance(class_name, attributes)
 }
 
 impl crate::runtime::async_state::AsyncState {

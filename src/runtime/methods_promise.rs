@@ -31,23 +31,7 @@ impl Interpreter {
         Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
     }
 
-    fn channel_send_closed_error() -> RuntimeError {
-        let mut err = RuntimeError::new("Cannot send on a closed channel");
-        err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Channel::SendOnClosed"),
-            HashMap::new(),
-        )));
-        err
-    }
 
-    pub(crate) fn channel_receive_closed_error() -> RuntimeError {
-        let mut err = RuntimeError::new("Cannot receive on a closed channel");
-        err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Channel::ReceiveOnClosed"),
-            HashMap::new(),
-        )));
-        err
-    }
 
     /// Resolve a callback result into the new promise, keeping on success,
     /// breaking on error.
@@ -177,7 +161,7 @@ impl Interpreter {
         // thread must be flushed to real stdout before we return, so it
         // interleaves in the same order Rakudo produces (callback output
         // appears while the main thread is blocked in `.result`).
-        self.drain_shared_thread_output();
+        self.io.drain_shared_thread_output();
         let status = shared.status();
         if status == "Broken" {
             // .result on a Broken promise re-throws the cause. A plain Str
@@ -190,7 +174,7 @@ impl Interpreter {
             // exception" check cannot see a user class's `is Exception`
             // ancestry.
             let msg = result.to_string_value();
-            let ex = if Self::is_exception_object(&result) {
+            let ex = if crate::runtime::promise_errors::is_exception_object(&result) {
                 result
             } else {
                 let mut attrs = HashMap::new();
@@ -256,7 +240,7 @@ impl Interpreter {
         value: Option<Value>,
     ) -> Result<Value, RuntimeError> {
         if !shared.take_vow() {
-            return Err(Self::promise_vowed_error(shared));
+            return Err(crate::runtime::promise_errors::promise_vowed_error(shared));
         }
         self.promise_resolve_through_vow(shared, kept, value)
     }
@@ -281,7 +265,7 @@ impl Interpreter {
         });
         match self.resolve_promise_dispatching(shared, kept, value, None)? {
             Ok(()) => Ok(Value::NIL),
-            Err(status) => Err(Self::promise_resolved_error(shared, &status)),
+            Err(status) => Err(crate::runtime::promise_errors::promise_resolved_error(shared, &status)),
         }
     }
 
@@ -306,7 +290,7 @@ impl Interpreter {
             return Err(err);
         }
         let (result, _, _) = shared.wait();
-        Ok(Self::promise_cause_value(result))
+        Ok(crate::runtime::promise_errors::promise_cause_value(result))
     }
 
     /// `Promise.vow`: a promise has exactly one vow to give away. Taking it
@@ -315,7 +299,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn promise_vow(shared: &SharedPromise, target: &Value) -> Result<Value, RuntimeError> {
         if !shared.take_vow() {
-            return Err(Self::promise_vowed_error(shared));
+            return Err(crate::runtime::promise_errors::promise_vowed_error(shared));
         }
         let mut attrs = HashMap::new();
         attrs.insert("promise".to_string(), target.clone());
@@ -344,7 +328,7 @@ impl Interpreter {
     // Cost: O(v * t), as `channel_send_value`.
     pub(crate) fn channel_send(&mut self, ch: &SharedChannel, value: Value) -> Result<Value, RuntimeError> {
         if !ch.can_send() {
-            return Err(Self::channel_send_closed_error());
+            return Err(channel_send_closed_error());
         }
         self.channel_send_value(ch, value);
         Ok(Value::NIL)
@@ -356,7 +340,7 @@ impl Interpreter {
     // Cost: O(1) after the wait.
     pub(crate) fn channel_receive(ch: &SharedChannel) -> Result<Value, RuntimeError> {
         match ch.receive_result() {
-            Ok(None) => Err(Self::channel_receive_closed_error()),
+            Ok(None) => Err(channel_receive_closed_error()),
             Ok(Some(value)) => Ok(value),
             Err(cause) => {
                 let ex = Self::as_exception_value(cause);
@@ -396,42 +380,6 @@ impl Interpreter {
         Value::lazy_list(crate::gc::Gc::new(ll))
     }
 
-    /// `Any`'s `Seq`, `List` and `Array` on a channel (`self.list.METHOD`):
-    /// `.Seq` pulls one `receive` per element, on demand, like `.list`;
-    /// `.List` and `.Array` are the eager forms and drain until the close.
-    // Cost: O(1) for `Seq`; O(v) for the eager forms, v = values received.
-    pub(crate) fn channel_list_coercion(
-        ch: &SharedChannel,
-        method: &str,
-    ) -> Result<Value, RuntimeError> {
-        if method == "Seq" {
-            let ll = crate::value::LazyList::new_cat_pull(
-                Value::channel(ch.clone()),
-                crate::value::CatPullMode::ChannelReceive,
-            );
-            return Ok(Value::lazy_list(crate::gc::Gc::new(ll)));
-        }
-        let mut items = Vec::new();
-        loop {
-            match ch.receive_result() {
-                Ok(None) => break,
-                Ok(Some(value)) => items.push(value),
-                Err(cause) => {
-                    let ex = Self::as_exception_value(cause);
-                    let mut err = RuntimeError::new(ex.to_string_value());
-                    err.exception = Some(Box::new(ex));
-                    return Err(err);
-                }
-            }
-        }
-        Ok(if method == "Array" {
-            Value::real_array(crate::builtins::method_table::nil_to_any_items(
-                items,
-            ))
-        } else {
-            Value::array(items)
-        })
-    }
 
     /// Seed the native promise or channel an instance of a user subclass of
     /// `Promise` or `Channel` carries (#13634): Rakudo's subclass *is* a
@@ -453,7 +401,7 @@ impl Interpreter {
             return;
         };
         if class_mro.iter().any(|name| *name == crate::symbol::wk::promise_class()) && !attrs.contains_key(PROMISE_PAYLOAD) {
-            let explicit = Self::named_value(args, "scheduler");
+            let explicit = crate::runtime::call_helpers::named_value(args, "scheduler");
             let promise = self.new_bound_promise(class, explicit);
             attrs.insert(PROMISE_PAYLOAD, Value::promise(promise));
         } else if class_mro.iter().any(|name| *name == crate::symbol::wk::channel_class())
@@ -488,7 +436,62 @@ impl Interpreter {
         let ValueView::Channel(ch) = receiver.view() else {
             return None;
         };
-        Some(Self::channel_list_coercion(&ch, method))
+        Some(channel_list_coercion(&ch, method))
     }
+}
+
+fn channel_send_closed_error() -> RuntimeError {
+    let mut err = RuntimeError::new("Cannot send on a closed channel");
+    err.exception = Some(Box::new(Value::make_instance(
+        Symbol::intern("X::Channel::SendOnClosed"),
+        HashMap::new(),
+    )));
+    err
+}
+
+pub(crate) fn channel_receive_closed_error() -> RuntimeError {
+    let mut err = RuntimeError::new("Cannot receive on a closed channel");
+    err.exception = Some(Box::new(Value::make_instance(
+        Symbol::intern("X::Channel::ReceiveOnClosed"),
+        HashMap::new(),
+    )));
+    err
+}
+
+/// `Any`'s `Seq`, `List` and `Array` on a channel (`self.list.METHOD`):
+/// `.Seq` pulls one `receive` per element, on demand, like `.list`;
+/// `.List` and `.Array` are the eager forms and drain until the close.
+// Cost: O(1) for `Seq`; O(v) for the eager forms, v = values received.
+pub(crate) fn channel_list_coercion(
+    ch: &SharedChannel,
+    method: &str,
+) -> Result<Value, RuntimeError> {
+    if method == "Seq" {
+        let ll = crate::value::LazyList::new_cat_pull(
+            Value::channel(ch.clone()),
+            crate::value::CatPullMode::ChannelReceive,
+        );
+        return Ok(Value::lazy_list(crate::gc::Gc::new(ll)));
+    }
+    let mut items = Vec::new();
+    loop {
+        match ch.receive_result() {
+            Ok(None) => break,
+            Ok(Some(value)) => items.push(value),
+            Err(cause) => {
+                let ex = crate::runtime::Interpreter::as_exception_value(cause);
+                let mut err = RuntimeError::new(ex.to_string_value());
+                err.exception = Some(Box::new(ex));
+                return Err(err);
+            }
+        }
+    }
+    Ok(if method == "Array" {
+        Value::real_array(crate::builtins::method_table::nil_to_any_items(
+            items,
+        ))
+    } else {
+        Value::array(items)
+    })
 }
 

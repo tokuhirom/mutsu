@@ -7,27 +7,6 @@ use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 impl Interpreter {
-    pub(crate) fn should_hide_from_my_global_stash(&self, key: &str) -> bool {
-        // The `self` key is the term's, never a lexical a stash lists: `$self`
-        // is the reserved `LEX_SELF` key (ADR-0061).
-        if key == "self" {
-            return true;
-        }
-        if key.starts_with('$')
-            || key.starts_with('@')
-            || key.starts_with('%')
-            || key.starts_with('&')
-        {
-            return false;
-        }
-        self.module.world.need_hidden_classes.read().contains(key)
-            || key
-                .strip_prefix("GLOBAL::")
-                .is_some_and(|name| self.module.world.need_hidden_classes.read().contains(name))
-            || crate::qualified::split_qualified(Symbol::intern(key))
-                .is_some_and(|(_, short)| self.module.world.need_hidden_classes.read().contains(short.as_str()))
-            || self.module.key_ends_with_need_hidden_class(key)
-    }
 
 
     /// Check if a name is a known pseudo-package (MY, OUTER, CORE, etc.)
@@ -37,7 +16,7 @@ impl Interpreter {
 
     pub(crate) fn snapshot_routine_registry(&self) -> RoutineRegistrySnapshot {
         // Single guard for all six reads (avoids stacking read guards).
-        let registry = self.routines();
+        let registry = self.types.routines();
         (
             std::sync::Arc::clone(&registry.functions),
             std::sync::Arc::clone(&registry.proto_functions),
@@ -69,7 +48,7 @@ impl Interpreter {
     // Cost: O(1).
     fn routine_registry_unchanged_since(&self, snapshot: &RoutineRegistrySnapshot) -> bool {
         use std::sync::Arc;
-        let registry = self.routines();
+        let registry = self.types.routines();
         Arc::ptr_eq(&snapshot.0, &registry.functions)
             && Arc::ptr_eq(&snapshot.1, &registry.proto_functions)
             && Arc::ptr_eq(&snapshot.2, &registry.proto_subs_snapshot())
@@ -98,7 +77,7 @@ impl Interpreter {
             return;
         }
         let tokens_unchanged = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             std::sync::Arc::ptr_eq(&snapshot.3, &registry.token_defs)
                 && std::sync::Arc::ptr_eq(&snapshot.4, &registry.proto_tokens)
         };
@@ -126,7 +105,7 @@ impl Interpreter {
         // made the module's own `self.type eq "table"` fall back to the core
         // `eq` on every later call (#17513).
         let user_infix_ops =
-            Self::keep_foreign_unit_infix_ops(user_infix_ops, &self.dispatch.user_declared_infix_ops, self.current_unit);
+            crate::runtime::operator_scope::keep_foreign_unit_infix_ops(user_infix_ops, &self.dispatch.user_declared_infix_ops, self.current_unit);
         self.dispatch.user_declared_infix_ops = user_infix_ops;
         self.module.imported_routine_aliases = imported_routine_aliases;
         self.module.imported_exported_proto_tags = imported_exported_proto_tags;
@@ -163,8 +142,8 @@ impl Interpreter {
         // Both loops look for keys absent from the snapshot, so an untouched
         // token table (the snapshot's own `Arc`) has none to find.
         if !tokens_unchanged {
-            let registry = self.registry();
-            let routines = self.routines();
+            let registry = self.types.registry();
+            let routines = self.types.routines();
             let token_owned_by_package = |defs: &[std::sync::Arc<FunctionDef>]| {
                 defs.iter()
                     .any(|d| registry.classes.contains_key(&d.package.resolve()))
@@ -211,7 +190,7 @@ impl Interpreter {
         // (#9073).
         let mut touched_keys: Vec<Symbol> = Vec::new();
         let installed = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             registry
                 .fn_transitions
                 .keys_installed_since(functions.version(), registry.functions.version())
@@ -221,13 +200,13 @@ impl Interpreter {
             // The transition memo records installs only; a deferred
             // registration given back or taken back is a change too
             // (ADR-21203).
-            let registry = self.routines();
+            let registry = self.types.routines();
             if !registry.functions.same_pending(&functions) {
                 touched_keys.extend(registry.functions.pending_keys());
                 touched_keys.extend(functions.pending_keys());
             }
         } else {
-            let registry = self.routines();
+            let registry = self.types.routines();
             for key in registry.functions.keys_materialized() {
                 if !functions.materialized_contains(*key) {
                     touched_keys.push(*key);
@@ -263,11 +242,11 @@ impl Interpreter {
         let new_exported: Vec<(Symbol, std::sync::Arc<FunctionDef>)> = match owned_exports {
             // An EVAL keeps the EXPORT stash aliases it added (#17944).
             None if is_eval => {
-                super::our_scoped_restore::export_stash_entries(&self.routines().functions, &functions)
+                super::our_scoped_restore::export_stash_entries(&self.types.routines().functions, &functions)
             }
             None => Vec::new(),
             Some(owned) => {
-                let registry = self.routines();
+                let registry = self.types.routines();
                 touched_keys
                     .iter()
                     .filter(|key| !functions.materialized_contains(**key))
@@ -330,7 +309,7 @@ impl Interpreter {
             registry.functions_mut().insert(key, def);
         }
         drop(guard);
-        self.registry_mut().bump_method_generation();
+        self.types.registry_mut().bump_method_generation();
         // The routine registry just changed: a lexical (`my sub`) registered
         // inside the block was removed. Bump the function-namespace generation
         // so a subsequent call to that name re-resolves against the restored
@@ -530,10 +509,6 @@ impl Interpreter {
         }
     }
 
-    /// Current length of let_saves stack (used as a mark).
-    pub(crate) fn let_saves_len(&self) -> usize {
-        self.control.let_saves.len()
-    }
 
 
     /// Resolve the value to restore, applying `is default(...)` when restoring Nil.
@@ -700,6 +675,38 @@ impl crate::runtime::module_state::ModuleState {
     /// [`key_ends_with_any_as_qualified_tail`] over the hidden `need` classes.
     fn key_ends_with_need_hidden_class(&self, key: &str) -> bool {
         key_ends_with_any_as_qualified_tail(key, &self.world.need_hidden_classes.read())
+    }
+}
+
+
+impl crate::runtime::module_state::ModuleState {
+    pub(crate) fn should_hide_from_my_global_stash(&self, key: &str) -> bool {
+        // The `self` key is the term's, never a lexical a stash lists: `$self`
+        // is the reserved `LEX_SELF` key (ADR-0061).
+        if key == "self" {
+            return true;
+        }
+        if key.starts_with('$')
+            || key.starts_with('@')
+            || key.starts_with('%')
+            || key.starts_with('&')
+        {
+            return false;
+        }
+        self.world.need_hidden_classes.read().contains(key)
+            || key
+                .strip_prefix("GLOBAL::")
+                .is_some_and(|name| self.world.need_hidden_classes.read().contains(name))
+            || crate::qualified::split_qualified(Symbol::intern(key))
+                .is_some_and(|(_, short)| self.world.need_hidden_classes.read().contains(short.as_str()))
+            || self.key_ends_with_need_hidden_class(key)
+    }
+}
+
+impl crate::runtime::control_state::ControlState {
+    /// Current length of let_saves stack (used as a mark).
+    pub(crate) fn let_saves_len(&self) -> usize {
+        self.let_saves.len()
     }
 }
 

@@ -43,7 +43,7 @@ impl Interpreter {
         // tight `$p.x = $i` loop.
         match args[1].as_str() {
             Some(name)
-                if self.registry().any_raw_invocant_method
+                if self.types.registry().any_raw_invocant_method
                     || crate::runtime::raw_invocant::native_method_boxes_lvalue_invocant(name) => {}
             // A non-`Str` method name cannot happen from the compiler, but a
             // dynamic spelling could in principle; fall back to the full oracle
@@ -83,7 +83,7 @@ impl Interpreter {
             return;
         }
         let method = args[1].to_string_value();
-        let method_args = Self::lvalue_method_args(&args[2]);
+        let method_args = lvalue_method_args(&args[2]);
         if !self.lvalue_call_boxes_invocant(&inner, &method, &method_args) {
             return;
         }
@@ -104,7 +104,7 @@ impl Interpreter {
     #[cfg(debug_assertions)]
     fn debug_verify_raw_invocant_filter(&mut self, args: &[Value]) {
         let method = args[1].to_string_value();
-        let method_args: Vec<Value> = Self::lvalue_method_args(&args[2]);
+        let method_args: Vec<Value> = lvalue_method_args(&args[2]);
         // Derive the invocant exactly as the live path does, or the resolve
         // would run against `VarRef` instead of the value it wraps.
         let inner = match args[0].as_varref() {
@@ -121,16 +121,6 @@ impl Interpreter {
 
     #[cfg(not(debug_assertions))]
     fn debug_verify_raw_invocant_filter(&mut self, _args: &[Value]) {}
-
-    /// The method's own argument list, as `__mutsu_assign_method_lvalue`
-    /// packs it into argument 2.
-    fn lvalue_method_args(packed: &Value) -> Vec<Value> {
-        match packed.view() {
-            ValueView::Array(items, ..) => items.to_vec(),
-            ValueView::Nil => Vec::new(),
-            _ => vec![packed.clone()],
-        }
-    }
 
     /// The container for the named lvalue invocant, or `None` when there is no
     /// storage location to hand out (in which case the assignment keeps its
@@ -176,11 +166,11 @@ impl Interpreter {
         slot_hint: Option<u32>,
     ) -> Option<Value> {
         let boxed = self.capture_var_cell(code, name, inner.clone(), slot_hint);
-        if Self::is_lvalue_location(&boxed) {
+        if is_lvalue_location(&boxed) {
             return Some(boxed);
         }
         let existing = self.env().get(name).cloned();
-        if let Some(existing) = existing.as_ref().filter(|v| Self::is_lvalue_location(v)) {
+        if let Some(existing) = existing.as_ref().filter(|v| is_lvalue_location(v)) {
             return Some(existing.clone());
         }
         // A `$`-scalar local holding a *reference* (an `Instance`): the general
@@ -190,8 +180,8 @@ impl Interpreter {
         // $c.m = 5` leaves `$c` holding `5`. Scalar names only: `@a`/`%h`
         // locals keep their sigil in `code.locals`, and their own identity-
         // shared storage is not this cell's to replace.
-        if Self::is_scalar_local_name(name)
-            && let Some(idx) = Self::frame_local_slot(code, name, slot_hint)
+        if is_scalar_local_name(name)
+            && let Some(idx) = frame_local_slot(code, name, slot_hint)
         {
             let cell = self.locals[idx].clone().into_container_ref();
             self.locals[idx] = cell.clone();
@@ -200,7 +190,7 @@ impl Interpreter {
             return Some(cell);
         }
         existing?;
-        if !Self::raw_invocant_boxable_in_env(&inner) {
+        if !raw_invocant_boxable_in_env(&inner) {
             return None;
         }
         let cell = inner.into_container_ref();
@@ -218,9 +208,7 @@ impl Interpreter {
         name: &str,
         target: Value,
     ) -> Option<Value> {
-        if !((name == "self" || Self::is_aggregate_name(name))
-            && Self::is_role_mixed_array(&target))
-        {
+        if !((name == "self" || is_aggregate_name(name)) && is_role_mixed_array(&target)) {
             return None;
         }
         // A view of a composed Array node (ADR-20967 §3.2): the node carries
@@ -241,12 +229,12 @@ impl Interpreter {
         {
             return Some(existing);
         }
-        if let Some(idx) = Self::frame_local_slot(code, name, None) {
+        if let Some(idx) = frame_local_slot(code, name, None) {
             let current = self.locals.get(idx)?.clone();
             if current.is_container_ref() {
                 return Some(current);
             }
-            if Self::is_role_mixed_array(&current) {
+            if is_role_mixed_array(&current) {
                 let cell = current.into_container_ref();
                 self.locals[idx] = cell.clone();
                 let sym = code.locals_sym.get(idx).copied();
@@ -258,7 +246,7 @@ impl Interpreter {
             if existing.is_container_ref() {
                 return Some(existing);
             }
-            if Self::is_role_mixed_array(&existing) {
+            if is_role_mixed_array(&existing) {
                 let cell = existing.into_container_ref();
                 self.set_env_with_main_alias_sym(name, None, cell.clone());
                 return Some(cell);
@@ -268,69 +256,79 @@ impl Interpreter {
         self.set_env_with_main_alias_sym(name, None, cell.clone());
         Some(cell)
     }
+}
 
-    fn is_aggregate_name(name: &str) -> bool {
-        name.starts_with('@') || name.starts_with('%')
+/// The method's own argument list, as `__mutsu_assign_method_lvalue`
+/// packs it into argument 2.
+fn lvalue_method_args(packed: &Value) -> Vec<Value> {
+    match packed.view() {
+        ValueView::Array(items, ..) => items.to_vec(),
+        ValueView::Nil => Vec::new(),
+        _ => vec![packed.clone()],
     }
+}
 
-    fn is_role_mixed_array(value: &Value) -> bool {
-        match value.view() {
-            ValueView::Mixin(inner, _) => matches!(inner.view(), ValueView::Array(..)),
-            _ => false,
+fn is_aggregate_name(name: &str) -> bool {
+    name.starts_with('@') || name.starts_with('%')
+}
+
+fn is_role_mixed_array(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Mixin(inner, _) => matches!(inner.view(), ValueView::Array(..)),
+        _ => false,
+    }
+}
+
+/// Whether a value already IS a storage location, so it must be handed out
+/// rather than boxed into a fresh cell. Mirrors
+/// `capture_var_cell_inner`'s `is_lvalue_container_value`.
+fn is_lvalue_location(value: &Value) -> bool {
+    value.is_container_ref() || matches!(value.view(), ValueView::HashEntryRef { .. })
+}
+
+/// Whether `name` (as it appears in `code.locals`) is a plain `$`-scalar
+/// lexical. Array, hash and code locals keep their sigil there, and a
+/// twigil / dynamic / attribute / compiler-synthesized name is not a plain
+/// lexical slot to re-containerize. Mirrors
+/// `Compiler::is_plain_lexical_name`, which gates the compile-side
+/// container-capture edge for the same reason.
+fn is_scalar_local_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(['$', '@', '%', '&', '.', '!', '^', '*'])
+        && name != "_"
+        && !crate::qualified::is_qualified(Symbol::intern(name))
+        && !name.starts_with("__mutsu_")
+        && !name.starts_with("__ANON")
+}
+
+/// The frame slot `name` occupies, preferring the compile-time-resolved
+/// hint (shadow slots give several `code.locals` entries the same name, so
+/// a by-name search would pick the wrong one).
+fn frame_local_slot(code: &CompiledCode, name: &str, slot_hint: Option<u32>) -> Option<usize> {
+    match slot_hint {
+        Some(hint)
+            if hint != u32::MAX
+                && code.locals.get(hint as usize).map(String::as_str) == Some(name) =>
+        {
+            Some(hint as usize)
         }
+        Some(hint) if hint == u32::MAX => None,
+        _ => code.locals.iter().rposition(|n| n == name),
     }
+}
 
-    /// Whether a value already IS a storage location, so it must be handed out
-    /// rather than boxed into a fresh cell. Mirrors
-    /// `capture_var_cell_inner`'s `is_lvalue_container_value`.
-    fn is_lvalue_location(value: &Value) -> bool {
-        value.is_container_ref() || matches!(value.view(), ValueView::HashEntryRef { .. })
-    }
-
-    /// Whether `name` (as it appears in `code.locals`) is a plain `$`-scalar
-    /// lexical. Array, hash and code locals keep their sigil there, and a
-    /// twigil / dynamic / attribute / compiler-synthesized name is not a plain
-    /// lexical slot to re-containerize. Mirrors
-    /// `Compiler::is_plain_lexical_name`, which gates the compile-side
-    /// container-capture edge for the same reason.
-    fn is_scalar_local_name(name: &str) -> bool {
-        !name.is_empty()
-            && !name.starts_with(['$', '@', '%', '&', '.', '!', '^', '*'])
-            && name != "_"
-            && !crate::qualified::is_qualified(Symbol::intern(name))
-            && !name.starts_with("__mutsu_")
-            && !name.starts_with("__ANON")
-    }
-
-    /// The frame slot `name` occupies, preferring the compile-time-resolved
-    /// hint (shadow slots give several `code.locals` entries the same name, so
-    /// a by-name search would pick the wrong one).
-    fn frame_local_slot(code: &CompiledCode, name: &str, slot_hint: Option<u32>) -> Option<usize> {
-        match slot_hint {
-            Some(hint)
-                if hint != u32::MAX
-                    && code.locals.get(hint as usize).map(String::as_str) == Some(name) =>
-            {
-                Some(hint as usize)
-            }
-            Some(hint) if hint == u32::MAX => None,
-            _ => code.locals.iter().rposition(|n| n == name),
-        }
-    }
-
-    /// Whether an env-only name may be boxed into a fresh scalar container cell.
-    /// Reference-shaped values carry their own shared storage and type objects
-    /// are not locations, so neither is boxed — matching the guard
-    /// `capture_var_cell_inner` applies to a frame local.
-    fn raw_invocant_boxable_in_env(value: &Value) -> bool {
-        !matches!(
-            value.view(),
-            ValueView::Array(..)
-                | ValueView::Hash(..)
-                | ValueView::Sub(..)
-                | ValueView::Instance { .. }
-                | ValueView::Proxy { .. }
-                | ValueView::Package(_)
-        )
-    }
+/// Whether an env-only name may be boxed into a fresh scalar container cell.
+/// Reference-shaped values carry their own shared storage and type objects
+/// are not locations, so neither is boxed — matching the guard
+/// `capture_var_cell_inner` applies to a frame local.
+fn raw_invocant_boxable_in_env(value: &Value) -> bool {
+    !matches!(
+        value.view(),
+        ValueView::Array(..)
+            | ValueView::Hash(..)
+            | ValueView::Sub(..)
+            | ValueView::Instance { .. }
+            | ValueView::Proxy { .. }
+            | ValueView::Package(_)
+    )
 }

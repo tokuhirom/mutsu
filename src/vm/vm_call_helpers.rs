@@ -21,255 +21,6 @@ impl Interpreter {
         }
     }
 
-    /// Convert a positional-flavour Pair (`Str` key only — a named argument
-    /// always has a string name) into the named flavour; a no-op for
-    /// everything else. The reverse of `containerize_pair_item`, applied at
-    /// the two places ADR-0021 I4 mints a named argument from a slip: a bare
-    /// `|$pair` and each `|%h` entry.
-    pub(super) fn namify_pair_item(item: Value) -> Value {
-        match item.view() {
-            // A slipped Pair is a named argument whatever its key: Rakudo's
-            // `Pair.Capture` names it by the key's string form, so
-            // `|(1 => 2)` passes `:1(2)` and a Str-valued enum key
-            // (`|(CSSObject::StyleSheet => …)`) passes `:stylesheet(…)`.
-            ValueView::ValuePair(key, val) => match key.view() {
-                ValueView::Str(name) => Value::pair(name.to_string(), val.clone()),
-                _ => Value::pair(key.to_string_value(), val.clone()),
-            },
-            // A Pair carrying a role mixin (`$pair but R`, CSS::Grammar's
-            // typed tokens) names its argument the same; the role plays no
-            // part in an argument list (#14158).
-            ValueView::Mixin(inner, _)
-                if matches!(inner.view(), ValueView::ValuePair(..) | ValueView::Pair(..)) =>
-            {
-                Self::namify_pair_item(inner.as_ref().clone())
-            }
-            _ => item,
-        }
-    }
-
-    pub(super) fn append_slip_item(args: &mut Vec<Value>, item: &Value) {
-        match item.view() {
-            // A Capture that reached the argument list as an ELEMENT of a
-            // slipped container is one argument, not an argument list: `|` was
-            // applied to the container, not to the Capture. `f(|@a)` where
-            // `@a[0]` is `\("x", :k<v>)` passes that Capture whole (XML's
-            // `make-xml` relies on it: `craft($name, |@contents)` must hand
-            // `craft-new` the Capture so its `$what ~~ Capture` arm recurses).
-            // Only `|$capture` itself spreads, and `exec_make_slip_op` has
-            // already replayed those lanes into the Slip's items by the time
-            // this runs.
-            //
-            // Hash values inside a Slip are kept as single positional args.
-            // Top-level `|%hash` flattening is handled by MakeSlip, which converts
-            // a bare Hash into pairs before wrapping in a Slip. A Hash that is already
-            // inside a Slip (e.g. from a Capture's positional list) should stay as-is.
-            ValueView::Hash(_) => args.push(item.clone()),
-            // Every other item's flavour was already finalized by
-            // `exec_make_slip_op` when this Slip was built (positional
-            // sources containerized, a bare Pair/Hash source promoted to
-            // named) — trust it rather than reclassifying by value shape.
-            _ => args.push(item.clone()),
-        }
-    }
-
-    /// Does this call site carry a `|EXPR` argument-list interpolation?
-    ///
-    /// ADR-0054 Slice 4: decided once from the compile-time descriptor
-    /// (`decode_arg_slip_positions`), not by probing the stack for
-    /// Slip-SHAPED values — a plain argument that merely evaluates to a
-    /// Slip (`f(@a.Slip)`) must stay eligible for the light-call / OTF
-    /// caches below. The light-call / OTF caches bind the *compiled* arity
-    /// directly against the stack, but a `|EXPR` argument spreads into the
-    /// argument list and so changes that arity. Spreading lives on the slow
-    /// dispatch path (`spread_call_args_by_syntax`), so a call carrying one
-    /// must skip those caches.
-    pub(super) fn stack_args_have_slip(code: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
-        Self::decode_arg_slip_positions(code, arg_sources_idx).is_some()
-    }
-
-    /// [`crate::opcode::arg_descriptor::stack_arg_kinds`].
-    // Cost: O(a), a = the call's compiled arguments.
-    #[inline]
-    pub(crate) fn stack_arg_kinds(
-        code: &CompiledCode,
-        arg_sources_idx: Option<u32>,
-    ) -> CallArgKinds {
-        crate::opcode::arg_descriptor::stack_arg_kinds(code, arg_sources_idx)
-    }
-
-    /// Spread a call's raw arguments by call-site syntax (ADR-0054 S1/S2),
-    /// not by a value's runtime Slip-shape: only a position the compiler
-    /// recorded as `|EXPR` (`decode_arg_slip_positions`) spreads. Every other
-    /// argument -- including one that merely evaluated to a Slip
-    /// (`f(@a.Slip)`) -- stays exactly one argument, matching Raku (a `Slip`
-    /// is an ordinary `List` subtype, not a request to spread). This
-    /// replaces the old runtime-value-shape inference (a Slip flattened
-    /// unconditionally, regardless of source syntax), which could not
-    /// distinguish `f(|@a)` from `f(@a.Slip)`.
-    ///
-    /// `decoded_sources` (from `decode_arg_sources`, over the SAME
-    /// pre-flatten positions as `arg_sources_idx`) is expanded in lockstep
-    /// with the returned args, so the two never desync: a spread position
-    /// has no single traceable rw source, so every runtime argument it
-    /// expands into gets `None` there.
-    ///
-    /// ADR-0054 Slice 4: this is the ONE mechanism every call op uses (the
-    /// statement-call opcodes that once had their own `slip_positions_idx`
-    /// constant are gone, #9462), which is why the per-position flattening
-    /// below has exactly one call site and is inlined rather than factored
-    /// into a separate `append_flattened_call_arg` helper.
-    /// Binding a Raku parameter hllizes a raw `VMArray`/`VMHash` argument into
-    /// the `List`/`Hash` over the same storage (ADR-12666). For the method-call
-    /// opcodes, whose callees bind through several tiers.
-    // Cost: O(a), a = arguments (one tag probe each); O(a) moves when one is raw.
-    pub(super) fn hllize_call_args(args: Vec<Value>) -> Vec<Value> {
-        if args.iter().any(Value::needs_hllize_for_binding) {
-            args.into_iter().map(Value::hllize_for_binding).collect()
-        } else {
-            args
-        }
-    }
-
-    /// [`Self::spread_call_args_by_syntax`] for a caller that keeps the names
-    /// shared: a call site with no `|` argument (the common one) hands the
-    /// shared names straight back.
-    pub(super) fn spread_call_args_by_syntax_shared(
-        code: &CompiledCode,
-        raw_args: Vec<Value>,
-        arg_sources_idx: Option<u32>,
-        decoded_sources: Option<(SharedArgNames, bool)>,
-    ) -> (Vec<Value>, Option<SharedArgNames>) {
-        let Some((names, true)) = decoded_sources else {
-            return (raw_args, decoded_sources.map(|(names, _)| names));
-        };
-        let (args, sources) = Self::spread_call_args_by_syntax(
-            code,
-            raw_args,
-            arg_sources_idx,
-            Some((*names).clone()),
-        );
-        (args, sources.map(std::sync::Arc::new))
-    }
-
-    /// `args` with each `|slip` position the call site's descriptor marks
-    /// spread into its items, as [`Self::spread_call_args_by_syntax`] spreads
-    /// them for a call site whose sources are not needed. Allocates only the
-    /// result.
-    // Cost: O(a + s), a = arguments, s = the spread items.
-    pub(super) fn spread_slip_args(
-        code: &CompiledCode,
-        arg_sources_idx: Option<u32>,
-        args: &[Value],
-    ) -> Vec<Value> {
-        let descriptor =
-            arg_sources_idx.and_then(|idx| match code.constants[idx as usize].view() {
-                ValueView::Array(items, ..) => Some(items),
-                _ => None,
-            });
-        let mut out = Vec::with_capacity(args.len() + 4);
-        for (i, arg) in args.iter().enumerate() {
-            let slip_at = descriptor
-                .as_ref()
-                .and_then(|items| items.get(i))
-                .is_some_and(|item| matches!(item.view(), ValueView::Bool(true)));
-            match arg.view() {
-                ValueView::Slip(items) if slip_at => {
-                    for item in items.iter() {
-                        Self::append_slip_item(&mut out, item);
-                    }
-                }
-                _ => out.push(arg.clone()),
-            }
-        }
-        out
-    }
-
-    pub(super) fn spread_call_args_by_syntax(
-        code: &CompiledCode,
-        raw_args: Vec<Value>,
-        arg_sources_idx: Option<u32>,
-        decoded_sources: Option<Vec<Option<String>>>,
-    ) -> (Vec<Value>, Option<Vec<Option<String>>>) {
-        let Some(slip_at) = Self::decode_arg_slip_positions(code, arg_sources_idx) else {
-            // No `|` argument recorded at this call site: nothing spreads.
-            return (raw_args, decoded_sources);
-        };
-        let mut args = Vec::with_capacity(raw_args.len());
-        let mut sources: Vec<Option<String>> = Vec::with_capacity(raw_args.len());
-        let mut has_source = false;
-        for (i, arg) in raw_args.into_iter().enumerate() {
-            if slip_at.contains(&i) {
-                let before = args.len();
-                match arg.view() {
-                    ValueView::Slip(items) => {
-                        for item in items.iter() {
-                            Self::append_slip_item(&mut args, item);
-                        }
-                    }
-                    _ => args.push(arg),
-                }
-                sources.extend(std::iter::repeat_n(None, args.len() - before));
-            } else {
-                let name = decoded_sources
-                    .as_ref()
-                    .and_then(|s| s.get(i))
-                    .cloned()
-                    .flatten();
-                has_source |= name.is_some();
-                args.push(arg);
-                sources.push(name);
-            }
-        }
-        (args, if has_source { Some(sources) } else { None })
-    }
-
-    /// Callees whose arguments are **containers by contract**, so the call-site
-    /// argument auto-FETCH (`auto_fetch_proxy_args`) must not run on them.
-    ///
-    /// Two closed categories, and nothing else belongs here:
-    ///
-    /// 1. The control-flow builtins that hand a value straight back out of the
-    ///    routine (`return`/`return-rw`/`leave`) or into an exception
-    ///    (`die`/`fail`). FETCHing there would decontainerize a `Proxy` a
-    ///    routine deliberately returns.
-    /// 2. The compiler/parser lowerings of **lvalue, bind and container-
-    ///    introspection syntax** (`__mutsu_*`). These are not user routines at
-    ///    all: they are the desugaring of `$o.a = v`, `$o.a[0] = v`,
-    ///    `$o.a[0]:delete`, `@a[0] := v` and `@a[0].VAR`, and each one is
-    ///    *given* the container it is about to write through, install, or
-    ///    describe. `@a[0] := $proxy` in particular must install the `Proxy`
-    ///    itself — ADR-0040 §9 states that a `:=` bind is outside the store
-    ///    boundary that FETCHes — so FETCHing its argument snapshotted the
-    ///    value and the element stopped tracking; and `@a[0].VAR` must see
-    ///    that installed `Proxy` to answer `Proxy` rather than `Scalar`.
-    ///
-    /// A *user* routine's `is rw` / `is raw` parameter is deliberately NOT
-    /// handled here: whether an argument keeps its container is a property of
-    /// the parameter it binds to, not of the callee's name, and that decision
-    /// is made where the parameter is known (`bind_function_args_values`, the
-    /// `rw_shared_cell_key` arm).
-    pub(super) fn callee_takes_arg_containers(name: &str) -> bool {
-        matches!(
-            name,
-            "return-rw"
-                // rakudo: `nqp::decont` of a Proxy hands the container back
-                // without running its FETCH (AttrX::Mooish's FETCH relies on it).
-                | "nqp::decont"
-                | "return"
-                | "die"
-                | "fail"
-                | "leave"
-                | crate::lvalue_call::ASSIGN_METHOD
-                | "__mutsu_temp_method_save"
-                | crate::lvalue_call::ASSIGN_CALLABLE
-                | crate::lvalue_call::INDEX_ASSIGN_METHOD
-                | crate::lvalue_call::INDEX_DELETE_METHOD
-                | "__mutsu_index_var_meta"
-                | "__mutsu_anon_index_var_meta"
-        )
-    }
-
     /// [`Self::auto_fetch_proxy_args`] for a direct call of the named routine:
     /// a Proxy argument bound to a positional `is raw` / `is rw` parameter of
     /// the (single, non-multi) user sub of that name is left unfetched, so the
@@ -362,7 +113,7 @@ impl Interpreter {
     /// `add_arg_sources_constant`. A `|EXPR` position (ADR-0054) is encoded
     /// there as `Value::TRUE` rather than a name -- it falls through the
     /// match below to `None` here, same as `NIL`; use
-    /// [`Self::decode_arg_slip_positions`] to recover which positions those
+    /// [`crate::vm::vm_call_helpers::decode_arg_slip_positions`] to recover which positions those
     /// are.
     pub(super) fn decode_arg_sources(
         &mut self,
@@ -396,7 +147,7 @@ impl Interpreter {
             let names: Vec<Option<String>> = items
                 .iter()
                 .map(|item| {
-                    Self::decode_arg_source_entry(item)
+                    decode_arg_source_entry(item)
                         // A readonly sigilless term is a value, not a variable
                         // a callee may alias or write back to (ADR-17376); its
                         // `WrapVarRef` passes the value for the same reason.
@@ -414,7 +165,7 @@ impl Interpreter {
             Some(crate::opcode::ArgSourceDecode {
                 names: std::sync::Arc::new(names),
                 slots,
-                has_slip: Self::decode_arg_slip_positions_at(code, idx).is_some(),
+                has_slip: decode_arg_slip_positions_at(code, idx).is_some(),
             })
         })?;
         // A sigilless parameter the executing frame's record keeps as readonly
@@ -450,120 +201,6 @@ impl Interpreter {
         Some((decode.names.clone(), decode.has_slip))
     }
 
-    /// [`crate::opcode::arg_descriptor::arg_sources_name_any`].
-    // Cost: O(a), a = arguments of the call site.
-    #[inline]
-    pub(crate) fn arg_sources_name_any(code: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
-        crate::opcode::arg_descriptor::arg_sources_name_any(code, arg_sources_idx)
-    }
-
-    /// Decode the source half of an argument descriptor. Named arguments use
-    /// `[FALSE, source]` so this helper keeps their source name/slot visible
-    /// to rw writeback and container-sharing checks.
-    pub(super) fn decode_arg_source_entry(item: &Value) -> Option<(String, Option<u32>)> {
-        match item.view() {
-            ValueView::Str(name) => Some((name.to_string(), None)),
-            ValueView::Pair(name, val) => {
-                let slot = match val.view() {
-                    ValueView::Int(slot) if slot >= 0 => Some(slot as u32),
-                    _ => None,
-                };
-                Some((name.clone(), slot))
-            }
-            ValueView::Array(items, ..)
-                if items
-                    .first()
-                    .is_some_and(|marker| matches!(marker.view(), ValueView::Bool(false))) =>
-            {
-                items.get(1).and_then(Self::decode_arg_source_entry)
-            }
-            _ => None,
-        }
-    }
-
-    /// Positions this call wrote as `|EXPR` (ADR-0054 S1/S2), decoded from the
-    /// same descriptor array `decode_arg_sources` reads (a `|` position is
-    /// encoded there as `Value::TRUE`, distinct from `NIL` / `Str(name)` /
-    /// `Pair(name, Int(slot))`). Positions are pre-flatten: they index the
-    /// compiled argument list, i.e. exactly the arity the call op carries,
-    /// before any position's value is spread into zero or more runtime
-    /// arguments. `None` when there is no descriptor or no `|` argument.
-    ///
-    /// Inlined down to the `arg_sources_idx` test: a call site with no
-    /// argument-source table (the common one) answers `None` without a call,
-    /// and the constant-pool scan that builds the position vector stays
-    /// outlined.
-    #[inline]
-    pub(super) fn decode_arg_slip_positions(
-        code: &CompiledCode,
-        arg_sources_idx: Option<u32>,
-    ) -> Option<Vec<usize>> {
-        let idx = arg_sources_idx?;
-        Self::decode_arg_slip_positions_at(code, idx)
-    }
-
-    #[inline(never)]
-    fn decode_arg_slip_positions_at(code: &CompiledCode, idx: u32) -> Option<Vec<usize>> {
-        let ValueView::Array(items, ..) = code.constants[idx as usize].view() else {
-            return None;
-        };
-        // A call site with an argument-source table but no `|` argument (any
-        // call passing a named variable) allocates nothing (#12526).
-        let is_slip = |item: &Value| matches!(item.view(), ValueView::Bool(true));
-        if !items.iter().any(is_slip) {
-            return None;
-        }
-        let positions: Vec<usize> = items
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| matches!(item.view(), ValueView::Bool(true)))
-            .map(|(i, _)| i)
-            .collect();
-        if positions.is_empty() {
-            None
-        } else {
-            Some(positions)
-        }
-    }
-
-    #[inline]
-    pub(super) fn unwrap_var_ref_value(value: Value) -> Value {
-        match value.as_varref() {
-            Some((_, inner, _)) => inner.clone(),
-            None => value,
-        }
-    }
-
-    /// [`Self::unwrap_var_ref_value`] for one argument of a call that reaches
-    /// a built-in, reaching into a named argument too. A call site that may
-    /// resolve to an imported routine (`LexImportCall`, e.g. after
-    /// `use NativeCall`) passes `:test($re)` as a `Pair` whose value is
-    /// `$re`'s captured container cell (`MakeNamedArg`'s write-through
-    /// capture, for an `is rw` named parameter). A built-in binds no `is rw`
-    /// named parameter, so it gets the plain value -- `dir(:test($re))`
-    /// smart-matched each entry against the cell and rejected all of them
-    /// (the Readline distribution's library probe).
-    // Cost: O(1).
-    pub(super) fn unwrap_var_ref_arg(value: Value) -> Value {
-        if let ValueView::Pair(key, inner) = value.view()
-            && (inner.is_container_ref() || inner.as_varref().is_some())
-        {
-            let plain = Self::unwrap_var_ref_value(inner.clone()).deref_container();
-            return Value::pair(key.to_string(), plain);
-        }
-        Self::unwrap_var_ref_value(value)
-    }
-
-    /// The atomic scalar helpers (`__mutsu_atomic_*_var`, `__mutsu_cas_var`,
-    /// `__mutsu_cas_add_var`) take their target binding as the first argument.
-    /// The compiler tags it with the frame slot the call site reaches
-    /// (`Compiler::emit_atomic_target`), which is how a helper tells an inner
-    /// `my atomicint $y` from the outer `$y` it shadows (#12006).
-    // Cost: O(|name|).
-    fn is_atomic_var_helper(name: &str) -> bool {
-        crate::symbol::is_atomic_var_helper_name(name)
-    }
-
     pub(super) fn normalize_call_args_for_target(
         &mut self,
         name: &str,
@@ -573,18 +210,14 @@ impl Interpreter {
         // The target keeps its `VarRef` tag, the operands are plain values. These
         // names are never user routines, so the registry probes below cannot
         // answer differently.
-        if Self::is_atomic_var_helper(name) {
+        if is_atomic_var_helper(name) {
             let mut args = raw_args;
             for arg in args.iter_mut().skip(1) {
-                *arg = Self::unwrap_var_ref_value(std::mem::replace(arg, Value::NIL));
+                *arg = unwrap_var_ref_value(std::mem::replace(arg, Value::NIL));
             }
             return args;
         }
-        let plain_args: Vec<Value> = raw_args
-            .iter()
-            .cloned()
-            .map(Self::unwrap_var_ref_arg)
-            .collect();
+        let plain_args: Vec<Value> = raw_args.iter().cloned().map(unwrap_var_ref_arg).collect();
         // A core routine's name the main program redeclared (`sub make` in a
         // script) is hidden from every other compunit
         // (`runtime/main_unit_routines.rs`): a module's `make %hash` reaches
@@ -616,58 +249,6 @@ impl Interpreter {
             raw_args
         } else {
             plain_args
-        }
-    }
-
-    /// Check if an error is a "method not found" error (as opposed to a
-    /// multi-dispatch failure or other runtime error). Used by .* to
-    /// suppress method-not-found but propagate dispatch failures.
-    pub(super) fn is_method_not_found_error(e: &RuntimeError) -> bool {
-        e.is_method_not_found()
-    }
-
-    pub(super) fn rewrite_method_name(method_raw: &str, modifier: Option<&str>) -> String {
-        match modifier {
-            Some("^") => format!("^{}", method_raw),
-            Some("!") => format!("!{}", method_raw),
-            _ => method_raw.to_string(),
-        }
-    }
-
-    /// The symbol of `name` as the dispatcher names it under `modifier`:
-    /// `!name` for a private call, `^name` for a meta call, `name` itself
-    /// otherwise. The prefixed spelling is built and interned once per
-    /// (modifier, name) and remembered, instead of a `format!` plus an intern
-    /// on every `self!helper(...)` call.
-    // Cost: O(1) expected after the first call for a (modifier, name).
-    pub(super) fn modified_method_sym(modifier: Option<&str>, name: Symbol) -> Symbol {
-        let tag = match modifier {
-            Some("^") => b'^',
-            Some("!") => b'!',
-            _ => return name,
-        };
-        thread_local! {
-            static MODIFIED: std::cell::RefCell<rustc_hash::FxHashMap<(u8, Symbol), Symbol>> =
-                std::cell::RefCell::new(rustc_hash::FxHashMap::default());
-        }
-        MODIFIED.with(|cache| {
-            if let Some(sym) = cache.borrow().get(&(tag, name)) {
-                return *sym;
-            }
-            let sym = Symbol::intern(&format!("{}{}", tag as char, name.as_str()));
-            cache.borrow_mut().insert((tag, name), sym);
-            sym
-        })
-    }
-
-    pub(super) fn rewrite_method_name_cow<'a>(
-        method_raw: &'a str,
-        modifier: Option<&str>,
-    ) -> std::borrow::Cow<'a, str> {
-        match modifier {
-            Some("^") => std::borrow::Cow::Owned(format!("^{}", method_raw)),
-            Some("!") => std::borrow::Cow::Owned(format!("!{}", method_raw)),
-            _ => std::borrow::Cow::Borrowed(method_raw),
         }
     }
 
@@ -781,6 +362,413 @@ impl Interpreter {
             .unwrap_or_else(|| item.clone());
         self.env_mut().remove(&temp_name);
         Ok((result, updated))
+    }
+}
+
+/// Convert a positional-flavour Pair (`Str` key only — a named argument
+/// always has a string name) into the named flavour; a no-op for
+/// everything else. The reverse of `containerize_pair_item`, applied at
+/// the two places ADR-0021 I4 mints a named argument from a slip: a bare
+/// `|$pair` and each `|%h` entry.
+pub(super) fn namify_pair_item(item: Value) -> Value {
+    match item.view() {
+        // A slipped Pair is a named argument whatever its key: Rakudo's
+        // `Pair.Capture` names it by the key's string form, so
+        // `|(1 => 2)` passes `:1(2)` and a Str-valued enum key
+        // (`|(CSSObject::StyleSheet => …)`) passes `:stylesheet(…)`.
+        ValueView::ValuePair(key, val) => match key.view() {
+            ValueView::Str(name) => Value::pair(name.to_string(), val.clone()),
+            _ => Value::pair(key.to_string_value(), val.clone()),
+        },
+        // A Pair carrying a role mixin (`$pair but R`, CSS::Grammar's
+        // typed tokens) names its argument the same; the role plays no
+        // part in an argument list (#14158).
+        ValueView::Mixin(inner, _)
+            if matches!(inner.view(), ValueView::ValuePair(..) | ValueView::Pair(..)) =>
+        {
+            namify_pair_item(inner.as_ref().clone())
+        }
+        _ => item,
+    }
+}
+
+pub(super) fn append_slip_item(args: &mut Vec<Value>, item: &Value) {
+    match item.view() {
+        // A Capture that reached the argument list as an ELEMENT of a
+        // slipped container is one argument, not an argument list: `|` was
+        // applied to the container, not to the Capture. `f(|@a)` where
+        // `@a[0]` is `\("x", :k<v>)` passes that Capture whole (XML's
+        // `make-xml` relies on it: `craft($name, |@contents)` must hand
+        // `craft-new` the Capture so its `$what ~~ Capture` arm recurses).
+        // Only `|$capture` itself spreads, and `exec_make_slip_op` has
+        // already replayed those lanes into the Slip's items by the time
+        // this runs.
+        //
+        // Hash values inside a Slip are kept as single positional args.
+        // Top-level `|%hash` flattening is handled by MakeSlip, which converts
+        // a bare Hash into pairs before wrapping in a Slip. A Hash that is already
+        // inside a Slip (e.g. from a Capture's positional list) should stay as-is.
+        ValueView::Hash(_) => args.push(item.clone()),
+        // Every other item's flavour was already finalized by
+        // `exec_make_slip_op` when this Slip was built (positional
+        // sources containerized, a bare Pair/Hash source promoted to
+        // named) — trust it rather than reclassifying by value shape.
+        _ => args.push(item.clone()),
+    }
+}
+
+/// Does this call site carry a `|EXPR` argument-list interpolation?
+///
+/// ADR-0054 Slice 4: decided once from the compile-time descriptor
+/// (`decode_arg_slip_positions`), not by probing the stack for
+/// Slip-SHAPED values — a plain argument that merely evaluates to a
+/// Slip (`f(@a.Slip)`) must stay eligible for the light-call / OTF
+/// caches below. The light-call / OTF caches bind the *compiled* arity
+/// directly against the stack, but a `|EXPR` argument spreads into the
+/// argument list and so changes that arity. Spreading lives on the slow
+/// dispatch path (`spread_call_args_by_syntax`), so a call carrying one
+/// must skip those caches.
+pub(super) fn stack_args_have_slip(code: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
+    decode_arg_slip_positions(code, arg_sources_idx).is_some()
+}
+
+/// [`crate::opcode::arg_descriptor::stack_arg_kinds`].
+// Cost: O(a), a = the call's compiled arguments.
+#[inline]
+pub(crate) fn stack_arg_kinds(code: &CompiledCode, arg_sources_idx: Option<u32>) -> CallArgKinds {
+    crate::opcode::arg_descriptor::stack_arg_kinds(code, arg_sources_idx)
+}
+
+/// Spread a call's raw arguments by call-site syntax (ADR-0054 S1/S2),
+/// not by a value's runtime Slip-shape: only a position the compiler
+/// recorded as `|EXPR` (`decode_arg_slip_positions`) spreads. Every other
+/// argument -- including one that merely evaluated to a Slip
+/// (`f(@a.Slip)`) -- stays exactly one argument, matching Raku (a `Slip`
+/// is an ordinary `List` subtype, not a request to spread). This
+/// replaces the old runtime-value-shape inference (a Slip flattened
+/// unconditionally, regardless of source syntax), which could not
+/// distinguish `f(|@a)` from `f(@a.Slip)`.
+///
+/// `decoded_sources` (from `decode_arg_sources`, over the SAME
+/// pre-flatten positions as `arg_sources_idx`) is expanded in lockstep
+/// with the returned args, so the two never desync: a spread position
+/// has no single traceable rw source, so every runtime argument it
+/// expands into gets `None` there.
+///
+/// ADR-0054 Slice 4: this is the ONE mechanism every call op uses (the
+/// statement-call opcodes that once had their own `slip_positions_idx`
+/// constant are gone, #9462), which is why the per-position flattening
+/// below has exactly one call site and is inlined rather than factored
+/// into a separate `append_flattened_call_arg` helper.
+/// Binding a Raku parameter hllizes a raw `VMArray`/`VMHash` argument into
+/// the `List`/`Hash` over the same storage (ADR-12666). For the method-call
+/// opcodes, whose callees bind through several tiers.
+// Cost: O(a), a = arguments (one tag probe each); O(a) moves when one is raw.
+pub(super) fn hllize_call_args(args: Vec<Value>) -> Vec<Value> {
+    if args.iter().any(Value::needs_hllize_for_binding) {
+        args.into_iter().map(Value::hllize_for_binding).collect()
+    } else {
+        args
+    }
+}
+
+/// [`spread_call_args_by_syntax`] for a caller that keeps the names
+/// shared: a call site with no `|` argument (the common one) hands the
+/// shared names straight back.
+pub(super) fn spread_call_args_by_syntax_shared(
+    code: &CompiledCode,
+    raw_args: Vec<Value>,
+    arg_sources_idx: Option<u32>,
+    decoded_sources: Option<(SharedArgNames, bool)>,
+) -> (Vec<Value>, Option<SharedArgNames>) {
+    let Some((names, true)) = decoded_sources else {
+        return (raw_args, decoded_sources.map(|(names, _)| names));
+    };
+    let (args, sources) =
+        spread_call_args_by_syntax(code, raw_args, arg_sources_idx, Some((*names).clone()));
+    (args, sources.map(std::sync::Arc::new))
+}
+
+/// `args` with each `|slip` position the call site's descriptor marks
+/// spread into its items, as [`spread_call_args_by_syntax`] spreads
+/// them for a call site whose sources are not needed. Allocates only the
+/// result.
+// Cost: O(a + s), a = arguments, s = the spread items.
+pub(super) fn spread_slip_args(
+    code: &CompiledCode,
+    arg_sources_idx: Option<u32>,
+    args: &[Value],
+) -> Vec<Value> {
+    let descriptor = arg_sources_idx.and_then(|idx| match code.constants[idx as usize].view() {
+        ValueView::Array(items, ..) => Some(items),
+        _ => None,
+    });
+    let mut out = Vec::with_capacity(args.len() + 4);
+    for (i, arg) in args.iter().enumerate() {
+        let slip_at = descriptor
+            .as_ref()
+            .and_then(|items| items.get(i))
+            .is_some_and(|item| matches!(item.view(), ValueView::Bool(true)));
+        match arg.view() {
+            ValueView::Slip(items) if slip_at => {
+                for item in items.iter() {
+                    append_slip_item(&mut out, item);
+                }
+            }
+            _ => out.push(arg.clone()),
+        }
+    }
+    out
+}
+
+pub(super) fn spread_call_args_by_syntax(
+    code: &CompiledCode,
+    raw_args: Vec<Value>,
+    arg_sources_idx: Option<u32>,
+    decoded_sources: Option<Vec<Option<String>>>,
+) -> (Vec<Value>, Option<Vec<Option<String>>>) {
+    let Some(slip_at) = decode_arg_slip_positions(code, arg_sources_idx) else {
+        // No `|` argument recorded at this call site: nothing spreads.
+        return (raw_args, decoded_sources);
+    };
+    let mut args = Vec::with_capacity(raw_args.len());
+    let mut sources: Vec<Option<String>> = Vec::with_capacity(raw_args.len());
+    let mut has_source = false;
+    for (i, arg) in raw_args.into_iter().enumerate() {
+        if slip_at.contains(&i) {
+            let before = args.len();
+            match arg.view() {
+                ValueView::Slip(items) => {
+                    for item in items.iter() {
+                        append_slip_item(&mut args, item);
+                    }
+                }
+                _ => args.push(arg),
+            }
+            sources.extend(std::iter::repeat_n(None, args.len() - before));
+        } else {
+            let name = decoded_sources
+                .as_ref()
+                .and_then(|s| s.get(i))
+                .cloned()
+                .flatten();
+            has_source |= name.is_some();
+            args.push(arg);
+            sources.push(name);
+        }
+    }
+    (args, if has_source { Some(sources) } else { None })
+}
+
+/// Callees whose arguments are **containers by contract**, so the call-site
+/// argument auto-FETCH (`auto_fetch_proxy_args`) must not run on them.
+///
+/// Two closed categories, and nothing else belongs here:
+///
+/// 1. The control-flow builtins that hand a value straight back out of the
+///    routine (`return`/`return-rw`/`leave`) or into an exception
+///    (`die`/`fail`). FETCHing there would decontainerize a `Proxy` a
+///    routine deliberately returns.
+/// 2. The compiler/parser lowerings of **lvalue, bind and container-
+///    introspection syntax** (`__mutsu_*`). These are not user routines at
+///    all: they are the desugaring of `$o.a = v`, `$o.a[0] = v`,
+///    `$o.a[0]:delete`, `@a[0] := v` and `@a[0].VAR`, and each one is
+///    *given* the container it is about to write through, install, or
+///    describe. `@a[0] := $proxy` in particular must install the `Proxy`
+///    itself — ADR-0040 §9 states that a `:=` bind is outside the store
+///    boundary that FETCHes — so FETCHing its argument snapshotted the
+///    value and the element stopped tracking; and `@a[0].VAR` must see
+///    that installed `Proxy` to answer `Proxy` rather than `Scalar`.
+///
+/// A *user* routine's `is rw` / `is raw` parameter is deliberately NOT
+/// handled here: whether an argument keeps its container is a property of
+/// the parameter it binds to, not of the callee's name, and that decision
+/// is made where the parameter is known (`bind_function_args_values`, the
+/// `rw_shared_cell_key` arm).
+pub(super) fn callee_takes_arg_containers(name: &str) -> bool {
+    matches!(
+        name,
+        "return-rw"
+            // rakudo: `nqp::decont` of a Proxy hands the container back
+            // without running its FETCH (AttrX::Mooish's FETCH relies on it).
+            | "nqp::decont"
+            | "return"
+            | "die"
+            | "fail"
+            | "leave"
+            | crate::lvalue_call::ASSIGN_METHOD
+            | "__mutsu_temp_method_save"
+            | crate::lvalue_call::ASSIGN_CALLABLE
+            | crate::lvalue_call::INDEX_ASSIGN_METHOD
+            | crate::lvalue_call::INDEX_DELETE_METHOD
+            | "__mutsu_index_var_meta"
+            | "__mutsu_anon_index_var_meta"
+    )
+}
+
+/// [`crate::opcode::arg_descriptor::arg_sources_name_any`].
+// Cost: O(a), a = arguments of the call site.
+#[inline]
+pub(crate) fn arg_sources_name_any(code: &CompiledCode, arg_sources_idx: Option<u32>) -> bool {
+    crate::opcode::arg_descriptor::arg_sources_name_any(code, arg_sources_idx)
+}
+
+/// Decode the source half of an argument descriptor. Named arguments use
+/// `[FALSE, source]` so this helper keeps their source name/slot visible
+/// to rw writeback and container-sharing checks.
+pub(super) fn decode_arg_source_entry(item: &Value) -> Option<(String, Option<u32>)> {
+    match item.view() {
+        ValueView::Str(name) => Some((name.to_string(), None)),
+        ValueView::Pair(name, val) => {
+            let slot = match val.view() {
+                ValueView::Int(slot) if slot >= 0 => Some(slot as u32),
+                _ => None,
+            };
+            Some((name.clone(), slot))
+        }
+        ValueView::Array(items, ..)
+            if items
+                .first()
+                .is_some_and(|marker| matches!(marker.view(), ValueView::Bool(false))) =>
+        {
+            items.get(1).and_then(decode_arg_source_entry)
+        }
+        _ => None,
+    }
+}
+
+/// Positions this call wrote as `|EXPR` (ADR-0054 S1/S2), decoded from the
+/// same descriptor array `decode_arg_sources` reads (a `|` position is
+/// encoded there as `Value::TRUE`, distinct from `NIL` / `Str(name)` /
+/// `Pair(name, Int(slot))`). Positions are pre-flatten: they index the
+/// compiled argument list, i.e. exactly the arity the call op carries,
+/// before any position's value is spread into zero or more runtime
+/// arguments. `None` when there is no descriptor or no `|` argument.
+///
+/// Inlined down to the `arg_sources_idx` test: a call site with no
+/// argument-source table (the common one) answers `None` without a call,
+/// and the constant-pool scan that builds the position vector stays
+/// outlined.
+#[inline]
+pub(super) fn decode_arg_slip_positions(
+    code: &CompiledCode,
+    arg_sources_idx: Option<u32>,
+) -> Option<Vec<usize>> {
+    let idx = arg_sources_idx?;
+    decode_arg_slip_positions_at(code, idx)
+}
+
+#[inline(never)]
+fn decode_arg_slip_positions_at(code: &CompiledCode, idx: u32) -> Option<Vec<usize>> {
+    let ValueView::Array(items, ..) = code.constants[idx as usize].view() else {
+        return None;
+    };
+    // A call site with an argument-source table but no `|` argument (any
+    // call passing a named variable) allocates nothing (#12526).
+    let is_slip = |item: &Value| matches!(item.view(), ValueView::Bool(true));
+    if !items.iter().any(is_slip) {
+        return None;
+    }
+    let positions: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| matches!(item.view(), ValueView::Bool(true)))
+        .map(|(i, _)| i)
+        .collect();
+    if positions.is_empty() {
+        None
+    } else {
+        Some(positions)
+    }
+}
+
+#[inline]
+pub(super) fn unwrap_var_ref_value(value: Value) -> Value {
+    match value.as_varref() {
+        Some((_, inner, _)) => inner.clone(),
+        None => value,
+    }
+}
+
+/// [`unwrap_var_ref_value`] for one argument of a call that reaches
+/// a built-in, reaching into a named argument too. A call site that may
+/// resolve to an imported routine (`LexImportCall`, e.g. after
+/// `use NativeCall`) passes `:test($re)` as a `Pair` whose value is
+/// `$re`'s captured container cell (`MakeNamedArg`'s write-through
+/// capture, for an `is rw` named parameter). A built-in binds no `is rw`
+/// named parameter, so it gets the plain value -- `dir(:test($re))`
+/// smart-matched each entry against the cell and rejected all of them
+/// (the Readline distribution's library probe).
+// Cost: O(1).
+pub(super) fn unwrap_var_ref_arg(value: Value) -> Value {
+    if let ValueView::Pair(key, inner) = value.view()
+        && (inner.is_container_ref() || inner.as_varref().is_some())
+    {
+        let plain = unwrap_var_ref_value(inner.clone()).deref_container();
+        return Value::pair(key.to_string(), plain);
+    }
+    unwrap_var_ref_value(value)
+}
+
+/// The atomic scalar helpers (`__mutsu_atomic_*_var`, `__mutsu_cas_var`,
+/// `__mutsu_cas_add_var`) take their target binding as the first argument.
+/// The compiler tags it with the frame slot the call site reaches
+/// (`Compiler::emit_atomic_target`), which is how a helper tells an inner
+/// `my atomicint $y` from the outer `$y` it shadows (#12006).
+// Cost: O(|name|).
+fn is_atomic_var_helper(name: &str) -> bool {
+    crate::symbol::is_atomic_var_helper_name(name)
+}
+
+/// Check if an error is a "method not found" error (as opposed to a
+/// multi-dispatch failure or other runtime error). Used by .* to
+/// suppress method-not-found but propagate dispatch failures.
+pub(super) fn is_method_not_found_error(e: &RuntimeError) -> bool {
+    e.is_method_not_found()
+}
+
+pub(super) fn rewrite_method_name(method_raw: &str, modifier: Option<&str>) -> String {
+    match modifier {
+        Some("^") => format!("^{}", method_raw),
+        Some("!") => format!("!{}", method_raw),
+        _ => method_raw.to_string(),
+    }
+}
+
+/// The symbol of `name` as the dispatcher names it under `modifier`:
+/// `!name` for a private call, `^name` for a meta call, `name` itself
+/// otherwise. The prefixed spelling is built and interned once per
+/// (modifier, name) and remembered, instead of a `format!` plus an intern
+/// on every `self!helper(...)` call.
+// Cost: O(1) expected after the first call for a (modifier, name).
+pub(super) fn modified_method_sym(modifier: Option<&str>, name: Symbol) -> Symbol {
+    let tag = match modifier {
+        Some("^") => b'^',
+        Some("!") => b'!',
+        _ => return name,
+    };
+    thread_local! {
+        static MODIFIED: std::cell::RefCell<rustc_hash::FxHashMap<(u8, Symbol), Symbol>> =
+            std::cell::RefCell::new(rustc_hash::FxHashMap::default());
+    }
+    MODIFIED.with(|cache| {
+        if let Some(sym) = cache.borrow().get(&(tag, name)) {
+            return *sym;
+        }
+        let sym = Symbol::intern(&format!("{}{}", tag as char, name.as_str()));
+        cache.borrow_mut().insert((tag, name), sym);
+        sym
+    })
+}
+
+pub(super) fn rewrite_method_name_cow<'a>(
+    method_raw: &'a str,
+    modifier: Option<&str>,
+) -> std::borrow::Cow<'a, str> {
+    match modifier {
+        Some("^") => std::borrow::Cow::Owned(format!("^{}", method_raw)),
+        Some("!") => std::borrow::Cow::Owned(format!("!{}", method_raw)),
+        _ => std::borrow::Cow::Borrowed(method_raw),
     }
 }
 

@@ -36,7 +36,7 @@ impl Interpreter {
             ValueView::ContainerRef(_) => callable.into_deref(),
             _ => callable,
         };
-        let result = if Self::calls_through_call_me(&callable) {
+        let result = if calls_through_call_me(&callable) {
             self.lexicals.readonly_rw_tail = None;
             let result = self.vm_call_on_value(callable, args, Some(compiled_fns))?;
             self.lexicals.refuse_readonly_rw_tail(&result)?;
@@ -47,22 +47,22 @@ impl Interpreter {
         self.stack.push(result);
         Ok(())
     }
+}
 
-    /// Whether calling `callable` means calling its `CALL-ME`: an object
-    /// instance, or a role mixin over one, that is no routine or method
-    /// object of its own.
-    // Cost: O(1).
-    fn calls_through_call_me(callable: &Value) -> bool {
-        let inner = match callable.view() {
-            ValueView::Mixin(inner, _) => inner.as_ref().clone(),
-            _ => callable.clone(),
-        };
-        match inner.view() {
-            ValueView::Instance { class_name, .. } => !crate::sym_in!(
-                class_name,
-                "Method" | "Submethod" | "Sub" | "Routine" | "Block" | "Code" | "WhateverCode"
-            ),
-            _ => false,
-        }
+/// Whether calling `callable` means calling its `CALL-ME`: an object
+/// instance, or a role mixin over one, that is no routine or method
+/// object of its own.
+// Cost: O(1).
+fn calls_through_call_me(callable: &Value) -> bool {
+    let inner = match callable.view() {
+        ValueView::Mixin(inner, _) => inner.as_ref().clone(),
+        _ => callable.clone(),
+    };
+    match inner.view() {
+        ValueView::Instance { class_name, .. } => !crate::sym_in!(
+            class_name,
+            "Method" | "Submethod" | "Sub" | "Routine" | "Block" | "Code" | "WhateverCode"
+        ),
+        _ => false,
     }
 }

@@ -187,7 +187,7 @@ impl Interpreter {
     fn bound_do_body(&self, data: &SubData) -> Option<Value> {
         if let Some((cls, meth, idx)) = method_do_slot(data) {
             return self
-                .registry()
+                .types.registry()
                 .method_object_wrap_chain(Some(&data.routine_cell), &cls, &meth, idx)?
                 .into_iter()
                 .find(|(h, _)| *h == DO_BODY_HANDLE)
@@ -302,7 +302,7 @@ impl Interpreter {
         // innermost entry of that candidate's wrap chain, called with the
         // invocant first, as rakudo calls a Method's `$!do`.
         if let Some((cls, meth, idx)) = method_do_slot(data) {
-            self.registry_mut()
+            self.types.registry_mut()
                 .bind_method_do_body(Some(&data.routine_cell), &cls, &meth, idx, body);
             return Ok(());
         }
@@ -347,7 +347,7 @@ impl Interpreter {
         let ValueView::Sub(forwarder_data) = forwarder.view() else {
             return Ok(());
         };
-        self.registry_mut().bind_method_do_body(
+        self.types.registry_mut().bind_method_do_body(
             None,
             class_name,
             method_name,
@@ -376,7 +376,7 @@ impl Interpreter {
             )));
         };
         let direct = direct_code(&body_data);
-        self.registry_mut()
+        self.types.registry_mut()
             .bind_method_do_body(None, cls, meth, idx, direct);
         Ok(body.clone())
     }
@@ -420,7 +420,7 @@ impl Interpreter {
                 // A body bound earlier, else the method's own body as a
                 // direct code object, as rakudo's `$!do` is (#21190).
                 None => Ok(self
-                    .registry()
+                    .types.registry()
                     .method_wrap_chain(&cls, &meth, idx)
                     .and_then(|chain| chain.into_iter().find(|(h, _)| *h == DO_BODY_HANDLE))
                     .map(|(_, body)| body)

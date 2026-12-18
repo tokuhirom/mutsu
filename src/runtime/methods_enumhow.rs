@@ -45,10 +45,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether `name` is a type minted by `Metamodel::EnumHOW.new_type`.
-    pub(crate) fn is_how_enum(&self, name: &str) -> bool {
-        self.registry().how_enums.contains_key(name)
-    }
 
     /// The value objects of the enum `type_value` stands for, in order — the
     /// objects `.^add_enum_value` received for a MOP-built enum, the enum's
@@ -56,7 +52,7 @@ impl Interpreter {
     // Cost: O(n), n = number of enum values (one clone each).
     pub(crate) fn enum_how_value_list(&mut self, type_value: &Value) -> Option<Vec<Value>> {
         let name = self.enum_how_type_name(type_value);
-        let reg = self.registry();
+        let reg = self.types.registry();
         if let Some(state) = reg.how_enums.get(&name) {
             return Some(state.values.clone());
         }
@@ -94,10 +90,10 @@ impl Interpreter {
     /// or the EnumHOW-only error when it is not one.
     fn how_enum_target(&mut self, method: &str, args: &[Value]) -> Result<String, RuntimeError> {
         let name = self.enum_how_type_name(&args[0]);
-        if self.is_how_enum(&name) {
+        if self.types.is_how_enum(&name) {
             Ok(name)
         } else {
-            Err(Self::enum_how_method_missing(method, &args[0]))
+            Err(enum_how_method_missing(method, &args[0]))
         }
     }
 
@@ -106,7 +102,7 @@ impl Interpreter {
     // Cost: O(n), n = number of enum values.
     pub(crate) fn enum_how_enum_values(&mut self, first: &Value) -> Result<Value, RuntimeError> {
         let Some(members) = self.enum_how_value_list(first) else {
-            return Err(Self::enum_how_method_missing("enum_values", first));
+            return Err(enum_how_method_missing("enum_values", first));
         };
         let mut map = ValueMap::default();
         for member in &members {
@@ -142,7 +138,7 @@ impl Interpreter {
         value: &Value,
     ) -> Result<Value, RuntimeError> {
         let Some(members) = self.enum_how_value_list(first) else {
-            return Err(Self::enum_how_method_missing("enum_from_value", first));
+            return Err(enum_how_method_missing("enum_from_value", first));
         };
         let wanted = value.to_string_value();
         for member in members {
@@ -166,7 +162,7 @@ impl Interpreter {
     // Cost: O(1) amortized.
     pub(crate) fn enum_how_add_enum_value(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         self.how_enum_target("add_enum_value", args).map(|name| {
-            if let Some(state) = self.registry_mut().how_enums.get_mut(&name) {
+            if let Some(state) = self.types.registry_mut().how_enums.get_mut(&name) {
                 state.values.push(args[1].clone());
             }
             Value::NIL
@@ -181,7 +177,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         self.how_enum_target("set_export_callback", args).map(|name| {
-            if let Some(state) = self.registry_mut().how_enums.get_mut(&name) {
+            if let Some(state) = self.types.registry_mut().how_enums.get_mut(&name) {
                 state.export_callback = Some(args[1].clone());
             }
             Value::NIL
@@ -194,7 +190,7 @@ impl Interpreter {
     pub(crate) fn enum_how_compose_values(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let name = self.how_enum_target("compose_values", args)?;
         let callback = self
-            .registry_mut()
+            .types.registry_mut()
             .how_enums
             .get_mut(&name)
             .and_then(|state| state.export_callback.take());
@@ -209,7 +205,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn enum_how_is_composed(&mut self, first: &Value) -> Option<Value> {
         let name = self.enum_how_type_name(first);
-        let reg = self.registry();
+        let reg = self.types.registry();
         match reg.how_enums.get(&name) {
             Some(state) => Some(Value::int(i64::from(state.composed))),
             None if reg.enum_types.contains_key(&name) => Some(Value::int(1)),
@@ -223,9 +219,33 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn enum_how_mark_composed(&mut self, first: &Value) {
         let name = self.enum_how_type_name(first);
-        if let Some(state) = self.registry_mut().how_enums.get_mut(&name) {
+        if let Some(state) = self.types.registry_mut().how_enums.get_mut(&name) {
             state.composed = true;
         }
+    }
+
+
+}
+
+/// The error a non-enum HOW answers for an EnumHOW-only method. Raku
+/// reports these as an unresolvable caller on the HOW itself (e.g.
+/// `elems(Perl6::Metamodel::ClassHOW:D: C:U)`); mutsu reports the
+/// equivalent missing-method error, naming the HOW that lacks it.
+pub(crate) fn enum_how_method_missing(method: &str, type_value: &Value) -> RuntimeError {
+    let owner = match type_value.view() {
+        ValueView::Package(name) => name.resolve(),
+        _ => crate::runtime::utils::value_type_name(type_value).to_string(),
+    };
+    RuntimeError::new(format!(
+        "Cannot resolve caller {method}({owner}.HOW: {owner}); \
+         {method} is only defined on Metamodel::EnumHOW"
+    ))
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `name` is a type minted by `Metamodel::EnumHOW.new_type`.
+    pub(crate) fn is_how_enum(&self, name: &str) -> bool {
+        self.registry().how_enums.contains_key(name)
     }
 
     /// Whether the enum value or declared enum type object `value` does the
@@ -247,20 +267,5 @@ impl Interpreter {
                 .is_some_and(|(_, first)| first.marker_role() == Some(role)),
             _ => false,
         }
-    }
-
-    /// The error a non-enum HOW answers for an EnumHOW-only method. Raku
-    /// reports these as an unresolvable caller on the HOW itself (e.g.
-    /// `elems(Perl6::Metamodel::ClassHOW:D: C:U)`); mutsu reports the
-    /// equivalent missing-method error, naming the HOW that lacks it.
-    pub(crate) fn enum_how_method_missing(method: &str, type_value: &Value) -> RuntimeError {
-        let owner = match type_value.view() {
-            ValueView::Package(name) => name.resolve(),
-            _ => crate::runtime::utils::value_type_name(type_value).to_string(),
-        };
-        RuntimeError::new(format!(
-            "Cannot resolve caller {method}({owner}.HOW: {owner}); \
-             {method} is only defined on Metamodel::EnumHOW"
-        ))
     }
 }

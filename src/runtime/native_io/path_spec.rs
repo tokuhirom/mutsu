@@ -94,9 +94,9 @@ impl Interpreter {
     /// platform's `Path::is_absolute`.
     pub(crate) fn io_path_is_absolute_spec(attributes: &AttrMap, p: &str, original: &Path) -> bool {
         if Self::is_win32_spec(attributes) {
-            Self::io_path_is_absolute_win32(p)
+            io_path_is_absolute_win32(p)
         } else if Self::is_cygwin_spec(attributes) {
-            Self::io_path_is_absolute_win32(&p.replace('\\', "/"))
+            io_path_is_absolute_win32(&p.replace('\\', "/"))
         } else {
             original.is_absolute()
         }
@@ -131,28 +131,6 @@ impl Interpreter {
         }
     }
 
-    /// Check if a path is absolute in the context of a Win32 SPEC.
-    pub(crate) fn io_path_is_absolute_win32(path: &str) -> bool {
-        // On Win32, absolute paths start with: \, /, drive letter + :\, drive letter + :/
-        // or are UNC paths (\\server\share, //server/share)
-        if path.is_empty() {
-            return false;
-        }
-        let bytes = path.as_bytes();
-        // Starts with / or \
-        if bytes[0] == b'/' || bytes[0] == b'\\' {
-            return true;
-        }
-        // Drive letter followed by :\ or :/
-        if path.len() >= 3
-            && bytes[0].is_ascii_alphabetic()
-            && bytes[1] == b':'
-            && (bytes[2] == b'\\' || bytes[2] == b'/')
-        {
-            return true;
-        }
-        false
-    }
 
     pub(crate) fn io_path_parts(path: &str) -> (String, String, String) {
         let mut volume = String::new();
@@ -259,4 +237,27 @@ impl Interpreter {
         let (_, basename) = Self::split_path_for_extension(path);
         basename.chars().filter(|&c| c == '.').count() as i64
     }
+}
+
+/// Check if a path is absolute in the context of a Win32 SPEC.
+pub(crate) fn io_path_is_absolute_win32(path: &str) -> bool {
+    // On Win32, absolute paths start with: \, /, drive letter + :\, drive letter + :/
+    // or are UNC paths (\\server\share, //server/share)
+    if path.is_empty() {
+        return false;
+    }
+    let bytes = path.as_bytes();
+    // Starts with / or \
+    if bytes[0] == b'/' || bytes[0] == b'\\' {
+        return true;
+    }
+    // Drive letter followed by :\ or :/
+    if path.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+    {
+        return true;
+    }
+    false
 }

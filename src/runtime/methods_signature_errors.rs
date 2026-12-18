@@ -261,7 +261,7 @@ pub(crate) fn builtin_method_needs_mutable(
     method_name: &str,
     args: &[Value],
 ) -> RuntimeError {
-    let call = super::Interpreter::multi_call_profile(method_name, args);
+    let call = crate::runtime::dispatch_proto_call::multi_call_profile(method_name, args);
     let profile = call
         .strip_prefix(method_name)
         .and_then(|rest| rest.strip_prefix('('))
@@ -284,7 +284,7 @@ pub(crate) fn builtin_type_no_match(
     method_name: &str,
     args: &[Value],
 ) -> RuntimeError {
-    let call = super::Interpreter::multi_call_profile(method_name, args);
+    let call = crate::runtime::dispatch_proto_call::multi_call_profile(method_name, args);
     let profile = call
         .strip_prefix(method_name)
         .and_then(|rest| rest.strip_prefix('('))
@@ -303,7 +303,7 @@ pub(crate) fn builtin_method_no_match(
     method_name: &str,
     args: &[Value],
 ) -> RuntimeError {
-    let call = super::Interpreter::multi_call_profile(method_name, args);
+    let call = crate::runtime::dispatch_proto_call::multi_call_profile(method_name, args);
     let profile = call
         .strip_prefix(method_name)
         .and_then(|rest| rest.strip_prefix('('))

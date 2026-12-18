@@ -27,7 +27,8 @@ impl Interpreter {
             _ => (true, false),
         };
         let parameter_mode = matches!(mode, TypeCheckMode::Parameter);
-        let var_name: Option<&str> = var_name_idx.map(|idx| Self::const_str(code, idx));
+        let var_name: Option<&str> =
+            var_name_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx));
         // Set again below only when this check fully matched the value, so the
         // declaration store right after it can skip a second match.
         self.decl_typechecked_context().set(false);
@@ -44,8 +45,9 @@ impl Interpreter {
         }
         // A `use variables :D/:U` smiley is already part of the constraint:
         // the compiler applies the (lexical) pragma to the declaration.
-        let effective_constraint =
-            crate::value::constraint_without_named_args(Self::const_str(code, tc_idx));
+        let effective_constraint = crate::value::constraint_without_named_args(
+            crate::vm::vm_value_helpers::const_str(code, tc_idx),
+        );
         // A `constant` type alias stands for the type it names, so resolve it
         // to that target once, here, before anything below reads the
         // constraint. Everything downstream then sees `Int` rather than
@@ -65,7 +67,7 @@ impl Interpreter {
             // draws the same line): the walk below would only prove it by a
             // chain of by-name env misses, ~35k instructions per declaration.
             let declared_type = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 registry.classes.contains_key(base) || registry.roles.contains_key(base)
             };
             // A lexical type the running scope binds names its own
@@ -175,7 +177,11 @@ impl Interpreter {
                 ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => Some(items.to_vec()),
                 // A one-item Slip of an unreifiable lazy list (`|(1..*)`) is
                 // stored lazily, as the list itself is (below).
-                ValueView::Slip(items) if !Self::is_lazy_array_slip(&items) => Some(items.to_vec()),
+                ValueView::Slip(items)
+                    if !crate::vm::vm_array_lazy_tail::is_lazy_array_slip(&items) =>
+                {
+                    Some(items.to_vec())
+                }
                 // A finite Range (`my Int @a = 1..7`) is reified here too, so
                 // the per-element check further below inspects the actual
                 // values. Without this, a finite Range fell through to the
@@ -264,7 +270,7 @@ impl Interpreter {
         if var_name.is_some_and(|name| name.starts_with('@'))
             && (matches!(value.view(), ValueView::LazyList(_))
                 || runtime::unbounded_range::lazy_list(&value).is_some()
-                || matches!(value.view(), ValueView::Slip(items) if Self::is_lazy_array_slip(&items)))
+                || matches!(value.view(), ValueView::Slip(items) if crate::vm::vm_array_lazy_tail::is_lazy_array_slip(&items)))
         {
             return Ok(());
         }
@@ -323,7 +329,7 @@ impl Interpreter {
                 declared_constraint,
                 "List" | "Array" | "Positional" | "Seq" | "Cool" | "Any" | "Mu" | "Iterable"
             ) || {
-                let ultimate_base = self.resolve_subset_base_type(declared_constraint);
+                let ultimate_base = self.types.resolve_subset_base_type(declared_constraint);
                 matches!(
                     ultimate_base.as_str(),
                     "List"
@@ -431,7 +437,7 @@ impl Interpreter {
         // Native integer type check: validate value is an integer in range.
         // Native types cannot hold Nil/type objects — reject them.
         // A user subset spelled like a native type shadows it (#12359).
-        let shadowed_by_subset = self.constraint_is_user_subset(base_constraint);
+        let shadowed_by_subset = self.types.constraint_is_user_subset(base_constraint);
         // A definite native type (`my int:D $n = 3`) takes no value at all:
         // what is assigned is a boxed `Int`/`Num`/`Str`, which is not the
         // `int:D` of the declaration (rakudo's RakuAST frontend, the oracle,
@@ -651,7 +657,7 @@ impl Interpreter {
                 // In Raku this is a compile-time failure grouped into an
                 // X::Comp::Group whose `.sorrows` holds the underlying
                 // X::Undeclared (with type "Did you mean" suggestions).
-                let suggestions = self.suggest_type_names(constraint);
+                let suggestions = self.types.suggest_type_names(constraint);
                 let mut undecl_msg = format!("Type '{}' is not declared.", constraint);
                 if suggestions.len() == 1 {
                     undecl_msg.push_str(&format!(" Did you mean '{}'?", suggestions[0]));
@@ -786,7 +792,7 @@ impl Interpreter {
         if !var_name.is_some_and(|n| n.starts_with('$')) {
             return false;
         }
-        let constraint = Self::const_str(code, tc_idx);
+        let constraint = crate::vm::vm_value_helpers::const_str(code, tc_idx);
         let Some(value) = self.stack.last() else {
             return false;
         };
@@ -797,7 +803,7 @@ impl Interpreter {
             | ("num" | "num64", ValueView::Num(_)) => None,
             _ => return false,
         };
-        if !(self.registry().subsets.is_empty()
+        if !(self.types.registry().subsets.is_empty()
             && self.type_decl_constraint_is_plain_builtin(code, tc_idx, constraint))
         {
             return false;
@@ -825,7 +831,7 @@ impl Interpreter {
         if !var_name.is_some_and(|n| n.starts_with('$')) {
             return false;
         }
-        let constraint = Self::const_str(code, tc_idx);
+        let constraint = crate::vm::vm_value_helpers::const_str(code, tc_idx);
         let Some(top) = self.stack.last() else {
             return false;
         };
@@ -841,7 +847,7 @@ impl Interpreter {
         var_name: Option<&str>,
         feeds_decl_store: bool,
     ) -> Result<bool, RuntimeError> {
-        let constraint = Self::const_str(code, tc_idx);
+        let constraint = crate::vm::vm_value_helpers::const_str(code, tc_idx);
         if !var_name.is_some_and(|n| n.starts_with('$')) {
             return Ok(false);
         }

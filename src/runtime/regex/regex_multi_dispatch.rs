@@ -45,7 +45,7 @@ impl Interpreter {
         if defs.len() < 2
             || defs
                 .iter()
-                .any(|def| Self::extract_sym_adverb(&def.name.resolve()).is_some())
+                .any(|def| crate::runtime::regex::regex_resolve::extract_sym_adverb(&def.name.resolve()).is_some())
             || self.has_proto_token_in_pkg(name, pkg)
         {
             return MultiVerdict::NotApplicable;
@@ -118,7 +118,7 @@ impl Interpreter {
         let defs = self.resolve_token_defs_in_pkg(name, pkg);
         match self.dispatch_protoless_multi(name, pkg, &defs, &[]) {
             MultiVerdict::Winner(winner) => Ok(Self::token_pattern_from_def(&winner)
-                .map(|pattern| vec![(pattern, self.protoless_winner_package(&winner, pkg), winner.package, None)])),
+                .map(|pattern| vec![(pattern, self.types.protoless_winner_package(&winner, pkg), winner.package, None)])),
             MultiVerdict::Failed(err) => Err(err),
             MultiVerdict::NotApplicable => Ok(None),
         }
@@ -140,6 +140,9 @@ impl Interpreter {
         }
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The package a winning candidate dispatches its own subrules in: an
     /// inherited rule dispatches virtually through the receiver grammar, as
     /// the ordinary resolution does for the ancestor entries it collects.

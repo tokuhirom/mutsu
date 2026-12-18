@@ -50,14 +50,6 @@ pub(crate) struct RoutineViewSave {
 }
 
 impl Interpreter {
-    /// Whether `code` is a unit-level routine body: declared at its
-    /// compilation unit's top level, outside every block and routine.
-    // Cost: O(1).
-    #[inline]
-    fn is_unit_level_routine(code: &crate::opcode::CompiledCode) -> bool {
-        code.outer_is_unit && !code.declared_in_block && !code.declared_in_routine
-    }
-
     /// Note, before `key` is registered by a mainline block, the unit-level
     /// definition the registration replaces; [`Self::note_block_routine_installed`]
     /// completes the record.
@@ -76,9 +68,9 @@ impl Interpreter {
         {
             return Some(rec.unit_def.clone());
         }
-        let def = self.routines().function_def(key)?;
+        let def = self.types.routines().function_def(key)?;
         def.compiled_fn()
-            .is_some_and(|cf| Self::is_unit_level_routine(&cf.code))
+            .is_some_and(|cf| is_unit_level_routine(&cf.code))
             .then_some(def)
     }
 
@@ -91,7 +83,7 @@ impl Interpreter {
         base: Symbol,
         unit_def: Arc<FunctionDef>,
     ) {
-        let Some(block_def) = self.routines().function_def(key) else {
+        let Some(block_def) = self.types.routines().function_def(key) else {
             return;
         };
         // A routine whose own body is unit-level is no block's routine: a
@@ -102,7 +94,7 @@ impl Interpreter {
         if Arc::ptr_eq(&block_def, &unit_def)
             || block_def
                 .compiled_fn()
-                .is_some_and(|cf| Self::is_unit_level_routine(&cf.code))
+                .is_some_and(|cf| is_unit_level_routine(&cf.code))
         {
             return;
         }
@@ -128,7 +120,7 @@ impl Interpreter {
             return;
         }
         let live: Vec<bool> = {
-            let routines = self.routines();
+            let routines = self.types.routines();
             self.lexicals
                 .block_routine_shadows
                 .iter()
@@ -159,7 +151,7 @@ impl Interpreter {
         if self.lexicals.block_routine_shadows.is_empty() {
             return RoutineViewSave::default();
         }
-        self.enter_routine_view_outlined(Self::is_unit_level_routine(code))
+        self.enter_routine_view_outlined(is_unit_level_routine(code))
     }
 
     #[inline(never)]
@@ -218,4 +210,12 @@ impl Interpreter {
         self.lexicals.unit_routine_view = unit;
         self.invalidate_fn_resolution_for_keys(bases);
     }
+}
+
+/// Whether `code` is a unit-level routine body: declared at its
+/// compilation unit's top level, outside every block and routine.
+// Cost: O(1).
+#[inline]
+fn is_unit_level_routine(code: &crate::opcode::CompiledCode) -> bool {
+    code.outer_is_unit && !code.declared_in_block && !code.declared_in_routine
 }

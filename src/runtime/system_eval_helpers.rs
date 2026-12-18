@@ -107,7 +107,7 @@ impl Interpreter {
         matches!(result.view(), ValueView::Str(s) if s.as_str() == name)
             && !self.env().contains_key(name)
             && self.term_binding(name).is_none()
-            && !self.has_class(name)
+            && !self.types.has_class(name)
             && !self.has_function(name)
             && !self.has_multi_function_unindexed(name)
             && !matches!(name.as_str(), "NaN" | "Inf" | "Empty")
@@ -121,7 +121,7 @@ impl Interpreter {
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         // Include all user-defined operators (infix, prefix, postfix,
         // circumfix, postcircumfix) so the EVAL parser can recognize them.
-        for key in self.routines().functions.keys_materialized() {
+        for key in self.types.routines().functions.keys_materialized() {
             let name = crate::qualified::last_segment(*key).as_str();
             if name.starts_with("circumfix:")
                 || name.starts_with("postcircumfix:")
@@ -154,23 +154,6 @@ impl Interpreter {
     }
 
 
-    /// Collect the type names (classes, roles, enums, subsets) the calling unit
-    /// has declared, so an EVAL'd snippet parses them as declared types. mutsu
-    /// registers user types in the runtime registry, not in the parser's scope
-    /// stack, and the nested parse starts from an empty scope stack — without
-    /// this seed every outer type looks undeclared to it, which the `when`
-    /// gobbled-block check would report as a syntax error on valid code.
-    pub(crate) fn collect_eval_user_type_names(&self) -> Vec<String> {
-        let registry = self.registry();
-        registry
-            .classes
-            .keys()
-            .chain(registry.roles.keys())
-            .chain(registry.enum_types.keys())
-            .chain(registry.subsets.keys())
-            .cloned()
-            .collect()
-    }
 
     /// The type names the calling scope declares, for the RakuAST conversion of
     /// an EVAL string: the registry's types, plus the lexical ones (`my class
@@ -179,10 +162,20 @@ impl Interpreter {
     // m = loaded modules, x = export namespaces, d = EVAL ancestry (at most 64).
     pub(crate) fn eval_caller_type_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self
-            .collect_eval_user_type_names()
+            .types.collect_eval_user_type_names()
             .into_iter()
             .map(|n| n.split('\u{0}').next().unwrap_or(&n).to_string())
             .collect();
+        names.extend(self.eval_caller_scope_type_names());
+        names
+    }
+
+    /// The part of [`Self::eval_caller_type_names`] that is not the
+    /// registry's (which `eval_world_names` shares between `EVAL`s): lexical
+    /// packages in the environment, loaded modules and export namespaces.
+    // Cost: O(e + m + x*d), as above.
+    pub(crate) fn eval_caller_scope_type_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
         names.extend(self.env.iter().filter_map(|(key, value)| {
             let name = key.resolve();
             matches!(value.view(), ValueView::Package(_))
@@ -214,7 +207,7 @@ impl Interpreter {
     // Cost: O(v), v = enum values in the registry.
     pub(crate) fn eval_caller_enum_value_names(&self) -> Vec<String> {
         let mut names = self.collect_eval_user_value_term_names();
-        for (owner, variants) in &self.registry().enum_types {
+        for (owner, variants) in &self.types.registry().enum_types {
             for (variant, _) in variants {
                 names.push(variant.clone());
                 names.push(
@@ -314,5 +307,25 @@ impl crate::runtime::dispatch_state::DispatchState {
             }
         }
         assoc
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Collect the type names (classes, roles, enums, subsets) the calling unit
+    /// has declared, so an EVAL'd snippet parses them as declared types. mutsu
+    /// registers user types in the runtime registry, not in the parser's scope
+    /// stack, and the nested parse starts from an empty scope stack — without
+    /// this seed every outer type looks undeclared to it, which the `when`
+    /// gobbled-block check would report as a syntax error on valid code.
+    pub(crate) fn collect_eval_user_type_names(&self) -> Vec<String> {
+        let registry = self.registry();
+        registry
+            .classes
+            .keys()
+            .chain(registry.roles.keys())
+            .chain(registry.enum_types.keys())
+            .chain(registry.subsets.keys())
+            .cloned()
+            .collect()
     }
 }

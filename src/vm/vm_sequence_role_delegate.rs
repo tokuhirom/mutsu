@@ -10,59 +10,6 @@
 use super::*;
 
 impl Interpreter {
-    pub(super) fn is_sequence_role_method(method: &str) -> bool {
-        matches!(
-            method,
-            "list"
-                | "List"
-                | "cache"
-                | "Seq"
-                | "Array"
-                | "array"
-                | "Slip"
-                | "elems"
-                | "Str"
-                | "Stringy"
-                | "gist"
-                | "join"
-                | "sort"
-                | "reverse"
-                | "sum"
-                | "min"
-                | "max"
-                | "map"
-                | "grep"
-                | "first"
-                | "head"
-                | "tail"
-                | "pairs"
-                | "kv"
-                | "keys"
-                | "values"
-                | "antipairs"
-                | "flat"
-                | "reduce"
-                | "produce"
-                | "unique"
-                | "squish"
-                | "rotor"
-                | "batch"
-                | "any"
-                | "all"
-                | "one"
-                | "none"
-                | "pick"
-                | "roll"
-                | "AT-POS"
-                | "Numeric"
-                | "classify"
-                | "categorize"
-                | "combinations"
-                | "permutations"
-                | "end"
-        )
-    }
-
     /// Whether `value` is an instance of a `does Sequence` class that supplies
     /// its own `iterator` (a method or a `has $.iterator` accessor), i.e. one
     /// whose `.Str`/`.list`/... [`Self::try_sequence_role_delegate`] answers.
@@ -86,24 +33,6 @@ impl Interpreter {
             && (self.has_user_method(&cn, "iterator") || attributes.contains_key("iterator"))
     }
 
-    /// How many items `method(args)` of a `Sequence` needs from its iterator:
-    /// `Some(n)` for a prefix consumer (`head(n)`, `head`, a bare `first`,
-    /// `AT-POS(i)`), `None` when it needs the whole sequence. Rakudo's
-    /// `Sequence` pulls these lazily, so an endless iterator still answers.
-    // Cost: O(1).
-    fn sequence_prefix_need(method: &str, args: &[Value]) -> Option<usize> {
-        let int_arg = |v: &Value| match v.deref_container().view() {
-            ValueView::Int(i) if i >= 0 => usize::try_from(i).ok(),
-            _ => None,
-        };
-        match (method, args) {
-            ("head", []) | ("first", []) => Some(1),
-            ("head", [n]) => int_arg(n),
-            ("AT-POS", [i]) => int_arg(i).and_then(|i| i.checked_add(1)),
-            _ => None,
-        }
-    }
-
     // Cost: O(n) to drain the iterator, n = items the iterator yields; a
     // prefix consumer (`head(k)`, `AT-POS(i)`) pulls only that prefix, O(k).
     pub(crate) fn try_sequence_role_delegate(
@@ -113,7 +42,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let method = method_sym.as_str();
-        if !Self::is_sequence_role_method(method) {
+        if !is_sequence_role_method(method) {
             return None;
         }
         // A lazy Match answers on its class without a `view()`, which would
@@ -185,7 +114,7 @@ impl Interpreter {
         }
         // A `has $.iterator` accessor is read directly; the Sequence role's own
         // `iterator` would wrap the instance itself.
-        let need = Self::sequence_prefix_need(method, args);
+        let need = sequence_prefix_need(method, args);
         // `map` / `grep` / `first(matcher)` are lazy in Rakudo's `Sequence`: a
         // lazy `Seq` over the class's own iterator takes the call, so a
         // following `head(n)` pulls only what it needs and an endless iterator
@@ -263,5 +192,76 @@ impl Interpreter {
             return r;
         }
         self.try_compiled_method_or_interpret_sym(value, method_sym, args.to_vec())
+    }
+}
+
+pub(super) fn is_sequence_role_method(method: &str) -> bool {
+    matches!(
+        method,
+        "list"
+            | "List"
+            | "cache"
+            | "Seq"
+            | "Array"
+            | "array"
+            | "Slip"
+            | "elems"
+            | "Str"
+            | "Stringy"
+            | "gist"
+            | "join"
+            | "sort"
+            | "reverse"
+            | "sum"
+            | "min"
+            | "max"
+            | "map"
+            | "grep"
+            | "first"
+            | "head"
+            | "tail"
+            | "pairs"
+            | "kv"
+            | "keys"
+            | "values"
+            | "antipairs"
+            | "flat"
+            | "reduce"
+            | "produce"
+            | "unique"
+            | "squish"
+            | "rotor"
+            | "batch"
+            | "any"
+            | "all"
+            | "one"
+            | "none"
+            | "pick"
+            | "roll"
+            | "AT-POS"
+            | "Numeric"
+            | "classify"
+            | "categorize"
+            | "combinations"
+            | "permutations"
+            | "end"
+    )
+}
+
+/// How many items `method(args)` of a `Sequence` needs from its iterator:
+/// `Some(n)` for a prefix consumer (`head(n)`, `head`, a bare `first`,
+/// `AT-POS(i)`), `None` when it needs the whole sequence. Rakudo's
+/// `Sequence` pulls these lazily, so an endless iterator still answers.
+// Cost: O(1).
+fn sequence_prefix_need(method: &str, args: &[Value]) -> Option<usize> {
+    let int_arg = |v: &Value| match v.deref_container().view() {
+        ValueView::Int(i) if i >= 0 => usize::try_from(i).ok(),
+        _ => None,
+    };
+    match (method, args) {
+        ("head", []) | ("first", []) => Some(1),
+        ("head", [n]) => int_arg(n),
+        ("AT-POS", [i]) => int_arg(i).and_then(|i| i.checked_add(1)),
+        _ => None,
     }
 }

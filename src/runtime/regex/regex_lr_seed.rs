@@ -62,7 +62,7 @@ impl Interpreter {
             let mut n = String::new();
             for v in arg_values {
                 n.push('\u{0}');
-                n.push_str(&Self::format_named_regex_arg_value(v));
+                n.push_str(&crate::runtime::regex::regex_token_resolve::format_named_regex_arg_value(v));
             }
             n.into_boxed_str()
         });
@@ -482,7 +482,7 @@ impl Interpreter {
         // TODO: a Backtrace taken from a code block inside a rule should also
         // see this frame (as in Rakudo); make the frame cheap enough to push
         // unconditionally instead of gating it on the wrap table.
-        if !self.has_any_wrap_chains() {
+        if !self.types.has_any_wrap_chains() {
             return self.subrule_candidate_ends(
                 parsed,
                 chars,

@@ -13,30 +13,30 @@ impl Interpreter {
         // RakuAST classes live in the native model registry, not the ordinary
         // class registry. Their fields still participate in Attribute
         // introspection so callers can walk the model uniformly.
-        if let Some(attributes) = Self::collect_rakuast_attribute_objects(class_name, local_only) {
+        if let Some(attributes) = crate::runtime::rakuast_attributes::collect_rakuast_attribute_objects(class_name, local_only) {
             return attributes;
         }
         // For Attribute itself, return BOOTSTRAPATTR instances for its well-known attributes
-        if class_name == "Attribute" && !self.registry().classes.contains_key("Attribute") {
-            return Self::make_bootstrapattr_list();
+        if class_name == "Attribute" && !self.types.registry().classes.contains_key("Attribute") {
+            return crate::runtime::attribute_identity::make_bootstrapattr_list();
         }
         // Built-in types have no registry entry; serve their modelled
         // attributes (e.g. Rat's $!numerator/$!denominator). They are declared
         // on the leaf type itself, so :local and the MRO walk agree.
-        if !self.registry().classes.contains_key(class_name) {
+        if !self.types.registry().classes.contains_key(class_name) {
             let builtin =
                 crate::builtins::builtin_type_methods::builtin_type_attributes(class_name);
             if !builtin.is_empty() {
                 return builtin
                     .iter()
                     .map(|(name, type_name)| {
-                        Self::make_builtin_attribute_object(name, type_name, class_name)
+                        crate::runtime::attribute_identity::make_builtin_attribute_object(name, type_name, class_name)
                     })
                     .collect();
             }
         }
         if local_only {
-            if let Some(class_def) = self.registry().classes.get(class_name) {
+            if let Some(class_def) = self.types.registry().classes.get(class_name) {
                 class_def
                     .attributes
                     .iter()
@@ -46,7 +46,7 @@ impl Interpreter {
                 Vec::new()
             }
         } else {
-            let mro = if let Some(class_def) = self.registry().classes.get(class_name)
+            let mro = if let Some(class_def) = self.types.registry().classes.get(class_name)
                 && !class_def.mro.is_empty()
             {
                 class_def.mro.clone()
@@ -59,7 +59,7 @@ impl Interpreter {
                 if cn == "Any" || cn == "Mu" {
                     continue;
                 }
-                if let Some(cd) = self.registry().classes.get(cn) {
+                if let Some(cd) = self.types.registry().classes.get(cn) {
                     for attr in &cd.attributes {
                         if seen_names.insert((attr.name.clone(), attr.sigil)) {
                             result.push(self.make_attribute_object(attr, cn));
@@ -71,16 +71,6 @@ impl Interpreter {
         }
     }
 
-    /// Map an attribute's `is required` state to the value `.required` reports:
-    /// `Mu` (not required), `1` (bare `is required`), or the reason string
-    /// (`is required("reason")`).
-    fn required_meta_value(is_required: &Option<Option<String>>) -> Value {
-        match is_required {
-            None => Value::package(Symbol::intern("Mu")),
-            Some(None) => Value::int(1),
-            Some(Some(reason)) => Value::str(reason.clone()),
-        }
-    }
 
     /// The storage name a lexical (`my class P`) type is registered under,
     /// when `name` is that type's short name bound in the current scope:
@@ -107,7 +97,7 @@ impl Interpreter {
             && let ValueView::Package(sym) = term.view()
             && sym.as_str() != name
             && crate::qualified::unqualified_part(sym).as_str() == name
-            && self.registry().classes.contains_key(sym.as_str())
+            && self.types.registry().classes.contains_key(sym.as_str())
         {
             return sym.resolve().to_string();
         }
@@ -118,7 +108,7 @@ impl Interpreter {
     /// run-time mixin of it exposes them.
     // Cost: O(a), a = attributes declared on the role.
     pub(super) fn role_mixin_attribute_objects(&self, role: &str) -> Vec<Value> {
-        match self.registry().roles.get(role) {
+        match self.types.registry().roles.get(role) {
             Some(role_def) => role_def
                 .attributes
                 .iter()
@@ -134,7 +124,7 @@ impl Interpreter {
     // Cost: O(a), a = the attribute's meta-object keys.
     pub(super) fn make_attribute_object(&self, attr: &super::ClassAttributeDef, owner: &str) -> Value {
         let object = self.make_plain_attribute_object(attr, owner);
-        let Some(attr_class) = self.registry().declare_attribute_classes.get(owner).cloned() else {
+        let Some(attr_class) = self.types.registry().declare_attribute_classes.get(owner).cloned() else {
             return object;
         };
         match object.view() {
@@ -159,7 +149,7 @@ impl Interpreter {
         // standard keys the ephemeral trait-time object lacks. Returning a
         // fresh object instead would silently drop the trait's work.
         let stored = self
-            .registry()
+            .types.registry()
             .class_attribute_trait_objects
             .get(&(owner.to_string(), attr_name.clone()))
             .cloned();
@@ -173,7 +163,7 @@ impl Interpreter {
             .type_constraint
             .clone()
             .or_else(|| {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 let class_def = registry.classes.get(owner)?;
                 let collides = class_def
                     .attributes
@@ -190,7 +180,7 @@ impl Interpreter {
         // to for this class.
         let raw_type_name = raw_type_name.map(|t| {
             let bound = self
-                .registry()
+                .types.registry()
                 .class_role_param_bindings
                 .get(owner)
                 .and_then(|bindings| bindings.get(&t))
@@ -204,7 +194,7 @@ impl Interpreter {
         let raw_type_name = match raw_type_name {
             Some(t) if matches!(sigil, '@' | '%') => {
                 let smiley = self
-                    .registry()
+                    .types.registry()
                     .classes
                     .get(owner)
                     .and_then(|cd| cd.attribute_smileys.get(attr_name).cloned())
@@ -234,7 +224,7 @@ impl Interpreter {
                 // object (`Int:D`, a `DefiniteHOW`), not `Int`
                 // (AttrX::Mooish asks `.type.HOW.archetypes.definite`).
                 let smiley = self
-                    .registry()
+                    .types.registry()
                     .classes
                     .get(owner)
                     .and_then(|cd| cd.attribute_smileys.get(attr_name).cloned());
@@ -258,7 +248,7 @@ impl Interpreter {
         // An attribute of an uncomposed role belongs to the role's generic
         // `$?CLASS` (a `GenericHOW` type object) until the role is composed
         // into a class (#18215); the owner key stays the role for lookups.
-        if self.registry().roles.contains_key(owner) && !self.registry().classes.contains_key(owner)
+        if self.types.registry().roles.contains_key(owner) && !self.types.registry().classes.contains_key(owner)
         {
             meta.insert(
                 "__mutsu_attr_package".to_string(),
@@ -280,7 +270,7 @@ impl Interpreter {
             declared_type.unwrap_or_else(|| Value::package(Symbol::intern(&type_name))),
         );
         meta.insert("has_accessor".to_string(), Value::truth(is_public));
-        if let Some(message) = self.class_attribute_deprecated(owner, attr_name) {
+        if let Some(message) = self.types.class_attribute_deprecated(owner, attr_name) {
             meta.insert("DEPRECATED".to_string(), Value::str(message));
         }
         // `is_built`: whether `.new` initializes the attribute from a named
@@ -288,7 +278,7 @@ impl Interpreter {
         // overridable by the `is built(...)` trait (rakudo; JSON::Marshal's
         // `_marshal` probes it to include `has $!half-priv is built`).
         let is_built = self
-            .registry()
+            .types.registry()
             .classes
             .get(owner)
             .and_then(|cd| {
@@ -305,7 +295,7 @@ impl Interpreter {
         // for `is required("reason")` (rakudo).
         meta.insert(
             "required".to_string(),
-            Self::required_meta_value(is_required),
+            required_meta_value(is_required),
         );
         // A seeded default (the parser's type-object seed for `has Int $.id`)
         // is not a user-written initializer: `.build` stays `Mu` for it, as
@@ -434,7 +424,7 @@ impl Interpreter {
         // body registered it with that effective flag before its traits run.
         let is_rw = decl.is_rw
             || self
-                .registry()
+                .types.registry()
                 .classes
                 .get(owner)
                 .and_then(|class| class.attributes.iter().find(|a| a.name == attr_name))
@@ -506,9 +496,9 @@ impl Interpreter {
         let has_local = |this: &Self, pkg: &str| {
             let pkg_sym = Symbol::intern(pkg);
             let proto_key = crate::qualified::qualified(pkg_sym, Symbol::intern(name));
-            this.routines().proto_subs_contains(proto_key.as_str())
+            this.types.routines().proto_subs_contains(proto_key.as_str())
                 || this
-                    .routines()
+                    .types.routines()
                     .has_multi_function(Some(&base_keys), &[pkg_sym], name)
         };
         // Local candidates only at each level — has_proto/has_multi_candidates
@@ -539,9 +529,9 @@ impl Interpreter {
         }
         if found.is_empty() {
             let global = [Symbol::intern("GLOBAL")];
-            if self.routines().has_proto("GLOBAL", name)
+            if self.types.routines().has_proto("GLOBAL", name)
                 || self
-                    .routines()
+                    .types.routines()
                     .has_multi_candidates(Some(&base_keys), &global, name)
             {
                 found.push(current);
@@ -558,19 +548,7 @@ impl Interpreter {
         self.mixin_has_hook(value, "compose")
     }
 
-    /// Whether `value` is an instance of a mixin class (`Class+{R}`): a HOW of
-    /// a user class that `does R` reblessed rather than wrapped.
-    // Cost: O(len of the class name).
-    pub(crate) fn is_how_mixin_instance(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.as_str().contains("+{"))
-    }
 
-    /// Whether `value` is a HOW with a role mixed in: a `Mixin` wrapper, or the
-    /// instance of a mixin class.
-    // Cost: O(len of the class name).
-    pub(crate) fn is_how_with_role_mixed_in(value: &Value) -> bool {
-        matches!(value.view(), ValueView::Mixin(..)) || Self::is_how_mixin_instance(value)
-    }
 
     /// Whether `value` is a HOW with a role mixed in that defines a public
     /// method called `method_name`.
@@ -578,7 +556,7 @@ impl Interpreter {
         match value.view() {
             ValueView::Mixin(_, mixins) => mixins.keys().any(|key| {
                 key.strip_prefix("__mutsu_role__").is_some_and(|role_name| {
-                    self.role_def_for_mixin_role(mixins, role_name)
+                    self.types.role_def_for_mixin_role(mixins, role_name)
                         .is_some_and(|role| {
                             role.methods
                                 .get(method_name)
@@ -592,9 +570,9 @@ impl Interpreter {
             // superseding `class`): the mixin type composed the role's methods.
             ValueView::Instance { class_name, .. }
                 if crate::value::attribute_class::is_composed_meta_object(value)
-                    || Self::is_how_mixin_instance(value) =>
+                    || is_how_mixin_instance(value) =>
             {
-                self.registry()
+                self.types.registry()
                     .user_method_overloads(class_name.as_str(), method_name)
                     .is_some_and(|defs| defs.iter().any(|def| !def.is_private))
             }
@@ -646,7 +624,7 @@ impl Interpreter {
                 // name (ADR-0047, #9894); resolve the spelling here, where the
                 // declaring scope's env binding is still visible.
                 let role = self.lexical_env_remap_name(trait_name);
-                self.registry_mut()
+                self.types.registry_mut()
                     .class_attribute_does_roles
                     .entry((owner.to_string(), attr_name_str.to_string()))
                     .or_default()
@@ -682,7 +660,7 @@ impl Interpreter {
                 // lands in this object, and `^attributes` serves it back.
                 let attr_key = (owner.to_string(), attr_name_str.to_string());
                 let attr_obj = if let Some(existing) = self
-                    .registry()
+                    .types.registry()
                     .class_attribute_trait_objects
                     .get(&attr_key)
                     .cloned()
@@ -690,7 +668,7 @@ impl Interpreter {
                     existing
                 } else {
                     let fresh = self.make_trait_attribute_object(attr_name_str, owner, decl);
-                    self.registry_mut()
+                    self.types.registry_mut()
                         .class_attribute_trait_objects
                         .insert(attr_key, fresh.clone());
                     fresh
@@ -710,7 +688,7 @@ impl Interpreter {
                 let mut is_role_argument = false;
                 loop {
                     if self
-                        .registry()
+                        .types.registry()
                         .class_role_param_bindings
                         .get(role_owner)
                         .is_some_and(|bindings| bindings.contains_key(trait_name))
@@ -813,7 +791,7 @@ impl Interpreter {
                 // `run_pending_attr_composes` fires it once the whole class
                 // body has registered.
                 if let Some(attr_mixin_val) = &attr_mixin_val {
-                    self.registry_mut().class_attribute_trait_objects.insert(
+                    self.types.registry_mut().class_attribute_trait_objects.insert(
                         (owner.to_string(), attr_name_str.to_string()),
                         attr_mixin_val.clone(),
                     );
@@ -895,10 +873,35 @@ impl Interpreter {
         // A handler that re-dispatched to CORE's `:rw` / `:built` candidates
         // left the result on the attribute's meta-object.
         Ok(self
-            .registry()
+            .types.registry()
             .class_attribute_trait_objects
             .get(&(owner.to_string(), attr_name_str.to_string()))
             .map(|obj| AttrCoreTraitEffects::read(obj, is_public))
             .unwrap_or_default())
     }
+}
+
+/// Map an attribute's `is required` state to the value `.required` reports:
+/// `Mu` (not required), `1` (bare `is required`), or the reason string
+/// (`is required("reason")`).
+fn required_meta_value(is_required: &Option<Option<String>>) -> Value {
+    match is_required {
+        None => Value::package(Symbol::intern("Mu")),
+        Some(None) => Value::int(1),
+        Some(Some(reason)) => Value::str(reason.clone()),
+    }
+}
+
+/// Whether `value` is an instance of a mixin class (`Class+{R}`): a HOW of
+/// a user class that `does R` reblessed rather than wrapped.
+// Cost: O(len of the class name).
+pub(crate) fn is_how_mixin_instance(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.as_str().contains("+{"))
+}
+
+/// Whether `value` is a HOW with a role mixed in: a `Mixin` wrapper, or the
+/// instance of a mixin class.
+// Cost: O(len of the class name).
+pub(crate) fn is_how_with_role_mixed_in(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Mixin(..)) || is_how_mixin_instance(value)
 }

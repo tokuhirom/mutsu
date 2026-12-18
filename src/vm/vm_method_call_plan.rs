@@ -118,6 +118,10 @@ pub(crate) struct MethodCallPlan {
     /// every call, answered once for this plan (#18267 D1a); `None` when the
     /// answer can change without a registry write (a published mixin owner).
     pub(crate) facts: Option<MethodFrameFacts>,
+    /// For a winner of a `where` multi (`vm_method_call_plan_where`): the
+    /// `where` outcomes the plan holds under, and the plan recorded before it
+    /// for the same key, tried next when these do not hold.
+    pub(crate) where_guard: Option<super::vm_method_call_plan_where::GuardedLink>,
 }
 
 /// The per-call questions `call_compiled_method_fast_in_unit` asks that are
@@ -202,7 +206,7 @@ impl Interpreter {
         &mut self,
         key: &crate::runtime::PlainMethodLaneKey,
     ) -> Option<Option<std::sync::Arc<MethodCallPlan>>> {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if self.caches.method_call_plans_generation != generation {
             self.caches.method_call_plans_generation = generation;
             self.caches.method_call_plans.clear();
@@ -276,11 +280,18 @@ impl Interpreter {
         let caller_dependent = method_sym
             .as_str()
             .strip_prefix('!')
-            .is_some_and(|private| self.private_method_declarers(class_sym.as_str(), private) > 1);
+            .is_some_and(|private| {
+                self.types
+                    .private_method_declarers(class_sym.as_str(), private)
+                    > 1
+            });
         let plan = if caller_dependent {
             None
         } else {
             self.method_call_plan_for(method_sym, owner, def, target, args)
+        };
+        let Some(plan) = self.chain_guarded_plan(&key, plan) else {
+            return;
         };
         self.store_method_call_plan(key, plan);
     }
@@ -293,28 +304,12 @@ impl Interpreter {
         key: crate::runtime::PlainMethodLaneKey,
         plan: Option<std::sync::Arc<MethodCallPlan>>,
     ) {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if self.caches.method_call_plans_generation != generation {
             self.caches.method_call_plans_generation = generation;
             self.caches.method_call_plans.clear();
         }
         self.caches.method_call_plans.insert(key, plan);
-    }
-
-    /// How many classes of `class`'s MRO declare a private method `name`
-    /// (counting at most two).
-    // Cost: O(m), m = the class's MRO length.
-    fn private_method_declarers(&mut self, class: &str, name: &str) -> usize {
-        let mro = self.class_mro(class);
-        let registry = self.registry();
-        mro.iter()
-            .filter(|cn| {
-                registry
-                    .get_method_overloads_with_role_fallback(cn.as_str(), name)
-                    .is_some_and(|defs| defs.iter().any(|d| d.is_private))
-            })
-            .take(2)
-            .count()
     }
 
     /// The plan for this resolved call, or `None` when its shape is outside
@@ -348,17 +343,27 @@ impl Interpreter {
         // A container or Proxy argument's lane key does not change with what
         // it holds (a FETCH may answer a different type on every call), so
         // the winner would not be a function of the key.
+        // A multi whose winner also depends on `where` clauses is planned
+        // under the guard of the outcomes that chose it
+        // (`vm_method_call_plan_where`).
+        let mut where_guard = None;
         let multi_unplannable = def.is_multi
             && (args
                 .iter()
                 .any(|a| a.is_container_ref() || super::vm_call_helpers::bound_proxy(a).is_some())
                 || match target.view() {
-                    ValueView::Instance { class_name, .. } => !self.multi_dispatch_type_cacheable(
-                        class_name,
-                        method_sym,
-                        class_name.as_str(),
-                        method,
-                    ),
+                    ValueView::Instance { class_name, .. } => {
+                        !self.multi_dispatch_type_cacheable(
+                            class_name,
+                            method_sym,
+                            class_name.as_str(),
+                            method,
+                        ) && {
+                            where_guard =
+                                self.method_where_guard(class_name, method_sym, def, target, args);
+                            where_guard.is_none()
+                        }
+                    }
                     _ => true,
                 });
         if method == "new"
@@ -378,16 +383,16 @@ impl Interpreter {
             return None;
         }
         let cc = def.compiled_code.as_ref()?;
-        let gate = self.method_fast_gate(
-            def,
-            cc,
-            owner.as_str(),
-            target,
-            attributes
-                .as_ref()
-                .map_or(CallAttrs::Empty, CallAttrs::Cell),
-            args,
-        );
+        let attrs = attributes
+            .as_ref()
+            .map_or(CallAttrs::Empty, CallAttrs::Cell);
+        // A guarded plan's guard runs the winner's `where` clauses on every
+        // replay, as the dispatch does before trusting them.
+        let gate = if where_guard.is_some() {
+            self.method_fast_gate_with::<true>(def, cc, owner.as_str(), target, attrs, args)
+        } else {
+            self.method_fast_gate(def, cc, owner.as_str(), target, attrs, args)
+        };
         if !gate.fast || gate.has_rw_params || gate.has_attr_aliases {
             return None;
         }
@@ -403,6 +408,7 @@ impl Interpreter {
             owner,
             receiver,
             gate.can_skip_merge || gate.merge_is_name_carry_only,
+            where_guard.is_some(),
         );
         // A slot frame has no overlay to carry anything out of. A merge the
         // gate keeps only for the runtime-name carry (`merge_is_name_carry_only`:
@@ -423,10 +429,10 @@ impl Interpreter {
         // (`method_body_package` reads `published_mixins`, which no registry
         // write of this interpreter moves).
         let facts = (!self.types.published_mixins.may_hold(owner.as_str())).then(|| {
-            let owner_is_role = self.is_role(owner.as_str());
+            let owner_is_role = self.types.is_role(owner.as_str());
             MethodFrameFacts {
                 owner_is_role,
-                has_role_bindings: self.method_has_role_bindings(
+                has_role_bindings: self.types.method_has_role_bindings(
                     def,
                     owner.as_str(),
                     receiver.as_str(),
@@ -472,15 +478,19 @@ impl Interpreter {
             can_skip_merge: gate.can_skip_merge,
             lean,
             slot_frame,
-            attr_defaults: self.attr_default_classes(owner.as_str(), receiver.as_str()),
+            attr_defaults: self
+                .types
+                .attr_default_classes(owner.as_str(), receiver.as_str()),
             container_params: def.has_container_params(),
             private,
-            named_slurpy: Self::method_has_light_named_slurpy(def),
+            named_slurpy: crate::vm::vm_method_named_slurpy::method_has_light_named_slurpy(def),
             kernel,
             kernel_body,
             slot_body,
             slot_atomic_names,
             facts,
+            where_guard: where_guard
+                .map(|guard| super::vm_method_call_plan_where::GuardedLink { guard, next: None }),
         }))
     }
 }
@@ -489,7 +499,25 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
     /// Ask the dispatch tail now starting for `key` to record its outcome
     /// (see [`Interpreter::install_method_call_plan`]).
     // Cost: O(a), a = argument type keys (the key is cloned).
-    pub(super) fn want_method_call_plan(&mut self, key: &crate::runtime::PlainMethodLaneKey) {
+    pub(crate) fn want_method_call_plan(&mut self, key: &crate::runtime::PlainMethodLaneKey) {
         self.method_call_plan_candidate = Some(key.clone());
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// How many classes of `class`'s MRO declare a private method `name`
+    /// (counting at most two).
+    // Cost: O(m), m = the class's MRO length.
+    fn private_method_declarers(&mut self, class: &str, name: &str) -> usize {
+        let mro = self.class_mro(class);
+        let registry = self.registry();
+        mro.iter()
+            .filter(|cn| {
+                registry
+                    .get_method_overloads_with_role_fallback(cn.as_str(), name)
+                    .is_some_and(|defs| defs.iter().any(|d| d.is_private))
+            })
+            .take(2)
+            .count()
     }
 }

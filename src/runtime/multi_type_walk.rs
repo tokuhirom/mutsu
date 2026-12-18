@@ -73,8 +73,8 @@ impl Interpreter {
                 // `multi_rank::needs_named_bind_check`).
                 (p.where_constraint.is_some() && !p.is_variadic())
                     || tc
-                        .map(Self::constraint_base_name)
-                        .is_some_and(|base| self.constraint_is_subset(base))
+                        .map(crate::runtime::dispatch::constraint_base_name)
+                        .is_some_and(|base| self.types.constraint_is_subset(base))
             })
             .count();
         let typed_param_count = params
@@ -99,7 +99,7 @@ impl Interpreter {
                 // declaration order once a named parameter is in play), so
                 // `Any:D`/`Mu:U` do not count (#16081).
                 let meaningful_type = tc.is_some_and(|tc| {
-                    !matches!(Self::constraint_base_name(tc), "Mu" | "Any")
+                    !matches!(crate::runtime::dispatch::constraint_base_name(tc), "Mu" | "Any")
                 });
                 meaningful_type
                     // An optional param (`&c = &say`, `@a?`) takes no part in
@@ -256,8 +256,8 @@ impl Interpreter {
                     || pd
                         .type_constraint
                         .as_deref()
-                        .map(Self::constraint_base_name)
-                        .is_some_and(|base| self.constraint_is_subset(base));
+                        .map(crate::runtime::dispatch::constraint_base_name)
+                        .is_some_and(|base| self.types.constraint_is_subset(base));
             }
             slot += 1;
             // A positional slurpy that receives no argument is not compared
@@ -304,7 +304,7 @@ impl Interpreter {
             if let Some(constraint) = &pd.type_constraint {
                 let effective = self.effective_dispatch_constraint(constraint, Some(&arg));
                 let nominal =
-                    self.dispatch_nominal_base(Self::constraint_base_name(effective), Some(&arg));
+                    self.dispatch_nominal_base(crate::runtime::dispatch::constraint_base_name(effective), Some(&arg));
                 let base = self.resolve_signature_type_name(nominal.as_ref(), owner.package);
                 if slot <= PROFILE_LEN {
                     slot_nominal = Some(Symbol::intern(&base));
@@ -411,7 +411,7 @@ impl Interpreter {
     fn declared_positional_nominal(&self, pd: &ParamDef, package: Symbol) -> Symbol {
         if let Some(constraint) = &pd.type_constraint {
             let effective = self.effective_dispatch_constraint(constraint, None);
-            let nominal = self.dispatch_nominal_base(Self::constraint_base_name(effective), None);
+            let nominal = self.dispatch_nominal_base(crate::runtime::dispatch::constraint_base_name(effective), None);
             return Symbol::intern(&self.resolve_signature_type_name(nominal.as_ref(), package));
         }
         Symbol::intern(match pd.name.as_bytes().first() {
@@ -441,8 +441,8 @@ impl Interpreter {
         // rank against the same type, or `Positional` out-narrows `VL` for a
         // `VL` argument.
         if by_owner == base
-            && self.registry().has_lexical_type_key_for(base)
-            && let Some(key) = self.unique_lexical_type_key(base)
+            && self.types.registry().has_lexical_type_key_for(base)
+            && let Some(key) = self.types.unique_lexical_type_key(base)
         {
             return key;
         }
@@ -465,7 +465,7 @@ impl Interpreter {
             return self.type_hierarchy_distance(base, &Value::package(Symbol::intern(&return_type)));
         }
         if pd.name.starts_with('@') || pd.name.starts_with('%') {
-            if let Some(info) = self.container_type_metadata(arg)
+            if let Some(info) = self.types.container_type_metadata(arg)
                 && !info.value_type.is_empty()
             {
                 return self
@@ -484,24 +484,11 @@ impl Interpreter {
     // Cost: one hierarchy walk.
     fn arg_type_distance(&self, constraint: &str, arg: &Value, var_type: Option<&str>) -> usize {
         if var_type.is_none() && matches!(arg.view(), ValueView::Nil) {
-            return Self::nil_type_distance(constraint);
+            return nil_type_distance(constraint);
         }
         self.type_hierarchy_distance_with_var_type(constraint, arg, var_type)
     }
 
-    /// `value_type_name(Nil)` reports "Any", so a `Nil` argument needs its own
-    /// MRO: a `(Nil)` candidate must out-narrow e.g. `(Str() $s)` for a
-    /// literal Nil argument (URI's `authority(Nil)`).
-    // Cost: O(d), d = depth of `Nil`'s type hierarchy.
-    fn nil_type_distance(constraint: &str) -> usize {
-        let base = crate::type_smiley::strip_type_smiley(constraint);
-        let nil_mro =
-            crate::builtin_types::ancestry::builtin_type_narrowness_chain("Nil").unwrap_or(&[]);
-        nil_mro
-            .iter()
-            .position(|&ancestor| ancestor == base)
-            .unwrap_or(UNRELATED_DISTANCE)
-    }
 
     /// Unwrap one argument for ranking: a [`Value::varref`] wrapper yields its
     /// value and the source variable's declared type constraint, and a
@@ -525,4 +512,18 @@ impl Interpreter {
         }
         (arg, var_type)
     }
+}
+
+/// `value_type_name(Nil)` reports "Any", so a `Nil` argument needs its own
+/// MRO: a `(Nil)` candidate must out-narrow e.g. `(Str() $s)` for a
+/// literal Nil argument (URI's `authority(Nil)`).
+// Cost: O(d), d = depth of `Nil`'s type hierarchy.
+fn nil_type_distance(constraint: &str) -> usize {
+    let base = crate::type_smiley::strip_type_smiley(constraint);
+    let nil_mro =
+        crate::builtin_types::ancestry::builtin_type_narrowness_chain("Nil").unwrap_or(&[]);
+    nil_mro
+        .iter()
+        .position(|&ancestor| ancestor == base)
+        .unwrap_or(UNRELATED_DISTANCE)
 }

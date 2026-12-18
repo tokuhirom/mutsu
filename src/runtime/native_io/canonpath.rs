@@ -7,77 +7,14 @@ impl Interpreter {
     /// When `preserve_double_slash` is true, a leading `//` is kept
     /// (POSIX implementation-defined, used by QNX).
     pub fn canonpath_unix(path: &str, parent: bool) -> String {
-        Self::canonpath_unix_inner(path, parent, false)
+        canonpath_unix_inner(path, parent, false)
     }
 
     /// QNX variant that preserves a leading `//`.
     pub fn canonpath_qnx(path: &str, parent: bool) -> String {
-        Self::canonpath_unix_inner(path, parent, true)
+        canonpath_unix_inner(path, parent, true)
     }
 
-    fn canonpath_unix_inner(path: &str, parent: bool, preserve_double_slash: bool) -> String {
-        if path.is_empty() {
-            return String::new();
-        }
-        let bytes = path.as_bytes();
-        let mut leading = 0usize;
-        while leading < bytes.len() && bytes[leading] == b'/' {
-            leading += 1;
-        }
-        let prefix = if leading == 0 {
-            ""
-        } else if preserve_double_slash && leading == 2 {
-            "//"
-        } else {
-            "/"
-        };
-        let is_absolute = leading > 0;
-        let rest = &path[leading..];
-        let segments: Vec<&str> = rest
-            .split('/')
-            .filter(|s| !s.is_empty() && *s != ".")
-            .collect();
-        // For "//"-prefixed paths (QNX), do not collapse leading `..` past the prefix.
-        let collapse_leading_dotdot = is_absolute && prefix == "/";
-        let mut stack: Vec<&str> = Vec::new();
-        if parent {
-            for seg in segments {
-                if seg == ".." {
-                    if let Some(top) = stack.last() {
-                        if *top == ".." {
-                            stack.push(seg);
-                        } else {
-                            stack.pop();
-                        }
-                    } else if collapse_leading_dotdot {
-                        // can't go above root, drop
-                    } else {
-                        stack.push(seg);
-                    }
-                } else {
-                    stack.push(seg);
-                }
-            }
-        } else {
-            for seg in segments {
-                if seg == ".." && collapse_leading_dotdot && stack.is_empty() {
-                    continue;
-                }
-                stack.push(seg);
-            }
-        }
-        let joined = stack.join("/");
-        let mut out = String::new();
-        out.push_str(prefix);
-        if !joined.is_empty() {
-            out.push_str(&joined);
-        }
-        if out.is_empty() {
-            // Non-empty input that reduced to nothing (e.g. "foo/.." with :parent)
-            return ".".to_string();
-        }
-        out
-    }
 
     /// Cygwin `IO::Spec::Cygwin.canonpath`: converts backslashes to forward
     /// slashes, strips drive-letter prefix, then delegates to Unix canonpath
@@ -98,7 +35,7 @@ impl Interpreter {
             ("", converted.as_str())
         };
         // Cygwin preserves leading // (like QNX)
-        let canon = Self::canonpath_unix_inner(rest, parent, true);
+        let canon = canonpath_unix_inner(rest, parent, true);
         if prefix.is_empty() {
             canon
         } else {
@@ -503,4 +440,68 @@ impl Interpreter {
 
         if out.is_empty() { ".".to_string() } else { out }
     }
+}
+
+fn canonpath_unix_inner(path: &str, parent: bool, preserve_double_slash: bool) -> String {
+    if path.is_empty() {
+        return String::new();
+    }
+    let bytes = path.as_bytes();
+    let mut leading = 0usize;
+    while leading < bytes.len() && bytes[leading] == b'/' {
+        leading += 1;
+    }
+    let prefix = if leading == 0 {
+        ""
+    } else if preserve_double_slash && leading == 2 {
+        "//"
+    } else {
+        "/"
+    };
+    let is_absolute = leading > 0;
+    let rest = &path[leading..];
+    let segments: Vec<&str> = rest
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .collect();
+    // For "//"-prefixed paths (QNX), do not collapse leading `..` past the prefix.
+    let collapse_leading_dotdot = is_absolute && prefix == "/";
+    let mut stack: Vec<&str> = Vec::new();
+    if parent {
+        for seg in segments {
+            if seg == ".." {
+                if let Some(top) = stack.last() {
+                    if *top == ".." {
+                        stack.push(seg);
+                    } else {
+                        stack.pop();
+                    }
+                } else if collapse_leading_dotdot {
+                    // can't go above root, drop
+                } else {
+                    stack.push(seg);
+                }
+            } else {
+                stack.push(seg);
+            }
+        }
+    } else {
+        for seg in segments {
+            if seg == ".." && collapse_leading_dotdot && stack.is_empty() {
+                continue;
+            }
+            stack.push(seg);
+        }
+    }
+    let joined = stack.join("/");
+    let mut out = String::new();
+    out.push_str(prefix);
+    if !joined.is_empty() {
+        out.push_str(&joined);
+    }
+    if out.is_empty() {
+        // Non-empty input that reduced to nothing (e.g. "foo/.." with :parent)
+        return ".".to_string();
+    }
+    out
 }

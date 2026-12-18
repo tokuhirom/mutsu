@@ -159,28 +159,6 @@ pub(crate) fn container_needs_raku_dispatch(value: &Value) -> bool {
 }
 
 impl Interpreter {
-    fn raku_dispatch_target(value: &Value) -> Value {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            id,
-        } = value.view()
-        else {
-            return value.clone();
-        };
-        if !attributes.contains_key(RAKU_SCALAR_ITEMIZED_KEY) {
-            return value.clone();
-        }
-        let mut attrs = attributes.to_map();
-        attrs.remove(RAKU_SCALAR_ITEMIZED_KEY);
-        Value::instance_parts(
-            class_name,
-            crate::gc::Gc::new(crate::value::InstanceAttrs::new(
-                class_name, attrs, id, true,
-            )),
-            id,
-        )
-    }
 
     /// Rebuild `value` with every dispatch-needing leaf replaced by its
     /// interpreter-rendered `.raku` text. Containers are rebuilt in place with
@@ -228,7 +206,7 @@ impl Interpreter {
 
     fn expand_container(&mut self, value: &Value, active: &mut Vec<usize>, depth: usize) -> Value {
         if needs_raku_dispatch(value) {
-            let dispatch_target = Self::raku_dispatch_target(value);
+            let dispatch_target = raku_dispatch_target(value);
             return match self.dispatch_raku_leaf(&dispatch_target) {
                 // The placeholder has to remember whether the leaf was
                 // Iterable: the container splicing it back in applies raku's
@@ -258,7 +236,7 @@ impl Interpreter {
                         .iter()
                         .map(|item| {
                             let item = if real {
-                                Self::typed_hash_as_element(item)
+                                typed_hash_as_element(item)
                             } else {
                                 item.clone()
                             };
@@ -406,12 +384,6 @@ impl Interpreter {
             .collect()
     }
 
-    /// The Rakudo-style backreference name for a cyclic instance:
-    /// `Bug_48` (class display name + instance id; Rakudo uses the `.WHERE`
-    /// address as the suffix, mutsu the stable instance id).
-    pub(crate) fn raku_leaf_backref_name(class_name: &str, id: u64) -> String {
-        format!("{}_{}", crate::value::user_facing_type_name(class_name), id)
-    }
 
     /// Dispatch `.raku` on a leaf with the reference-cycle guard. A re-entered
     /// instance (already being rendered further up this call chain) returns its
@@ -429,7 +401,7 @@ impl Interpreter {
             return self.call_method_with_values(value.clone(), "raku", vec![]);
         };
         if self.raku_cycle_guards.leaf.revisit(&id) {
-            return Ok(Value::str(Self::raku_leaf_backref_name(
+            return Ok(Value::str(raku_leaf_backref_name(
                 &class_name.resolve(),
                 id,
             )));
@@ -441,7 +413,7 @@ impl Interpreter {
         if hit {
             return Ok(Value::str(format!(
                 "(my \\{} = {})",
-                Self::raku_leaf_backref_name(&class_name.resolve(), id),
+                raku_leaf_backref_name(&class_name.resolve(), id),
                 rendered.to_string_value()
             )));
         }
@@ -452,7 +424,7 @@ impl Interpreter {
     /// or `None` when the pure renderer already handles the value on its own.
     pub(crate) fn raku_repr_with_dispatch(&mut self, target: &Value) -> Option<String> {
         if raku_scalar_itemized(target) {
-            let dispatch_target = Self::raku_dispatch_target(target);
+            let dispatch_target = raku_dispatch_target(target);
             let rendered = self
                 .dispatch_raku_leaf(&dispatch_target)
                 .ok()?
@@ -500,23 +472,6 @@ impl Interpreter {
         crate::builtins::methods_0arg::raku_repr::raku_value(&expanded)
     }
 
-    /// A typed hash element of a real array (or its element `Scalar`),
-    /// de-itemized: an array element renders without a hash's `$`, as
-    /// `raku_value_as_element` renders an untyped one. Any other item as is.
-    // Cost: O(1).
-    fn typed_hash_as_element(item: &Value) -> Value {
-        let inner = match item.view() {
-            ValueView::Scalar(inner) => inner.clone(),
-            _ => item.clone(),
-        };
-        if matches!(inner.view(), ValueView::Hash(_))
-            && is_typed_aggregate(&inner)
-            && inner.hash_is_itemized()
-        {
-            return inner.with_hash_itemized(false);
-        }
-        item.clone()
-    }
 
     /// The `.raku` of a typed `Array`/`Hash` ([`is_typed_aggregate`]), or
     /// `None` for any other value.
@@ -530,4 +485,52 @@ impl Interpreter {
             Err(_) => None,
         }
     }
+}
+
+fn raku_dispatch_target(value: &Value) -> Value {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        id,
+    } = value.view()
+    else {
+        return value.clone();
+    };
+    if !attributes.contains_key(RAKU_SCALAR_ITEMIZED_KEY) {
+        return value.clone();
+    }
+    let mut attrs = attributes.to_map();
+    attrs.remove(RAKU_SCALAR_ITEMIZED_KEY);
+    Value::instance_parts(
+        class_name,
+        crate::gc::Gc::new(crate::value::InstanceAttrs::new(
+            class_name, attrs, id, true,
+        )),
+        id,
+    )
+}
+
+/// The Rakudo-style backreference name for a cyclic instance:
+/// `Bug_48` (class display name + instance id; Rakudo uses the `.WHERE`
+/// address as the suffix, mutsu the stable instance id).
+pub(crate) fn raku_leaf_backref_name(class_name: &str, id: u64) -> String {
+    format!("{}_{}", crate::value::user_facing_type_name(class_name), id)
+}
+
+/// A typed hash element of a real array (or its element `Scalar`),
+/// de-itemized: an array element renders without a hash's `$`, as
+/// `raku_value_as_element` renders an untyped one. Any other item as is.
+// Cost: O(1).
+fn typed_hash_as_element(item: &Value) -> Value {
+    let inner = match item.view() {
+        ValueView::Scalar(inner) => inner.clone(),
+        _ => item.clone(),
+    };
+    if matches!(inner.view(), ValueView::Hash(_))
+        && is_typed_aggregate(&inner)
+        && inner.hash_is_itemized()
+    {
+        return inner.with_hash_itemized(false);
+    }
+    item.clone()
 }

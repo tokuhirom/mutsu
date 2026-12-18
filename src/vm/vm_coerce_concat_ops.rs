@@ -48,7 +48,7 @@ impl Interpreter {
         // `|$f` is `$f.Slip`, and a Failure answers that method call by
         // throwing its exception, handled or not (rakudo), instead of being
         // wrapped as one slip item (#19958).
-        Self::throw_if_failure(&val)?;
+        crate::vm::vm_var_ops::throw_if_failure(&val)?;
         // A lazy-tailed Array slips as its lazy view (ADR-19760).
         let val = Self::lazy_array_view(&val).unwrap_or(val);
         // `|$member` of a `my Array enum` slips its base value's elements.
@@ -78,10 +78,9 @@ impl Interpreter {
                 let iterator =
                     self.try_compiled_method_or_interpret(val.clone(), "iterator", Vec::new())?;
                 if self.is_lazy_user_iterator(&iterator)? {
-                    self.stack
-                        .push(Value::slip(vec![Self::lazy_list_over_user_iterator(
-                            iterator,
-                        )]));
+                    self.stack.push(Value::slip(vec![
+                        crate::vm::vm_user_iterator_lazy::lazy_list_over_user_iterator(iterator),
+                    ]));
                 } else {
                     let (items, _) = self.drive_iterator_value_items(iterator)?;
                     self.stack.push(Value::slip(
@@ -275,7 +274,7 @@ impl Interpreter {
                         // that match `:p(True)` by value see it (#17293).
                         let v = v.clone().into_descalarized();
                         if typed {
-                            Self::namify_pair_item(map.typed_pair(k, v))
+                            crate::vm::vm_call_helpers::namify_pair_item(map.typed_pair(k, v))
                         } else {
                             Value::pair(k.clone(), v)
                         }
@@ -342,7 +341,7 @@ impl Interpreter {
             // flavour (I4) — this is the one case where the value itself,
             // not a container it lives in, decides named-ness by being
             // slipped directly.
-            _ => vec![Self::namify_pair_item(val)],
+            _ => vec![crate::vm::vm_call_helpers::namify_pair_item(val)],
         };
         self.stack.push(Value::slip(items));
         Ok(())
@@ -393,7 +392,7 @@ impl Interpreter {
         let val = self.stack.pop().unwrap();
         // `?(True but R)` is the value itself, as `.Bool` of a Bool is.
         if crate::value::mixin_identity::prefix_coercion_keeps_mixin(&val, "Bool")
-            && !self.mixin_composes_method(&val, "Bool")
+            && !self.types.mixin_composes_method(&val, "Bool")
         {
             self.stack.push(val);
             return Ok(());
@@ -448,8 +447,8 @@ impl Interpreter {
         // so only a user `infix:<~>` or a user `^find_method` could answer
         // differently. Each step below declines such operands one probe at a
         // time (~800 Ir per `~`).
-        if Self::plain_concat_operand(&left)
-            && Self::plain_concat_operand(&right)
+        if plain_concat_operand(&left)
+            && plain_concat_operand(&right)
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && !self.user_infix_override("infix:<~>")
         {
@@ -763,7 +762,7 @@ impl Interpreter {
         if let (ValueView::Junction { kind: lk, .. }, ValueView::Junction { kind: rk, .. }) =
             (left.view(), right.view())
         {
-            let need_swap = Self::thread_right_first(&lk, &rk);
+            let need_swap = crate::vm::vm_helpers_lazy::thread_right_first(&lk, &rk);
             if let ValueView::Junction { kind, values } = left.view() {
                 let values = values.clone();
                 let results = values
@@ -773,7 +772,7 @@ impl Interpreter {
                     .collect::<Result<Vec<_>, _>>()?;
                 let mut result = Value::junction(kind, results);
                 if need_swap {
-                    result = Self::swap_junction_kinds(result, &rk, &lk);
+                    result = swap_junction_kinds(result, &rk, &lk);
                 }
                 return Ok(result);
             }
@@ -802,28 +801,6 @@ impl Interpreter {
         self.infix_concat(left, right)
     }
 
-    fn swap_junction_kinds(
-        value: Value,
-        new_outer: &crate::value::JunctionKind,
-        new_inner: &crate::value::JunctionKind,
-    ) -> Value {
-        if let ValueView::Junction { values, .. } = value.view() {
-            let swapped: Vec<Value> = values
-                .iter()
-                .map(|v| {
-                    if let ValueView::Junction { values: inner, .. } = v.view() {
-                        Value::junction(*new_inner, inner.to_vec())
-                    } else {
-                        v.clone()
-                    }
-                })
-                .collect();
-            Value::junction(*new_outer, swapped)
-        } else {
-            value
-        }
-    }
-
     /// String/Buf concatenation (`~`). This is the single authoritative impl,
     /// shared by the Interpreter's `~` op and the interpreter's reduction-operator path
     /// (`apply_reduction_op` delegates here). It uses no Interpreter state, so it is a
@@ -837,14 +814,14 @@ impl Interpreter {
         // Only an `Instance` (a Blob) or a holder around one takes the Buf
         // branches below; two operands that are neither go straight to the
         // string join, skipping four Blob probes per `~`.
-        if !Self::may_hold_buf(&left) && !Self::may_hold_buf(&right) {
+        if !may_hold_buf(&left) && !may_hold_buf(&right) {
             return Ok(crate::builtins::str_prim::concat(left, &right));
         }
         // `$blob.item` / `$sock.read(..).item` hands `~` a Scalar around the Blob;
         // rakudo decontainerizes it, so the byte-concatenation branch below must
         // see the Blob itself (LWP::Simple's `($status, $h, $content) = ...item`).
-        let left = Self::peel_scalar_around_buf(left);
-        let right = Self::peel_scalar_around_buf(right);
+        let left = peel_scalar_around_buf(left);
+        let right = peel_scalar_around_buf(right);
         // Buf ~ Buf → byte concatenation. Rakudo types the result by whether the
         // two operands have the *same* type: `Blob[uint8] ~ Blob[uint8]` stays
         // `Blob[uint8]` and `utf8 ~ utf8` stays `utf8`, but any mismatch widens to
@@ -886,73 +863,11 @@ impl Interpreter {
             } else {
                 "Str"
             };
-            let left = Self::concat_operand_stringy_via(left, method)?;
-            let right = Self::concat_operand_stringy_via(right, method)?;
+            let left = concat_operand_stringy_via(left, method)?;
+            let right = concat_operand_stringy_via(right, method)?;
             return Ok(crate::builtins::str_prim::concat(left, &right));
         }
         Ok(crate::builtins::str_prim::concat(left, &right))
-    }
-
-    /// A `Str`, `Int` or `Num`, or an unforced plain `Match` (a capture
-    /// variable such as a substitution block's `$0`): an operand every
-    /// preparation step of infix `~` leaves unchanged. A Match stringifies to
-    /// its matched text without being materialized (`to_string_value`).
-    // Cost: O(1) — a tag probe, plus one view for a non-`Str`.
-    fn plain_concat_operand(v: &Value) -> bool {
-        if v.is_str_value() {
-            return true;
-        }
-        if v.is_unforced_plain_match() {
-            return true;
-        }
-        matches!(v.view(), ValueView::Int(_) | ValueView::Num(_))
-    }
-
-    /// Whether `v` is a Blob or a holder that may wrap one: the only values
-    /// the Buf branches of [`Self::concat_values`] act on.
-    // Cost: O(1) — one tag view.
-    fn may_hold_buf(v: &Value) -> bool {
-        matches!(
-            v.view(),
-            ValueView::Instance { .. } | ValueView::Scalar(_) | ValueView::ContainerRef(_)
-        )
-    }
-
-    /// A Scalar/container holder around a Blob, peeled; anything else unchanged.
-    // Cost: O(1) — one view match and, for a holder, one clone of the inner handle.
-    fn peel_scalar_around_buf(v: Value) -> Value {
-        match v.view() {
-            ValueView::Scalar(inner) if Self::is_buf_value(inner) => (*inner).clone(),
-            ValueView::ContainerRef(cell) => {
-                let inner = cell.load();
-                if Self::is_buf_value(&inner) { inner } else { v }
-            }
-            _ => v,
-        }
-    }
-
-    /// A value as `.Stringy` sees it when it may be a Blob: the one rule for
-    /// `~` with a Blob on one side, prefix `~` and `"$blob"` interpolation.
-    /// Only `utf8` and `utf16` stringify (they decode); any other Blob dies
-    /// with `X::Buf::AsStr` (method `Stringy`).
-    pub(crate) fn concat_operand_stringy(v: Value) -> Result<Value, RuntimeError> {
-        Self::concat_operand_stringy_via(v, "Stringy")
-    }
-
-    /// [`Self::concat_operand_stringy`] naming `method` (`Stringy` or `Str`) in
-    /// the `X::Buf::AsStr` it throws for a Blob that is no encoded string.
-    // Cost: O(1) for a non-Blob value, O(n) to decode a `utf8`/`utf16` Blob, n = its bytes.
-    pub(crate) fn concat_operand_stringy_via(
-        v: Value,
-        method: &str,
-    ) -> Result<Value, RuntimeError> {
-        if !Self::is_buf_value(&v) {
-            return Ok(Value::str(crate::runtime::utils::coerce_to_str(&v)));
-        }
-        if let Some(decoded) = crate::builtins::decode_encoded_string(&v) {
-            return decoded;
-        }
-        Err(Self::buf_as_str_error(&v, method))
     }
 
     pub fn is_buf_value(val: &Value) -> bool {
@@ -1004,4 +919,91 @@ impl Interpreter {
         }
         Vec::new()
     }
+}
+
+fn swap_junction_kinds(
+    value: Value,
+    new_outer: &crate::value::JunctionKind,
+    new_inner: &crate::value::JunctionKind,
+) -> Value {
+    if let ValueView::Junction { values, .. } = value.view() {
+        let swapped: Vec<Value> = values
+            .iter()
+            .map(|v| {
+                if let ValueView::Junction { values: inner, .. } = v.view() {
+                    Value::junction(*new_inner, inner.to_vec())
+                } else {
+                    v.clone()
+                }
+            })
+            .collect();
+        Value::junction(*new_outer, swapped)
+    } else {
+        value
+    }
+}
+
+/// A `Str`, `Int` or `Num`, or an unforced plain `Match` (a capture
+/// variable such as a substitution block's `$0`): an operand every
+/// preparation step of infix `~` leaves unchanged. A Match stringifies to
+/// its matched text without being materialized (`to_string_value`).
+// Cost: O(1) — a tag probe, plus one view for a non-`Str`.
+fn plain_concat_operand(v: &Value) -> bool {
+    if v.is_str_value() {
+        return true;
+    }
+    if v.is_unforced_plain_match() {
+        return true;
+    }
+    matches!(v.view(), ValueView::Int(_) | ValueView::Num(_))
+}
+
+/// Whether `v` is a Blob or a holder that may wrap one: the only values
+/// the Buf branches of [`crate::runtime::Interpreter::concat_values`] act on.
+// Cost: O(1) — one tag view.
+fn may_hold_buf(v: &Value) -> bool {
+    matches!(
+        v.view(),
+        ValueView::Instance { .. } | ValueView::Scalar(_) | ValueView::ContainerRef(_)
+    )
+}
+
+/// A Scalar/container holder around a Blob, peeled; anything else unchanged.
+// Cost: O(1) — one view match and, for a holder, one clone of the inner handle.
+fn peel_scalar_around_buf(v: Value) -> Value {
+    match v.view() {
+        ValueView::Scalar(inner) if crate::runtime::Interpreter::is_buf_value(inner) => {
+            (*inner).clone()
+        }
+        ValueView::ContainerRef(cell) => {
+            let inner = cell.load();
+            if crate::runtime::Interpreter::is_buf_value(&inner) {
+                inner
+            } else {
+                v
+            }
+        }
+        _ => v,
+    }
+}
+
+/// A value as `.Stringy` sees it when it may be a Blob: the one rule for
+/// `~` with a Blob on one side, prefix `~` and `"$blob"` interpolation.
+/// Only `utf8` and `utf16` stringify (they decode); any other Blob dies
+/// with `X::Buf::AsStr` (method `Stringy`).
+pub(crate) fn concat_operand_stringy(v: Value) -> Result<Value, RuntimeError> {
+    concat_operand_stringy_via(v, "Stringy")
+}
+
+/// [`concat_operand_stringy`] naming `method` (`Stringy` or `Str`) in
+/// the `X::Buf::AsStr` it throws for a Blob that is no encoded string.
+// Cost: O(1) for a non-Blob value, O(n) to decode a `utf8`/`utf16` Blob, n = its bytes.
+pub(crate) fn concat_operand_stringy_via(v: Value, method: &str) -> Result<Value, RuntimeError> {
+    if !crate::runtime::Interpreter::is_buf_value(&v) {
+        return Ok(Value::str(crate::runtime::utils::coerce_to_str(&v)));
+    }
+    if let Some(decoded) = crate::builtins::decode_encoded_string(&v) {
+        return decoded;
+    }
+    Err(crate::runtime::Interpreter::buf_as_str_error(&v, method))
 }

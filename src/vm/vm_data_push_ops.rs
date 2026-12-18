@@ -80,7 +80,7 @@ impl Interpreter {
         target_slot: Option<u32>,
         value_source_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
-        let target_name = Self::const_str(code, target_name_idx);
+        let target_name = crate::vm::vm_value_helpers::const_str(code, target_name_idx);
         let target_sym = code.const_sym(target_name_idx);
         let decl = self.store_decl(code, target_slot, false);
         // A variable trait replaces the declaration's plain Array with a
@@ -95,7 +95,9 @@ impl Interpreter {
             .and_then(|source| {
                 let target = self.push_target(decl, target_sym)?.clone().into_deref();
                 let source = source.clone().into_deref();
-                Some(Self::same_container_arc(&source, &target))
+                Some(crate::vm::vm_var_assign_computed_attr::same_container_arc(
+                    &source, &target,
+                ))
             })
             .unwrap_or(false);
         let slot_target = (!argument_aliases_target)
@@ -245,7 +247,7 @@ impl Interpreter {
             if matches!(target.view(), ValueView::Array(..) | ValueView::Nil)
                 && Self::is_plain_lexical_array_name(target_name)
                 && self.container_lane_applies(target_name)
-                && (self.is_thread_clone() || self.array_name_is_shared(target_name))
+                && (self.io.is_thread_clone() || self.array_name_is_shared(target_name))
             {
                 // ADR-0040 slice 1: itemize per element, after Slip expansion.
                 let items: Vec<Value> = match val.view() {
@@ -306,7 +308,7 @@ impl Interpreter {
         if let Some(src_idx) = value_source_idx
             && matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
         {
-            let src_name = Self::const_str(code, src_idx).to_string();
+            let src_name = crate::vm::vm_value_helpers::const_str(code, src_idx).to_string();
             let existing_cell = self
                 .get_env_with_main_alias(&src_name)
                 .or_else(|| {

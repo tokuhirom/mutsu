@@ -112,7 +112,7 @@ impl Interpreter {
         ) {
             return None;
         }
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // Checked here as well as in the lane: every guard below is keyed on
         // the name, and only an `@` name can reach the lane at all.
         if !var_name.as_bytes().starts_with(b"@") {
@@ -142,41 +142,6 @@ impl Interpreter {
             return None;
         }
         self.try_fast_array_element_assign(code, name_idx, is_positional, target_slot, false)
-    }
-
-    /// The plain builtin element type of a typed array (`my Int @a`) when
-    /// `value` is exactly such a value, so storing it needs no constraint
-    /// machinery: `Int` takes an `Int`/`BigInt`, `Str` a `Str`, `Num` a `Num`,
-    /// `Bool` a `Bool`. `None` for any other element type (a class, a subset,
-    /// a coercion type, a role, a native `int`), for container metadata the
-    /// lane does not reproduce (a key type, a declared type other than
-    /// `Array[T]`), and for a value the constraint would reject or coerce.
-    // Cost: O(1).
-    fn typed_element_admits(
-        items: &crate::value::ArrayData,
-        value: &Value,
-    ) -> Option<&'static str> {
-        if items.key_type.is_some() {
-            return None;
-        }
-        let vt = items.value_type.as_deref()?;
-        let (name, fits) = match (vt, value.view()) {
-            ("Int", ValueView::Int(_) | ValueView::BigInt(_)) => ("Int", true),
-            ("Str", ValueView::Str(_)) => ("Str", true),
-            ("Num", ValueView::Num(_)) => ("Num", true),
-            ("Bool", ValueView::Bool(_)) => ("Bool", true),
-            _ => return None,
-        };
-        if !fits {
-            return None;
-        }
-        // The declared container type, when present, is `Array[<element type>]`.
-        if let Some(d) = items.declared_type.as_deref()
-            && d.strip_prefix("Array[").and_then(|r| r.strip_suffix(']')) != Some(name)
-        {
-            return None;
-        }
-        Some(name)
     }
 
     /// True when a recorded `:=` bind pair names the `@`/`%` variable this
@@ -297,7 +262,7 @@ impl Interpreter {
         // before (#8069).
         let concurrent = crate::value::container_lock::multi_mutator_threads_live()
             || self.threads.shared_vars_active;
-        let var_name = Self::const_str(code, name_idx);
+        let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // Only a real `@` array. A sigilless alias (`my \a = @x`) has no sigil,
         // so this also excludes the `__mutsu_sigilless_alias::` redirect the
         // slow path resolves -- same reasoning as the `%` hash twin.
@@ -353,7 +318,7 @@ impl Interpreter {
         let var_sym = code.const_sym(name_idx);
         // `is default(...)` and `:=`-bound-container readonly are both cheap
         // (an empty-map short-circuit and one interned-symbol probe).
-        if self.var_default(var_name).is_some() || self.is_readonly_sym(var_sym) {
+        if self.var_default(var_name).is_some() || self.lexicals.is_readonly_sym(var_sym) {
             return None;
         }
         // The target, read from env. `@` containers are not subject to the
@@ -440,10 +405,7 @@ impl Interpreter {
             if items.has_native_backing() || items.default.is_some() {
                 return None;
             }
-            Some(Self::typed_element_admits(
-                &items,
-                &self.stack[stack_len - 2],
-            )?)
+            Some(typed_element_admits(&items, &self.stack[stack_len - 2])?)
         } else {
             None
         };
@@ -483,7 +445,8 @@ impl Interpreter {
         // there means the store writes THROUGH it (a `:=`-bound cell, a `Proxy`,
         // an itemized `Scalar` element, a varref back-reference) and the slow
         // path owns every one of those rules. An append has no slot yet.
-        if !Self::element_slot_takes_plain_store(&items, i) {
+        if !crate::vm::vm_var_assign_element_fast_shared::element_slot_takes_plain_store(&items, i)
+        {
             return None;
         }
         // `@a[0] = @a` stores the array *itself* (a genuinely circular
@@ -555,4 +518,36 @@ impl Interpreter {
         self.stack.push(Self::itemize_value(val));
         Some(Ok(()))
     }
+}
+
+/// The plain builtin element type of a typed array (`my Int @a`) when
+/// `value` is exactly such a value, so storing it needs no constraint
+/// machinery: `Int` takes an `Int`/`BigInt`, `Str` a `Str`, `Num` a `Num`,
+/// `Bool` a `Bool`. `None` for any other element type (a class, a subset,
+/// a coercion type, a role, a native `int`), for container metadata the
+/// lane does not reproduce (a key type, a declared type other than
+/// `Array[T]`), and for a value the constraint would reject or coerce.
+// Cost: O(1).
+fn typed_element_admits(items: &crate::value::ArrayData, value: &Value) -> Option<&'static str> {
+    if items.key_type.is_some() {
+        return None;
+    }
+    let vt = items.value_type.as_deref()?;
+    let (name, fits) = match (vt, value.view()) {
+        ("Int", ValueView::Int(_) | ValueView::BigInt(_)) => ("Int", true),
+        ("Str", ValueView::Str(_)) => ("Str", true),
+        ("Num", ValueView::Num(_)) => ("Num", true),
+        ("Bool", ValueView::Bool(_)) => ("Bool", true),
+        _ => return None,
+    };
+    if !fits {
+        return None;
+    }
+    // The declared container type, when present, is `Array[<element type>]`.
+    if let Some(d) = items.declared_type.as_deref()
+        && d.strip_prefix("Array[").and_then(|r| r.strip_suffix(']')) != Some(name)
+    {
+        return None;
+    }
+    Some(name)
 }

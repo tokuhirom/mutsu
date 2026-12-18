@@ -2,13 +2,6 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    pub(super) fn is_role_mixed_type(invocant: &Value) -> bool {
-        let ValueView::Mixin(inner, mixins) = invocant.view() else {
-            return false;
-        };
-        let base = crate::value::what_type_name(inner.as_ref());
-        crate::value::types::role_mixin_suffix_excluding(mixins, &base).is_some()
-    }
 
     pub(super) fn classhow_mro_names(&mut self, invocant: &Value) -> Vec<String> {
         let class_name = match invocant.view() {
@@ -17,8 +10,8 @@ impl Interpreter {
         };
         let mut mro = if let Some(mro) = crate::rakuast::type_object_mro(&class_name) {
             mro
-        } else if self.registry().classes.contains_key(&class_name) {
-            self.class_mro(&class_name)
+        } else if self.types.registry().classes.contains_key(&class_name) {
+            self.types.class_mro(&class_name)
                 .iter()
                 .map(|s| s.resolve())
                 .collect()
@@ -27,7 +20,7 @@ impl Interpreter {
             std::iter::once(class_name.clone())
                 .chain(base.iter().map(|name| name.to_string()))
                 .collect()
-        } else if let Some(mro) = self.registry().role_pun_mro(&class_name) {
+        } else if let Some(mro) = self.types.registry().role_pun_mro(&class_name) {
             // A role with an `is P` class parent: its pun inherits P's chain.
             mro.iter().map(|s| s.resolve()).collect()
         } else {
@@ -68,8 +61,8 @@ impl Interpreter {
         // When the owner already is that registered mixin class
         // (`Class.^mixin(R)`, see `mop_receiver_owner`), its own MRO starts
         // with it, so it is not inserted again (#20753).
-        if Self::is_role_mixed_type(invocant)
-            && self.mixin_class_of_type_object(invocant).as_deref() != Some(class_name.as_str())
+        if is_role_mixed_type(invocant)
+            && self.types.mixin_class_of_type_object(invocant).as_deref() != Some(class_name.as_str())
         {
             mro.insert(0, class_name.clone());
         }
@@ -122,10 +115,10 @@ impl Interpreter {
         names
             .into_iter()
             .map(|name| {
-                if self.registry().roles.contains_key(&name) {
+                if self.types.registry().roles.contains_key(&name) {
                     self.punned_role_type_object(&name)
-                } else if let Some(role) = Self::plain_role_pun_source(&name)
-                    && self.registry().roles.contains_key(role)
+                } else if let Some(role) = crate::runtime::role_plain_pun::plain_role_pun_source(&name)
+                    && self.types.registry().roles.contains_key(role)
                 {
                     // The pun an `is R` parent inherits (#20633) is listed as
                     // `R.^pun`, the value `R.new.WHAT` is too.
@@ -155,7 +148,7 @@ impl Interpreter {
         let mut seen: HashSet<String> = HashSet::new();
 
         for (index, entry) in base_mro.iter().enumerate() {
-            if index == 0 && Self::is_role_mixed_type(invocant) {
+            if index == 0 && is_role_mixed_type(invocant) {
                 result.push(self.dispatch_what(invocant, Vec::new())?);
                 if let ValueView::Mixin(_, mixins) = invocant.view() {
                     for role in
@@ -174,7 +167,7 @@ impl Interpreter {
                 .split_once('[')
                 .map(|(b, _)| b)
                 .unwrap_or(entry.as_str());
-            if self.registry().roles.contains_key(base_entry)
+            if self.types.registry().roles.contains_key(base_entry)
                 && entry != "Any"
                 && entry != "Mu"
                 && entry != &class_name
@@ -194,7 +187,7 @@ impl Interpreter {
                     // catalog (`Promise`, `Date`, ...) answers from there, as
                     // `.^roles` already does.
                     let composed = self
-                        .registry()
+                        .types.registry()
                         .class_composed_roles
                         .get(entry)
                         .cloned()
@@ -235,13 +228,13 @@ impl Interpreter {
         result: &mut Vec<Value>,
         seen: &mut HashSet<String>,
     ) {
-        if let Some(parents) = self.registry().role_parents.get(role_name) {
+        if let Some(parents) = self.types.registry().role_parents.get(role_name) {
             for parent in parents {
                 let base = parent
                     .split_once('[')
                     .map(|(b, _)| b)
                     .unwrap_or(parent.as_str());
-                if self.registry().roles.contains_key(base) && seen.insert(base.to_string()) {
+                if self.types.registry().roles.contains_key(base) && seen.insert(base.to_string()) {
                     result.push(Value::package(Symbol::intern(base)));
                     self.add_role_parents_to_mro(base, _base_mro, result, seen);
                 }
@@ -255,7 +248,7 @@ impl Interpreter {
         let class_name = self.mop_receiver_owner(invocant);
         // Collect hidden parent names for this class
         let hidden_parents: rustc_hash::FxHashSet<String> = self
-            .registry()
+            .types.registry()
             .hidden_defer_parents
             .get(&class_name)
             .cloned()
@@ -265,7 +258,7 @@ impl Interpreter {
         for hp in &hidden_parents {
             hidden_set.insert(hp.clone());
         }
-        for hc in &self.registry().hidden_classes {
+        for hc in &self.types.registry().hidden_classes {
             hidden_set.insert(hc.clone());
         }
         if hidden_set.is_empty() {
@@ -283,12 +276,12 @@ impl Interpreter {
             to_hide.insert(hidden_base.to_string());
             // Also hide roles composed by the hidden class (try both full and base name)
             let composed_full = self
-                .registry()
+                .types.registry()
                 .class_composed_roles
                 .get(hidden.as_str())
                 .cloned();
             let composed_base = self
-                .registry()
+                .types.registry()
                 .class_composed_roles
                 .get(hidden_base)
                 .cloned();
@@ -317,13 +310,13 @@ impl Interpreter {
     }
 
     pub(super) fn collect_hidden_roles(&self, role_name: &str, to_hide: &mut HashSet<String>) {
-        if let Some(parents) = self.registry().role_parents.get(role_name) {
+        if let Some(parents) = self.types.registry().role_parents.get(role_name) {
             for parent in parents {
                 let base = parent
                     .split_once('[')
                     .map(|(b, _)| b)
                     .unwrap_or(parent.as_str());
-                if self.registry().roles.contains_key(base) && to_hide.insert(base.to_string()) {
+                if self.types.registry().roles.contains_key(base) && to_hide.insert(base.to_string()) {
                     self.collect_hidden_roles(base, to_hide);
                 }
             }
@@ -355,7 +348,7 @@ impl Interpreter {
         let mro = self.classhow_mro_names(invocant);
         let mut composed: HashSet<String> = HashSet::new();
         for cls in &mro {
-            if let Some(roles) = self.registry().class_does_only_roles.get(cls) {
+            if let Some(roles) = self.types.registry().class_does_only_roles.get(cls) {
                 for r in roles {
                     composed.insert(r.clone());
                 }
@@ -378,7 +371,7 @@ impl Interpreter {
         // still be filtered from `C4.^mro_unhidden`. Aggregate the hidden-parent
         // sets of every class along the MRO, not just the invocant's.
         for cls in &mro {
-            if let Some(hps) = self.registry().hidden_defer_parents.get(cls) {
+            if let Some(hps) = self.types.registry().hidden_defer_parents.get(cls) {
                 for hp in hps {
                     hidden_set.insert(hp.clone());
                 }
@@ -388,13 +381,13 @@ impl Interpreter {
             // keeps composed roles in `parents` for introspection, so drop the
             // pure-`does` ones (tracked in `class_does_only_roles`); `is Role` puns
             // are not recorded there.
-            if let Some(roles) = self.registry().class_does_only_roles.get(cls) {
+            if let Some(roles) = self.types.registry().class_does_only_roles.get(cls) {
                 for r in roles {
                     hidden_set.insert(r.clone());
                 }
             }
         }
-        for hc in &self.registry().hidden_classes {
+        for hc in &self.types.registry().hidden_classes {
             hidden_set.insert(hc.clone());
         }
         if hidden_set.is_empty() {
@@ -404,4 +397,12 @@ impl Interpreter {
             .filter(|name| !hidden_set.contains(name))
             .collect()
     }
+}
+
+pub(super) fn is_role_mixed_type(invocant: &Value) -> bool {
+    let ValueView::Mixin(inner, mixins) = invocant.view() else {
+        return false;
+    };
+    let base = crate::value::what_type_name(inner.as_ref());
+    crate::value::types::role_mixin_suffix_excluding(mixins, &base).is_some()
 }

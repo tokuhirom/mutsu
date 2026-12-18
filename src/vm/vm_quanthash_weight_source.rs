@@ -160,27 +160,34 @@ impl Interpreter {
             return Ok(());
         };
         let (key, elem) = crate::runtime::utils::quanthash_elem_entry(elem);
-        if let Some(updated) = Self::quanthash_with_weight(&cell.load(), key, Some(&elem), value)? {
+        if let Some(updated) = crate::vm::vm_loop_writeback_quant::quanthash_with_weight(
+            &cell.load(),
+            key,
+            Some(&elem),
+            value,
+        )? {
             cell.store(updated);
         }
         Ok(())
     }
+}
 
-    /// The `.values` weight cell at `index` of the list `container`, if that
-    /// element is one: `my @c := $bag.values.List; @c[0]++` steps the weight.
-    // Cost: O(1).
-    pub(super) fn quanthash_weight_element(
-        container: Option<&Value>,
-        index: &Value,
-    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
-        let ValueView::Array(items, _) = container?.view() else {
-            return None;
-        };
-        let item = items.get(Self::index_to_usize(index)?)?.clone();
-        let ValueView::ContainerRef(cell) = item.view() else {
-            return None;
-        };
-        (cell.may_have_side_edges() && crate::value::quanthash_weight_ref(&cell).is_some())
-            .then(|| cell.clone())
-    }
+/// The `.values` weight cell at `index` of the list `container`, if that
+/// element is one: `my @c := $bag.values.List; @c[0]++` steps the weight.
+// Cost: O(1).
+pub(super) fn quanthash_weight_element(
+    container: Option<&Value>,
+    index: &Value,
+) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+    let ValueView::Array(items, _) = container?.view() else {
+        return None;
+    };
+    let item = items
+        .get(crate::vm::vm_var_multidim_helpers::index_to_usize(index)?)?
+        .clone();
+    let ValueView::ContainerRef(cell) = item.view() else {
+        return None;
+    };
+    (cell.may_have_side_edges() && crate::value::quanthash_weight_ref(&cell).is_some())
+        .then(|| cell.clone())
 }

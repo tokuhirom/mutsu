@@ -86,13 +86,13 @@ impl Interpreter {
         let known: Vec<String> = self
             .parser_scan_lib_paths()
             .iter()
-            .map(|path| Self::canonical_repo_spec(path))
+            .map(|path| crate::runtime::repo_chain::canonical_repo_spec(path))
             .collect();
         let saved_repo_head = self.repo_chain_head();
         let used_repositories_before = self.module.used_repositories.len();
         for path in request.lib_paths.iter() {
             let spec = Self::strip_file_repo_spec(path.clone());
-            if !known.contains(&Self::canonical_repo_spec(&spec)) {
+            if !known.contains(&crate::runtime::repo_chain::canonical_repo_spec(&spec)) {
                 self.chain_repo_in_front(&spec);
             }
         }
@@ -134,7 +134,7 @@ impl Interpreter {
             std::mem::replace(&mut self.module.parse_time_hook_site, request.site);
         take_hook_reached_importer();
         if request.site != 0 {
-            let key = Self::parse_time_hook_key(bare, &[], request.site);
+            let key = crate::runtime::runtime_module_export_sub::parse_time_hook_key(bare, &[], request.site);
             self.module.parse_time_hook_fact_maps.remove(&key);
         }
         let nested = request.nested;
@@ -208,7 +208,7 @@ impl Interpreter {
             // tags to the hook, which the in-position import runs.
             Ok(()) if !self.module.module_export_defs.contains_key(bare) => {
                 match self.module.unknown_import_tag(bare, request.tags) {
-                    Some(tag) => LoadOutcome::Failed(Self::no_such_import_tag(bare, &tag).into()),
+                    Some(tag) => LoadOutcome::Failed(crate::runtime::import_tags::no_such_import_tag(bare, &tag).into()),
                     None => LoadOutcome::Loaded,
                 }
             }
@@ -276,7 +276,7 @@ impl CompileTimeLoader for Interpreter {
                 let is_role = directive == "DECLARE"
                     && self
                         .declarator_how_type(&keyword)
-                        .is_some_and(|how| self.how_builds_parametric_role(&how));
+                        .is_some_and(|how| self.types.how_builds_parametric_role(&how));
                 LoadedDeclarator {
                     directive,
                     keyword,
@@ -380,7 +380,7 @@ impl CompileTimeLoader for Interpreter {
             .parse_composed_packages
             .remove(&crate::symbol::Symbol::intern(name));
         // A role's declaration adopts it by its declaration site.
-        if let Some(role_id) = self.get_role_def(name).map(|role| role.role_id) {
+        if let Some(role_id) = self.types.get_role_def(name).map(|role| role.role_id) {
             self.dispatch
                 .parse_composed_role_decls
                 .retain(|_, (composed, _)| *composed != role_id);
@@ -389,7 +389,7 @@ impl CompileTimeLoader for Interpreter {
 
     // Cost: O(v), v = the enum's variants.
     fn register_lexical_enum(&mut self, decl: &Stmt) -> Option<String> {
-        self.register_parse_lexical_enum(decl)
+        self.types.register_parse_lexical_enum(decl)
     }
 
     // Cost: O(1).
@@ -542,7 +542,7 @@ impl Interpreter {
         crate::op_prec::split_op_name(name)?;
         let keys = self.fn_keys_for_base(name);
         keys.iter().find_map(|key| {
-            self.routines()
+            self.types.routines()
                 .functions
                 .get(key)
                 .and_then(|def| def.op_prec.clone())
@@ -630,22 +630,9 @@ impl Interpreter {
     fn names_outer_package(&self, head: &str) -> bool {
         matches!(head, "X" | "CX")
             || self.has_type_direct(head)
-            || self.registry().package_kinds.contains_key(head)
+            || self.types.registry().package_kinds.contains_key(head)
     }
 
-    /// Whether a `use` importing `import_tags` (`None`: every tag) imports an
-    /// export whose tags `tags` answers membership of: a `use` with no tags
-    /// imports `DEFAULT`, one with tags imports those, `MANDATORY` always
-    /// comes, and `:ALL` takes everything.
-    // Cost: O(i), i = the import's tags.
-    fn import_admits(import_tags: Option<&[String]>, tags: &dyn Fn(&str) -> bool) -> bool {
-        match import_tags {
-            None => true,
-            Some(requested) if requested.iter().any(|tag| tag == "ALL") => true,
-            Some([]) => tags("DEFAULT") || tags("MANDATORY"),
-            Some(requested) => tags("MANDATORY") || requested.iter().any(|tag| tags(tag)),
-        }
-    }
 
     /// The sigil-less and variable symbols a `use` of `module` with
     /// `import_tags` (`None`: every tag) at parse site `site` imports,
@@ -672,7 +659,7 @@ impl Interpreter {
             .get(module)
             .map(|vars| {
                 vars.iter()
-                    .filter(|(_, tags)| Self::import_admits(import_tags, &|tag| tags.contains(tag)))
+                    .filter(|(_, tags)| import_admits(import_tags, &|tag| tags.contains(tag)))
                     .map(|(name, _)| name.clone())
                     .collect()
             })
@@ -691,7 +678,7 @@ impl Interpreter {
             // A re-exported constant keeps the term key it was exported
             // under (`\name`).
             let symbol = symbol.strip_prefix('\\').map(str::to_string).unwrap_or(symbol);
-            if self.names_type_of(module, &symbol) || self.exports_type_object(module, &symbol) {
+            if self.types.names_type_of(module, &symbol) || self.exports_type_object(module, &symbol) {
                 types.push(symbol);
             } else {
                 vars.push(symbol);
@@ -719,7 +706,7 @@ impl Interpreter {
         let is_type = |symbol: &str| {
             let bare = symbol.strip_prefix('\\').unwrap_or(symbol);
             types.binary_search_by(|t| t.as_str().cmp(bare)).is_ok()
-                || self.names_type_of(module, bare)
+                || self.types.names_type_of(module, bare)
                 || self.exports_type_object(module, bare)
         };
         let mut table: Vec<(String, Vec<String>)> = self
@@ -778,23 +765,6 @@ impl Interpreter {
             .is_some_and(|value| matches!(value.view(), ValueView::Package(_)))
     }
 
-    /// Whether `name`, a symbol `module` exports, names a type the load
-    /// registered (a class, role, enum or subset), by itself or under the
-    /// module's package.
-    // Cost: O(1) expected: eight hash probes.
-    fn names_type_of(&self, module: &str, name: &str) -> bool {
-        let registry = self.registry();
-        let registered = |name: &str| {
-            registry.classes.contains_key(name)
-                || registry.roles.contains_key(name)
-                || registry.enum_types.contains_key(name)
-                || registry.subsets.contains_key(name)
-        };
-        registered(name)
-            || registered(
-                crate::qualified::qualified(Symbol::intern(module), Symbol::intern(name)).as_str(),
-            )
-    }
 
     /// Every routine name `module` exports under a tag `import_tags` imports
     /// (`None`: every tag): its exported subs (those a package-less compunit
@@ -809,7 +779,7 @@ impl Interpreter {
         module: &str,
         import_tags: Option<&[String]>,
     ) -> Vec<String> {
-        let admits = |tags: &dyn Fn(&str) -> bool| Self::import_admits(import_tags, tags);
+        let admits = |tags: &dyn Fn(&str) -> bool| import_admits(import_tags, tags);
         let mut names: Vec<String> = Vec::new();
         // A package-less compunit's exports are recorded under its package,
         // `GLOBAL`; the module the load attributed them to still names them
@@ -837,5 +807,39 @@ impl Interpreter {
         names.sort();
         names.dedup();
         names
+    }
+}
+
+/// Whether a `use` importing `import_tags` (`None`: every tag) imports an
+/// export whose tags `tags` answers membership of: a `use` with no tags
+/// imports `DEFAULT`, one with tags imports those, `MANDATORY` always
+/// comes, and `:ALL` takes everything.
+// Cost: O(i), i = the import's tags.
+fn import_admits(import_tags: Option<&[String]>, tags: &dyn Fn(&str) -> bool) -> bool {
+    match import_tags {
+        None => true,
+        Some(requested) if requested.iter().any(|tag| tag == "ALL") => true,
+        Some([]) => tags("DEFAULT") || tags("MANDATORY"),
+        Some(requested) => tags("MANDATORY") || requested.iter().any(|tag| tags(tag)),
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `name`, a symbol `module` exports, names a type the load
+    /// registered (a class, role, enum or subset), by itself or under the
+    /// module's package.
+    // Cost: O(1) expected: eight hash probes.
+    fn names_type_of(&self, module: &str, name: &str) -> bool {
+        let registry = self.registry();
+        let registered = |name: &str| {
+            registry.classes.contains_key(name)
+                || registry.roles.contains_key(name)
+                || registry.enum_types.contains_key(name)
+                || registry.subsets.contains_key(name)
+        };
+        registered(name)
+            || registered(
+                crate::qualified::qualified(Symbol::intern(module), Symbol::intern(name)).as_str(),
+            )
     }
 }

@@ -15,9 +15,9 @@ impl Interpreter {
         // SPEC-variant subclasses are registered (parent IO::Path) the first time
         // they are constructed, mirroring the interpreter's `dispatch_new`.
         if cn_resolved.starts_with("IO::Path::")
-            && !self.registry().classes.contains_key(cn_resolved.as_str())
+            && !self.types.registry().classes.contains_key(cn_resolved.as_str())
         {
-            self.registry_mut().classes.insert(
+            self.types.registry_mut().classes.insert(
                 cn_resolved.to_string(),
                 ClassDef {
                     parents: vec!["IO::Path".to_string()],
@@ -83,7 +83,7 @@ impl Interpreter {
                     ..
                 } if positional_path.is_none()
                     && self
-                        .class_mro(&class_name.resolve())
+                        .types.class_mro(&class_name.resolve())
                         .iter()
                         .any(|n| *n == crate::sym!("IO::Path")) =>
                 {
@@ -165,7 +165,7 @@ impl Interpreter {
         let variant = if cn_resolved.starts_with("IO::Path::") {
             Some(cn_resolved.to_string())
         } else {
-            self.class_mro(cn_resolved)
+            self.types.class_mro(cn_resolved)
                 .iter()
                 .map(|c| c.resolve())
                 .find(|c| Self::is_io_path_spec_variant(c))
@@ -193,233 +193,8 @@ impl Interpreter {
         Ok(Value::make_instance(class_name, attrs))
     }
 
-    /// `IO::Path::Parts.new(\volume, \dirname, \basename)` — a small container for
-    /// the three parts of a path (also produced by `IO::Path.parts`). It is NOT an
-    /// `IO::Path` (unlike the auto-registered `IO::Path::*` spec subclasses), so it
-    /// must be constructed before `dispatch_new`'s `IO::Path::`-prefix rule routes
-    /// it into `build_io_path_instance`. The three parts are accepted positionally
-    /// (as the doc's signature) or by `:volume`/`:dirname`/`:basename` name.
-    pub(crate) fn build_io_path_parts_instance(args: &[Value]) -> Value {
-        let mut positional: Vec<Value> = Vec::new();
-        let (mut volume, mut dirname, mut basename) = (None, None, None);
-        for arg in args {
-            match arg.view() {
-                ValueView::Pair(key, value) if key == "volume" => volume = Some(value.clone()),
-                ValueView::Pair(key, value) if key == "dirname" => dirname = Some(value.clone()),
-                ValueView::Pair(key, value) if key == "basename" => basename = Some(value.clone()),
-                ValueView::Pair(_, _) => {}
-                _ => positional.push(arg.clone()),
-            }
-        }
-        let mut take = positional.into_iter();
-        let pick = |slot: Option<Value>, next: Option<Value>| {
-            slot.or(next).unwrap_or_else(|| Value::str_from(""))
-        };
-        let volume = pick(volume, take.next());
-        let dirname = pick(dirname, take.next());
-        let basename = pick(basename, take.next());
-        let mut attrs = HashMap::new();
-        attrs.insert("volume".to_string(), volume);
-        attrs.insert("dirname".to_string(), dirname);
-        attrs.insert("basename".to_string(), basename);
-        Value::make_instance(Symbol::intern("IO::Path::Parts"), attrs)
-    }
 
-    /// VM-native construction for a built-in type whose `.new(...)` is pure data
-    /// assembly (no env / registry / user code): `Buf`/`Blob` (byte overlay),
-    /// `utf8`/`utf16` (code units), `Uni` (codepoints), `Version`, `Duration`
-    /// (the one fallible builder — a bad string is `X::Str::Numeric`),
-    /// `StrDistance`, `Stash` and the empty-instance schedulers/handles. Returns
-    /// `Some` with the constructed value (or its error) when `class_name` is one
-    /// of these, else `None` so the caller falls through to the generic
-    /// constructor. The interpreter's `dispatch_new` arms call the same per-type
-    /// helpers, so the native path is byte-identical.
-    /// VM-native construction for `Proc::Async.new(@cmd, :w, :enc)`. Pure data
-    /// assembly: parse the positional command + `:w`/`:enc` flags, allocate three
-    /// fresh process-global supply ids (`next_supply_id`, a bare global counter),
-    /// and build empty stdout/stderr/merged `Supply` instances plus the
-    /// not-yet-started `Proc::Async` instance. No `&self` — the process is only
-    /// spawned later, by `.start`. The interpreter's `dispatch_new` arm delegates
-    /// here so the native VM fast path is byte-identical.
-    // Cost: O(a), a = command elements after slurpy flattening.
-    /// The size `Proc::Async.new(:pty(:rows(24), :cols(80)))` asks for; `None`
-    /// for `:!pty`. Anything else is rakudo's "`:pty` must be set as follows"
-    /// error.
-    // Cost: O(n), n = the pairs in the argument.
-    fn proc_async_pty_arg(
-        value: &Value,
-    ) -> Result<Option<crate::runtime::proc_pty::PtySize>, RuntimeError> {
-        if matches!(value.view(), ValueView::Bool(false)) || value.is_nil() {
-            return Ok(None);
-        }
-        let mut rows = None;
-        let mut cols = None;
-        if let ValueView::Array(items, ..) = value.view() {
-            for item in items.iter() {
-                let (key, v) = match item.view() {
-                    ValueView::Pair(key, v) => (key.to_string(), v),
-                    ValueView::ValuePair(key, v) => (key.to_string_value(), v),
-                    _ => continue,
-                };
-                let n = v.to_f64().clamp(0.0, f64::from(u16::MAX)) as u16;
-                match key.as_str() {
-                    "rows" => rows = Some(n),
-                    "cols" => cols = Some(n),
-                    _ => {}
-                }
-            }
-        }
-        match (rows, cols) {
-            (Some(rows), Some(cols)) => Ok(Some(crate::runtime::proc_pty::PtySize { rows, cols })),
-            _ => Err(RuntimeError::new(
-                ":pty must be set as follows: :pty(:cols(12), :rows(34))",
-            )),
-        }
-    }
 
-    pub(crate) fn build_native_proc_async_value(
-        class_name: Symbol,
-        args: &[Value],
-    ) -> Result<Value, RuntimeError> {
-        let mut positional = Vec::new();
-        let mut w_flag = false;
-        let mut enc = Value::str_from("utf-8");
-        let mut pty: Option<crate::runtime::proc_pty::PtySize> = None;
-        for arg in args {
-            match arg.view() {
-                ValueView::Pair(key, value) if key == "w" => {
-                    w_flag = value.truthy();
-                }
-                ValueView::Pair(key, value) if key == "enc" => {
-                    enc = Value::str(value.to_string_value());
-                }
-                ValueView::Pair(key, value) if key == "pty" => {
-                    pty = Self::proc_async_pty_arg(value)?;
-                }
-                // Rakudo's signature is `(*@args where .so, *%_)`: EVERY named
-                // argument lands in the slurpy `*%_` and is absorbed, whether
-                // or not `Proc::Async` knows it (`:r`, `:in`, `:translate-nl`,
-                // `:win-verbatim-args`, a typo, ...). Only genuine positionals
-                // become the command. Pushing an unrecognised named `Pair` into
-                // `cmd` used to make it stringify as an argv element ("r\tTrue"),
-                // so `Proc::Async.new(:r, 'echo', 'Raku')` tried to spawn a
-                // program literally called `r\tTrue`.
-                //
-                // `ValueView::Pair` is the named-argument flavour (ADR-0021:
-                // `OpCode::MakeNamedArg`); a data-minted pair written as a real
-                // positional is a `ValuePair` and still becomes an argv element,
-                // matching Rakudo (`Proc::Async.new("echo", ("x" => 1)).args`
-                // keeps the pair).
-                ValueView::Pair(..) => {}
-                // The command is the slurpy `*@args`, so a List among the
-                // positionals contributes its elements (`'-I' «~« @dirs`,
-                // `|@cmd`, a Seq) exactly as it would bind to any `*@` param.
-                _ => crate::runtime::types::flatten_into_slurpy(
-                    std::slice::from_ref(arg),
-                    &mut positional,
-                ),
-            }
-        }
-        // Proc::Async.new requires at least one positional command element
-        // (the program to run). No command resolves to no candidate and must
-        // throw X::Multi::NoMatch (roast .../multi-no-match.t).
-        if positional.is_empty() {
-            return Err(super::methods_signature_errors::builtin_method_no_match(
-                &Value::package(class_name),
-                "new",
-                args,
-            ));
-        }
-        let stdout_id = super::native_methods::next_supply_id();
-        let stderr_id = super::native_methods::next_supply_id();
-        let supply_id = super::native_methods::next_supply_id();
-        let stdout_descriptor = SharedPromise::new();
-        let stderr_descriptor = SharedPromise::new();
-        // `proc_output` marks the supply as a Proc::Async output stream: a plain
-        // `.tap`/`.act` on it is delivered exactly once, by the await/result-time
-        // `replay_proc_taps`, never by the tap-time live-channel loop (which
-        // would double-deliver — see the tap arm in native_supply_mut_methods).
-        let mut stdout_supply_attrs = HashMap::new();
-        stdout_supply_attrs.insert("values".to_string(), Value::array(Vec::new()));
-        stdout_supply_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        stdout_supply_attrs.insert("supply_id".to_string(), Value::int(stdout_id as i64));
-        stdout_supply_attrs.insert("proc_output".to_string(), Value::TRUE);
-        stdout_supply_attrs.insert("proc_pipe".to_string(), Value::TRUE);
-        stdout_supply_attrs.insert("enc".to_string(), enc.clone());
-        stdout_supply_attrs.insert(
-            "native_descriptor_promise".to_string(),
-            Value::promise(stdout_descriptor),
-        );
-        let mut stderr_supply_attrs = HashMap::new();
-        stderr_supply_attrs.insert("values".to_string(), Value::array(Vec::new()));
-        stderr_supply_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        stderr_supply_attrs.insert("supply_id".to_string(), Value::int(stderr_id as i64));
-        stderr_supply_attrs.insert("proc_output".to_string(), Value::TRUE);
-        stderr_supply_attrs.insert("proc_pipe".to_string(), Value::TRUE);
-        stderr_supply_attrs.insert("enc".to_string(), enc.clone());
-        stderr_supply_attrs.insert(
-            "native_descriptor_promise".to_string(),
-            Value::promise(stderr_descriptor),
-        );
-        let mut merged_supply_attrs = HashMap::new();
-        merged_supply_attrs.insert("values".to_string(), Value::array(Vec::new()));
-        merged_supply_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        merged_supply_attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
-        merged_supply_attrs.insert("proc_output".to_string(), Value::TRUE);
-        // The merged stream has stricter tap timing than `.stdout`/`.stderr`:
-        // fetching it before `.start` is fine, but registering a tap after the
-        // process has begun would lose output.  Keep its identity on every
-        // derived Supply so registration can consult the lifecycle registry.
-        merged_supply_attrs.insert("proc_async_merged".to_string(), Value::TRUE);
-
-        let mut attrs = HashMap::new();
-        attrs.insert("cmd".to_string(), Value::array(positional));
-        attrs.insert("started".to_string(), Value::FALSE);
-        attrs.insert("enc".to_string(), enc);
-        if let Some(size) = pty {
-            attrs.insert(
-                crate::runtime::proc_pty::PTY_ROWS.to_string(),
-                Value::int(i64::from(size.rows)),
-            );
-            attrs.insert(
-                crate::runtime::proc_pty::PTY_COLS.to_string(),
-                Value::int(i64::from(size.cols)),
-            );
-        }
-        attrs.insert(
-            "stdout".to_string(),
-            Value::make_instance(
-                Symbol::intern(crate::value::supply_class::PROC_ASYNC_PIPE),
-                stdout_supply_attrs,
-            ),
-        );
-        attrs.insert(
-            "stderr".to_string(),
-            Value::make_instance(
-                Symbol::intern(crate::value::supply_class::PROC_ASYNC_PIPE),
-                stderr_supply_attrs,
-            ),
-        );
-        attrs.insert(
-            "supply".to_string(),
-            Value::make_instance(Symbol::intern("Supply"), merged_supply_attrs),
-        );
-        // `.ready` must hand out the SAME promise that `.start` keeps, so it is
-        // created here rather than lazily by the `ready` handler. A lazily
-        // created one is stored through the handler's own copy of the instance
-        // attributes, which is lost whenever `.ready` and `.start` do not run in
-        // that order on the same thread: `start { await $p.ready }; await
-        // $p.start` then awaited a promise nobody ever kept and deadlocked
-        // (roast/S17-procasync/kill.t, whose child is a bare `sleep`).
-        attrs.insert(
-            "ready_promise".to_string(),
-            Value::promise(SharedPromise::new()),
-        );
-        if w_flag {
-            attrs.insert("w".to_string(), Value::TRUE);
-        }
-        Ok(Value::make_instance(class_name, attrs))
-    }
 
     pub(crate) fn try_native_builtin_construct(
         &mut self,
@@ -447,17 +222,17 @@ impl Interpreter {
             return Some(result);
         }
         // A Buf/Blob spelling the table does not list (`Buf[uint16]`, ...).
-        if Self::is_native_buf_constructible(&cn) {
-            Some(Ok(Self::build_native_buf_value(class_name, args)))
+        if crate::runtime::methods_object_native_ctors_buf_num::is_native_buf_constructible(&cn) {
+            Some(Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_buf_value(class_name, args)))
         } else if cn == "Date" {
             Some(
                 self.fetch_proxy_ctor_args(args)
-                    .and_then(|a| Self::build_native_date(&a)),
+                    .and_then(|a| crate::runtime::methods_object_native_ctors_temporal::build_native_date(&a)),
             )
         } else if cn == "DateTime" {
             Some(
                 self.fetch_proxy_ctor_args(args)
-                    .and_then(|a| Self::build_native_datetime(&a)),
+                    .and_then(|a| crate::runtime::methods_object_native_ctors_temporal::build_native_datetime(&a)),
             )
         } else {
             None
@@ -499,24 +274,253 @@ impl Interpreter {
         None
     }
 
-    /// Drop *named* arguments from a Hash/QuantHash constructor's argument list.
-    ///
-    /// A bareword `key => value` argument is a named argument that `.new`
-    /// silently eats — it does NOT become an element (`Bag.new(a => 1).elems`
-    /// is 0, while `Bag.new("a" => 1).elems` is 1). mutsu keeps the
-    /// named/positional distinction in the value form: a named argument reaches
-    /// here un-containerized as a `Pair`, whereas a positional pair
-    /// literal (`(a => 1)`, `"a" => 1`) is a `ValuePair`, and pairs
-    /// flattened out of an array/variable remain inside their `Array`. So
-    /// dropping top-level `Pair`s strips exactly the named arguments
-    /// while preserving every positional pair.
-    pub(super) fn strip_named_pair_args(args: Vec<Value>) -> Vec<Value> {
-        if args.iter().any(|a| a.is_string_pair_value()) {
-            args.into_iter()
-                .filter(|a| !a.is_string_pair_value())
-                .collect()
-        } else {
-            args
+}
+
+/// `IO::Path::Parts.new(\volume, \dirname, \basename)` — a small container for
+/// the three parts of a path (also produced by `IO::Path.parts`). It is NOT an
+/// `IO::Path` (unlike the auto-registered `IO::Path::*` spec subclasses), so it
+/// must be constructed before `dispatch_new`'s `IO::Path::`-prefix rule routes
+/// it into `build_io_path_instance`. The three parts are accepted positionally
+/// (as the doc's signature) or by `:volume`/`:dirname`/`:basename` name.
+pub(crate) fn build_io_path_parts_instance(args: &[Value]) -> Value {
+    let mut positional: Vec<Value> = Vec::new();
+    let (mut volume, mut dirname, mut basename) = (None, None, None);
+    for arg in args {
+        match arg.view() {
+            ValueView::Pair(key, value) if key == "volume" => volume = Some(value.clone()),
+            ValueView::Pair(key, value) if key == "dirname" => dirname = Some(value.clone()),
+            ValueView::Pair(key, value) if key == "basename" => basename = Some(value.clone()),
+            ValueView::Pair(_, _) => {}
+            _ => positional.push(arg.clone()),
         }
+    }
+    let mut take = positional.into_iter();
+    let pick = |slot: Option<Value>, next: Option<Value>| {
+        slot.or(next).unwrap_or_else(|| Value::str_from(""))
+    };
+    let volume = pick(volume, take.next());
+    let dirname = pick(dirname, take.next());
+    let basename = pick(basename, take.next());
+    let mut attrs = HashMap::new();
+    attrs.insert("volume".to_string(), volume);
+    attrs.insert("dirname".to_string(), dirname);
+    attrs.insert("basename".to_string(), basename);
+    Value::make_instance(Symbol::intern("IO::Path::Parts"), attrs)
+}
+
+/// VM-native construction for a built-in type whose `.new(...)` is pure data
+/// assembly (no env / registry / user code): `Buf`/`Blob` (byte overlay),
+/// `utf8`/`utf16` (code units), `Uni` (codepoints), `Version`, `Duration`
+/// (the one fallible builder — a bad string is `X::Str::Numeric`),
+/// `StrDistance`, `Stash` and the empty-instance schedulers/handles. Returns
+/// `Some` with the constructed value (or its error) when `class_name` is one
+/// of these, else `None` so the caller falls through to the generic
+/// constructor. The interpreter's `dispatch_new` arms call the same per-type
+/// helpers, so the native path is byte-identical.
+/// VM-native construction for `Proc::Async.new(@cmd, :w, :enc)`. Pure data
+/// assembly: parse the positional command + `:w`/`:enc` flags, allocate three
+/// fresh process-global supply ids (`next_supply_id`, a bare global counter),
+/// and build empty stdout/stderr/merged `Supply` instances plus the
+/// not-yet-started `Proc::Async` instance. No `&self` — the process is only
+/// spawned later, by `.start`. The interpreter's `dispatch_new` arm delegates
+/// here so the native VM fast path is byte-identical.
+// Cost: O(a), a = command elements after slurpy flattening.
+/// The size `Proc::Async.new(:pty(:rows(24), :cols(80)))` asks for; `None`
+/// for `:!pty`. Anything else is rakudo's "`:pty` must be set as follows"
+/// error.
+// Cost: O(n), n = the pairs in the argument.
+fn proc_async_pty_arg(
+    value: &Value,
+) -> Result<Option<crate::runtime::proc_pty::PtySize>, RuntimeError> {
+    if matches!(value.view(), ValueView::Bool(false)) || value.is_nil() {
+        return Ok(None);
+    }
+    let mut rows = None;
+    let mut cols = None;
+    if let ValueView::Array(items, ..) = value.view() {
+        for item in items.iter() {
+            let (key, v) = match item.view() {
+                ValueView::Pair(key, v) => (key.to_string(), v),
+                ValueView::ValuePair(key, v) => (key.to_string_value(), v),
+                _ => continue,
+            };
+            let n = v.to_f64().clamp(0.0, f64::from(u16::MAX)) as u16;
+            match key.as_str() {
+                "rows" => rows = Some(n),
+                "cols" => cols = Some(n),
+                _ => {}
+            }
+        }
+    }
+    match (rows, cols) {
+        (Some(rows), Some(cols)) => Ok(Some(crate::runtime::proc_pty::PtySize { rows, cols })),
+        _ => Err(RuntimeError::new(
+            ":pty must be set as follows: :pty(:cols(12), :rows(34))",
+        )),
+    }
+}
+
+pub(crate) fn build_native_proc_async_value(
+    class_name: Symbol,
+    args: &[Value],
+) -> Result<Value, RuntimeError> {
+    let mut positional = Vec::new();
+    let mut w_flag = false;
+    let mut enc = Value::str_from("utf-8");
+    let mut pty: Option<crate::runtime::proc_pty::PtySize> = None;
+    for arg in args {
+        match arg.view() {
+            ValueView::Pair(key, value) if key == "w" => {
+                w_flag = value.truthy();
+            }
+            ValueView::Pair(key, value) if key == "enc" => {
+                enc = Value::str(value.to_string_value());
+            }
+            ValueView::Pair(key, value) if key == "pty" => {
+                pty = proc_async_pty_arg(value)?;
+            }
+            // Rakudo's signature is `(*@args where .so, *%_)`: EVERY named
+            // argument lands in the slurpy `*%_` and is absorbed, whether
+            // or not `Proc::Async` knows it (`:r`, `:in`, `:translate-nl`,
+            // `:win-verbatim-args`, a typo, ...). Only genuine positionals
+            // become the command. Pushing an unrecognised named `Pair` into
+            // `cmd` used to make it stringify as an argv element ("r\tTrue"),
+            // so `Proc::Async.new(:r, 'echo', 'Raku')` tried to spawn a
+            // program literally called `r\tTrue`.
+            //
+            // `ValueView::Pair` is the named-argument flavour (ADR-0021:
+            // `OpCode::MakeNamedArg`); a data-minted pair written as a real
+            // positional is a `ValuePair` and still becomes an argv element,
+            // matching Rakudo (`Proc::Async.new("echo", ("x" => 1)).args`
+            // keeps the pair).
+            ValueView::Pair(..) => {}
+            // The command is the slurpy `*@args`, so a List among the
+            // positionals contributes its elements (`'-I' «~« @dirs`,
+            // `|@cmd`, a Seq) exactly as it would bind to any `*@` param.
+            _ => crate::runtime::types::flatten_into_slurpy(
+                std::slice::from_ref(arg),
+                &mut positional,
+            ),
+        }
+    }
+    // Proc::Async.new requires at least one positional command element
+    // (the program to run). No command resolves to no candidate and must
+    // throw X::Multi::NoMatch (roast .../multi-no-match.t).
+    if positional.is_empty() {
+        return Err(super::methods_signature_errors::builtin_method_no_match(
+            &Value::package(class_name),
+            "new",
+            args,
+        ));
+    }
+    let stdout_id = super::native_methods::next_supply_id();
+    let stderr_id = super::native_methods::next_supply_id();
+    let supply_id = super::native_methods::next_supply_id();
+    let stdout_descriptor = SharedPromise::new();
+    let stderr_descriptor = SharedPromise::new();
+    // `proc_output` marks the supply as a Proc::Async output stream: a plain
+    // `.tap`/`.act` on it is delivered exactly once, by the await/result-time
+    // `replay_proc_taps`, never by the tap-time live-channel loop (which
+    // would double-deliver — see the tap arm in native_supply_mut_methods).
+    let mut stdout_supply_attrs = HashMap::new();
+    stdout_supply_attrs.insert("values".to_string(), Value::array(Vec::new()));
+    stdout_supply_attrs.insert("taps".to_string(), Value::array(Vec::new()));
+    stdout_supply_attrs.insert("supply_id".to_string(), Value::int(stdout_id as i64));
+    stdout_supply_attrs.insert("proc_output".to_string(), Value::TRUE);
+    stdout_supply_attrs.insert("proc_pipe".to_string(), Value::TRUE);
+    stdout_supply_attrs.insert("enc".to_string(), enc.clone());
+    stdout_supply_attrs.insert(
+        "native_descriptor_promise".to_string(),
+        Value::promise(stdout_descriptor),
+    );
+    let mut stderr_supply_attrs = HashMap::new();
+    stderr_supply_attrs.insert("values".to_string(), Value::array(Vec::new()));
+    stderr_supply_attrs.insert("taps".to_string(), Value::array(Vec::new()));
+    stderr_supply_attrs.insert("supply_id".to_string(), Value::int(stderr_id as i64));
+    stderr_supply_attrs.insert("proc_output".to_string(), Value::TRUE);
+    stderr_supply_attrs.insert("proc_pipe".to_string(), Value::TRUE);
+    stderr_supply_attrs.insert("enc".to_string(), enc.clone());
+    stderr_supply_attrs.insert(
+        "native_descriptor_promise".to_string(),
+        Value::promise(stderr_descriptor),
+    );
+    let mut merged_supply_attrs = HashMap::new();
+    merged_supply_attrs.insert("values".to_string(), Value::array(Vec::new()));
+    merged_supply_attrs.insert("taps".to_string(), Value::array(Vec::new()));
+    merged_supply_attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
+    merged_supply_attrs.insert("proc_output".to_string(), Value::TRUE);
+    // The merged stream has stricter tap timing than `.stdout`/`.stderr`:
+    // fetching it before `.start` is fine, but registering a tap after the
+    // process has begun would lose output.  Keep its identity on every
+    // derived Supply so registration can consult the lifecycle registry.
+    merged_supply_attrs.insert("proc_async_merged".to_string(), Value::TRUE);
+
+    let mut attrs = HashMap::new();
+    attrs.insert("cmd".to_string(), Value::array(positional));
+    attrs.insert("started".to_string(), Value::FALSE);
+    attrs.insert("enc".to_string(), enc);
+    if let Some(size) = pty {
+        attrs.insert(
+            crate::runtime::proc_pty::PTY_ROWS.to_string(),
+            Value::int(i64::from(size.rows)),
+        );
+        attrs.insert(
+            crate::runtime::proc_pty::PTY_COLS.to_string(),
+            Value::int(i64::from(size.cols)),
+        );
+    }
+    attrs.insert(
+        "stdout".to_string(),
+        Value::make_instance(
+            Symbol::intern(crate::value::supply_class::PROC_ASYNC_PIPE),
+            stdout_supply_attrs,
+        ),
+    );
+    attrs.insert(
+        "stderr".to_string(),
+        Value::make_instance(
+            Symbol::intern(crate::value::supply_class::PROC_ASYNC_PIPE),
+            stderr_supply_attrs,
+        ),
+    );
+    attrs.insert(
+        "supply".to_string(),
+        Value::make_instance(Symbol::intern("Supply"), merged_supply_attrs),
+    );
+    // `.ready` must hand out the SAME promise that `.start` keeps, so it is
+    // created here rather than lazily by the `ready` handler. A lazily
+    // created one is stored through the handler's own copy of the instance
+    // attributes, which is lost whenever `.ready` and `.start` do not run in
+    // that order on the same thread: `start { await $p.ready }; await
+    // $p.start` then awaited a promise nobody ever kept and deadlocked
+    // (roast/S17-procasync/kill.t, whose child is a bare `sleep`).
+    attrs.insert(
+        "ready_promise".to_string(),
+        Value::promise(SharedPromise::new()),
+    );
+    if w_flag {
+        attrs.insert("w".to_string(), Value::TRUE);
+    }
+    Ok(Value::make_instance(class_name, attrs))
+}
+
+/// Drop *named* arguments from a Hash/QuantHash constructor's argument list.
+///
+/// A bareword `key => value` argument is a named argument that `.new`
+/// silently eats — it does NOT become an element (`Bag.new(a => 1).elems`
+/// is 0, while `Bag.new("a" => 1).elems` is 1). mutsu keeps the
+/// named/positional distinction in the value form: a named argument reaches
+/// here un-containerized as a `Pair`, whereas a positional pair
+/// literal (`(a => 1)`, `"a" => 1`) is a `ValuePair`, and pairs
+/// flattened out of an array/variable remain inside their `Array`. So
+/// dropping top-level `Pair`s strips exactly the named arguments
+/// while preserving every positional pair.
+pub(super) fn strip_named_pair_args(args: Vec<Value>) -> Vec<Value> {
+    if args.iter().any(|a| a.is_string_pair_value()) {
+        args.into_iter()
+            .filter(|a| !a.is_string_pair_value())
+            .collect()
+    } else {
+        args
     }
 }

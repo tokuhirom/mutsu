@@ -304,7 +304,7 @@ fn compiled_code_pair(source: &str, type_name: &str, method_name: &str) -> (Stri
     interp
         .run(source)
         .unwrap_or_else(|e| panic!("fixture source runs: {e:?}"));
-    let registry = interp.registry();
+    let registry = interp.types.registry();
     let overloads = registry.get_method_overloads_with_role_fallback(type_name, method_name);
     let runtime_code = overloads
         .as_ref()

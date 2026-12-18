@@ -127,7 +127,7 @@ impl Interpreter {
         // An `is rw` argument still passed by name (a file-scope variable)
         // is written back by the closure's capture binding: leave it to it.
         if args.iter().any(|a| matches!(a.view(), ValueView::VarRef { .. }))
-            && Self::routine_has_rw_param(&routine)
+            && routine_has_rw_param(&routine)
         {
             return None;
         }
@@ -137,17 +137,18 @@ impl Interpreter {
         Some(self.nqp_nativecall(&[rettype, routine.clone(), Value::vm_array(args.to_vec())]))
     }
 
-    /// Whether the native routine declares an `is rw` positional parameter.
-    // Cost: O(p), p = parameters.
-    fn routine_has_rw_param(routine: &Value) -> bool {
-        let inner = crate::value::peel_mixins(routine).0;
-        let ValueView::Sub(sub) = inner.view() else {
-            return true;
-        };
-        sub.param_defs
-            .iter()
-            .any(|pd| !pd.named && pd.traits.iter().any(|t| t == "rw"))
-    }
+}
+
+/// Whether the native routine declares an `is rw` positional parameter.
+// Cost: O(p), p = parameters.
+fn routine_has_rw_param(routine: &Value) -> bool {
+    let inner = crate::value::peel_mixins(routine).0;
+    let ValueView::Sub(sub) = inner.view() else {
+        return true;
+    };
+    sub.param_defs
+        .iter()
+        .any(|pd| !pd.named && pd.traits.iter().any(|t| t == "rw"))
 }
 
 /// The pinned `NativeCall/Types.rakumod` (ADR-22471 D2): the source of the
@@ -285,39 +286,20 @@ impl Interpreter {
             return None;
         };
         let kind = self
-            .typed_carray_role_of(class_name, crate::sym!("AT-POS"))?
+            .types.typed_carray_role_of(class_name, crate::sym!("AT-POS"))?
             .read_kind()?;
         let dispatcher = self.lexical_operator_dispatcher("postcircumfix:<[ ]>")?;
         if !subscript_family_is_pinned(dispatcher) {
             return None;
         }
         // `nqp::atposref_*(self, $pos)` on CArray storage (`nqp_ops_native`).
-        let len = Self::nqp_elems_len_of(target).unwrap_or(0);
+        let len = crate::runtime::nqp_ops_list::nqp_elems_len_of(target).unwrap_or(0);
         Some(
             crate::runtime::nqp_backing::resolve_index(pos, len)
                 .map(|i| crate::runtime::native_pos_ref::native_pos_ref(target.clone(), i as i64, kind)),
         )
     }
 
-    /// Which typed `CArray` role of the pinned `Types.rakumod` the class
-    /// `class` takes every candidate of its own `method` from. `None` when the
-    /// class declares no such method, or any candidate comes from elsewhere.
-    // Cost: O(a), a = the class's candidates of `method`.
-    fn typed_carray_role_of(&self, class: Symbol, method: Symbol) -> Option<TypedCArrayRole> {
-        let overloads = self.registry().user_method_overloads_sym(class, method)?;
-        let mut kind = None;
-        for def in overloads.iter() {
-            let this = TypedCArrayRole::of_role_name(def.role_origin.as_deref()?)?;
-            if kind.is_some_and(|k| k != this) {
-                return None;
-            }
-            if !is_pinned_nativecall_types_source(def.source_file.as_deref()?) {
-                return None;
-            }
-            kind = Some(this);
-        }
-        kind
-    }
 
     /// ADR-22471 amendment 1, D6: `.new` with no arguments on a typed
     /// `CArray` parameterization (`CArray[num64]`), whose `new` resolves to
@@ -339,19 +321,19 @@ impl Interpreter {
         if !matches!(inner.view(), ValueView::Package(base) if base.as_str() == CARRAY_CLASS) {
             return None;
         }
-        let class = Symbol::intern(&self.mixin_class_of_type_object(receiver)?);
-        self.typed_carray_role_of(class, crate::sym!("AT-POS"))?;
+        let class = Symbol::intern(&self.types.mixin_class_of_type_object(receiver)?);
+        self.types.typed_carray_role_of(class, crate::sym!("AT-POS"))?;
         let new = crate::sym!("new");
-        let mro = self.class_mro(class.as_str());
+        let mro = self.types.class_mro(class.as_str());
         let owner = mro
             .iter()
             .copied()
-            .find(|cn| self.registry().user_method_overloads_sym(*cn, new).is_some())?;
+            .find(|cn| self.types.registry().user_method_overloads_sym(*cn, new).is_some())?;
         if owner.as_str() != CARRAY_CLASS {
             return None;
         }
         let pinned = self
-            .registry()
+            .types.registry()
             .user_method_overloads_sym(owner, new)?
             .iter()
             .all(|def| def.source_file.as_deref().is_some_and(is_pinned_nativecall_types_source));
@@ -384,7 +366,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
-        let role = self.typed_carray_role_of(class_name, crate::sym!("ASSIGN-POS"))?;
+        let role = self.types.typed_carray_role_of(class_name, crate::sym!("ASSIGN-POS"))?;
         let value = value.deref_container();
         let op = match (role, value.view()) {
             (TypedCArrayRole::Int, ValueView::Int(_)) => "bindpos_i",
@@ -394,6 +376,29 @@ impl Interpreter {
             _ => return None,
         };
         Some(self.dispatch_nqp_op(op, &[target.clone(), Value::int(pos), value]))
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
+    /// Which typed `CArray` role of the pinned `Types.rakumod` the class
+    /// `class` takes every candidate of its own `method` from. `None` when the
+    /// class declares no such method, or any candidate comes from elsewhere.
+    // Cost: O(a), a = the class's candidates of `method`.
+    fn typed_carray_role_of(&self, class: Symbol, method: Symbol) -> Option<TypedCArrayRole> {
+        let overloads = self.registry().user_method_overloads_sym(class, method)?;
+        let mut kind = None;
+        for def in overloads.iter() {
+            let this = TypedCArrayRole::of_role_name(def.role_origin.as_deref()?)?;
+            if kind.is_some_and(|k| k != this) {
+                return None;
+            }
+            if !is_pinned_nativecall_types_source(def.source_file.as_deref()?) {
+                return None;
+            }
+            kind = Some(this);
+        }
+        kind
     }
 }
 

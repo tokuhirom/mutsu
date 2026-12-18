@@ -222,7 +222,7 @@ impl Interpreter {
                 cache.names.borrow_mut().clear();
             }
             cache.scope_serial.set(serial);
-            let stamp = self.registry().type_stamp();
+            let stamp = self.types.registry().type_stamp();
             if cache.stamp.get() != stamp {
                 cache.names.borrow_mut().clear();
                 cache.stamp.set(stamp);
@@ -252,11 +252,11 @@ impl Interpreter {
         let sup_special = *names
             .get_or_default(sup)?
             .special
-            .get_or_insert_with(|| Self::special_of(sup));
+            .get_or_insert_with(|| special_of(sup));
         let sub_special = *names
             .get_or_default(sub)?
             .special
-            .get_or_insert_with(|| Self::special_of(sub));
+            .get_or_insert_with(|| special_of(sub));
         // `nominal_type_conforms_general`'s opening rules.
         if sup_special == Special::Mu {
             return Some(true);
@@ -270,11 +270,11 @@ impl Interpreter {
         let sup_is_rakuast = *names
             .get_or_default(sup)?
             .rakuast_sup
-            .get_or_insert_with(|| Self::is_rakuast_sup_name(sup));
+            .get_or_insert_with(|| is_rakuast_sup_name(sup));
         if let Some(conforms_to) = names
             .get_or_default(sub)?
             .rakuast
-            .get_or_insert_with(|| Self::compute_rakuast_conformance(sub))
+            .get_or_insert_with(|| compute_rakuast_conformance(sub))
         {
             return sup_is_rakuast.then(|| conforms_to.contains(&sup.raw()));
         }
@@ -337,7 +337,7 @@ impl Interpreter {
             return None;
         }
         let (is_class, is_role) = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             (
                 registry.classes.contains_key(name),
                 registry.roles.contains_key(name),
@@ -351,11 +351,11 @@ impl Interpreter {
             return self.compute_role_conformance_ancestors(name);
         }
         let mut ids: Vec<u32> = self
-            .mro_readonly(name)
+            .types.mro_readonly(name)
             .iter()
             .map(|ancestor| Symbol::intern(ancestor).raw())
             .collect();
-        if let Some(roles) = self.registry().class_composed_roles.get(name) {
+        if let Some(roles) = self.types.registry().class_composed_roles.get(name) {
             ids.extend(roles.iter().map(|role| Symbol::intern(role).raw()));
         }
         // Sorted for the binary search; an MRO is a handful of names.
@@ -378,7 +378,7 @@ impl Interpreter {
         }
         let mut ids: Vec<u32> = Vec::new();
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             let mut seen = std::collections::HashSet::new();
             seen.insert(name.to_string());
             let mut layer = vec![name.to_string()];
@@ -389,7 +389,7 @@ impl Interpreter {
                         continue;
                     };
                     for parent in parents {
-                        let parent = Self::role_base_name(parent);
+                        let parent = crate::runtime::class::role_base_name(parent);
                         if !seen.insert(parent.to_string()) {
                             continue;
                         }
@@ -406,7 +406,7 @@ impl Interpreter {
             }
         }
         ids.extend(
-            self.mro_readonly(name)
+            self.types.mro_readonly(name)
                 .iter()
                 .map(|ancestor| Symbol::intern(ancestor).raw()),
         );
@@ -415,14 +415,6 @@ impl Interpreter {
         Some(Arc::from(ids))
     }
 
-    // Cost: O(1).
-    fn special_of(name: Symbol) -> Special {
-        name.with_str(|n| match n {
-            "Mu" => Special::Mu,
-            "Any" => Special::Any,
-            _ => Special::None,
-        })
-    }
 
     /// [`multi_rank::assign_tiers`] over `items`, remembering the result when
     /// every relation it asked about is static (a measured RakuAST name,
@@ -513,7 +505,7 @@ impl Interpreter {
                 // from a per-name env check recorded in `facts`: the index
                 // holds while both still read the same.
                 let deps = declared_index::IndexDeps {
-                    stamp: self.registry().type_stamp(),
+                    stamp: self.types.registry().type_stamp(),
                     facts: log
                         .facts
                         .into_iter()
@@ -577,7 +569,7 @@ impl Interpreter {
     // Cost: O(f * c + q * h), f = the remembered facts, c = one env binding probe,
     // q = the remembered declined pairs, h = one general hierarchy walk.
     fn index_deps_hold(&self, deps: &declared_index::IndexDeps) -> bool {
-        deps.stamp == self.registry().type_stamp()
+        deps.stamp == self.types.registry().type_stamp()
             && deps.facts.iter().all(|&(name, is_sub, ok)| {
                 if is_sub {
                     !self.is_int_enum_type_name(&name.resolve()) == ok
@@ -591,23 +583,7 @@ impl Interpreter {
                 .all(|&(sub, sup, ok)| self.nominal_type_conforms_general(sub, sup) == ok)
     }
 
-    /// Whether `sup` is a RakuAST name without a smiley, the shape the
-    /// measured-hierarchy answer of `type_hierarchy_distance` covers.
-    // Cost: O(1), a prefix and suffix test.
-    fn is_rakuast_sup_name(sup: Symbol) -> bool {
-        sup.with_str(|n| n.starts_with("RakuAST::") && !n.ends_with(":D") && !n.ends_with(":U"))
-    }
 
-    /// The ids of the measured RakuAST names `sub` conforms to, when `sub` is
-    /// a measured name.
-    // Cost: O(d + r), d = MRO depth, r = roles of `sub`.
-    fn compute_rakuast_conformance(sub: Symbol) -> Option<Ancestors> {
-        let names = sub.with_str(crate::rakuast::type_object_conforms_to)?;
-        let mut ids: Vec<u32> = names.iter().map(|n| Symbol::intern(n).raw()).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        Some(Arc::from(ids))
-    }
 
     /// Whether the env leaves the type name `sup` alone, so the ranking walk
     /// treats it as the type it spells.
@@ -636,6 +612,33 @@ impl Interpreter {
             }
         }
     }
+}
+
+// Cost: O(1).
+fn special_of(name: Symbol) -> Special {
+    name.with_str(|n| match n {
+        "Mu" => Special::Mu,
+        "Any" => Special::Any,
+        _ => Special::None,
+    })
+}
+
+/// Whether `sup` is a RakuAST name without a smiley, the shape the
+/// measured-hierarchy answer of `type_hierarchy_distance` covers.
+// Cost: O(1), a prefix and suffix test.
+fn is_rakuast_sup_name(sup: Symbol) -> bool {
+    sup.with_str(|n| n.starts_with("RakuAST::") && !n.ends_with(":D") && !n.ends_with(":U"))
+}
+
+/// The ids of the measured RakuAST names `sub` conforms to, when `sub` is
+/// a measured name.
+// Cost: O(d + r), d = MRO depth, r = roles of `sub`.
+fn compute_rakuast_conformance(sub: Symbol) -> Option<Ancestors> {
+    let names = sub.with_str(crate::rakuast::type_object_conforms_to)?;
+    let mut ids: Vec<u32> = names.iter().map(|n| Symbol::intern(n).raw()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    Some(Arc::from(ids))
 }
 
 #[cfg(test)]

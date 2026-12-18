@@ -33,26 +33,26 @@ impl Interpreter {
             // OEIS::Keywords adds an `ACCEPTS` candidate to its enum that way.
             // A bare name string still has to name a registered class.
             if matches!(args[0].view(), ValueView::Package(_))
-                && !self.registry().roles.contains_key(&class_name)
+                && !self.types.registry().roles.contains_key(&class_name)
             {
-                self.ensure_stub_class_def(&class_name);
+                self.types.ensure_stub_class_def(&class_name);
             }
-            if self.registry().classes.contains_key(&class_name) {
-                if self.registry().composed_classes.contains(&class_name) {
+            if self.types.registry().classes.contains_key(&class_name) {
+                if self.types.registry().composed_classes.contains(&class_name) {
                     // A composed class keeps the candidate aside until its
                     // next `^compose`, as rakudo's `multi_methods_to_incorporate`
                     // does: dispatch must not see it before then.
-                    self.registry_mut()
+                    self.types.registry_mut()
                         .deferred_multi_methods
                         .push((class_name, method_name, def));
                     return Ok(Value::NIL);
                 }
-                self.registry_mut().push_user_method(
+                self.types.registry_mut().push_user_method(
                     Symbol::intern(&class_name),
                     Symbol::intern(&method_name),
                     def,
                 );
-                self.registry_mut()
+                self.types.registry_mut()
                     .pending_multi_methods
                     .insert((class_name.clone(), method_name.clone()));
                 self.caches.native_ctor_plan_cache.clear();
@@ -65,30 +65,6 @@ impl Interpreter {
             )))
     }
 
-    // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
-    pub(crate) fn mop_add_fallback(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
-            // ^add_fallback($type, &condition, &calculator): register a
-            // dynamic method fallback. When a method is not found on a value
-            // of this class, `&condition($obj, $name)` is checked; the first
-            // that returns True has `&calculator($obj, $name)` produce the
-            // method body, which is then invoked with the invocant.
-            let class_name = match args[0].view() {
-                ValueView::Package(name) => name.resolve(),
-                ValueView::Str(name) => name.to_string(),
-                _ => {
-                    return Err(RuntimeError::new(
-                        "add_fallback target must be a type object",
-                    ));
-                }
-            };
-            let condition = args[1].clone();
-            let calculator = args[2].clone();
-            crate::runtime::cow_table_mut(&mut self.types.method_fallbacks)
-                .entry(class_name)
-                .or_default()
-                .push((condition, calculator));
-            Ok(Value::NIL)
-    }
 
         // Cost: O(d), d = target type's MRO depth.
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
@@ -102,35 +78,35 @@ impl Interpreter {
             };
             // The roles a class HOW `compose` override held back specialize
             // here, inside its `nextsame` (#18145).
-            if !self.registry().pending_role_specialize.is_empty() {
+            if !self.types.registry().pending_role_specialize.is_empty() {
                 self.drive_role_how_specialize(&class_name)?;
             }
             // A `Metamodel::GrammarHOW.new_type` type given no parent
             // composes as a `Grammar` (rakudo's GrammarHOW default parent
             // type), so `.parse` and `~~ Grammar` work on it.
             let is_grammar_how = self
-                .registry()
+                .types.registry()
                 .declared_native_how
                 .get(&class_name)
                 .is_some_and(|how| how == "Perl6::Metamodel::GrammarHOW");
             if is_grammar_how
-                && let Some(class_def) = self.registry_mut().classes.get_mut(&class_name)
+                && let Some(class_def) = self.types.registry_mut().classes.get_mut(&class_name)
                 && class_def.parents.is_empty()
             {
                 class_def.parents.push("Grammar".to_string());
                 class_def.mro = [].into();
             }
-            let mro = self.class_mro(&class_name);
-            if let Some(class_def) = self.registry_mut().classes.get_mut(&class_name) {
+            let mro = self.types.class_mro(&class_name);
+            if let Some(class_def) = self.types.registry_mut().classes.get_mut(&class_name) {
                 class_def.mro = mro;
             }
-            self.registry_mut()
+            self.types.registry_mut()
                 .composed_classes
                 .insert(class_name.clone());
-            self.registry_mut()
+            self.types.registry_mut()
                 .pending_multi_methods
                 .retain(|(class, _)| class != &class_name);
-            self.install_deferred_multi_methods(&class_name);
+            self.types.install_deferred_multi_methods(&class_name);
             // This is the native step a custom `compose` hook's
             // `callsame` reaches: from here on the class's auto-generated
             // accessors count as installed (`classes_composing_accessors`).
@@ -148,29 +124,6 @@ impl Interpreter {
             Ok(args[0].clone())
     }
 
-    /// Install the candidates `^add_multi_method` held back for the composed
-    /// class `class_name` (see `Registry::deferred_multi_methods`), in the
-    /// order they were added.
-    // Cost: O(d), d = held-back candidates of every class.
-    fn install_deferred_multi_methods(&mut self, class_name: &str) {
-        if self.registry().deferred_multi_methods.is_empty() {
-            return;
-        }
-        let mut ready = Vec::new();
-        self.registry_mut().deferred_multi_methods.retain(|(class, method, def)| {
-            if class == class_name {
-                ready.push((method.clone(), def.clone()));
-                false
-            } else {
-                true
-            }
-        });
-        let owner = Symbol::intern(class_name);
-        for (method, def) in ready {
-            self.registry_mut()
-                .push_user_method(owner, Symbol::intern(&method), def);
-        }
-    }
 
     /// `ClassHOW.is_composed`: true after a user class reaches its native
     /// compose step; built-in type objects are already composed by the
@@ -187,7 +140,7 @@ impl Interpreter {
             _ => return Ok(Value::FALSE),
         };
         let composed = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             registry.composed_classes.contains(&class_name)
                 || (!registry.classes.contains_key(&class_name)
                     && Self::is_builtin_type(&class_name))
@@ -215,7 +168,7 @@ impl Interpreter {
                 _ => return Ok(Value::NIL),
             };
             let mut changed = false;
-            if let Some(class_def) = self.registry_mut().classes.get_mut(&class_name)
+            if let Some(class_def) = self.types.registry_mut().classes.get_mut(&class_name)
                 && !class_def.parents.contains(&parent_name)
             {
                 // A class whose name shadows a catalog builtin starts with an
@@ -234,11 +187,11 @@ impl Interpreter {
                 // parent must invalidate that cache before recomputing it,
                 // otherwise the new parent is invisible to `^mro` and
                 // role checks on instances of the dynamic type.
-                if let Some(class_def) = self.registry_mut().classes.get_mut(&class_name) {
+                if let Some(class_def) = self.types.registry_mut().classes.get_mut(&class_name) {
                     class_def.mro = [].into();
                 }
-                let mro = self.class_mro(&class_name);
-                if let Some(class_def) = self.registry_mut().classes.get_mut(&class_name) {
+                let mro = self.types.class_mro(&class_name);
+                if let Some(class_def) = self.types.registry_mut().classes.get_mut(&class_name) {
                     class_def.mro = mro;
                 }
                 self.caches.native_ctor_plan_cache.clear();
@@ -304,7 +257,7 @@ impl Interpreter {
                         });
                 let sigil = attr_name_raw.chars().next().unwrap_or('$');
                 // Add the attribute to the class definition
-                if let Some(class_def) = self.registry_mut().classes.get_mut(&class_name) {
+                if let Some(class_def) = self.types.registry_mut().classes.get_mut(&class_name) {
                     class_def.attributes.push(ClassAttributeDef {
                         name: bare_name.clone(),
                         is_public: has_accessor,
@@ -328,7 +281,7 @@ impl Interpreter {
                     }
                 }
                 if attr_is_mixin {
-                    self.registry_mut()
+                    self.types.registry_mut()
                         .class_attribute_trait_objects
                         .insert((class_name.clone(), bare_name), args[1].clone());
                 }
@@ -350,7 +303,7 @@ impl Interpreter {
             let local_only = args[1..].iter().any(
                 |a| matches!(a.view(), ValueView::Pair(k, v) if k == "local" && v.truthy()),
             );
-            if let Some(candidate) = self.role_candidate_receiver(&args[0], &owner_class) {
+            if let Some(candidate) = self.types.role_candidate_receiver(&args[0], &owner_class) {
                 return Ok(Value::array(
                     self.role_candidate_own_attribute_objects(&owner_class, candidate),
                 ));
@@ -358,7 +311,7 @@ impl Interpreter {
             // A mixin type object with its own class (`Class.^mixin(R)`) lists
             // the role attributes through that class; any other mixin through
             // the roles it carries.
-            let mut values = if self.mixin_class_of_type_object(&args[0]).is_some() {
+            let mut values = if self.types.mixin_class_of_type_object(&args[0]).is_some() {
                 Vec::new()
             } else {
                 self.mixin_role_attribute_objects(&args[0], &owner_class)
@@ -430,12 +383,12 @@ impl Interpreter {
     fn pun_source_role(&self, obj: &Value) -> Option<String> {
         match obj.view() {
             ValueView::Instance { class_name, .. } => {
-                if let Some(role) = Self::plain_role_pun_source(class_name.as_str()) {
-                    return self.registry().roles.contains_key(role).then(|| role.to_string());
+                if let Some(role) = crate::runtime::role_plain_pun::plain_role_pun_source(class_name.as_str()) {
+                    return self.types.registry().roles.contains_key(role).then(|| role.to_string());
                 }
                 let name = class_name.resolve();
-                (self.registry().roles.contains_key(&name)
-                    && self.registry().classes.contains_key(&name))
+                (self.types.registry().roles.contains_key(&name)
+                    && self.types.registry().classes.contains_key(&name))
                 .then_some(name)
             }
             // A method called on a role type object (`R.m`) runs on the role's
@@ -445,12 +398,12 @@ impl Interpreter {
             // the same.
             ValueView::Package(name) => {
                 let name = name.as_str();
-                let role = Self::plain_role_pun_source(name).unwrap_or(name);
-                self.registry().roles.contains_key(role).then(|| role.to_string())
+                let role = crate::runtime::role_plain_pun::plain_role_pun_source(name).unwrap_or(name);
+                self.types.registry().roles.contains_key(role).then(|| role.to_string())
             }
             ValueView::Mixin(_, overrides) => overrides.keys().find_map(|key| {
                 let role = key.strip_prefix("__mutsu_role__")?;
-                self.registry().roles.contains_key(role).then(|| role.to_string())
+                self.types.registry().roles.contains_key(role).then(|| role.to_string())
             }),
             _ => None,
         }
@@ -474,6 +427,59 @@ impl Interpreter {
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_roles(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
         self.dispatch_classhow_roles(&args)
+    }
+
+
+}
+
+impl crate::runtime::type_state::TypeState {
+    // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
+    pub(crate) fn mop_add_fallback(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+            // ^add_fallback($type, &condition, &calculator): register a
+            // dynamic method fallback. When a method is not found on a value
+            // of this class, `&condition($obj, $name)` is checked; the first
+            // that returns True has `&calculator($obj, $name)` produce the
+            // method body, which is then invoked with the invocant.
+            let class_name = match args[0].view() {
+                ValueView::Package(name) => name.resolve(),
+                ValueView::Str(name) => name.to_string(),
+                _ => {
+                    return Err(RuntimeError::new(
+                        "add_fallback target must be a type object",
+                    ));
+                }
+            };
+            let condition = args[1].clone();
+            let calculator = args[2].clone();
+            crate::runtime::cow_table_mut(&mut self.method_fallbacks)
+                .entry(class_name)
+                .or_default()
+                .push((condition, calculator));
+            Ok(Value::NIL)
+    }
+
+    /// Install the candidates `^add_multi_method` held back for the composed
+    /// class `class_name` (see `Registry::deferred_multi_methods`), in the
+    /// order they were added.
+    // Cost: O(d), d = held-back candidates of every class.
+    fn install_deferred_multi_methods(&mut self, class_name: &str) {
+        if self.registry().deferred_multi_methods.is_empty() {
+            return;
+        }
+        let mut ready = Vec::new();
+        self.registry_mut().deferred_multi_methods.retain(|(class, method, def)| {
+            if class == class_name {
+                ready.push((method.clone(), def.clone()));
+                false
+            } else {
+                true
+            }
+        });
+        let owner = Symbol::intern(class_name);
+        for (method, def) in ready {
+            self.registry_mut()
+                .push_user_method(owner, Symbol::intern(&method), def);
+        }
     }
 
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.

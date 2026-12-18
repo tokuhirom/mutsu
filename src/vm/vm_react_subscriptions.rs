@@ -400,7 +400,7 @@ impl Interpreter {
             }
             if let Some(rx) = &sub.receiver {
                 rx.register_waker(&waker);
-                Self::bind_sub_close_flag(sub);
+                bind_sub_close_flag(sub);
             }
         }
         // Publish this loop's waker so sources wired up mid-loop (a nested
@@ -454,17 +454,6 @@ impl Interpreter {
             && matches!(items[1].view(), ValueView::Sub(_))
     }
 
-    /// Let `Tap.close` of this subscription's `whenever` close its receiver
-    /// queue, for a competing source (a connection's read Supply, #16092).
-    // Cost: O(1) expected.
-    fn bind_sub_close_flag(sub: &ReactSubscription) {
-        if let (Some(id), Some(rx)) = (sub.whenever_id, &sub.receiver)
-            && rx.is_exclusive()
-        {
-            crate::runtime::native_methods::bind_whenever_close_flag(id, rx.close_flag());
-        }
-    }
-
     /// Adopt any `whenever` subscription registered while the drive loop was
     /// running (a `whenever` inside another `whenever`'s body) and wire its
     /// source into this loop's waker. Returns `Ok(true)` when building the
@@ -509,7 +498,7 @@ impl Interpreter {
             }
             if let Some(rx) = &sub.receiver {
                 rx.register_waker(waker);
-                Self::bind_sub_close_flag(sub);
+                bind_sub_close_flag(sub);
             }
         }
         // Arm any `whenever <Promise>` markers this batch's nested `supply { }`
@@ -540,7 +529,7 @@ impl Interpreter {
             // `exit` inside a `whenever` body only latches the halt flag (the
             // VM unwinds the body); the drive loop has to stop on it too, or
             // it would park on the waker for events that no longer matter.
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break 'react_loop;
             }
             // A `whenever` nested inside another `whenever`'s body only
@@ -903,5 +892,16 @@ impl Interpreter {
 
         Self::run_react_close_callbacks(self, react_subs);
         Ok(())
+    }
+}
+
+/// Let `Tap.close` of this subscription's `whenever` close its receiver
+/// queue, for a competing source (a connection's read Supply, #16092).
+// Cost: O(1) expected.
+fn bind_sub_close_flag(sub: &ReactSubscription) {
+    if let (Some(id), Some(rx)) = (sub.whenever_id, &sub.receiver)
+        && rx.is_exclusive()
+    {
+        crate::runtime::native_methods::bind_whenever_close_flag(id, rx.close_flag());
     }
 }

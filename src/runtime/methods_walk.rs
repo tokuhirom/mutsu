@@ -62,7 +62,7 @@ impl Interpreter {
             _ => return Ok(None),
         };
         if mixin_role_names.is_empty()
-            && !self.registry().classes.contains_key(&receiver_class_name)
+            && !self.types.registry().classes.contains_key(&receiver_class_name)
         {
             // A built-in type (e.g. `Grammar`) has no user `class_def`, but WALK
             // must still find its native methods. Resolve the method name from a
@@ -159,7 +159,7 @@ impl Interpreter {
         let mut matched: Vec<(WalkKind, String)> = Vec::new();
         for (kind, owner) in &walk_targets {
             if self
-                .lookup_own_walk_method(kind, owner, &receiver_class_name, &method_name)
+                .types.lookup_own_walk_method(kind, owner, &receiver_class_name, &method_name)
                 .is_some()
             {
                 // `:include(&cb)` / `:omit(&cb)` filter by calling the callback
@@ -184,7 +184,7 @@ impl Interpreter {
                         }
                     }
                 }
-                candidates.push(Self::make_walk_candidate(owner, &method_name));
+                candidates.push(make_walk_candidate(owner, &method_name));
                 matched.push((kind.clone(), owner.clone()));
             }
         }
@@ -227,7 +227,7 @@ impl Interpreter {
         if !builtin_type_has_method(type_name, &method_name) {
             return None;
         }
-        let candidate = Self::make_walk_candidate(type_name, &method_name);
+        let candidate = make_walk_candidate(type_name, &method_name);
         Some(self.make_walk_list(
             vec![candidate],
             target.clone(),
@@ -237,36 +237,6 @@ impl Interpreter {
         ))
     }
 
-    /// Build a candidate closure that invokes `owner::method_name` on its first
-    /// argument, forwarding any additional arguments: `-> $inst, *@a { $inst.OWNER::name(|@a) }`.
-    fn make_walk_candidate(owner: &str, method_name: &str) -> Value {
-        let qualified =
-            Symbol::intern(crate::qualified::qualified_text(owner, method_name).as_str());
-        let body = vec![Stmt::Expr(Expr::MethodCall {
-            target: Box::new(Expr::Var("__walk_inst".to_string())),
-            name: qualified,
-            args: vec![Expr::Unary {
-                op: crate::token_kind::TokenKind::Pipe,
-                expr: Box::new(Expr::ArrayVar("__walk_args".to_string())), word: false,
-            }],
-            modifier: None,
-            quoted: false, sugar: false,
-        })];
-        let inst_param = walk_param("__walk_inst", false);
-        let slurpy_param = walk_param("@__walk_args", true);
-        Value::make_sub(
-            Symbol::intern(""),
-            // Each candidate behaves like the named method: `.name` returns the
-            // method name (e.g. `Grammar.WALK(:name<parse>)` → candidate `.name`
-            // is `parse`).
-            Symbol::intern(method_name),
-            vec!["__walk_inst".to_string(), "@__walk_args".to_string()],
-            vec![inst_param, slurpy_param],
-            body,
-            false,
-            Env::new(),
-        )
-    }
 
     /// Construct a `WalkList` instance. Stored as a built-in `WalkList` class
     /// instance so it can be both list-iterated (its candidate closures, for
@@ -423,7 +393,7 @@ impl Interpreter {
                 _ => continue,
             };
             let Some(method_def) =
-                self.lookup_own_walk_method(&kind, &owner, &receiver_class, &method_name)
+                self.types.lookup_own_walk_method(&kind, &owner, &receiver_class, &method_name)
             else {
                 continue;
             };
@@ -496,7 +466,7 @@ impl Interpreter {
             }
             // BFS over composed roles for this class.
             let initial: Vec<String> = self
-                .registry()
+                .types.registry()
                 .class_composed_roles
                 .get(cn)
                 .cloned()
@@ -511,7 +481,7 @@ impl Interpreter {
                     continue;
                 }
                 out.push((WalkKind::Role, base.clone()));
-                if let Some(parents) = self.registry().role_parents.get(&base) {
+                if let Some(parents) = self.types.registry().role_parents.get(&base) {
                     for p in parents {
                         let p_base = p
                             .split_once('[')
@@ -527,28 +497,7 @@ impl Interpreter {
         out
     }
 
-    /// Read-only variant of class_mro for use from non-mut helpers.
-    fn class_mro_readonly(&self, class_name: &str) -> Option<Vec<String>> {
-        self.registry()
-            .class_mro_cached(class_name)
-            .map(|mro| mro.iter().map(|s| s.resolve()).collect())
-    }
 
-    /// Direct (declared) parent classes of `class_name`, in declaration order,
-    /// restricted to user/builtin class definitions and excluding the implicit
-    /// `Any`/`Mu`/`Cool` roots (which never carry WALKable methods here).
-    fn walk_direct_parents(&self, class_name: &str) -> Vec<String> {
-        let registry = self.registry();
-        let Some(def) = registry.classes.get(class_name) else {
-            return Vec::new();
-        };
-        def.parents
-            .iter()
-            .filter(|p| !matches!(p.as_str(), "Any" | "Mu" | "Cool"))
-            .filter(|p| registry.classes.contains_key(p))
-            .cloned()
-            .collect()
-    }
 
     /// Compute the ordered list of class names to walk for the requested
     /// ordering. All walks dedup keeping the FIRST occurrence. `Any`/`Mu`/`Cool`
@@ -560,12 +509,12 @@ impl Interpreter {
         let exclude = |n: &str| matches!(n, "Any" | "Mu" | "Cool");
         match ordering {
             WalkOrder::Canonical => self
-                .class_mro_readonly(receiver)
+                .types.class_mro_readonly(receiver)
                 .unwrap_or_else(|| vec![receiver.to_string()])
                 .into_iter()
                 .filter(|n| !exclude(n))
                 .collect(),
-            WalkOrder::Super => self.walk_direct_parents(receiver),
+            WalkOrder::Super => self.types.walk_direct_parents(receiver),
             WalkOrder::Breadth => {
                 let mut out = Vec::new();
                 let mut seen = HashSet::new();
@@ -577,7 +526,7 @@ impl Interpreter {
                         continue;
                     }
                     out.push(c.clone());
-                    for p in self.walk_direct_parents(&c) {
+                    for p in self.types.walk_direct_parents(&c) {
                         queue.push_back(p);
                     }
                 }
@@ -607,7 +556,7 @@ impl Interpreter {
         if seen.insert(class_name.to_string()) {
             out.push(class_name.to_string());
         }
-        for p in self.walk_direct_parents(class_name) {
+        for p in self.types.walk_direct_parents(class_name) {
             self.walk_preorder(&p, out, seen);
         }
     }
@@ -616,7 +565,7 @@ impl Interpreter {
         if matches!(class_name, "Any" | "Mu" | "Cool") {
             return;
         }
-        for p in self.walk_direct_parents(class_name) {
+        for p in self.types.walk_direct_parents(class_name) {
             self.walk_postorder(&p, out, seen);
         }
         if seen.insert(class_name.to_string()) {
@@ -624,76 +573,37 @@ impl Interpreter {
         }
     }
 
-    /// Look up the "own" MethodDef for `method_name` on the given class or role.
-    /// "Own" means defined directly on that level (not inherited from a parent).
-    fn lookup_own_walk_method(
-        &self,
-        kind: &WalkKind,
-        owner: &str,
-        receiver_class: &str,
-        method_name: &str,
-    ) -> Option<MethodDef> {
-        match kind {
-            WalkKind::Class => {
-                // For the receiver's own class, "own" is any candidate stored
-                // on the class with role_origin == None.
-                let registry = self.registry();
-                let overloads = registry.user_method_overloads(owner, method_name)?;
-                if owner == receiver_class {
-                    overloads
-                        .iter()
-                        .find(|m| m.role_origin.is_none() && !m.is_private)
-                        .cloned()
-                } else {
-                    // Submethods are not inherited (often flagged `is_my` so normal
-                    // dispatch skips them on subclasses), but WALK explicitly visits
-                    // each level's OWN submethods, so they must not be filtered here.
-                    overloads
-                        .iter()
-                        .find(|m| {
-                            m.role_origin.is_none() && !m.is_private && (!m.is_my || m.is_submethod)
-                        })
-                        .cloned()
-                }
-            }
-            WalkKind::Role => {
-                // Only role SUBMETHODS are WALKed: regular role methods are
-                // composed into the consuming class's method table and are
-                // already visited via the class chain, so including them again
-                // as role candidates would duplicate them ("WALK doesn't use
-                // methods in roles"). Submethods are not composed, so look them
-                // up on the role's own method table.
-                if let Some(role_def) = self.registry().roles.get(owner)
-                    && let Some(overloads) = role_def.methods.get(method_name)
-                    && let Some(m) = overloads.iter().find(|m| !m.is_private && m.is_submethod)
-                {
-                    return Some(m.clone());
-                }
-                // Fall back to a submethod composed into the receiver's class
-                // table whose role origin matches this role.
-                let registry = self.registry();
-                let overloads = registry.user_method_overloads(receiver_class, method_name)?;
-                overloads
-                    .iter()
-                    .find(|m| {
-                        let from_role = m.original_role.as_deref().or(m.role_origin.as_deref());
-                        from_role == Some(owner) && !m.is_private && m.is_submethod
-                    })
-                    .cloned()
-            }
-            WalkKind::MixinRole => {
-                // A role mixed onto the receiver at runtime (`but`/`does`) is
-                // never composed into any class's method table -- unlike
-                // `WalkKind::Role` above, its own REGULAR methods (not just
-                // submethods) are only reachable through the role's own
-                // table, so any non-private "own" candidate counts.
-                let registry = self.registry();
-                let role_def = registry.roles.get(owner)?;
-                let overloads = role_def.methods.get(method_name)?;
-                overloads.iter().find(|m| !m.is_private).cloned()
-            }
-        }
-    }
+}
+
+/// Build a candidate closure that invokes `owner::method_name` on its first
+/// argument, forwarding any additional arguments: `-> $inst, *@a { $inst.OWNER::name(|@a) }`.
+fn make_walk_candidate(owner: &str, method_name: &str) -> Value {
+    let qualified =
+        Symbol::intern(crate::qualified::qualified_text(owner, method_name).as_str());
+    let body = vec![Stmt::Expr(Expr::MethodCall {
+        target: Box::new(Expr::Var("__walk_inst".to_string())),
+        name: qualified,
+        args: vec![Expr::Unary {
+            op: crate::token_kind::TokenKind::Pipe,
+            expr: Box::new(Expr::ArrayVar("__walk_args".to_string())), word: false,
+        }],
+        modifier: None,
+        quoted: false, sugar: false,
+    })];
+    let inst_param = walk_param("__walk_inst", false);
+    let slurpy_param = walk_param("@__walk_args", true);
+    Value::make_sub(
+        Symbol::intern(""),
+        // Each candidate behaves like the named method: `.name` returns the
+        // method name (e.g. `Grammar.WALK(:name<parse>)` → candidate `.name`
+        // is `parse`).
+        Symbol::intern(method_name),
+        vec!["__walk_inst".to_string(), "@__walk_args".to_string()],
+        vec![inst_param, slurpy_param],
+        body,
+        false,
+        Env::new(),
+    )
 }
 
 /// Whether a built-in type (one with no user `class_def`) responds to a method
@@ -789,5 +699,101 @@ impl crate::runtime::type_state::TypeState {
             base = recipe.base;
         }
         (base, roles)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Read-only variant of class_mro for use from non-mut helpers.
+    fn class_mro_readonly(&self, class_name: &str) -> Option<Vec<String>> {
+        self.registry()
+            .class_mro_cached(class_name)
+            .map(|mro| mro.iter().map(|s| s.resolve()).collect())
+    }
+
+    /// Direct (declared) parent classes of `class_name`, in declaration order,
+    /// restricted to user/builtin class definitions and excluding the implicit
+    /// `Any`/`Mu`/`Cool` roots (which never carry WALKable methods here).
+    fn walk_direct_parents(&self, class_name: &str) -> Vec<String> {
+        let registry = self.registry();
+        let Some(def) = registry.classes.get(class_name) else {
+            return Vec::new();
+        };
+        def.parents
+            .iter()
+            .filter(|p| !matches!(p.as_str(), "Any" | "Mu" | "Cool"))
+            .filter(|p| registry.classes.contains_key(p))
+            .cloned()
+            .collect()
+    }
+
+    /// Look up the "own" MethodDef for `method_name` on the given class or role.
+    /// "Own" means defined directly on that level (not inherited from a parent).
+    fn lookup_own_walk_method(
+        &self,
+        kind: &WalkKind,
+        owner: &str,
+        receiver_class: &str,
+        method_name: &str,
+    ) -> Option<MethodDef> {
+        match kind {
+            WalkKind::Class => {
+                // For the receiver's own class, "own" is any candidate stored
+                // on the class with role_origin == None.
+                let registry = self.registry();
+                let overloads = registry.user_method_overloads(owner, method_name)?;
+                if owner == receiver_class {
+                    overloads
+                        .iter()
+                        .find(|m| m.role_origin.is_none() && !m.is_private)
+                        .cloned()
+                } else {
+                    // Submethods are not inherited (often flagged `is_my` so normal
+                    // dispatch skips them on subclasses), but WALK explicitly visits
+                    // each level's OWN submethods, so they must not be filtered here.
+                    overloads
+                        .iter()
+                        .find(|m| {
+                            m.role_origin.is_none() && !m.is_private && (!m.is_my || m.is_submethod)
+                        })
+                        .cloned()
+                }
+            }
+            WalkKind::Role => {
+                // Only role SUBMETHODS are WALKed: regular role methods are
+                // composed into the consuming class's method table and are
+                // already visited via the class chain, so including them again
+                // as role candidates would duplicate them ("WALK doesn't use
+                // methods in roles"). Submethods are not composed, so look them
+                // up on the role's own method table.
+                if let Some(role_def) = self.registry().roles.get(owner)
+                    && let Some(overloads) = role_def.methods.get(method_name)
+                    && let Some(m) = overloads.iter().find(|m| !m.is_private && m.is_submethod)
+                {
+                    return Some(m.clone());
+                }
+                // Fall back to a submethod composed into the receiver's class
+                // table whose role origin matches this role.
+                let registry = self.registry();
+                let overloads = registry.user_method_overloads(receiver_class, method_name)?;
+                overloads
+                    .iter()
+                    .find(|m| {
+                        let from_role = m.original_role.as_deref().or(m.role_origin.as_deref());
+                        from_role == Some(owner) && !m.is_private && m.is_submethod
+                    })
+                    .cloned()
+            }
+            WalkKind::MixinRole => {
+                // A role mixed onto the receiver at runtime (`but`/`does`) is
+                // never composed into any class's method table -- unlike
+                // `WalkKind::Role` above, its own REGULAR methods (not just
+                // submethods) are only reachable through the role's own
+                // table, so any non-private "own" candidate counts.
+                let registry = self.registry();
+                let role_def = registry.roles.get(owner)?;
+                let overloads = role_def.methods.get(method_name)?;
+                overloads.iter().find(|m| !m.is_private).cloned()
+            }
+        }
     }
 }

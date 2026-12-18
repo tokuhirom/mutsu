@@ -73,7 +73,7 @@ impl Interpreter {
         if qualifier == "Range"
             && class_name != "Range"
             && built.is_range()
-            && self.class_mro(&class_name).iter().any(|c| *c == crate::sym!("Range"))
+            && self.types.class_mro(&class_name).iter().any(|c| *c == crate::sym!("Range"))
         {
             let mut attrs = HashMap::new();
             attrs.insert(
@@ -82,7 +82,7 @@ impl Interpreter {
             );
             return Some(Ok(Value::make_instance(Symbol::intern(&class_name), attrs)));
         }
-        let backing = self.native_scalar_backing_parent(&class_name)?;
+        let backing = self.types.native_scalar_backing_parent(&class_name)?;
         if backing != qualifier {
             return None;
         }
@@ -109,7 +109,7 @@ impl Interpreter {
         class_name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let ancestor = mro
             .iter()
             .map(|c| c.as_str())
@@ -211,24 +211,12 @@ impl Interpreter {
         // Only the `.VAR` call site itself yields the unfetched object.
         Some(match result {
             Ok(value) if on_var_object && value.is_proxy_var_object() => {
-                Ok(Self::proxy_container_of(value))
+                Ok(proxy_container_of(value))
             }
             other => other,
         })
     }
 
-    /// The Proxy `value` (a `.VAR` object) as the container it stands for: a
-    /// store into the variable it lands in FETCHes, and it is no longer the
-    /// read-only `.VAR` object.
-    // Cost: O(1).
-    fn proxy_container_of(value: Value) -> Value {
-        match value.into_proxy_parts() {
-            Some((fetcher, storer, subclass, _)) => {
-                Value::proxy_parts(fetcher, storer, subclass, false)
-            }
-            None => Value::NIL,
-        }
-    }
 
     pub(super) fn dispatch_private_method_on_non_instance(
         &mut self,
@@ -267,7 +255,7 @@ impl Interpreter {
         // (`augment class Str { also does R }`, whose `R` method calls
         // `self!priv`): found on the receiver's type like an instance's.
         let type_name = crate::runtime::utils::value_type_name(target).to_string();
-        if self.registry().classes.contains_key(type_name.as_str()) {
+        if self.types.registry().classes.contains_key(type_name.as_str()) {
             match self.resolve_private_method_any_owner(&type_name, private_rest, args) {
                 Ok(Some((owner, method_def))) => {
                     let caller_class = self.private_calling_package();
@@ -346,7 +334,7 @@ impl Interpreter {
         // materialize them (a role-only class `C does R` linearizes to `[C, R]`).
         // `Cool` is only reachable from Cool-derived types, so it must actually
         // appear in the MRO (matching Rakudo's "not inherited" rejection otherwise).
-        if qualifier == "Cool" && !self.class_mro(&cn).iter().any(|c| *c == crate::sym!("Cool")) {
+        if qualifier == "Cool" && !self.types.class_mro(&cn).iter().any(|c| *c == crate::sym!("Cool")) {
             return None;
         }
         if !matches!(
@@ -368,40 +356,6 @@ impl Interpreter {
         )
     }
 
-    /// Whether `qualifier` is a role reachable by composition from any type in
-    /// `mro`: composed directly, or through roles that those roles compose
-    /// (`role B does A` consumed by a class or punned/mixed into a value makes
-    /// `self.A::m()` valid). A parametric qualifier matches its `Base[..]` form.
-    // Cost: O(R), R = roles reachable from the MRO's types.
-    pub(super) fn qualifier_in_composed_roles<'a>(
-        &self,
-        mro: impl IntoIterator<Item = &'a str>,
-        qualifier: &str,
-    ) -> bool {
-        let names_qualifier = |r: &str| {
-            r == qualifier || r.starts_with(qualifier) && r[qualifier.len()..].starts_with('[')
-        };
-        let mut seen: Vec<String> = Vec::new();
-        let mut pending: Vec<String> = Vec::new();
-        for c in mro {
-            // A punned role instance has the role itself in its MRO.
-            pending.extend(self.registry().role_parents_of(c));
-            if let Some(roles) = self.registry().class_composed_roles.get(c) {
-                pending.extend(roles.iter().cloned());
-            }
-        }
-        while let Some(r) = pending.pop() {
-            if names_qualifier(&r) {
-                return true;
-            }
-            if seen.contains(&r) {
-                continue;
-            }
-            pending.extend(self.registry().role_parents_of(&r));
-            seen.push(r);
-        }
-        false
-    }
 
     /// A qualified method call (`Class::method`) on an instance, a value
     /// with a role mixed in, or anything else, tried in that order. `None`
@@ -449,10 +403,10 @@ impl Interpreter {
 
         // Check that the qualifier class/role is in the instance's MRO or composed roles
         let inst_cn_str = inst_class.resolve();
-        let inst_mro = self.class_mro(&inst_cn_str);
+        let inst_mro = self.types.class_mro(&inst_cn_str);
         let qualifier_found = |interp: &Self, q: &str| {
             inst_mro.iter().any(|c| c.as_str() == q)
-                || interp.qualifier_in_composed_roles(inst_mro.iter().map(|c| c.as_str()), q)
+                || interp.types.qualifier_in_composed_roles(inst_mro.iter().map(|c| c.as_str()), q)
         };
         // A short name the running package resolves (`self.Opt::m` in a
         // method of `unit module M`, the role `M::Opt`, #20509).
@@ -465,7 +419,7 @@ impl Interpreter {
         let qualifier: &str = &qualifier_owned;
         let in_mro = inst_mro.iter().any(|c| c.as_str() == qualifier);
         let in_composed_roles = if !in_mro {
-            self.qualifier_in_composed_roles(inst_mro.iter().map(|c| c.as_str()), qualifier)
+            self.types.qualifier_in_composed_roles(inst_mro.iter().map(|c| c.as_str()), qualifier)
         } else {
             false
         };
@@ -483,13 +437,13 @@ impl Interpreter {
         let ambiguity_base = self
             .types.method_class_stack_top()
             .filter(|o| {
-                self.registry().classes.contains_key(o) || self.registry().roles.contains_key(o)
+                self.types.registry().classes.contains_key(o) || self.types.registry().roles.contains_key(o)
             })
             .unwrap_or_else(|| inst_cn_str.clone());
-        if (in_composed_roles || self.registry().roles.contains_key(&ambiguity_base))
-            && self.registry().roles.contains_key(qualifier)
+        if (in_composed_roles || self.types.registry().roles.contains_key(&ambiguity_base))
+            && self.types.registry().roles.contains_key(qualifier)
             && self
-                .role_concretizations_at_nearest(&ambiguity_base, qualifier)
+                .types.role_concretizations_at_nearest(&ambiguity_base, qualifier)
                 .len()
                 > 1
         {
@@ -500,7 +454,7 @@ impl Interpreter {
         }
         // Read: look up the attribute in the qualifier class's attribute definitions
         if args.is_empty() {
-            let class_attrs = self.collect_class_attributes(qualifier);
+            let class_attrs = self.types.collect_class_attributes(qualifier);
             for attr in &class_attrs {
                 if attr.is_public && attr.name == actual_method {
                     // A `.wrap` on the accessor's Method object wraps the
@@ -508,7 +462,7 @@ impl Interpreter {
                     // lookup (#10344).
                     if let Some(owner) = self.attribute_accessor_owner(qualifier, actual_method)
                         && let Some(chain) =
-                            self.get_method_wrap_chain(owner.resolve().as_str(), actual_method, 0)
+                            self.types.get_method_wrap_chain(owner.resolve().as_str(), actual_method, 0)
                     {
                         return Some(self.dispatch_wrapped_attribute_accessor(
                             target.clone(),
@@ -541,7 +495,7 @@ impl Interpreter {
         // class as `receiver_class_name` binds the consumed `T` (`=Int`) from the
         // class's role-param bindings. The >1-concretization (ambiguous) case is
         // rejected above.
-        if self.registry().roles.contains_key(qualifier) {
+        if self.types.registry().roles.contains_key(qualifier) {
             // Pick the concretization of the qualifier role to dispatch to.
             // (1) Context-relative: when executing INSIDE a role method whose role
             //     FORWARDS the qualifier (`role R2[::T] does R1[::T]`), resolve
@@ -553,13 +507,13 @@ impl Interpreter {
                 let mut ctx = None;
                 if let Some(cur_role) = self.types.method_class_stack_top()
                     && cur_role != qualifier
-                    && self.registry().roles.contains_key(&cur_role)
-                    && let Some(parents) = self.registry().role_parents.get(&cur_role).cloned()
+                    && self.types.registry().roles.contains_key(&cur_role)
+                    && let Some(parents) = self.types.registry().role_parents.get(&cur_role).cloned()
                     && let Some(parent_spec) = parents.iter().find(|p| {
                         p.split_once('[').map(|(b, _)| b).unwrap_or(p.as_str()) == qualifier
                     })
                     && let Some(bindings) = self
-                        .registry()
+                        .types.registry()
                         .class_role_param_bindings
                         .get(&cur_role)
                         .cloned()
@@ -584,11 +538,11 @@ impl Interpreter {
                     let res_base = self
                         .types.method_class_stack_top()
                         .filter(|o| {
-                            self.registry().classes.contains_key(o)
-                                || self.registry().roles.contains_key(o)
+                            self.types.registry().classes.contains_key(o)
+                                || self.types.registry().roles.contains_key(o)
                         })
                         .unwrap_or_else(|| inst_cn_str.clone());
-                    let concs = self.role_concretizations_at_nearest(&res_base, qualifier);
+                    let concs = self.types.role_concretizations_at_nearest(&res_base, qualifier);
                     if concs.len() == 1 {
                         concs.into_iter().next()
                     } else {
@@ -623,14 +577,14 @@ impl Interpreter {
                             // them under `qualifier` overrides the collided class
                             // bindings. Save/restore to avoid leaking.
                             let saved = self
-                                .registry()
+                                .types.registry()
                                 .class_role_param_bindings
                                 .get(qualifier)
                                 .cloned();
                             {
                                 let bindings: rustc_hash::FxHashMap<String, Value> =
                                     tparams.iter().cloned().zip(tvals.iter().cloned()).collect();
-                                self.registry_mut()
+                                self.types.registry_mut()
                                     .class_role_param_bindings
                                     .insert(qualifier.to_string(), bindings);
                             }
@@ -645,12 +599,12 @@ impl Interpreter {
                             );
                             match saved {
                                 Some(b) => {
-                                    self.registry_mut()
+                                    self.types.registry_mut()
                                         .class_role_param_bindings
                                         .insert(qualifier.to_string(), b);
                                 }
                                 None => {
-                                    self.registry_mut()
+                                    self.types.registry_mut()
                                         .class_role_param_bindings
                                         .remove(qualifier);
                                 }
@@ -672,7 +626,7 @@ impl Interpreter {
         // the source.  The synthesized class owns the default bindings, so
         // seed the role lexicals for this direct qualified-resolution path as
         // well.  Keep the overlay scoped to resolution and execution.
-        let saved_role_default_env = if self.registry().roles.contains_key(qualifier) {
+        let saved_role_default_env = if self.types.registry().roles.contains_key(qualifier) {
             let defaults = match self.role_default_type_param_bindings(qualifier) {
                 Ok(defaults) => defaults,
                 Err(err) => return Some(Err(err)),
@@ -695,7 +649,7 @@ impl Interpreter {
         // overriding `new`; only a user-defined constructor on the qualifier
         // should take the ordinary qualified-method path.
         let qualifier_has_user_new = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             registry.declares_user_new(qualifier)
         };
         let resolved =
@@ -777,9 +731,9 @@ impl Interpreter {
                     }
                     let mut call_args = vec![target.clone()];
                     call_args.extend(args);
-                    self.shift_arg_sources_for_wrap_invocant();
+                    self.dispatch.shift_arg_sources_for_wrap_invocant();
                     let result = self.call_sub_value(outermost, call_args);
-                    self.pop_method_samewith_context();
+                    self.dispatch.pop_method_samewith_context();
                     self.dispatch.method_dispatch_stack.pop();
                     return Some(result);
                 }
@@ -828,7 +782,7 @@ impl Interpreter {
         // Fallback: find a method with matching role_origin in the instance's class.
         // Hoist clone to a `let` so the guard drops before re-entry (&mut self).
         let overloads = self
-            .registry()
+            .types.registry()
             .user_method_overloads(&inst_cn_str, actual_method);
         if let Some(overloads) = overloads {
             for def in overloads {
@@ -859,8 +813,8 @@ impl Interpreter {
             }
         }
         // Also check the role definition directly
-        let role_lookup = self.registry().roles.get(qualifier).cloned().or_else(|| {
-            self.registry()
+        let role_lookup = self.types.registry().roles.get(qualifier).cloned().or_else(|| {
+            self.types.registry()
                 .roles
                 .iter()
                 .find(|(name, _)| {
@@ -905,7 +859,7 @@ impl Interpreter {
         // above guarantees the receiver really inherits from the metamodel
         // class, and an overriding user method does not recurse (the qualified
         // spelling names the parent implementation on purpose).
-        if Self::is_metamodel_class_name(qualifier) && Self::is_classhow_method(actual_method) {
+        if crate::runtime::accessors_state::is_metamodel_class_name(qualifier) && crate::runtime::methods_native_bypass::is_classhow_method(actual_method) {
             return Some(self.dispatch_classhow_method(actual_method, args));
         }
 
@@ -1011,7 +965,7 @@ impl Interpreter {
         // plain instance of the qualifier and run the ordinary builtin
         // dispatch on it. No user method of that name exists on `qualifier`
         // (the lookups above found none), so this cannot re-enter an override.
-        if !self.registry().roles.contains_key(qualifier)
+        if !self.types.registry().roles.contains_key(qualifier)
             && !self.has_user_method(qualifier, actual_method)
         {
             // `self.DateTime::later(...)` etc.: the temporal methods build their
@@ -1028,112 +982,6 @@ impl Interpreter {
         None
     }
 
-    /// Find the distinct concretizations of parametric role `base_role` as composed by
-    /// the *nearest* consumer reachable from `class_name`. Resolution follows the
-    /// "immediate roles" model: a breadth-first walk over consumer nodes (the class,
-    /// then each role it composes, then those roles' composed roles, ...). The first
-    /// consumer node that directly composes `base_role` determines the result; its set
-    /// of distinct concretizations (e.g. `{"R1[Int]", "R1[Str]"}`) is returned. A second
-    /// concretization reached only through a deeper role does not contribute, so it does
-    /// not create ambiguity.
-    pub(crate) fn role_concretizations_at_nearest(
-        &self,
-        class_name: &str,
-        base_role: &str,
-    ) -> std::collections::BTreeSet<String> {
-        use std::collections::{BTreeSet, VecDeque};
-        let base_of = |full: &str| -> String {
-            full.split_once('[')
-                .map(|(b, _)| b.to_string())
-                .unwrap_or_else(|| full.to_string())
-        };
-        // The directly-composed roles of `node` (a class concretization, or a role
-        // concretization like `R2` / `R2[Num]`). Classes use their DIRECT `does`
-        // list (NOT the transitive `class_composed_roles` closure, which would
-        // surface a concretization reached only via another role). A role node
-        // resolves to its matching `RoleCandidateDef` BY ARITY — preferring the
-        // LAST-registered same-arity candidate, matching `resolve_role_candidate`'s
-        // "newest wins" so an out-of-scope same-named role from a sibling block
-        // does not shadow the current one — and returns THAT candidate's own
-        // parents with its type parameters substituted by the node's concrete args.
-        // (The by-name `role_parents` MERGES every same-named variant's parents,
-        // which falsely conflates a role group / cross-scope redeclarations.)
-        let direct_roles = |node: &str| -> Vec<String> {
-            if let Some(roles) = self.registry().class_direct_composed_roles.get(node) {
-                return roles.clone();
-            }
-            if let Some(roles) = self.registry().class_composed_roles.get(node) {
-                return roles.clone();
-            }
-            let base = base_of(node);
-            let args: Vec<String> = node
-                .split_once('[')
-                .map(|(_, rest)| {
-                    super::registration_class::parse_role_type_args(
-                        rest.strip_suffix(']').unwrap_or(rest),
-                    )
-                })
-                .unwrap_or_default();
-            if let Some(candidates) = self.registry().role_candidates.get(&base)
-                && let Some(cand) = candidates
-                    .iter()
-                    .rev()
-                    .find(|c| c.type_params.len() == args.len())
-                    .or_else(|| candidates.last())
-            {
-                return cand
-                    .parents
-                    .iter()
-                    .map(|p| {
-                        let mut s = p.clone();
-                        for (tp, arg) in cand.type_params.iter().zip(args.iter()) {
-                            s = s.replace(&format!("::{tp}"), arg);
-                        }
-                        s
-                    })
-                    .collect();
-            }
-            self.registry()
-                .role_parents
-                .get(&base)
-                .cloned()
-                .unwrap_or_default()
-        };
-        let mut queue: VecDeque<String> = VecDeque::new();
-        let mut seen: BTreeSet<String> = BTreeSet::new();
-        queue.push_back(class_name.to_string());
-        seen.insert(class_name.to_string());
-        while let Some(node) = queue.pop_front() {
-            let composed = direct_roles(&node);
-            let matches: BTreeSet<String> = composed
-                .iter()
-                .filter(|r| base_of(r) == base_role)
-                .cloned()
-                .collect();
-            if !matches.is_empty() {
-                // Nearest consumer found; ambiguity is decided by its own composition.
-                return matches;
-            }
-            // Descend, carrying the FULL concretization (not just the base) so a
-            // forwarded type parameter is substituted at the next level.
-            for r in composed {
-                if seen.insert(r.clone()) {
-                    queue.push_back(r);
-                }
-            }
-            // A class that does not itself compose the role inherits its parent
-            // classes' composed roles (`class C3 is C1` sees `C1`'s `R1[Int]`).
-            if let Some(class_def) = self.registry().classes.get(&node) {
-                for parent in &class_def.parents {
-                    let pbase = base_of(parent);
-                    if self.registry().classes.contains_key(&pbase) && seen.insert(parent.clone()) {
-                        queue.push_back(parent.clone());
-                    }
-                }
-            }
-        }
-        BTreeSet::new()
-    }
 
     /// Handle qualified method names on a runtime-mixed-in value (a `Mixin`):
     /// e.g. after `self does Foo2`, calls like `self.Foo::foo`, `self.Foo1::foo`,
@@ -1170,8 +1018,8 @@ impl Interpreter {
             None
         };
         let composed_on_inner = inner_class.as_deref().is_some_and(|cn| {
-            self.class_mro(cn).iter().any(|c| {
-                self.registry()
+            self.types.class_mro(cn).iter().any(|c| {
+                self.types.registry()
                     .class_composed_roles
                     .get(c.as_str())
                     .is_some_and(|roles| {
@@ -1186,7 +1034,7 @@ impl Interpreter {
             || mixins.contains_key(qualifier)
             || composed_on_inner;
         if role_applied
-            && let Some(role) = self.role_def_for_mixin_role(mixins, qualifier)
+            && let Some(role) = self.types.role_def_for_mixin_role(mixins, qualifier)
             && let Some(overloads) = role.methods.get(actual_method).cloned()
         {
             let mut role_param_bindings: Vec<(String, Value)> = mixins
@@ -1295,10 +1143,10 @@ impl Interpreter {
         } = inner.as_ref().view()
         {
             let inst_cn_str = inner_cn.resolve();
-            let inst_mro = self.class_mro(&inst_cn_str);
+            let inst_mro = self.types.class_mro(&inst_cn_str);
             let in_mro = inst_mro.iter().any(|c| c.as_str() == qualifier);
             let in_composed_roles = !in_mro
-                && self.qualifier_in_composed_roles(inst_mro.iter().map(|c| c.as_str()), qualifier);
+                && self.types.qualifier_in_composed_roles(inst_mro.iter().map(|c| c.as_str()), qualifier);
             if !in_mro && !in_composed_roles {
                 return Some(Err(RuntimeError::invalid_qualifier(
                     actual_method,
@@ -1317,7 +1165,7 @@ impl Interpreter {
                 && in_mro
                 && let ValueView::Instance { attributes, .. } = inner.as_ref().view()
                 && self
-                    .collect_class_attributes(qualifier)
+                    .types.collect_class_attributes(qualifier)
                     .iter()
                     .any(|attr| attr.is_public && attr.name == actual_method)
             {
@@ -1328,7 +1176,7 @@ impl Interpreter {
                     .unwrap_or(Value::NIL)));
             }
             let qualifier_has_user_new = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 registry.declares_user_new(qualifier)
             };
             let resolved =
@@ -1371,7 +1219,7 @@ impl Interpreter {
             // (`$type.HOW does R`): the native ClassHOW implementation, exactly
             // as for the unmixed instance. Falling through re-entered the
             // overriding method.
-            if Self::is_metamodel_class_name(qualifier) && Self::is_classhow_method(actual_method) {
+            if crate::runtime::accessors_state::is_metamodel_class_name(qualifier) && crate::runtime::methods_native_bypass::is_classhow_method(actual_method) {
                 return Some(self.dispatch_classhow_method(actual_method, args));
             }
             // Last resort: qualifier is a native builtin ancestor of the mixin's
@@ -1428,11 +1276,11 @@ impl Interpreter {
         if actual_method == "new"
             && let ValueView::Package(pkg) = target.view()
             && qualifier != pkg.as_str()
-            && !self.has_class(qualifier)
+            && !self.types.has_class(qualifier)
             // TODO: other core owners (`List`) once their subclasses
             // have a representation; `Date`/`DateTime` keep their own path.
             && matches!(qualifier, "Map" | "Hash" | "Pair")
-            && self.class_mro(pkg.as_str()).iter().any(|c| c.as_str() == qualifier)
+            && self.types.class_mro(pkg.as_str()).iter().any(|c| c.as_str() == qualifier)
         {
             return Some(self.dispatch_native_new(target.clone(), args));
         }
@@ -1448,10 +1296,10 @@ impl Interpreter {
             // type's MRO (or a composed role), using the same `class_mro` lookup
             // rather than `type_inherits` (which does not resolve the hierarchy the
             // same way for a bare type object).
-            let mro = self.class_mro(&pkg_name);
+            let mro = self.types.class_mro(&pkg_name);
             let in_mro = qualifier == pkg_name || mro.iter().any(|c| c.as_str() == qualifier);
             let in_composed_roles = !in_mro
-                && self.qualifier_in_composed_roles(mro.iter().map(|c| c.as_str()), qualifier);
+                && self.types.qualifier_in_composed_roles(mro.iter().map(|c| c.as_str()), qualifier);
             if !in_mro && !in_composed_roles {
                 return Some(Err(RuntimeError::invalid_qualifier(
                     actual_method,
@@ -1461,7 +1309,7 @@ impl Interpreter {
                 )));
             }
             let qualifier_has_user_new = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 registry.declares_user_new(qualifier)
             };
             let resolved =
@@ -1488,7 +1336,7 @@ impl Interpreter {
             // `self.Metamodel::SubsetHOW::new_type(...)` in a user HOW's own
             // `new_type`: the native metamethod that mints the type. Falling
             // through re-entered the overriding method forever (#16347).
-            if actual_method == "new_type" && Self::is_metamodel_class_name(qualifier) {
+            if actual_method == "new_type" && crate::runtime::accessors_state::is_metamodel_class_name(qualifier) {
                 return Some(self.metamodel_new_type(&pkg_name, &args));
             }
             // A qualified constructor call to a builtin ancestor with no user
@@ -1559,7 +1407,7 @@ impl Interpreter {
             .unwrap_or_else(|| crate::type_id::well_known_types().any.as_str());
         let type_matches = qualifier == type_name
             || chain.iter().any(|t| t.as_str() == qualifier)
-            || self.qualifier_in_composed_roles(chain.iter().map(|c| c.as_str()), qualifier);
+            || self.types.qualifier_in_composed_roles(chain.iter().map(|c| c.as_str()), qualifier);
         if type_matches {
             // `self.Hash::EXISTS-KEY(key)` from a role mixed into a Hash
             // (Memoize's thread-safe `Multi`): the qualifier names the value's
@@ -1694,5 +1542,162 @@ impl Interpreter {
         // A FETCH may answer the rebound lexical's binding cell; the method is
         // called on what the cell holds.
         Some(self.call_method_with_values(fetched.deref_container(), method, args))
+    }
+}
+
+/// The Proxy `value` (a `.VAR` object) as the container it stands for: a
+/// store into the variable it lands in FETCHes, and it is no longer the
+/// read-only `.VAR` object.
+// Cost: O(1).
+fn proxy_container_of(value: Value) -> Value {
+    match value.into_proxy_parts() {
+        Some((fetcher, storer, subclass, _)) => {
+            Value::proxy_parts(fetcher, storer, subclass, false)
+        }
+        None => Value::NIL,
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `qualifier` is a role reachable by composition from any type in
+    /// `mro`: composed directly, or through roles that those roles compose
+    /// (`role B does A` consumed by a class or punned/mixed into a value makes
+    /// `self.A::m()` valid). A parametric qualifier matches its `Base[..]` form.
+    // Cost: O(R), R = roles reachable from the MRO's types.
+    pub(super) fn qualifier_in_composed_roles<'a>(
+        &self,
+        mro: impl IntoIterator<Item = &'a str>,
+        qualifier: &str,
+    ) -> bool {
+        let names_qualifier = |r: &str| {
+            r == qualifier || r.starts_with(qualifier) && r[qualifier.len()..].starts_with('[')
+        };
+        let mut seen: Vec<String> = Vec::new();
+        let mut pending: Vec<String> = Vec::new();
+        for c in mro {
+            // A punned role instance has the role itself in its MRO.
+            pending.extend(self.registry().role_parents_of(c));
+            if let Some(roles) = self.registry().class_composed_roles.get(c) {
+                pending.extend(roles.iter().cloned());
+            }
+        }
+        while let Some(r) = pending.pop() {
+            if names_qualifier(&r) {
+                return true;
+            }
+            if seen.contains(&r) {
+                continue;
+            }
+            pending.extend(self.registry().role_parents_of(&r));
+            seen.push(r);
+        }
+        false
+    }
+
+    /// Find the distinct concretizations of parametric role `base_role` as composed by
+    /// the *nearest* consumer reachable from `class_name`. Resolution follows the
+    /// "immediate roles" model: a breadth-first walk over consumer nodes (the class,
+    /// then each role it composes, then those roles' composed roles, ...). The first
+    /// consumer node that directly composes `base_role` determines the result; its set
+    /// of distinct concretizations (e.g. `{"R1[Int]", "R1[Str]"}`) is returned. A second
+    /// concretization reached only through a deeper role does not contribute, so it does
+    /// not create ambiguity.
+    pub(crate) fn role_concretizations_at_nearest(
+        &self,
+        class_name: &str,
+        base_role: &str,
+    ) -> std::collections::BTreeSet<String> {
+        use std::collections::{BTreeSet, VecDeque};
+        let base_of = |full: &str| -> String {
+            full.split_once('[')
+                .map(|(b, _)| b.to_string())
+                .unwrap_or_else(|| full.to_string())
+        };
+        // The directly-composed roles of `node` (a class concretization, or a role
+        // concretization like `R2` / `R2[Num]`). Classes use their DIRECT `does`
+        // list (NOT the transitive `class_composed_roles` closure, which would
+        // surface a concretization reached only via another role). A role node
+        // resolves to its matching `RoleCandidateDef` BY ARITY — preferring the
+        // LAST-registered same-arity candidate, matching `resolve_role_candidate`'s
+        // "newest wins" so an out-of-scope same-named role from a sibling block
+        // does not shadow the current one — and returns THAT candidate's own
+        // parents with its type parameters substituted by the node's concrete args.
+        // (The by-name `role_parents` MERGES every same-named variant's parents,
+        // which falsely conflates a role group / cross-scope redeclarations.)
+        let direct_roles = |node: &str| -> Vec<String> {
+            if let Some(roles) = self.registry().class_direct_composed_roles.get(node) {
+                return roles.clone();
+            }
+            if let Some(roles) = self.registry().class_composed_roles.get(node) {
+                return roles.clone();
+            }
+            let base = base_of(node);
+            let args: Vec<String> = node
+                .split_once('[')
+                .map(|(_, rest)| {
+                    super::registration_class::parse_role_type_args(
+                        rest.strip_suffix(']').unwrap_or(rest),
+                    )
+                })
+                .unwrap_or_default();
+            if let Some(candidates) = self.registry().role_candidates.get(&base)
+                && let Some(cand) = candidates
+                    .iter()
+                    .rev()
+                    .find(|c| c.type_params.len() == args.len())
+                    .or_else(|| candidates.last())
+            {
+                return cand
+                    .parents
+                    .iter()
+                    .map(|p| {
+                        let mut s = p.clone();
+                        for (tp, arg) in cand.type_params.iter().zip(args.iter()) {
+                            s = s.replace(&format!("::{tp}"), arg);
+                        }
+                        s
+                    })
+                    .collect();
+            }
+            self.registry()
+                .role_parents
+                .get(&base)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let mut queue: VecDeque<String> = VecDeque::new();
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        queue.push_back(class_name.to_string());
+        seen.insert(class_name.to_string());
+        while let Some(node) = queue.pop_front() {
+            let composed = direct_roles(&node);
+            let matches: BTreeSet<String> = composed
+                .iter()
+                .filter(|r| base_of(r) == base_role)
+                .cloned()
+                .collect();
+            if !matches.is_empty() {
+                // Nearest consumer found; ambiguity is decided by its own composition.
+                return matches;
+            }
+            // Descend, carrying the FULL concretization (not just the base) so a
+            // forwarded type parameter is substituted at the next level.
+            for r in composed {
+                if seen.insert(r.clone()) {
+                    queue.push_back(r);
+                }
+            }
+            // A class that does not itself compose the role inherits its parent
+            // classes' composed roles (`class C3 is C1` sees `C1`'s `R1[Int]`).
+            if let Some(class_def) = self.registry().classes.get(&node) {
+                for parent in &class_def.parents {
+                    let pbase = base_of(parent);
+                    if self.registry().classes.contains_key(&pbase) && seen.insert(parent.clone()) {
+                        queue.push_back(parent.clone());
+                    }
+                }
+            }
+        }
+        BTreeSet::new()
     }
 }

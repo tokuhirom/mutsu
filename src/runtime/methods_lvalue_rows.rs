@@ -65,11 +65,11 @@ impl Interpreter {
                     .collect(),
                 _ => vec![call.value.to_string_value().into_bytes()],
             };
-            self.io_handles()
+            self.io.io_handles()
                 .with_mut(id, |state| state.line_separators = new_seps);
             return Some(Ok(call.value.clone()));
         }
-        self.lvalue_user_handle_attr(call, "nl-in")
+        self.types.lvalue_user_handle_attr(call, "nl-in")
     }
 
     /// `nl-out = $str` on an open `IO::Handle`: the handle's line ending; on a
@@ -90,20 +90,223 @@ impl Interpreter {
         {
             let id = handle_id as usize;
             let new_nl_out = call.value.to_string_value();
-            self.io_handles()
+            self.io.io_handles()
                 .with_mut(id, |state| state.nl_out = new_nl_out);
             return Some(Ok(call.value.clone()));
         }
-        self.lvalue_user_handle_attr(call, "nl-out")
+        self.types.lvalue_user_handle_attr(call, "nl-out")
     }
 
     /// `encoding = $enc` on a user subclass of `IO::Handle` with no OS handle:
     /// the instance attribute the user I/O path reads.
     // Cost: O(1).
     pub(crate) fn lvalue_handle_encoding(&mut self, call: &LvalueCall<'_>) -> Answer {
-        self.lvalue_user_handle_attr(call, "encoding")
+        self.types.lvalue_user_handle_attr(call, "encoding")
     }
 
+
+    /// `chomp = $bool` on an open `IO::Handle`: the handle's line chomping,
+    /// mirrored into the instance attribute so `.open` inherits it. On a
+    /// pure-Raku subclass (`class Text::IO::String is IO::Handle`) with no
+    /// native handle, the inherited `$.chomp is rw` attribute itself, which the
+    /// reader in `methods_call_dispatch` answers from (default True).
+    // Cost: O(a) to rewrite the instance's attributes, a = attributes.
+    pub(crate) fn lvalue_handle_chomp(&mut self, call: &LvalueCall<'_>) -> Answer {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            id: inst_id,
+        } = call.target.view()
+        else {
+            return None;
+        };
+        if class_name == crate::sym!("IO::Handle")
+            && let Some(ValueView::Int(handle_id)) =
+                attributes.as_map().get("handle").map(Value::view)
+        {
+            let hid = handle_id as usize;
+            let new_chomp = call.value.truthy();
+            self.io.io_handles()
+                .with_mut(hid, |state| state.line_chomp = new_chomp);
+            let mut new_attrs = attributes.to_map();
+            new_attrs.insert("chomp".to_string(), Value::truth(new_chomp));
+            attributes.commit_attrs(new_attrs);
+            if let Some(var_name) = call.target_var {
+                self.env.insert_through(
+                    var_name.to_string(),
+                    Value::instance_sharing_cell(&attributes, class_name, inst_id),
+                );
+            }
+            return Some(Ok(call.value.clone()));
+        }
+        let cn = class_name.resolve();
+        if !call.args.is_empty()
+            || class_name == crate::sym!("IO::Handle")
+            || self.types.class_has_user_method(&cn, "chomp")
+            || !self
+                .types.class_mro(&cn)
+                .iter()
+                .any(|c| *c == crate::sym!("IO::Handle"))
+        {
+            return None;
+        }
+        let mut new_attrs = attributes.to_map();
+        new_attrs.insert("chomp".to_string(), call.value.clone());
+        attributes.commit_attrs(new_attrs);
+        if let Some(var_name) = call.target_var {
+            self.env.insert_through(
+                var_name.to_string(),
+                Value::instance_sharing_cell(&attributes, class_name, inst_id),
+            );
+        }
+        Some(Ok(call.value.clone()))
+    }
+
+    /// `@a.first(matcher) = $v`: re-run the match and write the element it
+    /// finds. No match leaves `Nil`, which is immutable (`X::Assignment::RO`).
+    // Cost: O(n) to find the element, n = elements, plus the matcher's calls.
+    pub(crate) fn lvalue_first(&mut self, call: &LvalueCall<'_>) -> Answer {
+        if is_lazy_tailed_array(call.target) {
+            return Some(self.lvalue_first_lazy(call));
+        }
+        let ValueView::Array(items, kind) = call.target.view() else {
+            return None;
+        };
+        let func = call.args.first().cloned();
+        Some((|| {
+            let Some((idx, _)) =
+                self.find_first_match_over_items(func, &items.to_vec(), false)?
+            else {
+                return Err(RuntimeError::assignment_ro_value(Value::NIL));
+            };
+            check_list_slot_writable(kind, &items[idx])?;
+            self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
+            Ok(call.value.clone())
+        })())
+    }
+
+    /// `@a.head = $v`: the first element.
+    // Cost: O(1) in place, O(n) when the array is rebuilt, n = elements.
+    pub(crate) fn lvalue_head(&mut self, call: &LvalueCall<'_>) -> Answer {
+        // A lazy Array's head is its first element once reified (#21183).
+        if is_lazy_tailed_array(call.target)
+            && let Err(err) = self.reify_array_to(call.target, 1)
+        {
+            return Some(Err(err));
+        }
+        self.lvalue_end_slot(call, |_| 0)
+    }
+
+    /// `@a.tail = $v`: the last element.
+    // Cost: as [`Self::lvalue_head`].
+    pub(crate) fn lvalue_tail(&mut self, call: &LvalueCall<'_>) -> Answer {
+        // A lazy Array has no end to write (rakudo: `Cannot tail a lazy list`).
+        if is_lazy_tailed_array(call.target) {
+            return Some(Err(RuntimeError::cannot_lazy_action("tail")));
+        }
+        self.lvalue_end_slot(call, |len| len - 1)
+    }
+
+    // Cost: as [`Self::lvalue_head`].
+    fn lvalue_end_slot(&mut self, call: &LvalueCall<'_>, index: fn(usize) -> usize) -> Answer {
+        let ValueView::Array(items, kind) = call.target.view() else {
+            return None;
+        };
+        if !call.args.is_empty() || items.is_empty() {
+            return None;
+        }
+        let idx = index(items.len());
+        if let Err(err) = check_list_slot_writable(kind, &items[idx]) {
+            return Some(Err(err));
+        }
+        self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
+        Some(Ok(call.value.clone()))
+    }
+
+
+    /// [`Self::lvalue_first`] on a lazy Array: reify one element at a time
+    /// until the matcher accepts one, then write it in the live array, as
+    /// `@l[i] = $v` does (#21183). No match ever is the infinite search
+    /// rakudo runs too.
+    // Cost: O(k) elements reified and tested, k = the match's index.
+    fn lvalue_first_lazy(&mut self, call: &LvalueCall<'_>) -> Result<Value, RuntimeError> {
+        let func = call.args.first().cloned();
+        let mut idx = 0;
+        loop {
+            self.reify_array_to(call.target, idx + 1)?;
+            let ValueView::Array(items, kind) = call.target.view() else {
+                return Err(RuntimeError::assignment_ro_value(Value::NIL));
+            };
+            let Some(item) = items.get(idx).cloned() else {
+                return Err(RuntimeError::assignment_ro_value(Value::NIL));
+            };
+            if self
+                .find_first_match_over_items(func.clone(), std::slice::from_ref(&item), false)?
+                .is_some()
+            {
+                check_list_slot_writable(kind, &item)?;
+                self.write_array_slot_lvalue(
+                    call.target_var,
+                    call.target,
+                    kind,
+                    idx,
+                    call.value.clone(),
+                );
+                return Ok(call.value.clone());
+            }
+            idx += 1;
+        }
+    }
+
+
+    /// `$s.substr-rw(...) = $v`.
+    // Cost: as `assign_substr_rw`.
+    pub(crate) fn lvalue_substr_rw(&mut self, call: &LvalueCall<'_>) -> Answer {
+        Some(self.assign_substr_rw(
+            call.target_var,
+            call.target.clone(),
+            call.args.to_vec(),
+            call.value.clone(),
+        ))
+    }
+
+    /// `$buf.subbuf-rw(...) = $v`.
+    // Cost: as `assign_subbuf_rw`.
+    pub(crate) fn lvalue_subbuf_rw(&mut self, call: &LvalueCall<'_>) -> Answer {
+        Some(self.assign_subbuf_rw(
+            call.target_var,
+            call.target.clone(),
+            call.args.to_vec(),
+            call.value.clone(),
+        ))
+    }
+}
+
+/// Whether `target` is an `Array` with a not-yet-reified lazy tail
+/// (`my @l = 1..*`).
+// Cost: O(1).
+fn is_lazy_tailed_array(target: &Value) -> bool {
+    target
+        .with_array_inplace(|data, _| data.is_lazy() && !data.lazy_tail_done())
+        .unwrap_or(false)
+}
+
+/// An element of an immutable `List` is writable only when it is a
+/// container (`(1, my $x)`); a bare value refuses the store, as rakudo's
+/// `Cannot modify an immutable Int (1)`. An `Array` element always is one.
+// Cost: O(1), plus the refused value's gist.
+fn check_list_slot_writable(
+    kind: crate::value::ArrayKind,
+    slot: &Value,
+) -> Result<(), RuntimeError> {
+    if crate::runtime::methods_mut_method_lvalue::array_kind_is_mutable(kind) || matches!(slot.view(), ValueView::ContainerRef(_)) {
+        Ok(())
+    } else {
+        Err(RuntimeError::assignment_ro_value(slot.clone()))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// `nl-in`/`nl-out`/`encoding` of a USER SUBCLASS of `IO::Handle` that
     /// overrides `READ`/`WRITE`/`EOF` and has no OS handle: store the value in
     /// the instance attribute through the shared cell, so the user I/O path
@@ -131,203 +334,5 @@ impl Interpreter {
         }
         attributes.insert(method.to_string(), call.value.clone());
         Some(Ok(call.value.clone()))
-    }
-
-    /// `chomp = $bool` on an open `IO::Handle`: the handle's line chomping,
-    /// mirrored into the instance attribute so `.open` inherits it. On a
-    /// pure-Raku subclass (`class Text::IO::String is IO::Handle`) with no
-    /// native handle, the inherited `$.chomp is rw` attribute itself, which the
-    /// reader in `methods_call_dispatch` answers from (default True).
-    // Cost: O(a) to rewrite the instance's attributes, a = attributes.
-    pub(crate) fn lvalue_handle_chomp(&mut self, call: &LvalueCall<'_>) -> Answer {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            id: inst_id,
-        } = call.target.view()
-        else {
-            return None;
-        };
-        if class_name == crate::sym!("IO::Handle")
-            && let Some(ValueView::Int(handle_id)) =
-                attributes.as_map().get("handle").map(Value::view)
-        {
-            let hid = handle_id as usize;
-            let new_chomp = call.value.truthy();
-            self.io_handles()
-                .with_mut(hid, |state| state.line_chomp = new_chomp);
-            let mut new_attrs = attributes.to_map();
-            new_attrs.insert("chomp".to_string(), Value::truth(new_chomp));
-            attributes.commit_attrs(new_attrs);
-            if let Some(var_name) = call.target_var {
-                self.env.insert_through(
-                    var_name.to_string(),
-                    Value::instance_sharing_cell(&attributes, class_name, inst_id),
-                );
-            }
-            return Some(Ok(call.value.clone()));
-        }
-        let cn = class_name.resolve();
-        if !call.args.is_empty()
-            || class_name == crate::sym!("IO::Handle")
-            || self.class_has_user_method(&cn, "chomp")
-            || !self
-                .class_mro(&cn)
-                .iter()
-                .any(|c| *c == crate::sym!("IO::Handle"))
-        {
-            return None;
-        }
-        let mut new_attrs = attributes.to_map();
-        new_attrs.insert("chomp".to_string(), call.value.clone());
-        attributes.commit_attrs(new_attrs);
-        if let Some(var_name) = call.target_var {
-            self.env.insert_through(
-                var_name.to_string(),
-                Value::instance_sharing_cell(&attributes, class_name, inst_id),
-            );
-        }
-        Some(Ok(call.value.clone()))
-    }
-
-    /// `@a.first(matcher) = $v`: re-run the match and write the element it
-    /// finds. No match leaves `Nil`, which is immutable (`X::Assignment::RO`).
-    // Cost: O(n) to find the element, n = elements, plus the matcher's calls.
-    pub(crate) fn lvalue_first(&mut self, call: &LvalueCall<'_>) -> Answer {
-        if Self::is_lazy_tailed_array(call.target) {
-            return Some(self.lvalue_first_lazy(call));
-        }
-        let ValueView::Array(items, kind) = call.target.view() else {
-            return None;
-        };
-        let func = call.args.first().cloned();
-        Some((|| {
-            let Some((idx, _)) =
-                self.find_first_match_over_items(func, &items.to_vec(), false)?
-            else {
-                return Err(RuntimeError::assignment_ro_value(Value::NIL));
-            };
-            Self::check_list_slot_writable(kind, &items[idx])?;
-            self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
-            Ok(call.value.clone())
-        })())
-    }
-
-    /// `@a.head = $v`: the first element.
-    // Cost: O(1) in place, O(n) when the array is rebuilt, n = elements.
-    pub(crate) fn lvalue_head(&mut self, call: &LvalueCall<'_>) -> Answer {
-        // A lazy Array's head is its first element once reified (#21183).
-        if Self::is_lazy_tailed_array(call.target)
-            && let Err(err) = self.reify_array_to(call.target, 1)
-        {
-            return Some(Err(err));
-        }
-        self.lvalue_end_slot(call, |_| 0)
-    }
-
-    /// `@a.tail = $v`: the last element.
-    // Cost: as [`Self::lvalue_head`].
-    pub(crate) fn lvalue_tail(&mut self, call: &LvalueCall<'_>) -> Answer {
-        // A lazy Array has no end to write (rakudo: `Cannot tail a lazy list`).
-        if Self::is_lazy_tailed_array(call.target) {
-            return Some(Err(RuntimeError::cannot_lazy_action("tail")));
-        }
-        self.lvalue_end_slot(call, |len| len - 1)
-    }
-
-    // Cost: as [`Self::lvalue_head`].
-    fn lvalue_end_slot(&mut self, call: &LvalueCall<'_>, index: fn(usize) -> usize) -> Answer {
-        let ValueView::Array(items, kind) = call.target.view() else {
-            return None;
-        };
-        if !call.args.is_empty() || items.is_empty() {
-            return None;
-        }
-        let idx = index(items.len());
-        if let Err(err) = Self::check_list_slot_writable(kind, &items[idx]) {
-            return Some(Err(err));
-        }
-        self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
-        Some(Ok(call.value.clone()))
-    }
-
-    /// Whether `target` is an `Array` with a not-yet-reified lazy tail
-    /// (`my @l = 1..*`).
-    // Cost: O(1).
-    fn is_lazy_tailed_array(target: &Value) -> bool {
-        target
-            .with_array_inplace(|data, _| data.is_lazy() && !data.lazy_tail_done())
-            .unwrap_or(false)
-    }
-
-    /// [`Self::lvalue_first`] on a lazy Array: reify one element at a time
-    /// until the matcher accepts one, then write it in the live array, as
-    /// `@l[i] = $v` does (#21183). No match ever is the infinite search
-    /// rakudo runs too.
-    // Cost: O(k) elements reified and tested, k = the match's index.
-    fn lvalue_first_lazy(&mut self, call: &LvalueCall<'_>) -> Result<Value, RuntimeError> {
-        let func = call.args.first().cloned();
-        let mut idx = 0;
-        loop {
-            self.reify_array_to(call.target, idx + 1)?;
-            let ValueView::Array(items, kind) = call.target.view() else {
-                return Err(RuntimeError::assignment_ro_value(Value::NIL));
-            };
-            let Some(item) = items.get(idx).cloned() else {
-                return Err(RuntimeError::assignment_ro_value(Value::NIL));
-            };
-            if self
-                .find_first_match_over_items(func.clone(), std::slice::from_ref(&item), false)?
-                .is_some()
-            {
-                Self::check_list_slot_writable(kind, &item)?;
-                self.write_array_slot_lvalue(
-                    call.target_var,
-                    call.target,
-                    kind,
-                    idx,
-                    call.value.clone(),
-                );
-                return Ok(call.value.clone());
-            }
-            idx += 1;
-        }
-    }
-
-    /// An element of an immutable `List` is writable only when it is a
-    /// container (`(1, my $x)`); a bare value refuses the store, as rakudo's
-    /// `Cannot modify an immutable Int (1)`. An `Array` element always is one.
-    // Cost: O(1), plus the refused value's gist.
-    fn check_list_slot_writable(
-        kind: crate::value::ArrayKind,
-        slot: &Value,
-    ) -> Result<(), RuntimeError> {
-        if Self::array_kind_is_mutable(kind) || matches!(slot.view(), ValueView::ContainerRef(_)) {
-            Ok(())
-        } else {
-            Err(RuntimeError::assignment_ro_value(slot.clone()))
-        }
-    }
-
-    /// `$s.substr-rw(...) = $v`.
-    // Cost: as `assign_substr_rw`.
-    pub(crate) fn lvalue_substr_rw(&mut self, call: &LvalueCall<'_>) -> Answer {
-        Some(self.assign_substr_rw(
-            call.target_var,
-            call.target.clone(),
-            call.args.to_vec(),
-            call.value.clone(),
-        ))
-    }
-
-    /// `$buf.subbuf-rw(...) = $v`.
-    // Cost: as `assign_subbuf_rw`.
-    pub(crate) fn lvalue_subbuf_rw(&mut self, call: &LvalueCall<'_>) -> Answer {
-        Some(self.assign_subbuf_rw(
-            call.target_var,
-            call.target.clone(),
-            call.args.to_vec(),
-            call.value.clone(),
-        ))
     }
 }

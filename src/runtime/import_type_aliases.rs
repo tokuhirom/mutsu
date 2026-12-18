@@ -54,50 +54,50 @@ impl Interpreter {
                 // and aliases it imported from dependencies. Copy only a
                 // type this module declared and exported.
                 exported.is_some_and(|types| types.exported.contains(*qualified))
-                    && Self::export_tags_admit(
-                        Self::type_export_tags(&exported_vars_r, module, short, qualified),
+                    && export_tags_admit(
+                        type_export_tags(&exported_vars_r, module, short, qualified),
                         tags,
                     )
             })
             .map(|(short, qualified)| (short.clone(), qualified.clone()))
             .collect()
     }
+}
 
-    /// The tags `qualified` (bare name `short`) was exported under, read from
-    /// the export table of `module`, of the package it was declared in, or of
-    /// `GLOBAL` (a `unit`-less file's declarations run there); `None` when no
-    /// table lists it.
-    // Cost: O(1) expected: three hash probes, two lookups each.
-    fn type_export_tags<'a>(
-        exported_vars: &'a HashMap<String, HashMap<String, HashSet<String>>>,
-        module: &str,
-        short: &str,
-        qualified: &str,
-    ) -> Option<&'a HashSet<String>> {
-        let declaring_package =
-            crate::qualified::split_qualified(crate::qualified::known_symbol(qualified))
-                .map(|(package, _)| package.as_str());
-        [Some(module), declaring_package, Some("GLOBAL")]
-            .into_iter()
-            .flatten()
-            .filter_map(|package| exported_vars.get(package))
-            .find_map(|names| names.get(short).or_else(|| names.get(qualified)))
-    }
+/// The tags `qualified` (bare name `short`) was exported under, read from
+/// the export table of `module`, of the package it was declared in, or of
+/// `GLOBAL` (a `unit`-less file's declarations run there); `None` when no
+/// table lists it.
+// Cost: O(1) expected: three hash probes, two lookups each.
+fn type_export_tags<'a>(
+    exported_vars: &'a HashMap<String, HashMap<String, HashSet<String>>>,
+    module: &str,
+    short: &str,
+    qualified: &str,
+) -> Option<&'a HashSet<String>> {
+    let declaring_package =
+        crate::qualified::split_qualified(crate::qualified::known_symbol(qualified))
+            .map(|(package, _)| package.as_str());
+    [Some(module), declaring_package, Some("GLOBAL")]
+        .into_iter()
+        .flatten()
+        .filter_map(|package| exported_vars.get(package))
+        .find_map(|names| names.get(short).or_else(|| names.get(qualified)))
+}
 
-    /// Whether an export declared under `declared` is imported by a `use`
-    /// with `tags`. Unknown tags (`None`) admit, so a type whose export
-    /// record this lookup cannot find keeps its alias.
-    // Cost: O(t), t = tags.
-    fn export_tags_admit(declared: Option<&HashSet<String>>, tags: &[String]) -> bool {
-        let Some(declared) = declared else {
-            return true;
-        };
-        declared.contains("MANDATORY")
-            || if tags.is_empty() {
-                declared.contains("DEFAULT")
-            } else {
-                tags.iter()
-                    .any(|tag| tag.eq_ignore_ascii_case("ALL") || declared.contains(tag.as_str()))
-            }
-    }
+/// Whether an export declared under `declared` is imported by a `use`
+/// with `tags`. Unknown tags (`None`) admit, so a type whose export
+/// record this lookup cannot find keeps its alias.
+// Cost: O(t), t = tags.
+fn export_tags_admit(declared: Option<&HashSet<String>>, tags: &[String]) -> bool {
+    let Some(declared) = declared else {
+        return true;
+    };
+    declared.contains("MANDATORY")
+        || if tags.is_empty() {
+            declared.contains("DEFAULT")
+        } else {
+            tags.iter()
+                .any(|tag| tag.eq_ignore_ascii_case("ALL") || declared.contains(tag.as_str()))
+        }
 }

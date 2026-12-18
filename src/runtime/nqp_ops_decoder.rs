@@ -8,7 +8,7 @@
 //! these ops.
 
 use super::stream_decoder_object::{self as decoder, InstanceSlots};
-use crate::runtime::{Interpreter, RuntimeError};
+use crate::runtime::RuntimeError;
 use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 
@@ -41,7 +41,7 @@ fn str_or_null(s: Option<String>) -> Value {
     s.map_or(Value::NIL, Value::str)
 }
 
-impl Interpreter {
+impl crate::runtime::type_state::TypeState {
     /// Try a stream-decoding `nqp::` op, then the serialization-context ops
     /// (`nqp_ops_sc.rs`, the end of the dispatch chain).
     pub(crate) fn call_nqp_op_decoder(

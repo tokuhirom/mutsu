@@ -175,7 +175,7 @@ impl Interpreter {
         // Every table here answers from the registry alone (class methods,
         // accessors, their MRO), never from the routine tables: keyed by the
         // registry's own generation, it survives a routine-table swap (#14812).
-        let generation = self.registry_decl_generation();
+        let generation = self.types.registry_decl_generation();
         let memo = &mut self.caches.user_method_probe_memo;
         if memo.generation != generation {
             memo.generation = generation;
@@ -198,7 +198,7 @@ impl Interpreter {
         // Record it only if resolving the answer wrote nothing to the registry
         // (a role pun, an MRO computed and cached, say): an answer computed
         // across a registry write is not an answer for either generation.
-        if self.registry_decl_generation() == generation {
+        if self.types.registry_decl_generation() == generation {
             T::table(&mut self.caches.user_method_probe_memo)
                 .insert((class, method), answer.clone());
         }
@@ -214,27 +214,27 @@ impl Interpreter {
         })
     }
 
-    /// [`Self::has_user_method_uncached`], memoized per `(class, method)`.
+    /// [`crate::runtime::type_state::TypeState::has_user_method_uncached`], memoized per `(class, method)`.
     // Cost: O(1) on a hit; a miss costs one MRO walk, O(d), d = MRO depth.
     pub(crate) fn has_user_method_memo(&mut self, class: Symbol, method: Symbol) -> bool {
         self.probe_memo::<HasUserMethod>(class, method, |this| {
-            this.has_user_method_uncached(class.as_str(), method)
+            this.types.has_user_method_uncached(class.as_str(), method)
         })
     }
 
-    /// [`Self::has_public_accessor`], memoized per `(class, method)`.
+    /// [`crate::runtime::type_state::TypeState::has_public_accessor`], memoized per `(class, method)`.
     // Cost: O(1) on a hit; a miss costs one MRO walk, O(d), d = MRO depth.
     pub(crate) fn has_public_accessor_memo(&mut self, class: Symbol, method: Symbol) -> bool {
         self.probe_memo::<HasPublicAccessor>(class, method, |this| {
-            this.has_public_accessor(class.as_str(), method.as_str())
+            this.types.has_public_accessor(class.as_str(), method.as_str())
         })
     }
 
-    /// [`Self::is_native_method_uncached`], memoized per `(class, method)`.
+    /// [`crate::runtime::type_state::TypeState::is_native_method_uncached`], memoized per `(class, method)`.
     // Cost: O(1) on a hit; a miss costs one MRO walk, O(d), d = MRO depth.
     pub(crate) fn is_native_method_memo(&mut self, class: Symbol, method: Symbol) -> bool {
         self.probe_memo::<IsNativeMethod>(class, method, |this| {
-            this.is_native_method_uncached(class.as_str(), method.as_str())
+            this.types.is_native_method_uncached(class.as_str(), method.as_str())
         })
     }
 
@@ -265,7 +265,7 @@ impl Interpreter {
         owner: &str,
         spec: &str,
     ) -> Option<(FastParamType, Symbol)> {
-        if Self::any_type_capture_seen() {
+        if crate::runtime::types::any_type_capture_seen() {
             return None;
         }
         let (owner_sym, spec_sym) = (probe_key(owner)?, probe_key(spec)?);
@@ -349,7 +349,7 @@ impl Interpreter {
         self.probe_memo::<AccessorWritePlain>(class, method, compute)
     }
 
-    /// [`Self::first_public_accessor_owner_uncached`], memoized per
+    /// [`crate::runtime::type_state::TypeState::first_public_accessor_owner_uncached`], memoized per
     /// `(class, method)`.
     // Cost: O(1) on a hit; a miss costs one MRO walk, O(d), d = MRO depth.
     pub(crate) fn first_public_accessor_owner(
@@ -358,10 +358,10 @@ impl Interpreter {
         method: Symbol,
     ) -> Option<Symbol> {
         let Some(class) = probe_key(class_name) else {
-            return self.first_public_accessor_owner_uncached(class_name, method);
+            return self.types.first_public_accessor_owner_uncached(class_name, method);
         };
         self.probe_memo::<PublicAccessorOwner>(class, method, |this| {
-            this.first_public_accessor_owner_uncached(class.as_str(), method)
+            this.types.first_public_accessor_owner_uncached(class.as_str(), method)
         })
     }
 
@@ -385,7 +385,7 @@ impl Interpreter {
         })
     }
 
-    /// [`Self::method_candidate_levels_uncached`], memoized per
+    /// [`crate::runtime::type_state::TypeState::method_candidate_levels_uncached`], memoized per
     /// `(class, method)`.
     // Cost: O(1) on a hit; a miss costs one MRO walk, O(d), d = MRO depth.
     pub(crate) fn method_candidate_levels(
@@ -394,13 +394,17 @@ impl Interpreter {
         method_name: &str,
     ) -> Arc<[u32]> {
         let (Some(class), Some(method)) = (probe_key(class_name), probe_key(method_name)) else {
-            return self.method_candidate_levels_uncached(class_name, method_name);
+            return self.types.method_candidate_levels_uncached(class_name, method_name);
         };
         self.probe_memo::<MethodCandidateLevels>(class, method, |this| {
-            this.method_candidate_levels_uncached(class.as_str(), method.as_str())
+            this.types.method_candidate_levels_uncached(class.as_str(), method.as_str())
         })
     }
 
+
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The indices into `class_name`'s MRO of the levels that declare
     /// `method_name` (the levels `resolve_method_with_owner_impl` reads a
     /// candidate list from), in MRO order. Registry-pure; memoized.

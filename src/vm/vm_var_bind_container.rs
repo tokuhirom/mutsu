@@ -1,23 +1,6 @@
 use super::*;
 
 impl Interpreter {
-    /// A QuantHash used as an `@` variable's container through an `is` trait.
-    // Cost: O(1), checking the current container tag.
-    pub(super) fn array_quanthash_type(name: &str, value: &Value) -> Option<&'static str> {
-        if !name.starts_with('@') {
-            return None;
-        }
-        value.with_deref(|value| match value.view() {
-            ValueView::Bag(_, true) => Some("BagHash"),
-            ValueView::Bag(_, false) => Some("Bag"),
-            ValueView::Set(_, true) => Some("SetHash"),
-            ValueView::Set(_, false) => Some("Set"),
-            ValueView::Mix(_, true) => Some("MixHash"),
-            ValueView::Mix(_, false) => Some("Mix"),
-            _ => None,
-        })
-    }
-
     /// Keep an explicit key parameter when using the container's declared type.
     // Cost: O(k), k = the declared type's name length.
     pub(super) fn array_quanthash_constraint(
@@ -25,9 +8,10 @@ impl Interpreter {
         name: &str,
         value: &Value,
     ) -> Option<std::borrow::Cow<'static, str>> {
-        let base = Self::array_quanthash_type(name, value)?;
+        let base = array_quanthash_type(name, value)?;
         Some(
-            self.container_type_metadata(&value.deref_container())
+            self.types
+                .container_type_metadata(&value.deref_container())
                 .and_then(|info| info.declared_type)
                 .filter(|ty| ty.split('[').next() == Some(base))
                 .map_or(std::borrow::Cow::Borrowed(base), std::borrow::Cow::Owned),
@@ -52,21 +36,6 @@ impl Interpreter {
         Ok(value.clone())
     }
 
-    /// The element (and, for a hash, key) type a `:=`-bound `@`/`%` container
-    /// carries, in the format [`Interpreter::set_var_type_constraint`] expects
-    /// (`"ValueType"` or `"ValueType{KeyType}"`), or `None` when it is untyped.
-    // Cost: O(1).
-    pub(crate) fn bound_container_constraint(&self, name: &str, value: &Value) -> Option<String> {
-        let info = self.container_type_metadata(value)?;
-        if info.value_type.is_empty() {
-            return None;
-        }
-        Some(match info.key_type {
-            Some(kt) if name.starts_with('%') => format!("{}{{{}}}", info.value_type, kt),
-            _ => info.value_type,
-        })
-    }
-
     /// A `:=` bind of an `@`/`%` variable reached BY NAME (`SetGlobal`: a
     /// closure or nested routine rebinding a captured free variable).
     ///
@@ -85,7 +54,7 @@ impl Interpreter {
             if !self.vardecl_context().get()
                 && self
                     .get_env_with_main_alias(name)
-                    .is_some_and(|current| Self::array_quanthash_type(name, &current).is_some())
+                    .is_some_and(|current| array_quanthash_type(name, &current).is_some())
             {
                 // The store already checked the container type. It is neither
                 // an element type nor something to replace on a rebind.
@@ -101,7 +70,7 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        let constraint = self.bound_container_constraint(name, value);
+        let constraint = self.types.bound_container_constraint(name, value);
         self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
         Ok(())
     }
@@ -126,10 +95,44 @@ impl Interpreter {
             && !name.contains('.')
             && !name.contains('!')
             && loan_env!(self, var_type_constraint_for(name, name_sym)).is_none()
-            && self.has_container_type_metadata(&val)
+            && self.types.has_container_type_metadata(&val)
         {
             return crate::runtime::Interpreter::clear_hash_type_metadata(val);
         }
         val
+    }
+}
+
+/// A QuantHash used as an `@` variable's container through an `is` trait.
+// Cost: O(1), checking the current container tag.
+pub(super) fn array_quanthash_type(name: &str, value: &Value) -> Option<&'static str> {
+    if !name.starts_with('@') {
+        return None;
+    }
+    value.with_deref(|value| match value.view() {
+        ValueView::Bag(_, true) => Some("BagHash"),
+        ValueView::Bag(_, false) => Some("Bag"),
+        ValueView::Set(_, true) => Some("SetHash"),
+        ValueView::Set(_, false) => Some("Set"),
+        ValueView::Mix(_, true) => Some("MixHash"),
+        ValueView::Mix(_, false) => Some("Mix"),
+        _ => None,
+    })
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The element (and, for a hash, key) type a `:=`-bound `@`/`%` container
+    /// carries, in the format [`Interpreter::set_var_type_constraint`] expects
+    /// (`"ValueType"` or `"ValueType{KeyType}"`), or `None` when it is untyped.
+    // Cost: O(1).
+    pub(crate) fn bound_container_constraint(&self, name: &str, value: &Value) -> Option<String> {
+        let info = self.container_type_metadata(value)?;
+        if info.value_type.is_empty() {
+            return None;
+        }
+        Some(match info.key_type {
+            Some(kt) if name.starts_with('%') => format!("{}{{{}}}", info.value_type, kt),
+            _ => info.value_type,
+        })
     }
 }

@@ -61,7 +61,7 @@ impl Interpreter {
         let chunk_mode = LoopItemSink::of(spec);
         let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
         let saved_topic_source = self.topic_state.topic_source_var.take();
-        let saved_topic_readonly = self.readonly_kind_sym(topic_sym);
+        let saved_topic_readonly = self.lexicals.readonly_kind_sym(topic_sym);
 
         // A multi-param loop binds through `$_`; the body's bind statements
         // must stay writable, so `$_` is not the read-only topic there.
@@ -78,7 +78,7 @@ impl Interpreter {
             && !name.starts_with('@')
             && !name.starts_with('%')
         {
-            self.mark_readonly_sym(sym);
+            self.lexicals.mark_readonly_sym(sym);
         }
 
         // `for $lazy -> $a, $b, $c` consumes `arity` elements per iteration and binds
@@ -175,9 +175,10 @@ impl Interpreter {
             };
             if topic_readonly_per_item {
                 if item.is_container_ref() {
-                    self.unmark_readonly_sym(topic_sym);
+                    self.lexicals.unmark_readonly_sym(topic_sym);
                 } else {
-                    self.mark_readonly_sym_with(topic_sym, crate::ast::ReadonlyKind::Immutable);
+                    self.lexicals
+                        .mark_readonly_sym_with(topic_sym, crate::ast::ReadonlyKind::Immutable);
                 }
             }
             if let Some(sym) = param_sym {
@@ -189,7 +190,7 @@ impl Interpreter {
             // The body of a multi-param loop starts with bind statements that assign
             // into the params, so they must not stay read-only from an outer scope.
             for mp_name in &spec.multi_param_names {
-                self.unmark_readonly(mp_name);
+                self.lexicals.unmark_readonly(mp_name);
                 let key = crate::runtime::sigilless_readonly_key(mp_name);
                 self.env_mut().insert_sym_noting(key, Value::FALSE);
             }
@@ -210,7 +211,10 @@ impl Interpreter {
                             if let Some(ref mut coll) = collected
                                 && self.stack.len() > stack_base
                             {
-                                Self::collect_loop_value(coll, self.stack.pop().unwrap());
+                                crate::vm::vm_control_ops::collect_loop_value(
+                                    coll,
+                                    self.stack.pop().unwrap(),
+                                );
                             }
                             // Drain any extra values pushed during this iteration.
                             self.stack.truncate(stack_base);
@@ -233,11 +237,17 @@ impl Interpreter {
                             if let Some(ref mut coll) = collected
                                 && let Some(v) = e.return_value
                             {
-                                Self::collect_loop_value(coll, v);
+                                crate::vm::vm_control_ops::collect_loop_value(coll, v);
                             }
                             break 'body_redo;
                         }
-                        Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
+                        Err(e)
+                            if e.is_redo()
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
+                        {
                             self.stack.truncate(stack_base);
                             if param_name.is_none() {
                                 self.set_loop_item(
@@ -259,14 +269,17 @@ impl Interpreter {
                             if e.is_leave
                                 && e.leave_callable_id().is_none()
                                 && e.leave_routine().is_none()
-                                && Self::label_matches(&e.label, &spec.label) =>
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
                         {
                             // `LABEL.leave($v)`: the leave value joins the
                             // collection (mirrors the eager path).
                             self.stack.truncate(stack_base);
                             if let Some(v) = e.return_value {
                                 if let Some(ref mut coll) = collected {
-                                    Self::collect_loop_value(coll, v);
+                                    crate::vm::vm_control_ops::collect_loop_value(coll, v);
                                 } else {
                                     self.set_loop_topic(topic_local, chunk_mode, v.clone());
                                     self.stack.push(v);
@@ -274,14 +287,32 @@ impl Interpreter {
                             }
                             break 'for_loop;
                         }
-                        Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
+                        Err(e)
+                            if e.is_last()
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
+                        {
                             self.stack.truncate(stack_base);
-                            Self::collect_loop_control_value(&mut collected, e.return_value);
+                            crate::vm::vm_control_ops::collect_loop_control_value(
+                                &mut collected,
+                                e.return_value,
+                            );
                             break 'for_loop;
                         }
-                        Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
+                        Err(e)
+                            if e.is_next()
+                                && crate::vm::vm_helpers_lazy::label_matches(
+                                    &e.label,
+                                    &spec.label,
+                                ) =>
+                        {
                             self.stack.truncate(stack_base);
-                            Self::collect_loop_control_value(&mut collected, e.return_value);
+                            crate::vm::vm_control_ops::collect_loop_control_value(
+                                &mut collected,
+                                e.return_value,
+                            );
                             break 'body_redo;
                         }
                         Err(e)
@@ -329,9 +360,9 @@ impl Interpreter {
                             if !spec.is_rw
                                 && let Some(sym) = param_sym
                             {
-                                self.unmark_readonly_sym(sym);
+                                self.lexicals.unmark_readonly_sym(sym);
                             }
-                            self.restore_topic_readonly(saved_topic_readonly);
+                            self.lexicals.restore_topic_readonly(saved_topic_readonly);
                             self.topic_state.topic_source_var = saved_topic_source;
                             self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                             if let Some(entry) = saved_param {
@@ -343,9 +374,9 @@ impl Interpreter {
                             if !spec.is_rw
                                 && let Some(sym) = param_sym
                             {
-                                self.unmark_readonly_sym(sym);
+                                self.lexicals.unmark_readonly_sym(sym);
                             }
-                            self.restore_topic_readonly(saved_topic_readonly);
+                            self.lexicals.restore_topic_readonly(saved_topic_readonly);
                             self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                             if let Some(entry) = saved_param {
                                 self.restore_saved_for_param(entry);
@@ -355,7 +386,7 @@ impl Interpreter {
                     }
                 }
             }
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
@@ -363,9 +394,9 @@ impl Interpreter {
         if !spec.is_rw
             && let Some(sym) = param_sym
         {
-            self.unmark_readonly_sym(sym);
+            self.lexicals.unmark_readonly_sym(sym);
         }
-        self.restore_topic_readonly(saved_topic_readonly);
+        self.lexicals.restore_topic_readonly(saved_topic_readonly);
         self.topic_state.topic_source_var = saved_topic_source;
         self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
         if let Some(entry) = saved_param {
@@ -487,7 +518,7 @@ impl Interpreter {
             if !spec.is_rw
                 && let Some(ref name) = param_name
             {
-                self.mark_readonly(name);
+                self.lexicals.mark_readonly(name);
             }
 
             'body_redo: loop {
@@ -506,7 +537,7 @@ impl Interpreter {
                             && self.stack.len() > stack_base
                         {
                             let val = self.stack.pop().unwrap();
-                            Self::collect_loop_value(coll, val);
+                            crate::vm::vm_control_ops::collect_loop_value(coll, val);
                         }
                         self.stack.truncate(stack_base);
                         break 'body_redo;
@@ -522,11 +553,14 @@ impl Interpreter {
                         if let Some(ref mut coll) = collected
                             && let Some(v) = e.return_value
                         {
-                            Self::collect_loop_value(coll, v);
+                            crate::vm::vm_control_ops::collect_loop_value(coll, v);
                         }
                         break 'body_redo;
                     }
-                    Err(e) if e.is_redo() && Self::label_matches(&e.label, &spec.label) => {
+                    Err(e)
+                        if e.is_redo()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
+                    {
                         self.stack.truncate(stack_base);
                         if param_name.is_none() {
                             self.set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())?;
@@ -539,28 +573,40 @@ impl Interpreter {
                         }
                         continue 'body_redo;
                     }
-                    Err(e) if e.is_last() && Self::label_matches(&e.label, &spec.label) => {
+                    Err(e)
+                        if e.is_last()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
+                    {
                         self.stack.truncate(stack_base);
-                        Self::collect_loop_control_value(&mut collected, e.return_value);
+                        crate::vm::vm_control_ops::collect_loop_control_value(
+                            &mut collected,
+                            e.return_value,
+                        );
                         break 'for_loop;
                     }
-                    Err(e) if e.is_next() && Self::label_matches(&e.label, &spec.label) => {
+                    Err(e)
+                        if e.is_next()
+                            && crate::vm::vm_helpers_lazy::label_matches(&e.label, &spec.label) =>
+                    {
                         self.stack.truncate(stack_base);
-                        Self::collect_loop_control_value(&mut collected, e.return_value);
+                        crate::vm::vm_control_ops::collect_loop_control_value(
+                            &mut collected,
+                            e.return_value,
+                        );
                         break 'body_redo;
                     }
                     Err(e) => {
                         if !spec.is_rw
                             && let Some(ref name) = param_name
                         {
-                            self.unmark_readonly(name);
+                            self.lexicals.unmark_readonly(name);
                         }
                         self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                         return Err(e);
                     }
                 }
             }
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
@@ -569,7 +615,7 @@ impl Interpreter {
         if !spec.is_rw
             && let Some(ref name) = param_name
         {
-            self.unmark_readonly(name);
+            self.lexicals.unmark_readonly(name);
         }
         self.topic_state.topic_source_var = saved_topic_source;
         self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
