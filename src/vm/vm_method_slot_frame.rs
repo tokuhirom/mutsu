@@ -890,7 +890,7 @@ impl Interpreter {
                     LocalInit::Invocant => base.clone(),
                     LocalInit::Class => class_val.clone(),
                     LocalInit::Role => role_context.map_or(Value::NIL, Value::package),
-                    LocalInit::Nil => Value::NIL,
+                    LocalInit::Nil | LocalInit::Declared => Value::NIL,
                     LocalInit::Topic => Value::package(crate::symbol::wk::any()),
                     // An attribute slot is never read from the slot in a slot
                     // frame: a scalar one is read from the receiver's cell
