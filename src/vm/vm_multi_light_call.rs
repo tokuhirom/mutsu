@@ -96,6 +96,15 @@ impl Interpreter {
                 }
             }
         };
+        // A winner resolved through a `{*}` proto stands only while that proto
+        // is the visible one: an inner scope's proto shadows it.
+        if let Some(proto) = &hit.proto
+            && !self
+                .resolve_proto_function_memoized(name)
+                .is_some_and(|current| Arc::ptr_eq(&current, proto))
+        {
+            return Ok(false);
+        }
         // A registry-resolved winner carries its own body (and nested-sub
         // table); it runs light only inside the caller's own compilation unit,
         // as `compile_and_call_function_def_named`'s light branch requires.
@@ -220,6 +229,7 @@ impl Interpreter {
                     key: *k,
                     fingerprint: cf.fingerprint,
                     body: None,
+                    proto: None,
                 },
             );
         self.caches.multi_light_cache.insert(
@@ -247,6 +257,7 @@ impl Interpreter {
         (name, name_sym): (&str, Symbol),
         args: &[Value],
         def: &Arc<crate::ast::FunctionDef>,
+        proto: Option<Arc<crate::ast::FunctionDef>>,
         site: &crate::runtime::CallSite,
     ) {
         if self.in_lvalue_assignment || self.module.operator_has_import_scope_sym(name_sym) {
@@ -297,6 +308,7 @@ impl Interpreter {
             key: def.name,
             fingerprint: cf.fingerprint,
             body: Some(cf),
+            proto,
         };
         self.caches.multi_light_cache.insert(
             generation,
