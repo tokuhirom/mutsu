@@ -514,7 +514,7 @@ pub(crate) fn language_version_value_of(lang_version: &str) -> Value {
 /// [`crate::runtime::Interpreter::set_raku_language_version`], whether or not this interpreter
 /// has read them yet: their attributes are one shared cell, so every
 /// holder sees the write.
-// Cost: O(1) attribute writes.
+// Cost: O(1) attribute reads, and writes only when the revision changes.
 pub(crate) fn set_shared_raku_language_version(lang_version: &str) {
     if lang_version.is_empty() || lang_version == "6" {
         return;
@@ -528,6 +528,11 @@ pub(crate) fn set_shared_raku_language_version(lang_version: &str) {
                 id,
             } = v.view()
         {
+            // Most units compile under the revision already recorded: an
+            // `EVAL` per call must not rebuild the attribute map (#22586).
+            if attributes.as_map().get("version") == Some(&new_version) {
+                continue;
+            }
             let mut new_attrs = attributes.to_map();
             new_attrs.insert("version".to_string(), new_version.clone());
             let _ = Value::write_back_sharing(&attributes, class_name, new_attrs, id);

@@ -1035,21 +1035,27 @@ impl Interpreter {
             declared.extend(bound.iter().cloned());
             self.persist_role_body_lexicals_except(cx.name, &declared, &bound);
             // A parametric composition re-declares the subs only when it has
-            // value parameters for them to close over; otherwise the
-            // declaration under the role's lexical package serves.
-            let value_params: Vec<(String, Value)> = role_param_values
+            // parameters for them to close over; otherwise the declaration
+            // under the role's lexical package serves. A type capture (`::T`)
+            // counts for the untraited subs: one typed with `T` is checked
+            // against this composition's `T`, not against whichever
+            // composition declared the role package's copy last (#22604). A
+            // traited sub (`is native`) keeps the role's one routine there.
+            let has_value_params = role_param_values
+                .keys()
+                .any(|name| !type_capture_names.contains(name));
+            let params: Vec<(String, Value)> = role_param_values
                 .iter()
-                .filter(|(name, _)| !type_capture_names.contains(*name))
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect();
-            if role_lexical_package.is_none() || !value_params.is_empty() {
+            if role_lexical_package.is_none() || !params.is_empty() {
                 self.register_role_body_subs_per_composer(
                     cx.name,
                     cx.class_body_plan,
-                    base_role_name,
-                    role,
+                    (base_role_name, role),
                     &declared,
-                    &value_params,
+                    &params,
+                    role_lexical_package.is_none() || has_value_params,
                 )?;
             }
             // The body is these names' whole scope: their authoritative copy is

@@ -1079,7 +1079,7 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
     let transitive_types: Vec<String> = SCOPES.with(|s| {
         s.borrow()
             .iter()
-            .flat_map(|scope| scope.user_types.iter().cloned())
+            .flat_map(|scope| scope.user_type_names().cloned())
             .filter(|name| name.contains("::"))
             .collect()
     });
