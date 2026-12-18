@@ -178,7 +178,7 @@ Slices 3 and 4 add `_classified` forms beside the existing functions. They do no
 
 ## Amendment 1 (2026-12-18): what slices 1–3 measured, and a revised close condition
 
-- **Status**: Proposed (2026-12-18)
+- **Status**: Accepted (2026-12-18)
 
 ### What the first slices showed
 
