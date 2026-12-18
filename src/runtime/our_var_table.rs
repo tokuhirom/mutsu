@@ -11,7 +11,7 @@
 //! No `&mut Value` into the table ever escapes its lock. The in-place
 //! mutation chokepoint (`env_root_descended_mut`) pins the stored value in the
 //! mutating thread's pin slot
-//! ([`Interpreter::our_var_pinned_root`](crate::runtime::Interpreter::our_var_pinned_root)) and mutates
+//! ([`LexicalState::our_var_pinned_root`](crate::runtime::lexical_state::LexicalState::our_var_pinned_root)) and mutates
 //! through the pin: a container (`Array`/`Hash` node, a `ContainerRef` cell)
 //! is shared by the table and the pin, so the mutation lands on the very node
 //! every thread reads, and the pin keeps it alive while another thread may
@@ -208,28 +208,12 @@ impl OurVarTable {
 }
 
 impl Interpreter {
-    /// Publish the `our`-scoped routine `key` (package-qualified) to every
-    /// thread.
-    // Cost: O(1) plus the table write (a copy of one shared shard).
-    pub(crate) fn publish_our_routine(&self, key: Symbol, def: Arc<crate::ast::FunctionDef>) {
-        if self
-            .lexicals.our_table()
-            .routines
-            .get(&key)
-            .is_some_and(|stored| Arc::ptr_eq(stored, &def))
-        {
-            return;
-        }
-        self.lexicals.our_vars.write(|table| {
-            table.routines.insert(key, def);
-        });
-    }
 
     /// The `our`-scoped routine `key` (package-qualified): this thread's own
     /// (`our_scoped_functions`) first, else the one another thread published.
     // Cost: O(1), two hash probes.
     pub(crate) fn our_scoped_routine(&self, key: Symbol) -> Option<Arc<crate::ast::FunctionDef>> {
-        if let Some(def) = self.routines().our_scoped_functions.get(&key) {
+        if let Some(def) = self.types.routines().our_scoped_functions.get(&key) {
             return Some(def.clone());
         }
         let table = self.lexicals.our_table();
@@ -252,7 +236,7 @@ impl Interpreter {
         if table.routines.is_empty() {
             return Vec::new();
         }
-        let local = self.routines();
+        let local = self.types.routines();
         // A deferred registration counts as seen: it registers here on the
         // first lookup of its name (ADR-21203).
         let unseen = |key: &Symbol| {
@@ -305,12 +289,50 @@ impl Interpreter {
         }
     }
 
+
+
+
+}
+
+/// Whether `value` is a container node whose in-place mutation is seen by
+/// every holder of the value (an `Array` or `Hash`).
+// Cost: O(1).
+fn is_shared_container(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Array(..) | ValueView::Hash(..))
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// This thread's snapshot of the `our` variable store.
+    // Cost: O(1), see `WorldCell::read`.
+    #[inline]
+    pub(crate) fn our_table(&self) -> std::cell::Ref<'_, OurVarTable> {
+        self.our_vars.read()
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Publish the `our`-scoped routine `key` (package-qualified) to every
+    /// thread.
+    // Cost: O(1) plus the table write (a copy of one shared shard).
+    pub(crate) fn publish_our_routine(&self, key: Symbol, def: Arc<crate::ast::FunctionDef>) {
+        if self.our_table()
+            .routines
+            .get(&key)
+            .is_some_and(|stored| Arc::ptr_eq(stored, &def))
+        {
+            return;
+        }
+        self.our_vars.write(|table| {
+            table.routines.insert(key, def);
+        });
+    }
+
     /// Record that the store key `key` is a sigil-less term (`true`) or a `$`
     /// scalar (`false`). See [`OurVarTable`]'s `term_keys` / `scalar_keys`.
     // Cost: O(1) when already recorded so; otherwise one table write.
     pub(crate) fn our_table_mark_term(&self, key: Symbol, term: bool) {
         {
-            let table = self.lexicals.our_table();
+            let table = self.our_table();
             let (is, is_other) = if term {
                 (table.is_term_key(key), table.is_scalar_key(key))
             } else {
@@ -320,7 +342,7 @@ impl Interpreter {
                 return;
             }
         }
-        self.lexicals
+        self
             .our_vars
             .write(|table| table.mark_term_or_scalar(key, term));
     }
@@ -339,7 +361,7 @@ impl Interpreter {
             return;
         }
         let sym = Symbol::intern(name);
-        if self.lexicals.our_table().is_term_key(sym) {
+        if self.our_table().is_term_key(sym) {
             return;
         }
         self.our_table_mark_term(sym, false);
@@ -355,11 +377,11 @@ impl Interpreter {
     /// through the root reaches the table too.
     // Cost: O(|key|); one table write for a value not yet in a container.
     pub(crate) fn our_var_pinned_root(&mut self, key: &str) -> Option<&mut Value> {
-        let stored = self.lexicals.our_table().get(key).cloned()?;
+        let stored = self.our_table().get(key).cloned()?;
         let stored = if stored.is_container_ref() || is_shared_container(&stored) {
             stored
         } else {
-            self.lexicals.our_vars.write(|table| {
+            self.our_vars.write(|table| {
                 let slot = table.vars.get_mut(key)?;
                 if !slot.is_container_ref() && !is_shared_container(slot) {
                     *slot = slot.clone().into_container_ref();
@@ -367,8 +389,8 @@ impl Interpreter {
                 Some(slot.clone())
             })?
         };
-        self.lexicals.our_var_pin = stored;
-        Some(&mut self.lexicals.our_var_pin)
+        self.our_var_pin = stored;
+        Some(&mut self.our_var_pin)
     }
 
     /// Store `replacement(old)` under `key` (as spelled) when the key exists,
@@ -380,35 +402,19 @@ impl Interpreter {
         replacement: impl FnOnce(&Value) -> Option<Value>,
     ) -> bool {
         let new_value = {
-            let table = self.lexicals.our_table();
+            let table = self.our_table();
             let Some(old) = table.get(key) else {
                 return false;
             };
             replacement(old)
         };
         if let Some(new_value) = new_value {
-            self.lexicals.our_vars.write(|table| {
+            self.our_vars.write(|table| {
                 if let Some(slot) = table.vars.get_mut(key) {
                     *slot = new_value;
                 }
             });
         }
         true
-    }
-}
-
-/// Whether `value` is a container node whose in-place mutation is seen by
-/// every holder of the value (an `Array` or `Hash`).
-// Cost: O(1).
-fn is_shared_container(value: &Value) -> bool {
-    matches!(value.view(), ValueView::Array(..) | ValueView::Hash(..))
-}
-
-impl crate::runtime::lexical_state::LexicalState {
-    /// This thread's snapshot of the `our` variable store.
-    // Cost: O(1), see `WorldCell::read`.
-    #[inline]
-    pub(crate) fn our_table(&self) -> std::cell::Ref<'_, OurVarTable> {
-        self.our_vars.read()
     }
 }

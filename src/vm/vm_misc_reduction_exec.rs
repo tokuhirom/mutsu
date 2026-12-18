@@ -78,7 +78,7 @@ impl Interpreter {
         let derefed_operand = list_value.deref_container();
         let operand_is_quanthash = runtime::is_quanthash_instance(&derefed_operand);
         let mut list = if matches!(list_value.view(), ValueView::Mixin(..))
-            && self.mixin_composes_method(&list_value, "iterator")
+            && self.types.mixin_composes_method(&list_value, "iterator")
         {
             // A role-punned Iterable stores its elements behind user code;
             // the pure value-to-list helper sees only the wrapper instance.

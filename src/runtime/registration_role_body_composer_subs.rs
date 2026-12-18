@@ -81,7 +81,7 @@ impl Interpreter {
             .into_iter()
             .filter(|(_, name)| {
                 !self
-                    .routines()
+                    .types.routines()
                     .functions
                     .contains_key(&crate::qualified::qualified(package, *name))
             })
@@ -118,8 +118,8 @@ impl Interpreter {
             return Ok(());
         }
         if shadowed {
-            self.registry_mut().role_composition_scopes.insert(scope);
-            self.share_role_body_statics_with_scope(class, scope.as_str(), declared);
+            self.types.registry_mut().role_composition_scopes.insert(scope);
+            self.lexicals.share_role_body_statics_with_scope(class, scope.as_str(), declared);
         }
         // A sub declaration also binds `&name` in the env, where the class's
         // own same-named sub is bound; that binding is put back afterwards.
@@ -180,7 +180,7 @@ impl Interpreter {
                 let key = Symbol::intern(
                     crate::qualified::qualified_text(package.as_str(), name).as_str(),
                 );
-                let def = self.routines().functions.get(&key).cloned();
+                let def = self.types.routines().functions.get(&key).cloned();
                 if let Some(def) = def {
                     std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
                         .insert(key, def);
@@ -202,6 +202,9 @@ impl Interpreter {
         result
     }
 
+}
+
+impl crate::runtime::lexical_state::LexicalState {
     /// Make the role body's lexicals that `class` holds as statics (`declared`)
     /// statics of the composition scope `scope` too, sharing the same cells: a
     /// role method or sub running in the scope reads and writes the body's
@@ -213,7 +216,7 @@ impl Interpreter {
         scope: &str,
         declared: &HashSet<String>,
     ) {
-        let shared: Vec<(String, Value)> = match self.lexicals.package_lexicals.read().get(class) {
+        let shared: Vec<(String, Value)> = match self.package_lexicals.read().get(class) {
             Some(statics) => declared
                 .iter()
                 .filter_map(|name| {
@@ -227,13 +230,13 @@ impl Interpreter {
         if shared.is_empty() {
             return;
         }
-        self.lexicals.class_body_static_names.write(|t| {
+        self.class_body_static_names.write(|t| {
     let marks = t.entry(scope.to_string()).or_default();
     for (name, _) in &shared {
         marks.insert(name.clone());
     }
 });
-        self.lexicals.package_lexicals_write(|table| {
+        self.package_lexicals_write(|table| {
             let store = table.entry(scope.to_string()).or_default();
             for (name, value) in shared {
                 store.insert(name, value);

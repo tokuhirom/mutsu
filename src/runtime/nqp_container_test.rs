@@ -192,7 +192,7 @@ impl Interpreter {
             "isrwcont" => {
                 is_container
                     && !self.private_attr_is_bound(name)
-                    && name.is_none_or(|n| n.starts_with(['!', '.']) || !self.is_readonly(n))
+                    && name.is_none_or(|n| n.starts_with(['!', '.']) || !self.lexicals.is_readonly(n))
             }
             "iscont_i" => native_kind(self) == Some('i'),
             "iscont_n" => native_kind(self) == Some('n'),

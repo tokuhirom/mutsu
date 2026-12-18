@@ -31,7 +31,7 @@ impl Interpreter {
         // Defaults are still filled below and BUILD runs afterward.
         let has_build = plan.has_build;
         let build_owned_attrs = if has_build {
-            let mro = self.mro_readonly(cn_resolved);
+            let mro = self.types.mro_readonly(cn_resolved);
             self.build_owning_attr_names(&mro)
         } else {
             Default::default()
@@ -47,7 +47,7 @@ impl Interpreter {
             // the plan; only an undeclared name asks the registry.
             let buildable = match key_idx {
                 Some(i) => plan.attr_buildable[i],
-                None => self.is_attribute_buildable(cn_resolved, key),
+                None => self.types.is_attribute_buildable(cn_resolved, key),
             };
             if !build_owned_attrs.contains(key.as_str()) && buildable {
                 let key_sym = key_idx.map(|i| plan.attr_syms[i]);

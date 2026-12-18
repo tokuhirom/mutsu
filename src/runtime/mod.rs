@@ -2716,7 +2716,7 @@ mod tests {
             .unwrap();
         assert_eq!(output, "42\n");
         let key = Symbol::intern("GLOBAL::compiled-adapter");
-        let registry = interp.routines();
+        let registry = interp.types.routines();
         let def = registry
             .functions
             .get(&key)
@@ -2732,7 +2732,7 @@ mod tests {
             .unwrap();
         assert_eq!(output, "42\n");
         let key = Symbol::intern("GLOBAL::normalized");
-        let registry = interp.routines();
+        let registry = interp.types.routines();
         let def = registry
             .functions
             .get(&key)
@@ -2758,7 +2758,7 @@ mod tests {
             .unwrap();
         assert_eq!(output, "42\n");
         let def = {
-            let registry = interp.routines();
+            let registry = interp.types.routines();
             let def = registry
                 .functions
                 .get(&Symbol::intern("GLOBAL::code-object-twice"))

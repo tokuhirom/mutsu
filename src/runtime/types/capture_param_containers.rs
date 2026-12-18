@@ -312,6 +312,9 @@ impl Interpreter {
         let region = self.locals.all_slots().get(base..self.locals.base())?;
         region.get(slot).filter(|v| v.is_container_ref()).cloned()
     }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
     /// `{*}` and `callsame` redispatch with the containers the call bound
     /// (ADR-19693 D1, "a redispatch keeps the containers"). The redispatch
     /// frame whose dispatch token is `token` (a proto body's, a method
@@ -331,7 +334,6 @@ impl Interpreter {
         cells: Vec<(usize, Value)>,
     ) {
         let frame_args = if let Some(frame) = self
-            .dispatch
             .proto_dispatch_stack
             .iter_mut()
             .rev()
@@ -339,7 +341,6 @@ impl Interpreter {
         {
             &mut frame.args
         } else if let Some(frame) = self
-            .dispatch
             .method_dispatch_stack
             .iter_mut()
             .rev()

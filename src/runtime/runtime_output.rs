@@ -21,51 +21,12 @@ fn canonicalize_warning_file(file: Option<String>) -> Option<String> {
 }
 
 impl Interpreter {
-    pub fn output(&self) -> String {
-        self.io.output_sink().output.clone()
-    }
 
-    /// Clear the output buffer and reset the output-emitted flag.
-    pub fn clear_output(&mut self) {
-        let mut sink = self.io.output_sink_mut();
-        sink.output.clear();
-        sink.output_emitted = false;
-    }
 
-    /// Take the output buffer, leaving it empty.
-    pub(crate) fn take_output(&mut self) -> String {
-        std::mem::take(&mut self.io.output_sink_mut().output)
-    }
 
-    /// Take the stderr buffer, leaving it empty.
-    pub(crate) fn take_stderr_output(&mut self) -> String {
-        std::mem::take(&mut self.io.output_sink_mut().stderr_output)
-    }
 
-    /// Returns true if any output was emitted since the last `clear_output`.
-    pub fn has_output_emitted(&self) -> bool {
-        self.io.output_sink().output_emitted
-    }
 
-    /// Write to the output buffer and also flush to real stdout.
-    pub(crate) fn emit_output(&mut self, text: &str) {
-        // A doubled marker is one literal U+10FFFD on the wire (ADR-17800).
-        let exposed = crate::grapheme_break::unescape_literal_marker(text);
-        let text: &str = &exposed;
-        let byte_count = text.len() as i64;
-        let table = self.io_handles();
-        if let Some(stdout_id) = table.std_id(IoHandleTarget::Stdout) {
-            table.with_mut(stdout_id, |state| state.bytes_written += byte_count);
-        }
-        // The Stdout `bytes_written` accounting above touches `io_handles`; the
-        // write decision + buffers live in `output_sink`.
-        self.io.output_sink_mut().emit(text);
-    }
 
-    /// Enable immediate flushing of output to stdout.
-    pub fn set_immediate_stdout(&mut self, val: bool) {
-        self.io.output_sink_mut().immediate_stdout = val;
-    }
 
     /// Forget the value the last run left for the REPL to display (its last
     /// statement's value, else the last topic set).
@@ -98,38 +59,7 @@ impl Interpreter {
         self.io.output_sink_mut().callback = callback;
     }
 
-    /// Drain the shared stdout/stderr buffers that thread clones (`start`
-    /// blocks, Promise callbacks) write into, emitting any pending text to this
-    /// interpreter's own sinks. Called on `await` (join) and at program exit so
-    /// fire-and-forget thread output is not lost. The Arc is cloned out so the
-    /// `output_sink` guard is dropped before `emit_output` re-borrows `self`.
-    pub(crate) fn drain_shared_thread_output(&mut self) {
-        let shared_out = self.io.output_sink().shared_thread_output.clone();
-        if let Some(shared) = shared_out {
-            let drained = std::mem::take(&mut *shared.lock().unwrap());
-            if !drained.is_empty() {
-                self.emit_output(&drained);
-            }
-        }
-        let shared_err = self.io.output_sink().shared_thread_stderr.clone();
-        if let Some(shared) = shared_err {
-            let drained = std::mem::take(&mut *shared.lock().unwrap());
-            if !drained.is_empty() {
-                let mut sink = self.io.output_sink_mut();
-                if !sink.hand_to_callback(&drained, true) {
-                    sink.stderr_output.push_str(&drained);
-                }
-            }
-        }
-    }
 
-    pub fn flush_stderr_buffer(&mut self) {
-        let stderr = std::mem::take(&mut self.io.output_sink_mut().stderr_output);
-        if !stderr.is_empty() {
-            eprint!("{}", stderr);
-            let _ = std::io::stderr().flush();
-        }
-    }
 
 
 
@@ -160,9 +90,6 @@ impl Interpreter {
         self.control.exit_status_locked = false;
     }
 
-    pub fn exit_code(&self) -> i64 {
-        self.control.exit_code
-    }
 
     /// Return the value of `%*ENV<RAKU_EXCEPTIONS_HANDLER>`, if set.
     /// This selects the format used to print uncaught exceptions (e.g. "JSON").
@@ -207,24 +134,7 @@ impl Interpreter {
         }
     }
 
-    /// Whether execution must unwind because the program is exiting: this
-    /// interpreter called `exit`, or (main program only) a worker thread's
-    /// `exit` is waiting to be adopted (ADR-11617).
-    // Cost: O(1), a field load plus, on the main program's interpreter, one
-    // relaxed atomic load.
-    #[inline]
-    pub(crate) fn is_halted(&self) -> bool {
-        self.control.halted
-            || (self.control.adopts_worker_exits && crate::exit_handover::requested())
-    }
 
-    /// True when the program asked to `exit` rather than running off its end.
-    /// rakudo's `exit` terminates the process immediately, without waiting for
-    /// outstanding non-`app_lifetime` `Thread`s — see
-    /// [`Self::join_outstanding_threads`].
-    pub fn exit_requested(&self) -> bool {
-        self.is_halted()
-    }
 
 
 
@@ -240,7 +150,7 @@ impl Interpreter {
         // threads' shared-variable writes and flush anything they buffered
         // (e.g. TAP lines from a thread spawned inside a subtest).
         self.sync_shared_vars_to_env();
-        self.drain_shared_thread_output();
+        self.io.drain_shared_thread_output();
     }
 
     /// Settle the `Thread`s still registered as the process ends: join the
@@ -253,9 +163,6 @@ impl Interpreter {
         crate::runtime::methods_collection_ops::settle_threads_at_exit();
     }
 
-    pub(crate) fn is_thread_clone(&self) -> bool {
-        self.io.output_sink().is_thread_clone
-    }
 
     /// Write a message to stderr, respecting nested mode.
     /// In nested mode the output is buffered for later inspection;
@@ -414,41 +321,51 @@ impl Interpreter {
 
 
 
-    /// How far `try_control_inline` may search `control_handlers` for a `warn`
-    /// raised right now: every handler, when nothing is suppressed, or only
-    /// those registered since the innermost active suppression began.
-    pub(crate) fn warn_control_handler_floor(&self) -> usize {
-        if self.io.warning_suppressed() {
-            self.io
-                .warn_suppression_boundaries
-                .last()
-                .copied()
-                .unwrap_or(0)
-        } else {
-            0
-        }
-    }
 
-    pub fn flush_all_handles(&mut self) {
-        for handle in self.io_handles().snapshot() {
-            let mut guard = io_handles::write(&handle);
-            let state = &mut *guard;
-            if state.closed {
-                continue;
-            }
-            if !state.out_buffer_pending.is_empty()
-                && let Some(file) = state.file.as_mut()
-            {
-                let _ = file.write_all(&state.out_buffer_pending);
-                let _ = file.flush();
-                state.out_buffer_pending.clear();
-            }
-        }
-    }
 }
 
 /// The embedding API keeps these on `Interpreter`; the state is the subsystems'.
 impl Interpreter {
+    /// See `IoState::output`.
+    pub fn output(&self) -> String {
+        self.io.output()
+    }
+
+    /// See `IoState::clear_output`.
+    pub fn clear_output(&mut self) {
+        self.io.clear_output()
+    }
+
+    /// See `IoState::has_output_emitted`.
+    pub fn has_output_emitted(&self) -> bool {
+        self.io.has_output_emitted()
+    }
+
+    /// See `IoState::set_immediate_stdout`.
+    pub fn set_immediate_stdout(&mut self, val: bool) {
+        self.io.set_immediate_stdout(val)
+    }
+
+    /// See `IoState::flush_stderr_buffer`.
+    pub fn flush_stderr_buffer(&mut self) {
+        self.io.flush_stderr_buffer()
+    }
+
+    /// See `IoState::flush_all_handles`.
+    pub fn flush_all_handles(&mut self) {
+        self.io.flush_all_handles()
+    }
+
+    /// See `ControlState::exit_code`.
+    pub fn exit_code(&self) -> i64 {
+        self.control.exit_code()
+    }
+
+    /// See `ControlState::exit_requested`.
+    pub fn exit_requested(&self) -> bool {
+        self.control.exit_requested()
+    }
+
     /// See `ControlState::set_uncaught_reporter`.
     pub fn set_uncaught_reporter(&mut self, reporter: super::UncaughtReporter) {
         self.control.set_uncaught_reporter(reporter);
@@ -563,5 +480,147 @@ impl crate::runtime::module_state::ModuleState {
     /// Check if MONKEY-TYPING pragma is active.
     pub(crate) fn monkey_typing_enabled(&self) -> bool {
         self.monkey_typing
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    pub(crate) fn output(&self) -> String {
+        self.output_sink().output.clone()
+    }
+
+    /// Clear the output buffer and reset the output-emitted flag.
+    pub(crate) fn clear_output(&mut self) {
+        let mut sink = self.output_sink_mut();
+        sink.output.clear();
+        sink.output_emitted = false;
+    }
+
+    /// Take the output buffer, leaving it empty.
+    pub(crate) fn take_output(&mut self) -> String {
+        std::mem::take(&mut self.output_sink_mut().output)
+    }
+
+    /// Take the stderr buffer, leaving it empty.
+    pub(crate) fn take_stderr_output(&mut self) -> String {
+        std::mem::take(&mut self.output_sink_mut().stderr_output)
+    }
+
+    /// Returns true if any output was emitted since the last `clear_output`.
+    pub(crate) fn has_output_emitted(&self) -> bool {
+        self.output_sink().output_emitted
+    }
+
+    /// Write to the output buffer and also flush to real stdout.
+    pub(crate) fn emit_output(&mut self, text: &str) {
+        // A doubled marker is one literal U+10FFFD on the wire (ADR-17800).
+        let exposed = crate::grapheme_break::unescape_literal_marker(text);
+        let text: &str = &exposed;
+        let byte_count = text.len() as i64;
+        let table = self.io_handles();
+        if let Some(stdout_id) = table.std_id(IoHandleTarget::Stdout) {
+            table.with_mut(stdout_id, |state| state.bytes_written += byte_count);
+        }
+        // The Stdout `bytes_written` accounting above touches `io_handles`; the
+        // write decision + buffers live in `output_sink`.
+        self.output_sink_mut().emit(text);
+    }
+
+    /// Enable immediate flushing of output to stdout.
+    pub(crate) fn set_immediate_stdout(&mut self, val: bool) {
+        self.output_sink_mut().immediate_stdout = val;
+    }
+
+    /// Drain the shared stdout/stderr buffers that thread clones (`start`
+    /// blocks, Promise callbacks) write into, emitting any pending text to this
+    /// interpreter's own sinks. Called on `await` (join) and at program exit so
+    /// fire-and-forget thread output is not lost. The Arc is cloned out so the
+    /// `output_sink` guard is dropped before `emit_output` re-borrows `self`.
+    pub(crate) fn drain_shared_thread_output(&mut self) {
+        let shared_out = self.output_sink().shared_thread_output.clone();
+        if let Some(shared) = shared_out {
+            let drained = std::mem::take(&mut *shared.lock().unwrap());
+            if !drained.is_empty() {
+                self.emit_output(&drained);
+            }
+        }
+        let shared_err = self.output_sink().shared_thread_stderr.clone();
+        if let Some(shared) = shared_err {
+            let drained = std::mem::take(&mut *shared.lock().unwrap());
+            if !drained.is_empty() {
+                let mut sink = self.output_sink_mut();
+                if !sink.hand_to_callback(&drained, true) {
+                    sink.stderr_output.push_str(&drained);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn flush_stderr_buffer(&mut self) {
+        let stderr = std::mem::take(&mut self.output_sink_mut().stderr_output);
+        if !stderr.is_empty() {
+            eprint!("{}", stderr);
+            let _ = std::io::stderr().flush();
+        }
+    }
+
+    pub(crate) fn is_thread_clone(&self) -> bool {
+        self.output_sink().is_thread_clone
+    }
+
+    /// How far `try_control_inline` may search `control_handlers` for a `warn`
+    /// raised right now: every handler, when nothing is suppressed, or only
+    /// those registered since the innermost active suppression began.
+    pub(crate) fn warn_control_handler_floor(&self) -> usize {
+        if self.warning_suppressed() {
+            self
+                .warn_suppression_boundaries
+                .last()
+                .copied()
+                .unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
+    pub(crate) fn flush_all_handles(&mut self) {
+        for handle in self.io_handles().snapshot() {
+            let mut guard = io_handles::write(&handle);
+            let state = &mut *guard;
+            if state.closed {
+                continue;
+            }
+            if !state.out_buffer_pending.is_empty()
+                && let Some(file) = state.file.as_mut()
+            {
+                let _ = file.write_all(&state.out_buffer_pending);
+                let _ = file.flush();
+                state.out_buffer_pending.clear();
+            }
+        }
+    }
+}
+
+impl crate::runtime::control_state::ControlState {
+    pub(crate) fn exit_code(&self) -> i64 {
+        self.exit_code
+    }
+
+    /// Whether execution must unwind because the program is exiting: this
+    /// interpreter called `exit`, or (main program only) a worker thread's
+    /// `exit` is waiting to be adopted (ADR-11617).
+    // Cost: O(1), a field load plus, on the main program's interpreter, one
+    // relaxed atomic load.
+    #[inline]
+    pub(crate) fn is_halted(&self) -> bool {
+        self.halted
+            || (self.adopts_worker_exits && crate::exit_handover::requested())
+    }
+
+    /// True when the program asked to `exit` rather than running off its end.
+    /// rakudo's `exit` terminates the process immediately, without waiting for
+    /// outstanding non-`app_lifetime` `Thread`s — see
+    /// [`crate::runtime::Interpreter::join_outstanding_threads`].
+    pub(crate) fn exit_requested(&self) -> bool {
+        self.is_halted()
     }
 }

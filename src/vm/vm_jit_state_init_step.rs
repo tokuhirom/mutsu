@@ -37,7 +37,7 @@ pub(super) unsafe extern "C" fn state_var_init_step(
                 if let Err(e) = r {
                     // A native array's `Nil` initializer element (#21189).
                     super::vm_jit_helpers::park_err(vm, e)
-                } else if vm.is_halted() {
+                } else if vm.control.is_halted() {
                     JIT_STATUS_HALT
                 } else {
                     JIT_STATUS_OK

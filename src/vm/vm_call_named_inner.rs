@@ -78,9 +78,9 @@ impl Interpreter {
         // A routine gets a fresh, writable `$_` — clear any readonly mark leaked
         // from the caller's topic (see vm_call_light.rs for the full rationale);
         // param binding below re-marks `_` for an explicit `$_` parameter.
-        let caller_topic_readonly = self.is_readonly("_");
+        let caller_topic_readonly = self.lexicals.is_readonly("_");
         if cf.code.is_routine {
-            self.unmark_readonly_topic();
+            self.lexicals.unmark_readonly_topic();
         }
         let return_spec = cf.return_type.clone();
 
@@ -378,7 +378,7 @@ impl Interpreter {
         // initialized one by name, which the seed above skipped).
         self.load_routine_state_locals(&cf.code, seeded_by_name);
 
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         // A routine body is its own topicalizer for a bare `when`/`default`: a
         // matching `when` sets the global `when_matched` flag, which must not
         // leak to an enclosing `given`/`with` body (see vm_call_light.rs for the
@@ -500,13 +500,13 @@ impl Interpreter {
                     break;
                 }
             }
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
         self.current_code = frame_caller_code;
         if task_frame {
-            self.leave_task_frame(&result);
+            self.async_state.leave_task_frame(&result);
         }
 
         // Restore the caller's `when_matched` — a bare `when` inside this

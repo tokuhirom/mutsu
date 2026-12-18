@@ -63,7 +63,7 @@ impl Interpreter {
         functions: &mut std::sync::Arc<crate::runtime::function_table::FunctionTable>,
         include_global_aliases: bool,
     ) {
-        let current = std::sync::Arc::clone(&self.routines().functions);
+        let current = std::sync::Arc::clone(&self.types.routines().functions);
         if current.has_pending() && functions.would_carry_pending_from(&current) {
             crate::runtime::cow_table_mut(functions).carry_pending_from(&current);
         }
@@ -73,7 +73,7 @@ impl Interpreter {
         }
         let tracked = &std::sync::Arc::clone(&*self.module.world.module_registered_functions.read());
         if self
-            .routines()
+            .types.routines()
             .module_functions_present
             .as_ref()
             .is_some_and(|(set, version)| {
@@ -96,7 +96,7 @@ impl Interpreter {
         // Built on first need only: a key is missing from `functions` just
         // after a scope that loaded a module exits, not on an ordinary one.
         let mut exported: Option<std::collections::HashSet<String>> = None;
-        let registry = self.routines();
+        let registry = self.types.routines();
         for key in self.module.world.module_registered_functions.read().iter() {
             if functions.materialized_contains(*key) {
                 continue;
@@ -173,7 +173,7 @@ impl Interpreter {
         before: &rustc_hash::FxHashMap<Symbol, std::sync::Arc<FunctionDef>>,
     ) {
         let new_keys: Vec<Symbol> = self
-            .routines()
+            .types.routines()
             .proto_functions
             .keys()
             .filter(|key| !before.contains_key(*key))
@@ -205,7 +205,7 @@ impl Interpreter {
         if self.module.world.module_registered_protos.read().is_empty() {
             return Vec::new();
         }
-        let registry = self.routines();
+        let registry = self.types.routines();
         self.module
             .world.module_registered_protos.read()
             .iter()

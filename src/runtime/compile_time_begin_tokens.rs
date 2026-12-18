@@ -8,7 +8,7 @@ use super::*;
 use crate::ast::Stmt;
 
 /// The rule-table entries of the tokens a run declares, as they were ahead
-/// of it, to put back with [`Interpreter::restore_begin_tokens`].
+/// of it, to put back with [`crate::runtime::type_state::TypeState::restore_begin_tokens`].
 pub(super) struct BeginTokensSnapshot(Vec<(Symbol, Option<Vec<std::sync::Arc<FunctionDef>>>)>);
 
 impl Interpreter {
@@ -70,7 +70,7 @@ impl Interpreter {
             .filter_map(|stmt| match stmt {
                 Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => {
                     let key = super::dispatch_key::qualified_intern(&package, &name.resolve());
-                    Some((key, self.routines().token_defs.get(&key).cloned()))
+                    Some((key, self.types.routines().token_defs.get(&key).cloned()))
                 }
                 _ => None,
             })
@@ -78,6 +78,9 @@ impl Interpreter {
         (!entries.is_empty()).then_some(BeginTokensSnapshot(entries))
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Put back the rule-table entries `snapshot` holds: what the run's
     /// `token` declarations registered is lexical to the `BEGIN`'s block and
     /// the scopes around it, and the unit does not see it. Only a
@@ -87,7 +90,7 @@ impl Interpreter {
     // k = the entries.
     pub(super) fn restore_begin_tokens(&mut self, snapshot: BeginTokensSnapshot) {
         {
-            let mut routines = self.types.routines_mut();
+            let mut routines = self.routines_mut();
             let token_defs = std::sync::Arc::make_mut(&mut routines.deref_mut_tables().token_defs);
             for (key, previous) in snapshot.0 {
                 match previous {

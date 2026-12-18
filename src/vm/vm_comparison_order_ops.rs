@@ -486,19 +486,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Whether `v` is an `is Range` instance (not a native `Range` variant —
-    /// callers check that separately). Used to decide whether `cmp` needs the
-    /// dispatch-based structural path in [`Self::instance_range_cmp`] at all.
-    /// `v` is descalarized first: a scalar-assigned range/instance
-    /// (`my $r = 3..6`) is itemized into a `Scalar` container to survive list
-    /// context, which is transparent to `cmp` the same way it is to method
-    /// dispatch.
-    fn is_range_mro_instance(&mut self, v: &Value) -> bool {
-        let v = v.descalarize();
-        matches!(v.view(), ValueView::Instance { class_name, .. }
-            if self.class_mro(&class_name.resolve()).iter().any(|s| *s == crate::sym!("Range")))
-    }
-
     /// `(min, max, excludes-min, excludes-max)` for a range-like value: a
     /// native `Range` variant is read directly (no dispatch); an `is Range`
     /// instance is read via `min`/`max`/`excludes-min`/`excludes-max` method
@@ -517,6 +504,7 @@ impl Interpreter {
             return Ok(None);
         };
         if !self
+            .types
             .class_mro(&class_name.resolve())
             .iter()
             .any(|s| *s == crate::sym!("Range"))
@@ -548,7 +536,7 @@ impl Interpreter {
         left: &Value,
         right: &Value,
     ) -> Result<Option<std::cmp::Ordering>, RuntimeError> {
-        if !self.is_range_mro_instance(left) && !self.is_range_mro_instance(right) {
+        if !self.types.is_range_mro_instance(left) && !self.types.is_range_mro_instance(right) {
             return Ok(None);
         }
         let l = self.range_parts_via_dispatch(left)?;
@@ -1012,4 +1000,19 @@ fn is_real_value(v: &Value) -> bool {
             | ValueView::FatRat(_, _)
             | ValueView::BigRat(_, _)
     )
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `v` is an `is Range` instance (not a native `Range` variant —
+    /// callers check that separately). Used to decide whether `cmp` needs the
+    /// dispatch-based structural path in [`crate::runtime::Interpreter::instance_range_cmp`] at all.
+    /// `v` is descalarized first: a scalar-assigned range/instance
+    /// (`my $r = 3..6`) is itemized into a `Scalar` container to survive list
+    /// context, which is transparent to `cmp` the same way it is to method
+    /// dispatch.
+    fn is_range_mro_instance(&mut self, v: &Value) -> bool {
+        let v = v.descalarize();
+        matches!(v.view(), ValueView::Instance { class_name, .. }
+            if self.class_mro(&class_name.resolve()).iter().any(|s| *s == crate::sym!("Range")))
+    }
 }

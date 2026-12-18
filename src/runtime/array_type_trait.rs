@@ -49,24 +49,10 @@ impl Interpreter {
             return Ok(());
         };
         let value = self.eval_decl_trait_arg(arg)?;
-        self.set_array_type(class_name, value);
+        self.types.set_array_type(class_name, value);
         Ok(())
     }
 
-    /// Keep a role's `is array_type(...)` argument unevaluated: it may name
-    /// the role's own type parameter, which only a composition binds.
-    // Cost: O(t), t = traits on the declaration.
-    pub(crate) fn record_role_array_type_trait(
-        &mut self,
-        role_name: &str,
-        traits: &[(String, Option<DeclTraitArg>)],
-    ) {
-        if let Some(arg) = array_type_arg(traits) {
-            self.registry_mut()
-                .role_array_type_args
-                .insert(role_name.to_string(), arg.clone());
-        }
-    }
 
     /// Apply the `is array_type(...)` of role `role_name`, composed with type
     /// arguments `arg_values` for its parameters `param_names`, to
@@ -79,11 +65,11 @@ impl Interpreter {
         param_names: &[String],
         arg_values: &[Value],
     ) -> Result<(), RuntimeError> {
-        if self.registry().array_types.contains_key(class_name) {
+        if self.types.registry().array_types.contains_key(class_name) {
             return Ok(());
         }
         if let Some(value) = self.role_array_type(role_name, param_names, arg_values)? {
-            self.set_array_type(class_name, value);
+            self.types.set_array_type(class_name, value);
         }
         Ok(())
     }
@@ -97,7 +83,7 @@ impl Interpreter {
         param_names: &[String],
         arg_values: &[Value],
     ) -> Result<Option<Value>, RuntimeError> {
-        let Some(arg) = self.registry().role_array_type_args.get(role_name).cloned() else {
+        let Some(arg) = self.types.registry().role_array_type_args.get(role_name).cloned() else {
             return Ok(None);
         };
         // `eval_decl_trait_arg_with_captured_env` only fills names the
@@ -144,12 +130,12 @@ impl Interpreter {
         // A composed mixin class records its array type under its registered
         // name, which a `^set_name` display rename does not change.
         if let ValueView::Package(name) = ty.view()
-            && let Some(value) = self.recorded_array_type(name.as_str())
+            && let Some(value) = self.types.recorded_array_type(name.as_str())
         {
             return Ok(Some(value));
         }
         let owner = self.mop_receiver_owner(ty);
-        Ok(self.recorded_array_type(&owner))
+        Ok(self.types.recorded_array_type(&owner))
     }
 
     /// The `.^array_type` that composing `applications` (role name and
@@ -164,7 +150,7 @@ impl Interpreter {
     ) -> Result<Option<Value>, RuntimeError> {
         for (role_name, args) in applications.iter().rev() {
             if !self
-                .registry()
+                .types.registry()
                 .role_array_type_args
                 .contains_key(role_name.as_str())
             {
@@ -193,13 +179,32 @@ impl Interpreter {
         mixin_class: &str,
         applications: &[(String, Vec<Value>)],
     ) -> Result<(), RuntimeError> {
-        if self.is_carray_repr_class(mixin_class)
-            && self.recorded_array_type(mixin_class).is_none()
+        if self.types.is_carray_repr_class(mixin_class)
+            && self.types.recorded_array_type(mixin_class).is_none()
             && let Some(elem) = self.role_applications_array_type(applications)?
         {
-            self.set_array_type(mixin_class, elem);
+            self.types.set_array_type(mixin_class, elem);
         }
         Ok(())
+    }
+
+
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Keep a role's `is array_type(...)` argument unevaluated: it may name
+    /// the role's own type parameter, which only a composition binds.
+    // Cost: O(t), t = traits on the declaration.
+    pub(crate) fn record_role_array_type_trait(
+        &mut self,
+        role_name: &str,
+        traits: &[(String, Option<DeclTraitArg>)],
+    ) {
+        if let Some(arg) = array_type_arg(traits) {
+            self.registry_mut()
+                .role_array_type_args
+                .insert(role_name.to_string(), arg.clone());
+        }
     }
 
     /// `.^set_array_type(T)`.

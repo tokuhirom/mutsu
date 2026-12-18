@@ -10,7 +10,7 @@
 
 use super::*;
 
-impl Interpreter {
+impl crate::runtime::lexical_state::LexicalState {
     /// Drop the statics a previous run of the class body `name` persisted for
     /// the names this body declares, so the running body reads its own
     /// declarations. A body that never ran before has nothing to drop, and
@@ -25,7 +25,6 @@ impl Interpreter {
             return;
         }
         let persisted = self
-            .lexicals
             .package_lexicals
             .read()
             .get(name)
@@ -37,7 +36,7 @@ impl Interpreter {
         if !persisted {
             return;
         }
-        self.lexicals.package_lexicals_write(|table| {
+        self.package_lexicals_write(|table| {
             if let Some(store) = table.get_mut(name) {
                 for static_name in declared_static_names {
                     static_name.with_str(|n| store.remove(n));

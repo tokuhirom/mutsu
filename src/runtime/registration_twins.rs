@@ -28,7 +28,7 @@ impl Interpreter {
             && self.env().get(&format!("&{name}")).is_none()
             && !self.imported_routine_alias_in_scope(name)
             && !self
-                .routines()
+                .types.routines()
                 .functions
                 .contains_key(&Symbol::intern(self.current_package_qualified(name)))
     }
@@ -51,7 +51,7 @@ impl Interpreter {
             return;
         }
         let entries = {
-            let routines = self.routines();
+            let routines = self.types.routines();
             keys.iter()
                 .filter_map(|key| routines.functions.get(key).map(|def| (*key, def.clone())))
                 .collect::<Vec<_>>()
@@ -97,7 +97,7 @@ impl Interpreter {
                 return None;
             }
         }
-        let routines = self.routines();
+        let routines = self.types.routines();
         entries
             .iter()
             .all(|(key, recorded)| {

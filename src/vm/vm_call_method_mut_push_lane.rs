@@ -40,7 +40,7 @@ impl Interpreter {
         // keeps it only in the by-name constraint record. Its latch is a bit
         // test; a set bit sends the push the general way.
         if Self::env_type_constraint_seen_for(target)
-            || self.is_thread_clone()
+            || self.io.is_thread_clone()
             || crate::runtime::shared_store::atomic_lane_entries_exist()
             || crate::value::container_lock::multi_mutator_threads_live()
             || self.threads.shared_vars_active

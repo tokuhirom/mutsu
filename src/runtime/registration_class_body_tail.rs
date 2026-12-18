@@ -58,12 +58,12 @@ impl Interpreter {
             // A `sub` whose registration deferred (ADR-21203 amendment A2.2)
             // is the class's routine already; only another pending one under
             // the same base must register before the keys are read.
-            let deferred = !self.routines().functions.pending_registrations_for(base, fq_sym).is_empty();
+            let deferred = !self.types.routines().functions.pending_registrations_for(base, fq_sym).is_empty();
             if !deferred {
                 self.materialize_pending_base(base);
             }
             let registered = deferred || {
-                let registry = self.routines();
+                let registry = self.types.routines();
                 registry.functions.keys_materialized().any(|k| {
                     let ks = k.resolve();
                     (ks == fq || ks.starts_with(&multi_prefix))
@@ -71,7 +71,7 @@ impl Interpreter {
                 })
             };
             if registered {
-                self.registry_mut()
+                self.types.registry_mut()
                     .class_subs
                     .entry(cx.name.to_string())
                     .or_default()
@@ -99,7 +99,7 @@ impl Interpreter {
             // (#8883).
             let prefix = format!("{}::", cx.name);
             let new_keys: Vec<String> = {
-                let registry = self.routines();
+                let registry = self.types.routines();
                 // An import the cache-served class deferred (ADR-21203
                 // amendment A2.1) installs its key at the first lookup: it
                 // counts as the class's routine already.
@@ -115,17 +115,17 @@ impl Interpreter {
                     .collect()
             };
             if !new_keys.is_empty() {
-                let mut registry = self.registry_mut();
+                let mut registry = self.types.registry_mut();
                 let entry = registry.class_subs.entry(cx.name.to_string()).or_default();
                 for fq in new_keys {
                     entry.insert(fq, Value::TRUE);
                 }
             }
         }
-        self.registry_mut()
+        self.types.registry_mut()
             .classes
             .insert(cx.name.to_string(), cx.class_def.clone().into());
-        self.registry_mut()
+        self.types.registry_mut()
             .sync_accessor_entries(Symbol::intern(cx.name));
     }
 }

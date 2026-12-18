@@ -354,9 +354,9 @@ impl Interpreter {
         // Load the module source in isolation: capture the classes/roles it
         // registers so we can keep them invisible to `::()` until merged.
         let class_before: std::collections::HashSet<String> =
-            self.registry().classes.keys().cloned().collect();
+            self.types.registry().classes.keys().cloned().collect();
         let role_before: std::collections::HashSet<String> =
-            self.registry().roles.keys().cloned().collect();
+            self.types.registry().roles.keys().cloned().collect();
         if source_path.exists() {
             // An ordinary compunit load (the same machinery as a `use`, minus
             // the import), as a FileSystem repository's `need` does: the
@@ -371,12 +371,12 @@ impl Interpreter {
                 .insert(short_name.clone());
         }
         let mut new_symbols: Vec<String> = Vec::new();
-        for k in self.registry().classes.keys() {
+        for k in self.types.registry().classes.keys() {
             if !class_before.contains(k) {
                 new_symbols.push(k.clone());
             }
         }
-        for k in self.registry().roles.keys() {
+        for k in self.types.registry().roles.keys() {
             if !role_before.contains(k) {
                 new_symbols.push(k.clone());
             }

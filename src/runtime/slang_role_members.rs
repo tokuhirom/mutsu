@@ -23,6 +23,75 @@ impl Interpreter {
         Vec::new()
     }
 
+}
+
+/// The `localized => canonical` pairs of a `my constant %mapping = "a", "b",
+/// ...;` declaration in `body`.
+///
+/// The L10N roles are machine-generated and always spell the map this way: a
+/// flat list of string literals, alternating localized spelling and canonical
+/// Raku name. A declaration that is not exactly that yields `None` rather than
+/// a half-read map.
+///
+/// `constant` is not required: the generators have shipped both `my constant
+/// %mapping = ...` (`L10N::JA` 0.0.3) and a plain `my %mapping = ...`
+/// (`L10N::TLH` 0.0.3). The name inside a `<category>2ast` method is what
+/// identifies the map.
+fn constant_mapping_pairs(body: &[crate::ast::Stmt]) -> Option<Vec<(String, String)>> {
+    for stmt in body {
+        let crate::ast::Stmt::VarDecl {
+            name,
+            expr: crate::ast::Expr::ArrayLiteral(items),
+            ..
+        } = stmt
+        else {
+            continue;
+        };
+        if name != "%mapping" {
+            continue;
+        }
+        if items.len() % 2 != 0 {
+            return None;
+        }
+        let mut pairs = Vec::with_capacity(items.len() / 2);
+        for [first, second] in items.as_chunks::<2>().0 {
+            let (Some(localized), Some(canonical)) =
+                (string_literal(first), string_literal(second))
+            else {
+                return None;
+            };
+            pairs.push((localized, canonical));
+        }
+        return Some(pairs);
+    }
+    None
+}
+
+fn string_literal(expr: &crate::ast::Expr) -> Option<String> {
+    let crate::ast::Expr::Literal(value) = expr else {
+        return None;
+    };
+    match value.view() {
+        crate::ast::LitView::Str(s) => Some(s.to_string()),
+        _ => None,
+    }
+}
+
+/// The raw regex source of a `token`/`rule` body, when the body is the single
+/// regex literal the declarator compiles to. Anything else (a token with
+/// embedded code, an empty body) yields `None`.
+fn regex_literal_source(body: &[crate::ast::Stmt]) -> Option<String> {
+    match body {
+        [stmt] if let Some(value) = stmt.expr_constant() => match value.view() {
+            ValueView::Regex(source, ..) => Some(source.to_string()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
     /// The grammar-rule overrides a slang role declares: its `token`/`rule`
     /// members, each with the raw regex source of its body. Role tokens live in
     /// the role's deferred body (`DeferredBodyOpKind::TokenRule`), not its
@@ -131,71 +200,6 @@ impl Interpreter {
             }
         }
         Ok(names)
-    }
-}
-
-/// The `localized => canonical` pairs of a `my constant %mapping = "a", "b",
-/// ...;` declaration in `body`.
-///
-/// The L10N roles are machine-generated and always spell the map this way: a
-/// flat list of string literals, alternating localized spelling and canonical
-/// Raku name. A declaration that is not exactly that yields `None` rather than
-/// a half-read map.
-///
-/// `constant` is not required: the generators have shipped both `my constant
-/// %mapping = ...` (`L10N::JA` 0.0.3) and a plain `my %mapping = ...`
-/// (`L10N::TLH` 0.0.3). The name inside a `<category>2ast` method is what
-/// identifies the map.
-fn constant_mapping_pairs(body: &[crate::ast::Stmt]) -> Option<Vec<(String, String)>> {
-    for stmt in body {
-        let crate::ast::Stmt::VarDecl {
-            name,
-            expr: crate::ast::Expr::ArrayLiteral(items),
-            ..
-        } = stmt
-        else {
-            continue;
-        };
-        if name != "%mapping" {
-            continue;
-        }
-        if items.len() % 2 != 0 {
-            return None;
-        }
-        let mut pairs = Vec::with_capacity(items.len() / 2);
-        for [first, second] in items.as_chunks::<2>().0 {
-            let (Some(localized), Some(canonical)) =
-                (string_literal(first), string_literal(second))
-            else {
-                return None;
-            };
-            pairs.push((localized, canonical));
-        }
-        return Some(pairs);
-    }
-    None
-}
-
-fn string_literal(expr: &crate::ast::Expr) -> Option<String> {
-    let crate::ast::Expr::Literal(value) = expr else {
-        return None;
-    };
-    match value.view() {
-        crate::ast::LitView::Str(s) => Some(s.to_string()),
-        _ => None,
-    }
-}
-
-/// The raw regex source of a `token`/`rule` body, when the body is the single
-/// regex literal the declarator compiles to. Anything else (a token with
-/// embedded code, an empty body) yields `None`.
-fn regex_literal_source(body: &[crate::ast::Stmt]) -> Option<String> {
-    match body {
-        [stmt] if let Some(value) = stmt.expr_constant() => match value.view() {
-            ValueView::Regex(source, ..) => Some(source.to_string()),
-            _ => None,
-        },
-        _ => None,
     }
 }
 

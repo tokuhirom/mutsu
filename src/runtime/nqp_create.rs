@@ -134,7 +134,7 @@ impl Interpreter {
         // instance) and would answer the same for a type object, in the same
         // order: uninstantiable first, then BOOT, then the kind.
         if let ValueView::Package(sym) = ty.view() {
-            if let Some(err) = self.uninstantiable_error_sym(sym) {
+            if let Some(err) = self.types.uninstantiable_error_sym(sym) {
                 return Err(err);
             }
             let kind = self.create_kind_memo(sym);
@@ -160,7 +160,7 @@ impl Interpreter {
                 let name = crate::runtime::utils::value_type_name(&ty);
                 (
                     name,
-                    self.create_kind(
+                    self.types.create_kind(
                         name,
                         crate::qualified::last_segment(crate::qualified::known_symbol(name))
                             .as_str(),
@@ -220,27 +220,7 @@ impl Interpreter {
         }
     }
 
-    /// The error constructing an instance of `class_name` raises when it was
-    /// declared `is repr('Uninstantiable')` (upstream NativeCall's `void`).
-    // Cost: O(n), n = chars of the name (one hash probe, skipped while no
-    // such class exists).
-    /// [`Self::uninstantiable_error`] for an interned name, which reads the
-    /// name's text only when some class is uninstantiable at all: every
-    /// `nqp::create` asks this.
-    // Cost: O(1) when no class is uninstantiable; otherwise one set probe,
-    // O(n), n = chars of the name.
-    pub(crate) fn uninstantiable_error_sym(&self, class_name: Symbol) -> Option<RuntimeError> {
-        if self.registry().uninstantiable_classes.is_empty() {
-            return None;
-        }
-        self.uninstantiable_error(class_name.as_str())
-    }
 
-    pub(crate) fn uninstantiable_error(&self, class_name: &str) -> Option<RuntimeError> {
-        let reg = self.registry();
-        (!reg.uninstantiable_classes.is_empty() && reg.uninstantiable_classes.contains(class_name))
-            .then(|| RuntimeError::constrained_type_instantiation(class_name))
-    }
 
     /// An `is IterationBuffer` `VMArray` class keeps its elements in a
     /// reserved array attribute, which nqp code (`nqp::push(self, ...)`) writes
@@ -277,7 +257,7 @@ impl Interpreter {
     /// instance asks it, and the MRO walk re-hashed the class name each time.
     // Cost: O(1) on a memo hit; O(d) otherwise, d = MRO depth of `class`.
     pub(crate) fn is_opaque_iteration_buffer_class_sym(&self, class: Symbol) -> bool {
-        let generation = self.registry_decl_generation();
+        let generation = self.types.registry_decl_generation();
         if let Some((built, memo_class, answer)) = self.caches.opaque_iteration_buffer_memo.get()
             && built == generation
             && memo_class == class
@@ -286,17 +266,170 @@ impl Interpreter {
         }
         let answer = class != crate::symbol::wk::iteration_buffer_class()
             && !self
-                .registry()
+                .types.registry()
                 .vmarray_classes
                 .contains(crate::qualified::unqualified_part(class).as_str())
             && self
-                .mro_syms_readonly(class.as_str())
+                .types.mro_syms_readonly(class.as_str())
                 .iter()
                 .any(|name| *name == crate::symbol::wk::iteration_buffer_class());
         self.caches
             .opaque_iteration_buffer_memo
             .set(Some((generation, class, answer)));
         answer
+    }
+
+
+    /// [`crate::runtime::type_state::TypeState::create_kind`] of type object `sym`, memoized per type.
+    // Cost: O(1) on a hit; a miss is O(n), n = chars of the name.
+    fn create_kind_memo(&mut self, sym: Symbol) -> CreateKind {
+        let generation = self.types.registry_write_generation();
+        self.caches.create_memo.sync(generation);
+        if let Some(kind) = self.caches.create_memo.kinds.get(&sym) {
+            return *kind;
+        }
+        let kind = if crate::runtime::boot_collection::is_boot_type_name(sym.as_str()) {
+            CreateKind::Boot
+        } else if sym == crate::symbol::wk::iteration_buffer_class() {
+            CreateKind::IterationBuffer
+        } else {
+            let short = crate::qualified::unqualified_part(sym);
+            self.types.create_kind(sym.as_str(), short.as_str())
+        };
+        // Reading the registry writes nothing, but keep the rule every memo
+        // here follows: an answer computed across a write is not recorded.
+        if self.types.registry_write_generation() == generation {
+            self.caches.create_memo.kinds.insert(sym, kind);
+        }
+        kind
+    }
+
+    /// The `CREATE` of registered-or-not class `class`: a bare instance with
+    /// every declared attribute slot present, in its type-default empty
+    /// state. It does NOT run default-value expressions or BUILD/TWEAK --
+    /// those belong to `bless` / `BUILDALL`. Allocating the slots is what
+    /// makes a later `$!attr = ...` (in a `self.CREATE!SET-SELF: ...` private
+    /// builder, as MIME::Types uses) persist: the attribute write-back only
+    /// updates keys that already exist on the instance.
+    // Cost: O(a), a = attributes of the class (the template is copied); a first call per
+    // class and registry generation adds the constructor plan and an O(d) MRO walk, d =
+    // MRO depth.
+    pub(crate) fn create_instance(&mut self, class: Symbol) -> Value {
+        let generation = self.types.registry_write_generation();
+        self.caches.create_memo.sync(generation);
+        let shape = match self.caches.create_memo.shapes.get(&class) {
+            Some(shape) => shape.clone(),
+            None => {
+                let template = self.native_ctor_plan(class).create_slots.clone();
+                let associative = self
+                    .types.class_mro(class.as_str())
+                    .iter()
+                    .any(|name| Self::is_associative_base(name.as_str()));
+                let positional = self
+                    .types.class_mro(class.as_str())
+                    .iter()
+                    .any(|name| Self::is_positional_base(name.as_str()));
+                // Only a `VMArray` class has element storage: a plain
+                // `is IterationBuffer` subclass is `P6opaque` (#17627).
+                let iteration_buffer = class == crate::sym!("IterationBuffer")
+                    || (self
+                        .types.class_mro(class.as_str())
+                        .iter()
+                        .any(|name| *name == crate::symbol::wk::iteration_buffer_class())
+                        && !self.is_opaque_iteration_buffer_class(class.as_str()));
+                let shape = CreateShape {
+                    template,
+                    associative,
+                    positional,
+                    iteration_buffer,
+                };
+                // Building the plan or the MRO may cache into the registry;
+                // an answer computed across that write is not recorded.
+                if self.types.registry_write_generation() == generation {
+                    self.caches.create_memo.shapes.insert(class, shape.clone());
+                }
+                shape
+            }
+        };
+        let mut attributes = (*shape.template).clone();
+        // The template's `@`/`%` slots hold shared empty containers; every
+        // instance needs its own.
+        let containers: Vec<Symbol> = attributes
+            .iter()
+            .filter(|(_, v)| match v.view() {
+                ValueView::Array(_, kind) => kind.is_real_array(),
+                ValueView::Hash(_) => true,
+                _ => false,
+            })
+            .map(|(k, _)| *k)
+            .collect();
+        for key in containers {
+            let Some(template) = attributes.get(key).cloned() else {
+                continue;
+            };
+            // The template's declared element type (and, for `has %!h{Mu}`, an
+            // object hash's key type, #22441) goes with each fresh copy.
+            let fresh = if matches!(template.view(), ValueView::Hash(_)) {
+                Value::hash(ValueMap::default())
+            } else {
+                Value::real_array(Vec::new())
+            };
+            let fresh = match self.types.container_type_metadata(&template) {
+                Some(info) => self.tag_container_metadata(fresh, info),
+                None => fresh,
+            };
+            // A fresh copy of the seed is still the seed.
+            attributes.rewrite(key, fresh);
+        }
+        if shape.associative {
+            // An `is Hash`/`is Map` subclass stores its entries in a reserved
+            // backing value even when it is allocated by `nqp::create` (which
+            // deliberately skips `new`). Without this slot, nqp code that
+            // binds `'$!storage'` while blessing the object has nowhere to
+            // install the store.
+            attributes.insert(
+                "__mutsu_hash_storage",
+                self.associative_base_storage(class.as_str(), Vec::new()),
+            );
+        }
+        if shape.positional && !attributes.contains_key(crate::symbol::wk::array_storage()) {
+            attributes.insert(
+                "__mutsu_array_storage",
+                self.types.positional_base_storage(class.as_str(), Vec::new()),
+            );
+        }
+        if shape.iteration_buffer {
+            attributes.insert(
+                super::nqp_ops_list::iteration_buffer_items_key(),
+                Value::real_array(Vec::new()),
+            );
+        }
+        Value::make_instance(class, attributes)
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
+    /// The error constructing an instance of `class_name` raises when it was
+    /// declared `is repr('Uninstantiable')` (upstream NativeCall's `void`).
+    // Cost: O(n), n = chars of the name (one hash probe, skipped while no
+    // such class exists).
+    /// [`Self::uninstantiable_error`] for an interned name, which reads the
+    /// name's text only when some class is uninstantiable at all: every
+    /// `nqp::create` asks this.
+    // Cost: O(1) when no class is uninstantiable; otherwise one set probe,
+    // O(n), n = chars of the name.
+    pub(crate) fn uninstantiable_error_sym(&self, class_name: Symbol) -> Option<RuntimeError> {
+        if self.registry().uninstantiable_classes.is_empty() {
+            return None;
+        }
+        self.uninstantiable_error(class_name.as_str())
+    }
+
+    pub(crate) fn uninstantiable_error(&self, class_name: &str) -> Option<RuntimeError> {
+        let reg = self.registry();
+        (!reg.uninstantiable_classes.is_empty() && reg.uninstantiable_classes.contains(class_name))
+            .then(|| RuntimeError::constrained_type_instantiation(class_name))
     }
 
     /// [`CreateKind`] for the type named `name` (short name `short`).
@@ -328,133 +461,6 @@ impl Interpreter {
             return CreateKind::CArray;
         }
         kind
-    }
-
-    /// [`Self::create_kind`] of type object `sym`, memoized per type.
-    // Cost: O(1) on a hit; a miss is O(n), n = chars of the name.
-    fn create_kind_memo(&mut self, sym: Symbol) -> CreateKind {
-        let generation = self.registry_write_generation();
-        self.caches.create_memo.sync(generation);
-        if let Some(kind) = self.caches.create_memo.kinds.get(&sym) {
-            return *kind;
-        }
-        let kind = if crate::runtime::boot_collection::is_boot_type_name(sym.as_str()) {
-            CreateKind::Boot
-        } else if sym == crate::symbol::wk::iteration_buffer_class() {
-            CreateKind::IterationBuffer
-        } else {
-            let short = crate::qualified::unqualified_part(sym);
-            self.create_kind(sym.as_str(), short.as_str())
-        };
-        // Reading the registry writes nothing, but keep the rule every memo
-        // here follows: an answer computed across a write is not recorded.
-        if self.registry_write_generation() == generation {
-            self.caches.create_memo.kinds.insert(sym, kind);
-        }
-        kind
-    }
-
-    /// The `CREATE` of registered-or-not class `class`: a bare instance with
-    /// every declared attribute slot present, in its type-default empty
-    /// state. It does NOT run default-value expressions or BUILD/TWEAK --
-    /// those belong to `bless` / `BUILDALL`. Allocating the slots is what
-    /// makes a later `$!attr = ...` (in a `self.CREATE!SET-SELF: ...` private
-    /// builder, as MIME::Types uses) persist: the attribute write-back only
-    /// updates keys that already exist on the instance.
-    // Cost: O(a), a = attributes of the class (the template is copied); a first call per
-    // class and registry generation adds the constructor plan and an O(d) MRO walk, d =
-    // MRO depth.
-    pub(crate) fn create_instance(&mut self, class: Symbol) -> Value {
-        let generation = self.registry_write_generation();
-        self.caches.create_memo.sync(generation);
-        let shape = match self.caches.create_memo.shapes.get(&class) {
-            Some(shape) => shape.clone(),
-            None => {
-                let template = self.native_ctor_plan(class).create_slots.clone();
-                let associative = self
-                    .class_mro(class.as_str())
-                    .iter()
-                    .any(|name| Self::is_associative_base(name.as_str()));
-                let positional = self
-                    .class_mro(class.as_str())
-                    .iter()
-                    .any(|name| Self::is_positional_base(name.as_str()));
-                // Only a `VMArray` class has element storage: a plain
-                // `is IterationBuffer` subclass is `P6opaque` (#17627).
-                let iteration_buffer = class == crate::sym!("IterationBuffer")
-                    || (self
-                        .class_mro(class.as_str())
-                        .iter()
-                        .any(|name| *name == crate::symbol::wk::iteration_buffer_class())
-                        && !self.is_opaque_iteration_buffer_class(class.as_str()));
-                let shape = CreateShape {
-                    template,
-                    associative,
-                    positional,
-                    iteration_buffer,
-                };
-                // Building the plan or the MRO may cache into the registry;
-                // an answer computed across that write is not recorded.
-                if self.registry_write_generation() == generation {
-                    self.caches.create_memo.shapes.insert(class, shape.clone());
-                }
-                shape
-            }
-        };
-        let mut attributes = (*shape.template).clone();
-        // The template's `@`/`%` slots hold shared empty containers; every
-        // instance needs its own.
-        let containers: Vec<Symbol> = attributes
-            .iter()
-            .filter(|(_, v)| match v.view() {
-                ValueView::Array(_, kind) => kind.is_real_array(),
-                ValueView::Hash(_) => true,
-                _ => false,
-            })
-            .map(|(k, _)| *k)
-            .collect();
-        for key in containers {
-            let Some(template) = attributes.get(key).cloned() else {
-                continue;
-            };
-            // The template's declared element type (and, for `has %!h{Mu}`, an
-            // object hash's key type, #22441) goes with each fresh copy.
-            let fresh = if matches!(template.view(), ValueView::Hash(_)) {
-                Value::hash(ValueMap::default())
-            } else {
-                Value::real_array(Vec::new())
-            };
-            let fresh = match self.container_type_metadata(&template) {
-                Some(info) => self.tag_container_metadata(fresh, info),
-                None => fresh,
-            };
-            // A fresh copy of the seed is still the seed.
-            attributes.rewrite(key, fresh);
-        }
-        if shape.associative {
-            // An `is Hash`/`is Map` subclass stores its entries in a reserved
-            // backing value even when it is allocated by `nqp::create` (which
-            // deliberately skips `new`). Without this slot, nqp code that
-            // binds `'$!storage'` while blessing the object has nowhere to
-            // install the store.
-            attributes.insert(
-                "__mutsu_hash_storage",
-                self.associative_base_storage(class.as_str(), Vec::new()),
-            );
-        }
-        if shape.positional && !attributes.contains_key(crate::symbol::wk::array_storage()) {
-            attributes.insert(
-                "__mutsu_array_storage",
-                self.positional_base_storage(class.as_str(), Vec::new()),
-            );
-        }
-        if shape.iteration_buffer {
-            attributes.insert(
-                super::nqp_ops_list::iteration_buffer_items_key(),
-                Value::real_array(Vec::new()),
-            );
-        }
-        Value::make_instance(class, attributes)
     }
 }
 

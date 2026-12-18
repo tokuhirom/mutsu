@@ -15,7 +15,7 @@ impl Interpreter {
     /// holds. `None` when `name` names no enum.
     // Cost: O(d) hash probes, d = depth of the current package chain.
     pub(crate) fn resolve_enum_type_key(&self, name: &str) -> Option<String> {
-        if self.registry().enum_types.contains_key(name) {
+        if self.types.registry().enum_types.contains_key(name) {
             return Some(name.to_string());
         }
         // `Symbol::lookup`, not `env.get`: this runs on every coercion to a
@@ -26,7 +26,7 @@ impl Interpreter {
             .map(Value::view)
         {
             let key = sym.resolve();
-            if self.registry().enum_types.contains_key(key.as_str()) {
+            if self.types.registry().enum_types.contains_key(key.as_str()) {
                 return Some(key.to_string());
             }
         }
@@ -35,7 +35,7 @@ impl Interpreter {
         // restored the importer's env. `package_type_alias` answers `None` in
         // one probe for a name no package aliases.
         if let Some(target) = self.package_type_alias(name)
-            && self.registry().enum_types.contains_key(target.as_str())
+            && self.types.registry().enum_types.contains_key(target.as_str())
         {
             return Some(target);
         }
@@ -46,7 +46,7 @@ impl Interpreter {
             return None;
         }
         self.resolve_type_in_current_package(name)
-            .filter(|key| self.registry().enum_types.contains_key(key.as_str()))
+            .filter(|key| self.types.registry().enum_types.contains_key(key.as_str()))
     }
 
     /// The MRO of the base type the enum `name` inherits from, as Rakudo
@@ -57,7 +57,7 @@ impl Interpreter {
     // catalog lookup.
     pub(crate) fn enum_base_type_mro(&self, name: &str) -> Option<&'static [&'static str]> {
         let key = self.resolve_enum_type_key(name)?;
-        let base: String = match &self.registry().enum_types.get(key.as_str())?.first()?.1 {
+        let base: String = match &self.types.registry().enum_types.get(key.as_str())?.first()?.1 {
             EnumValue::Int(_) => "Int".to_string(),
             EnumValue::Str(_) => "Str".to_string(),
             EnumValue::Generic(value) => crate::value::what_type_name(value),

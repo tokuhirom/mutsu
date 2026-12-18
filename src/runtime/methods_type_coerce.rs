@@ -7,7 +7,7 @@ impl Interpreter {
         // A type object of a class with its own `iterator` (`Any.Seq` is
         // `Seq.new(self.iterator)`, defined or not) reads that iterator.
         if let ValueView::Package(name) = target.view()
-            && self.class_has_user_method(name.resolve().as_str(), "iterator")
+            && self.types.class_has_user_method(name.resolve().as_str(), "iterator")
         {
             let iterator = self.call_method_with_values(target.clone(), "iterator", vec![])?;
             return Ok(Value::seq_body(crate::value::SeqBody::deferred(

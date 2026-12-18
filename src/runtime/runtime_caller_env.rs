@@ -425,7 +425,7 @@ impl Interpreter {
                 block_subs.push((format!("&{name}"), value.clone()));
                 continue;
             }
-            if self.should_hide_from_my_global_stash(&key) {
+            if self.module.should_hide_from_my_global_stash(&key) {
                 continue;
             }
             entries.insert(Self::add_sigil_prefix(&key), value.clone());
@@ -462,7 +462,7 @@ impl Interpreter {
         for (key, value) in env.chain_tail().iter() {
             let key = key.resolve();
             if key.starts_with(crate::env::BLOCK_LEXICAL_SUB_PREFIX)
-                || self.should_hide_from_my_global_stash(&key)
+                || self.module.should_hide_from_my_global_stash(&key)
             {
                 continue;
             }
@@ -882,15 +882,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Resolve a variable name through bindings (follow aliases).
-    pub(crate) fn resolve_binding(&self, name: &str) -> Option<&str> {
-        // Empty-map fast exit: this runs on every GetLocal, and the common
-        // program never creates a `$CALLER::x := ...` binding.
-        if self.lexicals.var_bindings.is_empty() {
-            return None;
-        }
-        self.lexicals.var_bindings.get(name).map(|s| s.as_str())
-    }
 
 
 }
@@ -904,5 +895,17 @@ impl crate::runtime::lexical_state::LexicalState {
     /// Restore previously saved var_bindings.
     pub(crate) fn restore_var_bindings(&mut self, bindings: HashMap<String, String>) {
         self.var_bindings = bindings;
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Resolve a variable name through bindings (follow aliases).
+    pub(crate) fn resolve_binding(&self, name: &str) -> Option<&str> {
+        // Empty-map fast exit: this runs on every GetLocal, and the common
+        // program never creates a `$CALLER::x := ...` binding.
+        if self.var_bindings.is_empty() {
+            return None;
+        }
+        self.var_bindings.get(name).map(|s| s.as_str())
     }
 }

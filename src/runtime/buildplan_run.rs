@@ -55,33 +55,7 @@ impl PlanTask {
 }
 
 impl Interpreter {
-    /// Whether `class` constructs by a replaced BUILDPLAN: some class of its
-    /// MRO had its plan bound through the MOP.
-    // Cost: O(1) while no plan was ever bound; else O(m), m = the MRO's length.
-    pub(crate) fn buildplan_replaced_in_mro(&mut self, class: Symbol) -> bool {
-        if self.registry().buildplans.is_empty() {
-            return false;
-        }
-        let mro = self.class_mro(class.as_str());
-        let registry = self.registry();
-        mro.iter().any(|layer| {
-            registry
-                .buildplans
-                .get(layer.as_str())
-                .is_some_and(|state| state.replaced)
-        })
-    }
 
-    /// Whether a class of `class`'s MRO declares its own `new`.
-    // Cost: O(m), m = the MRO's length.
-    pub(crate) fn mro_declares_user_new(&mut self, class: Symbol) -> bool {
-        let mro = self.class_mro(class.as_str());
-        let registry = self.registry();
-        mro.iter().any(|layer| {
-            registry.user_method_overloads(layer.as_str(), "new").is_some()
-                || registry.method_entry_proto(layer.as_str(), "new").is_some()
-        })
-    }
 
     /// Construct `class` by running its BUILDALLPLAN with the named arguments
     /// in `args`. `None` for a positional argument, which the default
@@ -117,7 +91,7 @@ impl Interpreter {
         class: &str,
     ) -> Result<(), RuntimeError> {
         let replaced = self
-            .registry()
+            .types.registry()
             .buildplans
             .get(class)
             .is_some_and(|state| state.replaced);
@@ -211,7 +185,7 @@ impl Interpreter {
         if sigil != '$' {
             return Ok(Self::coerce_provided_attr_value_by_sigil(value, sigil));
         }
-        let value = match self.plan_attr_def(task).and_then(|def| def.type_constraint) {
+        let value = match self.types.plan_attr_def(task).and_then(|def| def.type_constraint) {
             Some(tc) if crate::runtime::types::is_coercion_constraint(&tc) => {
                 self.coerce_value_for_constraint(&tc, value)
             }
@@ -235,7 +209,7 @@ impl Interpreter {
             self.plan_native_default(instance, task)?
         } else if self.type_matches_value("Code", &payload) {
             let type_obj = self
-                .plan_attr_def(task)
+                .types.plan_attr_def(task)
                 .and_then(|d| d.type_constraint)
                 .map(|t| Value::package(Symbol::intern(&t)))
                 .unwrap_or_else(|| Value::package(Symbol::intern("Any")));
@@ -255,7 +229,7 @@ impl Interpreter {
     // Cost: O(1) plus the default's own evaluation.
     fn plan_native_default(&mut self, instance: &Value, task: &PlanTask) -> Result<Value, RuntimeError> {
         let (sigil, _) = task.sigil_and_bare();
-        let def = self.plan_attr_def(task);
+        let def = self.types.plan_attr_def(task);
         let Some(arg) = def.as_ref().and_then(|d| d.default.clone()) else {
             return Ok(Value::NIL);
         };
@@ -283,11 +257,11 @@ impl Interpreter {
     // Cost: O(m * a) plus the defaults' own evaluation, m = the MRO's length,
     // a = attributes per class.
     fn seed_trait_defaults(&mut self, instance: &Value, class: Symbol) -> Result<(), RuntimeError> {
-        let mro = self.class_mro(class.as_str());
+        let mro = self.types.class_mro(class.as_str());
         for layer in mro.iter().rev() {
             let owner = layer.as_str();
             let names: Vec<(char, String)> = self
-                .registry()
+                .types.registry()
                 .classes
                 .get(owner)
                 .map(|def| {
@@ -313,6 +287,55 @@ impl Interpreter {
         Ok(())
     }
 
+
+    /// Store `value` into the task's attribute slot of `instance`.
+    // Cost: O(1).
+    fn plan_bind_attr(&self, instance: &Value, task: &PlanTask, value: Value) {
+        let (sigil, bare) = task.sigil_and_bare();
+        let ValueView::Instance { attributes, .. } = instance.view() else {
+            return;
+        };
+        let key = match self.types.registry().classes.get(&task.owner) {
+            Some(def) => attribute_storage_key(&def.attributes, bare, sigil),
+            None => Symbol::intern(bare),
+        };
+        if matches!(task.code, task_code::BIND_OBJ | task_code::BIND_DEFAULT_OBJ) {
+            attributes.with_map_mut(|attrs| Self::bind_constructor_attribute(attrs, key, bare, value));
+        } else {
+            attributes.insert(key, value);
+        }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `class` constructs by a replaced BUILDPLAN: some class of its
+    /// MRO had its plan bound through the MOP.
+    // Cost: O(1) while no plan was ever bound; else O(m), m = the MRO's length.
+    pub(crate) fn buildplan_replaced_in_mro(&mut self, class: Symbol) -> bool {
+        if self.registry().buildplans.is_empty() {
+            return false;
+        }
+        let mro = self.class_mro(class.as_str());
+        let registry = self.registry();
+        mro.iter().any(|layer| {
+            registry
+                .buildplans
+                .get(layer.as_str())
+                .is_some_and(|state| state.replaced)
+        })
+    }
+
+    /// Whether a class of `class`'s MRO declares its own `new`.
+    // Cost: O(m), m = the MRO's length.
+    pub(crate) fn mro_declares_user_new(&mut self, class: Symbol) -> bool {
+        let mro = self.class_mro(class.as_str());
+        let registry = self.registry();
+        mro.iter().any(|layer| {
+            registry.user_method_overloads(layer.as_str(), "new").is_some()
+                || registry.method_entry_proto(layer.as_str(), "new").is_some()
+        })
+    }
+
     /// The registered declaration of the task's attribute.
     // Cost: O(a), a = the owner's attributes.
     fn plan_attr_def(&self, task: &PlanTask) -> Option<ClassAttributeDef> {
@@ -324,23 +347,5 @@ impl Interpreter {
             .iter()
             .find(|a| a.name == bare && a.sigil == sigil)
             .cloned()
-    }
-
-    /// Store `value` into the task's attribute slot of `instance`.
-    // Cost: O(1).
-    fn plan_bind_attr(&self, instance: &Value, task: &PlanTask, value: Value) {
-        let (sigil, bare) = task.sigil_and_bare();
-        let ValueView::Instance { attributes, .. } = instance.view() else {
-            return;
-        };
-        let key = match self.registry().classes.get(&task.owner) {
-            Some(def) => attribute_storage_key(&def.attributes, bare, sigil),
-            None => Symbol::intern(bare),
-        };
-        if matches!(task.code, task_code::BIND_OBJ | task_code::BIND_DEFAULT_OBJ) {
-            attributes.with_map_mut(|attrs| Self::bind_constructor_attribute(attrs, key, bare, value));
-        } else {
-            attributes.insert(key, value);
-        }
     }
 }

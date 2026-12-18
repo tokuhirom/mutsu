@@ -112,7 +112,7 @@ impl Interpreter {
         // The chunk that is running names its own unit: a callback recompiled
         // from the importer's source runs under the caller's frames.
         let unit = match self.running_code().and_then(|code| code.source_file) {
-            Some(file) => self.unit_of_source_sym(Some(file)),
+            Some(file) => self.io.unit_of_source_sym(Some(file)),
             None => self.executing_unit_sym(),
         };
         self.module
@@ -139,7 +139,7 @@ impl Interpreter {
                     .first()
                     .is_some_and(|mark| mark.with_str(|m| m == LATE_IMPORT_MARK))
             })
-            .find_map(|chain| self.lexical_import_binding(&chain[1..], name))
+            .find_map(|chain| self.module.lexical_import_binding(&chain[1..], name))
     }
 
 

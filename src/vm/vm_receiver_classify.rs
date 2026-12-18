@@ -268,6 +268,7 @@ impl Interpreter {
         let cn = class_name.as_str();
         !self.has_user_method(cn, method)
             && self
+                .types
                 .mro_readonly(cn)
                 .iter()
                 .any(|n| Self::is_positional_base(n))
@@ -342,11 +343,11 @@ impl Interpreter {
                 .is_some_and(|c| c.is_ascii_uppercase())
             || self.has_type(target_name)
             || Self::is_builtin_type(target_name)
-            || self.has_class(target_name)
+            || self.types.has_class(target_name)
         {
             return None;
         }
-        let suggestions = self.suggest_type_names(target_name);
+        let suggestions = self.types.suggest_type_names(target_name);
         Some(RuntimeError::undeclared_type_symbols(
             target_name,
             format!("Undeclared name:\n    {} used at line 1", target_name),

@@ -346,7 +346,7 @@ impl Interpreter {
         op_assoc: &HashMap<String, String>,
     ) -> Result<Value, RuntimeError> {
         let user_sub_names = self.collect_eval_user_sub_names();
-        let mut user_type_names = self.collect_eval_user_type_names();
+        let mut user_type_names = self.types.collect_eval_user_type_names();
         let user_value_term_names = self.collect_eval_user_value_term_names();
         // Parsing and static module probes can reset parser import tables.
         // Capture the calling unit's names before either step.
@@ -474,7 +474,7 @@ impl Interpreter {
                 &mut prelude,
             );
             // A prelude type an earlier unit declared is already known.
-            self.drop_declared_prelude_types(&mut prelude);
+            self.types.drop_declared_prelude_types(&mut prelude);
             let judged;
             let to_judge: &[Stmt] = if prelude.is_empty() {
                 &stmts
@@ -577,26 +577,6 @@ impl Interpreter {
         }
     }
 
-    /// Drop the class and role declarations of the judged copy's prelude that
-    /// the interpreter already holds: judging them again would call the second
-    /// declaration a redeclaration.
-    // Cost: O(a), a = prelude statements.
-    fn drop_declared_prelude_types(&self, prelude: &mut Vec<Stmt>) {
-        prelude.retain(|stmt| match stmt {
-            Stmt::ClassDecl { name, .. } => {
-                let name = name.resolve();
-                !self.has_class(name.strip_prefix("GLOBAL::").unwrap_or(&name))
-            }
-            Stmt::RoleDecl { name, .. } => {
-                let name = name.resolve();
-                !self
-                    .registry()
-                    .roles
-                    .contains_key(name.strip_prefix("GLOBAL::").unwrap_or(&name))
-            }
-            _ => true,
-        });
-    }
 
     /// Drop the top-level `my` declarations (without an initializer) of a
     /// rewritten restart, so their uses resolve to the first compile's bindings
@@ -763,10 +743,10 @@ impl Interpreter {
         // only stubs the EVAL itself introduces (and leaves unresolved)
         // should error here.
         let eval_pre_stubs: HashSet<String> = self
-            .registry()
+            .types.registry()
             .class_stubs
             .iter()
-            .chain(self.registry().package_stubs.iter())
+            .chain(self.types.registry().package_stubs.iter())
             .cloned()
             .collect();
         // Raku resolves `self!private()` at compile time, so a typo'd
@@ -819,11 +799,11 @@ impl Interpreter {
             // An undeclared bareword is an undeclared routine to rakudo (#20060).
             let name = value.to_string_value();
             outcome = Err(Self::undeclared_routines_report(vec![
-                self.undeclared_term_entry(&name, 1),
+                self.types.undeclared_term_entry(&name, 1),
             ]));
         }
         if outcome.is_ok()
-            && let Err(e) = self.check_unresolved_stubs_excluding(&eval_pre_stubs)
+            && let Err(e) = self.types.check_unresolved_stubs_excluding(&eval_pre_stubs)
         {
             outcome = Err(e);
         }
@@ -854,15 +834,15 @@ impl Interpreter {
         // distinction: the name stays a stub, only its *error* is
         // spent.
         let eval_introduced_stubs: Vec<String> = self
-            .registry()
+            .types.registry()
             .class_stubs
             .iter()
-            .chain(self.registry().package_stubs.iter())
+            .chain(self.types.registry().package_stubs.iter())
             .filter(|n| !eval_pre_stubs.contains(*n))
             .cloned()
             .collect();
         for name in eval_introduced_stubs {
-            self.registry_mut().reported_stub_errors.insert(name);
+            self.types.registry_mut().reported_stub_errors.insert(name);
         }
         // When the last statement is an assignment, the VM pops the
         // value from the stack, so eval_block_value returns Nil/Any.
@@ -929,7 +909,7 @@ impl Interpreter {
     pub(super) fn inject_eval_methods_into_class(&mut self, stmts: Vec<Stmt>) -> Vec<Stmt> {
         // Only applies when current_package is a class being defined
         let class_name = self.current_package();
-        if !self.registry().classes.contains_key(&class_name) {
+        if !self.types.registry().classes.contains_key(&class_name) {
             return stmts;
         }
         let mut remaining = Vec::new();
@@ -992,9 +972,9 @@ impl Interpreter {
                 let owner = crate::symbol::Symbol::intern(&class_name);
                 let method_sym = crate::symbol::Symbol::intern(&resolved_method_name);
                 if *multi {
-                    self.registry_mut().push_user_method(owner, method_sym, def);
+                    self.types.registry_mut().push_user_method(owner, method_sym, def);
                 } else {
-                    self.registry_mut()
+                    self.types.registry_mut()
                         .set_user_methods(owner, method_sym, vec![def]);
                 }
             } else {
@@ -1021,4 +1001,27 @@ impl Interpreter {
         }
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Drop the class and role declarations of the judged copy's prelude that
+    /// the interpreter already holds: judging them again would call the second
+    /// declaration a redeclaration.
+    // Cost: O(a), a = prelude statements.
+    fn drop_declared_prelude_types(&self, prelude: &mut Vec<Stmt>) {
+        prelude.retain(|stmt| match stmt {
+            Stmt::ClassDecl { name, .. } => {
+                let name = name.resolve();
+                !self.has_class(name.strip_prefix("GLOBAL::").unwrap_or(&name))
+            }
+            Stmt::RoleDecl { name, .. } => {
+                let name = name.resolve();
+                !self
+                    .registry()
+                    .roles
+                    .contains_key(name.strip_prefix("GLOBAL::").unwrap_or(&name))
+            }
+            _ => true,
+        });
+    }
 }

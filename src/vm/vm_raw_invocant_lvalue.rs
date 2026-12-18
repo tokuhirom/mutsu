@@ -43,7 +43,7 @@ impl Interpreter {
         // tight `$p.x = $i` loop.
         match args[1].as_str() {
             Some(name)
-                if self.registry().any_raw_invocant_method
+                if self.types.registry().any_raw_invocant_method
                     || crate::runtime::raw_invocant::native_method_boxes_lvalue_invocant(name) => {}
             // A non-`Str` method name cannot happen from the compiler, but a
             // dynamic spelling could in principle; fall back to the full oracle

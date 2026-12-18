@@ -41,7 +41,7 @@ impl Interpreter {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
             || crate::runtime::utils::is_known_type_constraint(spec)
-            || self.registry().enum_types.is_empty()
+            || self.types.registry().enum_types.is_empty()
             || self.has_type(spec)
         {
             return None;
@@ -52,6 +52,7 @@ impl Interpreter {
                 break;
             }
             let found = self
+                .types
                 .registry()
                 .enum_types
                 .iter()
@@ -90,7 +91,7 @@ impl Interpreter {
         if !cc.return_spec_capture_free {
             return self.method_effective_return_spec(owner_sym.as_str(), spec);
         }
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if let Some(entry) = cc.return_spec_cache.get(generation, owner_sym, spec) {
             // A resolution rule the cache does not know about shows up here
             // in a debug build instead of silently diverging.
@@ -107,7 +108,7 @@ impl Interpreter {
         let definite = self.is_definite_return_spec(&resolved);
         // Resolution or the key's admission may have written the registry:
         // the entry is only good for the generation it was computed in.
-        if self.registry_write_generation() == generation {
+        if self.types.registry_write_generation() == generation {
             cc.return_spec_cache.set(crate::opcode::ReturnSpecEntry {
                 generation,
                 def_package: owner_sym,
@@ -158,7 +159,7 @@ impl Interpreter {
             return self.resolve_method_type_name(owner_class, &captured);
         }
         let key = (Symbol::intern(owner_class), Symbol::intern(spec));
-        let type_stamp = self.registry().type_stamp();
+        let type_stamp = self.types.registry().type_stamp();
         if let Some(memo) = self.caches.method_return_spec_memo.get(&key)
             && memo.type_stamp == type_stamp
             && std::sync::Arc::ptr_eq(&memo.aliases, &self.types.package_type_aliases)

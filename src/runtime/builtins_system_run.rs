@@ -219,7 +219,7 @@ impl Interpreter {
         let merge_to_capture = opts.merge && opts.capture_out && opts.out_handle_id.is_none();
         let mut merged_output_reader: Option<std::fs::File> = None;
         if let Some(handle_id) = opts.out_handle_id {
-            let (cloned, merge_file) = self.out_handle_files(handle_id, opts.merge)?;
+            let (cloned, merge_file) = self.io.out_handle_files(handle_id, opts.merge)?;
             stdout_file_for_merge = merge_file;
             cmd.stdout(std::process::Stdio::from(cloned));
         } else if merge_to_capture {
@@ -256,7 +256,7 @@ impl Interpreter {
         } else if merge_to_capture {
             // Both streams were configured above with the shared capture pipe.
         } else if let Some(handle_id) = opts.err_handle_id {
-            let (file, _) = self.out_handle_files(handle_id, false)?;
+            let (file, _) = self.io.out_handle_files(handle_id, false)?;
             cmd.stderr(std::process::Stdio::from(file));
         } else if opts.capture_err {
             cmd.stderr(std::process::Stdio::piped());
@@ -280,7 +280,7 @@ impl Interpreter {
                 cmd.stdin(std::process::Stdio::piped());
             }
         } else if let Some(handle_id) = opts.in_handle_id {
-            let (file, _) = self.out_handle_files(handle_id, false)?;
+            let (file, _) = self.io.out_handle_files(handle_id, false)?;
             cmd.stdin(std::process::Stdio::from(file));
         } else if opts.capture_in || opts.in_pipe_content.is_some() {
             cmd.stdin(std::process::Stdio::piped());
@@ -501,39 +501,6 @@ impl Interpreter {
         }
     }
 
-    /// The file a child's stdout is redirected to for `:out($handle)`, as a
-    /// duplicate of the handle's descriptor, plus a second duplicate for
-    /// `:merge` (stderr follows stdout into the same file). Shared by `run` and
-    /// `shell`.
-    // Cost: O(1), two dup(2) calls and one handle-table lookup.
-    fn out_handle_files(
-        &self,
-        handle_id: usize,
-        want_merge_copy: bool,
-    ) -> Result<(std::fs::File, Option<std::fs::File>), RuntimeError> {
-        let handle = self
-            .io_handles()
-            .get(handle_id)
-            .ok_or_else(|| RuntimeError::new("Invalid IO::Handle for :out/:err"))?;
-        let state = io_handles::read(&handle);
-        let file = state
-            .file
-            .as_ref()
-            .ok_or_else(|| RuntimeError::new(":out IO::Handle has no file"))?;
-        let cloned = file
-            .try_clone()
-            .map_err(|e| RuntimeError::new(format!("Cannot dup file for :out: {e}")))?;
-        let merge_copy = if want_merge_copy {
-            Some(
-                cloned
-                    .try_clone()
-                    .map_err(|e| RuntimeError::new(format!("Cannot dup file for :merge: {e}")))?,
-            )
-        } else {
-            None
-        };
-        Ok((cloned, merge_copy))
-    }
 
     pub(super) fn builtin_shell(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         let proc = self.shell_proc(args)?;
@@ -571,5 +538,41 @@ impl Interpreter {
         };
         let command_val = Value::array(vec![Value::str(command_str)]);
         self.spawn_proc(&argv, command_val, opts, false)
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// The file a child's stdout is redirected to for `:out($handle)`, as a
+    /// duplicate of the handle's descriptor, plus a second duplicate for
+    /// `:merge` (stderr follows stdout into the same file). Shared by `run` and
+    /// `shell`.
+    // Cost: O(1), two dup(2) calls and one handle-table lookup.
+    fn out_handle_files(
+        &self,
+        handle_id: usize,
+        want_merge_copy: bool,
+    ) -> Result<(std::fs::File, Option<std::fs::File>), RuntimeError> {
+        let handle = self
+            .io_handles()
+            .get(handle_id)
+            .ok_or_else(|| RuntimeError::new("Invalid IO::Handle for :out/:err"))?;
+        let state = io_handles::read(&handle);
+        let file = state
+            .file
+            .as_ref()
+            .ok_or_else(|| RuntimeError::new(":out IO::Handle has no file"))?;
+        let cloned = file
+            .try_clone()
+            .map_err(|e| RuntimeError::new(format!("Cannot dup file for :out: {e}")))?;
+        let merge_copy = if want_merge_copy {
+            Some(
+                cloned
+                    .try_clone()
+                    .map_err(|e| RuntimeError::new(format!("Cannot dup file for :merge: {e}")))?,
+            )
+        } else {
+            None
+        };
+        Ok((cloned, merge_copy))
     }
 }

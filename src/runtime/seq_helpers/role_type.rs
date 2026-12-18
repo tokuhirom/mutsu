@@ -3,37 +3,6 @@ use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 impl Interpreter {
-    pub(in crate::runtime) fn role_is_subtype(&self, lhs_role: &str, rhs_role: &str) -> bool {
-        if lhs_role == rhs_role {
-            return true;
-        }
-        let mut stack = vec![
-            lhs_role
-                .split_once('[')
-                .map(|(base, _)| base)
-                .unwrap_or(lhs_role)
-                .to_string(),
-        ];
-        let mut seen = HashSet::new();
-        while let Some(role) = stack.pop() {
-            if !seen.insert(role.clone()) {
-                continue;
-            }
-            for parent in self.registry().role_parents_of(&role) {
-                // A parent may be recorded in parametric form ("P2[Int]");
-                // compare and continue the walk on its base name.
-                let parent_base = parent
-                    .split_once('[')
-                    .map(|(base, _)| base)
-                    .unwrap_or(parent.as_str());
-                if parent_base == rhs_role {
-                    return true;
-                }
-                stack.push(parent_base.to_string());
-            }
-        }
-        false
-    }
 
     /// Check if `lhs` type arg is a subtype of `rhs` type arg for parametric role subtyping.
     /// E.g., Package("C2") subtypes Package("C1") if C2 isa C1.
@@ -59,7 +28,7 @@ impl Interpreter {
                     return true;
                 }
                 // Check if l_name is a subclass of r_name
-                if let Some(class_def) = self.registry().classes.get(&l_resolved) {
+                if let Some(class_def) = self.types.registry().classes.get(&l_resolved) {
                     if class_def.parents.iter().any(|p| p == &r_resolved) {
                         return true;
                     }
@@ -104,5 +73,39 @@ impl Interpreter {
             }
             _ => lhs == rhs,
         }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    pub(in crate::runtime) fn role_is_subtype(&self, lhs_role: &str, rhs_role: &str) -> bool {
+        if lhs_role == rhs_role {
+            return true;
+        }
+        let mut stack = vec![
+            lhs_role
+                .split_once('[')
+                .map(|(base, _)| base)
+                .unwrap_or(lhs_role)
+                .to_string(),
+        ];
+        let mut seen = HashSet::new();
+        while let Some(role) = stack.pop() {
+            if !seen.insert(role.clone()) {
+                continue;
+            }
+            for parent in self.registry().role_parents_of(&role) {
+                // A parent may be recorded in parametric form ("P2[Int]");
+                // compare and continue the walk on its base name.
+                let parent_base = parent
+                    .split_once('[')
+                    .map(|(base, _)| base)
+                    .unwrap_or(parent.as_str());
+                if parent_base == rhs_role {
+                    return true;
+                }
+                stack.push(parent_base.to_string());
+            }
+        }
+        false
     }
 }

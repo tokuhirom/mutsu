@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl Interpreter {
+impl crate::runtime::lexical_state::LexicalState {
     /// Swap in the readonly marks of the frame that installed a `CATCH`
     /// region, for running its handler inline at a deeper throw site
     /// (ADR-0072). The frames between the region and the throw are still on
@@ -21,10 +21,10 @@ impl Interpreter {
         &mut self,
         installing_journal: usize,
     ) -> Option<SavedReadonlyState> {
-        if self.lexicals.readonly_undo.borrow().len() <= installing_journal {
+        if self.readonly_undo.borrow().len() <= installing_journal {
             return None;
         }
-        let saved = self.lexicals.take_readonly_state();
+        let saved = self.take_readonly_state();
         let mut vars = saved.vars.clone();
         for entry in saved.undo[installing_journal..].iter().rev() {
             match entry {
@@ -37,7 +37,7 @@ impl Interpreter {
                 ReadonlyUndo::Scope => {}
             }
         }
-        *self.lexicals.readonly_vars.borrow_mut() = vars;
+        *self.readonly_vars.borrow_mut() = vars;
         Some(saved)
     }
 }

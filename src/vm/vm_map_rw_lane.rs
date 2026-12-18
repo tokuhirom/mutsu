@@ -51,7 +51,7 @@ impl Interpreter {
             || args.is_empty()
             || !matches!(target_name.as_bytes().first(), Some(b'@' | b'%'))
             || self.accessor_ref().get()
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self.native_lever_a_user_override_sym(target, method)
         {
@@ -98,7 +98,7 @@ impl Interpreter {
             || quoted
             || !Self::const_str(code, target_name_idx).starts_with('@')
             || self.accessor_ref().get()
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -118,7 +118,7 @@ impl Interpreter {
         let func = self.stack.pop()?;
         self.stack.pop();
         self.dispatch.call_arg_source_slots.clear();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "map-rw-lane");
         Some(self.map_rw_writeback_seq(&target, std::slice::from_ref(&func)))
     }

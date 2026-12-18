@@ -156,7 +156,7 @@ impl Interpreter {
         let Some(code) = &def.compiled_code else {
             return;
         };
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if self.caches.nextcallee_candidates_generation != generation {
             self.caches.nextcallee_candidates_generation = generation;
             self.caches.nextcallee_candidates.clear();
@@ -185,7 +185,7 @@ impl Interpreter {
         let Some(code) = &data.compiled_code else {
             return Err(call_args);
         };
-        if self.caches.nextcallee_candidates_generation != self.registry_write_generation() {
+        if self.caches.nextcallee_candidates_generation != self.types.registry_write_generation() {
             return Err(call_args);
         }
         let Some(def) = self

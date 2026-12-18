@@ -145,7 +145,12 @@ impl Interpreter {
         // A subset this unit declared under a core name (#19031): a value
         // of its refinee that the `where` rejected is a constraint failure.
         if self.core_name_subset_applies(tc) {
-            let refinee = self.registry().subsets.get(tc).map(|def| def.base.clone());
+            let refinee = self
+                .types
+                .registry()
+                .subsets
+                .get(tc)
+                .map(|def| def.base.clone());
             if let Some(refinee) = refinee
                 && self.type_matches_value(&refinee, val)
             {

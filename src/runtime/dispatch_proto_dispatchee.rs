@@ -150,7 +150,7 @@ impl Interpreter {
         let single = single.as_str();
         let multi_prefix = format!("{single}/");
         let defs: Vec<_> = self
-            .routines()
+            .types.routines()
             .functions
             .iter_all()
             .filter(|(k, _)| {
@@ -363,7 +363,7 @@ impl Interpreter {
                     && data
                         .param_defs
                         .iter()
-                        .any(|pd| self.param_runs_constraint_predicate(pd)))
+                        .any(|pd| self.types.param_runs_constraint_predicate(pd)))
                 .then_some(data.id),
             ),
             _ => (Vec::new(), None),

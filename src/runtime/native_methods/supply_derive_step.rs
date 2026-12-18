@@ -445,7 +445,7 @@ impl Interpreter {
                 Ok(vec![self.call_method_with_values(value, "encode", args)?])
             }
             StepState::Decode { encoding, carry } => {
-                let bytes = self.supply_chunk_to_bytes(&value, encoding);
+                let bytes = self.io.supply_chunk_to_bytes(&value, encoding);
                 let decoded = self.decode_bytes_for_supply(&bytes, encoding)?;
                 let normalized = self.io.translate_newlines_for_decode_native(&decoded);
                 let mut merged = std::mem::take(carry);

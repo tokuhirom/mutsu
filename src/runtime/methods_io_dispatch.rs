@@ -8,13 +8,13 @@ impl Interpreter {
         self.write_to_named_handle("$*OUT", &gist, true)?;
         // `Mu.say` is `say(self)`: its value is what `$*OUT`'s own `print`
         // answered (a sandbox's `$*OUT` returns a marker it later tests for).
-        Ok(self.take_output_handle_result().unwrap_or(Value::TRUE))
+        Ok(self.io.take_output_handle_result().unwrap_or(Value::TRUE))
     }
 
     pub(crate) fn dispatch_print(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         let content = self.render_str_value(target);
         self.write_to_named_handle("$*OUT", &content, false)?;
-        Ok(self.take_output_handle_result().unwrap_or(Value::TRUE))
+        Ok(self.io.take_output_handle_result().unwrap_or(Value::TRUE))
     }
 
     pub(super) fn dispatch_printf(&mut self, target: &Value) -> Result<Value, RuntimeError> {
@@ -56,7 +56,7 @@ impl Interpreter {
         // (e.g. `$*RAKU.put` printed `Perl()` instead of `Raku`).
         let content = self.render_str_value(target);
         self.write_to_named_handle("$*OUT", &content, true)?;
-        Ok(self.take_output_handle_result().unwrap_or(Value::TRUE))
+        Ok(self.io.take_output_handle_result().unwrap_or(Value::TRUE))
     }
 
     pub(crate) fn dispatch_note(&mut self, target: &Value) -> Result<Value, RuntimeError> {
@@ -109,7 +109,7 @@ impl Interpreter {
                 // passed to the logger and must not appear in dd's output.
                 let saved_sources = self.dispatch.take_pending_call_arg_sources();
                 let result = self.call_sub_value(snitcher.clone(), vec![logged_arg]);
-                self.set_pending_call_arg_sources(saved_sources);
+                self.dispatch.set_pending_call_arg_sources(saved_sources);
                 result
             }
         };
@@ -218,10 +218,10 @@ impl Interpreter {
                 }
             });
             let normalized_encoding = self
-                .find_encoding(&encoding)
+                .io.find_encoding(&encoding)
                 .map(|e| e.name.as_str().to_lowercase())
                 .unwrap_or_else(|| encoding.to_lowercase());
-            if self.find_encoding(&encoding).is_none()
+            if self.io.find_encoding(&encoding).is_none()
                 && crate::builtins::normalize_builtin_encoding_label(&encoding).is_none()
             {
                 return Some(Err(RuntimeError::new(format!(

@@ -45,7 +45,7 @@ impl Interpreter {
                 return Some((path, dist_json, prefix));
             }
         }
-        let path = self.probe_bundled(module)?;
+        let path = self.module.probe_bundled(module)?;
         // A battery is a source distribution whose `META6.json` sits one level
         // above the `lib/` it is searched under: it carries its declared
         // resources as an installed distribution would (BATTERIES.md).
@@ -90,27 +90,6 @@ impl Interpreter {
         }
     }
 
-    /// The bundled batteries, the implicit tail behind the visible chain.
-    // Cost: O(d * e), d = bundled distributions, e = extension candidates.
-    pub(super) fn probe_bundled(&self, module: &str) -> Option<std::path::PathBuf> {
-        // Nothing implicit sits between the explicit chain and the bundled
-        // batteries: like Rakudo, neither the script's own directory nor a
-        // `packages/` tree above it is searched (#11213). Either would let a
-        // stray file next to — or anywhere above — a script silently shadow a
-        // bundled module. Roast's `Test::Util` is reached through the test
-        // files' own `use lib $?FILE.IO.parent(2).add('packages/Test-Helpers')`.
-        // Bundled batteries are the lowest-priority source, so an explicit
-        // `use lib`/`-I`/`MUTSULIB` module or an `mzef`-installed (site-repo)
-        // version always shadows the bundled copy (BATTERIES.md §3/§6).
-        let base_name = module.replace("::", "/");
-        self.module.bundled_lib_paths().iter().find_map(|base| {
-            let base_path = Path::new(base.as_str());
-            [".rakumod", ".pm6", ".pm"]
-                .iter()
-                .map(|ext| base_path.join(format!("{base_name}{ext}")))
-                .find(|path| crate::bundle_paths::source_exists(path))
-        })
-    }
 
     /// Resolve a module through a filesystem repository's META6.json.
     ///
@@ -851,9 +830,9 @@ impl Interpreter {
     // first hit), p = names any module published.
     pub(super) fn module_still_registered(&self, module: &str) -> bool {
         let prefix = format!("{module}::");
-        self.is_known_package(module)
+        self.types.is_known_package(module)
             || self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_including_pending()
                 .any(|k| k.as_str().starts_with(&prefix))
@@ -865,7 +844,7 @@ impl Interpreter {
                     .module_name_providers
                     .iter()
                     .any(|(name, provider)| {
-                        *provider == module && self.is_known_package(&name.resolve())
+                        *provider == module && self.types.is_known_package(&name.resolve())
                     })
             })
     }
@@ -923,8 +902,8 @@ impl Interpreter {
         // imported into the caller's scope.
         let saved_suppress = std::mem::replace(&mut self.module.suppress_exports, false);
         let saved_no_import = std::mem::replace(&mut self.module.loading_without_import, true);
-        let func_keys_before: HashSet<Symbol> = self.routines().functions.keys_materialized().copied().collect();
-        let proto_keys_before = std::sync::Arc::clone(&self.routines().proto_functions);
+        let func_keys_before: HashSet<Symbol> = self.types.routines().functions.keys_materialized().copied().collect();
+        let proto_keys_before = std::sync::Arc::clone(&self.types.routines().proto_functions);
         let result = self.load_module_inner(module, Some((source_path, None, repo_root)));
         self.module.suppress_exports = saved_suppress;
         self.module.loading_without_import = saved_no_import;
@@ -937,7 +916,7 @@ impl Interpreter {
             // inside a bare block) dropped e.g. `Gen::helper`, and a later call
             // into the module died with "Unknown function".
             let module_funcs: Vec<Symbol> = self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_materialized()
                 .filter(|k| !func_keys_before.contains(k))
@@ -1046,14 +1025,14 @@ impl Interpreter {
         // Copies of the type tables (reference-count bumps), not of their
         // ~1,000 names: `ClassTable::keys_added_since` diffs against them.
         let (before_class_names, before_role_names) = (
-            self.registry().classes.clone(),
-            self.registry().roles.clone(),
+            self.types.registry().classes.clone(),
+            self.types.registry().roles.clone(),
         );
         // Lexical (`Name\0<decl-id>`) enum keys present before the load: an
         // enum in a module's `my package` is reached from the module's own
         // routines through its unit's lexical types (`record_unit_lexical_types`).
         let before_lexical_enums: std::collections::HashSet<String> = self
-            .registry()
+            .types.registry()
             .enum_types
             .keys()
             .filter(|k| k.contains('\u{0}'))
@@ -1104,7 +1083,7 @@ impl Interpreter {
         // this source, or stores them once its mainline has run.
         let rule_plans = module_unit
             .as_ref()
-            .and_then(|_| self.begin_rule_plans(&source_path, &source_text));
+            .and_then(|_| self.types.begin_rule_plans(&source_path, &source_text));
         // `$*CU` while this module compiles (`unit_source_text`).
         let _unit_text = crate::unit_source_text::UnitSourceTextGuard::enter(&source_text);
         crate::unit_source_text::mark_module_unit();
@@ -1234,7 +1213,7 @@ impl Interpreter {
         // `use` and `require` of an installed/on-path module name. A verdict
         // that depends on a conditional `use` runs right after the prologue.
         let guards = self.guards_for_recorded_calls(facts.recorded_calls.as_ref())?;
-        self.preregister_routine_enums(&facts.routine_enums);
+        self.types.preregister_routine_enums(&facts.routine_enums);
         if !facts.exporthow_declares.is_empty() {
             crate::runtime::cow_table_mut(&mut self.module.world.exporthow_declares.write_guard())
                 .insert(module.to_string(), facts.exporthow_declares.clone());
@@ -1435,7 +1414,7 @@ impl Interpreter {
             // leaks these the same way. See `collect_module_own_dynamic_names`.
             let module_own_dynamic_names = facts.own_dynamic_names.clone();
             let before_function_keys: std::collections::HashSet<crate::symbol::Symbol> =
-                self.routines().functions.keys_materialized().copied().collect();
+                self.types.routines().functions.keys_materialized().copied().collect();
             // Capture the module's compiled sub bodies (keyed by fingerprint) so a
             // caller can dispatch a `state`-bearing module sub through one shared
             // body across threads instead of re-OTF-compiling it per thread (which
@@ -1508,7 +1487,7 @@ impl Interpreter {
             // with -- or silently overwrite -- a same-named one the loading
             // scope already declared.
             let hidden_toplevel = self.hide_toplevel_global_routines();
-            let functions_before_body = std::sync::Arc::clone(&self.routines().functions);
+            let functions_before_body = std::sync::Arc::clone(&self.types.routines().functions);
             // The importer's hoisted `multi`s are already registered; they are
             // lexical to it and must not take part in this module's dispatch
             // (#11310).
@@ -1741,11 +1720,11 @@ impl Interpreter {
             // scope's `MY::`), which is why the registry diff is consulted
             // rather than the name alone.
             let registered_here: std::collections::HashSet<String> = self
-                .registry()
+                .types.registry()
                 .classes
                 .keys_added_since(&before_class_names)
                 .chain(
-                    self.registry()
+                    self.types.registry()
                         .roles
                         .keys()
                         .filter(|k| !before_role_names.contains_key(k.as_str())),
@@ -1754,7 +1733,7 @@ impl Interpreter {
                 .collect();
             self.module.record_unit_lexical_types(module_unit_for_loading_stack, registered_here.iter());
             let lexical_enums_here: Vec<String> = self
-                .registry()
+                .types.registry()
                 .enum_types
                 .keys()
                 .filter(|k| k.contains('\u{0}') && !before_lexical_enums.contains(*k))
@@ -1780,7 +1759,7 @@ impl Interpreter {
                     .into_iter()
                     .chain(std::iter::once(stash_name.clone()))
                     .find(|candidate| {
-                        let reg = self.registry();
+                        let reg = self.types.registry();
                         reg.classes.contains_key(candidate)
                             || reg.roles.contains_key(candidate)
                             || reg.enum_types.contains_key(candidate)
@@ -2120,7 +2099,7 @@ impl Interpreter {
             self.set_current_package(saved_package);
             // The epilogue below moves routines in and out of the registry;
             // the invalidation after it evicts exactly the keys it changed.
-            let fn_keys_before_epilogue = self.fn_key_snapshot();
+            let fn_keys_before_epilogue = self.types.fn_key_snapshot();
             if result.is_ok() {
                 // A `sub MAIN` defined in a used module is NOT the program's MAIN
                 // and must not be auto-dispatched at program end -- unless the
@@ -2154,7 +2133,7 @@ impl Interpreter {
             self.invalidate_fn_resolution_since(&fn_keys_before_epilogue);
             // The export below (`sub EXPORT`, hidden export routines coming
             // back, leaked MAINs leaving) is diffed the same way.
-            let fn_keys_before_export = self.fn_key_snapshot();
+            let fn_keys_before_export = self.types.fn_key_snapshot();
             // If the module defined `sub EXPORT`, call it with the `use` args and
             // install the symbols it returns into the caller's scope. The
             // enclosing compunit's hook comes back either way -- an aborted
@@ -2222,11 +2201,11 @@ impl Interpreter {
         // its own -- computed unconditionally so the importer-scoped aliasing
         // below always runs for a plain bundled module too.
         let new_types: Vec<String> = self
-            .registry()
+            .types.registry()
             .classes
             .keys_added_since(&before_class_names)
             .chain(
-                self.registry()
+                self.types.registry()
                     .roles
                     .keys()
                     .filter(|k| !before_role_names.contains_key(k.as_str())),
@@ -3025,5 +3004,29 @@ impl crate::runtime::module_state::ModuleState {
     pub(crate) fn pin_bundled_lib_paths(&mut self, paths: Vec<String>) {
         self.bundled_lib_paths = std::sync::OnceLock::from(Arc::new(paths));
         self.bundle_pinned = true;
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The bundled batteries, the implicit tail behind the visible chain.
+    // Cost: O(d * e), d = bundled distributions, e = extension candidates.
+    pub(super) fn probe_bundled(&self, module: &str) -> Option<std::path::PathBuf> {
+        // Nothing implicit sits between the explicit chain and the bundled
+        // batteries: like Rakudo, neither the script's own directory nor a
+        // `packages/` tree above it is searched (#11213). Either would let a
+        // stray file next to — or anywhere above — a script silently shadow a
+        // bundled module. Roast's `Test::Util` is reached through the test
+        // files' own `use lib $?FILE.IO.parent(2).add('packages/Test-Helpers')`.
+        // Bundled batteries are the lowest-priority source, so an explicit
+        // `use lib`/`-I`/`MUTSULIB` module or an `mzef`-installed (site-repo)
+        // version always shadows the bundled copy (BATTERIES.md §3/§6).
+        let base_name = module.replace("::", "/");
+        self.bundled_lib_paths().iter().find_map(|base| {
+            let base_path = Path::new(base.as_str());
+            [".rakumod", ".pm6", ".pm"]
+                .iter()
+                .map(|ext| base_path.join(format!("{base_name}{ext}")))
+                .find(|path| crate::bundle_paths::source_exists(path))
+        })
     }
 }

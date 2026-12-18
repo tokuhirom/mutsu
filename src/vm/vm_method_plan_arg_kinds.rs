@@ -142,7 +142,7 @@ impl Interpreter {
             // container (its element type binds with it), an object hash, a
             // shaped array (`plan_aggregate_kind_ok`).
             if matches!(arg.view(), ValueView::Array(..) | ValueView::Hash(..))
-                && (!plan_aggregate_kind_ok(arg) || self.has_container_type_metadata(arg))
+                && (!plan_aggregate_kind_ok(arg) || self.types.has_container_type_metadata(arg))
             {
                 return false;
             }

@@ -1190,7 +1190,7 @@ impl Interpreter {
         // A `samewith` in the body means the routine the gather was WRITTEN in,
         // not whichever routine is forcing it now — re-push the context the
         // gather captured at creation.
-        let pushed_samewith = self.push_captured_samewith_context(&list.env);
+        let pushed_samewith = self.dispatch.push_captured_samewith_context(&list.env);
         // Private compunit routines are resolved from the executing unit, not
         // the consuming caller's unit.
         let saved_unit = list
@@ -1231,7 +1231,7 @@ impl Interpreter {
         {
             e.set_return_target_callable_id(Some(id));
         }
-        self.pop_captured_samewith_context(pushed_samewith);
+        self.dispatch.pop_captured_samewith_context(pushed_samewith);
         self.lexicals.restore_readonly_state(saved_readonly);
         self.reconcile_caller_after_lazy_force(caller_code);
         // A full force read the source to its end (#17908).
@@ -1368,7 +1368,7 @@ impl Interpreter {
         }
 
         // A full force from inside this gather's own running body.
-        if let Some(prefix) = self.reentrant_gather_pull(list, usize::MAX) {
+        if let Some(prefix) = self.async_state.reentrant_gather_pull(list, usize::MAX) {
             return prefix;
         }
 
@@ -1493,7 +1493,7 @@ impl Interpreter {
                     break;
                 }
             }
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }

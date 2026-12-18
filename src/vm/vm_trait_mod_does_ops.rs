@@ -152,7 +152,8 @@ impl Interpreter {
         if let Some((owner, attr_name)) = attribute_target
             && crate::value::attribute_class::is_composed_meta_object(&mixed)
         {
-            self.registry_mut()
+            self.types
+                .registry_mut()
                 .class_attribute_trait_objects
                 .insert((owner, attr_name), mixed.clone());
         }

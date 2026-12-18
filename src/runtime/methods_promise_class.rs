@@ -9,7 +9,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let cls = self.promise_class_name(target)?;
+        let cls = self.types.promise_class_name(target)?;
         // The block is the first positional, wherever the named argument sits.
         let block = args
             .iter()
@@ -75,7 +75,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             // The delay is handed to a custom scheduler's `cue(:in)` as given
             // (an Int stays an Int, as in Rakudo): coercing it to a Num would
             // make `Instant + $delay` on a virtual clock pick up f64 noise.
@@ -115,7 +115,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             // at_time may be an Instant (TAI) or a plain numeric (POSIX).
             // Convert Instant values to POSIX for delay calculation.
             let at_time = match args
@@ -171,7 +171,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             let value = args.first().cloned().unwrap_or(Value::TRUE);
             let promise = self.new_bound_promise(Symbol::intern(&cls), None);
             promise.keep(value, String::new(), String::new());
@@ -186,7 +186,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             let reason_val = args
                 .first()
                 .cloned()
@@ -204,7 +204,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             let promise = self.new_bound_promise(Symbol::intern(&cls), None);
             promise.mark_vowed();
             let ret = Value::promise(promise.clone());
@@ -250,7 +250,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(cls) = self.promise_class_name(target) {
+        if let Some(cls) = self.types.promise_class_name(target) {
             let promise = self.new_bound_promise(Symbol::intern(&cls), None);
             promise.mark_vowed();
             let ret = Value::promise(promise.clone());

@@ -100,7 +100,7 @@ impl Interpreter {
             let key = key.resolve();
             // A module's package the BEGIN-time preload bound is a pad entry
             // only where the module is merged (ADR-11136, #13802).
-            if self.should_hide_from_my_global_stash(&key)
+            if self.module.should_hide_from_my_global_stash(&key)
                 || !matches!(value.view(), ValueView::Package(_))
                 || self.module_name_hidden_here(&key)
                 || (block_pad
@@ -187,7 +187,8 @@ impl Interpreter {
                 .collect(),
             Some(None) => Vec::new(),
         };
-        self.add_merged_module_packages(merged_modules, &mut entries);
+        self.module
+            .add_merged_module_packages(merged_modules, &mut entries);
         match own_imports {
             None => {
                 self.add_visible_routines_to_pseudo_stash(&mut entries);
@@ -211,7 +212,7 @@ impl Interpreter {
     fn scope_hook_routine(&self, scope: usize, name: Symbol) -> Value {
         let sets = &self.module.import_scopes()[scope].lexical_sets;
         let chain: Vec<Symbol> = sets.iter().rev().copied().collect();
-        match self.lexical_import_binding(&chain, name) {
+        match self.module.lexical_import_binding(&chain, name) {
             Some(crate::runtime::lexical_imports::LexicalImport::Code(value)) => value,
             Some(crate::runtime::lexical_imports::LexicalImport::Routine(def)) => {
                 self.sub_value_from_function_def((*def).clone())

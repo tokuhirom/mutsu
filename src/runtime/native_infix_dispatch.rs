@@ -373,8 +373,8 @@ impl Interpreter {
         Some(CoreInfixWinsKey {
             name: Symbol::intern(name),
             def: Arc::as_ptr(def) as usize,
-            proto_generation: self.routines().proto_generation(),
-            subsets: self.registry().subsets.len(),
+            proto_generation: self.types.routines().proto_generation(),
+            subsets: self.types.registry().subsets.len(),
             arg_keys,
         })
     }
@@ -414,7 +414,7 @@ impl Interpreter {
         // routine that SHADOWS the core one (rakudo: its candidates are the
         // only ones), so there is no core candidate to tie with. Only a bare
         // `multi infix:<op>` joins the core set.
-        if self.routines().has_proto(def.package.resolve().as_str(), name) || self.has_proto(name) {
+        if self.types.routines().has_proto(def.package.resolve().as_str(), name) || self.has_proto(name) {
             return CoreInfixVerdict::User;
         }
         let Some(core) = self.narrowest_core_infix_candidate(&shape, left, right) else {
@@ -527,7 +527,7 @@ impl Interpreter {
             // constraint is a value match, not a nominal type.
             if let Some(t) = constraint {
                 let base = nominal(t).with_str(str::to_owned);
-                if self.is_subset_type_name(&base)
+                if self.types.is_subset_type_name(&base)
                     || !self.has_type(&base)
                     && !crate::runtime::utils::is_known_type_constraint(&base)
                 {

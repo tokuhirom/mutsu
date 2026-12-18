@@ -187,11 +187,11 @@ impl Interpreter {
     fn user_coercion_method(&mut self, class: &str, target: &str) -> Option<String> {
         if let Some(full) = self.resolve_type_alias_chain(target)
             && full != target
-            && self.class_has_user_method(class, &full)
+            && self.types.class_has_user_method(class, &full)
         {
             return Some(full);
         }
-        self.class_has_user_method(class, target)
+        self.types.class_has_user_method(class, target)
             .then(|| target.to_string())
     }
 
@@ -333,7 +333,7 @@ impl Interpreter {
             ..
         } = value.view()
             && self
-                .class_mro(&class_name.resolve())
+                .types.class_mro(&class_name.resolve())
                 .iter()
                 .any(|c| *c == crate::sym!("Str"))
             && let Some(inner) = attributes.as_map().get("value").cloned()
@@ -346,7 +346,7 @@ impl Interpreter {
         let enum_key = self.resolve_enum_type_key(base_target);
         let variants = enum_key
             .as_deref()
-            .and_then(|key| self.registry().enum_types.get(key).cloned());
+            .and_then(|key| self.types.registry().enum_types.get(key).cloned());
         if let (Some(key), Some(variants)) = (enum_key.as_deref(), variants)
             && let Some(enum_value) = self.coerce_to_enum_variant(key, &variants, value.clone())
         {
@@ -399,7 +399,7 @@ impl Interpreter {
         // falls straight through to `X::Coerce::Impossible`
         // (`roast/S12-coercion/parameterized.t`).
         let remapped_base_target = self.lexical_env_remap_name(base_target);
-        if self.registry().classes.contains_key(&remapped_base_target) {
+        if self.types.registry().classes.contains_key(&remapped_base_target) {
             // Wrap Pair values in a Scalar container so they are passed as
             // positional arguments to COERCE/new rather than being flattened
             // into named arguments by the method dispatch logic.
@@ -440,7 +440,7 @@ impl Interpreter {
             // type-match the target, so a `new` that does not build one falls
             // through to the error below exactly as before.
             let try_new = self.class_has_new_accepting_positional(&remapped_base_target, &value)
-                || !self.class_declares_user_new(&remapped_base_target);
+                || !self.types.class_declares_user_new(&remapped_base_target);
             if try_new
                 && let Ok(coerced) = self.call_method_with_values(
                     Value::package(Symbol::intern(&remapped_base_target)),
@@ -458,8 +458,8 @@ impl Interpreter {
         // A role target that declares `COERCE` (PDF's `role PDF::IO` with a
         // `proto method COERCE` and one `multi` per source type): Rakudo calls
         // it on the role's pun, and the result has to do the role.
-        if self.has_role(&remapped_base_target)
-            && self.role_or_parent_has_method(&remapped_base_target, "COERCE")
+        if self.types.has_role(&remapped_base_target)
+            && self.types.role_or_parent_has_method(&remapped_base_target, "COERCE")
         {
             let coerced = match self.call_method_with_values(
                 Value::package(Symbol::intern(&remapped_base_target)),
@@ -523,18 +523,18 @@ impl Interpreter {
         role_name: &str,
         value: &Value,
     ) -> Option<Result<Value, RuntimeError>> {
-        if !self.has_role(role_name) {
+        if !self.types.has_role(role_name) {
             return None;
         }
         let parents: Vec<String> = self
-            .registry()
+            .types.registry()
             .role_parents_of(role_name)
             .into_iter()
             .map(|parent| Self::role_base_name(&parent).to_string())
             .collect();
         let builtin_parent = parents.into_iter().find(|parent| {
-            !self.has_role(parent)
-                && !self.has_class(parent)
+            !self.types.has_role(parent)
+                && !self.types.has_class(parent)
                 && crate::runtime::utils::is_known_type_constraint(parent)
         })?;
         let coerced = self
@@ -587,7 +587,7 @@ impl Interpreter {
             // stays, any other goes through the refinee's own coercion
             // (`N.COERCE`), and a result outside the subset is impossible.
             let subset_base = self
-                .registry()
+                .types.registry()
                 .subsets
                 .get(&*resolved_target)
                 .map(|subset| subset.base.clone());
@@ -613,7 +613,7 @@ impl Interpreter {
             // skip the binding (it would cost two interns per Test assertion).
             // A `my class` registers under a mangled name, hence the remap.
             let class_key = self.lexical_env_remap_name(&resolved_target);
-            if !self.registry().classes.contains_key(class_key.as_str()) {
+            if !self.types.registry().classes.contains_key(class_key.as_str()) {
                 return self.try_coerce_value_with_method(&resolved_target, intermediate);
             }
             let key = coercion_type_key();
@@ -648,14 +648,14 @@ impl Interpreter {
         // `Symbol::lookup` (a thread-local `HashMap<String, _>` probe, ~159
         // instructions) plus an `Env::get_sym` (~115) on every typed
         // assignment in the program.
-        if self.registry().subsets.is_empty() {
+        if self.types.registry().subsets.is_empty() {
             return Ok(value);
         }
         let resolved_constraint = self.resolve_constraint_alias(constraint);
         if resolved_constraint != constraint {
             return self.try_coerce_value_for_constraint(&resolved_constraint, value);
         }
-        let subset = self.registry().subsets.get(&*resolved_constraint).cloned();
+        let subset = self.types.registry().subsets.get(&*resolved_constraint).cloned();
         if let Some(subset) = subset
             && subset.base != *resolved_constraint
         {

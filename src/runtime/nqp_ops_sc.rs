@@ -28,7 +28,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::gc::{Gc, RootVisitor};
-use crate::runtime::{Interpreter, RuntimeError};
+use crate::runtime::RuntimeError;
 use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 
@@ -199,25 +199,6 @@ fn store_at(slots: &mut Vec<Value>, index: usize, value: Value) {
     slots[index] = value;
 }
 
-impl Interpreter {
-    /// Try a serialization-context `nqp::` op. `None` means "not an op this
-    /// table knows" -- the end of the dispatch chain.
-    pub(crate) fn call_nqp_op_sc(
-        &mut self,
-        op: &str,
-        args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        let want = operand_count(op)?;
-        if args.len() != want {
-            return Some(Err(RuntimeError::new(format!(
-                "Arg count {} doesn't equal required operand count {want} for op '{op}'",
-                args.len()
-            ))));
-        }
-        Some(self.types.nqp_sc_op(op, args))
-    }
-
-}
 
 impl crate::runtime::type_state::TypeState {
     fn nqp_sc_op(&mut self, op: &str, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -386,5 +367,24 @@ impl crate::runtime::type_state::TypeState {
                 "Unsupported nqp:: op: nqp::{op}"
             ))),
         }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Try a serialization-context `nqp::` op. `None` means "not an op this
+    /// table knows" -- the end of the dispatch chain.
+    pub(crate) fn call_nqp_op_sc(
+        &mut self,
+        op: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let want = operand_count(op)?;
+        if args.len() != want {
+            return Some(Err(RuntimeError::new(format!(
+                "Arg count {} doesn't equal required operand count {want} for op '{op}'",
+                args.len()
+            ))));
+        }
+        Some(self.nqp_sc_op(op, args))
     }
 }

@@ -134,12 +134,12 @@ impl Interpreter {
 
     /// Register the `Perl6::Compiler` and `REPL` classes, once.
     pub(crate) fn ensure_repl_compiler_prelude(&mut self) -> Result<(), RuntimeError> {
-        if self.has_class("Perl6::Compiler") {
+        if self.types.has_class("Perl6::Compiler") {
             return Ok(());
         }
         // The core `REPL` class is skipped when the program declared its own
         // `REPL` (a `role REPL` in the REPL distribution): that name is theirs.
-        let own_repl = self.has_class("REPL") || self.registry().roles.contains_key("REPL");
+        let own_repl = self.types.has_class("REPL") || self.types.registry().roles.contains_key("REPL");
         let sources: &[&str] = if own_repl {
             &[REPL_COMPILER_PRELUDE]
         } else {
@@ -297,7 +297,7 @@ impl Interpreter {
             self.install_context_routines(ctx);
         }
         let base = (
-            Arc::clone(&self.routines().functions),
+            Arc::clone(&self.types.routines().functions),
             Arc::clone(&self.dispatch.user_declared_infix_ops),
         );
         let saved_base = self.eval.repl_compiler.capture_base.replace(base);
@@ -426,7 +426,7 @@ impl Interpreter {
             return;
         };
         let routines: Vec<(Symbol, Arc<FunctionDef>)> = self
-            .routines()
+            .types.routines()
             .functions
             .iter_materialized()
             .filter(|(key, def)| {

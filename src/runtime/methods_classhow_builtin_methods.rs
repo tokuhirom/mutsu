@@ -30,7 +30,7 @@ impl Interpreter {
             return self.classhow_methods_tree(&class_name, private);
         }
 
-        if let Some(candidate) = self.role_candidate_receiver(invocant, &class_name) {
+        if let Some(candidate) = self.types.role_candidate_receiver(invocant, &class_name) {
             return Ok(Value::array(self.role_own_method_objects(
                 &class_name,
                 candidate,
@@ -81,11 +81,11 @@ impl Interpreter {
             // Keep it in the local method view only once this class has
             // completed its native compose step.
             let has_local_populate = self
-                .registry()
+                .types.registry()
                 .user_method_overloads(&class_name, "POPULATE")
                 .is_some();
             if !has_local_populate
-                && self.registry().composed_classes.contains(&class_name)
+                && self.types.registry().composed_classes.contains(&class_name)
             {
                 self.push_native_method_objects(&["POPULATE"], &class_name, &mut result);
             }
@@ -95,7 +95,7 @@ impl Interpreter {
             }
             // Built-in types have no registry entry; their declared own list
             // (leaf methods up to the coercion tail) approximates :local.
-            if result.is_empty() && !self.registry().classes.contains_key(&class_name) {
+            if result.is_empty() && !self.types.registry().classes.contains_key(&class_name) {
                 let names =
                     crate::builtins::builtin_type_methods::builtin_type_method_names(&class_name);
                 self.push_native_method_objects(&names, &class_name, &mut result);
@@ -116,7 +116,7 @@ impl Interpreter {
             }
 
             // Walk MRO (already includes the class itself)
-            let mro = self.class_mro(&class_name);
+            let mro = self.types.class_mro(&class_name);
 
             // ADR-0019 Phase E box E7 step 6 (`.^methods`, `todo/deep/
             // adr0019-e5-e7-entry-routing.md` "E7 step 6"): shadow-check the
@@ -148,7 +148,7 @@ impl Interpreter {
             // native catalog entries rather than registry ClassDefs, so the
             // normal user-class result is non-empty and the old condition
             // skipped them entirely.
-            if all || result.is_empty() || !self.registry().classes.contains_key(&class_name) {
+            if all || result.is_empty() || !self.types.registry().classes.contains_key(&class_name) {
                 self.collect_builtin_type_methods(&class_name, &mut result);
                 if all {
                     self.collect_builtin_type_methods("Any", &mut result);
@@ -175,7 +175,7 @@ impl Interpreter {
         // The registry owns the canonical type x method entries. Catalog
         // construction is static and introspection does not construct or probe
         // a parallel entry set on every query.
-        let methods = self.registry().builtin_method_names(type_name);
+        let methods = self.types.registry().builtin_method_names(type_name);
         self.push_native_method_objects(&methods, type_name, result);
     }
 

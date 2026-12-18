@@ -116,7 +116,7 @@ impl Interpreter {
         if crate::unit_source_text::has_queued_check_code() {
             crate::unit_source_text::fill_pending_cu(
                 &|routine| self.unit_routine_imported(routine),
-                &|name| self.has_class(name) || self.slang_minted_type(name),
+                &|name| self.types.has_class(name) || self.slang_minted_type(name),
             );
             let queued = crate::unit_values::take_check_code();
             crate::unit_values::publish_late_imports(

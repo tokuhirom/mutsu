@@ -212,7 +212,7 @@ impl Interpreter {
             // Cost: O(m + c), m = chars of $name, c = caller contexts walked.
             "getlexrel" | "getlexreldyn" | "getlexrelcaller" => {
                 let name = name_operand(args, 1);
-                match self.nqp_ctx_lookup(args.first(), &name, op == "getlexrelcaller") {
+                match self.eval.nqp_ctx_lookup(args.first(), &name, op == "getlexrelcaller") {
                     Some(v) => Ok(v),
                     None => Err(RuntimeError::new(format!(
                         "No lexical found with name '{name}'"
@@ -245,7 +245,7 @@ impl Interpreter {
             // Cost: O(v), v = variables visible in the current frame.
             "curlexpad" => {
                 let ctx = self.nqp_ctx();
-                Ok(self.nqp_ctxlexpad(&[ctx]))
+                Ok(self.eval.nqp_ctxlexpad(&[ctx]))
             }
             // nqp::bindlex($name, $value) / bindlex_{i,n,s}: write the lexical
             // in place; a captured lexical's shared cell sees the new value.

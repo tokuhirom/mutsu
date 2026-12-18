@@ -57,7 +57,7 @@ impl Interpreter {
         // installs a class (`use`/`need`), and no bump was ever needed for a
         // module with nothing to install. See the box's progress notes in
         // `docs/adr/0019-compiled-declarations-and-unified-method-dispatch.md`.
-        let f5_gen_before = self.registry().method_generation;
+        let f5_gen_before = self.types.registry().method_generation;
         // ADR-8751 stage 1: a block-scoped `use` also binds what it imports
         // into its lexical import set, for the call sites the block encloses.
         let lexical_set = lexical_set_idx.map(|idx| code.const_sym(idx));
@@ -102,7 +102,7 @@ impl Interpreter {
         // Shadow-only: confirms the claim above holds; does not affect
         // dispatch (see `record_module_reg_gen_shadow_check`'s doc comment).
         {
-            let f5_gen_after = self.registry().method_generation;
+            let f5_gen_after = self.types.registry().method_generation;
             crate::vm::vm_stats::record_module_reg_gen_shadow_check(
                 f5_gen_after != f5_gen_before,
                 || format!("use module={module}"),
@@ -237,18 +237,18 @@ impl Interpreter {
             })
             .unwrap_or_default();
         // ADR-0019 Phase F box F5 cutover: see `exec_use_module_op`'s comment.
-        let f5_gen_before = self.registry().method_generation;
+        let f5_gen_before = self.types.registry().method_generation;
         match loan_env!(self, import_module(module, &tags)) {
             Ok(()) => {}
             // `import Foo` of a package this unit declared itself and that
             // exports nothing is a no-op, not an error (an unknown name stays one).
             Err(err)
                 if err.message.starts_with("No exports found for module:")
-                    && self.is_known_package(module) => {}
+                    && self.types.is_known_package(module) => {}
             Err(err) => return Err(err),
         }
         {
-            let f5_gen_after = self.registry().method_generation;
+            let f5_gen_after = self.types.registry().method_generation;
             crate::vm::vm_stats::record_module_reg_gen_shadow_check(
                 f5_gen_after != f5_gen_before,
                 || format!("import module={module}"),
@@ -276,10 +276,10 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let module = Self::const_str(code, name_idx);
         // ADR-0019 Phase F box F5 cutover: see `exec_use_module_op`'s comment.
-        let f5_gen_before = self.registry().method_generation;
+        let f5_gen_before = self.types.registry().method_generation;
         self.no_module(module)?;
         {
-            let f5_gen_after = self.registry().method_generation;
+            let f5_gen_after = self.types.registry().method_generation;
             crate::vm::vm_stats::record_module_reg_gen_shadow_check(
                 f5_gen_after != f5_gen_before,
                 || format!("no module={module}"),
@@ -330,10 +330,10 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let module = Self::const_str(code, name_idx);
         // ADR-0019 Phase F box F5 cutover: see `exec_use_module_op`'s comment.
-        let f5_gen_before = self.registry().method_generation;
+        let f5_gen_before = self.types.registry().method_generation;
         self.need_module(module)?;
         {
-            let f5_gen_after = self.registry().method_generation;
+            let f5_gen_after = self.types.registry().method_generation;
             crate::vm::vm_stats::record_module_reg_gen_shadow_check(
                 f5_gen_after != f5_gen_before,
                 || format!("need module={module}"),
@@ -416,7 +416,7 @@ impl Interpreter {
                 "X::LibEmpty: Repository specification can not be an empty string.  Did you mean 'use lib \".\"' ?",
             ));
         }
-        if self.user_repo_spec(&path).is_some() {
+        if self.types.user_repo_spec(&path).is_some() {
             return self.use_user_repo_spec(&path);
         }
         // Re-prepending the path that is already at the front of the chain
@@ -473,13 +473,6 @@ impl Interpreter {
             .filter(|c| !matches!(c, std::path::Component::CurDir))
             .collect();
         clean.to_string_lossy().into_owned()
-    }
-
-    /// The [`UserRepoSpec`] `spec` spells, when its class is one the program
-    /// knows.
-    // Cost: O(n), n = length of the spec.
-    pub(crate) fn user_repo_spec(&self, spec: &str) -> Option<UserRepoSpec> {
-        UserRepoSpec::parse(spec).filter(|spec| self.has_class(&spec.class))
     }
 
     /// `use lib "CLASS#opt(v)#PATH"`: build the repository as rakudo's
@@ -569,7 +562,8 @@ impl Interpreter {
             })
             .unwrap_or_else(|| vec!["DEFAULT".to_string()]);
         if scalar {
-            self.register_exported_scalar_name(self.current_package(), &name);
+            self.module
+                .register_exported_scalar_name(self.current_package(), &name);
         }
         self.register_exported_var(self.current_package(), name, tags);
         Ok(())
@@ -698,5 +692,14 @@ impl UserRepoSpec {
             options,
             path: rest.to_string(),
         })
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The [`UserRepoSpec`] `spec` spells, when its class is one the program
+    /// knows.
+    // Cost: O(n), n = length of the spec.
+    pub(crate) fn user_repo_spec(&self, spec: &str) -> Option<UserRepoSpec> {
+        UserRepoSpec::parse(spec).filter(|spec| self.has_class(&spec.class))
     }
 }

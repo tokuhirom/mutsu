@@ -51,15 +51,15 @@ impl Interpreter {
         let key = (cx.name.to_string(), attr_name.to_string());
         if cx.traits_ran_in_shell
             && !cx.is_hoisted_shell.is_shell()
-            && let Some(left) = self.registry().nested_shell_attr_traits.get(&key).cloned()
+            && let Some(left) = self.types.registry().nested_shell_attr_traits.get(&key).cloned()
         {
             cx.pending_attr_composes.extend(left.composes);
             let owner = Symbol::intern(cx.name);
             for (name, def) in left.methods {
-                self.registry_mut().push_user_method(owner, name, def);
+                self.types.registry_mut().push_user_method(owner, name, def);
             }
             return Ok(self
-                .registry()
+                .types.registry()
                 .class_attribute_trait_objects
                 .get(&key)
                 .map(|obj| AttrCoreTraitEffects::read(obj, decl.is_public))
@@ -74,7 +74,7 @@ impl Interpreter {
         let queued_before = cx.pending_attr_composes.len();
         let owner = Symbol::intern(cx.name);
         let methods_before: HashMap<Symbol, usize> = self
-            .registry()
+            .types.registry()
             .user_method_rows_for_owner(owner)
             .into_iter()
             .map(|(name, defs)| (name, defs.len()))
@@ -82,7 +82,7 @@ impl Interpreter {
         let effects =
             self.apply_attribute_traits(decl, attr_name, cx.name, &mut cx.pending_attr_composes)?;
         let methods = self
-            .registry()
+            .types.registry()
             .user_method_rows_for_owner(owner)
             .into_iter()
             .flat_map(|(name, defs)| {
@@ -94,7 +94,7 @@ impl Interpreter {
         // `compose` hook does: the in-place registration rebuilds the class's
         // methods, so a method a hook adds in the shell would not survive.
         let composes = cx.pending_attr_composes.split_off(queued_before);
-        self.registry_mut()
+        self.types.registry_mut()
             .nested_shell_attr_traits
             .insert(key, ShellAttrTraits { composes, methods });
         Ok(effects)

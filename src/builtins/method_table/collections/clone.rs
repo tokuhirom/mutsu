@@ -68,7 +68,7 @@ fn clone(
         return None;
     }
     let copy = container_clone(target)?;
-    Some(Ok(match interp.container_type_metadata(target) {
+    Some(Ok(match interp.types.container_type_metadata(target) {
         Some(info) => interp.tag_container_metadata(copy, info),
         None => copy,
     }))

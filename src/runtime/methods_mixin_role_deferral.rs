@@ -14,25 +14,6 @@ impl Interpreter {
             .is_some_and(Value::truthy)
     }
 
-    /// The sigil of the attribute `name` a mixed-in role declares.
-    // Cost: O(r * a), r = roles mixed in, a = attributes each declares.
-    pub(super) fn mixin_role_attribute_sigil(
-        &self,
-        mixins: &crate::value::MixinOverrides,
-        name: &str,
-    ) -> Option<char> {
-        mixins
-            .iter()
-            .filter_map(|(key, _)| key.strip_prefix("__mutsu_role__"))
-            .find_map(|role| {
-                self.registry().roles.get(role).and_then(|def| {
-                    def.attributes
-                        .iter()
-                        .find(|attr| attr.name == name)
-                        .map(|attr| attr.sigil)
-                })
-            })
-    }
 
     /// The candidates behind a role method of a mixin whose inner value is an
     /// instance of `base_class`, after the base class's own candidates
@@ -80,5 +61,27 @@ impl Interpreter {
             });
         }
         remaining
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The sigil of the attribute `name` a mixed-in role declares.
+    // Cost: O(r * a), r = roles mixed in, a = attributes each declares.
+    pub(super) fn mixin_role_attribute_sigil(
+        &self,
+        mixins: &crate::value::MixinOverrides,
+        name: &str,
+    ) -> Option<char> {
+        mixins
+            .iter()
+            .filter_map(|(key, _)| key.strip_prefix("__mutsu_role__"))
+            .find_map(|role| {
+                self.registry().roles.get(role).and_then(|def| {
+                    def.attributes
+                        .iter()
+                        .find(|attr| attr.name == name)
+                        .map(|attr| attr.sigil)
+                })
+            })
     }
 }

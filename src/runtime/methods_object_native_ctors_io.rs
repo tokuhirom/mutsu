@@ -15,9 +15,9 @@ impl Interpreter {
         // SPEC-variant subclasses are registered (parent IO::Path) the first time
         // they are constructed, mirroring the interpreter's `dispatch_new`.
         if cn_resolved.starts_with("IO::Path::")
-            && !self.registry().classes.contains_key(cn_resolved.as_str())
+            && !self.types.registry().classes.contains_key(cn_resolved.as_str())
         {
-            self.registry_mut().classes.insert(
+            self.types.registry_mut().classes.insert(
                 cn_resolved.to_string(),
                 ClassDef {
                     parents: vec!["IO::Path".to_string()],
@@ -83,7 +83,7 @@ impl Interpreter {
                     ..
                 } if positional_path.is_none()
                     && self
-                        .class_mro(&class_name.resolve())
+                        .types.class_mro(&class_name.resolve())
                         .iter()
                         .any(|n| *n == crate::sym!("IO::Path")) =>
                 {
@@ -165,7 +165,7 @@ impl Interpreter {
         let variant = if cn_resolved.starts_with("IO::Path::") {
             Some(cn_resolved.to_string())
         } else {
-            self.class_mro(cn_resolved)
+            self.types.class_mro(cn_resolved)
                 .iter()
                 .map(|c| c.resolve())
                 .find(|c| Self::is_io_path_spec_variant(c))

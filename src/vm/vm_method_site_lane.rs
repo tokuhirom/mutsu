@@ -151,7 +151,7 @@ impl Interpreter {
             return None;
         }
         // A wrapped built-in method runs its wrapper, not the row (#12506).
-        if self.wrap_chains_may_reach(&self.stack[base]) {
+        if self.types.wrap_chains_may_reach(&self.stack[base]) {
             return None;
         }
         // An aggregate `does` composed roles onto answers through its roles
@@ -181,7 +181,7 @@ impl Interpreter {
         };
         let sites = code.constants.len();
         let idx = name_idx as usize;
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let row = match code.method_sites.cached(sites, idx, generation) {
             // The memo is keyed by the method name, which sites calling it
             // with another arity share, so the arity is part of the payload.
@@ -375,7 +375,7 @@ impl Interpreter {
     #[inline]
     pub(super) fn method_site_lane_entry_bookkeeping(&mut self, row: RowId) {
         crate::vm::vm_stats::record_method_dispatch();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
         self.accessor_ref().set(false);
         self.caches.ctor_lane_candidate = None;

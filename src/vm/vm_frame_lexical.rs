@@ -144,7 +144,7 @@ impl Interpreter {
         let registered = self.exec_register_sub_op_in_registry(code, plan_idx, compiled_fns);
         let def = registered.map(|()| {
             let key = crate::qualified::qualified(self.current_package_sym(), r.name);
-            self.routines().functions.get(&key).cloned()
+            self.types.routines().functions.get(&key).cloned()
         });
         self.restore_routine_registry(snapshot);
         let def = def?;
@@ -222,7 +222,7 @@ impl Interpreter {
         let r = code.lexical_routine_at(name_idx)?;
         let def = self.lexicals.frame_lexical_routines.get(&r)?.def.as_ref()?;
         // A wrapped routine runs its chain (ADR-20889 W1).
-        if self.any_routine_wrapped() && def.routine_cell().has_wrappers() {
+        if self.dispatch.any_routine_wrapped() && def.routine_cell().has_wrappers() {
             return None;
         }
         Some(def)
@@ -363,7 +363,7 @@ impl Interpreter {
         let inherited_activation = self.trir.pending_activation.take();
         // A wrapped routine runs its wrap chain, which lives on the routine
         // itself (ADR-20889 W1).
-        if self.any_routine_wrapped()
+        if self.dispatch.any_routine_wrapped()
             && let Some(def) = target.def.as_ref()
             && def.routine_cell().has_wrappers()
         {
@@ -433,7 +433,7 @@ impl Interpreter {
         {
             self.call_compiled_function_light(cf, &args, compiled_fns, name, name_sym, site)?
         } else {
-            self.discard_pending_call_arg_sources();
+            self.dispatch.discard_pending_call_arg_sources();
             let result = self.call_compiled_function_named(
                 cf,
                 args,
@@ -442,7 +442,7 @@ impl Interpreter {
                 name_sym,
                 &site.with_arg_sources(arg_sources.map(std::sync::Arc::new)),
             );
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
             result?
         };
         self.maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())

@@ -418,22 +418,22 @@ impl Raku {
     }
 
     fn begin_run(&mut self) {
-        self.interpreter.clear_output();
-        let _ = self.interpreter.take_stderr_output();
+        self.interpreter.io.clear_output();
+        let _ = self.interpreter.io.take_stderr_output();
         self.interpreter.reset_exit_for_next_run();
     }
 
     fn take_output(&mut self) -> Output {
-        let exited = self.interpreter.exit_requested();
+        let exited = self.interpreter.control.exit_requested();
         let exit_code = if exited {
-            self.interpreter.exit_code() as i32
+            self.interpreter.control.exit_code() as i32
         } else {
             0
         };
         let (stdout, stderr) = if self.collects_output {
             (
-                self.interpreter.take_output(),
-                self.interpreter.take_stderr_output(),
+                self.interpreter.io.take_output(),
+                self.interpreter.io.take_stderr_output(),
             )
         } else {
             self.interpreter.flush_stderr_buffer();

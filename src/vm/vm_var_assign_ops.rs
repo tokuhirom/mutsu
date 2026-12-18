@@ -173,18 +173,10 @@ impl Interpreter {
             crate::value::ArrayKind::Shaped,
         );
         crate::runtime::utils::mark_shaped_array(&out, Some(&shape));
-        if let Some(info) = self.container_type_metadata(&current) {
+        if let Some(info) = self.types.container_type_metadata(&current) {
             out = self.tag_container_metadata(out, info);
         }
         Ok(Some(out))
-    }
-
-    pub(super) fn delegated_mixin_attr_key(
-        &self,
-        mixins: &crate::value::MixinOverrides,
-        method_name: &str,
-    ) -> Option<String> {
-        self.delegated_role_attr_key_from_mixins(mixins, method_name)
     }
 
     /// Element-assign into a punned role object (`$obj{k} = v` / `$obj[i] = v`)
@@ -258,7 +250,7 @@ impl Interpreter {
             // storage and skip it entirely. `nextsame`/`callsame` inside the
             // override reaches the real Hash via
             // `native_mixin_base_next_candidate`.
-            if self.mixin_role_has_method(target, "ASSIGN-KEY") {
+            if self.types.mixin_role_has_method(target, "ASSIGN-KEY") {
                 let key = if hash.key_type.is_some() {
                     idx.clone()
                 } else if matches!(idx.view(), ValueView::Package(_)) {
@@ -323,7 +315,9 @@ impl Interpreter {
         // delegated method on the live attribute value so its native
         // `nextsame` candidate still mutates the shared backing store.
         if range_slice.is_none()
-            && let Some(attr_key) = self.delegated_mixin_attr_key(&updated_mixins, "ASSIGN-KEY")
+            && let Some(attr_key) = self
+                .types
+                .delegated_mixin_attr_key(&updated_mixins, "ASSIGN-KEY")
             && let Some(attr_value) = updated_mixins.get(&attr_key)
             && matches!(
                 attr_value.deref_container().view(),
@@ -346,7 +340,8 @@ impl Interpreter {
         // container — and `DBDish::TypeConverter` delegates exactly
         // `<AT-KEY EXISTS-KEY>` and relies on that.
         let hash_delegate = |me: &Self, name: &str| {
-            me.delegated_mixin_attr_key(&updated_mixins, name)
+            me.types
+                .delegated_mixin_attr_key(&updated_mixins, name)
                 .filter(|k| {
                     matches!(
                         updated_mixins.get(k).map(Value::view),
@@ -358,11 +353,19 @@ impl Interpreter {
             match hash_delegate(self, "ASSIGN-KEY").or_else(|| hash_delegate(self, "AT-KEY")) {
                 Some(k) => Some(k),
                 None if matches!(idx.view(), ValueView::Str(_)) => self
+                    .types
                     .delegated_mixin_attr_key(&updated_mixins, "ASSIGN-KEY")
-                    .or_else(|| self.delegated_mixin_attr_key(&updated_mixins, "AT-KEY")),
+                    .or_else(|| {
+                        self.types
+                            .delegated_mixin_attr_key(&updated_mixins, "AT-KEY")
+                    }),
                 None => self
+                    .types
                     .delegated_mixin_attr_key(&updated_mixins, "ASSIGN-POS")
-                    .or_else(|| self.delegated_mixin_attr_key(&updated_mixins, "AT-POS")),
+                    .or_else(|| {
+                        self.types
+                            .delegated_mixin_attr_key(&updated_mixins, "AT-POS")
+                    }),
             };
         let mut assigned_key: Option<String> = None;
         if let Some(attr_key) = delegated_attr_key {
@@ -1507,5 +1510,15 @@ impl Interpreter {
             *crate::value::gc_contents_mut(old_gc) = new_data;
         }
         Value::hash_with_data(old_gc.clone())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    pub(super) fn delegated_mixin_attr_key(
+        &self,
+        mixins: &crate::value::MixinOverrides,
+        method_name: &str,
+    ) -> Option<String> {
+        self.delegated_role_attr_key_from_mixins(mixins, method_name)
     }
 }

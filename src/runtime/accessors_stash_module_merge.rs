@@ -14,19 +14,6 @@ use std::collections::HashSet;
 impl Interpreter {
 
 
-    /// The package a loaded module vivified as the head of a compound name it
-    /// declared (`Aa` of `unit class Aa::V`), when `name` is such a head and
-    /// nothing registered `name` itself: rakudo's merge installs that package
-    /// in the importing scope, so the bare word is the package (#21601).
-    // Cost: O(t), as `module_merge_tops`; reached only by a bare word that
-    // nothing else resolved.
-    pub(crate) fn module_vivified_head_package(&self, name: &str) -> Option<Value> {
-        let sym = Symbol::lookup(name)?;
-        if crate::qualified::is_qualified(sym) || !self.module.module_merge_tops().contains(&sym) {
-            return None;
-        }
-        Some(Value::package(sym))
-    }
 
     /// What the GLOBAL stash, or a loaded module's merge, binds the bare word
     /// `name` to: the last resorts of a bare word's resolution, such as the
@@ -34,7 +21,7 @@ impl Interpreter {
     // Cost: O(s + t), s = GLOBAL stash entries, t as `module_merge_tops`.
     pub(crate) fn bare_global_symbol(&mut self, name: &str) -> Option<Value> {
         Self::stash_lookup_symbol(&self.package_stash_value("GLOBAL"), name)
-            .or_else(|| self.module_vivified_head_package(name))
+            .or_else(|| self.module.module_vivified_head_package(name))
     }
 
     /// The top-level names the program (not a module load) declared a type or
@@ -42,7 +29,7 @@ impl Interpreter {
     /// when a module also declared something under it.
     // Cost: O(c), c = user-declared classes, roles and package kinds.
     fn program_declared_tops(&self) -> HashSet<Symbol> {
-        let registry = self.registry();
+        let registry = self.types.registry();
         self.types
             .user_declared_classes
             .iter()
@@ -55,17 +42,6 @@ impl Interpreter {
 
 
 
-    /// Whether the routine `def` was declared in one of the compunits `units`.
-    // Cost: O(f), f = bytes of its source file name.
-    pub(super) fn routine_declared_in_units(
-        &self,
-        def: &crate::ast::FunctionDef,
-        units: &HashSet<Symbol>,
-    ) -> bool {
-        def.source_file
-            .as_deref()
-            .is_some_and(|file| units.contains(&self.io.unit_of_source(Some(file))))
-    }
 
     /// Drop from a `GLOBAL` stash build the entries a module merge put there:
     /// a module's top-level packages the program did not declare under the
@@ -117,37 +93,19 @@ impl Interpreter {
             return false;
         };
         let units = self.module.loaded_module_units();
-        let registry = self.routines();
+        let registry = self.types.routines();
         subs.keys().any(|name| {
             let name = Symbol::intern(name);
             // `GLOBAL` routines never defer (ADR-21203 §2.2).
             !registry.functions.iter_materialized().map(|(_, def)| def).any(|def| {
                 def.package == global
                     && def.name == name
-                    && self.routine_declared_in_units(def, &units)
+                    && self.io.routine_declared_in_units(def, &units)
             })
         })
     }
 
 
-    /// Add to a `MY::` view the top-level packages of each module in
-    /// `modules`, as a bareword read of the name sees them.
-    // Cost: O(m * (d + n)), m = modules, d and n as `module_merge_packages`.
-    pub(crate) fn add_merged_module_packages(
-        &self,
-        modules: impl IntoIterator<Item = Symbol>,
-        entries: &mut ValueMap,
-    ) {
-        for module in modules {
-            for top in self.module.module_merge_packages(module) {
-                let name = top.resolve();
-                if crate::runtime::term_names::term_spelling(&name).is_some() {
-                    continue;
-                }
-                entries.entry(name).or_insert_with(|| Value::package(top));
-            }
-        }
-    }
 
     /// The module a `MetaNs::ModuleMerge` env key names, if `key` is one.
     // Cost: O(m), m = bytes of the key.
@@ -268,5 +226,54 @@ impl crate::runtime::module_state::ModuleState {
             }
         }
         tops
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The package a loaded module vivified as the head of a compound name it
+    /// declared (`Aa` of `unit class Aa::V`), when `name` is such a head and
+    /// nothing registered `name` itself: rakudo's merge installs that package
+    /// in the importing scope, so the bare word is the package (#21601).
+    // Cost: O(t), as `module_merge_tops`; reached only by a bare word that
+    // nothing else resolved.
+    pub(crate) fn module_vivified_head_package(&self, name: &str) -> Option<Value> {
+        let sym = Symbol::lookup(name)?;
+        if crate::qualified::is_qualified(sym) || !self.module_merge_tops().contains(&sym) {
+            return None;
+        }
+        Some(Value::package(sym))
+    }
+
+    /// Add to a `MY::` view the top-level packages of each module in
+    /// `modules`, as a bareword read of the name sees them.
+    // Cost: O(m * (d + n)), m = modules, d and n as `module_merge_packages`.
+    pub(crate) fn add_merged_module_packages(
+        &self,
+        modules: impl IntoIterator<Item = Symbol>,
+        entries: &mut ValueMap,
+    ) {
+        for module in modules {
+            for top in self.module_merge_packages(module) {
+                let name = top.resolve();
+                if crate::runtime::term_names::term_spelling(&name).is_some() {
+                    continue;
+                }
+                entries.entry(name).or_insert_with(|| Value::package(top));
+            }
+        }
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// Whether the routine `def` was declared in one of the compunits `units`.
+    // Cost: O(f), f = bytes of its source file name.
+    pub(super) fn routine_declared_in_units(
+        &self,
+        def: &crate::ast::FunctionDef,
+        units: &HashSet<Symbol>,
+    ) -> bool {
+        def.source_file
+            .as_deref()
+            .is_some_and(|file| units.contains(&self.unit_of_source(Some(file))))
     }
 }

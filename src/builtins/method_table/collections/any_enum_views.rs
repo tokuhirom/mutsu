@@ -133,7 +133,7 @@ pub(crate) fn bool_variants() -> [(String, EnumValue); 2] {
 /// other type object (`Any:U`), and `None` for any other receiver.
 // Cost: O(v), v = values of the enumeration.
 fn answer(interp: &Interpreter, target: &Value, kind: View) -> Answer {
-    if let Some(variants) = interp.enumeration_variants(target) {
+    if let Some(variants) = interp.types.enumeration_variants(target) {
         return Some(Ok(view(kind, &variants)));
     }
     matches!(target.view(), ValueView::Package(_)).then(|| Ok(Value::array(Vec::new())))

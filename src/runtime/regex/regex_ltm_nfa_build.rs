@@ -496,7 +496,7 @@ impl<'a> NfaBuilder<'a> {
             // `<alpha>`, ...) the plural matcher answers at simulation time.
             if self
                 .interp
-                .registry()
+                .types.registry()
                 .user_method_overloads(pkg.as_str(), &spec.lookup_name)
                 .is_some()
             {

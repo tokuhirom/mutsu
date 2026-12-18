@@ -19,7 +19,7 @@ impl Interpreter {
         replacement: Option<&str>,
     ) -> Result<Value, RuntimeError> {
         let encoding = self
-            .find_encoding(encoding)
+            .io.find_encoding(encoding)
             .map(|e| e.name.as_str())
             .unwrap_or(encoding)
             .to_lowercase();
@@ -42,7 +42,7 @@ impl Interpreter {
         replacement: Option<&str>,
     ) -> Result<Vec<u8>, RuntimeError> {
         let encoding = self
-            .find_encoding(encoding_name)
+            .io.find_encoding(encoding_name)
             .map(|e| e.name.as_str())
             .unwrap_or(encoding_name)
             .to_lowercase();
@@ -134,7 +134,7 @@ impl Interpreter {
         encoding_name: &str,
     ) -> Result<Vec<u8>, RuntimeError> {
         let encoding = self
-            .find_encoding(encoding_name)
+            .io.find_encoding(encoding_name)
             .map(|e| e.name.as_str())
             .unwrap_or(encoding_name)
             .to_lowercase();
@@ -226,7 +226,7 @@ impl Interpreter {
         encoding_name: &str,
     ) -> Result<String, RuntimeError> {
         let encoding = self
-            .find_encoding(encoding_name)
+            .io.find_encoding(encoding_name)
             .map(|e| e.name.as_str())
             .unwrap_or(encoding_name)
             .to_lowercase();
@@ -261,7 +261,7 @@ impl Interpreter {
             return self.decode_with_encoding(bytes, encoding_name);
         };
         let c8 = self
-            .find_encoding(encoding_name)
+            .io.find_encoding(encoding_name)
             .map_or(encoding_name, |e| e.name.as_str())
             .eq_ignore_ascii_case("utf8-c8");
         // utf8-c8 escapes its own valid codepoints beside its synthetics;
@@ -283,7 +283,7 @@ impl Interpreter {
     ) -> Result<String, RuntimeError> {
         let replacement = Some(repl);
         let encoding = self
-            .find_encoding(encoding_name)
+            .io.find_encoding(encoding_name)
             .map(|e| e.name.as_str())
             .unwrap_or(encoding_name)
             .to_lowercase();

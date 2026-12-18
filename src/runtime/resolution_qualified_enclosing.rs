@@ -39,7 +39,7 @@ impl Interpreter {
             );
         }
         let mut bases: Vec<Symbol> = package_ancestors(self.current_package_sym()).collect();
-        if let Some(class) = self.method_class_stack_top_str() {
+        if let Some(class) = self.types.method_class_stack_top_str() {
             bases.extend(package_ancestors(Symbol::intern(class)));
         }
         for anc in bases {
@@ -60,7 +60,7 @@ impl Interpreter {
                     return Some(candidate.as_str().to_string());
                 }
             }
-            if !self.is_known_package(package.as_str()) {
+            if !self.types.is_known_package(package.as_str()) {
                 continue;
             }
             let candidate = qualified(anc, name_sym);

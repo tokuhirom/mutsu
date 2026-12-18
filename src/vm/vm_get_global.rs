@@ -78,14 +78,14 @@ impl Interpreter {
         // read path otherwise, which is the overwhelmingly common case.
         // The interpreter's own flag stays the first half: a thread cloned
         // before the atomic was registered reads its own variable directly.
-        if self.atomic_var_seen() && Self::atomic_name_possible(name) {
+        if self.lexicals.atomic_var_seen() && Self::atomic_name_possible(name) {
             let atomic_name = name.strip_prefix('$').unwrap_or(name);
             let atomic_name_key = MetaNs::AtomicName.owned_key_for_str(atomic_name);
             let is_atomic_int = loan_env!(self, var_type_constraint(name)).as_deref()
                 == Some("atomicint")
                 || loan_env!(self, var_type_constraint(atomic_name)).as_deref()
                     == Some("atomicint")
-                || self.get_shared_var(&atomic_name_key).is_some();
+                || self.threads.get_shared_var(&atomic_name_key).is_some();
             if is_atomic_int {
                 let fetched = self.vm_call_function(
                     "__mutsu_atomic_fetch_var",
@@ -273,7 +273,7 @@ impl Interpreter {
     #[inline]
     pub(super) fn topic_read_shortcut(&self, code: &CompiledCode) -> Option<Value> {
         if self.rw_return_context
-            || (self.atomic_var_seen() && Self::atomic_name_possible("_"))
+            || (self.lexicals.atomic_var_seen() && Self::atomic_name_possible("_"))
             || self.threads.sigilless_attrs_active
             || !self.lexicals.escaping_our_lexical_names.is_empty()
         {

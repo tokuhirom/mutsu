@@ -27,7 +27,7 @@ impl Interpreter {
         ty: Symbol,
         allow_definite: bool,
     ) -> NominalAdmissionEntry {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let memo = &mut self.caches.nominal_type_admission;
         if memo.0 != generation {
             memo.1.clear();
@@ -61,7 +61,7 @@ impl Interpreter {
         {
             return refused;
         }
-        let registry = self.registry();
+        let registry = self.types.registry();
         // A parameterization (`R[Int]`) keeps the full check, unless the name
         // is itself a registered class: the class a parameterized role puns
         // into (`R\0default[Any]`, what `::?CLASS` names in its methods),

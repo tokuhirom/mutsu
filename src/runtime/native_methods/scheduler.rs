@@ -567,7 +567,7 @@ impl Interpreter {
                         Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
                     });
                     let _ = self.call_sub_value(handler, vec![exception]);
-                } else if e.control.is_none() && !e.is_leave && self.is_thread_clone() {
+                } else if e.control.is_none() && !e.is_leave && self.io.is_thread_clone() {
                     // No `:catch` and no `uncaught_handler`: the program dies of
                     // it, as rakudo's default handler makes it ("Unhandled
                     // exception in code scheduled on thread N"). Swallowing it

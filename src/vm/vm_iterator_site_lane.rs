@@ -89,7 +89,7 @@ impl Interpreter {
             return None;
         }
         let target = self.stack.last()?;
-        if self.wrap_chains_may_reach(target) {
+        if self.types.wrap_chains_may_reach(target) {
             return None;
         }
         let shape = target.receiver_shape()?;
@@ -102,7 +102,7 @@ impl Interpreter {
         let receiver = Receiver::instance(shape);
         let sites = code.constants.len();
         let idx = name_idx as usize;
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if let Some(payload) = code.method_sites.cached(sites, idx, generation)
             && payload_matches(payload, receiver, 0)
         {

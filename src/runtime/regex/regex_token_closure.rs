@@ -82,7 +82,7 @@ impl Interpreter {
             return;
         }
         let captured = self
-            .routines()
+            .types.routines()
             .token_captures
             .get(&crate::qualified::qualified(def.package, def.name))
             .cloned();
@@ -111,7 +111,7 @@ impl Interpreter {
         }
         let defs = self.resolve_token_defs_in_pkg(name, pkg);
         let captured: Vec<(String, Value)> = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             defs.iter()
                 .filter_map(|def| {
                     registry

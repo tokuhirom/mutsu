@@ -119,7 +119,7 @@ impl Interpreter {
             if unbound_type_slot && name == "Nil" {
                 return Err(RuntimeError::assignment_ro_nil());
             }
-            if unbound_type_slot && (self.has_class(name) || Self::is_builtin_type(name)) {
+            if unbound_type_slot && (self.types.has_class(name) || Self::is_builtin_type(name)) {
                 return Err(RuntimeError::assignment_ro_type_object(name));
             }
             // A GENUINE enum-constant reassignment (`Red = 5`) writes to

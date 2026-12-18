@@ -275,7 +275,7 @@ impl Interpreter {
             return None;
         }
         // A wrapped built-in `elems` runs its wrapper on the full path (#22385).
-        if self.wrap_chains_may_reach(target) {
+        if self.types.wrap_chains_may_reach(target) {
             return None;
         }
         let target = target.clone();
@@ -300,7 +300,7 @@ impl Interpreter {
         method: &str,
     ) -> Option<Result<Value, RuntimeError>> {
         if !matches!(method, "HOW" | "WHAT")
-            || self.registry().method_name_ever_wrapped(method)
+            || self.types.registry().method_name_ever_wrapped(method)
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -353,7 +353,7 @@ impl Interpreter {
             return None;
         }
         self.dispatch.call_arg_source_slots.clear();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.stack.pop();
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "caret-name");
         Some(self.answer_builtin_caret_name(&target))
@@ -363,7 +363,7 @@ impl Interpreter {
     /// reflection result directly. Shared by the opcode and internal calls.
     // Cost: O(1) amortized, plus a cold method or class lookup.
     pub(super) fn can_answer_builtin_caret_name(&mut self, target: &Value) -> bool {
-        if self.accessor_ref().get() || self.registry().method_name_ever_wrapped("name") {
+        if self.accessor_ref().get() || self.types.registry().method_name_ever_wrapped("name") {
             return false;
         }
         // A plain built-in value names its type, which only `.^set_name` (the
@@ -379,7 +379,7 @@ impl Interpreter {
             _ => return false,
         };
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if registry.classes.contains_key(class.as_str()) {
                 if registry.class_has_custom_how(class.as_str()) {
                     return false;
@@ -469,7 +469,7 @@ impl Interpreter {
             || arg_sources_idx.is_some()
             || self.accessor_ref().get()
             || modifier_idx.map(|idx| Self::const_str(code, idx)) != Some("^")
-            || self.registry().method_name_ever_wrapped(method)
+            || self.types.registry().method_name_ever_wrapped(method)
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -481,6 +481,7 @@ impl Interpreter {
             _ => return None,
         };
         let how = self
+            .types
             .registry()
             .class_how_values
             .get(class.as_str())
@@ -491,7 +492,11 @@ impl Interpreter {
         };
         let method_sym = crate::symbol::Symbol::intern(method);
         let caret_sym = crate::symbol::Symbol::intern(&format!("^{method}"));
-        if !self.registry().classes.contains_key(how_class.as_str())
+        if !self
+            .types
+            .registry()
+            .classes
+            .contains_key(how_class.as_str())
             || self.has_user_method_sym(class.as_str(), caret_sym)
             || !self.has_user_method_sym(how_class.as_str(), method_sym)
         {
@@ -504,7 +509,7 @@ impl Interpreter {
             std::slice::from_ref(&target),
         )?;
         self.dispatch.call_arg_source_slots.clear();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.stack.pop();
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "custom-how-caret");
         Some(result)

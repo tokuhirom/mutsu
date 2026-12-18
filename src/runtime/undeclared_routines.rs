@@ -536,7 +536,7 @@ impl Interpreter {
     ) -> Result<Vec<Stmt>, RuntimeError> {
         if let Some((name, line)) = self.undeclared_type_arg_mainline(stmts) {
             return Err(Self::undeclared_routines_report(vec![
-                self.undeclared_term_entry(&name, line),
+                self.types.undeclared_term_entry(&name, line),
             ]));
         }
         let terms = self.undeclared_terms_mainline(stmts);
@@ -578,7 +578,7 @@ impl Interpreter {
             return Err(Self::undeclared_routines_report(
                 terms
                     .iter()
-                    .map(|(name, line)| self.undeclared_term_entry(name, *line))
+                    .map(|(name, line)| self.types.undeclared_term_entry(name, *line))
                     .collect(),
             ));
         };
@@ -654,10 +654,10 @@ impl Interpreter {
             // module's own key only where that module is merged
             // (ADR-11136), like its classes.
             || (self.enum_bare_value(name).is_some() && !self.module_name_hidden_here(name))
-            || self.registry().classes.contains_key(name)
-            || self.registry().roles.contains_key(name)
-            || self.registry().subsets.contains_key(name)
-            || self.registry().enum_types.contains_key(name)
+            || self.types.registry().classes.contains_key(name)
+            || self.types.registry().roles.contains_key(name)
+            || self.types.registry().subsets.contains_key(name)
+            || self.types.registry().enum_types.contains_key(name)
             // A variant of a core enum (`Same`) is a term in every scope.
             || Self::is_builtin_enum_variant(name)
             // A capitalised callee (only judged in `EVAL`) is a coercion
@@ -670,7 +670,7 @@ impl Interpreter {
             })
             || (name.starts_with(|c: char| c.is_ascii_uppercase())
                 && (self.has_type(name)
-                    || self.has_class(name)
+                    || self.types.has_class(name)
                     || Self::is_builtin_type(name)
                     || super::eval_name_scans::is_core_term(name)))
         {
@@ -729,7 +729,7 @@ impl Interpreter {
             // The interpreter's registry does not hold them at this point for
             // every declaration form, and the walker has already collected
             // them, so pass them along as extra candidates.
-            let suggestions = self.suggest_routine_names_including(name, &found.declared_routines);
+            let suggestions = self.types.suggest_routine_names_including(name, &found.declared_routines);
             if found.condition_slots.is_empty() {
                 undeclared.push((name, *line, suggestions));
                 continue;
@@ -748,7 +748,7 @@ impl Interpreter {
         }
         let terms = terms
             .iter()
-            .map(|(name, line)| self.undeclared_term_entry(name, *line));
+            .map(|(name, line)| self.types.undeclared_term_entry(name, *line));
         let entries: Vec<(String, i64, Vec<String>)> = if found.condition_slots.is_empty() {
             undeclared
                 .into_iter()
@@ -764,19 +764,6 @@ impl Interpreter {
         Err(Self::undeclared_routines_report(entries))
     }
 
-    /// The report entry of an undeclared bareword term: a name that reads as a
-    /// routine carries the routine names close to it, and one that may be a
-    /// misspelled type the type names, as rakudo's `routine_suggestion` and
-    /// `type_suggestion` do (#20060, #20056).
-    // Cost: the cost of `suggest_routine_names` or `suggest_type_names`.
-    pub(crate) fn undeclared_term_entry(&self, name: &str, line: i64) -> (String, i64, Vec<String>) {
-        let suggestions = if name.starts_with('&') || name >= "a" {
-            self.suggest_routine_names(name)
-        } else {
-            self.suggest_type_names(name)
-        };
-        (name.to_string(), line, suggestions)
-    }
 
     /// rakudo's report of undeclared routines: `Undeclared routine:` for one
     /// name, `Undeclared routines:` for several, sorted by name, and the
@@ -855,6 +842,23 @@ impl Interpreter {
             err.set_line(Some(*first_line as usize));
         }
         err
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
+    /// The report entry of an undeclared bareword term: a name that reads as a
+    /// routine carries the routine names close to it, and one that may be a
+    /// misspelled type the type names, as rakudo's `routine_suggestion` and
+    /// `type_suggestion` do (#20060, #20056).
+    // Cost: the cost of `suggest_routine_names` or `suggest_type_names`.
+    pub(crate) fn undeclared_term_entry(&self, name: &str, line: i64) -> (String, i64, Vec<String>) {
+        let suggestions = if name.starts_with('&') || name >= "a" {
+            self.suggest_routine_names(name)
+        } else {
+            self.suggest_type_names(name)
+        };
+        (name.to_string(), line, suggestions)
     }
 }
 

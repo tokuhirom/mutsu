@@ -101,7 +101,8 @@ impl Interpreter {
         let item = Self::itemize_scalar_store(bind.name, item);
         self.locals[bind.slot] = item.clone();
         if bind.topic_readonly && !matches!(item.view(), ValueView::Proxy { .. }) {
-            self.mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
+            self.lexicals
+                .mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
         }
         Self::set_quanthash_bind_params(&mut self.topic_state, bind.quanthash_params);
         Ok(item)
@@ -163,8 +164,10 @@ impl Interpreter {
             self.locals[slot] = value;
             // A statement-form write checks the name, an expression-form one
             // (`do for ... { $a = 9 }`) the slot's own name.
-            self.mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::Alias);
-            self.mark_readonly_sym_with(hidden, crate::ast::ReadonlyKind::Alias);
+            self.lexicals
+                .mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::Alias);
+            self.lexicals
+                .mark_readonly_sym_with(hidden, crate::ast::ReadonlyKind::Alias);
         }
         Ok(())
     }

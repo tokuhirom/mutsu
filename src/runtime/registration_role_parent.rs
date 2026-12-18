@@ -40,7 +40,7 @@ impl Interpreter {
             // not its dead bare source name.
             let parent = self.resolve_type_name_for_owner(name, op.name.resolve());
             let parent = self.lexical_env_remap_name(&parent);
-            self.registry_mut()
+            self.types.registry_mut()
                 .role_hides
                 .entry(name.to_string())
                 .or_default()
@@ -82,9 +82,9 @@ impl Interpreter {
             // stand behind the name.
             let core_exists = crate::builtin_types::catalog::builtin_type_info(&core).is_some()
                 || crate::runtime::types::is_builtin_role_name(&core)
-                || (name != core && self.registry().roles.contains_key(core.as_str()));
+                || (name != core && self.types.registry().roles.contains_key(core.as_str()));
             if core_exists {
-                self.registry_mut()
+                self.types.registry_mut()
                     .role_parents
                     .entry(name.to_string())
                     .or_default()
@@ -121,11 +121,11 @@ impl Interpreter {
             ),
             None => (role_name_str.clone(), String::new()),
         };
-        let role_name_str = if !self.is_role_type_name(&role_base_str)
-            && !self.registry().classes.contains_key(&role_base_str)
+        let role_name_str = if !self.types.is_role_type_name(&role_base_str)
+            && !self.types.registry().classes.contains_key(&role_base_str)
         {
             let known = |this: &Self, n: &str| {
-                this.is_role_type_name(n) || this.registry().classes.contains_key(n)
+                this.types.is_role_type_name(n) || this.types.registry().classes.contains_key(n)
             };
             let resolved_base = if let Some((declaring_package, _)) =
                 crate::qualified::split_qualified(crate::qualified::known_symbol(cx.name))
@@ -163,10 +163,10 @@ impl Interpreter {
         // A role that was called as a type object (`R.method`) also has a
         // class of the same name, its pun. That is still the role: composing
         // it must merge its attributes (#14076), not record a class parent.
-        if self.registry().classes.contains_key(&role_name_str)
-            && !self.registry().roles.contains_key(&role_name_str)
+        if self.types.registry().classes.contains_key(&role_name_str)
+            && !self.types.registry().roles.contains_key(&role_name_str)
         {
-            self.registry_mut()
+            self.types.registry_mut()
                 .role_parents
                 .entry(name.to_string())
                 .or_default()
@@ -182,7 +182,7 @@ impl Interpreter {
             || BUILTIN_PARENT_TYPES.contains(&base_role_name)
             || BUILTIN_INHERITABLE_TYPES.contains(&base_role_name)
         {
-            self.registry_mut()
+            self.types.registry_mut()
                 .role_parents
                 .entry(name.to_string())
                 .or_default()
@@ -207,7 +207,7 @@ impl Interpreter {
                 None
             };
         let role = match concretized_parent
-            .or_else(|| self.registry().roles.get(base_role_name).map(|r| RoleDef::clone(r)))
+            .or_else(|| self.types.registry().roles.get(base_role_name).map(|r| RoleDef::clone(r)))
         {
             Some(r) => r,
             None => {
@@ -248,7 +248,7 @@ impl Interpreter {
                 )));
             }
         };
-        self.registry_mut()
+        self.types.registry_mut()
             .role_parents
             .entry(name.to_string())
             .or_default()
@@ -330,7 +330,7 @@ impl Interpreter {
             // binding forward under "E", or it is orphaned the moment a class
             // reaches U through two levels of `does` instead of one -- #9834).
             {
-                let mut registry = self.registry_mut();
+                let mut registry = self.types.registry_mut();
                 let inherited = registry
                     .class_role_param_bindings
                     .get(base_role_name)
@@ -353,7 +353,7 @@ impl Interpreter {
                 .map(|(p, v)| (p.clone(), type_value_name(v)))
                 .collect()
         } else if let Some(parent_type_params) =
-            self.registry().role_type_params.get(base_role_name)
+            self.types.registry().role_type_params.get(base_role_name)
         {
             if let Some(bracket_start) = role_name_str.find('[') {
                 let args_str = &role_name_str[bracket_start + 1..role_name_str.len() - 1];

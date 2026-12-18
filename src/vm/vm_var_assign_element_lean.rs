@@ -330,7 +330,7 @@ impl Interpreter {
         is_positional: bool,
         index_first: bool,
     ) -> Option<LeanStoreOperands> {
-        if self.is_thread_clone()
+        if self.io.is_thread_clone()
             || crate::runtime::shared_store::atomic_lane_entries_exist()
             || crate::value::container_lock::multi_mutator_threads_live()
             || self.threads.shared_vars_active
@@ -386,7 +386,7 @@ impl Interpreter {
         {
             return false;
         }
-        if self.is_readonly_sym(var_sym)
+        if self.lexicals.is_readonly_sym(var_sym)
             || (crate::runtime::runtime_var_default::var_default_possible()
                 && self.var_default(var_sym.as_str()).is_some())
         {
@@ -465,7 +465,7 @@ impl Interpreter {
         node: usize,
         slot_cell: Option<&crate::gc::Gc<crate::value::ContainerCell>>,
     ) -> bool {
-        if !self.sigilless_alias_seen() {
+        if !self.lexicals.sigilless_alias_seen() {
             return true;
         }
         let Some(record) = self
@@ -497,7 +497,7 @@ impl Interpreter {
             None => false,
         };
         same_node
-            && !self.is_readonly_sym(target_sym)
+            && !self.lexicals.is_readonly_sym(target_sym)
             && !(crate::runtime::runtime_var_default::var_default_possible()
                 && self.var_default(target_sym.as_str()).is_some())
             && self.var_type_constraint_value_sym(target_sym).is_none()

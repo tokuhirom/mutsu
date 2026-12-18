@@ -85,7 +85,7 @@ impl Interpreter {
         // behaviour, which matches Rakudo too; see `builtin_open`.)
         if let Some(id) = Self::handle_id_from_value(target_val)
             && self
-                .io_handles()
+                .io.io_handles()
                 .with(id, |state| state.target != IoHandleTarget::File)
                 .unwrap_or(false)
         {

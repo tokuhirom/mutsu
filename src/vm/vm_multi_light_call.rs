@@ -118,7 +118,7 @@ impl Interpreter {
             self,
             push_multi_dispatch_frame_with_winner_sym(name, name_sym, &args, Some(&hit.def), site)
         );
-        self.push_samewith_context(name, None, None);
+        self.dispatch.push_samewith_context(name, None, None);
         let result = if trust == super::vm_call_eligibility::LightBindTrust::Constraints {
             self.call_compiled_function_positional_light_verified(
                 cf,

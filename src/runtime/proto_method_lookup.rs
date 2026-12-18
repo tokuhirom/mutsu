@@ -18,18 +18,18 @@ impl Interpreter {
         class_name: &str,
         method_name: &str,
     ) -> Option<(String, Arc<FunctionDef>)> {
-        if !self.registry().has_proto_methods {
+        if !self.types.registry().has_proto_methods {
             return None;
         }
         let method_sym = Symbol::intern(method_name);
-        if !self.registry().has_proto_method_named(method_sym) {
+        if !self.types.registry().has_proto_method_named(method_sym) {
             return None;
         }
         // The answer is a function of the class, the name and the registry:
         // memoized until the registry is next written, as a `proto method`
         // call asks it several times (#21074).
         let class_sym = Symbol::intern(class_name);
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if let Some((stamp, found)) = self
             .caches
             .proto_method_lookup
@@ -44,9 +44,9 @@ impl Interpreter {
         // `class_mro` writes the registry to cache an uncached MRO, and a write
         // acquired under a held read guard is a read -> write upgrade (a
         // deadlock; Log::Dispatch hung on its first `$logger.add: ...`).
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let found = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             let mut found = None;
             for owner in mro.iter() {
                 if let Some(f) = registry.method_entry_proto_sym(*owner, method_sym) {
@@ -115,7 +115,7 @@ impl Interpreter {
         proto: &FunctionDef,
     ) -> bool {
         let key = (Symbol::intern(class_name), Symbol::intern(method_name));
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if let Some((stamp, transparent)) = self.caches.proto_method_transparent.get(&key)
             && *stamp == generation
         {
@@ -144,8 +144,8 @@ impl Interpreter {
                     && pd.traits.is_empty()
             );
         let transparent = shape_transparent && {
-            let mro = self.class_mro(class_name);
-            let registry = self.registry();
+            let mro = self.types.class_mro(class_name);
+            let registry = self.types.registry();
             mro.iter()
                 .skip_while(|cn| cn.as_str() != owner)
                 .skip(1)

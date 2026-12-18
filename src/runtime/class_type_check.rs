@@ -25,12 +25,6 @@ pub(crate) struct ClassTypeCheck {
 }
 
 impl Interpreter {
-    /// Record `configure_type_checking` for a declared class.
-    // Cost: O(1).
-    pub(super) fn configure_class_type_checking(&mut self, class_name: String, config: ClassTypeCheck) {
-        self.types.class_type_checks.insert(class_name, config);
-        self.registry_mut().bump_method_generation();
-    }
 
     /// The answer a configured class gives for `value` against `constraint`,
     /// or `None` when no configuration applies and the ordinary check decides.
@@ -66,5 +60,14 @@ impl Interpreter {
             return Some(true);
         }
         config.authoritative.then_some(false)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Record `configure_type_checking` for a declared class.
+    // Cost: O(1).
+    pub(super) fn configure_class_type_checking(&mut self, class_name: String, config: ClassTypeCheck) {
+        self.class_type_checks.insert(class_name, config);
+        self.registry_mut().bump_method_generation();
     }
 }

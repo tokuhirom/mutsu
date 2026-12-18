@@ -84,6 +84,7 @@ impl Interpreter {
             // no dispatch frame and would otherwise bypass the wrapper entirely.
             if let Some(owner) = self.attribute_accessor_owner(cn, method)
                 && self
+                    .types
                     .registry()
                     .method_wrap_chain(owner.as_str(), method, 0)
                     .is_some()
@@ -114,6 +115,7 @@ impl Interpreter {
                 // reference into the struct, not a copy of its value.
                 if want_ref
                     && self
+                        .types
                         .collect_class_attributes(&registered)
                         .iter()
                         .any(|attr| attr.is_public && attr.name == method && attr.is_rw)
@@ -178,6 +180,7 @@ impl Interpreter {
                 // hands the Proxy itself back, as before.
                 let out = if out.is_proxy_value()
                     && !self
+                        .types
                         .collect_class_attributes(cn)
                         .into_iter()
                         .any(|attr| attr.is_public && attr.name == method && attr.is_rw)
@@ -197,7 +200,7 @@ impl Interpreter {
                     out.view(),
                     ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
                 ) {
-                    self.find_public_class_attribute(cn, method)
+                    self.types.find_public_class_attribute(cn, method)
                 } else {
                     None
                 };
@@ -215,7 +218,7 @@ impl Interpreter {
                 } else {
                     Self::accessor_read_value('$', out)
                 };
-                if let Some(msg) = self.class_attribute_deprecated(cn, method) {
+                if let Some(msg) = self.types.class_attribute_deprecated(cn, method) {
                     loan_env!(self, check_deprecation_for_method(method, &cn, &msg));
                 }
                 // Aggregate accessors are normally kept on the interpreter
@@ -232,7 +235,7 @@ impl Interpreter {
                     // attribute's `Str:D`) copies it, so every read answered a
                     // fresh array and `.push`/`.append` on the result never
                     // reached the attribute (#11902).
-                    && !self.has_container_type_metadata(&out)
+                    && !self.types.has_container_type_metadata(&out)
                     && let Some(tc) = self.get_attr_type_constraint(cn, method)
                     && !matches!(tc.as_str(), "Mu" | "Any")
                 {
@@ -455,7 +458,8 @@ impl Interpreter {
         };
         let result =
             self.exec_call_method_op_impl(code, name, arity, modifier_idx, quoted, arg_sources_idx);
-        self.disarm_raw_invocant_arrival(armed_raw_invocant);
+        self.dispatch
+            .disarm_raw_invocant_arrival(armed_raw_invocant);
         // The pending arg-source names/slots are scoped to THIS dispatch: a
         // callee signature bind consumes them, but a native/builtin dispatch
         // never binds and would leave them behind. A later bind with no
@@ -464,7 +468,7 @@ impl Interpreter {
         // leftover names against stale env keys (S32-hash/multislice-6e.t:
         // `-> \k, \v { Pair.new(k,v) }` repeated the first chunk). Clear on
         // every exit, mirroring the CallFunc/CallOnCodeVar set-then-clear pair.
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
         result
     }
@@ -624,11 +628,14 @@ impl Interpreter {
             .and_then(|source| source.as_deref())
             .filter(|source| !source.contains('\0'))
             .map(str::to_string);
-        self.set_pending_call_arg_sources(arg_sources);
+        self.dispatch.set_pending_call_arg_sources(arg_sources);
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in CallMethod target".to_string())
         })?;
-        let target = self.mixin_lazy_inner(&target, method).unwrap_or(target);
+        let target = self
+            .types
+            .mixin_lazy_inner(&target, method)
+            .unwrap_or(target);
         self.prepare_attribute_set_value_arg(code, &target, method_sym, &mut args);
         // Reify/consume a deferred Seq (ADR-0034 §2.3) — including an
         // `IO::Handle.lines`/`.words` source (formerly the separate
@@ -703,7 +710,7 @@ impl Interpreter {
         // `Str.^find_method('uc').wrap(...)`: a wrapped method of a built-in
         // class (#11314). O(1) when nothing in the program is wrapped.
         if matches!(modifier, None | Some("?"))
-            && self.has_any_wrap_chains()
+            && self.types.has_any_wrap_chains()
             && let Some(result) = self.try_builtin_value_method_wrap(&target, method_sym, &args)
         {
             self.stack.push(result?);
@@ -1170,6 +1177,7 @@ impl Interpreter {
                         && !Self::is_type_identity_method(method)
                         && attributes.contains_key(crate::symbol::wk::array_storage())
                         && self
+                            .types
                             .mro_readonly(cn)
                             .iter()
                             .any(|n| Self::is_positional_base(n))
@@ -1201,7 +1209,8 @@ impl Interpreter {
                             return Ok(());
                         }
                         let storage = if raw_storage {
-                            self.positional_subclass_list_source(cn, &storage, method)
+                            self.types
+                                .positional_subclass_list_source(cn, &storage, method)
                                 .unwrap_or(storage)
                         } else {
                             storage

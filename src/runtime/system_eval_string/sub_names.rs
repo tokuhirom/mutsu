@@ -11,9 +11,9 @@ impl Interpreter {
     // E = environment entries.
     pub(crate) fn collect_eval_user_sub_names(&self) -> Vec<String> {
         let package = self.current_package_sym();
-        let method_package = self.method_class_stack_top_str().map(Symbol::intern);
+        let method_package = self.types.method_class_stack_top_str().map(Symbol::intern);
         let mut names = Vec::new();
-        for key in self.routines().functions.keys_including_pending() {
+        for key in self.types.routines().functions.keys_including_pending() {
             if let Some((owner, _)) = split_qualified(*key)
                 && !is_global_package(owner)
                 && !package_ancestors(package).any(|ancestor| ancestor == owner)

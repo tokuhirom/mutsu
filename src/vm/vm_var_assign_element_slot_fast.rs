@@ -47,7 +47,7 @@ impl Interpreter {
         if !is_positional
             || self.threads.shared_vars_active
             || crate::value::container_lock::multi_mutator_threads_live()
-            || self.is_thread_clone()
+            || self.io.is_thread_clone()
         {
             return None;
         }
@@ -124,7 +124,7 @@ impl Interpreter {
             // the generic path stores into its Array the same way. The
             // immutable kinds stay on the generic path.
             || self
-                .readonly_kind_sym(var_sym)
+                .lexicals.readonly_kind_sym(var_sym)
                 .is_some_and(|kind| kind != crate::ast::ReadonlyKind::Alias)
         // No unit-lexical or `our` probe for a slot: the generic store
         // reaches a compunit's file-scope cell only through a slot holding
@@ -173,7 +173,7 @@ impl Interpreter {
                     // holds the code object, read-only, exactly as the
                     // generic path's `readonly_code_source_without_cell` binds it.
                     _ if source.starts_with('&')
-                        && self.is_readonly(source)
+                        && self.lexicals.is_readonly(source)
                         && !matches!(value.view(), ValueView::HashEntryRef { .. }) =>
                     {
                         (Value::bound_element(value.clone()), value, true)

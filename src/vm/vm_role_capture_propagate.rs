@@ -13,10 +13,17 @@
 //! earlier composition made, as Rakudo's role methods close over the role
 //! body's scope however early the composing class was composed.
 
-use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 
-impl Interpreter {
+/// One of a role's own method candidates, as its composed copies receive it.
+struct RoleMethodRow {
+    body: std::sync::Arc<Vec<crate::ast::Stmt>>,
+    env: Option<crate::env::Env>,
+    code: Option<std::sync::Arc<crate::opcode::CompiledCode>>,
+    fns: Option<std::sync::Arc<crate::opcode::CompiledFns>>,
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Give every class that composed `role` the captures the role's current
     /// registration holds: a composed method takes its role method's
     /// `captured_env` (matched by name and candidate order), a composed attribute its
@@ -154,12 +161,4 @@ impl Interpreter {
             }
         }
     }
-}
-
-/// One of a role's own method candidates, as its composed copies receive it.
-struct RoleMethodRow {
-    body: std::sync::Arc<Vec<crate::ast::Stmt>>,
-    env: Option<crate::env::Env>,
-    code: Option<std::sync::Arc<crate::opcode::CompiledCode>>,
-    fns: Option<std::sync::Arc<crate::opcode::CompiledFns>>,
 }

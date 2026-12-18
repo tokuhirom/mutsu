@@ -505,7 +505,7 @@ pub(super) unsafe extern "C" fn step(
                     op_idx as usize + 1,
                     "non-straight-line opcode on the Tier A step whitelist"
                 );
-                if interp.is_halted() {
+                if interp.control.is_halted() {
                     JIT_STATUS_HALT
                 } else {
                     JIT_STATUS_OK
@@ -610,7 +610,7 @@ pub(super) fn call_site_status(
 ) -> u32 {
     interp.current_code = code as *const CompiledCode as usize;
     match r {
-        Ok(()) if interp.is_halted() => JIT_STATUS_HALT,
+        Ok(()) if interp.control.is_halted() => JIT_STATUS_HALT,
         Ok(()) => JIT_STATUS_OK,
         Err(e) => park_err(interp, e),
     }
@@ -709,7 +709,10 @@ pub(super) unsafe extern "C" fn lex_import_builtin_op(
         return JIT_STATUS_ERR;
     };
     // Known unbound here: the op at `ip + 1` runs as itself, nothing to unwind.
-    if interp.lex_import_site_known_absent(code, *chain_idx, *name_idx) {
+    if interp
+        .module
+        .lex_import_site_known_absent(code, *chain_idx, *name_idx)
+    {
         return call_site_status(interp, code, Ok(()));
     }
     panic_boundary(|| {

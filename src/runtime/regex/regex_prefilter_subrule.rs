@@ -102,7 +102,7 @@ impl Interpreter {
         // one the engine would pick is exactly the second definition
         // constraint 1 forbids.
         if self
-            .registry()
+            .types.registry()
             .user_method_overloads(pkg.as_str(), &spec.lookup_name)
             .is_some()
         {

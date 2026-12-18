@@ -329,7 +329,9 @@ impl Interpreter {
         data.authoritative_captures.extend(extra);
         Value::from_sub_data(data)
     }
+}
 
+impl crate::runtime::type_state::TypeState {
     /// Walk the MRO of `class_name` to find a parameterized Array or Hash parent.
     /// Returns the element type if found (e.g. "Str" for `Array[Str]`).
     pub(super) fn find_parameterized_container_parent(&self, class_name: &str) -> Option<String> {

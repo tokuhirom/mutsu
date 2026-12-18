@@ -186,7 +186,7 @@ impl Interpreter {
         // a default decides what a `Nil` store writes, a constraint decides what
         // an autovivified intermediate container is allowed to be.
         if self.var_default(var_name).is_some()
-            || self.is_readonly_sym(var_sym)
+            || self.lexicals.is_readonly_sym(var_sym)
             || self.decl_has_type_constraint(self.store_decl(code, target_slot, false), var_sym)
         {
             return None;

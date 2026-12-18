@@ -110,7 +110,7 @@ pub(super) unsafe extern "C" fn while_advance(
         }
         st.in_body = 0;
         st.done += 1;
-        if st.done >= st.budget || vm.is_halted() || vm.gather_suspend_boundary_reached() {
+        if st.done >= st.budget || vm.control.is_halted() || vm.gather_suspend_boundary_reached() {
             return LOOP_YIELD;
         }
         vm.topic_state.loop_cond_active = true;

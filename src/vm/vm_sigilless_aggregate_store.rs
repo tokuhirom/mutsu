@@ -114,9 +114,12 @@ impl Interpreter {
         aggregate: &Value,
         rhs: &Value,
     ) -> Result<(), RuntimeError> {
-        let typed = self.container_type_metadata(aggregate).is_some_and(|info| {
-            !info.value_type.is_empty() && info.value_type != "Mu" && info.value_type != "Any"
-        });
+        let typed = self
+            .types
+            .container_type_metadata(aggregate)
+            .is_some_and(|info| {
+                !info.value_type.is_empty() && info.value_type != "Mu" && info.value_type != "Any"
+            });
         if !typed {
             return Ok(());
         }

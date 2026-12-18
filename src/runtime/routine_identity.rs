@@ -25,52 +25,10 @@ impl Interpreter {
         }
     }
 
-    /// The composition cell of the declaration a `Method`/`Submethod` object
-    /// stands for (#12287). A lookup (`.^find_method`, `.^lookup`, `.^methods`)
-    /// builds a fresh object per call, so the object only carries the identity
-    /// (owner, name, candidate index) of its `MethodDef`; the def's
-    /// `routine_cell` is where a `does` has to land for later lookups to see it.
-    // Cost: O(c), c = candidates of the method family (clones the family).
-    pub(crate) fn method_object_cell(&self, value: &Value) -> Option<RoutineCell> {
-        let inner = match value.view() {
-            ValueView::Mixin(inner, _) => inner.clone(),
-            _ => Arc::new(value.clone()),
-        };
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = inner.view()
-        else {
-            return None;
-        };
-        let class_name = class_name.resolve();
-        if !matches!(class_name.as_str(), "Method" | "Submethod") {
-            return None;
-        }
-        let map = attributes.as_map();
-        let owner = map.get("__mutsu_lookup_class")?.to_string_value();
-        let name = map.get("__mutsu_lookup_method")?.to_string_value();
-        // A `proto`'s dispatcher object composes onto the proto's own cell,
-        // the one its lookups read back (`method_object_with_routine_mixins`).
-        if map.get("is_dispatcher").is_some_and(|v| v.truthy())
-            && let Some(proto) = self.registry().method_entry_proto(&owner, &name)
-        {
-            return Some(proto.routine_cell().clone());
-        }
-        let idx = match map.get("__mutsu_lookup_candidate_idx").map(|v| v.view()) {
-            Some(ValueView::Int(i)) => i as usize,
-            _ => 0,
-        };
-        self.registry()
-            .user_method_overloads(&owner, &name)?
-            .get(idx)
-            .map(|def| def.routine_cell.clone())
-    }
 
     /// `candidate` as its routine currently is: a `Sub` through its own
     /// composition cell ([`Self::routine_current_view`]), a `Method` object
-    /// through its declaration's ([`Self::method_object_cell`]). A routine's
+    /// through its declaration's ([`crate::runtime::type_state::TypeState::method_object_cell`]). A routine's
     /// `.candidates` are the dispatcher's own objects in rakudo, so a role a
     /// `does` mixed into one is on it the next time it is asked (#19955).
     // Cost: O(1) for a Sub; O(c) for a Method object (its family's lookup).
@@ -78,7 +36,7 @@ impl Interpreter {
         if let Some(current) = Self::routine_current_view(&candidate) {
             return current;
         }
-        let Some(cell) = self.method_object_cell(&candidate) else {
+        let Some(cell) = self.types.method_object_cell(&candidate) else {
             return candidate;
         };
         let (inner, layers) = crate::value::peel_mixins(&candidate);
@@ -105,7 +63,7 @@ impl Interpreter {
         // The composition lives in the def's cell, not in a registry table,
         // so nothing else announces it: invalidate the memoized `.^lookup`
         // answers, which were built before this composition (#14853).
-        self.registry_mut().bump_method_generation();
+        self.types.registry_mut().bump_method_generation();
         Ok(stored)
     }
 
@@ -170,7 +128,7 @@ impl Interpreter {
             .flat_map(|overrides| overrides.keys())
             .any(|key| {
                 key.strip_prefix("__mutsu_role__")
-                    .is_some_and(|role| self.role_has_method(role, "CALL-ME"))
+                    .is_some_and(|role| self.types.role_has_method(role, "CALL-ME"))
             })
             .then_some(current)
     }
@@ -196,7 +154,7 @@ impl Interpreter {
             return None;
         }
         let def = if crate::qualified::is_qualified_str(name) {
-            self.routines().function_def(Symbol::intern(name))
+            self.types.routines().function_def(Symbol::intern(name))
         } else {
             self.resolve_function(name)
         }?;
@@ -246,5 +204,50 @@ impl Interpreter {
         cell.set(overrides);
         cell.set_layers(layers);
         cell.composed_view((*inner).clone()).unwrap_or(composed)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The composition cell of the declaration a `Method`/`Submethod` object
+    /// stands for (#12287). A lookup (`.^find_method`, `.^lookup`, `.^methods`)
+    /// builds a fresh object per call, so the object only carries the identity
+    /// (owner, name, candidate index) of its `MethodDef`; the def's
+    /// `routine_cell` is where a `does` has to land for later lookups to see it.
+    // Cost: O(c), c = candidates of the method family (clones the family).
+    pub(crate) fn method_object_cell(&self, value: &Value) -> Option<RoutineCell> {
+        let inner = match value.view() {
+            ValueView::Mixin(inner, _) => inner.clone(),
+            _ => Arc::new(value.clone()),
+        };
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = inner.view()
+        else {
+            return None;
+        };
+        let class_name = class_name.resolve();
+        if !matches!(class_name.as_str(), "Method" | "Submethod") {
+            return None;
+        }
+        let map = attributes.as_map();
+        let owner = map.get("__mutsu_lookup_class")?.to_string_value();
+        let name = map.get("__mutsu_lookup_method")?.to_string_value();
+        // A `proto`'s dispatcher object composes onto the proto's own cell,
+        // the one its lookups read back (`method_object_with_routine_mixins`).
+        if map.get("is_dispatcher").is_some_and(|v| v.truthy())
+            && let Some(proto) = self.registry().method_entry_proto(&owner, &name)
+        {
+            return Some(proto.routine_cell().clone());
+        }
+        let idx = match map.get("__mutsu_lookup_candidate_idx").map(|v| v.view()) {
+            Some(ValueView::Int(i)) => i as usize,
+            _ => 0,
+        };
+        self.registry()
+            .user_method_overloads(&owner, &name)?
+            .get(idx)
+            .map(|def| def.routine_cell.clone())
     }
 }

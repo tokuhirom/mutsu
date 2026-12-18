@@ -228,7 +228,10 @@ impl Interpreter {
         {
             return Ok(false);
         }
-        let Some(target) = self.lexical_import_binding(chain, code.const_sym(name_idx)) else {
+        let Some(target) = self
+            .module
+            .lexical_import_binding(chain, code.const_sym(name_idx))
+        else {
             return Ok(false);
         };
         // A chain over a multi family (a dispatcher value) is resolved by the
@@ -293,7 +296,10 @@ impl Interpreter {
         let Some(chain) = code.lexical_import_chains.get(chain_idx as usize) else {
             return Ok(false);
         };
-        let Some(target) = self.lexical_import_binding(chain, code.const_sym(name_idx)) else {
+        let Some(target) = self
+            .module
+            .lexical_import_binding(chain, code.const_sym(name_idx))
+        else {
             return Ok(false);
         };
         let callable = match target {
@@ -343,7 +349,7 @@ impl Interpreter {
         // A routine a trait wrapped (`is native` binds the routine's `$!do`)
         // runs its wrapper, as a by-name call does.
         // The chain lives on the routine itself (ADR-20889 W1).
-        if self.any_routine_wrapped() && def.routine_cell().has_wrappers() {
+        if self.dispatch.any_routine_wrapped() && def.routine_cell().has_wrappers() {
             let wrapped = self.sub_value_from_function_def(def.clone());
             return self.vm_call_sub_value(wrapped, args);
         }

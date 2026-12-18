@@ -20,7 +20,7 @@ impl Interpreter {
         args: &[Value],
         inv: &Value,
     ) -> Result<MethodDef, RuntimeError> {
-        let role_bindings = self.registry().get_role_param_bindings(class_name);
+        let role_bindings = self.types.registry().get_role_param_bindings(class_name);
         let mut matches = Vec::new();
         let mut rivals = Vec::new();
         for def in defs {

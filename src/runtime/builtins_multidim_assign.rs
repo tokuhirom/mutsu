@@ -616,12 +616,12 @@ impl Interpreter {
             // `has Hash $.h` that holds a Hash constrains the attribute itself
             // (EEL's `has Hash $.captures`, #16888).
             let elements_typed = tc.is_some()
-                && match self.find_public_class_attribute(class_name.as_str(), &method) {
+                && match self.types.find_public_class_attribute(class_name.as_str(), &method) {
                     // The accessor's own attribute, found without cloning the
                     // class's attribute list.
                     Some(attr) => matches!(attr.sigil, '%' | '@'),
                     None => self
-                        .collect_class_attributes(&class_name.resolve())
+                        .types.collect_class_attributes(&class_name.resolve())
                         .iter()
                         .find(|attr| attr.name == method)
                         .is_none_or(|attr| matches!(attr.sigil, '%' | '@')),
@@ -667,7 +667,7 @@ impl Interpreter {
             let is_hash_attr = matches!(current.view(), ValueView::Hash(_));
             let is_array_attr = matches!(current.view(), ValueView::Array(..));
             if (is_hash_attr || is_array_attr)
-                && let Some(info) = self.container_type_metadata(&current)
+                && let Some(info) = self.types.container_type_metadata(&current)
             {
                 let constraint = &info.value_type;
                 // An empty value_type means "no element constraint": a Map
@@ -874,7 +874,7 @@ impl Interpreter {
                     // A typed container keeps its element type, and a native
                     // one (`has int @.c` is an `array[int]`) fills the gap
                     // with its zero, as an element store on the variable does.
-                    let meta = self.container_type_metadata(&current);
+                    let meta = self.types.container_type_metadata(&current);
                     if idx >= new_items.len() {
                         if crate::runtime::utils::is_shaped_array(&current) {
                             return Err(RuntimeError::new("Index out of bounds"));
@@ -1145,7 +1145,7 @@ impl Interpreter {
         let target = call.invocant.clone();
         // `$d.$m() = v` with a native/accessor Method object assigns through
         // the object's own candidate, not the invocant's override (#10344).
-        let method = match self.bound_method_object_name(call.method, &target) {
+        let method = match self.types.bound_method_object_name(call.method, &target) {
             Some(qualified) => qualified.as_str().to_string(),
             None => call.method.to_string_value(),
         };

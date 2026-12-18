@@ -111,7 +111,7 @@ impl Interpreter {
     // Cost: as `main_type_hidden_in_unit`.
     pub(crate) fn main_type_hidden_in_code(&self, code: &CompiledCode, name: Symbol) -> bool {
         !self.eval.repl_compiler.session_units.is_empty()
-            && self.main_type_hidden_in_unit(self.unit_of_source_sym(code.source_file), name)
+            && self.main_type_hidden_in_unit(self.io.unit_of_source_sym(code.source_file), name)
     }
 
     /// The main program's types a REPL session unit's parse must not know, if

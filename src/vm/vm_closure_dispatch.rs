@@ -148,7 +148,7 @@ impl Interpreter {
                         // No auto-threading needed
                     } else {
                         // Check if constraint is a subset with Mu/Junction base
-                        let resolved_base = self.resolve_subset_base_type(constraint);
+                        let resolved_base = self.types.resolve_subset_base_type(constraint);
                         if resolved_base != "Mu" && resolved_base != "Junction" {
                             return Some(i);
                         }
@@ -264,7 +264,7 @@ impl Interpreter {
         topic: ClosureTopic,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
-        let unit = self.unit_of_source_sym(data.source_file_sym());
+        let unit = self.io.unit_of_source_sym(data.source_file_sym());
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         // The body's `exec_one` points `current_code` at `cc`, which the
         // caller may free as soon as this returns (a `where * > 3` WhateverCode
@@ -372,7 +372,7 @@ impl Interpreter {
             .source
             .as_ref()
             .and_then(|source| Symbol::lookup(source))
-            .and_then(|sym| self.readonly_kind_sym(sym));
+            .and_then(|sym| self.lexicals.readonly_kind_sym(sym));
         let topic_alias_source = site
             .source
             .filter(|_| !cc.is_routine && explicit_topic.is_none() && !capture_rw_topic);
@@ -462,8 +462,8 @@ impl Interpreter {
                 // are its composer's, so that is not a foreign method.
                 let is_foreign = method_pkg != class
                     && (crate::qualified::is_global_package(data.package)
-                        || (!self.has_class(&method_pkg)
-                            && !self.registry().roles.contains_key(&method_pkg)));
+                        || (!self.types.has_class(&method_pkg)
+                            && !self.types.registry().roles.contains_key(&method_pkg)));
                 if is_foreign {
                     return Err(RuntimeError::new(format!(
                         "Cannot access private attribute from outside class {}",
@@ -784,7 +784,8 @@ impl Interpreter {
         // state those variables had where the closure was created. The call
         // frame pushed above journals the change, so the caller's marks come
         // back on return (#10389).
-        self.reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);
+        self.lexicals
+            .reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);
 
         // Push Sub value to block_stack for callframe().code
         // Also set &?BLOCK as a weak self-reference (mirrors resolution.rs).
@@ -983,7 +984,7 @@ impl Interpreter {
         // native map/grep/first loops that execute the body without a call
         // frame.
         self.adopt_function_invocant(&data.param_defs, &data.params, &args);
-        self.mark_placeholder_params_readonly(&data.params);
+        self.lexicals.mark_placeholder_params_readonly(&data.params);
 
         // A plain `$`-sigiled single pointy-block parameter (`-> $v { }`,
         // `cc.pointy_alias_param`) reached `bind_function_args_values`'s
@@ -1005,7 +1006,7 @@ impl Interpreter {
             // every call, and a single-`$`-param pointy block is exactly the
             // shape a hot `.map`/`$block(...)` loop calls a hundred thousand
             // times.
-            self.mark_readonly_sym(sym);
+            self.lexicals.mark_readonly_sym(sym);
         }
 
         // Handle implicit $_ for bare blocks (no explicit params, single arg)
@@ -1173,15 +1174,16 @@ impl Interpreter {
                 && explicit_topic.is_none()
                 && !first.is_container_ref()
             {
-                self.mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
+                self.lexicals
+                    .mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
             } else if let Some(kind) = topic_source_readonly
                 && !capture_rw_topic
                 && explicit_topic.is_none()
                 && !first.is_container_ref()
             {
-                self.mark_readonly_with("_", kind);
+                self.lexicals.mark_readonly_with("_", kind);
             } else {
-                self.unmark_readonly_topic();
+                self.lexicals.unmark_readonly_topic();
             }
         }
         // A block called with no argument reads the `$_` of its creation
@@ -1237,7 +1239,7 @@ impl Interpreter {
             // "Cannot assign to an immutable value". `push_call_frame` above
             // journals the unmark, so the caller's marking is restored on
             // return.
-            self.unmark_readonly_topic();
+            self.lexicals.unmark_readonly_topic();
         }
 
         // Raku: $! is scoped per routine — fresh Nil on entry. A routine's
@@ -1352,7 +1354,7 @@ impl Interpreter {
         // (state_scope_id is set to data.id above, so scoped_state_key
         // will generate closure-instance-specific keys automatically).
         for (slot, key) in &cc.state_locals {
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
             }
@@ -1387,7 +1389,7 @@ impl Interpreter {
         // `ControlState::inline_env_write_gen`.
         let inline_control_writes_at_entry = self.control.inline_env_write_gen;
 
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         // Package-scoped name resolution: run the body under the closure's
         // declaring package so nested-class short names and `our`-vars resolve
         // when the Sub value is invoked from a foreign frame (mirrors
@@ -1604,13 +1606,13 @@ impl Interpreter {
                     break;
                 }
             }
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
         self.current_code = frame_caller_code;
         if task_frame {
-            self.leave_task_frame(&result);
+            self.async_state.leave_task_frame(&result);
         }
 
         // Explicit drop (not left to fall out of scope) to restore
@@ -1692,7 +1694,7 @@ impl Interpreter {
                     .cloned()
                     .unwrap_or_else(|| self.locals[*slot].clone())
             };
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             loan_env!(self, sync_state_var(scoped_key, val));
         }
 
@@ -2026,7 +2028,7 @@ impl Interpreter {
                     && let Some(v) = self.env().get_sym(alias_key).cloned()
                 {
                     restored_env.insert_sym(alias_key, v);
-                    self.mark_sigilless_alias_seen();
+                    self.lexicals.mark_sigilless_alias_seen();
                 }
             }
             self.merge_sigilless_alias_writes(&mut restored_env, self.env());

@@ -782,7 +782,7 @@ impl Interpreter {
     /// returning a fresh native array; slices of ordinary arrays decontainerize to
     /// a `List` (real-array kind) or `Seq` (non-real kind), matching Raku.
     fn slice_result_value(&mut self, source: &Value, items: Vec<Value>) -> Value {
-        if let Some(meta) = self.container_type_metadata(source)
+        if let Some(meta) = self.types.container_type_metadata(source)
             && crate::runtime::native_types::is_native_array_element_type(&meta.value_type)
         {
             let result = Value::real_array(items);
@@ -1271,7 +1271,7 @@ impl Interpreter {
             && index.is_junction_value()
             && match target.view() {
                 ValueView::Package(name)
-                    if !self.is_role(&name.resolve())
+                    if !self.types.is_role(&name.resolve())
                         && self.has_user_method(name.as_str(), "^parameterize") =>
                 {
                     // The metamethod takes (type, args...): thread only when
@@ -1640,7 +1640,7 @@ impl Interpreter {
         // than treated as slices. A role's `[...]` is parameterisation, not
         // subscripting: `R[$v]` passes the array itself as one argument.
         let parameterises_role = matches!(target.view(), ValueView::Package(name)
-            if self.is_role(&name.resolve()));
+            if self.types.is_role(&name.resolve()));
         let index = if let ValueView::Array(items, kind) = index.view()
             && kind.is_itemized()
             && !parameterises_role
@@ -1810,7 +1810,8 @@ impl Interpreter {
                 ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
             ) && !matches!(index.view(), ValueView::Array(..) | ValueView::Whatever)
             {
-                self.container_type_metadata(&target)
+                self.types
+                    .container_type_metadata(&target)
                     .and_then(|info| info.key_type)
                     .and_then(|kt| {
                         crate::runtime::types::parse_coercion_type(&kt).map(|(t, _)| t.to_string())
@@ -1837,7 +1838,7 @@ impl Interpreter {
         // metaclass method.
         if is_positional
             && let ValueView::Package(name) = target.view()
-            && !self.is_role(&name.resolve())
+            && !self.types.is_role(&name.resolve())
             && self.has_user_method(name.as_str(), "^parameterize")
         {
             // Only a comma list spreads into several type arguments
@@ -2643,7 +2644,7 @@ impl Interpreter {
                 let has_typed_positional_default = is_positional_type
                     && !has_user_at_pos
                     && !has_user_at_key
-                    && self.has_container_type_metadata(&target);
+                    && self.types.has_container_type_metadata(&target);
                 let result = if !is_positional && has_user_at_key {
                     // Curly subscripts use AT-KEY regardless of the key's type.
                     self.try_compiled_method_or_interpret(
@@ -2715,7 +2716,7 @@ impl Interpreter {
                 let has_typed_positional_default = is_positional_type
                     && !has_user_at_pos
                     && !has_user_at_key
-                    && self.has_container_type_metadata(&target);
+                    && self.types.has_container_type_metadata(&target);
                 let result = if is_positional && !has_user_at_pos && has_user_at_key {
                     self.try_compiled_method_or_interpret(
                         target.clone(),
@@ -3090,7 +3091,7 @@ impl Interpreter {
             {
                 // A role's own `AT-POS` answers each index (#21304); without
                 // one, an inner positional slices natively.
-                if !self.mixin_composes_method(&target, "AT-POS")
+                if !self.types.mixin_composes_method(&target, "AT-POS")
                     && matches!(
                         inner.view(),
                         ValueView::Array(..)
@@ -3132,6 +3133,7 @@ impl Interpreter {
             // behavior when the role supplies no delegated AT-POS.
             (ValueView::Mixin(inner, mixins), ValueView::Whatever) if is_positional => {
                 if self
+                    .types
                     .delegated_role_attr_value_from_mixins(mixins, "AT-POS")
                     .is_none()
                     && matches!(
@@ -3211,7 +3213,7 @@ impl Interpreter {
             // subscript of the value it was mixed into (#21304), as a role's
             // `AT-KEY` owns an associative one.
             (ValueView::Mixin(..), ValueView::Int(_))
-                if is_positional && self.mixin_composes_method(&target, "AT-POS") =>
+                if is_positional && self.types.mixin_composes_method(&target, "AT-POS") =>
             {
                 let default = self.typed_container_default(&target);
                 let result = self
@@ -3225,8 +3227,9 @@ impl Interpreter {
             }
             (ValueView::Mixin(inner, _), ValueView::Int(i)) => {
                 if let ValueView::Mixin(_, mixins) = target.view()
-                    && let Some(attr_value) =
-                        self.delegated_role_attr_value_from_mixins(mixins, "AT-POS")
+                    && let Some(attr_value) = self
+                        .types
+                        .delegated_role_attr_value_from_mixins(mixins, "AT-POS")
                 {
                     self.stack.push(attr_value);
                     self.stack.push(Value::int(i));
@@ -3269,8 +3272,8 @@ impl Interpreter {
                             | ValueView::FatRat(..)
                             | ValueView::Complex(..)
                     )
-                    && !self.mixin_composes_method(&target, "AT-POS")
-                    && !self.mixin_composes_method(&target, "AT-KEY")
+                    && !self.types.mixin_composes_method(&target, "AT-POS")
+                    && !self.types.mixin_composes_method(&target, "AT-KEY")
                 {
                     // `Any.AT-POS(0)` is the invocant: a role mixed into a
                     // scalar keeps its mixin (`$str-but-R[0].type`).
@@ -3314,7 +3317,8 @@ impl Interpreter {
                 let mut results = Vec::with_capacity(keys.len());
                 let delegated_attr: Option<Value> =
                     if let ValueView::Mixin(_, mixins) = target.view() {
-                        self.delegated_role_attr_value_from_mixins(mixins, "AT-POS")
+                        self.types
+                            .delegated_role_attr_value_from_mixins(mixins, "AT-POS")
                     } else {
                         None
                     };
@@ -3936,7 +3940,7 @@ impl Interpreter {
                 ));
             }
             // Role parameterization: e.g. R1[C1] → ParametricRole
-            (ValueView::Package(name), _) if self.is_role(&name.resolve()) => {
+            (ValueView::Package(name), _) if self.types.is_role(&name.resolve()) => {
                 // Only a comma list spreads into several type arguments
                 // (`R[Int, Str]`). An itemized array is ONE argument —
                 // `R[[1, 2]]` parameterises `role R[@l]` with `[1, 2]`, and

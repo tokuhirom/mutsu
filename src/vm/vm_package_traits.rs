@@ -21,8 +21,8 @@ impl Interpreter {
         };
         let name = Self::const_str(code, trait_idx);
         let known_type = self.has_type(name)
-            || self.has_class(name)
-            || self.has_role(name)
+            || self.types.has_class(name)
+            || self.types.has_role(name)
             || Self::is_builtin_type(name)
             || crate::core_type_names::contains(name);
         let target = Value::package(package);
@@ -46,12 +46,12 @@ impl Interpreter {
             _ => None,
         };
         if let Some(method) = method {
-            let how = match self.registry().package_kinds.get(package.as_str()) {
+            let how = match self.types.registry().package_kinds.get(package.as_str()) {
                 Some(crate::ast::PackageKind::Module) => "Perl6::Metamodel::ModuleHOW",
                 _ => "Perl6::Metamodel::PackageHOW",
             };
             return Err(RuntimeError::meta_method_not_found(method, how));
         }
-        Err(self.unknown_parent_error(package.as_str(), name))
+        Err(self.types.unknown_parent_error(package.as_str(), name))
     }
 }

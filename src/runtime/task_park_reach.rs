@@ -159,7 +159,7 @@ impl Interpreter {
                         .map(|cfs| cfs.into_iter().map(|cf| Arc::clone(&cf.code)).collect())
                 }
                 OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
-                    self.reach_methods(cc.const_sym(*name_idx))
+                    self.types.reach_methods(cc.const_sym(*name_idx))
                 }
                 _ => continue,
             };
@@ -191,6 +191,41 @@ impl Interpreter {
         }
     }
 
+
+    /// The compiled routines a call of `name` (constant `name_idx` of `cc`)
+    /// may run, or `None` when they cannot be told: a frame-lexical routine,
+    /// a name that resolves to nothing compiled yet.
+    // Cost: O(c), c = the name's multi candidates (one registry probe each).
+    fn reach_callees(
+        &self,
+        cc: &CompiledCode,
+        name_idx: u32,
+        name: &str,
+    ) -> Option<Vec<Arc<CompiledFunction>>> {
+        if cc.lexical_routine_at(name_idx).is_some() {
+            return None;
+        }
+        // A deferred registration has no body to walk yet (ADR-21203): its
+        // callees cannot be told without registering it, which this `&self`
+        // analysis cannot do.
+        if self.types.routines().functions.has_pending_base(crate::symbol::Symbol::intern(
+            crate::runtime::dispatch_resolve::function_key_base_name(name),
+        )) {
+            return None;
+        }
+        let candidates = self.resolve_all_multi_candidates(name);
+        if !candidates.is_empty() {
+            return candidates
+                .iter()
+                .map(|def| def.compiled_fn().cloned())
+                .collect();
+        }
+        let def = self.resolve_function(name)?;
+        Some(vec![def.compiled_fn()?.clone()])
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The compiled bodies of every user method named `name`, on any class:
     /// a method call's receiver is only known when it runs. `None` when one
     /// of them has no compiled body. A name no user class declares (a
@@ -215,37 +250,5 @@ impl Interpreter {
             }
         }
         Some(bodies)
-    }
-
-    /// The compiled routines a call of `name` (constant `name_idx` of `cc`)
-    /// may run, or `None` when they cannot be told: a frame-lexical routine,
-    /// a name that resolves to nothing compiled yet.
-    // Cost: O(c), c = the name's multi candidates (one registry probe each).
-    fn reach_callees(
-        &self,
-        cc: &CompiledCode,
-        name_idx: u32,
-        name: &str,
-    ) -> Option<Vec<Arc<CompiledFunction>>> {
-        if cc.lexical_routine_at(name_idx).is_some() {
-            return None;
-        }
-        // A deferred registration has no body to walk yet (ADR-21203): its
-        // callees cannot be told without registering it, which this `&self`
-        // analysis cannot do.
-        if self.routines().functions.has_pending_base(crate::symbol::Symbol::intern(
-            crate::runtime::dispatch_resolve::function_key_base_name(name),
-        )) {
-            return None;
-        }
-        let candidates = self.resolve_all_multi_candidates(name);
-        if !candidates.is_empty() {
-            return candidates
-                .iter()
-                .map(|def| def.compiled_fn().cloned())
-                .collect();
-        }
-        let def = self.resolve_function(name)?;
-        Some(vec![def.compiled_fn()?.clone()])
     }
 }

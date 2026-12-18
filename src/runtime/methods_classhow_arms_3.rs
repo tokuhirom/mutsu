@@ -38,7 +38,7 @@ impl Interpreter {
                     | "Perl6::Metamodel::EnumHOW"
             ) || (self.is_metamodel_how_class(&how_name)
                 && self
-                    .registry()
+                    .types.registry()
                     .classes
                     .get(&how_name)
                     .is_some_and(|class_def| {
@@ -58,8 +58,8 @@ impl Interpreter {
 
             let owner = self.mop_receiver_owner(target);
             let name = Symbol::intern(&method_name);
-            let registry = self.registry();
-            let routines = self.routines();
+            let registry = self.types.registry();
+            let routines = self.types.routines();
             // `is_my` also represents a `submethod` in the canonical
             // table.  Submethods are declarations for this probe, while
             // lexical `my method`s never enter that table at all.
@@ -196,7 +196,7 @@ impl Interpreter {
             let owner = self.mop_receiver_owner(&args[0]);
             if self.types.classes_composing_accessors.contains(&owner)
                 && self
-                    .registry()
+                    .types.registry()
                     .user_method_overloads(&owner, &method_name)
                     .is_none()
             {
@@ -236,7 +236,7 @@ impl Interpreter {
             // A named argument is a role argument too (`role C[*%rest]`,
             // `role E[:$k]`), passed as a `Pair` the way `C[:x(1)]` passes
             // it (#21608).
-            if self.is_role(base) {
+            if self.types.is_role(base) {
                 let type_args: Vec<Value> = args[1..].to_vec();
                 return Ok(if type_args.is_empty() {
                     Value::package(Symbol::intern(base))
@@ -335,7 +335,7 @@ impl Interpreter {
             // { ... }`) evaluates to its individual candidate's site key;
             // composition is keyed by the role group, so normalise first
             // like every other consumer of a role type object.
-            let role = self.normalize_role_type_object(&args[1]);
+            let role = self.types.normalize_role_type_object(&args[1]);
             let role_name = super::registration_class::type_value_name(&role);
             // A role application carries its evaluated arguments: the name
             // alone loses non-type values (`Numish[* * 10]`).
@@ -347,6 +347,10 @@ impl Interpreter {
             Ok(Value::NIL)
     }
 
+
+}
+
+impl crate::runtime::type_state::TypeState {
         // `$role.^set_body_block(&block)` on a `ParametricRoleHOW`-built
         // role. Only a role has a body block; Rakudo's class metaclasses
         // have no such method.

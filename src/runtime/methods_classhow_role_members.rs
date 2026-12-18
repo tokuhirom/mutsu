@@ -6,53 +6,7 @@ use super::*;
 use crate::value::ValueView;
 
 impl Interpreter {
-    /// The role a `.^` receiver names, when it is a role type object (not a
-    /// class, which also answers for its punned role's name once punned).
-    // Cost: O(1), two registry probes.
-    pub(super) fn mop_receiver_role(&self, receiver: &Value, owner: &str) -> Option<String> {
-        if !matches!(receiver.view(), ValueView::Package(_)) {
-            return None;
-        }
-        let registry = self.registry();
-        (registry.roles.contains_key(owner) && !registry.classes.contains_key(owner))
-            .then(|| owner.to_string())
-    }
 
-    /// Whether `receiver` (owned by `owner`) is a role type object or one
-    /// candidate of a role group, as `.^candidates` hands it out: `Some` with
-    /// the candidate's index when it is one, `Some(None)` for the role
-    /// itself, `None` for anything else (a class, an instance).
-    // Cost: O(1), a few registry probes.
-    pub(super) fn role_candidate_receiver(
-        &self,
-        receiver: &Value,
-        owner: &str,
-    ) -> Option<Option<usize>> {
-        if let ValueView::Instance { attributes, .. } = receiver.view()
-            && let Some(idx) = attributes.as_map().get("__mutsu_role_candidate_idx")
-            && self.registry().role_candidates.contains_key(owner)
-        {
-            return Some(match idx.view() {
-                ValueView::Int(i) => usize::try_from(i).ok(),
-                _ => None,
-            });
-        }
-        // An individual role the expression `role { ... }` evaluates to is the
-        // type object of its candidate site key (`R\0<id>`), not of the group
-        // the registry holds it under: the candidate is the declaration whose
-        // id the key carries, `None` when it is the group's own definition.
-        if matches!(receiver.view(), ValueView::Package(_))
-            && let Some((group, role_id)) = self.role_candidate_group(owner)
-        {
-            return Some(
-                self.registry()
-                    .role_candidates
-                    .get(&group)
-                    .and_then(|cands| cands.iter().position(|c| c.role_def.role_id == role_id)),
-            );
-        }
-        self.mop_receiver_role(receiver, owner).map(|_| None)
-    }
 
     /// `R.^methods`: the methods the role itself declares. Rakudo generates a
     /// public attribute's accessor only when a class composes the role, and a
@@ -66,10 +20,10 @@ impl Interpreter {
         candidate: Option<usize>,
         include_private: bool,
     ) -> Vec<Value> {
-        let role_name = self.role_group_name(role_name);
+        let role_name = self.types.role_group_name(role_name);
         let role_name = role_name.as_str();
         let mut result = Vec::new();
-        let registry = self.registry();
+        let registry = self.types.registry();
         let role_def = candidate
             .and_then(|idx| registry.role_candidates.get(role_name)?.get(idx))
             .map(|cand| &cand.role_def)
@@ -116,9 +70,9 @@ impl Interpreter {
         role_name: &str,
         candidate: Option<usize>,
     ) -> Vec<Value> {
-        let role_name = self.role_group_name(role_name);
+        let role_name = self.types.role_group_name(role_name);
         let role_name = role_name.as_str();
-        let registry = self.registry();
+        let registry = self.types.registry();
         let role_def = candidate
             .and_then(|idx| registry.role_candidates.get(role_name)?.get(idx))
             .map(|cand| &cand.role_def)
@@ -156,7 +110,7 @@ impl Interpreter {
             .collect::<Vec<_>>()
             .iter()
             .flat_map(|role| {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 let Some(role_def) = registry.roles.get(role.as_str()) else {
                     return Vec::new();
                 };
@@ -199,5 +153,55 @@ impl Interpreter {
             }
             _ => attribute,
         }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The role a `.^` receiver names, when it is a role type object (not a
+    /// class, which also answers for its punned role's name once punned).
+    // Cost: O(1), two registry probes.
+    pub(super) fn mop_receiver_role(&self, receiver: &Value, owner: &str) -> Option<String> {
+        if !matches!(receiver.view(), ValueView::Package(_)) {
+            return None;
+        }
+        let registry = self.registry();
+        (registry.roles.contains_key(owner) && !registry.classes.contains_key(owner))
+            .then(|| owner.to_string())
+    }
+
+    /// Whether `receiver` (owned by `owner`) is a role type object or one
+    /// candidate of a role group, as `.^candidates` hands it out: `Some` with
+    /// the candidate's index when it is one, `Some(None)` for the role
+    /// itself, `None` for anything else (a class, an instance).
+    // Cost: O(1), a few registry probes.
+    pub(super) fn role_candidate_receiver(
+        &self,
+        receiver: &Value,
+        owner: &str,
+    ) -> Option<Option<usize>> {
+        if let ValueView::Instance { attributes, .. } = receiver.view()
+            && let Some(idx) = attributes.as_map().get("__mutsu_role_candidate_idx")
+            && self.registry().role_candidates.contains_key(owner)
+        {
+            return Some(match idx.view() {
+                ValueView::Int(i) => usize::try_from(i).ok(),
+                _ => None,
+            });
+        }
+        // An individual role the expression `role { ... }` evaluates to is the
+        // type object of its candidate site key (`R\0<id>`), not of the group
+        // the registry holds it under: the candidate is the declaration whose
+        // id the key carries, `None` when it is the group's own definition.
+        if matches!(receiver.view(), ValueView::Package(_))
+            && let Some((group, role_id)) = self.role_candidate_group(owner)
+        {
+            return Some(
+                self.registry()
+                    .role_candidates
+                    .get(&group)
+                    .and_then(|cands| cands.iter().position(|c| c.role_def.role_id == role_id)),
+            );
+        }
+        self.mop_receiver_role(receiver, owner).map(|_| None)
     }
 }

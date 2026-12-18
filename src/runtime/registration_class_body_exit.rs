@@ -377,7 +377,7 @@ impl Interpreter {
         // R's stub is implemented by P — CSS::Module's Actions classes).
         // Rakudo checks role requirements at compose time, after the whole
         // body. A failed check rolls the class back through the snapshot.
-        self.registry_mut()
+        self.types.registry_mut()
             .classes
             .insert(name.to_string(), class_def.into());
         if let Err(err) = self.resolve_class_stub_requirements(name) {
@@ -403,10 +403,10 @@ impl Interpreter {
         // the FINAL class_def for this declaration, so re-derive
         // unconditionally rather than depend on the body having had a chance
         // to.
-        self.registry_mut()
+        self.types.registry_mut()
             .sync_accessor_entries(crate::symbol::Symbol::intern(name));
         let mut stack = Vec::new();
-        match self.compute_class_mro(name, &mut stack) {
+        match self.types.compute_class_mro(name, &mut stack) {
             Err(err) => {
                 snapshot.restore(self, name);
                 return Err(err);
@@ -421,7 +421,7 @@ impl Interpreter {
                     .iter()
                     .map(|s| crate::symbol::Symbol::intern(s))
                     .collect();
-                if let Some(class_def) = self.registry_mut().classes.get_mut(name)
+                if let Some(class_def) = self.types.registry_mut().classes.get_mut(name)
                     && class_def.mro.is_empty()
                 {
                     class_def.mro = mro;
@@ -449,15 +449,15 @@ impl Interpreter {
         // arm the cheap per-dispatch gate for `is_metamodel_how_class`. Check
         // the raw parent list too — builtin parents that are not registry
         // classes may be absent from the computed MRO.
-        if !self.registry().has_metamodel_how_classes
+        if !self.types.registry().has_metamodel_how_classes
             && (parents.iter().any(|c| Self::is_metamodel_class_name(c))
-                || self.registry().classes.get(name).is_some_and(|cd| {
+                || self.types.registry().classes.get(name).is_some_and(|cd| {
                     cd.mro
                         .iter()
                         .any(|c| Self::is_metamodel_class_name(c.as_str()))
                 }))
         {
-            self.registry_mut().has_metamodel_how_classes = true;
+            self.types.registry_mut().has_metamodel_how_classes = true;
         }
         self.share_filled_role_body_statics(name);
         Ok(())
@@ -504,7 +504,7 @@ impl Interpreter {
             .cloned()
             && self.install_custom_class_how(name, how_type, false)?
         {
-            self.registry_mut()
+            self.types.registry_mut()
                 .pending_class_compose
                 .push(name.to_string());
         }

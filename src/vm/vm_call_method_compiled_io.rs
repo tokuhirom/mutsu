@@ -265,6 +265,7 @@ impl Interpreter {
             return None;
         }
         if !self
+            .types
             .class_mro(&class_name)
             .iter()
             .any(|c| *c == crate::sym!("IO::Handle"))
@@ -325,7 +326,7 @@ impl Interpreter {
                         let mut out = Vec::new();
                         for arg in args {
                             if Self::is_buf_value(arg) {
-                                out.extend(self.supply_chunk_to_bytes(arg, "utf-8"));
+                                out.extend(self.io.supply_chunk_to_bytes(arg, "utf-8"));
                             } else {
                                 out.extend(loan_env!(self, render_str_value(arg)).into_bytes());
                             }

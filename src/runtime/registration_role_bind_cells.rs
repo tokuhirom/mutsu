@@ -23,7 +23,7 @@ impl Interpreter {
     /// marker for one it has not assigned yet), not the declaration site's.
     // Cost: O(c), c = the role body's bind sources.
     pub(crate) fn enter_role_body_bind_cells(&mut self, role_name: &str) -> Vec<RoleBindCellSaved> {
-        let cells = match self.registry().roles.get(role_name) {
+        let cells = match self.types.registry().roles.get(role_name) {
             Some(role) if !role.body_bind_cells.is_empty() => role.body_bind_cells.clone(),
             _ => return Vec::new(),
         };

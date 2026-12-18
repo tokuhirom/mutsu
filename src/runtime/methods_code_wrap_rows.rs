@@ -28,7 +28,7 @@ impl Interpreter {
         if matches!(op, CodeOp::Wrap | CodeOp::Unwrap | CodeOp::IsWrapped) {
             if is_regex && op == CodeOp::IsWrapped {
                 let wrapped = self
-                    .registry()
+                    .types.registry()
                     .method_wrap_chain(package, name, 0)
                     .is_some_and(|chain| !chain.is_empty());
                 return Some(Ok(Value::truth(wrapped)));
@@ -40,7 +40,7 @@ impl Interpreter {
                         return Some(Err(RuntimeError::new("wrap requires a wrapper argument")));
                     };
                     let handle_id = crate::runtime::dispatch_state::next_wrap_handle_id();
-                    self.registry_mut()
+                    self.types.registry_mut()
                         .push_method_wrap(None, &package, &name, 0, handle_id, wrapper);
                     let attrs = method_wrap_handle_attrs(&package, &name, 0, handle_id, target);
                     return Some(Ok(Value::make_instance(
@@ -50,7 +50,7 @@ impl Interpreter {
                 }
                 if args.is_empty() {
                     return Some(
-                        match self.registry_mut().pop_method_wrap(None, &package, &name, 0) {
+                        match self.types.registry_mut().pop_method_wrap(None, &package, &name, 0) {
                             Some(_) => Ok(Value::TRUE),
                             None => Err(routine_unwrap_error("Cannot unwrap routine: not wrapped")),
                         },
@@ -63,7 +63,7 @@ impl Interpreter {
                 };
                 return Some(
                     if self
-                        .registry_mut()
+                        .types.registry_mut()
                         .remove_method_wrap(None, &package, &name, 0, handle_id)
                     {
                         Ok(Value::TRUE)
@@ -114,7 +114,7 @@ impl Interpreter {
                     data.env.get("__mutsu_lookup_method").map(Value::view)
                 && let Some(idx) = Self::method_sub_wrap_slot(data)
             {
-                self.registry()
+                self.types.registry()
                     .method_object_wrap_chain(Some(&data.routine_cell), &cls, &meth, idx)
                     .is_some_and(|chain| !chain.is_empty())
             } else {
@@ -138,7 +138,7 @@ impl Interpreter {
                 && let Some(idx) = Self::method_sub_wrap_slot(data)
             {
                 let (cls, meth) = (cls.to_string(), meth.to_string());
-                self.registry_mut()
+                self.types.registry_mut()
                     .push_method_wrap(Some(&data.routine_cell), &cls, &meth, idx, handle_id, wrapper);
                 let attrs = method_wrap_handle_attrs(&cls, &meth, idx, handle_id, target);
                 return Some(Ok(Value::make_instance(
@@ -179,7 +179,7 @@ impl Interpreter {
                 let (cls, meth) = (cls.to_string(), meth.to_string());
                 if args.is_empty() {
                     return Some(
-                        match self.registry_mut().pop_method_wrap(Some(&data.routine_cell), &cls, &meth, idx) {
+                        match self.types.registry_mut().pop_method_wrap(Some(&data.routine_cell), &cls, &meth, idx) {
                             Some(_) => Ok(Value::TRUE),
                             None => Err(routine_unwrap_error("Cannot unwrap routine: not wrapped")),
                         },
@@ -192,7 +192,7 @@ impl Interpreter {
                 };
                 return Some(
                     if self
-                        .registry_mut()
+                        .types.registry_mut()
                         .remove_method_wrap(Some(&data.routine_cell), &cls, &meth, idx, handle_id)
                     {
                         Ok(Value::TRUE)

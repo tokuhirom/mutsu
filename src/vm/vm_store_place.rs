@@ -102,7 +102,7 @@ impl Interpreter {
         let Some((_, slot)) = self.store_decl(code, target_slot, aliased) else {
             return StorePlace::Named;
         };
-        let lane_may_answer = self.is_thread_clone()
+        let lane_may_answer = self.io.is_thread_clone()
             || (name.starts_with(['@', '%'])
                 && crate::runtime::shared_store::atomic_lane_entries_exist());
         if lane_may_answer || !crate::env::is_plain_user_lexical(name) {

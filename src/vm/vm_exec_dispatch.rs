@@ -91,16 +91,16 @@ impl Interpreter {
         // call -- in code that only does `dies-ok { die X::Foo.new }` (#12625).
         // The exception object travels in `err.exception` and every consumer
         // asks it for the text; this string is only the fallback rendering.
-        let defer_user_message = underlying_class.is_some_and(|cn| {
-            let cn = cn.resolve();
-            self.has_user_method(&cn, "message")
-                && !value.is_match_instance()
-                && (value.instance_is_exception_by_name()
-                    || self
-                        .mro_readonly(&cn)
-                        .iter()
-                        .any(|p| p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")))
-        }) && matches!(value.view(), ValueView::Instance { .. });
+        let defer_user_message =
+            underlying_class.is_some_and(|cn| {
+                let cn = cn.resolve();
+                self.has_user_method(&cn, "message")
+                    && !value.is_match_instance()
+                    && (value.instance_is_exception_by_name()
+                        || self.types.mro_readonly(&cn).iter().any(|p| {
+                            p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")
+                        }))
+            }) && matches!(value.view(), ValueView::Instance { .. });
         let message = if defer_user_message {
             format!(
                 "Died with {}",
@@ -144,7 +144,7 @@ impl Interpreter {
             let cn = class_name.resolve();
             let is_exception = !value.is_match_instance()
                 && (value.instance_is_exception_by_name()
-                    || self.mro_readonly(&cn).iter().any(|p| {
+                    || self.types.mro_readonly(&cn).iter().any(|p| {
                         p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")
                     }));
             if is_exception {
@@ -853,7 +853,7 @@ impl Interpreter {
                         self.element_constraint_for(name_str, &anon_state_val)
                             .is_none()
                     }
-                    && !self.is_readonly(name_str)
+                    && !self.lexicals.is_readonly(name_str)
                     // A `VarRef` RHS (a `:=` bind of `$` to a variable) must reach
                     // the general path, which is where the wrapper is unwrapped and
                     // its `bind_source` recorded; storing the wrapper itself into the
@@ -1117,7 +1117,7 @@ impl Interpreter {
                 // signature-bound parameter) still refuses the rebind.
                 let rebind_of_immutable = is_rebind
                     && matches!(
-                        self.readonly_kind_sym(name_sym),
+                        self.lexicals.readonly_kind_sym(name_sym),
                         Some(
                             crate::ast::ReadonlyKind::Immutable
                                 | crate::ast::ReadonlyKind::TypeObject
@@ -1125,7 +1125,7 @@ impl Interpreter {
                     );
                 if !raw_mode && !is_bind_ctx && !rebind_of_immutable {
                     if self.vardecl_context().get() {
-                        self.unmark_readonly_sym(name_sym);
+                        self.lexicals.unmark_readonly_sym(name_sym);
                     } else {
                         // The binding a free-variable store resolves to answers
                         // first, as in `CheckReadOnly` (ADR-11142, #11165).
@@ -1158,7 +1158,7 @@ impl Interpreter {
                     let bare = crate::qualified::last_segment(name_sym)
                         .as_str()
                         .trim_start_matches(['$', '@', '%', '&']);
-                    self.unmark_readonly(bare);
+                    self.lexicals.unmark_readonly(bare);
                 }
                 // An immutable associative (Map, Set, Bag, Mix) a `:=` bind or
                 // an `is Map`/`is Bag` declaration put in a `%` variable is not
@@ -1304,6 +1304,7 @@ impl Interpreter {
                                     | "buf16"
                                     | "buf32"
                             ) || self
+                                .types
                                 .class_composed_roles(&cn)
                                 .is_some_and(|roles| roles.iter().any(|r| r == "Positional"));
                             if does_positional {
@@ -1600,7 +1601,7 @@ impl Interpreter {
                     val = stored;
                 }
                 if let Some(kind) = decl_readonly_kind {
-                    self.mark_readonly_sym_with(name_sym, kind);
+                    self.lexicals.mark_readonly_sym_with(name_sym, kind);
                     val = Self::readonly_value_binding(val, kind);
                 }
                 // Seat the `:=`-bound non-Scalar holder exactly as the
@@ -1735,7 +1736,7 @@ impl Interpreter {
                     if !is_bind_ctx
                         && !is_rebind
                         && !self.vardecl_context().get()
-                        && let Some(err) = self.native_store_unbox_refusal(&constraint, &val)
+                        && let Some(err) = self.types.native_store_unbox_refusal(&constraint, &val)
                     {
                         return Err(err);
                     }
@@ -1895,16 +1896,16 @@ impl Interpreter {
                     );
                     self.env_mut()
                         .insert_sym_noting(alias_key, Value::str(resolved_source.clone()));
-                    self.mark_sigilless_alias_seen();
+                    self.lexicals.mark_sigilless_alias_seen();
                     // Propagate readonly status from the source variable.
                     // Binding to a readonly parameter should make the target
                     // readonly as well (persisted in env for cross-scope survival).
-                    let source_kind = self.readonly_kind(source_name);
+                    let source_kind = self.lexicals.readonly_kind(source_name);
                     let source_readonly = source_kind.is_some();
                     self.env_mut()
                         .insert_sym_noting(readonly_key, Value::truth(source_readonly));
                     if let Some(kind) = source_kind {
-                        self.mark_readonly_with(&name, kind);
+                        self.lexicals.mark_readonly_with(&name, kind);
                     }
                     // A whole-container `:=` against an `@`/`%` name takes the
                     // shared cell too, exactly as its `SetLocal` twin does
@@ -2014,7 +2015,8 @@ impl Interpreter {
                         // it for us.
                         if container_sigil {
                             let constraint = container.with_deref(|inner| {
-                                self.container_type_metadata(inner)
+                                self.types
+                                    .container_type_metadata(inner)
                                     .filter(|info| !info.value_type.is_empty())
                                     .map(|info| {
                                         if name.starts_with('%')
@@ -2143,7 +2145,7 @@ impl Interpreter {
                         // for bare "x" in class K) so GetGlobal fallback can find
                         // the binding. Only match the exact class from the method
                         // class stack to avoid clobbering unrelated package vars.
-                        if let Some(method_class) = self.method_class_stack_top_sym() {
+                        if let Some(method_class) = self.types.method_class_stack_top_sym() {
                             let qualified =
                                 crate::qualified::qualified(method_class, name_sym).as_str();
                             if self.has_our_var(qualified) {
@@ -2153,7 +2155,7 @@ impl Interpreter {
                             }
                         }
                         if is_rebind && name == "_" && self.topic_state.given_topic_depth > 0 {
-                            self.unmark_readonly_sym(name_sym);
+                            self.lexicals.unmark_readonly_sym(name_sym);
                             self.topic_state.given_topic_rebound = true;
                             self.topic_state.topic_source_var = None;
                             self.topic_state.topic_container_source = None;
@@ -2263,7 +2265,7 @@ impl Interpreter {
                     // `$p` a parameter) keeps that binding's kind.
                     let source_kind = bind_source
                         .as_deref()
-                        .and_then(|source| self.readonly_kind(source));
+                        .and_then(|source| self.lexicals.readonly_kind(source));
                     self.unit_scope_lexical_rebind(&name, &val, source_kind)
                 } {
                     *ip += 1;
@@ -2275,7 +2277,7 @@ impl Interpreter {
                 if is_rebind && !bound_a_container && {
                     let source_kind = bind_source
                         .as_deref()
-                        .and_then(|source| self.readonly_kind(source));
+                        .and_then(|source| self.lexicals.readonly_kind(source));
                     self.package_scope_lexical_rebind(&name, &val, source_kind)
                 } {
                     *ip += 1;
@@ -2318,7 +2320,7 @@ impl Interpreter {
                 {
                     let source_kind = bind_source
                         .as_deref()
-                        .and_then(|source| self.readonly_kind(source));
+                        .and_then(|source| self.lexicals.readonly_kind(source));
                     let scalar = !name.starts_with(['@', '%', '&']);
                     Self::seat_in_binding_cell(val.clone(), cell, scalar, source_kind);
                     *ip += 1;
@@ -2334,7 +2336,7 @@ impl Interpreter {
                 {
                     let source_kind = bind_source
                         .as_deref()
-                        .and_then(|source| self.readonly_kind(source));
+                        .and_then(|source| self.lexicals.readonly_kind(source));
                     let scalar = !name.starts_with(['@', '%', '&']);
                     Self::seat_in_binding_cell(val.clone(), cell, scalar, source_kind);
                     *ip += 1;
@@ -2488,7 +2490,7 @@ impl Interpreter {
                 // of the freshly-assigned one (roast S03-metaops/hyper.t #408).
                 if !is_bind_ctx
                     && !is_rebind
-                    && self.atomic_var_seen()
+                    && self.lexicals.atomic_var_seen()
                     && Self::atomic_name_possible(&name)
                     && !name.starts_with('@')
                     && !name.starts_with('%')
@@ -2674,7 +2676,7 @@ impl Interpreter {
                     // `$p` a parameter) keps that binding's kind.
                     let source_kind = bind_source
                         .as_deref()
-                        .and_then(|source| self.readonly_kind(source));
+                        .and_then(|source| self.lexicals.readonly_kind(source));
                     self.reseat_env_binding_cell(name_sym, cell, source_kind);
                 }
                 if is_rebind {
@@ -2718,7 +2720,7 @@ impl Interpreter {
                     // `G` and `GLOBAL::<$G>` misses it (#18127, #17364). A
                     // bind (`Foo::<Bar> := 42`) installs a term instead.
                     if !is_bind_ctx && !is_rebind {
-                        self.note_qualified_scalar_store(&name);
+                        self.lexicals.note_qualified_scalar_store(&name);
                     }
                 }
                 // Eager `our`-alias sync: a package-qualified store (`$Foo::b = v`)
@@ -2814,13 +2816,13 @@ impl Interpreter {
                         // `$_ := value` replaces this topic's binding; later
                         // writes must not reach its former given/with source.
                         if val.is_container_ref() {
-                            self.unmark_readonly_sym(name_sym);
+                            self.lexicals.unmark_readonly_sym(name_sym);
                         } else {
                             let kind = bind_source
                                 .as_deref()
-                                .and_then(|source| self.readonly_kind(source))
+                                .and_then(|source| self.lexicals.readonly_kind(source))
                                 .unwrap_or(crate::ast::ReadonlyKind::Immutable);
-                            self.mark_readonly_sym_with(name_sym, kind);
+                            self.lexicals.mark_readonly_sym_with(name_sym, kind);
                         }
                         self.topic_state.given_topic_rebound = true;
                         self.topic_state.topic_source_var = None;
@@ -2964,7 +2966,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::LoadOutputResult => {
-                let val = self.take_output_handle_result().unwrap_or(Value::TRUE);
+                let val = self.io.take_output_handle_result().unwrap_or(Value::TRUE);
                 self.stack.push(val);
                 *ip += 1;
             }
@@ -3242,7 +3244,7 @@ impl Interpreter {
                             if matches!(
                                 inner.view(),
                                 ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)
-                            ) || self.mixin_composes_method(&val, "iterator")
+                            ) || self.types.mixin_composes_method(&val, "iterator")
                                 // `Q.new but R` over an Iterable class (#15973).
                                 || self.instance_decomposes_on_array_assign(inner) =>
                         {
@@ -3810,7 +3812,9 @@ impl Interpreter {
                 // parameter is still marked in a routine it calls; that
                 // routine owns a `$/` of its own, a parameter only when its
                 // code has a `$/` slot (#20431). A block's `$/` is its scope's.
-                let saved_slash = (self.is_readonly_sym(crate::symbol::wk::match_var())
+                let saved_slash = (self
+                    .lexicals
+                    .is_readonly_sym(crate::symbol::wk::match_var())
                     && (!self.env().running_frame_owns_routine_state()
                         || self.find_local_slot(code, "/").is_some()))
                 .then(|| self.env().get("/").cloned())
@@ -4381,6 +4385,7 @@ impl Interpreter {
                                 | "buf16"
                                 | "buf32"
                         ) || self
+                            .types
                             .class_composed_roles(&cn)
                             .is_some_and(|roles| roles.iter().any(|r| r == "Positional"));
                         if does_positional {
@@ -6090,6 +6095,7 @@ impl Interpreter {
                     self.register_runtime_attribute(&class_name, spec)?;
                     *ip += 1;
                 } else if self
+                    .types
                     .registry()
                     .classes
                     .get(&spec.enclosing_class)
@@ -6161,7 +6167,7 @@ impl Interpreter {
                 } else {
                     val
                 };
-                self.forget_earlier_throw_site(&val);
+                self.types.forget_earlier_throw_site(&val);
                 let mut err = self.runtime_error_from_exception_value(val, "Died", false);
                 self.attach_lazy_backtrace_to_error(&mut err, &["throw", "die"]);
                 // ADR-0072: a resume-capable CATCH several frames up handles this
@@ -6475,7 +6481,7 @@ impl Interpreter {
             // Cost: O(m), m = package name bytes.
             OpCode::RegisterPackage { name_idx } => {
                 let name = Self::const_str(code, *name_idx).to_string();
-                self.shadow_suppressed_type_with_package(&name);
+                self.types.shadow_suppressed_type_with_package(&name);
                 let pkg_val = Value::package(Symbol::intern(&name));
                 if !self.qualified_identity_binding_is_redundant(&name, &name) {
                     self.env_mut().insert(name.clone(), pkg_val.clone());
@@ -6511,14 +6517,14 @@ impl Interpreter {
                 // the package statement re-opens the namespace, it does not
                 // demote the class to a bare package.
                 if !(*kind == crate::ast::PackageKind::Package
-                    && self.registry().classes.contains_key(&name))
+                    && self.types.registry().classes.contains_key(&name))
                 {
                     // A same-named earlier declaration (a `my enum Foo` in a
                     // sibling block) left its metaobject cached under the name.
-                    if self.registry().class_how_values.contains_key(&name) {
-                        self.registry_mut().class_how_values.remove(&name);
+                    if self.types.registry().class_how_values.contains_key(&name) {
+                        self.types.registry_mut().class_how_values.remove(&name);
                     }
-                    self.registry_mut().package_kinds.insert(name, *kind);
+                    self.types.registry_mut().package_kinds.insert(name, *kind);
                 }
                 *ip += 1;
             }
@@ -6546,7 +6552,7 @@ impl Interpreter {
                 // Before the binding below overwrites an enclosing same-named one:
                 // a branch/loop body gives it back on exit (#10594).
                 self.save_lexical_type_binding_for_scope_exit(&name);
-                self.shadow_suppressed_type_with_package(&name);
+                self.types.shadow_suppressed_type_with_package(&name);
                 let pkg_val = Value::package(Symbol::intern(&storage));
                 if !self.qualified_identity_binding_is_redundant(&name, &storage) {
                     self.env_mut().insert(name.clone(), pkg_val.clone());
@@ -6629,14 +6635,14 @@ impl Interpreter {
             // Cost: O(1) (one registry set insert of the name).
             OpCode::RegisterPackageStub { name_idx } => {
                 let name = Self::const_str(code, *name_idx).to_string();
-                self.registry_mut().package_stubs.insert(name);
+                self.types.registry_mut().package_stubs.insert(name);
                 *ip += 1;
             }
             // Cost: O(1) (two registry set removals).
             OpCode::ClearPackageStub { name_idx } => {
                 let name = Self::const_str(code, *name_idx).to_string();
-                self.registry_mut().package_stubs.remove(&name);
-                self.registry_mut().reported_stub_errors.remove(&name);
+                self.types.registry_mut().package_stubs.remove(&name);
+                self.types.registry_mut().reported_stub_errors.remove(&name);
                 *ip += 1;
             }
 
@@ -7296,7 +7302,7 @@ impl Interpreter {
                 // have, before the CHECK phase reads (and may rewrite) it.
                 crate::unit_source_text::refresh_cu_resolution(
                     &|routine| self.unit_routine_imported(routine),
-                    &|name| self.has_class(name) || self.slang_minted_type(name),
+                    &|name| self.types.has_class(name) || self.slang_minted_type(name),
                 );
                 *ip += 1;
             }
@@ -7306,7 +7312,7 @@ impl Interpreter {
                 // statements by the time its check code runs.
                 crate::unit_source_text::fill_pending_cu(
                     &|routine| self.unit_routine_imported(routine),
-                    &|name| self.has_class(name) || self.slang_minted_type(name),
+                    &|name| self.types.has_class(name) || self.slang_minted_type(name),
                 );
                 let queued = crate::unit_values::take_check_code();
                 crate::unit_values::publish_late_imports(
@@ -7356,9 +7362,9 @@ impl Interpreter {
                     // `EVAL` unit runs inside a compunit frame of its own).
                     let main_unit = self.control.compunit_leave_frames.is_empty();
                     if main_unit {
-                        self.drop_main_end_phasers();
+                        self.control.drop_main_end_phasers();
                     } else {
-                        self.drop_current_compunit_end_phasers();
+                        self.control.drop_current_compunit_end_phasers();
                         if let Some(frame) = self.control.compunit_leave_frames.last_mut() {
                             frame.phasers.clear();
                         }
@@ -8014,7 +8020,7 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::MarkVarReadonly(name_idx, kind) => {
                 let name = Self::const_str(code, *name_idx).to_string();
-                self.mark_readonly_with(&name, *kind);
+                self.lexicals.mark_readonly_with(&name, *kind);
                 self.record_readonly_on_own_binding(code, &name, *kind);
                 *ip += 1;
             }

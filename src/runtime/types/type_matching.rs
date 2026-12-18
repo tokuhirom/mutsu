@@ -46,7 +46,7 @@ impl Interpreter {
             return Value::str_from(text);
         }
         if let Some((base, args)) = Self::parse_parametric_type_name(trimmed)
-            && self.is_role_type_name(&base)
+            && self.types.is_role_type_name(&base)
         {
             return Value::parametric_role(
                 Symbol::intern(&base),
@@ -107,7 +107,7 @@ impl Interpreter {
         expected: &[Value],
     ) -> bool {
         let mut candidates: Vec<String> = self
-            .class_mro(class_name)
+            .types.class_mro(class_name)
             .iter()
             .map(|s| s.resolve())
             .collect();
@@ -116,7 +116,7 @@ impl Interpreter {
         }
         let composed: Vec<String> = candidates
             .iter()
-            .filter_map(|c| self.registry().class_composed_roles.get(c).cloned())
+            .filter_map(|c| self.types.registry().class_composed_roles.get(c).cloned())
             .flatten()
             .collect();
         if composed.is_empty() {
@@ -196,8 +196,8 @@ impl Interpreter {
         }
         if name.is_empty()
             || crate::runtime::utils::is_known_type_constraint(name)
-            || self.registry().classes.contains_key(name)
-            || self.registry().roles.contains_key(name)
+            || self.types.registry().classes.contains_key(name)
+            || self.types.registry().roles.contains_key(name)
         {
             return None;
         }
@@ -379,7 +379,7 @@ impl Interpreter {
         // re-split at their commas.)
         if let Some(open) = bracket_start
             && constraint.ends_with(']')
-            && !self.registry().subsets.contains_key(constraint)
+            && !self.types.registry().subsets.contains_key(constraint)
         {
             let base = &constraint[..open];
             let inner = &constraint[open + 1..constraint.len() - 1];
@@ -552,7 +552,7 @@ impl Interpreter {
             let (base, _smiley) = crate::runtime::types::strip_type_smiley(&resolved_constraint);
             return self.type_matches_value(base, &Value::package(Symbol::intern(source)));
         }
-        if let Some(metadata) = self.container_type_metadata(value)
+        if let Some(metadata) = self.types.container_type_metadata(value)
             && !metadata.value_type.is_empty()
             && container_kind_matches
         {
@@ -601,11 +601,11 @@ impl Interpreter {
     /// fallback behavior for fully qualified and external names.
     pub(in crate::runtime) fn resolve_role_key(&self, name: &str) -> Option<String> {
         if let Some(resolved) = self.resolve_type_in_current_package(name)
-            && self.is_role_type_name(&resolved)
+            && self.types.is_role_type_name(&resolved)
         {
             return Some(resolved);
         }
-        if self.is_role_type_name(name) {
+        if self.types.is_role_type_name(name) {
             return Some(name.to_string());
         }
         // Same topic exclusion as the class-side lookups: see
@@ -614,12 +614,12 @@ impl Interpreter {
             && let Some(ValueView::Package(pkg)) = self.env.get(name).map(Value::view)
         {
             let resolved = pkg.resolve();
-            if self.is_role_type_name(&resolved) {
+            if self.types.is_role_type_name(&resolved) {
                 return Some(resolved);
             }
         }
         let short = crate::qualified::last_segment(Symbol::intern(name)).as_str();
-        if self.is_role_type_name(short) {
+        if self.types.is_role_type_name(short) {
             return Some(short.to_string());
         }
         None
@@ -692,7 +692,7 @@ impl Interpreter {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         constraint.hash(&mut hasher);
         let name = format!("__mutsu_anon_hash_key_subset_{:x}", hasher.finish());
-        if self.registry().subsets.contains_key(&name) {
+        if self.types.registry().subsets.contains_key(&name) {
             self.types
                 .inline_subset_constraints
                 .insert(constraint.to_string(), name.clone());
@@ -938,8 +938,8 @@ impl Interpreter {
                         == crate::qualified::unqualified_part(Symbol::intern(b))
             };
             if same_subset(name, own)
-                && (self.registry().subsets.contains_key(raw.as_str())
-                    || self.registry().subsets.contains_key(name))
+                && (self.types.registry().subsets.contains_key(raw.as_str())
+                    || self.types.registry().subsets.contains_key(name))
             {
                 return true;
             }
@@ -1100,7 +1100,7 @@ impl Interpreter {
         // spelling that carries them (`R\0default[Any,:c(5)]`, the `::?CLASS`
         // of its methods), so that very spelling is the type, not a
         // parameterization to be trimmed.
-        let constraint = if self.registry().classes.contains_key(
+        let constraint = if self.types.registry().classes.contains_key(
             crate::runtime::types::strip_type_smiley(constraint).0,
         ) {
             constraint
@@ -1111,7 +1111,7 @@ impl Interpreter {
         // :coerce(&cf)]` default) is named without them too.
         if let ValueView::Package(name) = value.view() {
             let spelled = name.resolve();
-            if !self.registry().classes.contains_key(&spelled)
+            if !self.types.registry().classes.contains_key(&spelled)
                 && let std::borrow::Cow::Owned(plain) =
                     crate::value::constraint_without_named_args(&spelled)
             {
@@ -1155,7 +1155,7 @@ impl Interpreter {
         // free text (`Kind[any(A, B)]`): that name is no parameterization or
         // coercion to be taken apart, only the key of a registered subset.
         if constraint.contains(['[', '(']) {
-            let subset = self.registry().subsets.get(constraint).cloned();
+            let subset = self.types.registry().subsets.get(constraint).cloned();
             if let Some(subset) = subset {
                 return self.check_registered_subset(constraint, &subset, value, why);
             }
@@ -1178,7 +1178,7 @@ impl Interpreter {
         // (or untyped) parameter alike (#18804).
         if constraint == "Any"
             && let ValueView::Package(name) = value.view()
-            && self.class_type_object_outside_any(name.resolve().as_str())
+            && self.types.class_type_object_outside_any(name.resolve().as_str())
         {
             return false;
         }
@@ -1222,40 +1222,17 @@ impl Interpreter {
         // several same-named ones was meant is not recoverable here.
         if self.types.core_pin_depth > 0
             || constraint.contains(['\u{0}', ':', '[', '(', '{', ' '])
-            || !self.registry().has_lexical_type_key_for(constraint)
+            || !self.types.registry().has_lexical_type_key_for(constraint)
             || self.has_type_direct(constraint)
         {
             return false;
         }
-        match self.unique_lexical_type_key(constraint) {
+        match self.types.unique_lexical_type_key(constraint) {
             Some(key) => self.type_matches_value_resolved_why(&key, value, why),
             None => false,
         }
     }
 
-    /// Whether the core class `class` composes no role beyond its catalog
-    /// roles and the catalog says it does not do `target`. Any composition
-    /// the catalog does not list (an `augment`, `.^add_role`) answers `false`,
-    /// so the caller runs the full checker.
-    // Cost: O(r * c), r = roles composed into the class, c = catalog roles of it.
-    fn only_core_roles_composed(&self, class: &str, target: &str) -> bool {
-        let Some(info) = crate::builtin_types::catalog::builtin_type_info(class) else {
-            return false;
-        };
-        if crate::builtin_types::catalog::builtin_type_has_role(class, target)
-            || info.mro.contains(&target)
-        {
-            return false;
-        }
-        let registry = self.registry();
-        let Some(composed) = registry.class_composed_roles.get(class) else {
-            return true;
-        };
-        composed.iter().all(|role| {
-            let base = role.split_once('[').map(|(b, _)| b).unwrap_or(role);
-            info.roles.contains(&base)
-        })
-    }
 
     /// Whether `value` is a plain `Int`, `Num`, `Str` or `Rat` and `constraint`
     /// names a different one of those four classes. They are unrelated classes
@@ -1446,7 +1423,7 @@ impl Interpreter {
                 _ => false,
             }
         };
-        if tag_match && !self.is_subset_type_name(constraint) {
+        if tag_match && !self.types.is_subset_type_name(constraint) {
             return true;
         }
         // A plain `Int`/`Num`/`Str`/`Rat` value against a different one of those
@@ -1454,7 +1431,7 @@ impl Interpreter {
         // after its whole gauntlet (~6k instructions): the common outcome of
         // every non-matching candidate of a multi (#12942).
         if Self::core_scalar_classes_are_disjoint(value_for_tag, constraint)
-            && !self.is_subset_type_name(constraint)
+            && !self.types.is_subset_type_name(constraint)
         {
             return false;
         }
@@ -1476,8 +1453,8 @@ impl Interpreter {
                 ValueView::Rat(..) => Some("Rat"),
                 _ => None,
             }
-            && !self.is_subset_type_name(constraint)
-            && self.only_core_roles_composed(own, constraint)
+            && !self.types.is_subset_type_name(constraint)
+            && self.types.only_core_roles_composed(own, constraint)
         {
             return false;
         }
@@ -1486,7 +1463,7 @@ impl Interpreter {
         // reaches the same answer only at the end of its walk, and a `Mu`
         // parameter is the shape every assertion routine in `Test.rakumod`
         // declares (`ok(Mu $cond, ...)`, `proclaim(Bool(Mu) $cond, ...)`).
-        if constraint == "Mu" && !self.is_subset_type_name("Mu") {
+        if constraint == "Mu" && !self.types.is_subset_type_name("Mu") {
             return true;
         }
         // `Any` is the next root down, and a concrete native scalar is an
@@ -1509,7 +1486,7 @@ impl Interpreter {
                     | ValueView::BigInt(_)
                     | ValueView::Rat(..)
             )
-            && !self.is_subset_type_name("Any")
+            && !self.types.is_subset_type_name("Any")
         {
             return true;
         }
@@ -1597,14 +1574,14 @@ impl Interpreter {
         // Enumeration` example and `Logic::Ternary` both do), and denying it
         // here made `$instance ~~ Enumeration` `False` for a class that had
         // just composed the role.
-        if self.enum_does_marker_role(value, constraint) {
+        if self.types.enum_does_marker_role(value, constraint) {
             return true;
         }
         if constraint == "Enumeration" {
             match value.view() {
                 ValueView::Enum { .. } => return true,
                 ValueView::Package(name)
-                    if self.registry().enum_types.contains_key(&*name.resolve()) =>
+                    if self.types.registry().enum_types.contains_key(&*name.resolve()) =>
                 {
                     return true;
                 }
@@ -1670,7 +1647,7 @@ impl Interpreter {
                     // A user subset of `UInt` (`subset P of UInt where ...`) is one.
                     name == "UInt"
                         || name == "Int"
-                        || self.resolve_subset_base_type(&name) == "UInt"
+                        || self.types.resolve_subset_base_type(&name) == "UInt"
                         // Any other `Int` type object (`Bool`, `IntStr`, a user
                         // `Int` subclass) is not `.DEFINITE`, so it passes.
                         || self.type_matches_value_resolved("Int", value)
@@ -1731,7 +1708,7 @@ impl Interpreter {
             // same way an instance of a class that composes it does.
             let constraint_base = constraint.split('[').next().unwrap_or(constraint);
             if self
-                .registry()
+                .types.registry()
                 .class_composed_roles
                 .get(&enum_name)
                 .is_some_and(|roles| {
@@ -1747,7 +1724,7 @@ impl Interpreter {
         // The type object of a package-scoped enum (`Foo::E`) against the
         // short spelling the constraint wrote (`E`).
         if let ValueView::Package(package_name) = value.view()
-            && self.registry().enum_types.contains_key(package_name.resolve().as_str())
+            && self.types.registry().enum_types.contains_key(package_name.resolve().as_str())
             && self
                 .resolve_enum_type_key(constraint)
                 .is_some_and(|key| key.as_str() == package_name.resolve().as_str())
@@ -1760,7 +1737,7 @@ impl Interpreter {
             if Self::type_matches(type_name, package_base) {
                 return true;
             }
-            if let Some(class_def) = self.registry().classes.get(package_base) {
+            if let Some(class_def) = self.types.registry().classes.get(package_base) {
                 return class_def
                     .parents
                     .clone()
@@ -1835,7 +1812,7 @@ impl Interpreter {
             };
             if let Some(name) = role_type_name {
                 let base = name.split_once('[').map_or(name.as_str(), |(base, _)| base);
-                if self.is_role_type_name(base) {
+                if self.types.is_role_type_name(base) {
                     return true;
                 }
             }
@@ -1864,7 +1841,7 @@ impl Interpreter {
         // check the way the parameterized "array" arm below does not either.
         if constraint == "array"
             && matches!(value.view(), ValueView::Array(..))
-            && self.container_type_metadata(value).is_some_and(|m| {
+            && self.types.container_type_metadata(value).is_some_and(|m| {
                 m.declared_type
                     .as_deref()
                     .is_some_and(|d| d == "array" || d.starts_with("array["))
@@ -1884,7 +1861,7 @@ impl Interpreter {
         // would take (PDF::Grammar::Test's `json-eqv` candidates).
         if (constraint == "Array" || constraint.starts_with("Array[") || constraint == "List")
             && matches!(value.view(), ValueView::Array(..))
-            && self.container_type_metadata(value).is_some_and(|m| {
+            && self.types.container_type_metadata(value).is_some_and(|m| {
                 m.declared_type
                     .as_deref()
                     .is_some_and(|d| d == "array" || d.starts_with("array["))
@@ -1896,7 +1873,7 @@ impl Interpreter {
             match base {
                 "array" => {
                     if let ValueView::Array(..) = value.view()
-                        && let Some(metadata) = self.container_type_metadata(value)
+                        && let Some(metadata) = self.types.container_type_metadata(value)
                         && metadata
                             .declared_type
                             .as_deref()
@@ -1915,7 +1892,7 @@ impl Interpreter {
                         // (typed arrays carry metadata); otherwise fall back to a
                         // value-based check (an empty array matches vacuously).
                         let (inner_base, _) = strip_type_smiley(inner);
-                        if let Some(metadata) = self.container_type_metadata(value)
+                        if let Some(metadata) = self.types.container_type_metadata(value)
                             && !metadata.value_type.is_empty()
                         {
                             let (mvt_base, _) = strip_type_smiley(&metadata.value_type);
@@ -1957,7 +1934,7 @@ impl Interpreter {
                     };
                     if let ValueView::Hash(map) = value.view() {
                         // Check container type metadata first (typed hashes)
-                        if let Some(metadata) = self.container_type_metadata(value) {
+                        if let Some(metadata) = self.types.container_type_metadata(value) {
                             let (vt_base, _) = strip_type_smiley(value_type);
                             let (mvt_base, _) = strip_type_smiley(&metadata.value_type);
                             let value_ok = Self::type_matches(vt_base, mvt_base)
@@ -2084,7 +2061,7 @@ impl Interpreter {
                     if inner_base == "Mu" || inner_base == "Any" {
                         return true;
                     }
-                    if let Some(metadata) = self.container_type_metadata(value)
+                    if let Some(metadata) = self.types.container_type_metadata(value)
                         && let Some(ref kt) = metadata.key_type
                     {
                         let (kt_base, _) = strip_type_smiley(kt);
@@ -2142,13 +2119,13 @@ impl Interpreter {
 
         // Drop the registry guard before the body: it evaluates the subset's `where`
         // predicate (user code re-entry), which would deadlock under a held read lock.
-        let subset = self.registry().subsets.get(constraint).cloned();
+        let subset = self.types.registry().subsets.get(constraint).cloned();
         if let Some(subset) = subset {
             return self.check_registered_subset(constraint, &subset, value, why);
         }
         if let Some((constraint_base, constraint_args)) =
             Self::parse_parametric_type_name(constraint)
-            && self.is_role_type_name(&constraint_base)
+            && self.types.is_role_type_name(&constraint_base)
             && let ValueView::Mixin(_, mixins) = value.view()
         {
             let key = MetaNs::RoleTypeargs.str_key_for_str(&constraint_base);
@@ -2175,7 +2152,7 @@ impl Interpreter {
         // `__mutsu_role_typeargs__` markers the mixin branch above reads.
         if let Some((constraint_base, constraint_args)) =
             Self::parse_parametric_type_name(constraint)
-            && self.is_role_type_name(&constraint_base)
+            && self.types.is_role_type_name(&constraint_base)
             && let Some(class_name) = Self::instance_class_name_of(value)
         {
             let expected: Vec<Value> = constraint_args
@@ -2220,7 +2197,7 @@ impl Interpreter {
                 .map(|(base, _)| base)
                 .unwrap_or_else(|| Self::optional_type_object_name(constraint));
             if base_name.resolve() == constraint_base
-                || self.role_is_subtype(&base_name.resolve(), &constraint_base)
+                || self.types.role_is_subtype(&base_name.resolve(), &constraint_base)
                 || self
                     .role_parent_args_for(&base_name.resolve(), type_args, &constraint_base)
                     .is_some()
@@ -2251,9 +2228,9 @@ impl Interpreter {
             // expression) type-checks exactly like the group it belongs to:
             // `my $r = (role R { }); $r ~~ R` is True. See
             // `types/role_candidate.rs`.
-            if let Some((group, _)) = self.role_candidate_group(&package_name.resolve())
+            if let Some((group, _)) = self.types.role_candidate_group(&package_name.resolve())
                 && (Self::type_matches(constraint, &group)
-                    || self.role_is_subtype(&group, constraint))
+                    || self.types.role_is_subtype(&group, constraint))
             {
                 return true;
             }
@@ -2309,7 +2286,7 @@ impl Interpreter {
                 }
             }
             let subset_base = self
-                .registry()
+                .types.registry()
                 .subsets
                 .get(&registry_key)
                 .map(|subset| subset.base.clone());
@@ -2330,7 +2307,7 @@ impl Interpreter {
                     return true;
                 }
             }
-            let mro = self.class_mro(&registry_key);
+            let mro = self.types.class_mro(&registry_key);
             if mro
                 .iter()
                 .any(|parent| Self::type_matches(effective_constraint, parent.as_str()))
@@ -2351,7 +2328,7 @@ impl Interpreter {
             // `resolved_constraint` — never reaches them.
             {
                 let mut stack: Vec<Symbol> = mro.to_vec();
-                stack.extend(self.registry().composed_roles_seed(&mro));
+                stack.extend(self.types.registry().composed_roles_seed(&mro));
                 let mut seen = HashSet::new();
                 while let Some(role_name) = stack.pop() {
                     if !seen.insert(role_name) {
@@ -2371,14 +2348,14 @@ impl Interpreter {
                 // transitive walk below stays inline because its parent gate
                 // (`resolve_role_key`) re-enters the registry/env and must not run
                 // under a held guard.
-                let mut role_stack = self.registry().composed_roles_seed(&mro);
+                let mut role_stack = self.types.registry().composed_roles_seed(&mro);
                 // A punned role's synthetic ClassDef MRO starts at Any, while
                 // its composed-role membership is keyed by the pun's own name.
                 // Include that key explicitly so a type object such as R04
                 // satisfies an inherited R01:U invocant constraint just as an
                 // R04 instance does.
                 if let Some(composed) = self
-                    .registry()
+                    .types.registry()
                     .class_composed_roles
                     .get(package_name.as_str())
                 {
@@ -2398,7 +2375,7 @@ impl Interpreter {
                     if Self::type_matches(effective_constraint, role_name.as_str()) {
                         return true;
                     }
-                    if let Some(rparents) = self.registry().role_parents.get(role_name.as_str()) {
+                    if let Some(rparents) = self.types.registry().role_parents.get(role_name.as_str()) {
                         for rp in rparents {
                             let rp_base = rp.split_once('[').map(|(b, _)| b).unwrap_or(rp.as_str());
                             if self.resolve_role_key(rp_base).is_some() {
@@ -2427,12 +2404,12 @@ impl Interpreter {
                 .split_once('[')
                 .map(|(b, _)| b)
                 .unwrap_or(&pkg_resolved);
-            if self.is_role_type_name(pkg_base) {
+            if self.types.is_role_type_name(pkg_base) {
                 // For role groups, use candidate-specific parents:
                 // - Curried roles (e.g. R[Int]): use parametric candidate's parents
                 // - Bare role name: use non-parametric candidate's parents
                 let candidate_parents =
-                    self.registry()
+                    self.types.registry()
                         .role_candidates
                         .get(pkg_base)
                         .and_then(|candidates| {
@@ -2451,7 +2428,7 @@ impl Interpreter {
                             }
                         });
                 let initial_parents =
-                    candidate_parents.unwrap_or_else(|| self.registry().role_parents_of(pkg_base));
+                    candidate_parents.unwrap_or_else(|| self.types.registry().role_parents_of(pkg_base));
                 let mut stack: Vec<String> = initial_parents;
                 let mut seen = HashSet::new();
                 while let Some(parent) = stack.pop() {
@@ -2462,7 +2439,7 @@ impl Interpreter {
                         return true;
                     }
                     // Walk parent's MRO for transitive parent matching
-                    let parent_mro = self.class_mro(&parent);
+                    let parent_mro = self.types.class_mro(&parent);
                     if parent_mro
                         .iter()
                         .any(|p| Self::type_matches(effective_constraint, p.as_str()))
@@ -2470,7 +2447,7 @@ impl Interpreter {
                         return true;
                     }
                     // Also check composed roles of the parent class
-                    if let Some(composed) = self.registry().class_composed_roles.get(&parent) {
+                    if let Some(composed) = self.types.registry().class_composed_roles.get(&parent) {
                         for cr in composed {
                             let cr_base = cr.split_once('[').map(|(b, _)| b).unwrap_or(cr.as_str());
                             if Self::type_matches(effective_constraint, cr_base) {
@@ -2478,7 +2455,7 @@ impl Interpreter {
                             }
                         }
                     }
-                    for rp in self.registry().role_parents_of(&parent) {
+                    for rp in self.types.registry().role_parents_of(&parent) {
                         stack.push(rp);
                     }
                 }
@@ -2522,8 +2499,8 @@ impl Interpreter {
             // `Any` is the exception: `type_matches` answers it for every
             // name, but a user class declared `is Mu` has no `Any` in its MRO
             // and so is not an `Any`. Its MRO is authoritative.
-            if constraint == "Any" && self.registry().classes.contains_key(cn) {
-                let mro = self.class_mro(cn);
+            if constraint == "Any" && self.types.registry().classes.contains_key(cn) {
+                let mro = self.types.class_mro(cn);
                 if mro.iter().any(|p| *p == crate::sym!("Mu"))
                     && !mro.iter().any(|p| *p == crate::sym!("Any"))
                 {
@@ -2585,7 +2562,7 @@ impl Interpreter {
                 }
             }
             // Check parent classes of the instance
-            if let Some(class_def) = self.registry().classes.get(cn) {
+            if let Some(class_def) = self.types.registry().classes.get(cn) {
                 for parent in class_def.parents.clone() {
                     if Self::type_matches(constraint, &parent) {
                         return true;
@@ -2593,7 +2570,7 @@ impl Interpreter {
                 }
             }
             // Check MRO (handles built-in type hierarchies like Match -> Capture -> Cool)
-            let mro = self.class_mro(cn);
+            let mro = self.types.class_mro(cn);
             if mro.iter().any(|parent| {
                 !(shadows_builtin && (parent.as_str() == cn || parent.as_str() == shown.as_ref()))
                     && Self::type_matches(constraint, parent.as_str())
@@ -2618,7 +2595,7 @@ impl Interpreter {
                 // `mro` above is the same `Arc` this walk needs; recomputing it
                 // re-entered the registry for a second String-keyed lookup on
                 // every call (#7696).
-                let mut role_stack = self.registry().composed_roles_seed(&mro);
+                let mut role_stack = self.types.registry().composed_roles_seed(&mro);
                 let mut seen_roles = HashSet::new();
                 while let Some(role_name) = role_stack.pop() {
                     if !seen_roles.insert(role_name) {
@@ -2627,7 +2604,7 @@ impl Interpreter {
                     if Self::type_matches(constraint, role_name.as_str()) {
                         return true;
                     }
-                    for rp in self.registry().role_parents_of(role_name.as_str()) {
+                    for rp in self.types.registry().role_parents_of(role_name.as_str()) {
                         let rp_base = rp.split_once('[').map(|(b, _)| b).unwrap_or(rp.as_str());
                         role_stack.push(Symbol::intern(rp_base));
                     }
@@ -2676,7 +2653,7 @@ impl Interpreter {
                         self.role_parent_args_for(actual_base, &actual_args, &constraint_base)
                     {
                         parent_args
-                    } else if self.role_is_subtype(actual_base, &constraint_base) {
+                    } else if self.types.role_is_subtype(actual_base, &constraint_base) {
                         actual_args.to_vec()
                     } else {
                         continue;
@@ -2717,8 +2694,8 @@ impl Interpreter {
                     && (role_name == effective_constraint
                         || crate::qualified::last_segment(Symbol::intern(role_name))
                             == crate::qualified::last_segment(Symbol::intern(effective_constraint))
-                        || self.role_is_subtype(role_name, effective_constraint)
-                        || self.role_is_subtype(role_name, constraint))
+                        || self.types.role_is_subtype(role_name, effective_constraint)
+                        || self.types.role_is_subtype(role_name, constraint))
                 {
                     return true;
                 }
@@ -2778,7 +2755,7 @@ impl Interpreter {
         // boxes to, as a core native does: `size_t $n` takes an Int (#11555).
         if !matches!(value.view(), ValueView::Package(_))
             && let Some(repr) = self
-                .native_decl(crate::runtime::types::strip_type_smiley(constraint).0)
+                .types.native_decl(crate::runtime::types::strip_type_smiley(constraint).0)
                 .and_then(|decl| decl.repr)
         {
             let boxed = match repr.as_str() {
@@ -2867,7 +2844,7 @@ impl Interpreter {
         let Some(key) = self.resolve_enum_type_key(name) else {
             return false;
         };
-        self.registry()
+        self.types.registry()
             .enum_types
             .get(key.as_str())
             .is_some_and(|variants| {
@@ -2891,7 +2868,7 @@ impl Interpreter {
             return false;
         }
         let name = constraint.strip_suffix(":D").unwrap_or(constraint);
-        self.registry()
+        self.types.registry()
             .subsets
             .get(name)
             .is_some_and(|def| def.decl_unit == self.current_unit)
@@ -2968,5 +2945,31 @@ fn core_scalar_satisfies(constraint: &str, value: &Value) -> bool {
             matches!(name, "Callable" | "Any" | "Mu")
         }
         _ => false,
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether the core class `class` composes no role beyond its catalog
+    /// roles and the catalog says it does not do `target`. Any composition
+    /// the catalog does not list (an `augment`, `.^add_role`) answers `false`,
+    /// so the caller runs the full checker.
+    // Cost: O(r * c), r = roles composed into the class, c = catalog roles of it.
+    fn only_core_roles_composed(&self, class: &str, target: &str) -> bool {
+        let Some(info) = crate::builtin_types::catalog::builtin_type_info(class) else {
+            return false;
+        };
+        if crate::builtin_types::catalog::builtin_type_has_role(class, target)
+            || info.mro.contains(&target)
+        {
+            return false;
+        }
+        let registry = self.registry();
+        let Some(composed) = registry.class_composed_roles.get(class) else {
+            return true;
+        };
+        composed.iter().all(|role| {
+            let base = role.split_once('[').map(|(b, _)| b).unwrap_or(role);
+            info.roles.contains(&base)
+        })
     }
 }

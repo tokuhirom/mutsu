@@ -93,7 +93,7 @@ impl Interpreter {
             || err.is_last()
             || err.is_redo()
             || err.is_return()
-            || (Self::is_inline_catchable(&err) && !self.is_halted())
+            || (Self::is_inline_catchable(&err) && !self.control.is_halted())
         {
             exit_start as usize
         } else {

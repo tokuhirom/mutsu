@@ -58,11 +58,11 @@ impl Interpreter {
             || !self.coherence.pending_local_updates.is_empty()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || !Self::method_site_static_ok(code, ip)
-            || self.wrap_chains_may_reach(receiver)
+            || self.types.wrap_chains_may_reach(receiver)
         {
             return None;
         }
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let payload =
             code.method_sites
                 .cached(code.constants.len(), name_idx as usize, generation)?;
@@ -103,12 +103,12 @@ impl Interpreter {
             || !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.wrap_chains_may_reach(target)
+            || self.types.wrap_chains_may_reach(target)
         {
             return None;
         }
         let receiver = Receiver::of(target)?;
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let row = match memo.cached(sites, idx, generation) {
             Some(payload) if payload_matches(payload, receiver, 0) => payload_row(payload)?,
             _ => {
@@ -202,7 +202,7 @@ impl Interpreter {
     #[inline]
     pub(super) fn finish_scalar_row_front(&mut self, code: &CompiledCode, value: Value) {
         crate::vm::vm_stats::record_method_dispatch();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
         self.caches.ctor_lane_candidate = None;
         self.caches.method_site_ic_site = None;

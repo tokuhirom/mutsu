@@ -87,7 +87,7 @@ impl Interpreter {
         var_name: &str,
         value: &Value,
     ) -> Option<String> {
-        if let Some(info) = self.container_type_metadata(value) {
+        if let Some(info) = self.types.container_type_metadata(value) {
             return (!info.value_type.is_empty()).then_some(info.value_type);
         }
         self.decl_type_constraint(decl, var_name)

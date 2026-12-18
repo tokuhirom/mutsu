@@ -180,7 +180,7 @@ impl Interpreter {
                 match self.drive_while(&mut driver, code, ranges, frame, tally, compiled_fns) {
                     Driven::Interpreted => {}
                     Driven::Done => break 'c_loop,
-                    Driven::Yield if self.is_halted() => break 'c_loop,
+                    Driven::Yield if self.control.is_halted() => break 'c_loop,
                     Driven::Yield => continue 'c_loop,
                     Driven::Cond(r) => driven_cond = Some(r),
                     Driven::Body(r) => driven_body = Some(r),
@@ -343,7 +343,7 @@ impl Interpreter {
                 }
             }
             self.release_loop_body_slots(release.as_deref());
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
             if let Err(e) = self.run_range_unpolled(code, step_begin, loop_end, compiled_fns) {
@@ -573,7 +573,7 @@ impl Interpreter {
                 }
             }
             self.release_loop_body_slots(release.as_deref());
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }

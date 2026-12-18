@@ -234,13 +234,13 @@ impl Interpreter {
         if kind.positional {
             if self.expected_of_is_array(expected) {
                 hint = Some("Did you mean to expect an array of Arrays?");
-            } else if self.got_of_is_mu(value) {
+            } else if self.types.got_of_is_mu(value) {
                 hint = Some(ARRAY_HINT);
             }
         }
         // Rakudo tests Associative after Positional and lets it win, exactly
         // as here (no built-in type is both).
-        if kind.associative && self.got_of_is_mu(value) {
+        if kind.associative && self.types.got_of_is_mu(value) {
             hint = Some(HASH_HINT);
         }
         hint
@@ -261,30 +261,6 @@ impl Interpreter {
         self.type_matches_value("Array", &of_ty)
     }
 
-    /// `$!got.^can('of') && $!got.of =:= Mu`: an untyped `Array`/`List`/
-    /// `Hash`/`Map`, a `Pair` or a `Range` (or the bare type object of one).
-    /// A typed container, a QuantHash, a `Buf`, a `Seq` or a non-container
-    /// answers false.
-    fn got_of_is_mu(&self, value: &Value) -> bool {
-        let value = utils::decont_for_repr(value);
-        match value.view() {
-            ValueView::Package(name) => matches!(
-                name.resolve().as_str(),
-                "Array" | "List" | "Hash" | "Map" | "Pair" | "Range"
-            ),
-            ValueView::Array(..) | ValueView::Hash(_) => self
-                .container_type_metadata(&value)
-                .is_none_or(|info| info.value_type == "Mu"),
-            ValueView::Pair(..)
-            | ValueView::ValuePair(..)
-            | ValueView::Range(..)
-            | ValueView::RangeExcl(..)
-            | ValueView::RangeExclStart(..)
-            | ValueView::RangeExclBoth(..)
-            | ValueView::GenericRange { .. } => true,
-            _ => false,
-        }
-    }
 
     /// The `X::TypeCheck::Assignment` for storing `val` as an element of the typed
     /// container `var_name` (`Type check failed for an element of @a; ...`), its
@@ -320,4 +296,31 @@ impl Interpreter {
 struct ExpectedContainerKind {
     positional: bool,
     associative: bool,
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// `$!got.^can('of') && $!got.of =:= Mu`: an untyped `Array`/`List`/
+    /// `Hash`/`Map`, a `Pair` or a `Range` (or the bare type object of one).
+    /// A typed container, a QuantHash, a `Buf`, a `Seq` or a non-container
+    /// answers false.
+    fn got_of_is_mu(&self, value: &Value) -> bool {
+        let value = utils::decont_for_repr(value);
+        match value.view() {
+            ValueView::Package(name) => matches!(
+                name.resolve().as_str(),
+                "Array" | "List" | "Hash" | "Map" | "Pair" | "Range"
+            ),
+            ValueView::Array(..) | ValueView::Hash(_) => self
+                .container_type_metadata(&value)
+                .is_none_or(|info| info.value_type == "Mu"),
+            ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. } => true,
+            _ => false,
+        }
+    }
 }

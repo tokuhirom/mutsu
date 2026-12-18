@@ -135,7 +135,7 @@ impl Interpreter {
         let Some(plan) = self.caches.ctor_lane.get(&class_sym) else {
             return false;
         };
-        Self::ctor_plan_runs_no_user_code(plan) && !self.buildplan_replaced_in_mro(class_sym)
+        Self::ctor_plan_runs_no_user_code(plan) && !self.types.buildplan_replaced_in_mro(class_sym)
     }
 
     /// Whether constructing from `plan` runs no user code: the lazy route's

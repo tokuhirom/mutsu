@@ -150,69 +150,8 @@ pub(crate) fn candidate_prologue(regex_src: &str) -> String {
 }
 
 impl Interpreter {
-    /// Read one `package_declarator:sym<keyword>` candidate into the
-    /// declarator it registers. `regex_src` is the candidate's own source.
-    ///
-    /// The metaclass comes from the candidate's own `$*LANG.set_how($kind, X)`
-    /// when it has one (Rakudo's grammar swaps the HOW for the duration of the
-    /// declaration and restores it in `set_package`), and otherwise from the
-    /// mapping the module's `EXPORT` installed before `define_slang`.
-    pub(crate) fn slang_declarator_from_candidate(
-        &self,
-        keyword: &str,
-        regex_src: Option<&str>,
-    ) -> SlangDeclarator {
-        let prologue = candidate_prologue(regex_src.unwrap_or_default());
-        let stmts = crate::parse_dispatch::parse_source(&prologue)
-            .map(|(stmts, _)| stmts)
-            .unwrap_or_default();
-        let mut kind: Option<String> = None;
-        let mut set_hows: Vec<(String, String)> = Vec::new();
-        collect_declarator_facts(&stmts, &mut kind, &mut set_hows);
-        let kind = kind.unwrap_or_else(|| keyword.to_string());
-        let how_type = set_hows
-            .iter()
-            .rev()
-            .find(|(k, _)| *k == kind)
-            .map(|(_, how)| how.clone())
-            .or_else(|| {
-                self.regex_state
-                    .slang_declarator_hows
-                    .get(&kind)
-                    .map(Self::slang_how_type_name)
-            })
-            .unwrap_or_default();
-        SlangDeclarator {
-            keyword: keyword.to_string(),
-            kind,
-            how_type,
-        }
-    }
 
-    /// Record a declarator the slang registered, one entry per keyword.
-    // Cost: O(d), d = declarators recorded so far.
-    pub(super) fn record_slang_declarator(&mut self, decl: SlangDeclarator) {
-        self.regex_state
-            .defined_slang_declarators
-            .retain(|d| d.keyword != decl.keyword);
-        self.regex_state.defined_slang_declarators.push(decl);
-    }
 
-    /// The metaclass a slang declarator keyword builds its package with, if
-    /// this interpreter has seen the slang register it.
-    ///
-    /// An `EXPORTHOW::DECLARE` declarator finds its HOW through an ordinary
-    /// env lookup, because the `constant` that names it is declared in the
-    /// module's mainline and outlives the load. A slang declarator is
-    /// registered from `sub EXPORT`, whose env is restored the moment the call
-    /// returns, so the record lives on the interpreter instead.
-    pub(crate) fn slang_declarator_how(&self, keyword: &str) -> Option<Value> {
-        self.regex_state
-            .defined_slang_declarators
-            .iter()
-            .find(|d| d.keyword == keyword && !d.how_type.is_empty())
-            .map(|d| Value::package(crate::symbol::Symbol::intern(&d.how_type)))
-    }
 
     fn slang_how_type_name(how: &Value) -> String {
         match how.view() {
@@ -291,6 +230,73 @@ fn type_name(expr: &Expr) -> Option<String> {
             _ => None,
         },
         _ => None,
+    }
+}
+
+
+impl crate::runtime::regex_grammar_state::RegexGrammarState {
+    /// Read one `package_declarator:sym<keyword>` candidate into the
+    /// declarator it registers. `regex_src` is the candidate's own source.
+    ///
+    /// The metaclass comes from the candidate's own `$*LANG.set_how($kind, X)`
+    /// when it has one (Rakudo's grammar swaps the HOW for the duration of the
+    /// declaration and restores it in `set_package`), and otherwise from the
+    /// mapping the module's `EXPORT` installed before `define_slang`.
+    pub(crate) fn slang_declarator_from_candidate(
+        &self,
+        keyword: &str,
+        regex_src: Option<&str>,
+    ) -> SlangDeclarator {
+        let prologue = candidate_prologue(regex_src.unwrap_or_default());
+        let stmts = crate::parse_dispatch::parse_source(&prologue)
+            .map(|(stmts, _)| stmts)
+            .unwrap_or_default();
+        let mut kind: Option<String> = None;
+        let mut set_hows: Vec<(String, String)> = Vec::new();
+        collect_declarator_facts(&stmts, &mut kind, &mut set_hows);
+        let kind = kind.unwrap_or_else(|| keyword.to_string());
+        let how_type = set_hows
+            .iter()
+            .rev()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, how)| how.clone())
+            .or_else(|| {
+                self
+                    .slang_declarator_hows
+                    .get(&kind)
+                    .map(crate::runtime::Interpreter::slang_how_type_name)
+            })
+            .unwrap_or_default();
+        SlangDeclarator {
+            keyword: keyword.to_string(),
+            kind,
+            how_type,
+        }
+    }
+
+    /// Record a declarator the slang registered, one entry per keyword.
+    // Cost: O(d), d = declarators recorded so far.
+    pub(super) fn record_slang_declarator(&mut self, decl: SlangDeclarator) {
+        self
+            .defined_slang_declarators
+            .retain(|d| d.keyword != decl.keyword);
+        self.defined_slang_declarators.push(decl);
+    }
+
+    /// The metaclass a slang declarator keyword builds its package with, if
+    /// this interpreter has seen the slang register it.
+    ///
+    /// An `EXPORTHOW::DECLARE` declarator finds its HOW through an ordinary
+    /// env lookup, because the `constant` that names it is declared in the
+    /// module's mainline and outlives the load. A slang declarator is
+    /// registered from `sub EXPORT`, whose env is restored the moment the call
+    /// returns, so the record lives on the interpreter instead.
+    pub(crate) fn slang_declarator_how(&self, keyword: &str) -> Option<Value> {
+        self
+            .defined_slang_declarators
+            .iter()
+            .find(|d| d.keyword == keyword && !d.how_type.is_empty())
+            .map(|d| Value::package(crate::symbol::Symbol::intern(&d.how_type)))
     }
 }
 

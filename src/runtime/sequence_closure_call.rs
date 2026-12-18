@@ -70,9 +70,9 @@ impl Interpreter {
             _ => return SeqGeneratorShape::Closure(SeqClosureCount::Fixed(1)),
         };
         if matches!(generator.view(), ValueView::Routine { .. })
-            || self.sequence_has_registered_routine(&package, &name)
+            || self.types.sequence_has_registered_routine(&package, &name)
         {
-            self.sequence_routine_shape(&package, &name)
+            self.types.sequence_routine_shape(&package, &name)
         } else {
             SeqGeneratorShape::Closure(self.sequence_closure_count(generator))
         }
@@ -173,6 +173,10 @@ impl Interpreter {
         args
     }
 
+
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The arity of a named-routine generator, from every registered candidate.
     fn sequence_routine_shape(&self, package: &str, name: &str) -> SeqGeneratorShape {
         let name = name.strip_prefix('&').unwrap_or(name);

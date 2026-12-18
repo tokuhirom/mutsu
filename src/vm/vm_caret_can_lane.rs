@@ -31,7 +31,7 @@ impl Interpreter {
             || quoted
             || self.accessor_ref().get()
             || modifier_idx.map(|idx| Self::const_str(code, idx)) != Some("^")
-            || self.registry().method_name_ever_wrapped("can")
+            || self.types.registry().method_name_ever_wrapped("can")
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -48,7 +48,7 @@ impl Interpreter {
             _ => return None,
         };
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             if !registry.classes.contains_key(class.as_str())
                 || registry.class_has_custom_how(class.as_str())
             {
@@ -63,7 +63,7 @@ impl Interpreter {
         let name = self.stack.pop()?;
         let target = self.stack.pop()?;
         self.dispatch.call_arg_source_slots.clear();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "caret-can");
         Some(self.mop_can(vec![target, name]))
     }

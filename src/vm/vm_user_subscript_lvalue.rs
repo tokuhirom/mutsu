@@ -326,7 +326,7 @@ impl Interpreter {
     pub(super) fn user_subscript_list_rejected_cached(&self, target: &Value) -> Option<bool> {
         let bit = plain_list_gate_bit(target)?;
         let (version, known, reject) = self.caches.user_subscript_list_gate.get();
-        (version == self.routines().functions.version() && known & bit != 0)
+        (version == self.types.routines().functions.version() && known & bit != 0)
             .then_some(reject & bit != 0)
     }
 
@@ -343,12 +343,12 @@ impl Interpreter {
         if let Some(answer) = self.user_subscript_list_rejected_cached(target) {
             return answer;
         }
-        let version = self.routines().functions.version();
+        let version = self.types.routines().functions.version();
         let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(true);
         let mut defs = Vec::new();
         let mut unknown = false;
         {
-            let functions = &self.routines().functions;
+            let functions = &self.types.routines().functions;
             for key in functions.keys_including_pending() {
                 if !key.as_str().contains(op_name) {
                     continue;
@@ -405,7 +405,7 @@ impl Interpreter {
         if base.is_empty()
             || base.contains(['[', '(', '|', '&'])
             || matches!(base, "Mu" | "Any")
-            || self.is_subset_type_name(base)
+            || self.types.is_subset_type_name(base)
         {
             return false;
         }
@@ -417,7 +417,7 @@ impl Interpreter {
     // Cost: O(1) with an unchanged function table; O(f) once per
     // function-table version, f = registered routines.
     fn function_table_has_user_subscript(&self, op_name: &str, is_positional: bool) -> bool {
-        let version = self.routines().functions.version();
+        let version = self.types.routines().functions.version();
         let (known_bit, answer_bit) = if is_positional {
             (1u8, 2u8)
         } else {
@@ -428,6 +428,7 @@ impl Interpreter {
             return bits & answer_bit != 0;
         }
         let present = self
+            .types
             .routines()
             .functions
             .keys_materialized()

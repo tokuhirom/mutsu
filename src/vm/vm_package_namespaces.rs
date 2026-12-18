@@ -23,7 +23,7 @@ impl Interpreter {
                 {
                     Some(Symbol::intern(&local))
                 }
-                _ if self.is_known_package(head.as_str())
+                _ if self.types.is_known_package(head.as_str())
                     || crate::core_type_names::contains(head.as_str()) =>
                 {
                     Some(head)
@@ -45,51 +45,76 @@ impl Interpreter {
             identity
         };
         let old_identity = self
+            .types
             .registry()
             .compound_binding_identities
             .get(&binding)
             .copied();
         if crate::qualified::is_qualified(written) && identity != written && identity != binding {
-            if self.registry().compound_identity_bindings.get(&identity) != Some(&binding) {
+            if self
+                .types
+                .registry()
+                .compound_identity_bindings
+                .get(&identity)
+                != Some(&binding)
+            {
                 let previous = self
+                    .types
                     .registry_mut()
                     .compound_identity_bindings
                     .insert(identity, binding);
                 if let Some(previous) = previous
-                    && self.registry().compound_binding_identities.get(&previous) == Some(&identity)
+                    && self
+                        .types
+                        .registry()
+                        .compound_binding_identities
+                        .get(&previous)
+                        == Some(&identity)
                 {
-                    self.registry_mut()
+                    self.types
+                        .registry_mut()
                         .compound_binding_identities
                         .remove(&previous);
                 }
             }
-            self.registry_mut()
+            self.types
+                .registry_mut()
                 .compound_binding_identities
                 .insert(binding, identity);
         } else if self
+            .types
             .registry()
             .compound_identity_bindings
             .contains_key(&identity)
         {
             let old_binding = self
+                .types
                 .registry_mut()
                 .compound_identity_bindings
                 .remove(&identity);
             if let Some(binding) = old_binding
-                && self.registry().compound_binding_identities.get(&binding) == Some(&identity)
+                && self
+                    .types
+                    .registry()
+                    .compound_binding_identities
+                    .get(&binding)
+                    == Some(&identity)
             {
-                self.registry_mut()
+                self.types
+                    .registry_mut()
                     .compound_binding_identities
                     .remove(&binding);
             }
         }
         if identity == binding {
-            self.registry_mut()
+            self.types
+                .registry_mut()
                 .compound_binding_identities
                 .remove(&binding);
         }
         if old_identity
             != self
+                .types
                 .registry()
                 .compound_binding_identities
                 .get(&binding)
@@ -116,7 +141,7 @@ impl Interpreter {
             if crate::qualified::is_global_package(parent) {
                 continue;
             }
-            if self.is_known_package(parent.as_str())
+            if self.types.is_known_package(parent.as_str())
                 || self.types.user_declared_classes.contains(parent.as_str())
             {
                 if self.module.module_load_stack.is_empty() {
@@ -124,7 +149,8 @@ impl Interpreter {
                 }
                 continue;
             }
-            self.registry_mut()
+            self.types
+                .registry_mut()
                 .package_kinds
                 .insert(parent.as_str().to_owned(), crate::ast::PackageKind::Package);
             if !self.module.module_load_stack.is_empty() {

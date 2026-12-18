@@ -1084,7 +1084,7 @@ pub(crate) fn answer_shapeless(
         && shapeless_name_bits(method) & name_bits::COERCE != 0
         && let Some(interp) = interp.as_deref()
     {
-        let base = interp.resolve_subset_base_type(name.as_str());
+        let base = interp.types.resolve_subset_base_type(name.as_str());
         if base != name.as_str() {
             let base = Value::package(Symbol::intern(&base));
             if let Some((Ok(answer), _)) = call(row(id), None, &base, args, Named::NONE)
@@ -1422,6 +1422,7 @@ pub(crate) fn shapeless_row(
                 return None;
             }
             let owner = interp
+                .types
                 .class_mro(class_name.as_str())
                 .iter()
                 .copied()
@@ -1480,7 +1481,7 @@ pub(crate) fn shapeless_row(
             let mut owner = None;
             let key_subscript = crate::sym_in!(method, "AT-KEY" | "EXISTS-KEY");
             let subscript = key_subscript || crate::sym_in!(method, "AT-POS" | "EXISTS-POS");
-            let mro = interp.class_mro(class_name.as_str());
+            let mro = interp.types.class_mro(class_name.as_str());
             let mut exhausted = true;
             for &class in mro.iter() {
                 if (class == cool && text) || (class == any && list) {
@@ -1532,6 +1533,7 @@ pub(crate) fn shapeless_row(
                 && exhausted
                 && subscript
                 && !interp
+                    .types
                     .registry()
                     .classes
                     .get(class_name.as_str())
@@ -1571,7 +1573,7 @@ pub(crate) fn shapeless_row(
             let class = if name == "UInt" {
                 "Int"
             } else if let Some(interp) = interp.as_deref() {
-                refined = interp.resolve_subset_base_type(&name);
+                refined = interp.types.resolve_subset_base_type(&name);
                 refined.as_str()
             } else {
                 name.as_ref()

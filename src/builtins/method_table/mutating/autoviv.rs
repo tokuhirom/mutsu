@@ -138,7 +138,7 @@ fn grow(
     // A role's type object is not an `Any` (`my Positional $p; $p.push(1)`
     // matches no `Any:U` candidate), so it is not vivified.
     let role_type = matches!(value.view(), ValueView::Package(name)
-        if interp.is_role_type_name(&name.resolve()));
+        if interp.types.is_role_type_name(&name.resolve()));
     match value.view() {
         ValueView::Nil => {}
         ValueView::Package(name) if name == crate::sym!("Any") || name == crate::sym!("Mu") => {}
@@ -270,6 +270,7 @@ fn containerless_type_object(interp: &Interpreter, name: &str, value: &Value) ->
     (sigilless
         || bare_type_word
         || interp
+            .lexicals
             .readonly_kind(name)
             .is_some_and(|kind| kind != crate::ast::ReadonlyKind::Alias))
     .then_some(type_name)

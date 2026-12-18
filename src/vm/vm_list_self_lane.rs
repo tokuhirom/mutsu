@@ -58,7 +58,7 @@ impl Interpreter {
             || modifier_idx.is_some()
             || quoted
             || name != crate::sym!("list")
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -83,7 +83,7 @@ impl Interpreter {
         self.stack.pop();
         self.accessor_ref().set(false);
         self.dispatch.call_arg_source_slots.clear();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.method_dispatch_pure = true;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "list-self-lane");
         Some(value)

@@ -61,7 +61,7 @@ impl Interpreter {
     /// resolution *preference* rather than a hijack in the other direction.
     pub(crate) fn our_package_container_key(&self, name: &str) -> Option<String> {
         // Cheap gates first: this runs on every container read.
-        if self.our_vars_is_empty() {
+        if self.lexicals.our_vars_is_empty() {
             return None;
         }
         if !(name.starts_with('@') || name.starts_with('%')) {
@@ -96,7 +96,7 @@ impl Interpreter {
         // spelling, so a name no stored `our` variable carries under ANY package
         // cannot match one — skip the whole chain walk (#7571). The index is
         // append-only alongside `our_vars`, so a `false` here is authoritative.
-        if !self.our_var_unqualified_exists(name) {
+        if !self.lexicals.our_var_unqualified_exists(name) {
             return None;
         }
         // The package off the interned mirror, not a `current_package()`
@@ -107,7 +107,7 @@ impl Interpreter {
         let frame = self.routine_stack().last();
         let candidates = [
             frame.and_then(|f| f.lexical_package),
-            self.method_class_stack_top_str().map(Symbol::intern),
+            self.types.method_class_stack_top_str().map(Symbol::intern),
             frame
                 .map(|f| f.package)
                 .filter(|pkg| !crate::qualified::is_global_package(*pkg)),
@@ -398,7 +398,7 @@ impl Interpreter {
         // One table write (ADR-17216 slice 4b): the mirror is shared by every
         // thread, so it is never written through a reference held outside
         // the table's lock.
-        self.our_table_update(real, |slot| {
+        self.lexicals.our_table_update(real, |slot| {
             let replacement = match (slot.view(), val.view()) {
                 (ValueView::Hash(old_gc), ValueView::Hash(new_gc))
                     if !crate::gc::Gc::ptr_eq(&old_gc, &new_gc) =>

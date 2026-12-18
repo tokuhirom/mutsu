@@ -106,7 +106,7 @@ impl Interpreter {
         let plan = self.caches.where_plan_cache.get(&mkey).cloned();
         let mut decided: Vec<bool> = Vec::new();
         if let Some(plan) = &plan {
-            let role_bindings = self.registry().get_role_param_bindings(cn);
+            let role_bindings = self.types.registry().get_role_param_bindings(cn);
             loop {
                 match plan.next(&decided) {
                     Next::Done(winner) => {

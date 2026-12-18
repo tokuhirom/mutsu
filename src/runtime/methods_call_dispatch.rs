@@ -448,7 +448,7 @@ impl Interpreter {
         {
             return result;
         }
-        let target = self.mixin_lazy_inner(&target, method).unwrap_or(target);
+        let target = self.types.mixin_lazy_inner(&target, method).unwrap_or(target);
         let target_was_seq = target.is_seq_value();
         // ADR-0064: a `.VAR` reflection descriptor is a CONTAINER, and a
         // container is transparent for ordinary method dispatch -- everything
@@ -471,7 +471,7 @@ impl Interpreter {
                 let resolution =
                     self.resolve_user_method_or_accessor(&class_name.resolve(), method);
                 let role_accessor = self
-                    .registry()
+                    .types.registry()
                     .roles
                     .get(&class_name.resolve())
                     .is_some_and(|role| {
@@ -574,7 +574,7 @@ impl Interpreter {
                 return Ok(produced);
             }
             let storage = self
-                .positional_subclass_list_source(class_name.as_str(), &storage, method)
+                .types.positional_subclass_list_source(class_name.as_str(), &storage, method)
                 .unwrap_or(storage);
             return self.call_method_with_values(storage, method, args);
         }
@@ -643,7 +643,7 @@ impl Interpreter {
         // argument as the class's per-site hooks did.
         if let Some(owners) = crate::builtins::method_table::opaque_owners_of(&target)
             && !self.native_lever_a_user_override_sym(&target, Symbol::intern(method))
-            && !self.enum_composes_role_method(&target, method)
+            && !self.types.enum_composes_role_method(&target, method)
             && let Some(answer) = crate::builtins::method_table::invoke_owner(
                 self,
                 owners,
@@ -658,7 +658,7 @@ impl Interpreter {
         // is Distribution::Path`) answers the parent's rows (`content`) that
         // its own class and the attribute accessors do not (#21914).
         if let ValueView::Instance { class_name, .. } = target.view()
-            && let Some(owners) = self.distribution_parent_owners(class_name)
+            && let Some(owners) = self.types.distribution_parent_owners(class_name)
             && let Some(answer) = crate::builtins::method_table::invoke_owner(
                 self,
                 owners,
@@ -876,7 +876,7 @@ impl Interpreter {
                 ..
             } = target.view()
             && self
-                .class_mro(&class_name.resolve())
+                .types.class_mro(&class_name.resolve())
                 .iter()
                 .any(|name| *name == crate::sym!("DateTime") || *name == crate::sym!("Date"))
             && let Some(formatter) = attributes.as_map().get("formatter")
@@ -1002,7 +1002,7 @@ impl Interpreter {
         // found by owner from this entry as well as by their shapes.
         if let Some(owner) = match target.view() {
             ValueView::Instance { .. } if Self::format_string_of(&target).is_some() => Some("Format"),
-            ValueView::Package(name) if name == crate::sym!("Formatter") && !self.has_class("Formatter") => {
+            ValueView::Package(name) if name == crate::sym!("Formatter") && !self.types.has_class("Formatter") => {
                 Some("Formatter")
             }
             _ => None,
@@ -1050,7 +1050,7 @@ impl Interpreter {
         if let ValueView::Mixin(inner, _) = target.view()
             && let ValueView::Package(base) = inner.view()
             && self.types.published_mixins.may_hold_pun(base.as_str())
-            && !self.registry().classes.contains_key(base.as_str())
+            && !self.types.registry().classes.contains_key(base.as_str())
             && self.adopt_published_mixin(base.as_str())
         {
             return self.call_method_with_values_unviewed(target, method, args);
@@ -1073,7 +1073,7 @@ impl Interpreter {
                 // type object directly (`R.x`), returning its recorded default —
                 // no instance punning (there is no per-instance storage for it).
                 let class_level_default = if args.is_empty() {
-                    self.registry()
+                    self.types.registry()
                         .role_class_level_attrs
                         .get(&(role_name.resolve(), method.to_string()))
                         .cloned()
@@ -1101,9 +1101,9 @@ impl Interpreter {
                 // no class to fall through to and recurses forever.
                 if let Some((base_name, type_names)) =
                     Self::parse_parametric_type_name(&raw_role_name)
-                    && self.is_role_type_name(&base_name)
+                    && self.types.is_role_type_name(&base_name)
                     && !crate::runtime::types::is_builtin_role_name(&base_name)
-                    && !self.registry().classes.contains_key(&raw_role_name)
+                    && !self.types.registry().classes.contains_key(&raw_role_name)
                 {
                     let type_args = type_names
                         .iter()
@@ -1115,11 +1115,11 @@ impl Interpreter {
                         args,
                     );
                 }
-                let role_name_resolved = self.role_group_name(&raw_role_name);
-                let has_role_method = self.role_or_parent_has_method(&role_name_resolved, method);
+                let role_name_resolved = self.types.role_group_name(&raw_role_name);
+                let has_role_method = self.types.role_or_parent_has_method(&role_name_resolved, method);
                 let has_public_accessor = args.is_empty()
                     && self
-                        .registry()
+                        .types.registry()
                         .roles
                         .get(&role_name_resolved)
                         .is_some_and(|role| {
@@ -1133,7 +1133,7 @@ impl Interpreter {
                 if has_role_method || has_public_accessor {
                     // Already punned: fall through to ordinary class dispatch,
                     // which is what makes the retry below terminate.
-                    let needs_pun = !self.registry().classes.contains_key(&role_name_resolved);
+                    let needs_pun = !self.types.registry().classes.contains_key(&role_name_resolved);
                     if needs_pun {
                         self.ensure_role_punned_to_class(&role_name_resolved)?;
                     }
@@ -1216,7 +1216,7 @@ impl Interpreter {
                 ValueView::Nil | ValueView::Package(_) | ValueView::ParametricRole { .. }
             )
             && !matches!(target.view(), ValueView::Package(name) if self
-                .class_has_user_method(&name.resolve(), method))
+                .types.class_has_user_method(&name.resolve(), method))
         {
             return Err(RuntimeError::new(
                 "Cannot set attribute values when cloning a type object",
@@ -1466,7 +1466,7 @@ impl Interpreter {
 
         // Enum.new error check
         if method == "new"
-            && let Some(result) = self.dispatch_enum_new_check(&target, &args)
+            && let Some(result) = self.types.dispatch_enum_new_check(&target, &args)
         {
             return result;
         }
@@ -1499,7 +1499,7 @@ impl Interpreter {
             // `value_type_name`-based owner had.
             let type_name = self.dispatch_owner_name(&target);
             if self.has_user_method(type_name, method)
-                && !self.native_base_bypass_hit(&target, Symbol::intern(method))
+                && !self.dispatch.native_base_bypass_hit(&target, Symbol::intern(method))
                 && !self.user_override_outranked_by_builtin(type_name, method)
                 && !self.builtin_candidate_outranks_user(&target, type_name, method, &args)?
             {
@@ -1521,7 +1521,7 @@ impl Interpreter {
             let inner_owned = inner.as_ref().clone();
             if let ValueView::Instance { class_name, .. } = inner_owned.view() {
                 let cls = class_name.resolve();
-                if !self.class_has_user_method(&cls, method) && self.is_native_method(&cls, method)
+                if !self.types.class_has_user_method(&cls, method) && self.is_native_method(&cls, method)
                 {
                     return self.call_method_with_values_unviewed(inner_owned, method, args);
                 }
@@ -1655,7 +1655,7 @@ impl Interpreter {
             // routine with such a role mixed in, `.name` is the routine's own
             // name, not the attribute (upstream NativeCall's `Native` role
             // keeps `has str $!name`).
-            if args.is_empty() && !self.mixin_role_attr_is_private_only(mixins, method) {
+            if args.is_empty() && !self.types.mixin_role_attr_is_private_only(mixins, method) {
                 let attr_key = MetaNs::Attr.owned_key_for_str(method);
                 if let Some(value) = mixins
                     .role_attribute_by_name(method)
@@ -1714,7 +1714,7 @@ impl Interpreter {
                         return Ok(result);
                     }
                 }
-                if self.class_has_method(&cls, method) {
+                if self.types.class_has_method(&cls, method) {
                     // ADR-0019 F6: VM-level direct-dispatch path first (see
                     // `dispatch_compiled_method_with_attrs_cell`'s doc comment).
                     // `self` must stay bound to the Mixin wrapper (`target`) so a
@@ -1766,7 +1766,7 @@ impl Interpreter {
                     // even when the underlying class declares no user method.
                     && !(method == "gist"
                         && (inner.instance_is_exception_by_name()
-                            || self.class_mro(&class_name.resolve()).iter().any(|owner| {
+                            || self.types.class_mro(&class_name.resolve()).iter().any(|owner| {
                                 *owner == crate::sym!("Exception") || *owner == crate::sym!("Failure")
                             })))
                     && let Some(result) = self.default_instance_repr_with_mixin(
@@ -1816,7 +1816,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         match target.view() {
             // A type object (#18778).
-            ValueView::Package(name) => self.type_object_capture(name),
+            ValueView::Package(name) => self.types.type_object_capture(name),
             // The eager drain (`.list` pulls on demand, #12727).
             ValueView::Channel(ch) => Some(
                 Self::channel_list_coercion(&ch, "List")
@@ -1915,7 +1915,7 @@ impl Interpreter {
     }
 }
 
-impl Interpreter {
+impl crate::runtime::type_state::TypeState {
     /// The row owners of the core distribution class (`Distribution::Path`,
     /// `Distribution::Hash`) a user class `class_name` inherits from, if any.
     // Cost: O(m), m = the class's MRO length.
@@ -1937,4 +1937,3 @@ impl Interpreter {
         })
     }
 }
-

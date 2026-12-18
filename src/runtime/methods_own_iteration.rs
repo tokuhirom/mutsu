@@ -156,7 +156,7 @@ impl Interpreter {
             return false;
         };
         let class = class.resolve();
-        !self.mixin_composes_method(target, method)
+        !self.types.mixin_composes_method(target, method)
             && !self.has_user_method(&class, method)
             && self.has_user_method(&class, "list")
     }
@@ -227,7 +227,7 @@ impl Interpreter {
             // the buffer itself, #21538), so it is not redispatched on the
             // elements.
             if method == "deepmap"
-                || self.mixin_composes_method(target, method)
+                || self.types.mixin_composes_method(target, method)
                 || self.has_user_method(&class.resolve(), method)
             {
                 return None;
@@ -240,8 +240,8 @@ impl Interpreter {
             return Some(Source::Iterator { iterable: true });
         }
         match target.view() {
-            ValueView::Mixin(..) => (self.mixin_composes_method(target, "iterator")
-                && !self.mixin_composes_method(target, method))
+            ValueView::Mixin(..) => (self.types.mixin_composes_method(target, "iterator")
+                && !self.types.mixin_composes_method(target, method))
             .then_some(Source::Iterator { iterable: false }),
             ValueView::Instance {
                 class_name,

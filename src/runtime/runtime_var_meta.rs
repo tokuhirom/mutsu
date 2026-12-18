@@ -646,21 +646,6 @@ impl Interpreter {
         self.var_type_constraint_value_sym(sym)
     }
 
-    /// Whether any `atomicint`/atomic-storage variable has ever been registered
-    /// *on this interpreter, or was inherited from the parent it was cloned
-    /// from* (monotonic). One half of every READ gate, with
-    /// [`Self::atomic_name_possible`] as the other: a thread cloned before an
-    /// atomic was registered keeps reading its own same-spelled variables
-    /// directly. The lane is keyed by bare name, so it cannot tell an unrelated
-    /// `my $x` in such a worker from the atomic `$x` it shares a spelling with
-    /// (ADR-0062), and `t/concurrency/thread-lock/atomic-lane-retired-mid-cas.t`
-    /// pins that the worker's own `$x` is not answered from the lane. Deliberately
-    /// a plain field, not the atomic below: this is read on the hottest op in the
-    /// VM, and an opaque atomic load there is not free.
-    #[inline(always)]
-    pub(crate) fn atomic_var_seen(&self) -> bool {
-        self.lexicals.atomic_var_seen
-    }
 
     /// Whether any atomic variable has ever been registered *anywhere in the
     /// process* (monotonic). The cheap first half of
@@ -720,34 +705,10 @@ impl Interpreter {
         ENV_TYPE_CONSTRAINT_NAMES[word].load(std::sync::atomic::Ordering::Relaxed) & bit != 0
     }
 
-    /// Whether any sigilless-parameter alias (`__mutsu_sigilless_alias::name` env
-    /// key) has ever been registered (monotonic). When false, the write-back path
-    /// can skip the entire `propagate_sigilless_alias_chain` walk (which otherwise
-    /// costs a `format!` + env lookup on every inc-dec / compound-assign).
-    #[inline(always)]
-    pub(crate) fn sigilless_alias_seen(&self) -> bool {
-        self.lexicals.sigilless_alias_seen
-    }
 
-    /// Mark that a sigilless-parameter alias env key has been registered. Called at
-    /// every `__mutsu_sigilless_alias::*` insert site (see `sigilless_alias_key`).
-    pub(crate) fn mark_sigilless_alias_seen(&mut self) {
-        self.lexicals.sigilless_alias_seen = true;
-    }
 
-    /// Get the evaluated `is default(...)` value for a class attribute.
-    pub(crate) fn class_attribute_default(
-        &self,
-        class_name: &str,
-        attr_name: &str,
-    ) -> Option<Value> {
-        self.registry()
-            .class_attribute_defaults
-            .get(class_name, attr_name)
-            .cloned()
-    }
 
-    /// [`Self::class_attribute_default`], falling back to evaluating a
+    /// [`crate::runtime::type_state::TypeState::class_attribute_default`], falling back to evaluating a
     /// role-composed attribute's deferred `is default(...)` expression.
     ///
     /// A *directly declared* class attribute's `is default(...)` is
@@ -766,10 +727,10 @@ impl Interpreter {
         class_name: &str,
         attr_name: &str,
     ) -> Option<Value> {
-        self.class_attribute_default(class_name, attr_name)
+        self.types.class_attribute_default(class_name, attr_name)
             .or_else(|| {
                 let arg = self
-                    .registry()
+                    .types.registry()
                     .class_attribute_default_exprs
                     .get(class_name, attr_name)
                     .cloned()?;
@@ -777,22 +738,6 @@ impl Interpreter {
             })
     }
 
-    /// Get the `is DEPRECATED` message for a class attribute accessor.
-    pub(crate) fn class_attribute_deprecated(
-        &self,
-        class_name: &str,
-        attr_name: &str,
-    ) -> Option<String> {
-        let deprecated = &self.registry().class_attribute_deprecated;
-        // The map is keyed by owned strings; do not build a key just to miss
-        // in the (usual) empty map -- this runs on every accessor read.
-        if deprecated.is_empty() {
-            return None;
-        }
-        deprecated
-            .get(&(class_name.to_string(), attr_name.to_string()))
-            .cloned()
-    }
 
     /// Attach an `is default(...)` element default to a container, returning
     /// the (possibly rebuilt) value. For both arrays and hashes the default is
@@ -842,7 +787,7 @@ impl Interpreter {
         if skip {
             return;
         }
-        let class_attrs = self.collect_class_attributes(class_name);
+        let class_attrs = self.types.collect_class_attributes(class_name);
         for attr in &class_attrs {
             if !matches!(attr.sigil, '@' | '%') {
                 continue;
@@ -859,10 +804,10 @@ impl Interpreter {
             // to a deferred expression carried from a parametric role, evaluated now
             // (the caller has bound the role's type params in `self.env`).
             let def = self
-                .class_attribute_default(class_name, attr_name.as_str())
+                .types.class_attribute_default(class_name, attr_name.as_str())
                 .or_else(|| {
                     let arg = self
-                        .registry()
+                        .types.registry()
                         .class_attribute_default_exprs
                         .get(class_name, attr_name)
                         .cloned()?;
@@ -1167,5 +1112,69 @@ pub(crate) fn hash_key_type_of(value: &Value) -> Option<String> {
             hash.key_type.clone().filter(|kt| !kt.is_empty())
         }
         _ => None,
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Whether any `atomicint`/atomic-storage variable has ever been registered
+    /// *on this interpreter, or was inherited from the parent it was cloned
+    /// from* (monotonic). One half of every READ gate, with
+    /// [`crate::runtime::Interpreter::atomic_name_possible`] as the other: a thread cloned before an
+    /// atomic was registered keeps reading its own same-spelled variables
+    /// directly. The lane is keyed by bare name, so it cannot tell an unrelated
+    /// `my $x` in such a worker from the atomic `$x` it shares a spelling with
+    /// (ADR-0062), and `t/concurrency/thread-lock/atomic-lane-retired-mid-cas.t`
+    /// pins that the worker's own `$x` is not answered from the lane. Deliberately
+    /// a plain field, not the atomic below: this is read on the hottest op in the
+    /// VM, and an opaque atomic load there is not free.
+    #[inline(always)]
+    pub(crate) fn atomic_var_seen(&self) -> bool {
+        self.atomic_var_seen
+    }
+
+    /// Whether any sigilless-parameter alias (`__mutsu_sigilless_alias::name` env
+    /// key) has ever been registered (monotonic). When false, the write-back path
+    /// can skip the entire `propagate_sigilless_alias_chain` walk (which otherwise
+    /// costs a `format!` + env lookup on every inc-dec / compound-assign).
+    #[inline(always)]
+    pub(crate) fn sigilless_alias_seen(&self) -> bool {
+        self.sigilless_alias_seen
+    }
+
+    /// Mark that a sigilless-parameter alias env key has been registered. Called at
+    /// every `__mutsu_sigilless_alias::*` insert site (see `sigilless_alias_key`).
+    pub(crate) fn mark_sigilless_alias_seen(&mut self) {
+        self.sigilless_alias_seen = true;
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Get the evaluated `is default(...)` value for a class attribute.
+    pub(crate) fn class_attribute_default(
+        &self,
+        class_name: &str,
+        attr_name: &str,
+    ) -> Option<Value> {
+        self.registry()
+            .class_attribute_defaults
+            .get(class_name, attr_name)
+            .cloned()
+    }
+
+    /// Get the `is DEPRECATED` message for a class attribute accessor.
+    pub(crate) fn class_attribute_deprecated(
+        &self,
+        class_name: &str,
+        attr_name: &str,
+    ) -> Option<String> {
+        let deprecated = &self.registry().class_attribute_deprecated;
+        // The map is keyed by owned strings; do not build a key just to miss
+        // in the (usual) empty map -- this runs on every accessor read.
+        if deprecated.is_empty() {
+            return None;
+        }
+        deprecated
+            .get(&(class_name.to_string(), attr_name.to_string()))
+            .cloned()
     }
 }

@@ -132,10 +132,10 @@ pub(crate) fn role_declares(interp: &mut Interpreter, class_name: &str, method: 
 // Cost: one map probe, an MRO read, and two memoized role lookups.
 fn bare_container_role_class(interp: &mut Interpreter, class: Symbol) -> bool {
     let name = class.as_str();
-    if !interp.registry().classes.contains_key(name) {
+    if !interp.types.registry().classes.contains_key(name) {
         return false;
     }
-    let inherits_builtin_container = interp.class_mro(name).iter().any(|c| {
+    let inherits_builtin_container = interp.types.class_mro(name).iter().any(|c| {
         let c = c.resolve();
         let base = c.split_once('[').map_or(c.as_str(), |(b, _)| b);
         matches!(

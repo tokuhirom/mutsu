@@ -272,7 +272,7 @@ impl Interpreter {
         // output routine runs its wrapper, as the by-name call does. The wrapper
         // reaches the real renderer through `callsame`, which does not come back
         // through this opcode.
-        if self.any_routine_wrapped()
+        if self.dispatch.any_routine_wrapped()
             && let Some(wrapped) = self.wrapped_sub_for_call(kind.name())
         {
             self.vm_call_sub_value(wrapped, values)?;

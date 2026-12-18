@@ -215,7 +215,7 @@ fn inst_id(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer 
 // Cost: O(l), l = compunits the repository loaded.
 fn inst_loaded(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     let prefix = prefix_of(t)?;
-    Some(Ok(i.cur_inst_loaded(&prefix)))
+    Some(Ok(i.module.cur_inst_loaded(&prefix)))
 }
 
 /// `.name`: the name the repository is registered under.

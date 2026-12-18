@@ -75,13 +75,13 @@ impl Interpreter {
     pub(crate) fn derive_buildplan(&mut self, class: &str) -> Value {
         use task_code::*;
         let attrs: Vec<ClassAttributeDef> = self
-            .registry()
+            .types.registry()
             .classes
             .get(class)
             .map(|def| def.attributes.to_vec())
             .unwrap_or_default();
         let bound: HashSet<String> = self
-            .registry()
+            .types.registry()
             .classes
             .get(class)
             .map(|def| {
@@ -105,7 +105,7 @@ impl Interpreter {
         let mut plan = Vec::new();
         if build.is_none() {
             for attr in &attrs {
-                if !self.is_attribute_buildable(class, &attr.name) {
+                if !self.types.is_attribute_buildable(class, &attr.name) {
                     continue;
                 }
                 let kind = native_kind(attr.type_constraint.as_deref());
@@ -169,10 +169,10 @@ impl Interpreter {
     /// (its own, or one a module bound) is used as stored.
     // Cost: O(m * a), m = the MRO's length, a = attributes per class.
     pub(crate) fn derive_buildallplan(&mut self, class: &str) -> Value {
-        let mro = self.class_mro(class);
+        let mro = self.types.class_mro(class);
         let mut all = Vec::new();
         for layer in mro.iter().rev().map(|s| s.as_str()) {
-            if layer == "Any" || layer == "Mu" || !self.registry().classes.contains_key(layer) {
+            if layer == "Any" || layer == "Mu" || !self.types.registry().classes.contains_key(layer) {
                 continue;
             }
             let plan = self.buildplan_of(layer);
@@ -188,7 +188,7 @@ impl Interpreter {
     // Cost: O(1) when stored, else `derive_buildplan`'s.
     pub(crate) fn buildplan_of(&mut self, class: &str) -> Value {
         let stored = self
-            .registry()
+            .types.registry()
             .buildplans
             .get(class)
             .and_then(|state| state.plan.clone());
@@ -199,7 +199,7 @@ impl Interpreter {
     // Cost: O(1) when stored, else `derive_buildallplan`'s.
     pub(crate) fn buildallplan_of(&mut self, class: &str) -> Value {
         let stored = self
-            .registry()
+            .types.registry()
             .buildplans
             .get(class)
             .and_then(|state| state.all_plan.clone());
@@ -229,14 +229,14 @@ impl Interpreter {
     // Cost: O(1) plus one method lookup.
     fn own_phase_submethod(&mut self, class: &str, name: &str) -> Option<Value> {
         let declared = self
-            .registry()
+            .types.registry()
             .user_method_overloads(class, name)
             .is_some_and(|defs| defs.iter().any(|def| def.role_origin.is_none()))
             || {
                 // An inherited `method BUILD`/`TWEAK` is found on this class
                 // too, as rakudo's BUILDPLAN does (#21182).
-                let mro = self.class_mro(class);
-                self.inherits_phase_method(&mro, class, name)
+                let mro = self.types.class_mro(class);
+                self.types.inherits_phase_method(&mro, class, name)
             };
         if !declared {
             return None;
@@ -264,13 +264,13 @@ impl Interpreter {
             return Ok(Value::NIL);
         };
         let plan = self.derive_buildplan(&class);
-        self.registry_mut()
+        self.types.registry_mut()
             .buildplans
             .entry(class.clone())
             .or_default()
             .plan = Some(plan);
         let all_plan = self.derive_buildallplan(&class);
-        self.registry_mut()
+        self.types.registry_mut()
             .buildplans
             .entry(class)
             .or_default()
@@ -284,7 +284,7 @@ impl Interpreter {
     /// path, which needs no call (ADR-14162 §3).
     // Cost: O(1) without a mixin HOW; else the overrides' own cost.
     pub(crate) fn run_how_compose_overrides(&mut self, class: &str) -> Result<(), RuntimeError> {
-        let Some(how) = self.registry().class_how_values.get(class).cloned() else {
+        let Some(how) = self.types.registry().class_how_values.get(class).cloned() else {
             return Ok(());
         };
         if !Self::is_how_with_role_mixed_in(&how) {

@@ -33,7 +33,9 @@ impl Interpreter {
         attrs: &crate::value::InstanceAttrs,
     ) {
         if !(has_defaults.0 || has_defaults.1)
-            || self.attr_var_defaults_are_current(owner_sym, receiver_sym)
+            || self
+                .types
+                .attr_var_defaults_are_current(owner_sym, receiver_sym)
         {
             return;
         }
@@ -51,6 +53,7 @@ impl Interpreter {
                 self.types.set_attr_var_defaults(attr_name, def);
             }
         }
-        self.note_attr_var_defaults_current(owner_sym, receiver_sym);
+        self.types
+            .note_attr_var_defaults_current(owner_sym, receiver_sym);
     }
 }

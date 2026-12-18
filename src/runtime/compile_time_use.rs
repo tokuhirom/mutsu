@@ -276,7 +276,7 @@ impl CompileTimeLoader for Interpreter {
                 let is_role = directive == "DECLARE"
                     && self
                         .declarator_how_type(&keyword)
-                        .is_some_and(|how| self.how_builds_parametric_role(&how));
+                        .is_some_and(|how| self.types.how_builds_parametric_role(&how));
                 LoadedDeclarator {
                     directive,
                     keyword,
@@ -380,7 +380,7 @@ impl CompileTimeLoader for Interpreter {
             .parse_composed_packages
             .remove(&crate::symbol::Symbol::intern(name));
         // A role's declaration adopts it by its declaration site.
-        if let Some(role_id) = self.get_role_def(name).map(|role| role.role_id) {
+        if let Some(role_id) = self.types.get_role_def(name).map(|role| role.role_id) {
             self.dispatch
                 .parse_composed_role_decls
                 .retain(|_, (composed, _)| *composed != role_id);
@@ -389,7 +389,7 @@ impl CompileTimeLoader for Interpreter {
 
     // Cost: O(v), v = the enum's variants.
     fn register_lexical_enum(&mut self, decl: &Stmt) -> Option<String> {
-        self.register_parse_lexical_enum(decl)
+        self.types.register_parse_lexical_enum(decl)
     }
 
     // Cost: O(1).
@@ -542,7 +542,7 @@ impl Interpreter {
         crate::op_prec::split_op_name(name)?;
         let keys = self.fn_keys_for_base(name);
         keys.iter().find_map(|key| {
-            self.routines()
+            self.types.routines()
                 .functions
                 .get(key)
                 .and_then(|def| def.op_prec.clone())
@@ -630,7 +630,7 @@ impl Interpreter {
     fn names_outer_package(&self, head: &str) -> bool {
         matches!(head, "X" | "CX")
             || self.has_type_direct(head)
-            || self.registry().package_kinds.contains_key(head)
+            || self.types.registry().package_kinds.contains_key(head)
     }
 
     /// Whether a `use` importing `import_tags` (`None`: every tag) imports an
@@ -691,7 +691,7 @@ impl Interpreter {
             // A re-exported constant keeps the term key it was exported
             // under (`\name`).
             let symbol = symbol.strip_prefix('\\').map(str::to_string).unwrap_or(symbol);
-            if self.names_type_of(module, &symbol) || self.exports_type_object(module, &symbol) {
+            if self.types.names_type_of(module, &symbol) || self.exports_type_object(module, &symbol) {
                 types.push(symbol);
             } else {
                 vars.push(symbol);
@@ -719,7 +719,7 @@ impl Interpreter {
         let is_type = |symbol: &str| {
             let bare = symbol.strip_prefix('\\').unwrap_or(symbol);
             types.binary_search_by(|t| t.as_str().cmp(bare)).is_ok()
-                || self.names_type_of(module, bare)
+                || self.types.names_type_of(module, bare)
                 || self.exports_type_object(module, bare)
         };
         let mut table: Vec<(String, Vec<String>)> = self
@@ -778,23 +778,6 @@ impl Interpreter {
             .is_some_and(|value| matches!(value.view(), ValueView::Package(_)))
     }
 
-    /// Whether `name`, a symbol `module` exports, names a type the load
-    /// registered (a class, role, enum or subset), by itself or under the
-    /// module's package.
-    // Cost: O(1) expected: eight hash probes.
-    fn names_type_of(&self, module: &str, name: &str) -> bool {
-        let registry = self.registry();
-        let registered = |name: &str| {
-            registry.classes.contains_key(name)
-                || registry.roles.contains_key(name)
-                || registry.enum_types.contains_key(name)
-                || registry.subsets.contains_key(name)
-        };
-        registered(name)
-            || registered(
-                crate::qualified::qualified(Symbol::intern(module), Symbol::intern(name)).as_str(),
-            )
-    }
 
     /// Every routine name `module` exports under a tag `import_tags` imports
     /// (`None`: every tag): its exported subs (those a package-less compunit
@@ -837,5 +820,25 @@ impl Interpreter {
         names.sort();
         names.dedup();
         names
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `name`, a symbol `module` exports, names a type the load
+    /// registered (a class, role, enum or subset), by itself or under the
+    /// module's package.
+    // Cost: O(1) expected: eight hash probes.
+    fn names_type_of(&self, module: &str, name: &str) -> bool {
+        let registry = self.registry();
+        let registered = |name: &str| {
+            registry.classes.contains_key(name)
+                || registry.roles.contains_key(name)
+                || registry.enum_types.contains_key(name)
+                || registry.subsets.contains_key(name)
+        };
+        registered(name)
+            || registered(
+                crate::qualified::qualified(Symbol::intern(module), Symbol::intern(name)).as_str(),
+            )
     }
 }

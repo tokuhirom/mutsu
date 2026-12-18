@@ -39,7 +39,7 @@ impl Interpreter {
             return None;
         }
         let is_global = Symbol::intern(package_name) == crate::symbol::wk::global_package();
-        if (package_name == "MY" || is_global) && self.should_hide_from_my_global_stash(key_s) {
+        if (package_name == "MY" || is_global) && self.module.should_hide_from_my_global_stash(key_s) {
             return None;
         }
         // Skip env entries hidden from package stash lookups (transitive deps)
@@ -51,7 +51,7 @@ impl Interpreter {
         // qualified name (`M::C`) but marked under its mangled registry
         // storage name (`M::C\0<decl-id>`), so the package-item marker alone
         // cannot identify this env entry.
-        if self.types.is_my_scoped_package_item(key_s) || self.is_my_scoped_type_name(key_s) {
+        if self.types.is_my_scoped_package_item(key_s) || self.types.is_my_scoped_type_name(key_s) {
             return None;
         }
         // GLOBAL's env scan sees the self-qualified mirror of a root
@@ -120,10 +120,10 @@ impl Interpreter {
         }
         // An enum's key is a term too: `M::ea` of `module M { enum E <ea> }`
         // is stored like a scalar but published as `ea` (#13448).
-        if !is_global && self.is_enum_key_of_package(package_name, rest) {
+        if !is_global && self.types.is_enum_key_of_package(package_name, rest) {
             return Some(EnvStashMember::Value(rest.to_string()));
         }
-        if self.is_our_scalar_key(key_s) {
+        if self.lexicals.is_our_scalar_key(key_s) {
             return Some(EnvStashMember::Value(format!("${rest}")));
         }
         Some(EnvStashMember::Value(Self::stash_symbol_key_from_env_tail(
@@ -148,17 +148,6 @@ impl Interpreter {
                 }))
     }
 
-    /// Whether `key` is a key of the enum `package_name` itself, or of an enum
-    /// declared directly in the package `package_name`.
-    // Cost: O(e * v), e = declared enums, v = their keys; only for a
-    // sigil-less env key of a named package's stash.
-    fn is_enum_key_of_package(&self, package_name: &str, key: &str) -> bool {
-        self.registry().enum_types.iter().any(|(enum_name, variants)| {
-            let owner = crate::qualified::package_parent(Symbol::intern(enum_name));
-            (enum_name == package_name || owner.is_some_and(|o| o.as_str() == package_name))
-                && variants.iter().any(|(name, _)| name == key)
-        })
-    }
 
     /// What a named (non-GLOBAL) package's `our`-store key `key` contributes
     /// to its stash. That store is where an `our` declared in a branch that
@@ -201,7 +190,7 @@ impl Interpreter {
         if rest.is_empty() || crate::qualified::is_qualified(Symbol::intern(rest)) {
             return None;
         }
-        if self.is_our_scalar_key(key) {
+        if self.lexicals.is_our_scalar_key(key) {
             return Some(EnvStashMember::Value(format!("${rest}")));
         }
         Some(EnvStashMember::Value(Self::stash_symbol_key_from_env_tail(
@@ -225,8 +214,8 @@ impl Interpreter {
             && !Symbol::lookup(key).is_some_and(|sym| self.lexicals.our_table().is_term_key(sym))
             && crate::runtime::term_names::term_spelling(bare).is_none();
         if sigilless
-            && (self.is_our_scalar_key(key)
-                || self.is_our_scalar_key(bare)
+            && (self.lexicals.is_our_scalar_key(key)
+                || self.lexicals.is_our_scalar_key(bare)
                 || !matches!(val.view(), ValueView::Package(_)))
         {
             return Some(format!("${bare}"));
@@ -237,12 +226,6 @@ impl Interpreter {
         }
     }
 
-    /// Whether the sigil-less store key `key` (`Pkg::Baz`) holds a `$` scalar
-    /// rather than a term of the same spelling (#17364).
-    // Cost: O(1).
-    fn is_our_scalar_key(&self, key: &str) -> bool {
-        Symbol::lookup(key).is_some_and(|sym| self.lexicals.our_table().is_scalar_key(sym))
-    }
 
     /// `c2` of `rest` = `M::c2` when `M` is the last component of the package
     /// `package_name` being listed (`M`, `Outer::M`): rakudo resolves such a
@@ -401,7 +384,7 @@ impl Interpreter {
         // dispatcher built there has only the bare name. Serve the registered
         // package-qualified routine instead, as the whole-stash path does.
         if sigil == '&' {
-            let registry = self.routines();
+            let registry = self.types.routines();
             for &name in &candidates {
                 if let Some(def) = registry.functions.get(&name)
                     && self.routine_stash_member(name.as_str(), &package_name, true) == Some(bare)
@@ -476,7 +459,7 @@ impl Interpreter {
             }
         }
         // 4. Enum members.
-        if let Some(member) = self.enum_variant_value(&package_name, key) {
+        if let Some(member) = self.types.enum_variant_value(&package_name, key) {
             return Some(Some(member));
         }
         // The remaining stores (classes, roles, the `EXPORT` member) only ever
@@ -629,5 +612,28 @@ impl Interpreter {
             symbols.insert(key.to_string(), value);
         }
         Some((Self::make_stash_instance(package, symbols), found))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `key` is a key of the enum `package_name` itself, or of an enum
+    /// declared directly in the package `package_name`.
+    // Cost: O(e * v), e = declared enums, v = their keys; only for a
+    // sigil-less env key of a named package's stash.
+    fn is_enum_key_of_package(&self, package_name: &str, key: &str) -> bool {
+        self.registry().enum_types.iter().any(|(enum_name, variants)| {
+            let owner = crate::qualified::package_parent(Symbol::intern(enum_name));
+            (enum_name == package_name || owner.is_some_and(|o| o.as_str() == package_name))
+                && variants.iter().any(|(name, _)| name == key)
+        })
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Whether the sigil-less store key `key` (`Pkg::Baz`) holds a `$` scalar
+    /// rather than a term of the same spelling (#17364).
+    // Cost: O(1).
+    fn is_our_scalar_key(&self, key: &str) -> bool {
+        Symbol::lookup(key).is_some_and(|sym| self.our_table().is_scalar_key(sym))
     }
 }

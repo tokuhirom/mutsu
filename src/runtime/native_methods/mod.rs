@@ -245,60 +245,6 @@ impl Interpreter {
     }
 
 
-    pub(crate) fn supply_chunk_to_bytes(&self, chunk: &Value, encoding_name: &str) -> Vec<u8> {
-        let normalized = self
-            .find_encoding(encoding_name)
-            .map(|e| e.name.as_str())
-            .unwrap_or(encoding_name)
-            .to_lowercase();
-        match chunk.view() {
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if {
-                let cn = class_name.resolve();
-                crate::runtime::utils::is_buf_or_blob_class(&cn) && cn != "utf16"
-            } =>
-            {
-                crate::value::value_buf::buf_bytes_or_empty(&attributes)
-            }
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if class_name == crate::sym!("utf16") => {
-                if let Some(items) = crate::value::value_buf::buf_elems(&attributes) {
-                    let use_be = matches!(normalized.as_str(), "utf16be" | "utf-16be");
-                    let mut bytes = Vec::with_capacity(items.len() * 2);
-                    for item in items.iter() {
-                        let unit = match item.view() {
-                            ValueView::Int(i) => i as u16,
-                            _ => 0u16,
-                        };
-                        let pair = if use_be {
-                            unit.to_be_bytes()
-                        } else {
-                            unit.to_le_bytes()
-                        };
-                        bytes.extend_from_slice(&pair);
-                    }
-                    return bytes;
-                }
-                Vec::new()
-            }
-            ValueView::Array(items, ..) => items
-                .iter()
-                .map(|v| match v.view() {
-                    ValueView::Int(i) => i as u8,
-                    _ => 0,
-                })
-                .collect(),
-            ValueView::Int(i) => vec![i as u8],
-            ValueView::Str(s) => s.as_bytes().to_vec(),
-            _ => chunk.to_string_value().into_bytes(),
-        }
-    }
 
     /// Dispatch a mutable native instance method against the receiver's **live**
     /// attribute cell, committing only what the handler actually changed.
@@ -437,7 +383,7 @@ impl Interpreter {
         ) {
             Some(class_name.to_string())
         } else {
-            self.class_mro(class_name)
+            self.types.class_mro(class_name)
                 .iter()
                 .map(|s| s.resolve())
                 .find(|candidate| {
@@ -576,7 +522,7 @@ impl Interpreter {
         ) {
             Some(class_name.to_string())
         } else {
-            self.class_mro(class_name)
+            self.types.class_mro(class_name)
                 .iter()
                 .map(|s| s.resolve())
                 .find(|candidate| {
@@ -787,6 +733,63 @@ impl crate::runtime::io_state::IoState {
             NewlineMode::Lf => input.to_string(),
             NewlineMode::Cr => input.replace('\r', "\n"),
             NewlineMode::Crlf => input.replace("\r\n", "\n"),
+        }
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    pub(crate) fn supply_chunk_to_bytes(&self, chunk: &Value, encoding_name: &str) -> Vec<u8> {
+        let normalized = self
+            .find_encoding(encoding_name)
+            .map(|e| e.name.as_str())
+            .unwrap_or(encoding_name)
+            .to_lowercase();
+        match chunk.view() {
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if {
+                let cn = class_name.resolve();
+                crate::runtime::utils::is_buf_or_blob_class(&cn) && cn != "utf16"
+            } =>
+            {
+                crate::value::value_buf::buf_bytes_or_empty(&attributes)
+            }
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if class_name == crate::sym!("utf16") => {
+                if let Some(items) = crate::value::value_buf::buf_elems(&attributes) {
+                    let use_be = matches!(normalized.as_str(), "utf16be" | "utf-16be");
+                    let mut bytes = Vec::with_capacity(items.len() * 2);
+                    for item in items.iter() {
+                        let unit = match item.view() {
+                            ValueView::Int(i) => i as u16,
+                            _ => 0u16,
+                        };
+                        let pair = if use_be {
+                            unit.to_be_bytes()
+                        } else {
+                            unit.to_le_bytes()
+                        };
+                        bytes.extend_from_slice(&pair);
+                    }
+                    return bytes;
+                }
+                Vec::new()
+            }
+            ValueView::Array(items, ..) => items
+                .iter()
+                .map(|v| match v.view() {
+                    ValueView::Int(i) => i as u8,
+                    _ => 0,
+                })
+                .collect(),
+            ValueView::Int(i) => vec![i as u8],
+            ValueView::Str(s) => s.as_bytes().to_vec(),
+            _ => chunk.to_string_value().into_bytes(),
         }
     }
 }

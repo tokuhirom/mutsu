@@ -317,7 +317,7 @@ impl UndeclaredVars<'_> {
         // the caller, `my $Out = []` in a saved REPL context, #17087).
         if (self.env_declares(name) || self.unit_lexical_declares(name))
             && (bare_holds_variable
-                || (!self.interp.registry().classes.contains_key(name)
+                || (!self.interp.types.registry().classes.contains_key(name)
                     && !self.interp.has_function(name)))
         {
             return None;
@@ -335,7 +335,7 @@ impl UndeclaredVars<'_> {
                     first.to_uppercase().collect::<String>(),
                     chars.as_str()
                 );
-                if self.interp.has_class(&type_name) {
+                if self.interp.types.has_class(&type_name) {
                     suggestions.push(type_name);
                 }
             }
@@ -394,7 +394,7 @@ impl UndeclaredVars<'_> {
             || self.unit_lexical_declares(&sigiled)
             || (sigil == '$'
                 && self.env_declares(bare)
-                && !self.interp.registry().classes.contains_key(bare)
+                && !self.interp.types.registry().classes.contains_key(bare)
                 && !self.interp.has_function(bare));
         if outer {
             self.outer_bind = Some(sigiled);

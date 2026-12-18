@@ -53,26 +53,6 @@ fn native_unbox_target(constraint: &str) -> Option<&'static str> {
 }
 
 impl Interpreter {
-    /// The refusal a store of `val` into a native scalar of `constraint` gets
-    /// when `val` is `Nil` or a type object, which a native slot cannot hold
-    /// (`my int $x = 1; $x = Nil` dies "Cannot unbox a type object (Nil) to
-    /// int."). `None` for any other value, or a constraint that is no native
-    /// type or that a user subset of the same name shadows (#12359, #21396).
-    // Cost: O(1), plus one subset probe for a native constraint.
-    pub(crate) fn native_store_unbox_refusal(
-        &mut self,
-        constraint: &str,
-        val: &Value,
-    ) -> Option<RuntimeError> {
-        if !matches!(val.view(), ValueView::Nil | ValueView::Package(_)) {
-            return None;
-        }
-        let what = native_unbox_target(constraint)?;
-        if self.constraint_is_user_subset(constraint) {
-            return None;
-        }
-        unbox_type_object_error(val, what)
-    }
 
     /// `nqp::box_{i,n,s,u}($value, $type)` when `$type` is a class that boxes
     /// into its own storage. `None` leaves the op to its plain-value answer.
@@ -109,12 +89,12 @@ impl Interpreter {
             return None;
         };
         {
-            let reg = self.registry();
+            let reg = self.types.registry();
             if reg.cstr_classes.is_empty() && reg.box_target_attrs.is_empty() {
                 return None;
             }
         }
-        if self.registry().cstr_classes.contains(name.as_str()) {
+        if self.types.registry().cstr_classes.contains(name.as_str()) {
             return Some(match value.view() {
                 ValueView::Str(_) => self.box_str_into_cstr(ty, &value.to_string_value()),
                 // MoarVM's CStr REPR boxes strings only.
@@ -124,7 +104,7 @@ impl Interpreter {
                 ))),
             });
         }
-        let attr = self.box_target_attr_of_class(name.as_str())?;
+        let attr = self.types.box_target_attr_of_class(name.as_str())?;
         Some(self.nqp_create(ty.clone()).and_then(|object| {
             Self::nqp_bindattr_value("bindattr", &object, &attr, value.clone())?;
             Ok(object)
@@ -158,7 +138,7 @@ impl Interpreter {
                 .then(|| Self::build_native_objat_value(class, std::slice::from_ref(value)));
         }
         let payload_key = match (
-            self.native_scalar_backing_parent(class.as_str())?,
+            self.types.native_scalar_backing_parent(class.as_str())?,
             value.view(),
         ) {
             ("Int", ValueView::Int(_) | ValueView::BigInt(_)) => INT_PAYLOAD,
@@ -207,12 +187,12 @@ impl Interpreter {
     // else as `unbox_native_through`.
     fn unbox_declared_storage(&mut self, obj: &Value) -> Option<Value> {
         {
-            let reg = self.registry();
+            let reg = self.types.registry();
             if reg.cstr_classes.is_empty() && reg.box_target_attrs.is_empty() {
                 return None;
             }
         }
-        if let Some(text) = self.cstr_object_string(obj) {
+        if let Some(text) = self.types.cstr_object_string(obj) {
             return Some(text);
         }
         let attr = self.box_target_attr_name(obj)?;
@@ -228,5 +208,28 @@ impl Interpreter {
             return None;
         };
         numeric_payload_of(&attributes).or_else(|| attributes.as_map().get(STR_PAYLOAD).cloned())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The refusal a store of `val` into a native scalar of `constraint` gets
+    /// when `val` is `Nil` or a type object, which a native slot cannot hold
+    /// (`my int $x = 1; $x = Nil` dies "Cannot unbox a type object (Nil) to
+    /// int."). `None` for any other value, or a constraint that is no native
+    /// type or that a user subset of the same name shadows (#12359, #21396).
+    // Cost: O(1), plus one subset probe for a native constraint.
+    pub(crate) fn native_store_unbox_refusal(
+        &mut self,
+        constraint: &str,
+        val: &Value,
+    ) -> Option<RuntimeError> {
+        if !matches!(val.view(), ValueView::Nil | ValueView::Package(_)) {
+            return None;
+        }
+        let what = native_unbox_target(constraint)?;
+        if self.constraint_is_user_subset(constraint) {
+            return None;
+        }
+        unbox_type_object_error(val, what)
     }
 }

@@ -540,7 +540,7 @@ impl Interpreter {
             // `exit` inside a `whenever` body only latches the halt flag (the
             // VM unwinds the body); the drive loop has to stop on it too, or
             // it would park on the waker for events that no longer matter.
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break 'react_loop;
             }
             // A `whenever` nested inside another `whenever`'s body only

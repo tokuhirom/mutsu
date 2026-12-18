@@ -136,7 +136,7 @@ impl Interpreter {
         if !links.iter().any(|link| matches!(link, RepoLink::User(_))) {
             return Ok(false);
         }
-        let spec = self.dependency_spec_for(module);
+        let spec = self.module.dependency_spec_for(module);
         let saved = self.module.repo_consultation.replace(module.to_string());
         let result = self.consult_links(links, module, &spec);
         self.module.repo_consultation = saved;
@@ -166,7 +166,7 @@ impl Interpreter {
                 return Ok(true);
             }
         }
-        Ok(self.probe_bundled(module).is_some())
+        Ok(self.module.probe_bundled(module).is_some())
     }
 
     /// What a user link's `need` answered for `module`, before the request
@@ -198,7 +198,7 @@ impl Interpreter {
         // A unit an Installation repository loaded keeps the types it
         // declared hidden until a `merge-symbols`; the request that asked for
         // it merges them, as rakudo's `require` merges its GLOBALish.
-        self.reveal_globalish_symbols(answer);
+        self.module.reveal_globalish_symbols(answer);
         if self.module.world.loaded_modules.read().contains(module)
             || self.resolve_module_source(module).is_some()
         {
@@ -222,29 +222,6 @@ impl Interpreter {
         )))
     }
 
-    /// Make the types a `CompUnit` lists as its `globalish-symbols` (what an
-    /// Installation repository's `need` loaded and kept hidden) visible by
-    /// name.
-    // Cost: O(g), g = the listed symbols.
-    fn reveal_globalish_symbols(&mut self, compunit: &Value) {
-        let ValueView::Instance { attributes, .. } = compunit.view() else {
-            return;
-        };
-        let Some(symbols) = attributes.as_map().get("globalish-symbols").cloned() else {
-            return;
-        };
-        let names: Vec<String> = symbols
-            .into_array()
-            .map(|(items, _)| items.iter().map(Value::to_string_value).collect())
-            .unwrap_or_default();
-        if names.is_empty() {
-            return;
-        }
-        let mut cur_repo = self.module.world.cur_repo.write_guard();
-        for name in &names {
-            cur_repo.pending_global_symbols.remove(name);
-        }
-    }
 
     /// Whether `compunit`'s handle is one `CompUnit::Loader` built over a
     /// unit it ran here.
@@ -396,7 +373,7 @@ impl Interpreter {
         {
             let attrs = attributes.as_map();
             let prefix = attrs.get("prefix").map(Value::to_string_value);
-            let mro = self.class_mro(&class_name.resolve());
+            let mro = self.types.class_mro(&class_name.resolve());
             let is_a = |name: &str| class_name.resolve() == name || mro.iter().any(|c| c.as_str() == name);
             match prefix {
                 Some(prefix) if is_a("CompUnit::Repository::Installation") => {
@@ -438,13 +415,40 @@ impl Interpreter {
         result
     }
 
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Make the types a `CompUnit` lists as its `globalish-symbols` (what an
+    /// Installation repository's `need` loaded and kept hidden) visible by
+    /// name.
+    // Cost: O(g), g = the listed symbols.
+    fn reveal_globalish_symbols(&mut self, compunit: &Value) {
+        let ValueView::Instance { attributes, .. } = compunit.view() else {
+            return;
+        };
+        let Some(symbols) = attributes.as_map().get("globalish-symbols").cloned() else {
+            return;
+        };
+        let names: Vec<String> = symbols
+            .into_array()
+            .map(|(items, _)| items.iter().map(Value::to_string_value).collect())
+            .unwrap_or_default();
+        if names.is_empty() {
+            return;
+        }
+        let mut cur_repo = self.world.cur_repo.write_guard();
+        for name in &names {
+            cur_repo.pending_global_symbols.remove(name);
+        }
+    }
+
     /// The `CompUnit::DependencySpecification` a `use` of `module` hands the
     /// chain, with the request's `:ver`/`:auth`/`:api` selectors.
     // Cost: O(s), s = the request's selectors.
     fn dependency_spec_for(&self, module: &str) -> Value {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("short-name".to_string(), Value::str(module.to_string()));
-        for (key, want) in &self.module.pending_dist_selectors {
+        for (key, want) in &self.pending_dist_selectors {
             let attr = match key.as_str() {
                 "ver" => "version-matcher",
                 "auth" => "auth-matcher",

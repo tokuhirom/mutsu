@@ -52,25 +52,25 @@ pub(super) static ROWS: &[MethodRow] = &[
     // (`S16-unfiled/getpeername.t`), so it stays a row.
     row!(
         "getpeername",
-        Handler::Interp(|i, t, _, _| Some(i.inet_getpeername(&attrs(t)?)))
+        Handler::Interp(|i, t, _, _| Some(i.io.inet_getpeername(&attrs(t)?)))
     ),
     row!(
         "close",
-        Handler::Interp(|i, t, _, _| Some(i.inet_close(&attrs(t)?)))
+        Handler::Interp(|i, t, _, _| Some(i.io.inet_close(&attrs(t)?)))
     ),
     row!("localport", Handler::Narrow(localport)),
     row!(
         "accept",
-        Handler::Interp(|i, t, _, _| Some(i.inet_accept(&attrs(t)?)))
+        Handler::Interp(|i, t, _, _| Some(i.io.inet_accept(&attrs(t)?)))
     ),
     row!(
         "print",
-        Handler::Interp(|i, t, a, _| Some(i.inet_print(&attrs(t)?, a, false))),
+        Handler::Interp(|i, t, a, _| Some(i.io.inet_print(&attrs(t)?, a, false))),
         ARGS
     ),
     row!(
         "put",
-        Handler::Interp(|i, t, a, _| Some(i.inet_print(&attrs(t)?, a, true))),
+        Handler::Interp(|i, t, a, _| Some(i.io.inet_print(&attrs(t)?, a, true))),
         ARGS
     ),
     row!(
@@ -92,15 +92,15 @@ pub(super) static ROWS: &[MethodRow] = &[
     ),
     row!(
         "get",
-        Handler::Interp(|i, t, _, _| Some(i.inet_get(&attrs(t)?)))
+        Handler::Interp(|i, t, _, _| Some(i.io.inet_get(&attrs(t)?)))
     ),
     row!(
         "lines",
-        Handler::Interp(|i, t, _, _| Some(i.inet_lines(&attrs(t)?)))
+        Handler::Interp(|i, t, _, _| Some(i.io.inet_lines(&attrs(t)?)))
     ),
     row!(
         "nl-in",
-        Handler::Interp(|i, t, _, _| Some(i.inet_nl_in(&attrs(t)?)))
+        Handler::Interp(|i, t, _, _| Some(i.io.inet_nl_in(&attrs(t)?)))
     ),
     async_row!(
         "socket-port",

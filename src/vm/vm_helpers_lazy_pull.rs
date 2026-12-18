@@ -145,7 +145,7 @@ impl Interpreter {
         }
 
         // A pull from inside this gather's own running body.
-        if let Some(prefix) = self.reentrant_gather_pull(list, needed) {
+        if let Some(prefix) = self.async_state.reentrant_gather_pull(list, needed) {
             return prefix.map(Some);
         }
 
@@ -362,7 +362,7 @@ impl Interpreter {
                     break;
                 }
             }
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }

@@ -2,51 +2,6 @@ use super::*;
 use crate::runtime::runtime_module_import_family::RoutineImportContext;
 
 impl Interpreter {
-    /// Record a trait-modified routine value for an exported sub, so that
-    /// `import_module` can restore the `&name` env binding with the role mixed in.
-    /// Install an imported multi candidate under `target_key`, merging with
-    /// candidates other modules already installed there: strip any `__mN`
-    /// suffix to the base key, then walk base, `__m1`, `__m2`, ... and insert
-    /// at the first vacant slot. A slot already holding this exact `Arc`
-    /// (same-module re-import) makes the call a no-op.
-    pub(crate) fn import_multi_candidate_merged(
-        &mut self,
-        target_key: &str,
-        def: Arc<FunctionDef>,
-    ) -> (Symbol, bool) {
-        let base = match target_key.rfind("__m") {
-            Some(pos)
-                if pos + 3 < target_key.len()
-                    && target_key[pos + 3..].chars().all(|c| c.is_ascii_digit()) =>
-            {
-                &target_key[..pos]
-            }
-            _ => target_key,
-        };
-        let mut registry = self.types.routines_mut();
-        let funcs = registry.functions_mut();
-        let mut idx = 0usize;
-        loop {
-            let key = if idx == 0 {
-                base.to_string()
-            } else {
-                format!("{}__m{}", base, idx)
-            };
-            match funcs.entry(Symbol::intern(&key)) {
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    let key = *entry.key();
-                    entry.insert(def);
-                    return (key, true);
-                }
-                std::collections::hash_map::Entry::Occupied(entry) => {
-                    if Arc::ptr_eq(entry.get(), &def) {
-                        return (*entry.key(), false);
-                    }
-                }
-            }
-            idx += 1;
-        }
-    }
 
     /// `name`'s multi candidates registered under one of `source_packages`
     /// (keys `{pkg}::{name}/<suffix>`), each re-keyed as
@@ -70,7 +25,7 @@ impl Interpreter {
             .collect();
         let target = crate::qualified::qualified(Symbol::intern(target_pkg), name_sym);
         let keys = self.fn_keys_for_base(name);
-        let registry = self.routines();
+        let registry = self.types.routines();
         keys.iter()
             .filter_map(|key| {
                 let key_str = key.as_str();
@@ -177,7 +132,7 @@ impl Interpreter {
                 .iter()
                 .find_map(|pkg| {
                     let def = self
-                        .routines()
+                        .types.routines()
                         .functions
                         .get(&Symbol::intern(
                             crate::qualified::qualified_text(pkg, name).as_str(),
@@ -196,7 +151,7 @@ impl Interpreter {
         let mut installed = Vec::with_capacity(entries.len());
         for (target_key, def) in entries {
             let installed_key = if target_key.contains('/') {
-                self.import_multi_candidate_merged(&target_key, def.clone())
+                self.types.import_multi_candidate_merged(&target_key, def.clone())
                     .0
             } else {
                 let key = Symbol::intern(&target_key);
@@ -428,7 +383,7 @@ impl Interpreter {
             let source_single = crate::qualified::qualified_text(&current_pkg, resolved_name)
                 .as_str()
                 .to_string();
-            self.routines()
+            self.types.routines()
                 .functions
                 .get(&Symbol::intern(&source_single))
                 .cloned()
@@ -448,7 +403,7 @@ impl Interpreter {
         let mut installed = Vec::with_capacity(entries.len());
         for (target_key, def) in entries {
             let installed_key = if target_key.contains('/') {
-                self.import_multi_candidate_merged(&target_key, def.clone())
+                self.types.import_multi_candidate_merged(&target_key, def.clone())
                     .0
             } else {
                 let key = Symbol::intern(&target_key);
@@ -499,7 +454,7 @@ impl Interpreter {
         let proto_key = crate::qualified::qualified(Symbol::intern(&current_pkg), name_sym);
         // Hoist the clone to a `let` so the read guard drops before the
         // registry_mut write below (read->write on the same lock deadlocks).
-        let proto_def = self.routines().proto_functions.get(&proto_key).cloned();
+        let proto_def = self.types.routines().proto_functions.get(&proto_key).cloned();
         if let Some(def) = proto_def {
             let target = crate::qualified::qualified(Symbol::intern(&module), name_sym);
             self.types.routines_mut()
@@ -522,7 +477,7 @@ impl Interpreter {
             Symbol::intern(name),
         );
         let fq_name = fq_name.as_str();
-        self.routines().proto_subs_contains(fq_name)
+        self.types.routines().proto_subs_contains(fq_name)
             && self.types.our_scoped_package_items.contains(fq_name)
     }
 
@@ -553,8 +508,8 @@ impl Interpreter {
         };
         let in_scope = visible_before.is_some();
         let target_sym = Symbol::intern(target_single);
-        let mut keys = self.routines().functions.family_keys(target_single);
-        if self.routines().functions.contains_key(&target_sym) {
+        let mut keys = self.types.routines().functions.family_keys(target_single);
+        if self.types.routines().functions.contains_key(&target_sym) {
             keys.push(target_sym);
         }
         let mut removed_keys: Vec<Symbol> = Vec::new();
@@ -565,14 +520,14 @@ impl Interpreter {
         // registered before the import when the module was loaded at parse
         // time (ADR-17558), with nothing hiding them during the import.
         keys.retain(|key| {
-            let registry = self.routines();
+            let registry = self.types.routines();
             let Some(def) = registry.functions.get(key) else {
                 return false;
             };
             match visible_before {
                 Some(before) => def.decl_order < before,
                 None => {
-                    self.unit_of_source_sym(def.source_file.as_deref().map(Symbol::intern))
+                    self.io.unit_of_source_sym(def.source_file.as_deref().map(Symbol::intern))
                         != importer
                 }
             }
@@ -591,7 +546,7 @@ impl Interpreter {
         if let Some(def) = proto {
             self.log_import_write(crate::runtime::ImportWrite::Proto(target_sym, Some(def)));
         }
-        if self.routines().proto_subs_contains(target_single) {
+        if self.types.routines().proto_subs_contains(target_single) {
             self.log_import_write(crate::runtime::ImportWrite::ProtoSub(
                 target_single.to_string(),
                 true,
@@ -620,26 +575,6 @@ impl Interpreter {
 
 
 
-    /// Mark `name` as an exported `$`-scalar of `package` and of every module
-    /// key [`Self::register_exported_var`] mirrors the export under.
-    // Cost: O(1).
-    pub(crate) fn register_exported_scalar_name(&mut self, package: String, name: &str) {
-        let mut keys = vec![package];
-        if let Some(unit_mod) = self.module.declared_unit_module_here().cloned() {
-            keys.push(unit_mod);
-        }
-        if let Some(owner) = self.module.module_load_stack.last().cloned() {
-            keys.push(owner);
-        }
-        for key in keys {
-            crate::runtime::cow_table_mut(
-                &mut self.module.world.exported_scalar_vars.write_guard(),
-            )
-            .entry(key)
-            .or_default()
-            .insert(name.to_string());
-        }
-    }
 
     pub(crate) fn register_exported_var(
         &mut self,
@@ -746,7 +681,7 @@ impl Interpreter {
             return;
         };
         let target = sym.resolve().to_string();
-        if target == name || !self.registry().enum_types.contains_key(target.as_str()) {
+        if target == name || !self.types.registry().enum_types.contains_key(target.as_str()) {
             return;
         }
         let importer = self.import_target_package_for_load();
@@ -1042,7 +977,7 @@ impl Interpreter {
             .clone()
             .or_else(|| {
                 crate::qualified::is_global_package(self.current_package_sym())
-                    .then(|| self.enclosing_unit_module_for_operators())
+                    .then(|| self.module.enclosing_unit_module_for_operators())
                     .flatten()
             })
             .unwrap_or_else(|| current_pkg.clone());
@@ -1336,7 +1271,7 @@ impl Interpreter {
             )));
         }
         self.module.module_load_stack.push(module.to_string());
-        let class_snapshot = self.registry().classes.clone();
+        let class_snapshot = self.types.registry().classes.clone();
         let env_snapshot: rustc_hash::FxHashSet<Symbol> = self.env.keys().copied().collect();
         let package_symbols_before = self.module.module_toplevel.package_symbols.clone();
         // `need` withholds only the *import* into the caller's lexical
@@ -1361,7 +1296,7 @@ impl Interpreter {
                 module.to_string()
             };
             let class_names: Vec<String> = self
-                .registry()
+                .types.registry()
                 .classes
                 .keys_added_since(&class_snapshot)
                 .cloned()
@@ -1499,5 +1434,76 @@ impl crate::runtime::module_state::ModuleState {
         .flatten()
         .find_map(|owner| table.get(owner.as_str()).and_then(|keys| keys.get(name)))
         .cloned()
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Record a trait-modified routine value for an exported sub, so that
+    /// `import_module` can restore the `&name` env binding with the role mixed in.
+    /// Install an imported multi candidate under `target_key`, merging with
+    /// candidates other modules already installed there: strip any `__mN`
+    /// suffix to the base key, then walk base, `__m1`, `__m2`, ... and insert
+    /// at the first vacant slot. A slot already holding this exact `Arc`
+    /// (same-module re-import) makes the call a no-op.
+    pub(crate) fn import_multi_candidate_merged(
+        &mut self,
+        target_key: &str,
+        def: Arc<FunctionDef>,
+    ) -> (Symbol, bool) {
+        let base = match target_key.rfind("__m") {
+            Some(pos)
+                if pos + 3 < target_key.len()
+                    && target_key[pos + 3..].chars().all(|c| c.is_ascii_digit()) =>
+            {
+                &target_key[..pos]
+            }
+            _ => target_key,
+        };
+        let mut registry = self.routines_mut();
+        let funcs = registry.functions_mut();
+        let mut idx = 0usize;
+        loop {
+            let key = if idx == 0 {
+                base.to_string()
+            } else {
+                format!("{}__m{}", base, idx)
+            };
+            match funcs.entry(Symbol::intern(&key)) {
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    let key = *entry.key();
+                    entry.insert(def);
+                    return (key, true);
+                }
+                std::collections::hash_map::Entry::Occupied(entry) => {
+                    if Arc::ptr_eq(entry.get(), &def) {
+                        return (*entry.key(), false);
+                    }
+                }
+            }
+            idx += 1;
+        }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// Mark `name` as an exported `$`-scalar of `package` and of every module
+    /// key [`crate::runtime::Interpreter::register_exported_var`] mirrors the export under.
+    // Cost: O(1).
+    pub(crate) fn register_exported_scalar_name(&mut self, package: String, name: &str) {
+        let mut keys = vec![package];
+        if let Some(unit_mod) = self.declared_unit_module_here().cloned() {
+            keys.push(unit_mod);
+        }
+        if let Some(owner) = self.module_load_stack.last().cloned() {
+            keys.push(owner);
+        }
+        for key in keys {
+            crate::runtime::cow_table_mut(
+                &mut self.world.exported_scalar_vars.write_guard(),
+            )
+            .entry(key)
+            .or_default()
+            .insert(name.to_string());
+        }
     }
 }

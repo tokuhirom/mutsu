@@ -229,6 +229,10 @@ impl Interpreter {
         Ok(obj)
     }
 
+
+}
+
+impl crate::runtime::type_state::TypeState {
     /// `nqp::bindpos` on a reference-element CArray: store `val`'s address in
     /// slot `idx` (growing the array with NULL slots) and remember `val` as
     /// the slot's object. An undefined `val` stores NULL.

@@ -407,7 +407,7 @@ impl Interpreter {
             // gather whose body has no analysis chunk (an `EVAL`-built one)
             // compiles fresh, exactly as the map/grep sibling does.
             let (compiled_code, compiled_fns, shared_body) =
-                self.compile_gather_body_cached(&analysis_cc, body);
+                self.caches.compile_gather_body_cached(&analysis_cc, body);
             // Record the compunit the `gather` is written in: pulled later by a
             // caller of another unit, its body must still see what this one imports.
             let list = LazyList {
@@ -603,7 +603,7 @@ impl Interpreter {
         outer_lexical_slots: &[(Symbol, u32)],
     ) -> bool {
         let method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)> = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             registry
                 .owner_method_names(class)
                 .into_iter()
@@ -634,35 +634,37 @@ impl Interpreter {
         if self.write_declared_capture_cells(owner, &captures) {
             return false;
         }
-        self.registry_mut().map_user_methods_in_place(owner, |def| {
-            let Some(method_code) = &def.compiled_code else {
-                return;
-            };
-            // A method a closure installed through the MOP
-            // (`^add_multi_method`, `^add_method`) already carries the
-            // environment of the closure itself; the class declaration
-            // frame's capture is not its scope (it lacks the `$attr` /
-            // `$name` the closure read from its creator). A capture this
-            // pass made itself (marker 1) is replaced: a kept lexical class
-            // re-captures on every entry of its declaring routine (#16978).
-            if def.captured_env.as_ref().is_some_and(|env| {
-                env.get("__mutsu_declared_method_capture")
-                    .is_some_and(|marker| marker.as_int() != Some(1))
-            }) {
-                return;
-            }
-            let key = std::sync::Arc::as_ptr(method_code) as usize;
-            if let Some(env) = captures_pop(&captures, key) {
-                // A method hoisted out of a nested block also takes that
-                // block's capture into `captured_env` later
-                // (`exec_capture_nested_method_env_op`), so it keeps the
-                // rewrite path rather than a cell.
-                def.capture_cell = def.nested_capture_index.is_none().then(|| {
-                    std::sync::Arc::new(crate::runtime::SiteCaptureCell::new(env.clone()))
-                });
-                def.captured_env = Some(env);
-            }
-        });
+        self.types
+            .registry_mut()
+            .map_user_methods_in_place(owner, |def| {
+                let Some(method_code) = &def.compiled_code else {
+                    return;
+                };
+                // A method a closure installed through the MOP
+                // (`^add_multi_method`, `^add_method`) already carries the
+                // environment of the closure itself; the class declaration
+                // frame's capture is not its scope (it lacks the `$attr` /
+                // `$name` the closure read from its creator). A capture this
+                // pass made itself (marker 1) is replaced: a kept lexical class
+                // re-captures on every entry of its declaring routine (#16978).
+                if def.captured_env.as_ref().is_some_and(|env| {
+                    env.get("__mutsu_declared_method_capture")
+                        .is_some_and(|marker| marker.as_int() != Some(1))
+                }) {
+                    return;
+                }
+                let key = std::sync::Arc::as_ptr(method_code) as usize;
+                if let Some(env) = captures_pop(&captures, key) {
+                    // A method hoisted out of a nested block also takes that
+                    // block's capture into `captured_env` later
+                    // (`exec_capture_nested_method_env_op`), so it keeps the
+                    // rewrite path rather than a cell.
+                    def.capture_cell = def.nested_capture_index.is_none().then(|| {
+                        std::sync::Arc::new(crate::runtime::SiteCaptureCell::new(env.clone()))
+                    });
+                    def.captured_env = Some(env);
+                }
+            });
         true
     }
 
@@ -704,7 +706,7 @@ impl Interpreter {
         // lexical name.
         let outer_lexical_slots = &outer_lexical_slots[..];
         let method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)> = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             let Some(role_def) = registry
                 .roles
                 .get(role)
@@ -770,7 +772,7 @@ impl Interpreter {
                 }
             }
         };
-        let mut registry = self.registry_mut();
+        let mut registry = self.types.registry_mut();
         if let Some(role_def) = registry.roles.get_mut(role)
             && only_role_id.is_none_or(|role_id| role_def.role_id == role_id)
         {
@@ -808,7 +810,7 @@ impl Interpreter {
         if cells.is_empty() {
             return;
         }
-        let mut registry = self.registry_mut();
+        let mut registry = self.types.registry_mut();
         if let Some(role_def) = registry.roles.get_mut(role) {
             role_def.body_bind_cells = cells.clone();
         }
@@ -1596,7 +1598,7 @@ impl Interpreter {
     /// (ADR-21203).
     // Cost: O(1) when nothing is pending; otherwise O(c), c = bare callees.
     fn materialize_bare_callees(&mut self, cc: &CompiledCode) {
-        if !self.routines().functions.has_pending() {
+        if !self.types.routines().functions.has_pending() {
             return;
         }
         for &name in cc.bare_callee_names() {

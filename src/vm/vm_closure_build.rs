@@ -179,7 +179,7 @@ impl Interpreter {
         // later call can restore exactly that (#10389).
         let captured_readonly = compiled_code
             .as_ref()
-            .and_then(|cc| self.capture_readonly_state(cc));
+            .and_then(|cc| self.lexicals.capture_readonly_state(cc));
         // A body with `state` variables gets a guard that reaps this clone's
         // state entries once the clone is dead (#9504).
         let state_scope_guard = compiled_code

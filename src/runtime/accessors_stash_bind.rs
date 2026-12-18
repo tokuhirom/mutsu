@@ -26,11 +26,11 @@ impl Interpreter {
             let env_sym = Symbol::intern(&env_name);
             if sigil.is_none() {
                 // An unsigiled key is the stash entry itself, not a `$` scalar.
-                self.our_table_mark_term(env_sym, true);
+                self.lexicals.our_table_mark_term(env_sym, true);
             } else if sigil == Some('$') {
                 // `$Baz` is stored as `Pkg::Baz`; record that it is the scalar
                 // and not a term of that spelling (#17364).
-                self.our_table_mark_term(env_sym, false);
+                self.lexicals.our_table_mark_term(env_sym, false);
             }
             self.env_mut().insert(env_name.clone(), binding.clone());
             self.set_our_var_exact(env_name, binding.clone());

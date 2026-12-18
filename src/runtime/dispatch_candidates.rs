@@ -673,23 +673,6 @@ impl Interpreter {
         self.candidate_specificity_rank_for_args(def, &[])
     }
 
-    /// Like [`Self::candidate_specificity_rank`], but ranks coercion parameters
-    /// against the arguments that would bind to them — see
-    /// [`Self::effective_dispatch_constraint`].  Pass an empty `args` slice when no
-    /// call is in flight (ordering a `callsame` chain, say); coercion params
-    /// then rank by the type they accept.
-    /// Whether a type-constraint base name is a `subset` — a user-declared one
-    /// in the registry, or one of the *core* subsets the setting declares.
-    ///
-    /// `UInt` is `subset UInt of Int where * >= 0` in rakudo, so
-    /// `multi f(UInt $x)` is narrower than `multi f(Int $x)` for `f(10)`.
-    /// mutsu implements `UInt` as a type-matching special case rather than a
-    /// registry entry, so without this it ranked as a plain nominal type and
-    /// lost every tie against `Int` (`t/inline-module-check-import.t`'s
-    /// `multi infix:<+>(UInt $a, UInt $b)`).
-    pub(crate) fn constraint_is_subset(&self, base: &str) -> bool {
-        base == "UInt" || self.registry().subsets.contains_key(base)
-    }
 
     /// The type a constraint measures its type-hierarchy distance against.
     ///
@@ -711,7 +694,7 @@ impl Interpreter {
         arg: Option<&Value>,
     ) -> std::borrow::Cow<'a, str> {
         use std::borrow::Cow;
-        let resolved = self.dispatch_subset_chain_base(base);
+        let resolved = self.types.dispatch_subset_chain_base(base);
         // A subset of a coercion type (`subset CC of Str() where ...`) is as
         // narrow as that coercion parameter would be (see
         // [`Self::effective_dispatch_constraint`]); left as `Str()` the
@@ -722,39 +705,6 @@ impl Interpreter {
         resolved
     }
 
-    fn dispatch_subset_chain_base<'a>(&self, base: &'a str) -> std::borrow::Cow<'a, str> {
-        use std::borrow::Cow;
-        // `UInt` is `subset UInt of Int where * >= 0` in rakudo, but mutsu
-        // implements it as a type-matching special case rather than a registry
-        // entry (see `constraint_is_subset`).
-        if base == "UInt" {
-            return Cow::Borrowed("Int");
-        }
-        let Some(mut current) = self.registry().subsets.get(base).map(|d| d.base.clone()) else {
-            return Cow::Borrowed(base);
-        };
-        for _ in 0..16 {
-            if current == "UInt" {
-                return Cow::Owned("Int".to_string());
-            }
-            let Some(next) = self
-                .registry()
-                .subsets
-                .get(&current)
-                .map(|d| d.base.clone())
-            else {
-                break;
-            };
-            if next.is_empty() || next == current {
-                break;
-            }
-            current = next;
-        }
-        if current.is_empty() {
-            return Cow::Borrowed(base);
-        }
-        Cow::Owned(current)
-    }
 
     /// [`Self::params_specificity_rank`] of a multi sub candidate's
     /// dispatch-visible parameters.
@@ -1042,7 +992,7 @@ impl Interpreter {
             }
             // A role the mixed-in one itself composes is still nearer than the
             // inner type's own ancestors.
-            if self.has_role(base)
+            if self.types.has_role(base)
                 && mixins.keys().any(|key| {
                     key.as_str()
                         .strip_prefix(crate::meta_ns::MetaNs::Role.prefix())
@@ -1086,8 +1036,8 @@ impl Interpreter {
             // which are unrelated, so the class MRO (which lists composed
             // roles after `Mu`) must not push the role behind a parent
             // candidate that is no narrower on its declared type.
-            if self.has_role(base)
-                && let Some(roles) = self.registry().class_composed_roles.get(cn.as_str())
+            if self.types.has_role(base)
+                && let Some(roles) = self.types.registry().class_composed_roles.get(cn.as_str())
                 && roles.iter().any(|r| r == base)
             {
                 return self.composed_role_distance(roles, base);
@@ -1098,7 +1048,7 @@ impl Interpreter {
             // `Registry::class_mro` does) — see the `base == "Any"` case
             // above, which now always reaches this walk instead of the
             // universal-Instance shortcut.
-            for (i, ancestor) in self.mro_readonly(cn.as_str()).iter().enumerate() {
+            for (i, ancestor) in self.types.mro_readonly(cn.as_str()).iter().enumerate() {
                 if ancestor == base {
                     return i;
                 }
@@ -1110,7 +1060,7 @@ impl Interpreter {
                 return i;
             }
             // Check composed roles
-            if let Some(roles) = self.registry().class_composed_roles.get(cn.as_str())
+            if let Some(roles) = self.types.registry().class_composed_roles.get(cn.as_str())
                 && roles.iter().any(|r| r == base)
             {
                 return self.composed_role_distance(roles, base);
@@ -1154,12 +1104,12 @@ impl Interpreter {
                 // made `d(C1, Package(C2))` fall through to the 500 fallback
                 // (S14 parameter-subtyping: `(C1 @arr)` lost to a bare
                 // `(@arr)` once the bare sigil got a real implicit distance).
-                for (i, ancestor) in self.mro_readonly(lookup).iter().enumerate() {
+                for (i, ancestor) in self.types.mro_readonly(lookup).iter().enumerate() {
                     if ancestor == base {
                         return i;
                     }
                 }
-                if let Some(roles) = self.registry().class_composed_roles.get(lookup)
+                if let Some(roles) = self.types.registry().class_composed_roles.get(lookup)
                     && roles.iter().any(|r| r == base)
                 {
                     return self.composed_role_distance(roles, base);
@@ -1211,7 +1161,7 @@ impl Interpreter {
     /// is no mixin type or composes no such role.
     // Cost: O(l * r), l = stacked mixin levels, r = roles per level.
     fn mixin_type_role_distance(&self, class: &str, base: &str) -> Option<usize> {
-        let registry = self.registry();
+        let registry = self.types.registry();
         let mut level = class;
         let mut depth = 0;
         while self.types.published_mixins.may_hold(level) {
@@ -1225,7 +1175,7 @@ impl Interpreter {
             {
                 return Some(depth + 1);
             }
-            if self.has_role(base) && roles.iter().any(|r| self.role_is_descendant_of(r, base)) {
+            if self.types.has_role(base) && roles.iter().any(|r| self.role_is_descendant_of(r, base)) {
                 return Some(depth + 2);
             }
             level = registry.classes.get(level)?.parents.first()?;
@@ -1306,5 +1256,59 @@ impl Interpreter {
     /// is int-vs-num (`my int $n` against `num`/`Int` answers `Int`).
     fn native_family(name: &str) -> Option<&'static str> {
         crate::runtime::native_types::native_family(name)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Like [`crate::runtime::Interpreter::candidate_specificity_rank`], but ranks coercion parameters
+    /// against the arguments that would bind to them — see
+    /// [`crate::runtime::Interpreter::effective_dispatch_constraint`].  Pass an empty `args` slice when no
+    /// call is in flight (ordering a `callsame` chain, say); coercion params
+    /// then rank by the type they accept.
+    /// Whether a type-constraint base name is a `subset` — a user-declared one
+    /// in the registry, or one of the *core* subsets the setting declares.
+    ///
+    /// `UInt` is `subset UInt of Int where * >= 0` in rakudo, so
+    /// `multi f(UInt $x)` is narrower than `multi f(Int $x)` for `f(10)`.
+    /// mutsu implements `UInt` as a type-matching special case rather than a
+    /// registry entry, so without this it ranked as a plain nominal type and
+    /// lost every tie against `Int` (`t/inline-module-check-import.t`'s
+    /// `multi infix:<+>(UInt $a, UInt $b)`).
+    pub(crate) fn constraint_is_subset(&self, base: &str) -> bool {
+        base == "UInt" || self.registry().subsets.contains_key(base)
+    }
+
+    fn dispatch_subset_chain_base<'a>(&self, base: &'a str) -> std::borrow::Cow<'a, str> {
+        use std::borrow::Cow;
+        // `UInt` is `subset UInt of Int where * >= 0` in rakudo, but mutsu
+        // implements it as a type-matching special case rather than a registry
+        // entry (see `constraint_is_subset`).
+        if base == "UInt" {
+            return Cow::Borrowed("Int");
+        }
+        let Some(mut current) = self.registry().subsets.get(base).map(|d| d.base.clone()) else {
+            return Cow::Borrowed(base);
+        };
+        for _ in 0..16 {
+            if current == "UInt" {
+                return Cow::Owned("Int".to_string());
+            }
+            let Some(next) = self
+                .registry()
+                .subsets
+                .get(&current)
+                .map(|d| d.base.clone())
+            else {
+                break;
+            };
+            if next.is_empty() || next == current {
+                break;
+            }
+            current = next;
+        }
+        if current.is_empty() {
+            return Cow::Borrowed(base);
+        }
+        Cow::Owned(current)
     }
 }

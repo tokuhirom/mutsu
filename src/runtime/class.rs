@@ -53,34 +53,6 @@ impl Interpreter {
         result
     }
 
-    /// Whether ANY registered user class or role defines a `DESTROY`
-    /// submethod. This is exactly the predicate `run_pending_instance_destroys`
-    /// dispatches on (`class_def.methods.get("DESTROY")` / role submethods) —
-    /// builtin native-method DESTROYs (IO::Handle etc.) live in
-    /// `native_methods` and are not queued through the GC finalize path, so
-    /// they do not count. Used to skip the program-end cycle collect when no
-    /// DESTROY could possibly fire (`gc::collect_at_program_end`). Called once
-    /// at exit.
-    ///
-    /// Scans the method table's rows for a user `DESTROY` and checks the
-    /// owner is a class, instead of probing `(class, "DESTROY")` for every
-    /// registered class: that interned two names per class — 892 interns of
-    /// already-interned names on a bare script's exit (#10961).
-    // Cost: O(m + r), m = method-table rows, r = roles.
-    pub(crate) fn registry_has_destroy_methods(&self) -> bool {
-        let reg = self.registry();
-        // A name nothing ever interned cannot be a method-table key.
-        Symbol::lookup("DESTROY").is_some_and(|destroy| {
-            reg.method_entries.iter().any(|(key, entry)| {
-                key.name == destroy
-                    && !entry.user_candidates.is_empty()
-                    && reg.classes.contains_key(key.owner.as_str())
-            })
-        }) || reg
-            .roles
-            .values()
-            .any(|rd| rd.methods.contains_key("DESTROY"))
-    }
 
 
     fn run_pending_instance_destroys_inner(
@@ -98,7 +70,7 @@ impl Interpreter {
             let is_6e = self.types.type_decl_is_6e(&instance_class);
             // Collect the MRO so we call DESTROY on each class in order (child → parent).
             let mro: std::sync::Arc<[crate::symbol::Symbol]> = self
-                .registry()
+                .types.registry()
                 .classes
                 .get(&instance_class)
                 .map(|cd| cd.mro.clone())
@@ -108,17 +80,17 @@ impl Interpreter {
             // Walk the MRO; submethods are per-class, not inherited.
             for mro_class in mro.iter().map(|s| s.as_str()) {
                 // Skip role entries in MRO
-                if self.registry().roles.contains_key(mro_class)
-                    && !self.registry().classes.contains_key(mro_class)
+                if self.types.registry().roles.contains_key(mro_class)
+                    && !self.types.registry().classes.contains_key(mro_class)
                 {
                     continue;
                 }
                 // Clone DESTROY overloads out and drop the guard before re-entering
                 // user code (run_resolved_method_compiled_or_treewalk).
-                if !self.registry().classes.contains_key(mro_class) {
+                if !self.types.registry().classes.contains_key(mro_class) {
                     continue;
                 }
-                let destroy_overloads = self.registry().user_method_overloads(mro_class, "DESTROY");
+                let destroy_overloads = self.types.registry().user_method_overloads(mro_class, "DESTROY");
                 // Call the class's own DESTROY. rakudo's destroyer list takes
                 // each MRO class's own DESTROY whether it was declared as a
                 // `submethod` or a plain `method` (or added via `^add_method`).
@@ -236,7 +208,7 @@ impl Interpreter {
                 continue;
             }
             let parents = self
-                .registry()
+                .types.registry()
                 .role_parents
                 .get(&role_name)
                 .cloned()
@@ -246,7 +218,7 @@ impl Interpreter {
                 if parent == ancestor {
                     return true;
                 }
-                if self.registry().roles.contains_key(parent) {
+                if self.types.registry().roles.contains_key(parent) {
                     pending.push(parent.to_string());
                 }
             }
@@ -265,7 +237,7 @@ impl Interpreter {
         sources: &[String],
     ) -> bool {
         let direct_role_bases: HashSet<String> = self
-            .registry()
+            .types.registry()
             .class_direct_composed_roles
             .get(class_name)
             .into_iter()
@@ -412,7 +384,7 @@ impl Interpreter {
         // empirically via that same shadow check reporting zero mismatches
         // across the full local `t/` suite (3185 files) and the S12/S14
         // role-composition roast subset (122 files) before this cutover.
-        let registry = self.registry();
+        let registry = self.types.registry();
         for method_name in registry.owner_method_names(class_name) {
             let method_name = method_name.resolve();
             let Some(defs) = registry.user_method_overloads(class_name, &method_name) else {
@@ -545,15 +517,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Compute the C3 MRO for `class_name`. Delegates to the pure-registry
-    /// [`Registry::compute_class_mro`] under a single read guard.
-    pub(super) fn compute_class_mro(
-        &mut self,
-        class_name: &str,
-        stack: &mut Vec<String>,
-    ) -> Result<Vec<String>, RuntimeError> {
-        self.registry().compute_class_mro(class_name, stack)
-    }
 
     /// Format the candidate signatures of a (multi) method across the
     /// receiver class's MRO, e.g. `(WorkingTie: Int $z, *%_)`. Used to build a
@@ -571,7 +534,7 @@ impl Interpreter {
         boundary_owner: Option<Symbol>,
     ) -> Vec<String> {
         let mut sigs = Vec::new();
-        let mro = self.mro_readonly(receiver_class_name);
+        let mro = self.types.mro_readonly(receiver_class_name);
         let truncate_at =
             boundary_owner.and_then(|owner| mro.iter().position(|cn| Symbol::intern(cn) == owner));
         let mro = match truncate_at {
@@ -582,7 +545,7 @@ impl Interpreter {
             let is_ancestor = cn.as_str() != receiver_class_name;
             // No user-code re-entry in this loop body (pure signature-string
             // building), so a let-bound guard is safe.
-            let registry = self.registry();
+            let registry = self.types.registry();
             let Some(overloads) = registry.user_method_overloads(cn.as_str(), method_name) else {
                 continue;
             };
@@ -683,6 +646,48 @@ impl crate::runtime::type_state::TypeState {
             Some(ValueView::Str(rev)) => rev.as_str() >= "e",
             _ => crate::parser::current_language_version().starts_with("6.e"),
         }
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether ANY registered user class or role defines a `DESTROY`
+    /// submethod. This is exactly the predicate `run_pending_instance_destroys`
+    /// dispatches on (`class_def.methods.get("DESTROY")` / role submethods) —
+    /// builtin native-method DESTROYs (IO::Handle etc.) live in
+    /// `native_methods` and are not queued through the GC finalize path, so
+    /// they do not count. Used to skip the program-end cycle collect when no
+    /// DESTROY could possibly fire (`gc::collect_at_program_end`). Called once
+    /// at exit.
+    ///
+    /// Scans the method table's rows for a user `DESTROY` and checks the
+    /// owner is a class, instead of probing `(class, "DESTROY")` for every
+    /// registered class: that interned two names per class — 892 interns of
+    /// already-interned names on a bare script's exit (#10961).
+    // Cost: O(m + r), m = method-table rows, r = roles.
+    pub(crate) fn registry_has_destroy_methods(&self) -> bool {
+        let reg = self.registry();
+        // A name nothing ever interned cannot be a method-table key.
+        Symbol::lookup("DESTROY").is_some_and(|destroy| {
+            reg.method_entries.iter().any(|(key, entry)| {
+                key.name == destroy
+                    && !entry.user_candidates.is_empty()
+                    && reg.classes.contains_key(key.owner.as_str())
+            })
+        }) || reg
+            .roles
+            .values()
+            .any(|rd| rd.methods.contains_key("DESTROY"))
+    }
+
+    /// Compute the C3 MRO for `class_name`. Delegates to the pure-registry
+    /// [`Registry::compute_class_mro`] under a single read guard.
+    pub(super) fn compute_class_mro(
+        &mut self,
+        class_name: &str,
+        stack: &mut Vec<String>,
+    ) -> Result<Vec<String>, RuntimeError> {
+        self.registry().compute_class_mro(class_name, stack)
     }
 }
 

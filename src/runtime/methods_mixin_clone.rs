@@ -18,7 +18,7 @@ impl Interpreter {
         };
         if Self::mixin_role_applications(mixins)
             .iter()
-            .any(|(role, _)| self.role_or_parent_has_method(role, "clone"))
+            .any(|(role, _)| self.types.role_or_parent_has_method(role, "clone"))
         {
             return None;
         }
@@ -69,7 +69,7 @@ impl Interpreter {
                 {
                     // Assigned as `Mu.clone` assigns: a list into an `@`
                     // attribute becomes that attribute's own Array.
-                    let val = match self.mixin_role_attribute_sigil(mixins, key) {
+                    let val = match self.types.mixin_role_attribute_sigil(mixins, key) {
                         Some(sigil) => {
                             Self::coerce_provided_attr_value_by_sigil(val.clone(), sigil)
                         }

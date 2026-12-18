@@ -15,7 +15,7 @@ use super::*;
 /// call.
 // Cost: O(k) in the length of `spec`, plus four registry probes.
 pub(super) fn lean_user_class_return(interp: &Interpreter, spec: &str) -> bool {
-    !lean_type_ok(spec) && plain_class_name(spec) && interp.is_lean_nominal_class(spec)
+    !lean_type_ok(spec) && plain_class_name(spec) && interp.types.is_lean_nominal_class(spec)
 }
 
 impl Interpreter {

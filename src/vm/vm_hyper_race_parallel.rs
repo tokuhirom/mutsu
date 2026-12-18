@@ -169,8 +169,8 @@ impl Interpreter {
                     Ok(collected)
                 });
                 let wlocals = vm.locals.to_vec();
-                let output = vm.take_output();
-                let stderr = vm.take_stderr_output();
+                let output = vm.io.take_output();
+                let stderr = vm.io.take_stderr_output();
                 (run, wlocals, output, stderr)
             }));
         }
@@ -189,7 +189,7 @@ impl Interpreter {
         let mut all_collected = Vec::with_capacity(items.len());
         let mut first_error: Option<RuntimeError> = None;
         for (batch_result, wlocals, output, stderr) in batch_results {
-            self.emit_output(&output);
+            self.io.emit_output(&output);
             self.emit_stderr(&stderr);
             match batch_result {
                 Ok(vals) => {
@@ -341,8 +341,8 @@ impl Interpreter {
                         }
                     }
                 }
-                let output = vm.take_output();
-                let stderr = vm.take_stderr_output();
+                let output = vm.io.take_output();
+                let stderr = vm.io.take_stderr_output();
                 let final_result = match error {
                     Some(e) => Err(e),
                     None => Ok(results),
@@ -356,7 +356,7 @@ impl Interpreter {
             joined.push(self.join_hyper_batch(handle));
         }
         for (thread_interp, batch_result, output, stderr) in joined {
-            self.emit_output(&output);
+            self.io.emit_output(&output);
             self.emit_stderr(&stderr);
             // Shared vars are synced through the shared Arc<RwLock<>>
             drop(thread_interp);

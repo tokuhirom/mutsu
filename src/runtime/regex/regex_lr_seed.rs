@@ -482,7 +482,7 @@ impl Interpreter {
         // TODO: a Backtrace taken from a code block inside a rule should also
         // see this frame (as in Rakudo); make the frame cheap enough to push
         // unconditionally instead of gating it on the wrap table.
-        if !self.has_any_wrap_chains() {
+        if !self.types.has_any_wrap_chains() {
             return self.subrule_candidate_ends(
                 parsed,
                 chars,

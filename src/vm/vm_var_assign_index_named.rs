@@ -304,30 +304,6 @@ impl Interpreter {
         }
     }
 
-    /// Is `class_name` an ordinary object the user declared, rather than a
-    /// built-in whose instances really do index like a container?
-    ///
-    /// The container-element fallback below is right for the built-ins — an
-    /// immutable `utf8`/`Blob`/`Map` must still reach it so the assignment
-    /// throws, and a `class MyHash is Hash {}` keeps its backing store. It is
-    /// never right for a plain user object, where it would replace the object
-    /// with a freshly built Array/Hash. Asking the class registry avoids
-    /// enumerating built-in names, which is what a first attempt got wrong:
-    /// `"hi".encode` is a `utf8`, a name no container list mentions.
-    fn instance_is_plain_user_object(&mut self, class_name: &str) -> bool {
-        if !self.types.user_declared_classes.contains(class_name) {
-            return false;
-        }
-        const CONTAINER_BASES: &[&str] = &[
-            "Hash", "Array", "List", "Map", "Seq", "Buf", "Blob", "Capture", "Baggy", "Setty",
-            "Mixy", "Set", "Bag", "Mix", "SetHash", "BagHash", "MixHash",
-        ];
-        !self
-            .class_mro(class_name)
-            .iter()
-            .any(|parent| CONTAINER_BASES.contains(&parent.resolve().as_str()))
-    }
-
     /// The error rakudo raises for a SINGLE-level subscript store into a `$`
     /// that already holds a defined value the subscript's protocol does not
     /// apply to, or `None` when the store is legitimate.
@@ -520,7 +496,7 @@ impl Interpreter {
             // names the native type whose zero fills the gap.
             let tc = self.decl_type_constraint(decl, &var_name).or_else(|| {
                 self.place_env_get_sym(place, var_sym)
-                    .and_then(|container| self.container_type_metadata(container))
+                    .and_then(|container| self.types.container_type_metadata(container))
                     .map(|meta| meta.value_type)
                     .filter(|t| crate::runtime::native_types::is_native_array_element_type(t))
             });
@@ -541,7 +517,7 @@ impl Interpreter {
         let declared_type = self
             .place_env_get_sym(place, var_sym)
             .cloned()
-            .and_then(|v| self.container_type_metadata(&v))
+            .and_then(|v| self.types.container_type_metadata(&v))
             .and_then(|info| info.declared_type);
         let _target_is_mixhash = declared_type.as_deref().is_some_and(|t| t == "MixHash");
         let _target_is_baghash = declared_type.as_deref().is_some_and(|t| t == "BagHash");
@@ -624,10 +600,10 @@ impl Interpreter {
             // A composed aggregate's roles serve the store (#21224).
             .map(|t| Self::aggregate_current_view(&t).unwrap_or(t))
             && let ValueView::Mixin(_, mixins) = target.view()
-            && self.mixin_composes_method(&target, assign_method)
+            && self.types.mixin_composes_method(&target, assign_method)
             // A role that only `handles` the method forwards it to an
             // attribute; the mixin delegation path owns that write.
-            && self.delegated_mixin_attr_key(mixins, assign_method).is_none()
+            && self.types.delegated_mixin_attr_key(mixins, assign_method).is_none()
             && !self.stack.last().is_some_and(Self::is_bind_index_value)
         {
             let val = self.stack.pop().unwrap_or(Value::NIL);
@@ -685,7 +661,7 @@ impl Interpreter {
             // A composed aggregate's roles serve the store (#21224).
             .map(|t| Self::aggregate_current_view(&t).unwrap_or(t))
             && let ValueView::Mixin(..) = target.view()
-            && self.mixin_composes_method(&target, bind_method)
+            && self.types.mixin_composes_method(&target, bind_method)
             && self.stack.last().is_some_and(Self::is_bind_index_value)
         {
             let raw_val = self.stack.pop().unwrap_or(Value::NIL);
@@ -728,9 +704,12 @@ impl Interpreter {
             };
             // A role that only `handles` the accessor forwards it to an
             // attribute; the mixin delegation path owns that write.
-            if self.mixin_composes_method(&target, at_method)
-                && self.delegated_mixin_attr_key(mixins, at_method).is_none()
-                && !self.mixin_composes_method(&target, assign_method)
+            if self.types.mixin_composes_method(&target, at_method)
+                && self
+                    .types
+                    .delegated_mixin_attr_key(mixins, at_method)
+                    .is_none()
+                && !self.types.mixin_composes_method(&target, assign_method)
             {
                 let idx_arg = match idx.view() {
                     ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
@@ -1037,7 +1016,7 @@ impl Interpreter {
             // rather than clobber the variable. (Rakudo rejects a *direct*
             // `$obj[0] = v` here with "Cannot modify an immutable ..."; that is
             // a separate gap — this path cannot tell the two apart.)
-            if self.instance_is_plain_user_object(&cls) {
+            if self.types.instance_is_plain_user_object(&cls) {
                 // Real Raku's default Positional/Associative behavior: absent an
                 // explicit ASSIGN-POS/ASSIGN-KEY, an AT-POS/AT-KEY whose body
                 // returns an indexed attribute element (`@!attr[$i]` /
@@ -1173,7 +1152,7 @@ impl Interpreter {
         let index_target_deref = index_target.as_ref().map(Value::deref_container);
         let ct_native = index_target_deref
             .clone()
-            .and_then(|v| self.container_type_metadata(&v))
+            .and_then(|v| self.types.container_type_metadata(&v))
             .is_some_and(|info| {
                 crate::runtime::native_types::is_native_array_element_type(&info.value_type)
             });
@@ -1410,7 +1389,7 @@ impl Interpreter {
             .and_then(Option::as_deref)
             .is_some_and(|name| {
                 name.starts_with('&')
-                    && self.is_readonly(name)
+                    && self.lexicals.is_readonly(name)
                     && !matches!(
                         self.env().get(name).map(Value::view),
                         Some(ValueView::ContainerRef(_))
@@ -1666,7 +1645,7 @@ impl Interpreter {
         );
         if declared_type.as_deref().is_some_and(|t| t == "Map") && !is_shadowing_user_class {
             let is_ro_constant_hash = var_name.starts_with('%')
-                && self.is_readonly(&var_name)
+                && self.lexicals.is_readonly(&var_name)
                 && matches!(
                     self.place_env_get_sym(place, var_sym).map(Value::view),
                     Some(ValueView::Hash(_))
@@ -2787,7 +2766,9 @@ impl Interpreter {
                         it.view(),
                         ValueView::Set(_, true) | ValueView::Bag(_, true) | ValueView::Mix(_, true)
                     ) {
-                    self.container_type_metadata(it).and_then(|m| m.key_type)
+                    self.types
+                        .container_type_metadata(it)
+                        .and_then(|m| m.key_type)
                 } else {
                     None
                 };
@@ -2869,7 +2850,7 @@ impl Interpreter {
                 if target_is_quanthash
                     && let Some(meta) = index_target_deref
                         .as_ref()
-                        .and_then(|c| self.container_type_metadata(c))
+                        .and_then(|c| self.types.container_type_metadata(c))
                     && let Some(declared) = meta
                         .declared_type
                         .as_deref()
@@ -3059,7 +3040,8 @@ impl Interpreter {
                 // A constant bound to a real `Hash` (`constant %h = hash`,
                 // `= %(a => 1)`) keeps that mutable container, as in raku:
                 // only a Map (a list coerced by the declaration) is immutable.
-                let is_readonly_hash_var = var_name.starts_with('%') && self.is_readonly(&var_name);
+                let is_readonly_hash_var =
+                    var_name.starts_with('%') && self.lexicals.is_readonly(&var_name);
                 if is_readonly_hash_var
                     && matches!(
                         self.place_env_get_sym(place, var_sym).map(Value::view),
@@ -3099,7 +3081,7 @@ impl Interpreter {
                 // For Set/Bag that equals `value_type`; for Mix the keyof lives in
                 // `key_type` (while `value_type` is the weight type, Real).
                 let elem_type = set_val_clone.as_ref().and_then(|sv| {
-                    self.container_type_metadata(sv).and_then(|info| {
+                    self.types.container_type_metadata(sv).and_then(|info| {
                         if !info
                             .declared_type
                             .as_deref()
@@ -3833,7 +3815,7 @@ impl Interpreter {
         };
         if !is_bind && env_key.starts_with('*') {
             // An assignment (re)creates the container a bind removed.
-            self.unmark_readonly(&env_key);
+            self.lexicals.unmark_readonly(&env_key);
         }
         let alias = if is_bind && env_key.starts_with('*') {
             self.process_bind_alias(&val, &bind_sources, code)
@@ -3844,7 +3826,7 @@ impl Interpreter {
             // `PROCESS::<$LN> := $!ln` / `:= $x`: the dynamic IS the source's
             // container, so a later write to either side is seen through the
             // other (IO::CatHandle::AutoLines's `$*LN`).
-            self.unmark_readonly(&env_key);
+            self.lexicals.unmark_readonly(&env_key);
             alias
         } else if is_bind && env_key.starts_with('*') {
             // `:=` binds the value itself: the stash entry is not a container,
@@ -3853,7 +3835,8 @@ impl Interpreter {
             // A `Proxy` is a container of its own (it mediates the stores), so
             // it stays assignable.
             if !val.with_deref(|v| matches!(v.view(), ValueView::Proxy { .. })) {
-                self.mark_readonly_with(&env_key, crate::ast::ReadonlyKind::ImmutableValue);
+                self.lexicals
+                    .mark_readonly_with(&env_key, crate::ast::ReadonlyKind::ImmutableValue);
             }
             val
         } else if env_key.starts_with('@') {
@@ -3924,7 +3907,8 @@ impl Interpreter {
             if !raw_key.is_empty() && !raw_key.starts_with(['$', '@', '%', '&']) {
                 let package = self.current_package();
                 let qualified = Self::qualify_stash_name(&package, &raw_key);
-                self.our_table_mark_term(Symbol::intern(&qualified), true);
+                self.lexicals
+                    .our_table_mark_term(Symbol::intern(&qualified), true);
             }
             // Keep the literal pseudo-var key too, so a read back through the
             // same `OUR::` spelling in this scope resolves as it does for the
@@ -4409,7 +4393,7 @@ impl Interpreter {
                         "ASSIGN-KEY"
                     };
                     if self.has_user_method(&icn, assign)
-                        || (mixed && self.mixin_composes_method(&inner, assign))
+                        || (mixed && self.types.mixin_composes_method(&inner, assign))
                     {
                         self.try_compiled_method_or_interpret(
                             inner,
@@ -7350,7 +7334,8 @@ impl Interpreter {
                         // (`Foo.WHO.keys` is `(k)`, #15965).
                         let pkg = Self::normalize_stash_package(&package);
                         let qualified = Self::qualify_stash_name(&pkg, &key);
-                        self.our_table_mark_term(Symbol::intern(&qualified), true);
+                        self.lexicals
+                            .our_table_mark_term(Symbol::intern(&qualified), true);
                         self.env_mut().insert(qualified.clone(), val.clone());
                         self.set_our_var(qualified, val.clone());
                     }
@@ -7486,5 +7471,31 @@ impl Interpreter {
             }
         }
         Ok(())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Is `class_name` an ordinary object the user declared, rather than a
+    /// built-in whose instances really do index like a container?
+    ///
+    /// The container-element fallback below is right for the built-ins — an
+    /// immutable `utf8`/`Blob`/`Map` must still reach it so the assignment
+    /// throws, and a `class MyHash is Hash {}` keeps its backing store. It is
+    /// never right for a plain user object, where it would replace the object
+    /// with a freshly built Array/Hash. Asking the class registry avoids
+    /// enumerating built-in names, which is what a first attempt got wrong:
+    /// `"hi".encode` is a `utf8`, a name no container list mentions.
+    fn instance_is_plain_user_object(&mut self, class_name: &str) -> bool {
+        if !self.user_declared_classes.contains(class_name) {
+            return false;
+        }
+        const CONTAINER_BASES: &[&str] = &[
+            "Hash", "Array", "List", "Map", "Seq", "Buf", "Blob", "Capture", "Baggy", "Setty",
+            "Mixy", "Set", "Bag", "Mix", "SetHash", "BagHash", "MixHash",
+        ];
+        !self
+            .class_mro(class_name)
+            .iter()
+            .any(|parent| CONTAINER_BASES.contains(&parent.resolve().as_str()))
     }
 }
