@@ -743,7 +743,7 @@ impl Interpreter {
         // the seed reads through the link (#12478).
         let marked_frame = links_frame && self.env().is_frame_root();
         if marked_frame {
-            self.link_frame_to_code_unit(cc);
+            self.link_method_frame_to_code_unit(cc);
         }
         self.locals.refill_slots(cc.locals.len());
         self.record_bound_sigilless_verdicts(cc, &method_def.param_defs);
@@ -2263,7 +2263,7 @@ impl Interpreter {
         // (#12478).
         let marked_frame = links_frame && self.env().is_frame_root();
         if marked_frame {
-            self.link_frame_to_code_unit(cc);
+            self.link_method_frame_to_code_unit(cc);
         }
         self.locals.refill_slots(cc.locals.len());
         self.record_bound_sigilless_verdicts(cc, &method_def.param_defs);
