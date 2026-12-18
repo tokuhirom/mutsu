@@ -231,6 +231,7 @@ impl Interpreter {
                 },
                 can_skip_merge: plan.can_skip_merge,
                 slot_body: plan.slot_body.as_deref(),
+                slot_overlay: plan.slot_overlay,
                 attr_slots: None,
             };
             if plan.slot_frame

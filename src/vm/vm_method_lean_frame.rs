@@ -207,6 +207,8 @@ pub(super) struct LeanMethodCall<'a> {
     /// `cc`. Only the ops run from it: frame plans and facts stay keyed on
     /// `cc`, the method's own code.
     pub(super) slot_body: Option<&'a CompiledCode>,
+    /// The slot body declares a `my` (`MethodCallPlan::slot_overlay`).
+    pub(super) slot_overlay: bool,
     /// The phase step's attributive-parameter slots
     /// (`vm_attr_param_slots`); `None` for a method call.
     pub(super) attr_slots: Option<&'a super::vm_attr_param_slots::AttrSlotHint>,
@@ -317,6 +319,7 @@ impl Interpreter {
             can_skip_merge,
             // The lean frame runs the method's own code.
             slot_body: _,
+            slot_overlay: _,
             attr_slots,
         } = call;
         let owner_class: &str = owner_sym.as_str();
