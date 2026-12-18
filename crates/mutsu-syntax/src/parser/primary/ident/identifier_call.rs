@@ -2463,6 +2463,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 if r3.starts_with(';')
                     || r3.starts_with('}')
                     || r3.starts_with(')')
+                    || r3.starts_with(']')
                     || r3.is_empty()
                     || is_stmt_modifier_ahead(r3)
                 {
@@ -2808,6 +2809,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 if r3.starts_with(';')
                     || r3.starts_with('}')
                     || r3.starts_with(')')
+                    || r3.starts_with(']')
                     || r3.is_empty()
                     || is_stmt_modifier_ahead(r3)
                 {

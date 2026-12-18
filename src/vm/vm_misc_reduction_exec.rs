@@ -199,6 +199,19 @@ impl Interpreter {
             }
             return Ok(());
         }
+        // `[...] a, b, c` is the one list-associative sequence `a ... b ... c`,
+        // whose waypoints `infix:<...>` takes all at once.
+        if matches!(base_op, "..." | "...^" | "…" | "…^")
+            && !scan
+            && !negate
+            && op_callable.is_none()
+            && !list.is_empty()
+        {
+            let op = if base_op.ends_with('^') { "...^" } else { "..." };
+            let value = self.call_infix_routine(op, &list)?;
+            self.stack.push(value);
+            return Ok(());
+        }
         // `[X] a, b, c` / `[Z] a, b, c` is the one list-associative call
         // `a X b X c`: hand the operands to it, so a lazy or gather operand,
         // an infinite one and a user `infix:<X>` behave as they do there.
