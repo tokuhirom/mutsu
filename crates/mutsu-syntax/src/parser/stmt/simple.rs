@@ -10,6 +10,10 @@ use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
+/// The type names an `EVAL`'s calling unit declares (ADR-22586 D2): built
+/// and cached by the runtime, shared by every parse that seeds from them.
+pub type CallerTypes = rustc_hash::FxHashSet<String>;
+
 pub(super) use super::simple_expr_stmt::{expr_stmt, let_stmt, temp_stmt};
 
 use super::{
@@ -280,6 +284,11 @@ pub(in crate::parser) struct LexicalScope {
     /// User-declared class/role/grammar/enum names. Used to disambiguate
     /// identifiers like `S` from the `S///` substitution operator.
     user_types: HashSet<String>,
+    /// The type names an `EVAL`'s calling unit declares, shared rather than
+    /// copied into `user_types` (ADR-22586 D2). Only the unit's root scope
+    /// holds them; read them through [`Self::has_user_type`] /
+    /// [`Self::user_type_names`].
+    caller_types: Option<std::sync::Arc<CallerTypes>>,
     /// The *values* of user-declared enums (`enum E <FOO BAR>` → `FOO`, `BAR`),
     /// including those of an enum a `use`d module exports. An enum value is by
     /// construction a complete nullary term, never the head of a listop call,
@@ -451,7 +460,8 @@ thread_local! {
     /// Type names (class/role/enum/subset/grammar) the calling unit has
     /// declared, re-registered after `reset_user_subs` so an EVAL'd snippet
     /// parses them as declared types rather than undeclared barewords.
-    static EVAL_USER_TYPE_PRESEED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static EVAL_USER_TYPE_PRESEED: RefCell<Option<std::sync::Arc<CallerTypes>>> =
+        const { RefCell::new(None) };
     /// Sigilless *value* term names (a `constant Foo = 1`, a `my \\x`) the
     /// calling unit has declared, re-registered after `reset_user_subs` for the
     /// same reason as the type preseed above: without them an EVAL'd snippet
@@ -642,7 +652,7 @@ pub fn eval_preseed_active() -> bool {
     EVAL_OPERATOR_PRESEED.with(|p| !p.borrow().is_empty())
         || EVAL_OPERATOR_ASSOC_PRESEED.with(|p| !p.borrow().is_empty())
         || EVAL_USER_SUB_PRESEED.with(|p| !p.borrow().is_empty())
-        || EVAL_USER_TYPE_PRESEED.with(|p| !p.borrow().is_empty())
+        || EVAL_USER_TYPE_PRESEED.with(|p| p.borrow().is_some())
         || EVAL_USER_VALUE_TERM_PRESEED.with(|p| !p.borrow().is_empty())
         || EVAL_LANGUAGE_VERSION_PRESEED.with(|p| p.borrow().is_some())
 }
@@ -687,6 +697,22 @@ pub(super) fn add_xor_sink_warnings(expr: &Expr, line: i64) {
 }
 
 impl LexicalScope {
+    /// Whether this scope binds the type `name`, its own or its `EVAL`
+    /// caller's.
+    // Cost: O(k), k = length of `name`.
+    pub(in crate::parser) fn has_user_type(&self, name: &str) -> bool {
+        self.user_types.contains(name)
+            || self.caller_types.as_ref().is_some_and(|t| t.contains(name))
+    }
+
+    /// Every type name this scope binds, its own and its `EVAL` caller's.
+    // Cost: O(1) to build; O(n) to walk, n = names.
+    pub(in crate::parser) fn user_type_names(&self) -> impl Iterator<Item = &String> {
+        self.user_types
+            .iter()
+            .chain(self.caller_types.iter().flat_map(|t| t.iter()))
+    }
+
     /// Create a nested frame that inherits lexical modes but owns no bindings.
     /// The scope stack itself provides visibility into the parent frames.
     fn nested(parent: &Self) -> Self {
@@ -719,8 +745,11 @@ impl LexicalScope {
     /// (`parser::core_type_fold`, ADR-0115), which must not fold a name the
     /// unit binds anywhere.
     fn note_bound_names(&self) {
-        use crate::parser::core_type_fold::note_bound;
+        use crate::parser::core_type_fold::{note_bound, note_bound_among};
         self.bound_names().for_each(|n| note_bound(n));
+        if let Some(caller) = &self.caller_types {
+            note_bound_among(caller);
+        }
     }
 }
 
@@ -769,7 +798,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&EVAL_OPERATOR_PRESEED, Vec::new());
     unit.take(&EVAL_OPERATOR_ASSOC_PRESEED, HashMap::new());
     unit.take(&EVAL_USER_SUB_PRESEED, Vec::new());
-    unit.take(&EVAL_USER_TYPE_PRESEED, Vec::new());
+    unit.take(&EVAL_USER_TYPE_PRESEED, None);
     unit.take(&EVAL_USER_VALUE_TERM_PRESEED, Vec::new());
     unit.take(&EVAL_LANGUAGE_VERSION_PRESEED, None);
     unit.take(&CURRENT_LANGUAGE_VERSION, "6.d".to_string());

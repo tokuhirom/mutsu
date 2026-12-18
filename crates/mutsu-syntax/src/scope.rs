@@ -45,6 +45,9 @@ pub struct NameScope {
     /// the unit being converted is only the string, so its own declarations
     /// cannot say what `aa` of `enum E <aa bb>; EVAL "aa"` is.
     caller_names: HashMap<String, DeclaredKind>,
+    /// The calling unit's names the runtime caches between `EVAL`s, shared
+    /// rather than copied into `caller_names` (ADR-22586 D2).
+    caller_world: Option<std::sync::Arc<CallerWorld>>,
     /// The type names the calling scope of a `Str.AST` declares, for the
     /// `is NAME` trait of a declaration in its source.
     caller_trait_types: HashSet<String>,
@@ -61,6 +64,18 @@ pub struct NameScope {
     /// The `infix:<…>` routines each enclosing statement list declares,
     /// innermost last.
     operator_scopes: RefCell<Vec<HashSet<String>>>,
+}
+
+/// The names an `EVAL` string's calling unit declares that do not depend on
+/// its lexical scope (the registry's types and enum values), built once and
+/// shared by every `EVAL` until the registry changes (ADR-22586 D2).
+#[derive(Default, Debug)]
+pub struct CallerWorld {
+    /// Type names.
+    pub types: rustc_hash::FxHashSet<String>,
+    /// Term names, setting terms already left out (see
+    /// [`NameScope::with_caller_names`]).
+    pub terms: rustc_hash::FxHashSet<String>,
 }
 
 /// What a unit declares anywhere that lowering resolves a name against: the
@@ -106,6 +121,27 @@ impl NameScope {
                 .map(|n| (n, DeclaredKind::Term)),
         );
         self
+    }
+
+    /// The caller's names the runtime shares between `EVAL`s.
+    // Cost: O(1).
+    pub fn with_caller_world(mut self, world: std::sync::Arc<CallerWorld>) -> Self {
+        self.caller_world = Some(world);
+        self
+    }
+
+    /// What the calling scope declares `name` as: a term wins over a type.
+    // Cost: O(k), k = length of `name`.
+    fn caller_kind(&self, name: &str) -> Option<DeclaredKind> {
+        let local = self.caller_names.get(name).copied();
+        let world = self.caller_world.as_deref();
+        if local == Some(DeclaredKind::Term) || world.is_some_and(|w| w.terms.contains(name)) {
+            return Some(DeclaredKind::Term);
+        }
+        if local.is_some() || world.is_some_and(|w| w.types.contains(name)) {
+            return Some(local.unwrap_or(DeclaredKind::Type));
+        }
+        None
     }
 
     /// The caller's type names, for `is NAME` traits.
@@ -210,8 +246,8 @@ impl NameScope {
         self.declared
             .borrow()
             .get(name)
-            .or_else(|| self.caller_names.get(name))
             .copied()
+            .or_else(|| self.caller_kind(name))
     }
 
     /// Whether the calling scope declares the type `name`, for an `is NAME` trait.
@@ -348,6 +384,24 @@ mod tests {
         assert_eq!(scope.kind("Foo"), Some(DeclaredKind::Type));
         assert_eq!(scope.kind("aa"), Some(DeclaredKind::Term));
         assert_eq!(scope.kind("Less"), None);
+    }
+
+    #[test]
+    fn shared_caller_names_classify_like_copied_ones() {
+        let world = CallerWorld {
+            types: ["W", "Both", "Local"].iter().map(|s| s.to_string()).collect(),
+            terms: ["Both", "wv"].iter().map(|s| s.to_string()).collect(),
+        };
+        let scope = NameScope::default()
+            .with_caller_names(vec!["L".to_string()], vec!["Local".to_string()], |_| false)
+            .with_caller_world(std::sync::Arc::new(world));
+        assert_eq!(scope.kind("W"), Some(DeclaredKind::Type));
+        assert_eq!(scope.kind("L"), Some(DeclaredKind::Type));
+        // A term wins over a type, whichever layer holds either.
+        assert_eq!(scope.kind("Both"), Some(DeclaredKind::Term));
+        assert_eq!(scope.kind("Local"), Some(DeclaredKind::Term));
+        assert_eq!(scope.kind("wv"), Some(DeclaredKind::Term));
+        assert_eq!(scope.kind("none"), None);
     }
 
     #[test]

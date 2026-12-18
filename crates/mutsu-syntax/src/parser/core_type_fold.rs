@@ -143,6 +143,18 @@ pub fn note_bound(name: &str) {
     }
 }
 
+/// Record every foldable name `names` holds: the caller's type names an
+/// `EVAL` seeds its root scope with (ADR-22586 D2), without walking them.
+// Cost: O(f), f = FOLDABLE.len().
+pub fn note_bound_among(names: &rustc_hash::FxHashSet<String>) {
+    UNIT.with(|u| {
+        let mut u = u.borrow_mut();
+        for n in FOLDABLE.iter().filter(|n| names.contains(**n)) {
+            u.bound.insert(n);
+        }
+    });
+}
+
 /// Stop folding for the rest of the unit (a `sub EXPORT` import).
 pub fn disable_unit() {
     UNIT.with(|u| u.borrow_mut().active = false);

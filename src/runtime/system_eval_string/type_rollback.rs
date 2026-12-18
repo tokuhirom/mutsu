@@ -97,7 +97,7 @@ impl Interpreter {
             .collect();
         if eval_role_names.is_empty()
             && failed_classes.is_empty()
-            && !full_restore_forced()
+            && !crate::runtime::eval_caller_world::fast_paths_off()
             && self.eval_type_tables_unchanged(&snap)
         {
             self.restore_unwritten_eval_types(snap, current_env, env_snapshot);
@@ -340,12 +340,4 @@ impl Interpreter {
             }
         }
     }
-}
-
-/// `MUTSU_EVAL_FULL_RESTORE=1` turns the ADR-22586 fast paths off: every
-/// `EVAL` unit takes the full rollback, as before them.
-// Cost: O(1) after the first call.
-fn full_restore_forced() -> bool {
-    static FORCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FORCED.get_or_init(|| std::env::var_os("MUTSU_EVAL_FULL_RESTORE").is_some_and(|v| v == "1"))
 }

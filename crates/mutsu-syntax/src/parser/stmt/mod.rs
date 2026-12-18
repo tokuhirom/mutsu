@@ -143,7 +143,7 @@ pub(super) fn set_eval_operator_assoc_preseed(assoc: std::collections::HashMap<S
     simple::set_eval_operator_assoc_preseed(assoc);
 }
 
-pub(super) fn set_eval_user_type_preseed(names: Vec<String>) {
+pub(super) fn set_eval_user_type_preseed(names: Option<std::sync::Arc<simple::CallerTypes>>) {
     simple::set_eval_user_type_preseed(names);
 }
 

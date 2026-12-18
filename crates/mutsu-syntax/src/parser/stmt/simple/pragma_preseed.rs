@@ -40,7 +40,7 @@ pub fn set_eval_user_sub_preseed(names: Vec<String>) {
 /// after a scope reset, so an EVAL'd snippet sees the calling unit's types as
 /// declared. Without this the nested parse believes every user type is
 /// undeclared, which the `when`-matcher gobbled-block check reads as an error.
-pub fn set_eval_user_type_preseed(names: Vec<String>) {
+pub fn set_eval_user_type_preseed(names: Option<std::sync::Arc<super::CallerTypes>>) {
     EVAL_USER_TYPE_PRESEED.with(|preseed| {
         *preseed.borrow_mut() = names;
     });
@@ -519,7 +519,7 @@ pub fn is_user_declared_type(name: &str) -> bool {
         scopes
             .iter()
             .rev()
-            .any(|scope| scope.user_types.contains(name))
+            .any(|scope| scope.has_user_type(name))
     })
 }
 
@@ -542,7 +542,7 @@ pub fn cached_type_names() -> (Vec<String>, Vec<String>, Vec<String>) {
         let scopes = s.borrow();
         let mut types: Vec<String> = scopes
             .iter()
-            .flat_map(|scope| scope.user_types.iter().cloned())
+            .flat_map(|scope| scope.user_type_names().cloned())
             .collect();
         let mut enum_types: Vec<String> = scopes
             .iter()
