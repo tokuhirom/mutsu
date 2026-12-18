@@ -185,5 +185,18 @@ fn kind_set_probes_agree_with_view() {
             n.is_capture(),
             "is_capture: {what}"
         );
+        assert_eq!(
+            matches!(
+                view,
+                ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..)
+            ),
+            n.is_rational_view(),
+            "is_rational_view: {what}"
+        );
+        assert_eq!(
+            matches!(view, ValueView::Hash(_)),
+            v.is_hash_view_value(),
+            "is_hash_view_value: {what}"
+        );
     }
 }
