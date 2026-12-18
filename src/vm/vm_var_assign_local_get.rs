@@ -403,8 +403,7 @@ impl Interpreter {
             && !crate::runtime::shared_store::atomic_lane_entries_exist()
             && !self.io.is_thread_clone()
             && let Some(val) = self.locals.get(idx)
-            && (val.is_container_ref()
-                || matches!(val.view(), ValueView::Array(..) | ValueView::Hash(_)))
+            && (val.is_container_ref() || val.is_array_view_value() || val.is_hash_view_value())
             && (unspoiled
                 || code
                     .locals

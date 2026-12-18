@@ -1074,12 +1074,14 @@ impl Interpreter {
     ///
     /// `skip_constraint_recheck`: the dispatch already ran this winner's
     /// predicates against `args` ([`CalleeArgsUsage::skip_constraint_recheck`]).
+    /// `caller_topic_readonly`: the caller's `$_` was read-only before the
+    /// method cleared it ([`CalleeArgsUsage::caller_topic_readonly`]).
     pub(crate) fn bind_method_function_args_values(
         &mut self,
         param_defs: &[ParamDef],
         params: &[String],
         args: &[Value],
-        skip_constraint_recheck: bool,
+        (skip_constraint_recheck, caller_topic_readonly): (bool, bool),
     ) -> Result<Vec<(String, String)>, RuntimeError> {
         self.bind_function_args_values_inner(
             param_defs,
@@ -1092,7 +1094,7 @@ impl Interpreter {
                 params_syms: &[],
                 bind_self_lexical: true,
                 is_block: false,
-                caller_topic_readonly: false,
+                caller_topic_readonly,
                 skip_constraint_recheck,
                 arg_sources: ArgSourcesFrom::Pending,
             },

@@ -38,6 +38,9 @@ pub(super) struct StrvTyped {
     pub(super) cmp: bool,
     /// The `.chars` calls on lanes (the call's ip), vouched for at entry.
     pub(super) chars_sites: Vec<u32>,
+    /// Each `Str` comparison over slot lanes and constants only: its ip and
+    /// the slots it reads (`vm_loop_kernel_strv_cmp::cmp_memo`).
+    pub(super) cmp_sites: Vec<(u32, Vec<u32>)>,
 }
 
 impl StrvTyped {

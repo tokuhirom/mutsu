@@ -187,10 +187,7 @@ impl Interpreter {
     pub(super) fn attr_access_self(&self, code: &CompiledCode) -> Option<Value> {
         if is_method_body(code)
             && let Some(v) = self.locals.first()
-            && matches!(
-                v.view(),
-                ValueView::Instance { .. } | ValueView::Mixin(..) | ValueView::ContainerRef(_)
-            )
+            && (v.is_instance_view_value() || v.is_mixin_value() || v.is_container_ref())
         {
             return Some(v.clone());
         }
@@ -219,6 +216,10 @@ impl Interpreter {
         let mut cur: Option<Value> = None;
         for _ in 0..8 {
             let v = cur.as_ref().unwrap_or(val);
+            // The common receiver, answered without the general view.
+            if let Some(instance) = v.as_instance() {
+                return Some(instance.attributes.clone());
+            }
             let next = match v.view() {
                 ValueView::Instance { attributes, .. } => return Some(attributes.clone()),
                 // A `Proxy` subclass instance carries its attributes in the

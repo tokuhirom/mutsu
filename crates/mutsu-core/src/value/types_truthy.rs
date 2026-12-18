@@ -44,6 +44,10 @@ impl Value {
         {
             return true;
         }
+        // A Bool answers from its tag, without the general view (ADR-22594).
+        if let Some(b) = self.0.as_bool() {
+            return b;
+        }
         match self.view() {
             // A `VarRef` is a transient binder wrapper: it is as true as the
             // variable's value.

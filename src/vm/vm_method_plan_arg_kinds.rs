@@ -172,7 +172,7 @@ impl Interpreter {
             // reading differs from a plain one's has no key: a typed
             // container (its element type binds with it), an object hash, a
             // shaped array (`plan_aggregate_kind_ok`).
-            if matches!(arg.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+            if arg.is_array_view_value() || arg.is_hash_view_value() {
                 if !plan_aggregate_kind_ok(arg) {
                     return false;
                 }
