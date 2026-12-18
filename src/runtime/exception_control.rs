@@ -151,7 +151,7 @@ impl Interpreter {
         let backtrace = match target.view() {
             ValueView::Instance { attributes, .. } if method == "gist" => attributes
                 .as_map()
-                .get("backtrace")
+                .get(crate::sym!("backtrace"))
                 .map(Value::to_string_value)
                 .unwrap_or_default(),
             _ => String::new(),
@@ -330,7 +330,7 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = target.view() else {
             return None;
         };
-        let exc = attributes.as_map().get("exception").cloned()?;
+        let exc = attributes.as_map().get(crate::sym!("exception")).cloned()?;
         let msg = self.exception_message_or_died_with(&exc);
         let mut err = RuntimeError::new(msg);
         err.exception = Some(Box::new(exc));
@@ -359,7 +359,7 @@ impl Interpreter {
         else {
             return target.clone();
         };
-        if !restamp && attributes.as_map().contains_key("backtrace") {
+        if !restamp && attributes.as_map().contains_key(crate::sym!("backtrace")) {
             return target.clone();
         }
         let mut attrs = attributes.as_map().clone();

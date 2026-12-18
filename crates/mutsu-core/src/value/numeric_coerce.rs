@@ -83,7 +83,7 @@ pub fn to_float_value(val: &Value) -> Option<f64> {
             attributes,
             ..
         } if class_name == crate::sym!("Duration") => {
-            attributes.as_map().get("value").and_then(to_float_value)
+            attributes.as_map().get(crate::sym!("value")).and_then(to_float_value)
         }
         ValueView::Bool(b) => Some(if b { 1.0 } else { 0.0 }),
         ValueView::Str(s) => {
@@ -115,7 +115,7 @@ pub fn to_float_value(val: &Value) -> Option<f64> {
             attributes,
             ..
         } if class_name == crate::sym!("Instant") => {
-            attributes.as_map().get("value").and_then(to_float_value)
+            attributes.as_map().get(crate::sym!("value")).and_then(to_float_value)
         }
         ValueView::Instance { .. } if val.is_match_instance() => {
             val.match_str_value().as_ref().and_then(to_float_value)

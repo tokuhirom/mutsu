@@ -275,7 +275,7 @@ impl Interpreter {
                 let nl_out = match target.view() {
                     ValueView::Instance { attributes, .. } => attributes
                         .as_map()
-                        .get("nl-out")
+                        .get(crate::sym!("nl-out"))
                         .map(|v| v.to_string_value())
                         .unwrap_or_else(|| "\n".to_string()),
                     _ => "\n".to_string(),
@@ -494,7 +494,7 @@ fn user_io_handle_id(target: &Value) -> Option<u64> {
 /// (a Str or list of Str set via `$fh.nl-in = ...`), defaulting to `["\n"]`.
 fn user_io_line_separators(target: &Value) -> Vec<Vec<u8>> {
     let raw = match target.view() {
-        ValueView::Instance { attributes, .. } => attributes.as_map().get("nl-in").cloned(),
+        ValueView::Instance { attributes, .. } => attributes.as_map().get(crate::sym!("nl-in")).cloned(),
         _ => None,
     };
     let seps: Vec<Vec<u8>> = match raw.as_ref() {

@@ -530,7 +530,7 @@ pub(crate) fn set_shared_raku_language_version(lang_version: &str) {
         {
             // Most units compile under the revision already recorded: an
             // `EVAL` per call must not rebuild the attribute map (#22586).
-            if attributes.as_map().get("version") == Some(&new_version) {
+            if attributes.as_map().get(crate::sym!("version")) == Some(&new_version) {
                 continue;
             }
             let mut new_attrs = attributes.to_map();
@@ -613,7 +613,7 @@ mod tests {
             let crate::value::ValueView::Instance { attributes, .. } = perl.view() else {
                 panic!("make_perl_instance() did not return an Instance");
             };
-            let version = attributes.as_map().get("version").cloned().unwrap();
+            let version = attributes.as_map().get(crate::sym!("version")).cloned().unwrap();
             assert_eq!(
                 version.to_string_value(),
                 v,

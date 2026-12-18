@@ -2069,9 +2069,10 @@ impl crate::runtime::lexical_state::LexicalState {
     ///
     /// The index is keyed by the unqualified spelling
     /// ([`crate::qualified::unqualified_part`]: sigil, if any, plus the
-    /// segment after the last `::`), so this interns `name` to ask.
-    pub(crate) fn our_var_unqualified_exists(&self, name: &str) -> bool {
-        self.our_table().has_unqualified(Symbol::intern(name))
+    /// segment after the last `::`), so it is asked with `name`'s symbol.
+    // Cost: O(1) expected.
+    pub(crate) fn our_var_unqualified_exists_sym(&self, name: Symbol) -> bool {
+        self.our_table().has_unqualified(name)
     }
 }
 

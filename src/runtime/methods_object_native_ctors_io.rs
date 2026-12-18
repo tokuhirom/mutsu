@@ -90,12 +90,12 @@ impl Interpreter {
                     positional_path = Some(
                         attributes
                             .as_map()
-                            .get("path")
+                            .get(crate::sym!("path"))
                             .map(|v| v.to_string_value())
                             .unwrap_or_default(),
                     );
                     if cwd_attr.is_none() {
-                        cwd_attr = attributes.as_map().get("cwd").map(|v| v.to_string_value());
+                        cwd_attr = attributes.as_map().get(crate::sym!("cwd")).map(|v| v.to_string_value());
                     }
                 }
                 ValueView::Pair(_, _) => {}

@@ -419,7 +419,7 @@ impl Interpreter {
             }
             // A `Method` object (`.^methods`, `.^lookup`) records it as an attribute.
             ValueView::Instance { attributes, .. } => {
-                return attributes.as_map().get("yada").cloned();
+                return attributes.as_map().get(crate::sym!("yada")).cloned();
             }
             _ => return None,
         };

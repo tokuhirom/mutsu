@@ -2167,6 +2167,9 @@ pub struct ParamNameSyms {
     /// placeholder/pointy-block binding path, which has no `ParamDef`s to read
     /// `CompiledFunction::param_name_syms` from.
     pub params: Vec<Symbol>,
+    /// Interned `param_defs[i].storage_name()`, index-parallel to
+    /// [`SubData::param_defs`]: the general binder's baked parameter names.
+    pub param_defs: Vec<Symbol>,
     /// Every name this signature binds call-locally: [`Self::params`], each
     /// `param_defs[i].name`, and the names bound by sub-signatures
     /// (`|c(Str $x)`). The exit writeback probes env keys against this set.
@@ -2340,9 +2343,13 @@ impl SubData {
                     call_local.insert(Symbol::intern(&format!("&{bare}")));
                 }
             }
-            for pd in self.param_defs.iter() {
+            let param_def_syms: Vec<Symbol> = self
+                .param_defs
+                .iter()
+                .map(|pd| Symbol::intern(&pd.storage_name()))
+                .collect();
+            for (pd, &name_sym) in self.param_defs.iter().zip(&param_def_syms) {
                 if !pd.name.is_empty() {
-                    let name_sym = Symbol::intern(&pd.storage_name());
                     call_local.insert(name_sym);
                     // The parameter's own type-constraint metadata is
                     // call-local too: it must not be written back over a
@@ -2389,6 +2396,7 @@ impl SubData {
             };
             Arc::new(ParamNameSyms {
                 params,
+                param_defs: param_def_syms,
                 call_local,
                 light_bindable,
                 light_def_params,

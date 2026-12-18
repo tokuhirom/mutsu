@@ -2263,7 +2263,7 @@ impl Interpreter {
             ) if is_positional && class_name == crate::sym!("Backtrace") => {
                 let frames = attributes
                     .as_map()
-                    .get("frames")
+                    .get(crate::sym!("frames"))
                     .cloned()
                     .unwrap_or_else(|| Value::array(vec![]));
                 let idx_clone = index.clone();
@@ -2423,7 +2423,7 @@ impl Interpreter {
                     .to_string();
                 let base = attributes
                     .as_map()
-                    .get("address")
+                    .get(crate::sym!("address"))
                     .map(|v| crate::runtime::to_int(v) as usize)
                     .unwrap_or(0);
                 match self.native_carray_element(&elem, base, i as usize) {
@@ -3547,7 +3547,7 @@ impl Interpreter {
                 let len = if crate::runtime::utils::is_native_elems_class(class_name.as_str()) {
                     buf_len_or_zero(&attributes) as i64
                 } else if let Some(ValueView::Array(list, ..)) =
-                    attributes.as_map().get("list").map(Value::view)
+                    attributes.as_map().get(crate::sym!("list")).map(Value::view)
                 {
                     list.len() as i64
                 } else {

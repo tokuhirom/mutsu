@@ -1649,7 +1649,7 @@ impl Interpreter {
         // key, which belongs to whatever scope loaded the module. Checked
         // AFTER `unit_scope_lexical` so a compunit's file-scope `my` still
         // wins over a same-named package variable. See `vm_our_package_vars`.
-        if !routine_scoped && let Some(v) = self.our_package_container(name) {
+        if !routine_scoped && let Some(v) = self.our_package_container_for(name, Some(sym)) {
             return Some(v);
         }
         // The scalar twin of the redirect above. A scalar has no shared `Gc`
@@ -1922,7 +1922,13 @@ impl Interpreter {
     /// [`Self::set_env_with_main_alias`] minus the unit-scope redirect.
     // Cost: as `set_env_with_main_alias`.
     pub(super) fn set_env_routine_own(&mut self, name: &str, value: Value) {
-        self.set_env_with_main_alias_inner(name, None, value, false, true);
+        self.set_env_routine_own_for(name, None, value);
+    }
+
+    /// [`Self::set_env_routine_own`] for a caller that may already hold the
+    /// name's symbol.
+    pub(super) fn set_env_routine_own_for(&mut self, name: &str, sym: Option<Symbol>, value: Value) {
+        self.set_env_with_main_alias_inner(name, sym, value, false, true);
     }
 
     /// Like [`Self::set_env_with_main_alias`] but for a genuinely FRESH binding — an
@@ -2021,6 +2027,10 @@ impl Interpreter {
             "?CLASS" | "?ROLE" => return,
             _ => {}
         }
+        // Every probe below is keyed by the name's symbol: intern it once here
+        // rather than once per probe.
+        let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
+        let name_sym = Some(sym);
         // Write companion of the redirect in `get_env_with_main_alias`: the
         // compunit's own cell is this name's only home while one of its routines
         // is running, so the write must not land on the loading scope's env key.
@@ -2036,14 +2046,12 @@ impl Interpreter {
         // A fresh declaration or incoming cell installs a binding instead.
         if !fresh_binding
             && !value.is_container_ref()
-            && self.our_package_scalar_write(name, &value)
+            && self.our_package_scalar_write_for(name, name_sym, &value)
         {
             return;
         }
         // Write companion of the unmerged-package redirect (#13942).
-        if let Some(key) =
-            self.unmerged_package_var_key(name_sym.unwrap_or_else(|| Symbol::intern(name)))
-        {
+        if let Some(key) = self.unmerged_package_var_key(sym) {
             self.env_mut().insert_sym(key, value);
             return;
         }
@@ -2107,10 +2115,7 @@ impl Interpreter {
         // `^name` key has ever been created (the common program), which otherwise
         // costs a `format!` + an interning env probe on every mirrored local store.
         if crate::env::placeholder_var_possible() && !name.starts_with('^') {
-            let placeholder = match name_sym {
-                Some(sym) => crate::runtime::runtime_var_meta::placeholder_key_sym(sym),
-                None => crate::runtime::runtime_var_meta::placeholder_key_sym(Symbol::intern(name)),
-            };
+            let placeholder = crate::runtime::runtime_var_meta::placeholder_key_sym(sym);
             // `insert_sym` skips `env::note_env_key`, which is sound here (and
             // is what the `name_sym` branch above already does): the key is only
             // written after `contains_key_sym` found it, so its creator already
@@ -2139,7 +2144,7 @@ impl Interpreter {
             return;
         }
         if let Some(qualified) = main_qualified_name(name, name_sym)
-            && self.env().contains_key(qualified.as_str())
+            && self.env().contains_key_sym(qualified)
         {
             self.env_mut().insert(qualified.resolve(), value);
             return;
@@ -3328,7 +3333,7 @@ fn main_unqualified_name(name: &str) -> Option<String> {
 /// mirroring the `GetGlobal` bare-name read fallback so reads and writes
 /// resolve to the same canonical store.
 ///
-/// It runs on the container-read path: `our_package_var_key` walks up to
+/// It runs on the container-read path: `our_package_var_key_for` walks up to
 /// four candidate packages' `::` chains on EVERY `@`/`%` read once a
 /// program declares any `our` variable (#7571). Every question here is a
 /// memoized property of the two symbols, so a call allocates nothing and

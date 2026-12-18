@@ -107,7 +107,7 @@ impl Interpreter {
         for name in names {
             if loaded.iter().any(|cu| {
                 matches!(cu.view(), ValueView::Instance { attributes, .. }
-                    if attributes.as_map().get("short-name").is_some_and(|v| v.to_string_value() == *name))
+                    if attributes.as_map().get(crate::sym!("short-name")).is_some_and(|v| v.to_string_value() == *name))
             }) {
                 continue;
             }
@@ -137,7 +137,7 @@ pub(crate) fn best_candidate(candidates: &[Value]) -> Option<Value> {
     let version_of = |dist: &Value| -> Vec<crate::value::VersionPart> {
         let ver = match dist.view() {
             ValueView::Instance { attributes, .. } => {
-                attributes.as_map().get("meta").and_then(|meta| {
+                attributes.as_map().get(crate::sym!("meta")).and_then(|meta| {
                     meta.hash_get_str("ver")
                         .or_else(|| meta.hash_get_str("version"))
                 })
@@ -167,7 +167,7 @@ pub(crate) fn compunit_repo_id(prefix: &str, distribution: &Value, short_name: &
 /// implicit distribution per prefix, so its canonical prefix identifies it.
 fn resolved_dist_id(prefix: &str, distribution: &Value) -> String {
     if let ValueView::Instance { attributes, .. } = distribution.view()
-        && let Some(id) = attributes.as_map().get("dist-id")
+        && let Some(id) = attributes.as_map().get(crate::sym!("dist-id"))
     {
         return id.to_string_value();
     }
@@ -183,7 +183,7 @@ fn make_resolved_compunit(
 ) -> Value {
     let meta = match distribution.view() {
         ValueView::Instance { attributes, .. } if from_meta => {
-            attributes.as_map().get("meta").cloned()
+            attributes.as_map().get(crate::sym!("meta")).cloned()
         }
         _ => None,
     };

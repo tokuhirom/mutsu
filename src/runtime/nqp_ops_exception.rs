@@ -280,7 +280,7 @@ fn nqp_backtrace_strings(ex: &Value) -> Vec<Value> {
     let ValueView::Instance { attributes, .. } = raku_ex.view() else {
         return Vec::new();
     };
-    let Some(bt) = attributes.as_map().get("backtrace").cloned() else {
+    let Some(bt) = attributes.as_map().get(crate::sym!("backtrace")).cloned() else {
         return Vec::new();
     };
     let ValueView::Instance { attributes, .. } = bt.view() else {

@@ -74,7 +74,7 @@ impl Interpreter {
                     ..
                 } if class_name == crate::sym!("IO::Path") => attributes
                     .as_map()
-                    .get("path")
+                    .get(crate::sym!("path"))
                     .map(|v| v.to_string_value())
                     .unwrap_or_default(),
                 _ => path_val.to_string_value(),
@@ -184,7 +184,7 @@ impl Interpreter {
         if args.is_empty() && crate::runtime::handle_io::handle_id_from_value(target_val).is_none() {
             let attr = match target_val.view() {
                 ValueView::Instance { attributes, .. } => {
-                    attributes.as_map().get("nl-out").cloned()
+                    attributes.as_map().get(crate::sym!("nl-out")).cloned()
                 }
                 _ => None,
             };
@@ -263,7 +263,7 @@ impl Interpreter {
         // the default, `True`.
         if args.is_empty() && crate::runtime::handle_io::handle_id_from_value(target_val).is_none() {
             let attr = match target_val.view() {
-                ValueView::Instance { attributes, .. } => attributes.as_map().get("chomp").cloned(),
+                ValueView::Instance { attributes, .. } => attributes.as_map().get(crate::sym!("chomp")).cloned(),
                 _ => None,
             };
             return Ok(attr.unwrap_or(Value::TRUE));

@@ -978,28 +978,6 @@ impl Interpreter {
         )
     }
 
-    /// [`Interpreter::bind_function_args_values_with_argspec`] plus the
-    /// callee's pre-interned *placeholder* parameter names, index-parallel to
-    /// `params`.
-    ///
-    /// This is the `param_name_syms` treatment for the LEGACY binding path. A
-    /// pointy block (`-> $a { }`) and a placeholder block (`$^a`) arrive here
-    /// with an empty `param_defs` and their names only as `String`s, so every
-    /// one of them was interned afresh on every call — the largest
-    /// `Symbol::intern` bucket in #8302's closure-call profile.
-    /// `SubData::param_name_syms` holds the interned twin, built once per code
-    /// object.
-    pub(crate) fn bind_function_args_values_with_legacy_syms(
-        &mut self,
-        param_defs: &[ParamDef],
-        params: &[String],
-        params_syms: &[Symbol],
-        args: &[Value],
-        usage: CalleeArgsUsage,
-    ) -> Result<Vec<(String, String)>, RuntimeError> {
-        self.bind_function_args_values_with_syms(param_defs, params, args, usage, &[], params_syms)
-    }
-
     /// [`Interpreter::bind_function_args_values_with_argspec`] plus the callee's
     /// **pre-interned parameter names**.
     ///
@@ -1068,7 +1046,9 @@ impl Interpreter {
     }
 
     /// Bind a method's explicit parameters while keeping its implicit
-    /// invocant under the plain `self` binding. An ordinary parameter spelled
+    /// invocant under the plain `self` binding. `param_name_syms` holds the
+    /// interned storage names of `param_defs` (index-parallel, or empty; see
+    /// [`Self::bind_function_args_values_with_syms`]). An ordinary parameter spelled
     /// `$self` is a separate lexical in a method and therefore uses the
     /// reserved [`crate::env::LEX_SELF`] key.
     ///
@@ -1079,6 +1059,7 @@ impl Interpreter {
         param_defs: &[ParamDef],
         params: &[String],
         args: &[Value],
+        param_name_syms: &[Symbol],
         skip_constraint_recheck: bool,
     ) -> Result<Vec<(String, String)>, RuntimeError> {
         self.bind_function_args_values_inner(
@@ -1088,7 +1069,7 @@ impl Interpreter {
             FunctionBindingOptions {
                 reads_args_array: None,
                 reads_args_hash: None,
-                param_name_syms: &[],
+                param_name_syms,
                 params_syms: &[],
                 bind_self_lexical: true,
                 is_block: false,
@@ -1786,8 +1767,8 @@ impl Interpreter {
                         if pd.sigilless {
                             self.lexicals.sigilless_alias_seen = true;
                             self.env
-                                .insert_sym_noting(sigilless_readonly_key(&storage_name), Value::TRUE);
-                            self.env.remove_sym(sigilless_alias_key(&storage_name));
+                                .insert_sym_noting(crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(pd_name_sym()), Value::TRUE);
+                            self.env.remove_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()));
                             self.bind_param_value_sym(
                                 binding_name,
                                 pd_name_sym(),
@@ -1993,8 +1974,8 @@ impl Interpreter {
                     if !pd.name.is_empty() {
                         self.lexicals.sigilless_alias_seen = true;
                         self.env
-                            .insert_sym_noting(sigilless_readonly_key(&storage_name), Value::TRUE);
-                        self.env.remove_sym(sigilless_alias_key(&storage_name));
+                            .insert_sym_noting(crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(pd_name_sym()), Value::TRUE);
+                        self.env.remove_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()));
                         self.bind_param_value_sym(
                             binding_name,
                             pd_name_sym(),
@@ -3764,7 +3745,7 @@ impl Interpreter {
                             // resolve through the `is rw` parameter to the
                             // caller's variable.
                             if !source_names_other_param {
-                                let alias_key = sigilless_alias_key(&storage_name);
+                                let alias_key = crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym());
                                 self.env
                                     .insert_sym_noting(alias_key, Value::str(source_name));
                                 self.lexicals.sigilless_alias_seen = true;
@@ -4041,9 +4022,9 @@ impl Interpreter {
                         // parameter of every call.
                         if self.lexicals.sigilless_alias_seen {
                             self.env
-                                .remove_sym(crate::runtime::sigilless_alias_key(&storage_name));
+                                .remove_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()));
                             self.env
-                                .remove_sym(crate::runtime::sigilless_readonly_key(&storage_name));
+                                .remove_sym(crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(pd_name_sym()));
                         }
                         // An itemized holder (`$(1,2)` read from a `$`-variable
                         // or an Array element) copies its Positional, not the
@@ -4098,7 +4079,7 @@ impl Interpreter {
                     // above already.
                     if !pd.sigilless && self.lexicals.sigilless_alias_seen {
                         self.env
-                            .remove_sym(crate::runtime::sigilless_readonly_key(&storage_name));
+                            .remove_sym(crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(pd_name_sym()));
                     }
                     if pd.sigilless {
                         // Every arm below writes at least one of the two
@@ -4106,8 +4087,8 @@ impl Interpreter {
                         // `is copy` binding skip removing them when none can
                         // exist (see there).
                         self.lexicals.sigilless_alias_seen = true;
-                        let alias_key = sigilless_alias_key(&storage_name);
-                        let readonly_key = sigilless_readonly_key(&storage_name);
+                        let alias_key = crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym());
+                        let readonly_key = crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(pd_name_sym());
                         if implicit_raw_veto || raw_readonly_source {
                             // A type object or sigilless-readonly source is a
                             // value, not a writable source for a raw parameter.
@@ -4458,7 +4439,7 @@ impl Interpreter {
                             // a later `:=` from it binds that container. An
                             // alias to the caller's name would send it to a
                             // by-name lookup that this frame cannot answer.
-                            self.env.remove_sym(sigilless_alias_key(&storage_name));
+                            self.env.remove_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()));
                             // A sigilless parameter bound here is writable:
                             // the arms above may have marked it read-only for
                             // want of an env entry under the caller's name,
@@ -4466,7 +4447,7 @@ impl Interpreter {
                             // a read-only value (#19897).
                             if pd.sigilless {
                                 self.env.insert_sym_noting(
-                                    crate::runtime::sigilless_readonly_key(&storage_name),
+                                    crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(pd_name_sym()),
                                     Value::FALSE,
                                 );
                             }
@@ -4892,8 +4873,14 @@ impl Interpreter {
                 // same-named immutable binding (`my @names is List` in a
                 // module or role body) made `sub EXPORT(*@names) { @names ||=
                 // ... }` silently unassignable. Journaled, so the frame's exit
-                // restores the outer mark.
-                self.lexicals.unmark_readonly(&pd.name);
+                // restores the outer mark. A sigilled `@`/`%` name is its own
+                // storage name, so the callee's baked symbol is the key.
+                match baked_param_name_sym(baked_name_syms, param_idx, pd) {
+                    Some(sym) if !pd.declares_self_lexical() => {
+                        self.lexicals.unmark_readonly_sym(sym)
+                    }
+                    _ => self.lexicals.unmark_readonly(&pd.name),
+                }
             }
         }
         // Rakudo's container-descriptor `.name` for `@`/`%` parameters
@@ -4904,7 +4891,7 @@ impl Interpreter {
         // Text::CSV's `method CSV` gates its whole out/headers defaulting on
         // `@kh.VAR.name ne "element"` (its rakudo#2483 workaround). The name
         // lives on the container, so the `.VAR` reflector reads it there.
-        for pd in param_defs {
+        for (param_idx, pd) in param_defs.iter().enumerate() {
             if !(pd.name.starts_with('@') || pd.name.starts_with('%'))
                 || pd.name[1..].starts_with(['!', '.'])
             {
@@ -4922,7 +4909,13 @@ impl Interpreter {
                         })
                 })
                 .flatten();
-            if let Some(bound) = self.env.get_mut(&pd.name) {
+            // A sigilled `@`/`%` name is its own storage name, so the callee's
+            // baked symbol is the env key.
+            let name_sym = match baked_param_name_sym(baked_name_syms, param_idx, pd) {
+                Some(sym) if !pd.sigilless => sym,
+                _ => Symbol::intern(&pd.name),
+            };
+            if let Some(bound) = self.env.get_mut_sym(name_sym) {
                 bound.name_attribute_container(source.as_deref());
             }
         }

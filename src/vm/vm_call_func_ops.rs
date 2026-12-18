@@ -2226,8 +2226,10 @@ impl Interpreter {
             return Ok(());
         }
         let own_private_attr = if name.starts_with('!')
-            && self.find_local_slot(code, &name).is_none()
-            && self.find_local_slot(code, &format!("&{name}")).is_none()
+            && code.local_slots_of(name_sym).is_empty()
+            && code
+                .local_slots_of(crate::runtime::dispatch_key::amp_sym(name_sym))
+                .is_empty()
         {
             self.self_private_code_attr(&name).filter(|v| !v.is_nil())
         } else {
@@ -2259,8 +2261,10 @@ impl Interpreter {
         // a body therefore answered "Unknown function: cb" while `&cb.defined`
         // worked, because only the env was consulted.
         if target.is_nil()
-            && let Some(slot) = self.find_local_slot(code, &format!("&{name}"))
-            && let Some(val) = self.locals.get(slot)
+            && let Some(&slot) = code
+                .local_slots_of(crate::runtime::dispatch_key::amp_sym(name_sym))
+                .first()
+            && let Some(val) = self.locals.get(slot as usize)
             && !val.is_nil()
         {
             // Read through a shared cell (ADR-0055 §7.3) before dispatch.

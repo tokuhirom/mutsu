@@ -1579,16 +1579,16 @@ impl Interpreter {
                         None => self.lexicals.unmark_readonly(name),
                     }
                 } else {
-                    let bare = name.trim_start_matches(['$', '@', '%']);
                     // A scalar local is already stored sigil-less, so the strip
                     // is a no-op and the slot's pre-interned symbol IS the bare
                     // name's (equal strings intern to equal symbols) — the
                     // common case, and the one that runs per declaration (#7736).
+                    // An `@`/`%` slot's bare symbol is memoized per symbol.
                     match sym {
-                        Some(sym) if bare.len() == name.len() => {
-                            self.lexicals.unmark_readonly_sym(sym)
-                        }
-                        _ => self.lexicals.unmark_readonly(bare),
+                        Some(sym) => self.lexicals.unmark_readonly_sym(sigilless_sym(sym)),
+                        None => self
+                            .lexicals
+                            .unmark_readonly(name.trim_start_matches(['$', '@', '%'])),
                     }
                 }
             }
@@ -1725,8 +1725,8 @@ impl Interpreter {
             let local = code.locals[idx].as_str();
             let bare = local.trim_start_matches(['$', '@', '%', '&']);
             let bare_sym = match code.locals_sym.get(idx) {
-                Some(&sym) if bare.len() == local.len() => sym,
-                _ => Symbol::intern(bare),
+                Some(&sym) => sigilless_or_code_sym(sym),
+                None => Symbol::intern(bare),
             };
             self.lexicals.mark_readonly_sym_with(bare_sym, kind);
             record_on_own_binding(self, bare, kind);
@@ -4069,9 +4069,9 @@ impl Interpreter {
         {
             // A variable the running routine declares itself is its own
             // binding: never the compunit's same-named variable (#19887).
-            self.set_env_routine_own(name, val.clone());
+            self.set_env_routine_own_for(name, code.locals_sym.get(idx).copied(), val.clone());
         } else {
-            self.set_env_with_main_alias(name, val.clone());
+            self.set_env_with_main_alias_sym(name, code.locals_sym.get(idx).copied(), val.clone());
         }
         if let Some(symbol) = Self::term_symbol_from_name(name) {
             // A sigilless `my \term:<x>` (stored `\term:<x>`) makes `x` a term,
@@ -4734,4 +4734,23 @@ pub(super) fn builtin_value_type_exact_named(tc: &str, value: &Value) -> bool {
         "Bool" => value.as_bool().is_some(),
         _ => false,
     }
+}
+
+/// `sym` with its leading `$`/`@`/`%` sigils removed (`@a` -> `a`, `a` ->
+/// `a`), memoized per symbol: the bare key a declaration's readonly mark is
+/// cleared under.
+// Cost: O(1) on a hit (one atomic load); one intern once per symbol.
+fn sigilless_sym(sym: Symbol) -> Symbol {
+    static BARE: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
+    BARE.get(sym, |text| Symbol::intern(text.trim_start_matches(['$', '@', '%'])))
+}
+
+/// [`sigilless_sym`] that strips `&` too: the bare key a bind's readonly mark
+/// is set under.
+// Cost: O(1) on a hit (one atomic load); one intern once per symbol.
+fn sigilless_or_code_sym(sym: Symbol) -> Symbol {
+    static BARE: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
+    BARE.get(sym, |text| {
+        Symbol::intern(text.trim_start_matches(['$', '@', '%', '&']))
+    })
 }

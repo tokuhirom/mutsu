@@ -380,12 +380,12 @@ impl Value {
                     return super::signature_eqv::signatures_eqv(&a, &b);
                 }
                 let raku_a = if let ValueView::Instance { attributes, .. } = self.view() {
-                    attributes.as_map().get("raku").map(|v| v.to_string_value())
+                    attributes.as_map().get(crate::sym!("raku")).map(|v| v.to_string_value())
                 } else {
                     None
                 };
                 let raku_b = if let ValueView::Instance { attributes, .. } = other.view() {
-                    attributes.as_map().get("raku").map(|v| v.to_string_value())
+                    attributes.as_map().get(crate::sym!("raku")).map(|v| v.to_string_value())
                 } else {
                     None
                 };
@@ -490,14 +490,14 @@ impl Value {
                 },
             ) if cn_a == crate::sym!("StrDistance") && cn_b == crate::sym!("StrDistance") => {
                 let before_eq = match (
-                    a_attrs.as_map().get("before"),
-                    b_attrs.as_map().get("before"),
+                    a_attrs.as_map().get(crate::sym!("before")),
+                    b_attrs.as_map().get(crate::sym!("before")),
                 ) {
                     (Some(a), Some(b)) => a.eqv_inner(b, seen),
                     (None, None) => true,
                     _ => false,
                 };
-                let after_eq = match (a_attrs.as_map().get("after"), b_attrs.as_map().get("after"))
+                let after_eq = match (a_attrs.as_map().get(crate::sym!("after")), b_attrs.as_map().get(crate::sym!("after")))
                 {
                     (Some(a), Some(b)) => a.eqv_inner(b, seen),
                     (None, None) => true,
@@ -573,12 +573,12 @@ impl Value {
             ) if a_class == crate::sym!("Duration") && b_class == crate::sym!("Duration") => {
                 let a_seconds = a_attrs
                     .as_map()
-                    .get("value")
+                    .get(crate::sym!("value"))
                     .map(Value::to_f64)
                     .unwrap_or(0.0);
                 let b_seconds = b_attrs
                     .as_map()
-                    .get("value")
+                    .get(crate::sym!("value"))
                     .map(Value::to_f64)
                     .unwrap_or(0.0);
                 a_seconds == b_seconds
@@ -600,12 +600,12 @@ impl Value {
             ) if a_class == crate::sym!("Instant") && b_class == crate::sym!("Instant") => {
                 let a_seconds = a_attrs
                     .as_map()
-                    .get("value")
+                    .get(crate::sym!("value"))
                     .map(Value::to_f64)
                     .unwrap_or(0.0);
                 let b_seconds = b_attrs
                     .as_map()
-                    .get("value")
+                    .get(crate::sym!("value"))
                     .map(Value::to_f64)
                     .unwrap_or(0.0);
                 a_seconds == b_seconds

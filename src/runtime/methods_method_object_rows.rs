@@ -38,7 +38,7 @@ impl Interpreter {
             && args.is_empty()
             && matches!(class_name.as_str(), "Method" | "Submethod")
         {
-            let (items, _) = attributes.as_map().get("candidates").cloned()?.into_array()?;
+            let (items, _) = attributes.as_map().get(crate::sym!("candidates")).cloned()?.into_array()?;
             return Some(Ok(Value::array(items.to_vec())));
         }
         if op == CodeOp::Assuming
@@ -46,7 +46,7 @@ impl Interpreter {
                 class_name.as_str(),
                 "Method" | "Submethod" | "Regex"
             )
-            && let Some(callable) = attributes.as_map().get("__mutsu_method_callable")
+            && let Some(callable) = attributes.as_map().get(crate::sym!("__mutsu_method_callable"))
             && let Some(result) = self.dispatch_callable_method(callable, op.name(), &args)
         {
             // The primed callable keeps the method's signature (minus what
@@ -83,12 +83,12 @@ impl Interpreter {
             && matches!(class_name.as_str(), "Method" | "Submethod")
             && attributes
                 .as_map()
-                .get("is_dispatcher")
+                .get(crate::sym!("is_dispatcher"))
                 .is_some_and(|value| value.truthy())
         {
             let candidates = attributes
                 .as_map()
-                .get("candidates")
+                .get(crate::sym!("candidates"))
                 .cloned()
                 .and_then(Value::into_array)
                 .map(|(items, _)| {
@@ -99,7 +99,7 @@ impl Interpreter {
                             else {
                                 return None;
                             };
-                            attributes.as_map().get("__mutsu_method_callable").cloned()
+                            attributes.as_map().get(crate::sym!("__mutsu_method_callable")).cloned()
                         })
                         .collect::<Vec<_>>()
                 })

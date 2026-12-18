@@ -41,7 +41,7 @@ pub(crate) struct OurVarTable {
     /// The UNQUALIFIED spelling (`@words`, `$x`) of every key ever stored in
     /// `vars` — the sigil plus the segment after the last `::`.
     ///
-    /// `our_package_var_key` reconstructs a package-qualified candidate for a
+    /// `our_package_var_key_for` reconstructs a package-qualified candidate for a
     /// bare name by walking up to four candidate packages' `::` chains, one
     /// `format!` + store probe per step, on EVERY `@`/`%` container read once a
     /// program declares any `our` variable at all. Every candidate it builds

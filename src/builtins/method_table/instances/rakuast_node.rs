@@ -240,7 +240,7 @@ fn origin_position(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
     let ValueView::Instance { attributes, .. } = target.view() else {
         return None;
     };
-    attributes.as_map().get("from").cloned().map(Ok)
+    attributes.as_map().get(crate::sym!("from")).cloned().map(Ok)
 }
 
 /// `compile-time-value` of a `RakuAST::Method` declared in a package of the
@@ -711,14 +711,14 @@ fn origin_end(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeEr
     let ValueView::Instance { attributes, .. } = target.view() else {
         return None;
     };
-    attributes.as_map().get("to").cloned().map(Ok)
+    attributes.as_map().get(crate::sym!("to")).cloned().map(Ok)
 }
 
 /// `Origin.source`: the unit source an origin's positions index.
 // Cost: O(1).
 fn origin_source(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if let ValueView::Instance { attributes, .. } = target.view()
-        && let Some(source) = attributes.as_map().get("source")
+        && let Some(source) = attributes.as_map().get(crate::sym!("source"))
     {
         return Some(Ok(source.clone()));
     }

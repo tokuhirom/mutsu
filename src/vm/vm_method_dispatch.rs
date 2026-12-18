@@ -316,7 +316,7 @@ impl Interpreter {
         // Role param bindings (see `install_method_role_bindings`).
         self.install_method_role_bindings(
             receiver_class_name,
-            owner_class,
+            owner_sym,
             method_name,
             method_def,
         );
@@ -523,9 +523,12 @@ impl Interpreter {
         // Without an explicit invocant parameter (the common case) the
         // signature is bound as declared: borrow it instead of cloning every
         // parameter name and `ParamDef` on each call.
-        let (bind_params, bind_param_defs): (
+        // The interned names of the bound slices (index-parallel to them), or
+        // empty for a filtered copy, which the binder then interns lazily.
+        let (bind_params, bind_param_defs, bind_param_def_syms): (
             std::borrow::Cow<'_, [String]>,
             std::borrow::Cow<'_, [crate::ast::ParamDef]>,
+            &[crate::symbol::Symbol],
         ) = if skipped_invocant {
             let is_invocant = |idx: usize| {
                 method_def
@@ -547,6 +550,7 @@ impl Interpreter {
                     std::borrow::Cow::Borrowed(
                         &method_def.param_defs[lead..method_def.params.len()],
                     ),
+                    &method_def.param_def_name_syms()[lead..method_def.params.len()],
                 )
             } else {
                 let params: Vec<String> = method_def
@@ -560,15 +564,14 @@ impl Interpreter {
                     .filter(|idx| !is_invocant(*idx))
                     .filter_map(|idx| method_def.param_defs.get(idx).cloned())
                     .collect();
-                (params.into(), defs.into())
+                (params.into(), defs.into(), &[])
             }
         } else {
+            let bound = method_def.params.len().min(method_def.param_defs.len());
             (
                 std::borrow::Cow::Borrowed(&method_def.params[..]),
-                std::borrow::Cow::Borrowed(
-                    &method_def.param_defs
-                        [..method_def.params.len().min(method_def.param_defs.len())],
-                ),
+                std::borrow::Cow::Borrowed(&method_def.param_defs[..bound]),
+                &method_def.param_def_name_syms()[..bound],
             )
         };
 
@@ -709,6 +712,7 @@ impl Interpreter {
                 &bind_param_defs,
                 &bind_params,
                 &args,
+                bind_param_def_syms,
                 skip_constraint_recheck
             )
         ) {
@@ -759,9 +763,15 @@ impl Interpreter {
             }
         }
         // The fixed names are the frame record's, not env keys (ADR-14843).
+        // Tested on the chunk's pre-interned symbol, not by interning each
+        // name per call.
         for (i, local_name) in cc.locals.iter().enumerate() {
-            if matches!(local_name.as_str(), "self" | "?CLASS" | "?ROLE")
-                && let Some(val) = self.frame_fixture_value(Symbol::intern(local_name))
+            let fixture = match cc.locals_sym.get(i) {
+                Some(&sym) => sym.is_frame_fixture().then_some(sym),
+                None => is_fixed_frame_name(local_name).then(|| Symbol::intern(local_name)),
+            };
+            if let Some(sym) = fixture
+                && let Some(val) = self.frame_fixture_value(sym)
             {
                 self.locals[i] = val;
             }
@@ -1641,7 +1651,7 @@ impl Interpreter {
         let role_binding_names: std::sync::Arc<[String]> = if has_role_bindings {
             match self.install_observed_method_role_bindings(
                 receiver_class_name,
-                owner_class,
+                owner_sym,
                 method_name,
                 method_def,
                 cc,
@@ -2391,7 +2401,10 @@ impl Interpreter {
         let has_defaults = self
             .types
             .attr_default_classes(owner_class, receiver_class_name);
-        if let Some(cell) = &attrs_cell {
+        // The receiver's symbol is needed only when a class has defaults.
+        if let Some(cell) = &attrs_cell
+            && (has_defaults.0 || has_defaults.1)
+        {
             self.register_method_attr_var_defaults(
                 owner_sym,
                 Symbol::intern(receiver_class_name),

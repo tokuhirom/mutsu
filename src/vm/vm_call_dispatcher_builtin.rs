@@ -90,7 +90,7 @@ impl Interpreter {
         name_sym: Symbol,
         amp_sym: Symbol,
     ) -> bool {
-        !code.local_slots_named(amp_sym.as_str()).is_empty()
+        !code.local_slots_of(amp_sym).is_empty()
             || self.env().get_sym(amp_sym).is_some()
             || self.has_declared_function_cached_sym(name, name_sym)
             || self.has_multi_candidates_cached_sym(name_sym)

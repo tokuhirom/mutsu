@@ -97,7 +97,7 @@ fn name(target: &Value, _args: &[Value]) -> Answer {
 /// call finds no method.
 // Cost: O(1).
 fn deprecated(target: &Value, _args: &[Value]) -> Answer {
-    with_meta(target, |meta| meta.as_map().get("DEPRECATED").cloned())?.map(Ok)
+    with_meta(target, |meta| meta.as_map().get(crate::sym!("DEPRECATED")).cloned())?.map(Ok)
 }
 
 /// `Attribute.type`: the declared type constraint, `Mu` when there is none.
@@ -122,7 +122,7 @@ fn rw(target: &Value, _args: &[Value]) -> Answer {
 // Cost: O(1).
 fn readonly(target: &Value, _args: &[Value]) -> Answer {
     with_meta(target, |meta| {
-        let is_rw = meta.as_map().get("is_rw").is_some_and(|v| v.truthy());
+        let is_rw = meta.as_map().get(crate::sym!("is_rw")).is_some_and(|v| v.truthy());
         Ok(Value::truth(!is_rw))
     })
 }
@@ -140,7 +140,7 @@ fn package(target: &Value, _args: &[Value]) -> Answer {
     with_meta(target, |meta| {
         // `Attribute.new(:package(Foo))` records the type object itself: hand it
         // back as is (its string form is the coercion-looking `(Foo)`).
-        if let Some(owner) = meta.as_map().get("__mutsu_attr_owner")
+        if let Some(owner) = meta.as_map().get(crate::sym!("__mutsu_attr_owner"))
             && matches!(owner.view(), ValueView::Package(_))
         {
             return Ok(owner.clone());
@@ -168,7 +168,7 @@ fn gist(target: &Value, _args: &[Value]) -> Answer {
     with_meta(target, |meta| {
         let type_name = meta
             .as_map()
-            .get("type")
+            .get(crate::sym!("type"))
             .map(|v| match v.view() {
                 ValueView::Package(name) => name.resolve(),
                 _ => v.to_string_value(),
@@ -245,7 +245,7 @@ fn auto_viv_container(
                 i.seed_attr_value(&owner, &bare, sigil_char, &constraints)
             }
             _ => {
-                let default = match meta.as_map().get("type").map(Value::view) {
+                let default = match meta.as_map().get(crate::sym!("type")).map(Value::view) {
                     Some(ValueView::Package(name)) if name != crate::sym!("Mu") => {
                         Value::package(name)
                     }
@@ -263,7 +263,7 @@ fn auto_viv_container(
                     .unwrap_or_default()
                     .trim_start_matches(['$', '@', '%', '&', '!', '.'])
                     .to_string();
-                let of = match meta.as_map().get("type").map(Value::view) {
+                let of = match meta.as_map().get(crate::sym!("type")).map(Value::view) {
                     Some(ValueView::Package(name)) if !crate::sym_in!(name, "Mu" | "Any") => {
                         Some(name.as_str().to_string())
                     }

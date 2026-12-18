@@ -166,7 +166,7 @@ pub(crate) fn keep_formatter(
     result: Value,
     original_attrs: &crate::gc::Gc<crate::value::InstanceAttrs>,
 ) -> Value {
-    temporal::with_formatter(result, original_attrs.as_map().get("formatter").cloned())
+    temporal::with_formatter(result, original_attrs.as_map().get(crate::sym!("formatter")).cloned())
 }
 
 pub(crate) fn rebless_datetime_result(
@@ -198,7 +198,7 @@ pub(crate) fn rebless_datetime_result(
     }
     let mut merged_map = (merged).to_map();
     // The result decides the formatter: `.clone(:formatter(Callable))` resets it.
-    if !attributes.as_map().contains_key("formatter") {
+    if !attributes.as_map().contains_key(crate::sym!("formatter")) {
         merged_map.remove("formatter");
     }
     Value::instance_parts(

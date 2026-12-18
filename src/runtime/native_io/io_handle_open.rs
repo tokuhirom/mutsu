@@ -104,7 +104,7 @@ impl Interpreter {
                     ..
                 } if class_name == crate::sym!("IO::Path") => attributes
                     .as_map()
-                    .get("path")
+                    .get(crate::sym!("path"))
                     .map(|p| p.to_string_value())
                     .unwrap_or_default(),
                 _ => v.to_string_value(),
@@ -118,7 +118,7 @@ impl Interpreter {
                 attributes,
                 ..
             } if class_name == crate::sym!("IO::Path") => {
-                attributes.as_map().get("cwd").map(|c| c.to_string_value())
+                attributes.as_map().get(crate::sym!("cwd")).map(|c| c.to_string_value())
             }
             _ => None,
         });

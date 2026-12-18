@@ -123,7 +123,7 @@ fn render(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
             // wrapped exception.
             if let Some(answer) = crate::builtins::method_table::failure::answer(target, method) {
                 Some(answer)
-            } else if let Some(ex) = attributes.as_map().get("exception") {
+            } else if let Some(ex) = attributes.as_map().get(crate::sym!("exception")) {
                 Some(Err(RuntimeError::from_exception_value(ex.clone())))
             } else {
                 Some(Err(RuntimeError::new("Failed")))
@@ -137,12 +137,12 @@ fn render(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
             if method == "gist" {
                 let file = attributes
                     .as_map()
-                    .get("file")
+                    .get(crate::sym!("file"))
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
                 let line = attributes
                     .as_map()
-                    .get("line")
+                    .get(crate::sym!("line"))
                     .map(|v| v.to_string_value())
                     .unwrap_or_else(|| "0".to_string());
                 Some(Ok(Value::str(format!("{} at line {}", file, line))))
@@ -150,12 +150,12 @@ fn render(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
                 // .raku: CallFrame.new(...)
                 let file = attributes
                     .as_map()
-                    .get("file")
+                    .get(crate::sym!("file"))
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
                 let line = attributes
                     .as_map()
-                    .get("line")
+                    .get(crate::sym!("line"))
                     .map(|v| v.to_string_value())
                     .unwrap_or_else(|| "0".to_string());
                 Some(Ok(Value::str(format!(
@@ -186,7 +186,7 @@ fn render(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
             ..
         } if is_stash_class_name(class_name.as_str()) && (method == "gist" || method == "Str") => {
             // Stash.gist and Stash.Str return the package name
-            if let Some(ValueView::Str(name)) = attributes.as_map().get("name").map(Value::view) {
+            if let Some(ValueView::Str(name)) = attributes.as_map().get(crate::sym!("name")).map(Value::view) {
                 Some(Ok(Value::str(name.to_string())))
             } else {
                 Some(Ok(Value::str(String::new())))

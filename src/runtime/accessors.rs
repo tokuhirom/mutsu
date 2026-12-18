@@ -177,7 +177,7 @@ impl Interpreter {
             // explosion and sinking all ask it): `.so`/`.Bool`/`.handled = True`
             // record it by instance id, which the `handled` attribute alone misses.
             if !v.is_failure_handled()
-                && let Some(ex) = attributes.as_map().get("exception").cloned()
+                && let Some(ex) = attributes.as_map().get(crate::sym!("exception")).cloned()
             {
                 let ex = Self::as_exception_value(ex);
                 let mut err = RuntimeError::new(ex.to_string_value());
@@ -210,14 +210,14 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = exception.view() else {
             return None;
         };
-        let bt = attributes.as_map().get("backtrace").cloned()?;
+        let bt = attributes.as_map().get(crate::sym!("backtrace")).cloned()?;
         let ValueView::Instance {
             attributes: bta, ..
         } = bt.view()
         else {
             return None;
         };
-        let text = bta.as_map().get("text").map(|v| v.to_string_value())?;
+        let text = bta.as_map().get(crate::sym!("text")).map(|v| v.to_string_value())?;
         (!text.is_empty()).then_some(text)
     }
 
@@ -254,7 +254,7 @@ impl Interpreter {
         if !include_handled && value.is_failure_handled() {
             return None;
         }
-        if let Some(exception) = attributes.as_map().get("exception") {
+        if let Some(exception) = attributes.as_map().get(crate::sym!("exception")) {
             return Some(failure_value_to_error(
                 exception,
                 attributes.as_map().get(Self::FAILURE_ORIGIN_BACKTRACE_ATTR),
@@ -310,7 +310,7 @@ impl Interpreter {
             ..
         } = value.view()
             && crate::value::failure_class::is_failure_class(class_name)
-            && let Some(ex) = attributes.as_map().get("exception")
+            && let Some(ex) = attributes.as_map().get(crate::sym!("exception"))
         {
             return failure_value_to_error(
                 ex,
@@ -849,7 +849,7 @@ fn failure_value_to_error(exception: &Value, origin: Option<&Value>) -> RuntimeE
     let message = if let ValueView::Instance { attributes, .. } = exception.view() {
         attributes
             .as_map()
-            .get("message")
+            .get(crate::sym!("message"))
             .map(|v| v.to_string_value())
             .unwrap_or_else(|| "Died".to_string())
     } else {
@@ -876,7 +876,7 @@ pub(crate) fn attach_failure_origin_on_throw(
     let text = if let ValueView::Instance { attributes, .. } = origin.view() {
         attributes
             .as_map()
-            .get("text")
+            .get(crate::sym!("text"))
             .map(Value::to_string_value)
             .unwrap_or_default()
     } else {

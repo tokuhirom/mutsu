@@ -261,7 +261,7 @@ impl crate::Interpreter {
                 shared_len,
             )?
         {
-            let items_value = attributes.as_map().get("items").cloned();
+            let items_value = attributes.as_map().get(crate::sym!("items")).cloned();
             if let Some(items_value) = items_value
                 && Self::nqp_with_elems_mut("push-all", &items_value, |elems| {
                     elems.extend(tail);

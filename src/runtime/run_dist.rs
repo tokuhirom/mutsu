@@ -110,7 +110,7 @@ impl Interpreter {
     fn build_resources_from_dist(&self, dist: &Value) -> Value {
         let meta = match dist.view() {
             ValueView::Instance { attributes, .. } => {
-                attributes.as_map().get("meta").cloned().unwrap_or(Value::NIL)
+                attributes.as_map().get(crate::sym!("meta")).cloned().unwrap_or(Value::NIL)
             }
             _ => Value::NIL,
         };

@@ -57,7 +57,7 @@ fn adhoc_slurpy_unwrap_failure(v: &Value) -> Value {
         ..
     } = v.view()
         && crate::value::failure_class::is_failure_class(class_name)
-        && let Some(ex) = attributes.as_map().get("exception")
+        && let Some(ex) = attributes.as_map().get(crate::sym!("exception"))
     {
         return ex.clone();
     }

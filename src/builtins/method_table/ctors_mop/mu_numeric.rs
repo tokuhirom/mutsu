@@ -167,7 +167,7 @@ fn numeric(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
             attributes,
             ..
         } if is_stash_class_name(class_name.as_str()) => {
-            match attributes.as_map().get("symbols").map(Value::view) {
+            match attributes.as_map().get(crate::sym!("symbols")).map(Value::view) {
                 Some(ValueView::Hash(map)) => Value::int(map.len() as i64),
                 _ => Value::int(0),
             }

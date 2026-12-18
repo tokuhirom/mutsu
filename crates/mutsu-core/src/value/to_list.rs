@@ -142,7 +142,7 @@ pub fn value_to_list(val: &Value) -> Vec<Value> {
             // `symbols` representation; their frame metadata remains hidden.
             if crate::value::types::is_stash_class_name(class_name.as_str()) {
                 if let Some(ValueView::Hash(symbols)) =
-                    attributes.as_map().get("symbols").map(Value::view)
+                    attributes.as_map().get(crate::sym!("symbols")).map(Value::view)
                 {
                     return symbols
                         .iter()
@@ -161,7 +161,7 @@ pub fn value_to_list(val: &Value) -> Vec<Value> {
             // Backtrace is Positional: list context yields its frames
             // (`$!.backtrace.any`, `$bt>>.file`, `for $e.backtrace {...}`).
             if class_name.as_str() == "Backtrace"
-                && let Some(frames) = attributes.as_map().get("frames")
+                && let Some(frames) = attributes.as_map().get(crate::sym!("frames"))
             {
                 return value_to_list(frames);
             }
@@ -229,7 +229,7 @@ pub fn stash_symbol_entries(value: &Value) -> Vec<(Value, Value)> {
     if !crate::value::types::is_stash_class_name(class_name.as_str()) {
         return Vec::new();
     }
-    match attributes.as_map().get("symbols").map(Value::view) {
+    match attributes.as_map().get(crate::sym!("symbols")).map(Value::view) {
         Some(ValueView::Hash(symbols)) => symbols
             .iter()
             .map(|(key, value)| (symbols.typed_key(key), value.clone()))

@@ -566,7 +566,7 @@ impl Interpreter {
                 // `adopt_published_mixin` first, as the resolution does, so a
                 // mixin type composed on another thread is seen here too.
                 self.adopt_published_mixin(class_name);
-                if self.method_candidate_levels(class_name, "Bool").is_empty() {
+                if self.method_candidate_levels_sym(name, crate::sym!("Bool")).is_empty() {
                     return val.truthy();
                 }
                 // A probe: a type object's `Bool` that dies keeps the old

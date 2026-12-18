@@ -279,7 +279,7 @@ impl Interpreter {
                 let cancellation = Self::cancellation_instance();
                 let cancellation_id = match cancellation.view() {
                     ValueView::Instance { attributes, .. } => {
-                        match attributes.as_map().get("cancellation-id").map(Value::view) {
+                        match attributes.as_map().get(crate::sym!("cancellation-id")).map(Value::view) {
                             Some(ValueView::Int(id)) if id > 0 => id as u64,
                             _ => 0,
                         }

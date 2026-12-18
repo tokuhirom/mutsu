@@ -174,7 +174,7 @@ fn identity_bucket(value: &Value) -> Option<u64> {
                     return Some(hasher.finish());
                 }
                 if name.starts_with("Perl6::Metamodel::") && name.ends_with("HOW") {
-                    let introspected = attributes.as_map().get("name").map(|v| v.to_string_value());
+                    let introspected = attributes.as_map().get(crate::sym!("name")).map(|v| v.to_string_value());
                     (30u8, name, introspected).hash(&mut hasher);
                     return Some(hasher.finish());
                 }

@@ -29,7 +29,7 @@ pub fn native_iterator_is_lazy(value: &Value) -> Option<bool> {
             attributes,
             ..
         } if class_name == crate::sym!("Iterator") => Some(matches!(
-            attributes.as_map().get("is_lazy").map(Value::view),
+            attributes.as_map().get(crate::sym!("is_lazy")).map(Value::view),
             Some(ValueView::Bool(true))
         )),
         _ => None,
