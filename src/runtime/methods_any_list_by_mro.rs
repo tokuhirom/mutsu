@@ -110,7 +110,9 @@ impl Interpreter {
         }
         // A plain built-in value walks its catalog row's interned MRO, as
         // `any_list_method_of_builtin_value` does, instead of the by-name MRO
-        // rebuilt as `String`s and interned per call.
+        // rebuilt as `String`s and interned per call. A `Seq` reaches here
+        // unconsumed (`%h.values.all`); its catalog MRO is the one `.^mro`
+        // reports, so it takes the same walk.
         if !matches!(
             target.view(),
             ValueView::Instance { .. }
@@ -118,7 +120,6 @@ impl Interpreter {
                 | ValueView::Mixin(..)
                 | ValueView::Enum { .. }
                 | ValueView::RakuAst(_)
-                | ValueView::Seq(_)
                 | ValueView::LazyList(_)
         ) && !target.is_lazy_match_value()
             && let Some(owners) = crate::builtin_types::catalog::builtin_type_mro_syms(
