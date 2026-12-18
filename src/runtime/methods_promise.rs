@@ -28,7 +28,7 @@ impl Interpreter {
         let mut attrs = HashMap::new();
         attrs.insert("payload".to_string(), Value::str(msg.clone()));
         attrs.insert("message".to_string(), Value::str(msg));
-        Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+        Value::make_instance(crate::sym!("X::AdHoc"), attrs)
     }
 
 
@@ -180,7 +180,7 @@ impl Interpreter {
                 let mut attrs = HashMap::new();
                 attrs.insert("payload".to_string(), Value::str(msg.clone()));
                 attrs.insert("message".to_string(), Value::str(msg.clone()));
-                Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+                Value::make_instance(crate::sym!("X::AdHoc"), attrs)
             };
             // Rakudo composes `X::Promise::Broken` into the cause on the way
             // out of `.result`, so the thrown exception is the anonymous mixin
@@ -279,7 +279,7 @@ impl Interpreter {
             attrs.insert("status".to_string(), Value::str(status.clone()));
             attrs.insert("promise".to_string(), Value::promise(shared.clone()));
             let ex = Value::make_instance(
-                Symbol::intern("X::Promise::CauseOnlyValidOnBroken"),
+                crate::sym!("X::Promise::CauseOnlyValidOnBroken"),
                 attrs,
             );
             let mut err = RuntimeError::new(format!(
@@ -303,7 +303,7 @@ impl Interpreter {
         }
         let mut attrs = HashMap::new();
         attrs.insert("promise".to_string(), target.clone());
-        Ok(Value::make_instance(Symbol::intern("Promise::Vow"), attrs))
+        Ok(Value::make_instance(crate::sym!("Promise::Vow"), attrs))
     }
 
     /// `Channel.send`'s delivery, shared with a `Supply.Channel` forwarding
@@ -443,7 +443,7 @@ impl Interpreter {
 fn channel_send_closed_error() -> RuntimeError {
     let mut err = RuntimeError::new("Cannot send on a closed channel");
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Channel::SendOnClosed"),
+        crate::sym!("X::Channel::SendOnClosed"),
         HashMap::new(),
     )));
     err
@@ -452,7 +452,7 @@ fn channel_send_closed_error() -> RuntimeError {
 pub(crate) fn channel_receive_closed_error() -> RuntimeError {
     let mut err = RuntimeError::new("Cannot receive on a closed channel");
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Channel::ReceiveOnClosed"),
+        crate::sym!("X::Channel::ReceiveOnClosed"),
         HashMap::new(),
     )));
     err

@@ -667,8 +667,7 @@ impl Interpreter {
         if !is_type_object
             && !self.has_user_method(&cn, "Stringy")
             && !self.has_user_method(&cn, "Str")
-            && let Some(r) =
-                self.try_sequence_role_delegate(&v, crate::symbol::Symbol::intern("Str"), &[])
+            && let Some(r) = self.try_sequence_role_delegate(&v, crate::sym!("Str"), &[])
         {
             return Ok(Value::str(r?.to_string_value()));
         }
@@ -840,7 +839,7 @@ impl Interpreter {
             };
             let result_class = match (left_class, right_class) {
                 (Some(l), Some(r)) if l == r => l,
-                _ => crate::symbol::Symbol::intern("Buf"),
+                _ => crate::sym!("Buf"),
             };
             let mut bytes = Self::extract_buf_bytes(&left);
             bytes.extend(Self::extract_buf_bytes(&right));
@@ -907,7 +906,7 @@ impl Interpreter {
         attrs.insert("object".to_string(), val.clone());
         let mut err = RuntimeError::new(message);
         err.exception = Some(Box::new(Value::make_instance(
-            crate::symbol::Symbol::intern("X::Buf::AsStr"),
+            crate::sym!("X::Buf::AsStr"),
             attrs,
         )));
         err

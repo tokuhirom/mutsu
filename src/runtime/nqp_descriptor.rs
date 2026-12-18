@@ -148,7 +148,7 @@ pub(super) fn nqp_bind_container_descriptor(
         )));
     }
     let map = attributes.as_map();
-    let owner = Some(Symbol::intern("ContainerDescriptor"));
+    let owner = Some(crate::sym!("ContainerDescriptor"));
     let attr = |name: &str| {
         crate::runtime::Interpreter::attr_key_in_map(owner, Symbol::intern(name), true, '$', &map)
             .and_then(|key| map.get(key))

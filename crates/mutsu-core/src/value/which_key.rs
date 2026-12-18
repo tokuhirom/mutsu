@@ -2,7 +2,6 @@
 //! function of the value, so it lives in `value` (#10779); `runtime::utils`
 //! re-exports it.
 
-use crate::symbol::Symbol;
 use crate::value::type_name::value_type_name;
 use crate::value::{Value, ValueView};
 
@@ -42,7 +41,7 @@ pub fn value_which_key(value: &Value) -> String {
         ValueView::Complex(r, i) => format!("Complex|{}|{}", r, i),
         ValueView::Nil => format!(
             "Nil|U{}",
-            crate::value::which_id::shown(Symbol::intern("Nil").id() as u64)
+            crate::value::which_id::shown(crate::sym!("Nil").id() as u64)
         ),
         ValueView::Package(name) => format!(
             "{}|U{}",

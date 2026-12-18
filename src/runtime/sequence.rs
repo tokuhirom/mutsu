@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::seq_gen::{EndpointKind, SeqGen, SeqMode};
 
 /// Size (bits of an integer, bytes of a string, items of a list) of a closure-sequence element
@@ -1010,7 +1009,7 @@ fn sequence_deduction_error(from: &[Value]) -> RuntimeError {
         .join(",");
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("from".to_string(), Value::str(from_str));
-    let ex = Value::make_instance(Symbol::intern("X::Sequence::Deduction"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Sequence::Deduction"), attrs);
     let mut err = RuntimeError::new("X::Sequence::Deduction");
     err.exception = Some(Box::new(ex));
     err
@@ -1020,7 +1019,7 @@ fn sequence_empty_endpoint_error() -> RuntimeError {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("action".to_string(), Value::str_from("endpoint"));
     attrs.insert("what".to_string(), Value::str_from("list"));
-    let ex = Value::make_instance(Symbol::intern("X::Cannot::Empty"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Cannot::Empty"), attrs);
     let mut err = RuntimeError::new("X::Cannot::Empty");
     err.exception = Some(Box::new(ex));
     err

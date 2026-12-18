@@ -801,7 +801,7 @@ pub(in crate::runtime) fn take_supplier_tail_results(supplier_id: u64) -> Vec<(u
                 // `tail(1)` of a source that emitted nothing still emits one
                 // undefined value (rakudo's `$last` was never assigned).
                 if ts.count == 1 && values.is_empty() {
-                    values.push(Value::package(Symbol::intern("Any")));
+                    values.push(Value::package(crate::sym!("Any")));
                 }
                 out.push((ts.downstream_supplier_id, values));
             }

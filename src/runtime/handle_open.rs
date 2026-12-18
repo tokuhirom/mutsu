@@ -624,10 +624,10 @@ impl Interpreter {
 fn io_lock_failure(message: &str) -> Value {
     let mut ex_attrs = HashMap::new();
     ex_attrs.insert("message".to_string(), Value::str_from(message));
-    let ex = Value::make_instance(Symbol::intern("X::IO::Lock"), ex_attrs);
+    let ex = Value::make_instance(crate::sym!("X::IO::Lock"), ex_attrs);
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// errno of an invalid argument (a negative target position), as `lseek` reports it.

@@ -1612,7 +1612,7 @@ mod tests {
     /// genuine NULL — libpq branches on the NULL-ness of `paramFormats`.
     #[test]
     fn undefined_carray_argument_is_null() {
-        let ty = Value::package(crate::symbol::Symbol::intern("Pointer"));
+        let ty = Value::package(crate::sym!("Pointer"));
         let (_, owner) = marshal_carray_arg(&carray_spec(CType::I32), &ty).unwrap();
         match owner {
             ArgOwner::Ptr(p) => assert!(p.is_null(), "expected a NULL pointer"),
@@ -1629,7 +1629,7 @@ mod tests {
     fn undefined_carray_str_element_is_null() {
         let arr = Value::array(vec![
             Value::str("host".to_string()),
-            Value::package(crate::symbol::Symbol::intern("Str")),
+            Value::package(crate::sym!("Str")),
         ]);
         let (_, owner) = marshal_carray_arg(&carray_spec(CType::Str), &arr).unwrap();
         match owner {

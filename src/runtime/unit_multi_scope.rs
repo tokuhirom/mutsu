@@ -324,7 +324,7 @@ impl Interpreter {
                 && !self
                     .types
                     .our_scoped_package_items
-                    .contains(crate::qualified::qualified(Symbol::intern("GLOBAL"), *name).as_str())
+                    .contains(crate::qualified::qualified(crate::sym!("GLOBAL"), *name).as_str())
         });
         if names.is_empty() {
             return;

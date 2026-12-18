@@ -191,8 +191,8 @@ impl Interpreter {
     fn install_default_main_dynamics(&mut self) {
         if self.env.get("&*ARGS-TO-CAPTURE").is_none() {
             let default = Value::routine_parts(
-                crate::symbol::Symbol::intern("GLOBAL"),
-                crate::symbol::Symbol::intern("__mutsu_default_args_to_capture"),
+                crate::sym!("GLOBAL"),
+                crate::sym!("__mutsu_default_args_to_capture"),
                 false,
             );
             self.env.insert("&*ARGS-TO-CAPTURE".to_string(), default);
@@ -223,7 +223,7 @@ impl Interpreter {
     fn make_stub_sub(&self, name: &str) -> Value {
         Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
             fixtures: None,
-            package: crate::symbol::Symbol::intern("GLOBAL"),
+            package: crate::sym!("GLOBAL"),
             name: crate::symbol::Symbol::intern(name),
             params: crate::value::empty_params(),
             param_defs: crate::value::empty_param_defs(),

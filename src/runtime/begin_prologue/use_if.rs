@@ -57,7 +57,7 @@ pub(super) fn if_condition_check(condition: Expr, slot: &str) -> Vec<Stmt> {
                 op: crate::token_kind::TokenKind::Bang,
                 expr: Box::new(Expr::MethodCall {
                     target: Box::new(slot_var()),
-                    name: crate::symbol::Symbol::intern("defined"),
+                    name: crate::sym!("defined"),
                     args: vec![],
                     modifier: None,
                     quoted: false, sugar: false,

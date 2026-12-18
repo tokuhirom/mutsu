@@ -133,7 +133,7 @@ impl Interpreter {
         attrs.insert("derive_source".to_string(), first);
         attrs.insert("derive_mode".to_string(), Value::str(kind.to_string()));
         attrs.insert(Self::LIVE_RECIPE_KEY.to_string(), Value::TRUE);
-        Value::make_instance(Symbol::intern("Supply"), attrs)
+        Value::make_instance(crate::sym!("Supply"), attrs)
     }
 
     pub(in crate::runtime) fn native_supply_derive_multi(

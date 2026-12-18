@@ -1207,6 +1207,7 @@ mod param_chunks;
 mod readonly_scalar_binds;
 mod rebound_scalars;
 mod regex_qq_thunks;
+mod retry_scan;
 mod static_call_args;
 mod stmt;
 mod stmt_nested_decl;
@@ -5911,6 +5912,21 @@ impl Compiler {
         self.rebound_scalars = std::sync::Arc::new(rebound_scalars::rebound_scalars(stmts));
         if !self.fold_root {
             return self.compile_unit(stmts);
+        }
+        if !retry_scan::may_retry(stmts) {
+            #[cfg(debug_assertions)]
+            let (ctx, uses) = (
+                std::sync::Arc::clone(&self.fold_ctx),
+                std::sync::Arc::clone(&self.unit_use_ctx),
+            );
+            let compiled = self.compile_unit(stmts);
+            #[cfg(debug_assertions)]
+            assert!(
+                !(ctx.is_enabled() && ctx.needs_refold_pass())
+                    && uses.nested_modules(stmts).is_empty(),
+                "retry_scan judged a unit that asked for its retry pass"
+            );
+            return compiled;
         }
         let pristine = self.clone();
         let ctx = std::sync::Arc::clone(&self.fold_ctx);

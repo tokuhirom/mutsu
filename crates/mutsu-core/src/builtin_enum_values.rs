@@ -99,16 +99,16 @@ mod tests {
 
     #[test]
     fn a_constant_is_flagged_and_built_on_lookup() {
-        let less = Symbol::intern("Order::Less");
+        let less = crate::sym!("Order::Less");
         assert!(contains(less));
         assert!(crate::symbol::maybe_env_key(less));
         let v = get(less).expect("constant");
         assert_eq!(v.to_string_value(), "Less");
-        assert!(std::ptr::eq(v, get(Symbol::intern("Less")).unwrap()));
-        assert!(get(Symbol::intern("Ordinary")).is_none());
+        assert!(std::ptr::eq(v, get(crate::sym!("Less")).unwrap()));
+        assert!(get(crate::sym!("Ordinary")).is_none());
         assert_eq!(
-            get(Symbol::intern("ProtocolFamily")).map(|v| v.to_string_value()),
-            Some(Value::package(Symbol::intern("ProtocolFamily")).to_string_value())
+            get(crate::sym!("ProtocolFamily")).map(|v| v.to_string_value()),
+            Some(Value::package(crate::sym!("ProtocolFamily")).to_string_value())
         );
     }
 }

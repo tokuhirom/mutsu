@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::AttrMap;
 
 impl Interpreter {
@@ -26,7 +25,7 @@ impl Interpreter {
                     )),
                 );
                 let ex = Value::make_instance(
-                    crate::symbol::Symbol::intern("X::Supply::Combinator"),
+                    crate::sym!("X::Supply::Combinator"),
                     ex_attrs,
                 );
                 let mut err = RuntimeError::new(format!(
@@ -75,7 +74,7 @@ impl Interpreter {
         new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
         new_attrs.insert("live".to_string(), Value::FALSE);
         Ok(Value::make_instance(
-            crate::symbol::Symbol::intern("Supply"),
+            crate::sym!("Supply"),
             new_attrs,
         ))
     }
@@ -100,7 +99,7 @@ impl Interpreter {
 
         if supplies.is_empty() {
             return Ok(Value::make_instance(
-                crate::symbol::Symbol::intern("Supply"),
+                crate::sym!("Supply"),
                 {
                     let mut a = HashMap::new();
                     a.insert("values".to_string(), Value::array(Vec::new()));
@@ -125,7 +124,7 @@ impl Interpreter {
                     )),
                 );
                 let ex = Value::make_instance(
-                    crate::symbol::Symbol::intern("X::Supply::Combinator"),
+                    crate::sym!("X::Supply::Combinator"),
                     ex_attrs,
                 );
                 let mut err = RuntimeError::new(format!(
@@ -183,7 +182,7 @@ impl Interpreter {
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::FALSE);
         Ok(Value::make_instance(
-            crate::symbol::Symbol::intern("Supply"),
+            crate::sym!("Supply"),
             attrs,
         ))
     }
@@ -264,7 +263,7 @@ impl Interpreter {
         attrs.insert("values".to_string(), Value::array(values));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::FALSE);
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 
     /// Handle Supply.on-demand class method
@@ -289,7 +288,7 @@ impl Interpreter {
                 );
             }
         }
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 
     /// Handle Supply instance .grab method
@@ -310,7 +309,7 @@ impl Interpreter {
         attrs.insert("values".to_string(), Value::array(result_values));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::FALSE);
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 
     /// Handle Supply instance .skip method
@@ -345,7 +344,7 @@ impl Interpreter {
         attrs.insert("values".to_string(), Value::array(values));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::FALSE);
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 
     /// Handle Supply.elems method
@@ -395,7 +394,7 @@ impl Interpreter {
             if let Some(scheduler) = attributes.get("scheduler") {
                 elems_attrs.insert("scheduler".to_string(), scheduler.clone());
             }
-            return Ok(Value::make_instance(Symbol::intern("Supply"), elems_attrs));
+            return Ok(Value::make_instance(crate::sym!("Supply"), elems_attrs));
         }
 
         let source_values = self.supply_list_values(attributes, true)?;
@@ -410,7 +409,7 @@ impl Interpreter {
         elems_attrs.insert("values".to_string(), Value::array(elems_values));
         elems_attrs.insert("taps".to_string(), Value::array(Vec::new()));
         elems_attrs.insert("live".to_string(), Value::FALSE);
-        Ok(Value::make_instance(Symbol::intern("Supply"), elems_attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), elems_attrs))
     }
 
     /// Handle Supply.map method
@@ -559,7 +558,7 @@ impl Interpreter {
         if let Some(scheduler) = attributes.get("scheduler") {
             new_attrs.insert("scheduler".to_string(), scheduler.clone());
         }
-        Some(Value::make_instance(Symbol::intern("Supply"), new_attrs))
+        Some(Value::make_instance(crate::sym!("Supply"), new_attrs))
     }
 
     /// Handle Supply.reduce method
@@ -598,7 +597,7 @@ impl Interpreter {
             reduce_attrs.insert("taps".to_string(), Value::array(Vec::new()));
             reduce_attrs.insert("supplier_id".to_string(), Value::int(downstream_sid as i64));
             reduce_attrs.insert("live".to_string(), Value::FALSE);
-            return Ok(Value::make_instance(Symbol::intern("Supply"), reduce_attrs));
+            return Ok(Value::make_instance(crate::sym!("Supply"), reduce_attrs));
         }
         // An on-demand or channel-backed source (`Proc::Async` output) emits
         // only once tapped: fold per tap of the reduced supply.
@@ -618,7 +617,7 @@ impl Interpreter {
         reduce_attrs.insert("values".to_string(), Value::array(values));
         reduce_attrs.insert("taps".to_string(), Value::array(Vec::new()));
         reduce_attrs.insert("live".to_string(), Value::FALSE);
-        Ok(Value::make_instance(Symbol::intern("Supply"), reduce_attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), reduce_attrs))
     }
 
     /// Handle a `Migrate` emit action: the master supply-of-supplies emitted a
@@ -693,7 +692,7 @@ impl Interpreter {
             "message".to_string(),
             Value::str(".migrate needs Supplies to be emitted".to_string()),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Supply::Migrate::Needs"), ex_attrs);
+        let ex = Value::make_instance(crate::sym!("X::Supply::Migrate::Needs"), ex_attrs);
         let mut err = RuntimeError::new(".migrate needs Supplies to be emitted");
         err.exception = Some(Box::new(ex));
         Err(err)
@@ -782,7 +781,7 @@ impl Interpreter {
         }
 
         if supplies.is_empty() {
-            return Ok(Value::make_instance(Symbol::intern("Supply"), {
+            return Ok(Value::make_instance(crate::sym!("Supply"), {
                 let mut a = HashMap::new();
                 a.insert("values".to_string(), Value::array(Vec::new()));
                 a.insert("taps".to_string(), Value::array(Vec::new()));
@@ -807,7 +806,7 @@ impl Interpreter {
                         crate::value::types::what_type_name(arg)
                     )),
                 );
-                let ex = Value::make_instance(Symbol::intern("X::Supply::Combinator"), ex_attrs);
+                let ex = Value::make_instance(crate::sym!("X::Supply::Combinator"), ex_attrs);
                 let mut err = RuntimeError::new(format!(
                     "Can only zip-latest Supply objects, got {}",
                     crate::value::types::what_type_name(arg)
@@ -975,7 +974,7 @@ fn create_channel_zip_supply(supplies: &[Value]) -> Result<Value, RuntimeError> 
     attrs.insert("taps".to_string(), Value::array(Vec::new()));
     attrs.insert("supply_id".to_string(), Value::int(zip_supply_id as i64));
     attrs.insert("live".to_string(), Value::FALSE);
-    Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+    Ok(Value::make_instance(crate::sym!("Supply"), attrs))
 }
 
 /// A transform stage over a materialized Supply died with `err`: what the
@@ -1011,5 +1010,5 @@ pub(in crate::runtime) fn static_supply_from_stage(
     if let Some(reason) = quit {
         attrs.insert("quit_reason".to_string(), reason);
     }
-    Value::make_instance(Symbol::intern("Supply"), attrs)
+    Value::make_instance(crate::sym!("Supply"), attrs)
 }

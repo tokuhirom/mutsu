@@ -39,7 +39,7 @@ impl Interpreter {
             let mut attrs = std::collections::HashMap::new();
             attrs.insert("message".to_string(), Value::str(message.clone()));
             let ex = Value::make_instance(
-                crate::symbol::Symbol::intern("X::Syntax::Augment::Illegal"),
+                crate::sym!("X::Syntax::Augment::Illegal"),
                 attrs,
             );
             let mut err = RuntimeError::new(message);
@@ -52,7 +52,7 @@ impl Interpreter {
             attrs.insert("package-kind".to_string(), Value::str("role".to_string()));
             attrs.insert("package".to_string(), Value::str(name.to_string()));
             let ex = Value::make_instance(
-                crate::symbol::Symbol::intern("X::Augment::NoSuchType"),
+                crate::sym!("X::Augment::NoSuchType"),
                 attrs,
             );
             let mut err = RuntimeError::new(message);
@@ -148,7 +148,7 @@ impl Interpreter {
                 attrs.insert("package-kind".to_string(), Value::str("class".to_string()));
                 attrs.insert("package".to_string(), Value::str(name.to_string()));
                 let ex = Value::make_instance(
-                    crate::symbol::Symbol::intern("X::Augment::NoSuchType"),
+                    crate::sym!("X::Augment::NoSuchType"),
                     attrs,
                 );
                 let mut err = RuntimeError::new(message);

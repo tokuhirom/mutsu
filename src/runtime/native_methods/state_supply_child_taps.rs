@@ -14,7 +14,6 @@
 //! taps of finished subscriptions.
 
 use crate::runtime::{Interpreter, RuntimeError};
-use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -143,7 +142,7 @@ pub(in crate::runtime) fn make_supply_child_tap_done_marker(
         Value::int(emitter_supplier_id as i64),
     );
     attrs.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
-    Value::make_instance(Symbol::intern("__SupplyChildTapDone"), attrs)
+    Value::make_instance(crate::sym!("__SupplyChildTapDone"), attrs)
 }
 
 /// Handle `done_cb` if it is a [`make_supply_child_tap_done_marker`]

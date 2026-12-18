@@ -665,8 +665,8 @@ impl Interpreter {
                         right: Box::new(Expr::Var(param.clone())), form: Default::default(),
                     })];
                     return Ok(Value::make_sub(
-                        Symbol::intern("GLOBAL"),
-                        Symbol::intern("<whatevercode-x>"),
+                        crate::sym!("GLOBAL"),
+                        crate::sym!("<whatevercode-x>"),
                         vec![param],
                         Vec::new(),
                         body,

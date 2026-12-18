@@ -122,10 +122,10 @@ fn hyper_configuration_new(_target: &Value, _: &[Value], named: Named<'_>) -> An
     let degree = named.get("degree").cloned();
     attrs.insert(
         "degree".to_string(),
-        degree.unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern("Int"))),
+        degree.unwrap_or_else(|| Value::package(crate::sym!("Int"))),
     );
     Some(Ok(Value::make_instance(
-        crate::symbol::Symbol::intern("HyperConfiguration"),
+        crate::sym!("HyperConfiguration"),
         attrs,
     )))
 }

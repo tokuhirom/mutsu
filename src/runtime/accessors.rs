@@ -295,7 +295,7 @@ impl Interpreter {
         // When UNDO phasers ran for this fail, the Failure is marked as handled
         // (Raku semantics: UNDO acts as a handler, so sinking the Failure won't throw).
         failure_attrs.insert("handled".to_string(), Value::truth(err.fail_handled));
-        let failure = Value::make_instance(Symbol::intern("Failure"), failure_attrs);
+        let failure = Value::make_instance(crate::sym!("Failure"), failure_attrs);
         // Register in the pending failure registry for $!.pending support
         if let ValueView::Instance { id, .. } = failure.view() {
             crate::value::register_pending_failure(id, failure.clone());
@@ -333,7 +333,7 @@ impl Interpreter {
         attrs.insert("message".to_string(), Value::str(message.clone()));
         attrs.insert("payload".to_string(), Value::str(message));
         err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::AdHoc"),
+            crate::sym!("X::AdHoc"),
             attrs,
         )));
         err
@@ -509,7 +509,7 @@ impl Interpreter {
             "expected".to_string(),
             Value::package(Symbol::intern(expected)),
         );
-        let exception = Value::make_instance(Symbol::intern("X::TypeCheck::Return"), attrs);
+        let exception = Value::make_instance(crate::sym!("X::TypeCheck::Return"), attrs);
         let mut err = RuntimeError::new(msg);
         err.exception = Some(Box::new(exception));
         err
@@ -526,7 +526,7 @@ impl Interpreter {
         );
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("message".to_string(), Value::str(msg.clone()));
-        let exception = Value::make_instance(Symbol::intern("X::Coerce::Impossible"), attrs);
+        let exception = Value::make_instance(crate::sym!("X::Coerce::Impossible"), attrs);
         let mut err = RuntimeError::new(msg);
         err.exception = Some(Box::new(exception));
         err

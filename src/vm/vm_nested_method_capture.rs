@@ -123,7 +123,7 @@ impl Interpreter {
         // Authoritative, like any declared method's capture: a same-named
         // lexical in the caller must not shadow the block's binding.
         env.insert_sym(
-            Symbol::intern("__mutsu_declared_method_capture"),
+            crate::sym!("__mutsu_declared_method_capture"),
             Value::int(1),
         );
         env.insert_sym(

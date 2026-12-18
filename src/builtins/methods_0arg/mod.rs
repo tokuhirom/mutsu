@@ -19,7 +19,7 @@ pub(crate) fn make_no_match_error(method_name: &str) -> RuntimeError {
     let msg = format!("Cannot resolve caller {}", method_name);
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Multi::NoMatch"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Multi::NoMatch"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err

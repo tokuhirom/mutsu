@@ -130,7 +130,7 @@ pub(crate) fn directory_open_error(path: &str) -> RuntimeError {
     attrs.insert("trying".to_string(), Value::str("open".to_string()));
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::IO::Directory"),
+        crate::sym!("X::IO::Directory"),
         attrs,
     )));
     err
@@ -187,7 +187,7 @@ pub(crate) fn path_exception(
 pub(crate) fn failure_of(exception: Value) -> Value {
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// The `Failure` an `open` routine returns for a failed open: the error's own

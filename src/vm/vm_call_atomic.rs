@@ -114,7 +114,7 @@ mod tests {
                 "{name} lost its NATIVE_ATOMIC_HELPER flag"
             );
         }
-        let plain = crate::symbol::Symbol::intern("__mutsu_cas_not_a_helper");
+        let plain = crate::sym!("__mutsu_cas_not_a_helper");
         assert_eq!(
             plain.flags() & crate::symbol::flags::NATIVE_ATOMIC_HELPER,
             0

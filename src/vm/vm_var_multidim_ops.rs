@@ -2232,7 +2232,7 @@ fn assign_pos_no_match(target: &Value, dims: &[Value], value: &Value) -> Runtime
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("name".to_string(), Value::str(name));
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(crate::symbol::Symbol::intern("X::Multi::NoMatch"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Multi::NoMatch"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err

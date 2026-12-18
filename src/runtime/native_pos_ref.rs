@@ -124,11 +124,11 @@ struct RefSymbols {
 fn ref_symbols() -> &'static RefSymbols {
     static SYMBOLS: std::sync::OnceLock<RefSymbols> = std::sync::OnceLock::new();
     SYMBOLS.get_or_init(|| RefSymbols {
-        empty: Symbol::intern(""),
+        empty: crate::sym!(""),
         fetch: Symbol::intern(FETCH),
         store: Symbol::intern(STORE),
-        target: Symbol::intern("target"),
-        index: Symbol::intern("index"),
+        target: crate::sym!("target"),
+        index: crate::sym!("index"),
         type_names: [
             Symbol::intern(NativeRefKind::Int.type_name()),
             Symbol::intern(NativeRefKind::UInt.type_name()),
@@ -237,7 +237,7 @@ mod tests {
     #[test]
     fn reference_writes_and_reads_the_storage() {
         let buf = crate::value::value_buf::make_buf(
-            Symbol::intern("Buf[int32]"),
+            crate::sym!("Buf[int32]"),
             vec![Value::int(1), Value::int(2)],
         );
         let r = native_pos_ref(buf.clone(), 1, NativeRefKind::Int);

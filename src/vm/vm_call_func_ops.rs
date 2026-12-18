@@ -641,6 +641,17 @@ impl Interpreter {
         crate::vm::vm_stats::record_function_dispatch();
         self.sync_world_wraps();
         self.sync_world_tokens();
+        // `$obj.attr<k> = v`'s write-through builtin, whose common shape
+        // stores in place without the general dispatch (the name is
+        // internal, so nothing can shadow it).
+        if !call_has_named
+            && !call_has_slip
+            && code.const_sym(name_idx)
+                == super::vm_index_assign_method_site::index_assign_method_sym()
+            && let Some(done) = self.try_index_assign_method_site(arity)
+        {
+            return done;
+        }
         if let Some(done) = self.exec_call_func_preamble(code, name_idx, arity, compiled_fns, site)
         {
             return done;
@@ -1183,7 +1194,7 @@ impl Interpreter {
                     attrs.insert("signature".to_string(), Value::str("()".to_string()));
                     let mut err = RuntimeError::new(msg);
                     err.exception = Some(Box::new(Value::make_instance(
-                        crate::symbol::Symbol::intern("X::TypeCheck::Argument"),
+                        crate::sym!("X::TypeCheck::Argument"),
                         attrs,
                     )));
                     return Some(Err(err));
@@ -2912,6 +2923,24 @@ impl Interpreter {
                     // hand here, which a sigilless parameter's promotion of a
                     // caller variable needs; `compile_and_call_function_def`
                     // has none and so declined every such winner (#15786).
+                    // A proto whose own gate is a function of the argument
+                    // types (no `where`, literal or subset parameter) passed
+                    // this key once and will again, so the winner is recorded
+                    // for the type-keyed multi light call, which then skips
+                    // the proto's signature match as well (#22600).
+                    if !call_has_named
+                        && let Some(proto) = self.resolve_proto_function_memoized(name)
+                        && !self.def_has_value_dependent_param(&proto)
+                    {
+                        self.note_multi_light_def_call(
+                            code,
+                            (name, name_sym),
+                            &args,
+                            &def,
+                            Some(proto),
+                            site,
+                        );
+                    }
                     if !call_has_named
                         && let Some(result) = self.try_trivial_proto_winner_light(
                             code,
@@ -3010,6 +3039,7 @@ impl Interpreter {
                                 (name, name_sym),
                                 &args,
                                 &def,
+                                None,
                                 site,
                             );
                         }

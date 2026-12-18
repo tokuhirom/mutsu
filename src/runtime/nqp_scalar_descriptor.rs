@@ -60,18 +60,18 @@ pub(super) fn nqp_scalar_descriptor(cell: &crate::gc::Gc<crate::value::Container
     let mut attrs = crate::value::AttrMap::with_capacity(5);
     // No live container: the view's `of` / `default` answer its own
     // attributes, a snapshot of the cell's facts.
-    attrs.insert(Symbol::intern("container"), Value::package(Symbol::intern("Any")));
+    attrs.insert(crate::sym!("container"), Value::package(crate::sym!("Any")));
     let name = cell
         .descriptor_name()
         .map_or_else(|| "<anon>".to_string(), |s| s.as_str().to_string());
-    attrs.insert(Symbol::intern("name"), Value::str(name));
-    attrs.insert(Symbol::intern("dynamic"), Value::FALSE);
+    attrs.insert(crate::sym!("name"), Value::str(name));
+    attrs.insert(crate::sym!("dynamic"), Value::FALSE);
     let of_type = Value::package(Symbol::intern(of.as_deref().unwrap_or("Mu")));
-    attrs.insert(Symbol::intern("of"), of_type);
+    attrs.insert(crate::sym!("of"), of_type);
     let default = cell
         .default_value()
         .unwrap_or_else(|| Value::package(Symbol::intern(of.as_deref().unwrap_or("Any"))));
-    attrs.insert(Symbol::intern("default"), default);
+    attrs.insert(crate::sym!("default"), default);
     Value::make_instance_without_destroy(Symbol::intern(class), attrs)
 }
 
@@ -109,7 +109,7 @@ pub(crate) fn write_back_standard_scalar_descriptor(
         return;
     };
     let map = attributes.as_map();
-    let owner = Some(Symbol::intern("ContainerDescriptor"));
+    let owner = Some(crate::sym!("ContainerDescriptor"));
     let attr = |name: &str| {
         crate::runtime::Interpreter::attr_key_in_map(owner, Symbol::intern(name), true, '$', &map)
             .and_then(|key| map.get(key))

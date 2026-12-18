@@ -38,9 +38,9 @@ fn a_pure_entry_declines_a_mut_row() {
         assert!(answer(&list, method, &args).is_none(), ".{name}");
     }
     let hash = sample(DispatchShape::Hash);
-    assert!(try_dispatch(&hash, Symbol::intern("push"), &[Value::int(1)]).is_none());
+    assert!(try_dispatch(&hash, crate::sym!("push"), &[Value::int(1)]).is_none());
     let bag = sample(DispatchShape::BagHash);
-    assert!(try_dispatch(&bag, Symbol::intern("add"), &[Value::int(1)]).is_none());
+    assert!(try_dispatch(&bag, crate::sym!("add"), &[Value::int(1)]).is_none());
 }
 
 /// Every `Mut` row is in the per-name arity mask `invoke_mut` tests first, at

@@ -1,5 +1,4 @@
 use crate::runtime::*;
-use crate::symbol::Symbol;
 use crate::value::ValueView;
 use std::sync::atomic::Ordering;
 
@@ -28,7 +27,7 @@ impl Interpreter {
             "cancellation-id".to_string(),
             Value::int(next_cancellation_id() as i64),
         );
-        Value::make_instance(Symbol::intern("Cancellation"), attrs)
+        Value::make_instance(crate::sym!("Cancellation"), attrs)
     }
 
 
@@ -447,7 +446,7 @@ impl Interpreter {
                     let exception = e.exception.map(|boxed| *boxed).unwrap_or_else(|| {
                         let mut attrs = HashMap::new();
                         attrs.insert("message".to_string(), Value::str(e.message.to_string()));
-                        Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+                        Value::make_instance(crate::sym!("X::AdHoc"), attrs)
                     });
                     let _ = self.call_sub_value(handler, vec![exception]);
                 } else if e.control.is_none() && !e.is_leave && self.io.is_thread_clone() {
@@ -759,7 +758,7 @@ fn cue_nan_error() -> RuntimeError {
         "message".to_string(),
         Value::str_from("Cannot pass NaN as a number of seconds"),
     );
-    let ex = Value::make_instance(Symbol::intern("X::Scheduler::CueInNaNSeconds"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Scheduler::CueInNaNSeconds"), attrs);
     RuntimeError {
         exception: Some(Box::new(ex)),
         ..RuntimeError::new("Cannot pass NaN as a number of seconds")

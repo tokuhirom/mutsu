@@ -448,9 +448,9 @@ mod tests {
 
     fn frame(lexical: bool) -> RoutineFrame {
         RoutineFrame {
-            package: Symbol::intern("GLOBAL"),
-            lexical_package: lexical.then(|| Symbol::intern("M")),
-            name: Symbol::intern("f"),
+            package: crate::sym!("GLOBAL"),
+            lexical_package: lexical.then(|| crate::sym!("M")),
+            name: crate::sym!("f"),
             line: None,
             file: None,
             is_method: false,

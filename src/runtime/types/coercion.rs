@@ -55,7 +55,7 @@ pub(crate) fn coerce_impossible_error(target: &str, got: &Value) -> RuntimeError
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     attrs.insert("from".to_string(), got.clone());
     attrs.insert("to".to_string(), Value::str(target.to_string()));
-    let ex = Value::make_instance(Symbol::intern("X::Coerce::Impossible"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Coerce::Impossible"), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
@@ -168,7 +168,7 @@ pub(in crate::runtime) fn coerce_value(target: &str, value: Value) -> Value {
 /// `*COERCION-TYPE` interned once: a coercion into a user class binds it.
 fn coercion_type_key() -> Symbol {
     static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
-    *KEY.get_or_init(|| Symbol::intern("*COERCION-TYPE"))
+    *KEY.get_or_init(|| crate::sym!("*COERCION-TYPE"))
 }
 
 fn gcd_i64(a: i64, b: i64) -> i64 {

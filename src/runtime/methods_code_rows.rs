@@ -123,11 +123,11 @@ impl Interpreter {
                         Value::str(expected.to_string_value()),
                     );
                     let exception =
-                        Value::make_instance(Symbol::intern("X::TypeCheck::Binding"), ex_attrs);
+                        Value::make_instance(crate::sym!("X::TypeCheck::Binding"), ex_attrs);
                     let mut failure_attrs = std::collections::HashMap::new();
                     failure_attrs.insert("exception".to_string(), exception);
                     failure_attrs.insert("handled".to_string(), Value::FALSE);
-                    let failure = Value::make_instance(Symbol::intern("Failure"), failure_attrs);
+                    let failure = Value::make_instance(crate::sym!("Failure"), failure_attrs);
                     let mut mixins = ValueMap::default();
                     mixins.insert("Failure".to_string(), failure);
                     Value::mixin(
@@ -179,7 +179,7 @@ impl Interpreter {
                 {
                     return Some(Ok(make_failure(
                         &next,
-                        Value::package(Symbol::intern("X::TypeCheck::Assignment")),
+                        Value::package(crate::sym!("X::TypeCheck::Assignment")),
                         format!("${}", pd.name),
                     )));
                 }
@@ -274,11 +274,11 @@ impl Interpreter {
                         "payload".to_string(),
                         Value::str("Too many positionals passed".to_string()),
                     );
-                    let exception = Value::make_instance(Symbol::intern("X::AdHoc"), ex_attrs);
+                    let exception = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
                     let mut failure_attrs = std::collections::HashMap::new();
                     failure_attrs.insert("exception".to_string(), exception);
                     failure_attrs.insert("handled".to_string(), Value::FALSE);
-                    let failure = Value::make_instance(Symbol::intern("Failure"), failure_attrs);
+                    let failure = Value::make_instance(crate::sym!("Failure"), failure_attrs);
                     let mut mixins = ValueMap::default();
                     mixins.insert("Failure".to_string(), failure);
                     return Some(Ok(Value::mixin(

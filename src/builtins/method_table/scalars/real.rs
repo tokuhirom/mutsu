@@ -194,12 +194,9 @@ fn complex_not_real(target: &Value, re: f64, im: f64) -> RuntimeError {
             "Cannot convert {rendered} to Real: imaginary part not zero"
         )),
     );
-    attrs.insert(
-        "target".to_string(),
-        Value::package(crate::symbol::Symbol::intern("Real")),
-    );
+    attrs.insert("target".to_string(), Value::package(crate::sym!("Real")));
     attrs.insert("source".to_string(), target.clone());
-    let ex = Value::make_instance(crate::symbol::Symbol::intern("X::Numeric::Real"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Numeric::Real"), attrs);
     let mut err = RuntimeError::new("Cannot convert Complex to Real: imaginary part not zero");
     err.exception = Some(Box::new(ex));
     err

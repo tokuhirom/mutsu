@@ -147,8 +147,8 @@ impl Value {
                     return pos < len;
                 }
                 // Buf/Blob: truthy when non-empty
-                let cn = class_name.resolve();
-                if crate::value::buf_class_names::is_buf_or_blob_class(&cn) {
+                let cn = class_name.as_str();
+                if crate::value::buf_class_names::is_buf_or_blob_class(cn) {
                     return crate::value::value_buf::with_buf_elems(&attributes, |items| {
                         !items.is_empty()
                     })

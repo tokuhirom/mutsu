@@ -88,7 +88,7 @@ impl Interpreter {
             // container (`$obj.attr.VAR.^mro`, `.VAR.^isa(Scalar)`), as
             // `.WHAT` does above, not the value it holds.
             ValueView::ContainerView(_) if asks_reflected_container_type(method) => {
-                Value::package(Symbol::intern("Scalar"))
+                Value::package(crate::sym!("Scalar"))
             }
             ValueView::ContainerView(_) => target.deref_container(),
             ValueView::ContainerRef(_) => target.deref_container(),
@@ -171,7 +171,7 @@ pub(super) fn classify_mut_call_receiver(method: &str, target: Value) -> Value {
     {
         // The metamethods of a `.VAR` view describe the `Scalar`.
         if asks_reflected_container_type(method) {
-            Value::package(Symbol::intern("Scalar"))
+            Value::package(crate::sym!("Scalar"))
         } else {
             Value::container_ref(cell.clone())
         }

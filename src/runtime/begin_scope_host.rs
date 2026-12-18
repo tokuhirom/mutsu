@@ -109,7 +109,7 @@ impl Interpreter {
             // The unit's `GLOBALish`: mutsu's units share `GLOBAL`, as the bare
             // `GLOBALish` term answers (a stash vivified under it is the
             // program's, #15371).
-            "get-global" => Some(Ok(Value::package(Symbol::intern("GLOBAL")))),
+            "get-global" => Some(Ok(Value::package(crate::sym!("GLOBAL")))),
             _ => None,
         }
     }
@@ -190,7 +190,7 @@ impl Interpreter {
 fn lexical_import_declaration(name: String) -> Value {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("lexical-name".to_string(), Value::str(name));
-    Value::make_instance(Symbol::intern("RakuAST::Declaration::Import"), attrs)
+    Value::make_instance(crate::sym!("RakuAST::Declaration::Import"), attrs)
 }
 
 impl crate::runtime::control_state::ControlState {

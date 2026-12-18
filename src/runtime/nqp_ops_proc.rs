@@ -164,7 +164,7 @@ fn wait_status(status: &std::process::ExitStatus) -> i64 {
 /// The `BOOTStr` type object, the null string of a pushed event.
 // Cost: O(1).
 fn boot_str_type() -> Value {
-    Value::package(Symbol::intern("BOOTStr"))
+    Value::package(crate::sym!("BOOTStr"))
 }
 
 #[cfg(unix)]
@@ -306,9 +306,9 @@ impl Interpreter {
                 ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => {
                     class_name
                 }
-                _ => Symbol::intern("Buf"),
+                _ => crate::sym!("Buf"),
             },
-            None => Symbol::intern("Buf"),
+            None => crate::sym!("Buf"),
         };
         let out_cb = callback("stdout_bytes");
         let err_cb = callback("stderr_bytes");

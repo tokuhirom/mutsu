@@ -13,7 +13,7 @@ pub(super) fn routine_unwrap_error(message: &str) -> RuntimeError {
     attrs.insert("message".to_string(), Value::str(message.to_string()));
     let mut err = RuntimeError::new(message.to_string());
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Routine::Unwrap"),
+        crate::sym!("X::Routine::Unwrap"),
         attrs,
     )));
     err

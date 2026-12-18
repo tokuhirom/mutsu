@@ -113,7 +113,7 @@ fn experimental_unpack_error() -> crate::value::RuntimeError {
         Value::str("the 'unpack' method".to_string()),
     );
     attrs.insert("use".to_string(), Value::str("pack".to_string()));
-    let ex = Value::make_instance(crate::symbol::Symbol::intern("X::Experimental"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Experimental"), attrs);
     let mut err = crate::value::RuntimeError::new(message.to_string());
     err.exception = Some(Box::new(ex));
     err

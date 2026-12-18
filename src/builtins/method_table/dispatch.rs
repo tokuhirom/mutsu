@@ -1251,7 +1251,7 @@ pub(crate) fn shapeless_row(
     // A type object with no closer candidate answers `Mu.ACCEPTS`'s type
     // check (§9.164).
     if method == crate::sym!("ACCEPTS") && matches!(target.view(), ValueView::Package(_)) {
-        return super::owner_row(Symbol::intern("Mu"), method, arity);
+        return super::owner_row(crate::sym!("Mu"), method, arity);
     }
     // `Any.ACCEPTS` answers an instance whose MRO declares nothing closer
     // (§9.108). A code object, a regex, an enum or a mixin has its own
@@ -1267,7 +1267,7 @@ pub(crate) fn shapeless_row(
         && let Some(interp) = interp.as_deref_mut()
         && super::is_user_real_instance(interp, target)
     {
-        return super::owner_row(Symbol::intern("Numeric"), method, arity);
+        return super::owner_row(crate::sym!("Numeric"), method, arity);
     }
     // `Any`'s subscript protocol answers a value that is not `Positional`; a
     // list with no settled shape (lazy, shaped, a `Seq`, a `Slip`, a buffer)
@@ -1369,8 +1369,8 @@ pub(crate) fn shapeless_row(
     if crate::runtime::runtime_var_meta::var_meta_descriptor_defers(target, method.as_str()) {
         return None;
     }
-    let (cool, any) = (Symbol::intern("Cool"), Symbol::intern("Any"));
-    let mu_owner = Symbol::intern("Mu");
+    let (cool, any) = (crate::sym!("Cool"), crate::sym!("Any"));
+    let mu_owner = crate::sym!("Mu");
     let owner = match target.view() {
         // `Iterable`'s methods: a list still being produced is a `Seq`, a
         // lazy or shaped array a `List`; nothing else declares them.
@@ -1380,20 +1380,20 @@ pub(crate) fn shapeless_row(
         | ValueView::RaceSeq(_)
             if iterable =>
         {
-            Symbol::intern("Seq")
+            crate::sym!("Seq")
         }
-        ValueView::Array(..) | ValueView::Slip(_) if iterable => Symbol::intern("List"),
+        ValueView::Array(..) | ValueView::Slip(_) if iterable => crate::sym!("List"),
         // The `Iterable` role's type object lists as itself, as Rakudo's
         // `Iterable.hyper` does (the `hyperize` dist reads
         // `Iterable.hyper.configuration`).
         ValueView::Package(name) if iterable && name == crate::sym!("Iterable") => {
-            Symbol::intern("List")
+            crate::sym!("List")
         }
         // `lazy-if` is `Any`'s too: a receiver `Iterable` does not reach answers
         // from `Any`'s row, which is the receiver itself.
         _ if iterable && !list => return None,
-        ValueView::Array(..) if container => Symbol::intern("Array"),
-        ValueView::Hash(_) if container => Symbol::intern("Hash"),
+        ValueView::Array(..) if container => crate::sym!("Array"),
+        ValueView::Hash(_) if container => crate::sym!("Hash"),
         _ if container => return None,
         // `Mu`'s answers reach a `Failure` too: asking its truth handles it.
         ValueView::Instance { class_name, .. }
@@ -1586,8 +1586,8 @@ pub(crate) fn shapeless_row(
         ValueView::Package(name) if name == crate::sym!("Mu") => return None,
         // `Nil` declares its own `AT-POS` and `AT-KEY` (§9.154); its other
         // subscript methods are `Any`'s.
-        ValueView::Nil if super::owner_row(Symbol::intern("Nil"), method, arity).is_some() => {
-            Symbol::intern("Nil")
+        ValueView::Nil if super::owner_row(crate::sym!("Nil"), method, arity).is_some() => {
+            crate::sym!("Nil")
         }
         // A hash or a quant hash with no settled shape (a `Map` subclass's raw
         // storage) answers its type's associative rows (§9.154).
@@ -1595,7 +1595,7 @@ pub(crate) fn shapeless_row(
             if crate::sym_in!(method, "AT-KEY" | "EXISTS-KEY") =>
         {
             match target.view() {
-                ValueView::Hash(_) => Symbol::intern("Hash"),
+                ValueView::Hash(_) => crate::sym!("Hash"),
                 _ => Symbol::intern(crate::runtime::utils::value_type_name(target)),
             }
         }

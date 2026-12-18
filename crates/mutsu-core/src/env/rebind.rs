@@ -51,7 +51,7 @@ mod tests {
     #[test]
     fn rebind_overwrites_a_present_key_and_inserts_an_absent_one() {
         let mut env = Env::new();
-        let k = Symbol::intern("rebind_test_k");
+        let k = crate::sym!("rebind_test_k");
         env.rebind_sym(k, Value::int(1));
         assert_eq!(
             env.get_sym(k).map(|v| v.to_string_value()),
@@ -67,7 +67,7 @@ mod tests {
     #[test]
     fn rebind_on_a_shared_overlay_leaves_the_other_holder_alone() {
         let mut env = Env::new();
-        let k = Symbol::intern("rebind_test_shared");
+        let k = crate::sym!("rebind_test_shared");
         env.insert_sym(k, Value::int(1));
         let snapshot = env.clone();
         env.rebind_sym(k, Value::int(2));

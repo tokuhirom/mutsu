@@ -269,7 +269,7 @@ pub(crate) fn int_abs_value(v: &Value) -> Value {
 /// X::Str::Numeric `Failure`.
 ///
 /// Cost: O(b) for operands fitting u128, b = operand bits; O(n^2) for
-/// larger operands, n = operand digits.
+/// larger operands, n = operand words (Lehmer, `value::big_gcd`).
 pub(crate) fn int_gcd(left: &Value, right: &Value) -> Value {
     if let Some(failure) = str_operand_failure(left, right) {
         return failure;
@@ -283,7 +283,7 @@ pub(crate) fn int_gcd(left: &Value, right: &Value) -> Value {
     }
     let a = int_operand(left).to_bigint();
     let b = int_operand(right).to_bigint();
-    Value::from_bigint(num_integer::Integer::gcd(&a, &b))
+    Value::from_bigint(crate::value::big_gcd::big_gcd(&a, &b))
 }
 
 fn integer_magnitude_u128(value: &Value) -> Option<u128> {

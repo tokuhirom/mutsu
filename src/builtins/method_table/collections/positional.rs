@@ -299,8 +299,7 @@ pub(crate) fn exists_pos(target: &Value, args: &[Value]) -> Option<Result<Value,
                     "message".to_string(),
                     Value::str("Cannot .elems a lazy list".to_string()),
                 );
-                let ex =
-                    Value::make_instance(crate::symbol::Symbol::intern("X::Cannot::Lazy"), attrs);
+                let ex = Value::make_instance(crate::sym!("X::Cannot::Lazy"), attrs);
                 let mut err = RuntimeError::new("Cannot .elems a lazy list");
                 err.exception = Some(Box::new(ex));
                 Some(Err(err))

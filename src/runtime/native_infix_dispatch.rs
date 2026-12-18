@@ -522,7 +522,7 @@ impl Interpreter {
             {
                 return None;
             }
-            let user = constraint.map_or_else(|| Symbol::intern("Any"), nominal);
+            let user = constraint.map_or_else(|| crate::sym!("Any"), nominal);
             // An enum value or other non-type name used as a parameter
             // constraint is a value match, not a nominal type.
             if let Some(t) = constraint {
@@ -586,7 +586,7 @@ impl Interpreter {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("message".to_string(), Value::str(message));
         err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Multi::Ambiguous"),
+            crate::sym!("X::Multi::Ambiguous"),
             attrs,
         )));
         err

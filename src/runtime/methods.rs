@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 /// Parse a non-negative integer index, returning None for negative or non-numeric.
@@ -18,11 +17,11 @@ fn make_nonneg_failure() -> Value {
         "message".to_string(),
         Value::str("Index out of range. Is: negative, should be in 0..^Inf".to_string()),
     );
-    let exception = Value::make_instance(Symbol::intern("X::OutOfRange"), ex_attrs);
+    let exception = Value::make_instance(crate::sym!("X::OutOfRange"), ex_attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// Recursively fetch @target[indices...]; returns Failure for any negative index.
@@ -143,7 +142,7 @@ pub(crate) fn make_not_enough_dimensions_error(
     );
     let mut err = RuntimeError::new("X::NotEnoughDimensions");
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::NotEnoughDimensions"),
+        crate::sym!("X::NotEnoughDimensions"),
         attrs,
     )));
     err

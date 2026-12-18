@@ -188,7 +188,7 @@ fn sort_ambiguous_error(args: &[Value]) -> RuntimeError {
     attrs.insert("message".to_string(), Value::str(message.clone()));
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Multi::Ambiguous"),
+        crate::sym!("X::Multi::Ambiguous"),
         attrs,
     )));
     err

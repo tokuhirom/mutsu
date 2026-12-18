@@ -35,7 +35,7 @@ pub(super) fn external_value(
         .get("lexical-name")
         .map(|n| n.to_string_value())?;
     if let Some(routine) = name.strip_prefix('&') {
-        if class_name == Symbol::intern("RakuAST::Declaration::Import") {
+        if class_name == crate::sym!("RakuAST::Declaration::Import") {
             let chain = interp.compile_time_import_chain();
             if let Some(binding) = interp
                 .module

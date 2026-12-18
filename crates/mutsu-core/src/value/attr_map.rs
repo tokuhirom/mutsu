@@ -979,8 +979,8 @@ mod tests {
     fn str_and_symbol_keys_agree() {
         let mut m = AttrMap::new();
         m.insert("alpha", Value::int(1));
-        assert!(m.contains_key(Symbol::intern("alpha")));
-        assert_eq!(m.get("alpha"), m.get(Symbol::intern("alpha")));
+        assert!(m.contains_key(crate::sym!("alpha")));
+        assert_eq!(m.get("alpha"), m.get(crate::sym!("alpha")));
         assert_eq!(m.iter().count(), 1);
     }
 

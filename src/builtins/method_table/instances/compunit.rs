@@ -9,7 +9,6 @@
 
 use super::super::{Handler, MethodRow, Named, RowFlags};
 use crate::runtime::Interpreter;
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
@@ -92,24 +91,24 @@ fn short_name(target: &Value, _args: &[Value]) -> Answer {
 /// `.version`: the `Version` type object when the unit has none.
 // Cost: O(1).
 fn version(target: &Value, _args: &[Value]) -> Answer {
-    Some(Ok(attr(target, "version")?.unwrap_or_else(|| {
-        Value::package(Symbol::intern("Version"))
-    })))
+    Some(Ok(
+        attr(target, "version")?.unwrap_or_else(|| Value::package(crate::sym!("Version")))
+    ))
 }
 
 /// `.api`: the `Version` type object when the unit has none.
 // Cost: O(1).
 fn api(target: &Value, _args: &[Value]) -> Answer {
-    Some(Ok(attr(target, "api")?.unwrap_or_else(|| {
-        Value::package(Symbol::intern("Version"))
-    })))
+    Some(Ok(
+        attr(target, "api")?.unwrap_or_else(|| Value::package(crate::sym!("Version")))
+    ))
 }
 
 /// `.auth`: the `Str` type object when the unit has none.
 // Cost: O(1).
 fn auth(target: &Value, _args: &[Value]) -> Answer {
     Some(Ok(
-        attr(target, "auth")?.unwrap_or_else(|| Value::package(Symbol::intern("Str")))
+        attr(target, "auth")?.unwrap_or_else(|| Value::package(crate::sym!("Str")))
     ))
 }
 
@@ -165,7 +164,7 @@ fn handle(target: &Value, _args: &[Value]) -> Answer {
         handle_attrs.insert("unit-name".to_string(), name.clone());
     }
     Some(Ok(Value::make_instance(
-        Symbol::intern("CompUnit::Handle"),
+        crate::sym!("CompUnit::Handle"),
         handle_attrs,
     )))
 }

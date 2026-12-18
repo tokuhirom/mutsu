@@ -49,14 +49,14 @@ pub(crate) fn build_native_buf_value(class_name: Symbol, args: &[Value]) -> Valu
         .collect();
     // Normalize short buf/blob names to canonical forms.
     let canonical_name = match cn.as_str() {
-        "buf8" => Symbol::intern("Buf[uint8]"),
-        "buf16" => Symbol::intern("Buf[uint16]"),
-        "buf32" => Symbol::intern("Buf[uint32]"),
-        "buf64" => Symbol::intern("Buf[uint64]"),
-        "blob8" => Symbol::intern("Blob[uint8]"),
-        "blob16" => Symbol::intern("Blob[uint16]"),
-        "blob32" => Symbol::intern("Blob[uint32]"),
-        "blob64" => Symbol::intern("Blob[uint64]"),
+        "buf8" => crate::sym!("Buf[uint8]"),
+        "buf16" => crate::sym!("Buf[uint16]"),
+        "buf32" => crate::sym!("Buf[uint32]"),
+        "buf64" => crate::sym!("Buf[uint64]"),
+        "blob8" => crate::sym!("Blob[uint8]"),
+        "blob16" => crate::sym!("Blob[uint16]"),
+        "blob32" => crate::sym!("Blob[uint32]"),
+        "blob64" => crate::sym!("Blob[uint64]"),
         _ => class_name,
     };
     make_buf(canonical_name, byte_vals)
@@ -212,7 +212,7 @@ pub(crate) fn build_native_int_value(args: &[Value]) -> Result<Value, RuntimeErr
     let positional: Vec<&Value> = args.iter().filter(|a| !a.is_string_pair_value()).collect();
     if positional.len() > 1 {
         return Err(super::methods_signature_errors::builtin_method_no_match(
-            &Value::package(Symbol::intern("Int")),
+            &Value::package(crate::sym!("Int")),
             "new",
             args,
         ));
@@ -232,7 +232,7 @@ pub(crate) fn build_native_int_value(args: &[Value]) -> Result<Value, RuntimeErr
     if let ValueView::Str(_) = arg.view()
         && let Some(result) = crate::builtins::methods_0arg::native_method_0arg(
             arg,
-            crate::symbol::Symbol::intern("Int"),
+            crate::sym!("Int"),
         )
     {
         return crate::runtime::Interpreter::sink_failure_to_error(result?);
@@ -336,7 +336,7 @@ pub(crate) fn build_native_pair_value(args: &[Value]) -> Result<Value, RuntimeEr
         (named_key.unwrap(), named_value.unwrap())
     } else {
         return Err(super::methods_signature_errors::builtin_method_no_match(
-            &Value::package(Symbol::intern("Pair")),
+            &Value::package(crate::sym!("Pair")),
             "new",
             args,
         ));

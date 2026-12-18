@@ -537,7 +537,7 @@ impl Interpreter {
         {
             return Some(Value::routine_parts(
                 Symbol::intern(builtin),
-                Symbol::intern("COERCE"),
+                crate::sym!("COERCE"),
                 false,
             ));
         }
@@ -800,7 +800,7 @@ impl Interpreter {
             // A real `Method` object in Rakudo (`Routine`-typed parameters, e.g.
             // JSON::RPC's `!validate_params(Routine $method, ...)`, accept it).
             return Some(Value::routine_parts(
-                Symbol::intern("Mu"),
+                crate::sym!("Mu"),
                 Symbol::intern(method_name),
                 false,
             ));
@@ -808,8 +808,8 @@ impl Interpreter {
         // CREATE is a built-in method on all types
         if method_name == "CREATE" {
             return Some(Value::routine_parts(
-                Symbol::intern("Mu"),
-                Symbol::intern("CREATE"),
+                crate::sym!("Mu"),
+                crate::sym!("CREATE"),
                 false,
             ));
         }

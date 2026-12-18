@@ -113,7 +113,7 @@ impl Interpreter {
                 .or_else(|| self.caller_frame_binding(sym))
                 .cloned();
         }
-        let any = || Value::package(Symbol::intern("Any"));
+        let any = || Value::package(crate::sym!("Any"));
         let from_slot = |value: &Value| {
             // A declared scalar no store reached yet is `Any`, as an unset
             // `Scalar` reads.

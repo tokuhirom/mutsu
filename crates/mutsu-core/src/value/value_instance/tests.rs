@@ -4,10 +4,9 @@
 //! (tokuhirom/mutsu#7923).
 
 use super::*;
-use crate::symbol::Symbol;
 
 fn attrs() -> InstanceAttrs {
-    InstanceAttrs::new(Symbol::intern("T"), AttrMap::new(), 1, false)
+    InstanceAttrs::new(crate::sym!("T"), AttrMap::new(), 1, false)
 }
 
 /// The defect behind tokuhirom/mutsu#7923: a read-modify-write over the whole
@@ -144,7 +143,7 @@ impl super::super::lazy_attrs::LazyAttrSource for CountingSource {
 fn lazy_attrs(source: &Arc<CountingSource>) -> InstanceAttrs {
     let mut map = AttrMap::new();
     map.insert("eager", Value::int(1));
-    InstanceAttrs::new_lazy(Symbol::intern("T"), map, 2, source.clone())
+    InstanceAttrs::new_lazy(crate::sym!("T"), map, 2, source.clone())
 }
 
 fn calls(source: &Arc<CountingSource>) -> usize {
@@ -194,7 +193,7 @@ fn clone_and_rebless_carry_lazy_attributes() {
     assert!(copy.as_map().get("lazy").is_some());
     let source2 = Arc::new(CountingSource::default());
     let obj2 = crate::gc::Gc::new(lazy_attrs(&source2));
-    let alias = InstanceAttrs::with_class(&obj2, Symbol::intern("U"));
+    let alias = InstanceAttrs::with_class(&obj2, crate::sym!("U"));
     assert!(alias.as_map().get("lazy").is_some());
     assert!(obj2.as_map().get("lazy").is_some());
     assert_eq!(calls(&source2), 1);
@@ -206,15 +205,15 @@ fn clone_and_rebless_carry_lazy_attributes() {
 #[test]
 fn alias_forwards_to_its_owner() {
     let owner = crate::gc::Gc::new(attrs());
-    let alias = crate::gc::Gc::new(InstanceAttrs::with_class(&owner, Symbol::intern("U")));
+    let alias = crate::gc::Gc::new(InstanceAttrs::with_class(&owner, crate::sym!("U")));
     alias.insert("x", Value::int(1));
     assert_eq!(owner.as_map().get("x"), Some(&Value::int(1)));
     owner.set_which_memo(Arc::from("T|1"));
     assert_eq!(alias.which_memo().as_deref(), Some("T|1"));
-    assert_eq!(alias.class_name(), Symbol::intern("U"));
-    assert_eq!(owner.class_name(), Symbol::intern("T"));
+    assert_eq!(alias.class_name(), crate::sym!("U"));
+    assert_eq!(owner.class_name(), crate::sym!("T"));
     // An alias of an alias still points at the owner.
-    let alias2 = InstanceAttrs::with_class(&alias, Symbol::intern("V"));
+    let alias2 = InstanceAttrs::with_class(&alias, crate::sym!("V"));
     assert!(std::ptr::eq(alias2.owner(), &*owner));
     drop(owner);
     assert_eq!(alias.as_map().get("x"), Some(&Value::int(1)));

@@ -378,7 +378,7 @@ impl Interpreter {
             })
             .collect();
         let export_pkg =
-            crate::qualified::qualified(Symbol::intern(outer), Symbol::intern("EXPORT"));
+            crate::qualified::qualified(Symbol::intern(outer), crate::sym!("EXPORT"));
         for tag in tags
             .iter()
             .map(String::as_str)

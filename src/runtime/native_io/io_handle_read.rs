@@ -399,7 +399,7 @@ impl Interpreter {
 
         let is_bin = target.get("bin").is_some_and(|v| v.truthy());
 
-        let target_val = Value::make_instance(Symbol::intern("IO::Handle"), target.clone());
+        let target_val = Value::make_instance(crate::sym!("IO::Handle"), target.clone());
 
         let mut values = Vec::new();
         if is_bin {
@@ -411,7 +411,7 @@ impl Interpreter {
                 }
                 for chunk in bytes.chunks(size) {
                     values.push(crate::value::value_buf::make_buf_from_bytes(
-                        Symbol::intern("Buf[uint8]"),
+                        crate::sym!("Buf[uint8]"),
                         chunk,
                     ));
                 }
@@ -444,6 +444,6 @@ impl Interpreter {
         let mut supply_attrs = HashMap::new();
         supply_attrs.insert("live".to_string(), Value::FALSE);
         supply_attrs.insert("values".to_string(), Value::array(values));
-        Ok(Value::make_instance(Symbol::intern("Supply"), supply_attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), supply_attrs))
     }
 }

@@ -26,6 +26,10 @@ pub(crate) struct MultiLightWinner {
     /// `compiled_fns` does not hold (a mainline multi resolved through the
     /// registry, #22600). `None` = look `key` up in the caller's table.
     pub(crate) body: Option<Arc<CompiledFunction>>,
+    /// The `{*}` proto the winner was resolved through, which a lexical scope
+    /// can shadow without moving the family's generation: a hit is served
+    /// only while the same proto is the visible one (#22600).
+    pub(crate) proto: Option<Arc<FunctionDef>>,
 }
 
 /// `multi_plan_light_cache`'s entry: a value-dependent multi family's keyed
@@ -110,6 +114,10 @@ pub(crate) type ProtoMethodFound = (
     u64,
     Option<(Symbol, std::sync::Arc<crate::runtime::FunctionDef>)>,
 );
+
+/// One `accessor_elem_constraint` entry: the registry write generation and
+/// the package type-alias count it was resolved under, and the answer.
+pub(crate) type AccessorElemEntry = (u64, usize, Option<Option<String>>);
 
 #[derive(Default)]
 pub(crate) struct ResolutionCaches {
@@ -793,6 +801,12 @@ pub(crate) struct ResolutionCaches {
     /// admission, by `(type spelling, :D admitted)`, valid for the registry
     /// write generation in the first field
     /// (`Interpreter::nominal_type_admission`).
+    /// The element type a `%`-sigiled public attribute's accessor exposes
+    /// (`Some(None)` untyped, `None` not a plain public `%` attribute), by
+    /// `(class, accessor)`, with the registry write generation and the
+    /// package type-alias count it was resolved under
+    /// (`Interpreter::accessor_hash_elements_constraint`).
+    pub(crate) accessor_elem_constraint: rustc_hash::FxHashMap<(Symbol, Symbol), AccessorElemEntry>,
     pub(crate) nominal_type_admission: (
         u64,
         rustc_hash::FxHashMap<(Symbol, bool), NominalAdmissionEntry>,

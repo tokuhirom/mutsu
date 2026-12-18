@@ -5,7 +5,7 @@ use Test;
 # next call with the same types goes straight to the winner (#22600). The
 # cache must keep every dispatch answer the uncached path gives.
 
-plan 7;
+plan 11;
 
 multi sub b(Int $k, Numeric $x) { "int:" ~ ($k + $x) }
 multi sub b(Str $k, Numeric $x) { "str:" ~ $k ~ $x }
@@ -58,4 +58,25 @@ multi sub w(Int $x) { $x * 2 }
     my @got;
     for ^3 -> $k { @got.push: b($k, 2) }
     is @got.join(","), "inner:0,inner:2,inner:4", 'an inner scope candidate wins over the cached outer winner';
+}
+
+proto sub p(Int:D $k, Numeric:D $x) {*}
+multi sub p(Int:D $k, Numeric:D $x) { $k + $x }
+{
+    my @got;
+    for ^3 -> $k { @got.push: p($k, 1) }
+    is @got.join(","), "1,2,3", 'a proto-gated winner is reused for the same argument types';
+    my $int = Int;
+    dies-ok { p($int, 1) }, 'a type object argument still fails the proto gate after caching';
+}
+
+proto sub q(Int $k) {*}
+multi sub q(Int $k) { "int" }
+multi sub q(Str $k) { "str" }
+{
+    my @got;
+    for ^3 -> $k { @got.push: q($k) }
+    is @got.join(","), "int,int,int", 'a proto with a nominal gate dispatches through the cache';
+    my $str = "x";
+    is q($str), "str", 'a later argument type re-dispatches past the cached winner, as in rakudo';
 }

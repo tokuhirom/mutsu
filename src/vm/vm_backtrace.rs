@@ -142,7 +142,7 @@ pub(crate) fn setting_frame(subname: &str, file: Value, line: Value) -> Value {
     attrs.insert("is-setting".to_string(), Value::TRUE);
     attrs.insert("file".to_string(), file);
     attrs.insert("line".to_string(), line);
-    Value::make_instance(crate::symbol::Symbol::intern("Backtrace::Frame"), attrs)
+    Value::make_instance(crate::sym!("Backtrace::Frame"), attrs)
 }
 
 /// A frame's routine name as rakudo reports it: a private method (`!p`) is
@@ -285,7 +285,7 @@ impl BacktraceCapture {
         for (key, value) in self.render_attrs(leading) {
             bt_attrs.insert(key.to_string(), value);
         }
-        Value::make_instance(crate::symbol::Symbol::intern("Backtrace"), bt_attrs)
+        Value::make_instance(crate::sym!("Backtrace"), bt_attrs)
     }
 
     /// The attributes of the `Backtrace` [`Self::render_value`] builds.
@@ -300,7 +300,6 @@ impl BacktraceCapture {
         leading: &[&str],
         skip: usize,
     ) -> Vec<(&'static str, Value)> {
-        use crate::symbol::Symbol;
         use std::collections::HashMap;
 
         let stack_frames = SideFrames::splice(FrameNode::frames(self.top.as_ref()), &self.side);
@@ -353,7 +352,7 @@ impl BacktraceCapture {
                 );
             }
             frames.push(Value::make_instance(
-                Symbol::intern("Backtrace::Frame"),
+                crate::sym!("Backtrace::Frame"),
                 frame_attrs,
             ));
         }
@@ -428,7 +427,7 @@ impl BacktraceCapture {
                 line.map(|l| Value::int(l as i64)).unwrap_or(Value::int(0)),
             );
             frames.push(Value::make_instance(
-                Symbol::intern("Backtrace::Frame"),
+                crate::sym!("Backtrace::Frame"),
                 frame_attrs,
             ));
             // Rakudo runs BUILD/TWEAK from `POPULATE`, itself called from the
@@ -470,7 +469,7 @@ impl BacktraceCapture {
                     .unwrap_or(Value::int(0)),
             );
             frames.push(Value::make_instance(
-                Symbol::intern("Backtrace::Frame"),
+                crate::sym!("Backtrace::Frame"),
                 frame_attrs,
             ));
         } else if let Some((file, line)) = self.thread_origin.clone() {
@@ -485,7 +484,7 @@ impl BacktraceCapture {
             );
             frame_attrs.insert("line".to_string(), Value::int(line as i64));
             frames.push(Value::make_instance(
-                Symbol::intern("Backtrace::Frame"),
+                crate::sym!("Backtrace::Frame"),
                 frame_attrs,
             ));
         } else if !self.bottom_is_mainline {
@@ -518,7 +517,7 @@ impl BacktraceCapture {
                     .unwrap_or(Value::int(0)),
             );
             frames.push(Value::make_instance(
-                Symbol::intern("Backtrace::Frame"),
+                crate::sym!("Backtrace::Frame"),
                 frame_attrs,
             ));
         }

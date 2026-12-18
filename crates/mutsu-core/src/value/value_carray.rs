@@ -77,7 +77,7 @@ pub fn carray_storage_address(attrs: &InstanceAttrs) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::symbol::Symbol;
+
     use crate::value::Value;
 
     #[test]
@@ -105,10 +105,8 @@ mod tests {
 
     #[test]
     fn elements_round_trip_through_the_node() {
-        let a = crate::value::value_buf::make_buf(
-            Symbol::intern("CArray[int32]"),
-            vec![Value::int(-7)],
-        );
+        let a =
+            crate::value::value_buf::make_buf(crate::sym!("CArray[int32]"), vec![Value::int(-7)]);
         let attrs = match a.view() {
             super::super::ValueView::Instance { attributes, .. } => attributes,
             _ => panic!("expected an instance"),

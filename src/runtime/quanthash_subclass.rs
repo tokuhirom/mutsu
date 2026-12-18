@@ -194,7 +194,7 @@ impl Interpreter {
                 crate::builtins::method_table::invoke_mut(
                     self,
                     &mut place,
-                    Symbol::intern("STORE"),
+                    crate::sym!("STORE"),
                     args,
                 )
             })?;

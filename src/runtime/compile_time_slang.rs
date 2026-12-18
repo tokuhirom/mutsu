@@ -45,7 +45,7 @@ impl Interpreter {
         let declarators_before = self.regex_state.defined_slang_declarators.clone();
         let declares_before = self.exporthow_stash_keywords("DECLARE");
         let supersedes_before = self.exporthow_stash_keywords("SUPERSEDE");
-        let lang = Symbol::intern("*LANG");
+        let lang = crate::sym!("*LANG");
         let saved_lang = self.env.get_sym(lang).cloned();
         self.env
             .insert_sym(lang, super::slang_activation::comp_lang_instance());

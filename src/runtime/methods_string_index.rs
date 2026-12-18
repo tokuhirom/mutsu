@@ -1,6 +1,5 @@
 use super::*;
 use crate::builtins::string_pos::grapheme_len;
-use crate::symbol::Symbol;
 
 /// The candidate signatures rakudo lists when `index` finds none that binds.
 const INDEX_CANDIDATES: &[&str] = &[
@@ -290,12 +289,12 @@ impl Interpreter {
                     Value::str("Attempt to use negative position with rindex".to_string()),
                 );
                 ex_attrs.insert("got".to_string(), got);
-                let exception = Value::make_instance(Symbol::intern("X::OutOfRange"), ex_attrs);
+                let exception = Value::make_instance(crate::sym!("X::OutOfRange"), ex_attrs);
                 let mut failure_attrs = std::collections::HashMap::new();
                 failure_attrs.insert("exception".to_string(), exception);
                 failure_attrs.insert("handled".to_string(), Value::FALSE);
                 return Ok(Value::make_instance(
-                    Symbol::intern("Failure"),
+                    crate::sym!("Failure"),
                     failure_attrs,
                 ));
             }
@@ -310,12 +309,12 @@ impl Interpreter {
                         Value::str("Position out of range".to_string()),
                     );
                     ex_attrs.insert("got".to_string(), got);
-                    let exception = Value::make_instance(Symbol::intern("X::OutOfRange"), ex_attrs);
+                    let exception = Value::make_instance(crate::sym!("X::OutOfRange"), ex_attrs);
                     let mut failure_attrs = std::collections::HashMap::new();
                     failure_attrs.insert("exception".to_string(), exception);
                     failure_attrs.insert("handled".to_string(), Value::FALSE);
                     return Ok(Value::make_instance(
-                        Symbol::intern("Failure"),
+                        crate::sym!("Failure"),
                         failure_attrs,
                     ));
                 }
@@ -363,7 +362,7 @@ impl Interpreter {
         let mut attrs = HashMap::new();
         attrs.insert("got".to_string(), got);
         attrs.insert("message".to_string(), Value::str_from("X::OutOfRange"));
-        let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
         let mut err = RuntimeError::new("X::OutOfRange".to_string());
         err.exception = Some(Box::new(ex));
         err
@@ -408,9 +407,9 @@ pub(super) fn runtime_error_to_failure(err: RuntimeError) -> Value {
     } else {
         let mut attrs = HashMap::new();
         attrs.insert("message".to_string(), Value::str(err.message.into_owned()));
-        Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+        Value::make_instance(crate::sym!("X::AdHoc"), attrs)
     };
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }

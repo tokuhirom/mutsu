@@ -28,11 +28,11 @@ impl Interpreter {
         // The fixed namespaces, interned once per process: this runs for
         // every export a module load records (#19821).
         static FIXED: std::sync::LazyLock<[Symbol; 3]> = std::sync::LazyLock::new(|| {
-            let export = Symbol::intern("EXPORT");
+            let export = crate::sym!("EXPORT");
             [
                 export,
-                crate::qualified::qualified(export, Symbol::intern("ALL")),
-                crate::qualified::qualified(export, Symbol::intern("DEFAULT")),
+                crate::qualified::qualified(export, crate::sym!("ALL")),
+                crate::qualified::qualified(export, crate::sym!("DEFAULT")),
             ]
         });
         let [export, export_all, export_default] = *FIXED;

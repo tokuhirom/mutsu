@@ -692,7 +692,7 @@ impl Interpreter {
     // Cost: O(n) for a Sequence class (drains its iterator), n = elements; else the method's.
     fn subscripted_elems(&mut self, target: &Value) -> i64 {
         let elems = self
-            .try_sequence_role_delegate(target, crate::symbol::Symbol::intern("elems"), &[])
+            .try_sequence_role_delegate(target, crate::sym!("elems"), &[])
             .and_then(Result::ok)
             .or_else(|| {
                 self.try_compiled_method_or_interpret(target.clone(), "elems", vec![])
@@ -994,7 +994,7 @@ impl Interpreter {
             && self.is_iterator_sequence_instance(&target)
             && !self.sequence_declares_at_pos(&target)
             && let Some(Ok(list)) =
-                self.try_sequence_role_delegate(&target, crate::symbol::Symbol::intern("List"), &[])
+                self.try_sequence_role_delegate(&target, crate::sym!("List"), &[])
         {
             target = list;
         }
@@ -1846,10 +1846,10 @@ impl Interpreter {
                             i
                         )),
                     );
-                    let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
+                    let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
                     let mut failure_attrs = std::collections::HashMap::new();
                     failure_attrs.insert("exception".to_string(), ex);
-                    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+                    Value::make_instance(crate::sym!("Failure"), failure_attrs)
                 } else if is_arr == crate::value::ArrayKind::Shaped && (i as usize) >= items.len() {
                     // Shaped arrays have fixed size; accessing beyond bounds dies
                     return Err(RuntimeError::new(format!(
@@ -3218,10 +3218,10 @@ impl Interpreter {
                     "message".to_string(),
                     Value::str_from("Type Str does not support associative indexing."),
                 );
-                let ex = Value::make_instance(Symbol::intern("X::AdHoc"), attrs);
+                let ex = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
                 let mut failure_attrs = std::collections::HashMap::new();
                 failure_attrs.insert("exception".to_string(), ex);
-                Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+                Value::make_instance(crate::sym!("Failure"), failure_attrs)
             }
             (ValueView::Set(s, _), ValueView::Array(keys, ..)) => Value::array(
                 keys.iter()
@@ -4092,10 +4092,10 @@ fn make_out_of_range_failure(effective_index: i64) -> Value {
     );
     attrs.insert("got".to_string(), Value::int(effective_index));
     attrs.insert("range".to_string(), Value::str_from("0..^Inf"));
-    let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// Create a Failure wrapping X::OutOfRange for indexing a scalar value (a

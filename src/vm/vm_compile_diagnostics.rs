@@ -54,7 +54,7 @@ impl Interpreter {
         attrs.insert("message".to_string(), Value::str(text));
         // A compile-time report has no frames to show.
         attrs.insert("backtrace".to_string(), Value::NIL);
-        let group = Value::make_instance(Symbol::intern("X::Comp::Group"), attrs);
+        let group = Value::make_instance(crate::sym!("X::Comp::Group"), attrs);
         Err(RuntimeError::from_exception_value(group))
     }
 

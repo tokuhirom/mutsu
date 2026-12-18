@@ -339,8 +339,8 @@ impl Interpreter {
                 );
                 let sub_data = crate::value::SubData {
                     fixtures: None,
-                    package: Symbol::intern("GLOBAL"),
-                    name: Symbol::intern("<attribute-build>"),
+                    package: crate::sym!("GLOBAL"),
+                    name: crate::sym!("<attribute-build>"),
                     params: crate::value::empty_params(),
                     param_defs: crate::value::empty_param_defs(),
                     body: std::sync::Arc::new(body),
@@ -467,13 +467,13 @@ impl Interpreter {
         meta.insert("is_rw".to_string(), Value::truth(is_rw));
         meta.insert("has_accessor".to_string(), Value::truth(is_public));
         meta.insert("is_built".to_string(), Value::truth(is_public));
-        meta.insert("required".to_string(), Value::package(Symbol::intern("Mu")));
+        meta.insert("required".to_string(), Value::package(crate::sym!("Mu")));
         meta.insert("sigil".to_string(), Value::str(sigil.to_string()));
         meta.insert(
             "type".to_string(),
             Value::package(Symbol::intern(&type_name)),
         );
-        Value::make_instance(Symbol::intern("Attribute"), meta)
+        Value::make_instance(crate::sym!("Attribute"), meta)
     }
 
     /// The packages to dispatch a declaration's `name` trait as, in order: every
@@ -528,7 +528,7 @@ impl Interpreter {
             found.push(unit_pkg);
         }
         if found.is_empty() {
-            let global = [Symbol::intern("GLOBAL")];
+            let global = [crate::sym!("GLOBAL")];
             if self.types.routines().has_proto("GLOBAL", name)
                 || self
                     .types.routines()
@@ -865,7 +865,7 @@ impl Interpreter {
             attrs.insert("declaring".to_string(), Value::str("attribute".to_string()));
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(Value::make_instance(
-                Symbol::intern("X::Comp::Trait::Unknown"),
+                crate::sym!("X::Comp::Trait::Unknown"),
                 attrs,
             )));
             return Err(err);
@@ -886,7 +886,7 @@ impl Interpreter {
 /// (`is required("reason")`).
 fn required_meta_value(is_required: &Option<Option<String>>) -> Value {
     match is_required {
-        None => Value::package(Symbol::intern("Mu")),
+        None => Value::package(crate::sym!("Mu")),
         Some(None) => Value::int(1),
         Some(Some(reason)) => Value::str(reason.clone()),
     }

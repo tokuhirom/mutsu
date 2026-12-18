@@ -287,7 +287,7 @@ impl Interpreter {
                         }
                         let mut in_attrs = HashMap::new();
                         in_attrs.insert("proc-pid".to_string(), Value::int(pid));
-                        Value::make_instance(Symbol::intern("IO::Pipe"), in_attrs)
+                        Value::make_instance(crate::sym!("IO::Pipe"), in_attrs)
                     } else {
                         Value::NIL
                     };
@@ -301,7 +301,7 @@ impl Interpreter {
                     if opts.bin {
                         attrs.insert("bin".to_string(), Value::TRUE);
                     }
-                    let proc = Value::make_instance(Symbol::intern("Proc"), attrs);
+                    let proc = Value::make_instance(crate::sym!("Proc"), attrs);
                     if let Ok(mut map) = proc_by_pid_map().lock() {
                         map.insert(pid, proc.clone());
                     }

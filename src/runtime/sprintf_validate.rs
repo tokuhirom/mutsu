@@ -1,4 +1,3 @@
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// Build rakudo's `X::Str::Sprintf::Directives::Count` message: the directive
@@ -297,7 +296,7 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
             attrs.insert("message".to_string(), Value::str(message.clone()));
             let mut err = RuntimeError::new(message);
             err.exception = Some(Box::new(Value::make_instance(
-                Symbol::intern("X::Str::Sprintf::Directives::Unsupported"),
+                crate::sym!("X::Str::Sprintf::Directives::Unsupported"),
                 attrs,
             )));
             return Err(err);
@@ -324,7 +323,7 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
         attrs.insert("message".to_string(), Value::str(message.clone()));
         let mut err = RuntimeError::new(message);
         err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Str::Sprintf::Directives::Count"),
+            crate::sym!("X::Str::Sprintf::Directives::Count"),
             attrs,
         )));
         return Err(err);
@@ -415,7 +414,7 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
             attrs.insert("message".to_string(), Value::str(message.clone()));
             let mut err = RuntimeError::new(message);
             err.exception = Some(Box::new(Value::make_instance(
-                Symbol::intern("X::Str::Sprintf::Directives::BadType"),
+                crate::sym!("X::Str::Sprintf::Directives::BadType"),
                 attrs,
             )));
             return Err(err);
@@ -440,7 +439,7 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
                 spec, type_name
             ));
             err.exception = Some(Box::new(Value::make_instance(
-                Symbol::intern("X::Str::Sprintf::Directives::BadType"),
+                crate::sym!("X::Str::Sprintf::Directives::BadType"),
                 attrs,
             )));
             return Err(err);
@@ -453,7 +452,7 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
             && let Some(base) = numeric_directive_base(spec)
             && let Some(Ok(numeric)) = crate::builtins::methods_0arg::native_method_0arg(
                 arg,
-                Symbol::intern("Numeric"),
+                crate::sym!("Numeric"),
             )
             && crate::value::failure_class::is_failure_value(&numeric)
         {
@@ -467,7 +466,7 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
             attrs.insert("message".to_string(), Value::str(message.clone()));
             let mut err = RuntimeError::new(message);
             err.exception = Some(Box::new(Value::make_instance(
-                Symbol::intern("X::Str::Sprintf::Directives::BadType"),
+                crate::sym!("X::Str::Sprintf::Directives::BadType"),
                 attrs,
             )));
             return Err(err);

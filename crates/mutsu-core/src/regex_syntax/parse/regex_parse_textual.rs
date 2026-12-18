@@ -322,8 +322,7 @@ impl RegexParser<'_> {
                 let msg = "Unable to parse regex; couldn't find delimiter";
                 let mut attrs = std::collections::HashMap::new();
                 attrs.insert("message".to_string(), Value::str(msg.to_string()));
-                let ex =
-                    Value::make_instance(Symbol::intern("X::Syntax::Regex::Unterminated"), attrs);
+                let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::Unterminated"), attrs);
                 let mut err = RuntimeError::new(msg);
                 err.exception = Some(Box::new(ex));
                 Some(err)
@@ -336,7 +335,7 @@ impl RegexParser<'_> {
         let msg = "Can't use a long name as a regex alias";
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("message".to_string(), Value::str(msg.to_string()));
-        let ex = Value::make_instance(Symbol::intern("X::Syntax::Regex::Alias::LongName"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::Alias::LongName"), attrs);
         let mut err = RuntimeError::new(msg);
         err.exception = Some(Box::new(ex));
         err
@@ -350,7 +349,7 @@ impl RegexParser<'_> {
             "payload".to_string(),
             Value::str("Prohibited regex interpolation".to_string()),
         );
-        let ex = Value::make_instance(Symbol::intern("X::SecurityPolicy::Eval"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::SecurityPolicy::Eval"), attrs);
         RuntimeError::from_exception_value(ex)
     }
 }

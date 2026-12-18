@@ -152,8 +152,8 @@ pub(crate) fn identity_callable() -> Value {
     let mut env = crate::env::Env::new();
     env.insert(IDENTITY_CALLABLE_MARKER.to_string(), Value::TRUE);
     Value::make_sub_with_id(
-        Symbol::intern(""),
-        Symbol::intern("<identity>"),
+        crate::sym!(""),
+        crate::sym!("<identity>"),
         vec!["arg0".to_string()],
         Vec::new(),
         Vec::new(),

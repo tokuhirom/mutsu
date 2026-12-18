@@ -44,7 +44,7 @@ pub(super) fn pattern_prefilter(pattern: &RegexPattern) -> &Arc<Prefilter> {
         Arc::new(Prefilter::build(
             &mut Analyzer::pattern_only(),
             pattern,
-            Symbol::intern(""),
+            crate::sym!(""),
         ))
     })
 }

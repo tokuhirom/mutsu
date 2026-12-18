@@ -2886,10 +2886,7 @@ impl Interpreter {
                         "expected".to_string(),
                         Value::package(crate::symbol::Symbol::intern(&elem_type)),
                     );
-                    let ex = Value::make_instance(
-                        crate::symbol::Symbol::intern("X::TypeCheck::Binding"),
-                        attrs,
-                    );
+                    let ex = Value::make_instance(crate::sym!("X::TypeCheck::Binding"), attrs);
                     let mut err = RuntimeError::new(msg);
                     err.exception = Some(Box::new(ex));
                     return Err(err);

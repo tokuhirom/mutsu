@@ -1025,7 +1025,7 @@ pub(super) fn malformed_return_value_compile_error(spec: &str) -> RuntimeError {
     // satisfies both `~~ X::Comp` (misc2.t:326-329) and `~~ X::AdHoc`
     // (S06-signature/definite-return.t "even a Failure").
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Comp::AdHoc"),
+        crate::sym!("X::Comp::AdHoc"),
         attrs,
     )));
     err

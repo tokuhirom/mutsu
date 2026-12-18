@@ -87,7 +87,7 @@ impl Interpreter {
             self.lexicals.set_hll_sym(
                 "Raku".to_string(),
                 "DEPARSE".to_string(),
-                Value::package(Symbol::intern("RakuAST::Deparse")),
+                Value::package(crate::sym!("RakuAST::Deparse")),
             );
             return Ok(());
         }

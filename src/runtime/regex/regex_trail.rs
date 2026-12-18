@@ -457,13 +457,13 @@ fn split_off_clamped<T>(v: &mut Vec<T>, at: usize) -> Vec<T> {
 mod tests {
     use super::super::super::{NamedSlot, PosSlot, RegexCaptures};
     use super::CapStore;
-    use crate::symbol::Symbol;
+    
 
     fn store_with_base() -> CapStore {
         let mut init = RegexCaptures::default();
         init.positional.push(PosSlot::span(0, 1));
         init.named
-            .slot_mut(Symbol::intern("x"))
+            .slot_mut(crate::sym!("x"))
             .merge(NamedSlot::leaf(0, 1));
         CapStore::new(init)
     }
@@ -478,7 +478,7 @@ mod tests {
             (0, 1)
         );
         assert_eq!(store.caps().named.len(), 1);
-        let x = Symbol::intern("x");
+        let x = crate::sym!("x");
         assert_eq!(store.caps().named[&x].nodes.len(), 1);
         assert!(!store.caps().named[&x].quantified);
         assert!(store.caps().capture_start.is_none());
@@ -493,22 +493,22 @@ mod tests {
         delta.positional.push(PosSlot::span(1, 2));
         delta
             .named
-            .slot_mut(Symbol::intern("x"))
+            .slot_mut(crate::sym!("x"))
             .merge(NamedSlot::leaf(2, 3));
-        let y = delta.named.slot_mut(Symbol::intern("y"));
+        let y = delta.named.slot_mut(crate::sym!("y"));
         y.merge(NamedSlot::leaf(3, 4));
         y.quantified = true;
         delta.capture_start = Some(3);
-        delta.set_sym(Some(Symbol::intern("s")));
+        delta.set_sym(Some(crate::sym!("s")));
         store.merge_delta(delta);
         assert_eq!(store.caps().positional.len(), 2);
-        let x = Symbol::intern("x");
-        let y = Symbol::intern("y");
+        let x = crate::sym!("x");
+        let y = crate::sym!("y");
         assert_eq!(store.caps().named[&x].nodes.len(), 2);
         assert_eq!(store.caps().named[&y].nodes.len(), 1);
         assert!(store.caps().named[&y].quantified);
         assert_eq!(store.caps().capture_start, Some(3));
-        assert_eq!(store.caps().sym(), Some(Symbol::intern("s")));
+        assert_eq!(store.caps().sym(), Some(crate::sym!("s")));
         store.rewind(m);
         assert_base(&store);
         assert!(!store.caps().named.get(&y).is_some());
@@ -573,7 +573,7 @@ mod tests {
         );
         store.insert_named_quantified("k".to_string());
         store.rewind(m2);
-        let k = Symbol::intern("k");
+        let k = crate::sym!("k");
         assert_eq!(store.caps().named[&k].nodes.len(), 1);
         assert!(!store.caps().named[&k].quantified);
         store.rewind(m1);

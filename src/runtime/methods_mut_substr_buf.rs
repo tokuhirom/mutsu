@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::value_buf::{buf_attrs, buf_elems, buf_elems_or_empty, extend_buf_elems, make_buf};
 
 impl Interpreter {
@@ -279,7 +278,7 @@ impl Interpreter {
 
         let mut items = Vec::new();
         splice_window(&mut items, new_bytes);
-        let new_buf = make_buf(Symbol::intern("Buf"), items);
+        let new_buf = make_buf(crate::sym!("Buf"), items);
         if let Some(container) = &container {
             if let Some(stored) = self.assign_lvalue_container(container, new_buf.clone()) {
                 stored?;
@@ -405,7 +404,7 @@ impl Interpreter {
         ex_attrs.insert("got".to_string(), got.clone());
         ex_attrs.insert("expected".to_string(), Value::str("Int".to_string()));
         let exception =
-            Value::make_instance(crate::symbol::Symbol::intern("X::TypeCheck"), ex_attrs);
+            Value::make_instance(crate::sym!("X::TypeCheck"), ex_attrs);
         let mut err = RuntimeError::new(msg);
         err.exception = Some(Box::new(exception));
         err
@@ -420,7 +419,7 @@ impl Interpreter {
         ex_attrs.insert("what".to_string(), Value::str("Buf".to_string()));
         ex_attrs.insert("message".to_string(), Value::str(message.clone()));
         let exception = Value::make_instance(
-            crate::symbol::Symbol::intern("X::Cannot::Empty"),
+            crate::sym!("X::Cannot::Empty"),
             ex_attrs,
         );
         let mut err = RuntimeError::new(message);

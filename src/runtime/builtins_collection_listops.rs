@@ -8,7 +8,7 @@ impl Interpreter {
             let msg = "X::TypeCheck::Argument: Calling shift(Any) will never work with declared signature ($)".to_string();
             let mut attrs = std::collections::HashMap::new();
             attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::TypeCheck::Argument"), attrs);
+            let ex = Value::make_instance(crate::sym!("X::TypeCheck::Argument"), attrs);
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(ex));
             return Err(err);
@@ -40,7 +40,7 @@ impl Interpreter {
                 "Calling pop() will never work with signature of the proto ($, *%)".to_string();
             let mut attrs = StdHashMap::new();
             attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::TypeCheck::Argument"), attrs);
+            let ex = Value::make_instance(crate::sym!("X::TypeCheck::Argument"), attrs);
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(ex));
             return Err(err);
@@ -502,7 +502,7 @@ impl Interpreter {
         // Single arg: delegate to the single shared native `reverse` (Array / Seq
         // / Slip / Range / 1-D shaped / Str), instead of a drifting second copy
         // that lacked Range/Slip/shaped arms.
-        crate::builtins::native_function(Symbol::intern("reverse"), args).unwrap_or(Ok(Value::NIL))
+        crate::builtins::native_function(crate::sym!("reverse"), args).unwrap_or(Ok(Value::NIL))
     }
 
     // Cost: as `builtin_uniq_family`.

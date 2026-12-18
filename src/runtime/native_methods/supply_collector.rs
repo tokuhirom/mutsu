@@ -15,7 +15,6 @@ use super::state_supply_collector::{
     CollectorSink, supply_collector_sink, unregister_supply_collector,
 };
 use crate::runtime::*;
-use crate::symbol::Symbol;
 use crate::value::AttrMap;
 use crate::value::ValueView;
 use crate::value::waker::SinkEvent;
@@ -80,7 +79,7 @@ impl Interpreter {
     pub(in crate::runtime) fn build_supply_collector_shim(collector_id: u64, kind: &str) -> Value {
         let mut attrs = HashMap::new();
         attrs.insert("collector_id".to_string(), Value::int(collector_id as i64));
-        let instance = Value::make_instance(Symbol::intern("__SupplyCollector"), attrs);
+        let instance = Value::make_instance(crate::sym!("__SupplyCollector"), attrs);
         let method_name = match kind {
             "emit" => "__mutsu_collector_emit",
             "done" => "__mutsu_collector_done",

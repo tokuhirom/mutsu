@@ -378,6 +378,7 @@ pub(crate) mod vm_hyper_ops;
 pub(crate) mod vm_hyper_quanthash;
 mod vm_hyper_race_parallel;
 mod vm_hyper_result;
+mod vm_index_assign_method_site;
 mod vm_index_concat_append;
 mod vm_index_lazy_match;
 mod vm_index_upvalue;

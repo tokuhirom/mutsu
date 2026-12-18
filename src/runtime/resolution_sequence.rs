@@ -891,7 +891,7 @@ mod tests {
         let chain = vec![TypeId::intern("Child"), TypeId::intern("Base")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("greet"),
+            crate::sym!("greet"),
             MethodVisibility::Public,
             RoleFallback::Disabled,
         );
@@ -914,7 +914,7 @@ mod tests {
         let chain = vec![TypeId::intern("Child"), TypeId::intern("Base")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("only-base"),
+            crate::sym!("only-base"),
             MethodVisibility::Public,
             RoleFallback::Disabled,
         );
@@ -932,7 +932,7 @@ mod tests {
         let chain = vec![TypeId::intern("Base")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("only-base"),
+            crate::sym!("only-base"),
             MethodVisibility::Public,
             RoleFallback::Disabled,
         );
@@ -946,7 +946,7 @@ mod tests {
         let chain = vec![TypeId::intern("Base")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("nope"),
+            crate::sym!("nope"),
             MethodVisibility::Public,
             RoleFallback::Disabled,
         );
@@ -964,7 +964,7 @@ mod tests {
         let chain = vec![TypeId::intern("Supply")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("tap"),
+            crate::sym!("tap"),
             MethodVisibility::Public,
             RoleFallback::Disabled,
         );
@@ -987,7 +987,7 @@ mod tests {
         let chain = vec![TypeId::intern("Base")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("secret"),
+            crate::sym!("secret"),
             MethodVisibility::Private,
             RoleFallback::Disabled,
         );
@@ -1011,7 +1011,7 @@ mod tests {
         let chain = vec![TypeId::intern("Base")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("secret"),
+            crate::sym!("secret"),
             MethodVisibility::Public,
             RoleFallback::Disabled,
         );
@@ -1031,7 +1031,7 @@ mod tests {
         let chain = vec![TypeId::intern("Base"), TypeId::intern("IO::Handle")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("chomp"),
+            crate::sym!("chomp"),
             MethodVisibility::Public,
             RoleFallback::Disabled,
         );
@@ -1059,7 +1059,7 @@ mod tests {
         let chain = vec![TypeId::intern("Child"), TypeId::intern("Base")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("greet"),
+            crate::sym!("greet"),
             MethodVisibility::Public,
             RoleFallback::Disabled,
         );
@@ -1102,7 +1102,7 @@ mod tests {
         );
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("greet"),
+            crate::sym!("greet"),
             MethodVisibility::Public,
             RoleFallback::Disabled,
         );
@@ -1141,7 +1141,7 @@ mod tests {
         let chain = vec![TypeId::intern("Child"), TypeId::intern("Base")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("greet"),
+            crate::sym!("greet"),
             MethodVisibility::Public,
             RoleFallback::Disabled,
         );
@@ -1173,7 +1173,7 @@ mod tests {
         let chain = vec![TypeId::intern("Child"), TypeId::intern("Base")];
         let seq = i.resolve_sequence(
             &chain,
-            Symbol::intern("greet"),
+            crate::sym!("greet"),
             MethodVisibility::Public,
             RoleFallback::Disabled,
         );

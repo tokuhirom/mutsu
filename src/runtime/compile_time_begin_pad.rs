@@ -270,7 +270,7 @@ pub(super) fn parse_time_var_start(name: &str) -> Value {
     match name.as_bytes().first() {
         Some(b'@') => Value::real_array(Vec::new()),
         Some(b'%') => Value::hash(crate::value::HashData::default()),
-        _ => Value::package(crate::symbol::Symbol::intern("Any")),
+        _ => Value::package(crate::sym!("Any")),
     }
 }
 

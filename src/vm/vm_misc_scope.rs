@@ -1218,7 +1218,7 @@ impl Interpreter {
             // Only the slots of those names are visited — found through the
             // chunk's name index, not by scanning every local of the frame
             // (#9170).
-            let topic_sym = crate::symbol::Symbol::intern("_");
+            let topic_sym = crate::sym!("_");
             // Live enclosing bindings further out than the one each shadowed
             // name denotes after exit: the name-keyed `restored_env` value is
             // not theirs, so they keep their slot (#10856).

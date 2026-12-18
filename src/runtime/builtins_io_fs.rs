@@ -40,7 +40,7 @@ impl Interpreter {
             requested_opt,
             requested_cwd_opt,
             test_opt,
-            Symbol::intern("IO::Path"),
+            crate::sym!("IO::Path"),
         )
     }
 

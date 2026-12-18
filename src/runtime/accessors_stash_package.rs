@@ -294,7 +294,7 @@ impl Interpreter {
                     .entry(stash_key)
                     .or_insert_with(|| {
                         let global = crate::qualified::qualified(
-                            Symbol::intern("GLOBAL"),
+                            crate::sym!("GLOBAL"),
                             Symbol::intern(effective_key),
                         );
                         match self.env.get(global.as_str()) {
@@ -862,8 +862,8 @@ impl Interpreter {
     pub(crate) fn export_alias_code_value(&self, module: &str, name: &str) -> Value {
         use crate::qualified::qualified;
         let pkg = qualified(
-            qualified(Symbol::intern(module), Symbol::intern("EXPORT")),
-            Symbol::intern("ALL"),
+            qualified(Symbol::intern(module), crate::sym!("EXPORT")),
+            crate::sym!("ALL"),
         );
         let name_sym = Symbol::intern(name);
         let exact = self

@@ -234,7 +234,7 @@ fn compunit_handle_from_unit(_target: &Value, args: &[Value]) -> Answer {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("unit".to_string(), unit);
     Some(Ok(Value::make_instance(
-        crate::symbol::Symbol::intern("CompUnit::Handle"),
+        crate::sym!("CompUnit::Handle"),
         attrs,
     )))
 }
@@ -248,10 +248,7 @@ fn io_special_new(_target: &Value, args: &[Value]) -> Answer {
     };
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("what".to_string(), Value::str(what.to_string_value()));
-    Some(Ok(Value::make_instance(
-        crate::symbol::Symbol::intern("IO::Special"),
-        attrs,
-    )))
+    Some(Ok(Value::make_instance(crate::sym!("IO::Special"), attrs)))
 }
 
 /// `Supply.from-list(*@values)`.
