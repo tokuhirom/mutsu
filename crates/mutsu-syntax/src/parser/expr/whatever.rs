@@ -281,8 +281,8 @@ pub fn contains_whatever(expr: &Expr) -> bool {
                 | TokenKind::CaretDotDotCaret,
             left,
             right,
-            ..
-        } => {
+            form,
+        } if *form != crate::ast::BinaryForm::Sequential => {
             fn endpoint_has_compound_whatever(e: &Expr) -> bool {
                 contains_whatever(e) && !is_whatever(e)
             }

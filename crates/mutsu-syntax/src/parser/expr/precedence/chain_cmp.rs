@@ -56,6 +56,12 @@ pub fn wrap_smartmatch_rhs(right: Expr) -> Expr {
 
 /// Extract a comparison operator from the start of the input, returning the op and its length.
 pub(in crate::parser::expr) fn parse_comparison_op(r: &str) -> Option<(ComparisonOp, usize)> {
+    parse_comparison_op_plain(r).or_else(|| {
+        crate::parser::expr::operators::sequential_meta(r, parse_comparison_op_plain)
+    })
+}
+
+fn parse_comparison_op_plain(r: &str) -> Option<(ComparisonOp, usize)> {
     // A block's `}` at end of the previous line terminated the statement, so
     // whatever sits here begins a new one -- `before`/`after`/`eq`/... at this
     // position is a term, not an infix (see `parser::stmt_ending_brace`).
@@ -239,6 +245,14 @@ fn reject_range_diffy_assign(after_op: &str, op_str: &'static str) -> Result<(),
 pub fn range_expr(input: &str) -> PResult<'_, Expr> {
     let (rest, left) = structural_expr(input)?;
     let (r, _) = ws(rest)?;
+    // `S..` (rakudo's sequential metaoperator) is the range itself; it only
+    // changes how a bare `*` operand primes (`BinaryForm::Sequential`).
+    let (r, form) = match r.strip_prefix('S') {
+        Some(after) if peek_range_op(after).is_some() => {
+            (after, crate::ast::BinaryForm::Sequential)
+        }
+        _ => (r, crate::ast::BinaryForm::Infix),
+    };
 
     if let Some(stripped) = r.strip_prefix("^..^") {
         check_range_precedence_worry(input)?;
@@ -254,7 +268,7 @@ pub fn range_expr(input: &str) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: TokenKind::CaretDotDotCaret,
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             },
         ));
     }
@@ -272,7 +286,7 @@ pub fn range_expr(input: &str) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: TokenKind::CaretDotDot,
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             },
         ));
     }
@@ -289,7 +303,7 @@ pub fn range_expr(input: &str) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: TokenKind::DotDotCaret,
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             },
         ));
     }
@@ -307,7 +321,7 @@ pub fn range_expr(input: &str) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: TokenKind::DotDot,
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             },
         ));
     }

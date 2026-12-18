@@ -1433,6 +1433,11 @@ pub enum BinaryForm {
     /// `:value` adverb rakudo's `infix:<does>` / `infix:<but>` take (#20550).
     /// Only ever the right operand of a `does`/`but` binary.
     MixinValue,
+    /// `a S.. b`: a range under rakudo's `S` (sequential) metaoperator. It
+    /// runs as the bare range, but, being a metaoperator, primes a bare `*`
+    /// operand into a `WhateverCode` (`(1 S.. *)(3)` is `1..3`), which the
+    /// bare range does not.
+    Sequential,
 }
 
 /// The brackets of an associative [`Expr::Index`] (see its `spelling` field).

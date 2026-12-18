@@ -3,6 +3,11 @@ use crate::rakuast::compound::op::COMPOUND_ASSIGN_OPS;
 
 // Cost: O(k), k = number of compound operators; O(1) when no `=` is near.
 pub fn parse_compound_assign_op(input: &str) -> Option<(&str, CompoundAssignOp)> {
+    // `[&&=]`: the bracketed spelling of a compound assignment operator.
+    if let Some(inner) = input.strip_prefix('[') {
+        let (after, op) = parse_compound_assign_op(inner)?;
+        return after.strip_prefix(']').map(|after| (after, op));
+    }
     // Every spelling below ends with `=` and is at most `notandthen=` long
     // (the Unicode aliases are three bytes): an input with no `=` in its first
     // bytes starts none of them. This is asked after nearly every term.
