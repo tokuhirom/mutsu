@@ -1,0 +1,177 @@
+# ADR-22594: A value is classified once per operation, not once per layer
+
+- **Status**: Proposed (2026-12-18)
+- **Date**: 2026-12-18
+- **Deciders**: tokuhirom, Claude
+- **Issue**: [#22594](https://github.com/tokuhirom/mutsu/issues/22594)
+- **Related**: [ADR-0005](0005-nanbox-representation-encoding.md) (the NaN-box encoding, unchanged
+  here), [#8888](https://github.com/tokuhirom/mutsu/issues/8888) (`@a.elems`: 57 decodes, one
+  instance of this), [#19644](https://github.com/tokuhirom/mutsu/issues/19644) (instruction
+  footprint), [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's application
+  benchmarks)
+
+## 1. Context
+
+A `Value` is one 64-bit NaN-box word (ADR-0005). Its kind is the word's page (small Int, Num, or
+one of 13 kind pages) plus 3 sub-kind bits. Turning the word into something a caller can match
+on takes two steps:
+
+1. `classify(bits)` (`crates/mutsu-core/src/value/nanbox/mod.rs`) splits Int / Num / `Kind`:
+   about five instructions and two compare-and-branches.
+2. `view_kind(kind, bits)` (`nanbox/peek.rs`, out of line) is a 100-arm `match` over `Kind` that
+   builds a `ValueView<'_>`: a jump table, an indirect branch.
+
+The caller then `match`es the `ValueView`, which is a second multi-way branch over a second enum.
+Every `Value::is_*` predicate, every `value_type_name`, and every helper that starts with
+`match v.view()` repeats both steps. There are 10,327 `.view()` sites in 1,727 files. A value
+handed from a call site to dispatch, the binder, a type check, a store, `truthy` and `drop` is
+classified again by each of them.
+
+### Measured cost (#22594; main 1cad6ab9, profiling build, whole run under callgrind)
+
+| script | total Ir | tag decode | refcount / drop | `view_kind` calls |
+|---|---:|---:|---:|---:|
+| Grid-graph-shortest-path | 185.1G | 14.9% | 5.2% | 420.9M |
+| Find-clusters (seeded) | 91.4G | 15.9% | 3.8% | 307.4M |
+| 1D-integrals | 44.0G | 13.3% | 4.0% | 98.0M |
+
+"Tag decode" is the self cost of the `classify` / `KIND_PAGE_BASE` / `kind_from_u8` / `match kind`
+lines of `nanbox/mod.rs` plus all of `peek.rs` and `peek_typed.rs`. The two hottest source lines of
+the whole Grid-graph run are inside `classify` (`if page == INT_PAGE` 2.69%, the kind computation
+2.10%). Grid-graph makes ~564k heap steps (rakudo's profile) and ~750 out-of-line `view_kind` calls
+per step.
+
+Branch simulation (Trie-creation, 100 words, mutsu vs rakupp 5.12): 1.49x the instructions but 2.6x
+the wall time. Indirect branches are 495M vs 145M, and indirect mispredicts 167M (33.8%) vs 17M
+(11.9%). `view_kind` alone is 20.6M of those mispredicts (12.3%), and `payload_op` and
+`NanBox::from_repr` follow it. A kind test whose answer the caller already had is a jump table the
+CPU keeps guessing wrong.
+
+### Where the repeats come from
+
+- **Negative probes that build a full view.** `Value::is_range` is `matches!(self.view(), Range |
+  RangeExcl | ...)`. `is_match_instance` checks the lazy-Match tag, then builds a full view to look
+  for `Instance` named `Match`. Smartmatch asks "is this a junction / regex / range / Match?" of
+  every operand. On the hot paths the answer is almost always "no", and each "no" costs a decode,
+  a jump table and a second match.
+- **Layered helpers on `&Value`.** `multi_arg_type_keys_impl` (27.0M out-of-line decodes in
+  Grid-graph), `self_instance_attrs` (14.6M), `attr_access_self` (11.3M), `accessor_lane_read`,
+  `value_is_defined`, `Value::truthy`, `exec_set_local_op_store`, `itemize_scalar_store_value`,
+  `memo_receiver_class` / `memo_receiver_key`: each receives the same value its caller just
+  classified, and classifies it again.
+- **One-kind questions asked through the general view.** `as_match_node`, `regex_closure_scope`
+  and the `InstancePeek` family already test the tag directly, and they are cheap. The predicates
+  above were written before `word_kind_in_mask` (`nanbox/mod.rs`) existed.
+
+## 2. Decision
+
+### D1. A kind question is answered from the word
+
+Every `Value` predicate that asks whether a value is one kind or one of a fixed set of kinds
+(`is_range`, `is_junction`, `is_nil`, `is_instance`, `is_match_instance`'s first test, the
+smartmatch operand probes, `regex_closure_scope`-style accessors) answers with `word_kind_in_mask`
+or a page compare on the raw word. It builds a `ValueView` only when it then needs the payload,
+and only after the tag said yes. The masks are `const` sets built with `kind_mask(&[...])`, next to
+`Kind` in `mutsu-core`, so a new sub-kind (another `Range*`, another itemized form) is added to one
+set and every predicate picks it up.
+
+A predicate that needs more than the kind (for example "an `Instance` whose class is `Match`") tests
+the tag first and reads the class through the existing `InstancePeek`, which touches only the
+instance header.
+
+### D2. One decode, shared by the layers of an operation
+
+Add `ValueClass` to `mutsu-core`: a `Copy` one-byte enum with Int, Num and every `Kind`, plus
+grouping predicates (`is_container()`, `is_positional()`, `is_code()`, ...) that are range or mask
+tests on it. `Value::class()` computes it with `classify` alone, with no jump table and no payload
+guard.
+
+The hot entry points take the class from their caller instead of decoding again:
+
+- call sites → multi-dispatch keys (`multi_arg_type_keys_impl`, `plain_lane_arg_keys_into`) → the
+  binder (`bind_function_args_values_inner`) → nominal type checks;
+- method call sites → receiver memo (`memo_receiver_class`, `memo_receiver_key`) →
+  `self_instance_attrs` / `attr_access_self` / `accessor_lane_read`;
+- stores and reads (`exec_set_local_op_store`, `itemize_scalar_store_value`,
+  `exec_get_local_op_inner`, `adopt_overlay_container`) → `truthy` / `value_is_defined`.
+
+Each of these gets a `_classified(value, class)` form, and the `&Value` form becomes
+`self._classified(v, v.class())`, so no caller has to change at once. A caller that already holds a
+`ValueView` passes `ValueView::class()` (a `match` on the view's own discriminant, which the
+compiler turns into a table lookup with no indirect branch).
+
+The rule from then on: a function that receives a value its caller has just classified accepts the
+class too. A function that only forwards a value does not classify it.
+
+### D3. The general view takes the common kinds without the jump table
+
+`NanBox::view` tests the most frequent kinds in the measured runs (Instance, Str, Array/List,
+plain Hash, Sub, ContainerRef) with direct compares before it falls back to `view_kind`'s table.
+That order is kept only if callgrind's branch simulation on the three runs shows fewer indirect
+mispredicts and no more instructions. The candidate list is re-derived from `view_kind`'s
+per-kind call counts, not fixed here.
+
+### D4. Not decided here: kind-specialised sites
+
+A call or store site that has only ever seen one kind could cache it and take a specialised path
+behind one tag compare, as the loop kernels and the JIT already do for numeric locals. That is a
+separate decision. It comes after D1–D3 are measured, and gets its own ADR if D1–D3 leave the
+close condition unmet.
+
+### Measurement and close condition
+
+`scripts/nanbox-cost-split.py` (new, slice 1) reads a callgrind output file and prints the
+tag-decode and refcount/drop shares with the line split used above. That makes the condition
+reproducible.
+
+The work is done when tag decode is **≤ 6% of instructions** on Grid-graph-shortest-path,
+Find-clusters (seeded) and 1D-integrals, with no behaviour change. Each slice reports its effect on
+those three runs. It also reports the Trie-creation branch simulation, whose indirect mispredict
+count is the second signal.
+
+### Slices
+
+1. D1 for the predicates named above, plus the split script. Mechanical; each predicate keeps its
+   signature.
+2. D3, measured with branch simulation, and kept or dropped on the numbers.
+3. D2 for the call → dispatch → binder → type-check path.
+4. D2 for the method receiver path and the store → truthy/defined path.
+
+Slices 3 and 4 add `_classified` forms beside the existing functions. They do not rewrite the
+10,327 `.view()` sites. Other sites move when a profile names them.
+
+## 3. Consequences
+
+- The `ValueView` API stays as it is. A `.view()` that needs the payload is still right. What
+  changes is that a "which kind is this" question no longer builds a view, and that the hot
+  layers pass the answer down.
+- `mutsu-core` grows one small public type (`ValueClass`) and a set of kind masks. `Kind` stays
+  private to the NaN-box module. `ValueClass` is its public, `Copy` mirror, generated from the same
+  list, so the two cannot drift (a test round-trips every kind).
+- A hot function gains a second form (`_classified`). The cost is API surface. The gain is that the
+  next layer cannot re-decode by accident on that path.
+- Behaviour does not change. Every slice is a refactor of how a kind is asked, checked by the
+  whole suite.
+
+## 4. Alternatives considered
+
+- **Mark `view_kind` `#[inline(always)]`.** It removes the call but copies a 100-arm table into
+  every one of thousands of callers. That grows the instruction footprint #19644 is about, and the
+  indirect branch stays.
+- **Change the encoding so the type lives in the pointee's header** (as in MoarVM). Every
+  pointer-kind question would become a memory load instead of a register test. ADR-0005 chose
+  in-word tags so that Int/Num/kind tests need no load. The cost here is how often we ask, not what
+  one question costs.
+- **Rely on the JIT and loop kernels.** They already specialise numeric locals. The measured
+  share is in the interpreter's call, attribute and store paths, which run outside them.
+- **Convert all 10,327 `.view()` sites.** Too large, and it would also touch the many sites that
+  need the payload anyway. Only the paths the profiles name move, and the predicates (D1) cover
+  the rest of the negative probes in one place.
+
+## 5. Open questions
+
+- Whether `ValueClass` should also carry the instance class symbol for `Instance` words (a second
+  byte-sized field read from the header). That would answer `memo_receiver_class` without another
+  peek. Decide in slice 4, on the numbers.
+- Whether the refcount/drop share (3.8–5.2%), which `payload_op`'s jump table also drives, gets
+  the same treatment. It is not part of the close condition here.
