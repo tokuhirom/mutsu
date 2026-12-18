@@ -28,6 +28,18 @@ impl Interpreter {
     /// the light bind does not admit for these arguments.
     // Cost: O(a + p), a = arguments (the type keys and one hash probe),
     // p = the winner's parameters (the light bind's admissions), plus the call.
+    /// Whether a named argument carries an Array or Hash: the light named
+    /// bind would bind a detached copy where Raku shares the container.
+    // Cost: one view check per argument.
+    fn passes_container_by_name(args: &[Value]) -> bool {
+        args.iter().any(|arg| {
+            matches!(
+                arg.unwrap_varref().view(),
+                ValueView::Pair(_, val) if matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
+            )
+        })
+    }
+
     pub(super) fn try_multi_light_call(
         &mut self,
         code: &CompiledCode,
@@ -143,6 +155,47 @@ impl Interpreter {
             }
             self.stack.truncate(start);
             loan_env!(self, set_pending_callsite_line(cl));
+            // Named parameters with fast types and constant defaults bind
+            // through the named light bind, as an `only` sub's do. Without
+            // the arg-source table, an `@`/`%` passed by name could be one
+            // that must share its container, so such a call stays general.
+            if super::vm_call_eligibility::is_light_call_eligible(cf, name)
+                && !Self::passes_container_by_name(&args)
+            {
+                let pushed_dispatch = loan_env!(
+                    self,
+                    push_multi_dispatch_frame_with_winner_sym(
+                        name,
+                        name_sym,
+                        &args,
+                        Some(&hit.def),
+                        site
+                    )
+                );
+                self.dispatch.push_samewith_context(name, None, None);
+                let result = self.call_compiled_function_light(
+                    cf,
+                    &args,
+                    compiled_fns,
+                    name,
+                    name_sym,
+                    site,
+                );
+                self.dispatch.pop_samewith_context();
+                if pushed_dispatch {
+                    self.dispatch.pop_multi_dispatch();
+                }
+                let result = match result {
+                    Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, cf.fetches_returned_proxy()))?,
+                    Err(e) => {
+                        self.apply_pending_rw_writeback(code);
+                        return Err(e);
+                    }
+                };
+                self.stack.push(result);
+                self.drain_and_reconcile_after_cached_call(code);
+                return Ok(true);
+            }
             let fetches_proxy = Self::def_fetches_returned_proxy(&hit.def);
             let result = self.compile_and_call_function_def_named(
                 &hit.def, args, caller_fns, None, name_sym, site,
