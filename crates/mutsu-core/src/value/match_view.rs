@@ -131,11 +131,15 @@ impl Value {
         if self.0.as_match_node().is_some() {
             return true;
         }
+        // The instance's header and attribute map, without the general view
+        // (ADR-22594).
         if !self.0.is_instance() {
             return false;
         }
-        matches!(self.view(), ValueView::Instance { class_name, attributes, .. }
-            if class_name == crate::sym!("Match") || attributes.as_map().contains_key(cursor_match_marker()))
+        self.as_instance().is_some_and(|i| {
+            i.class_name == crate::sym!("Match")
+                || i.attributes.as_map().contains_key(cursor_match_marker())
+        })
     }
 
     /// Is this value an instance mutsu classifies as an exception purely from

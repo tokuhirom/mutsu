@@ -821,6 +821,12 @@ impl NanBox {
         word_kind_in_mask(self.0.get(), RATIONAL_VIEW_KINDS)
     }
 
+    /// Whether this word is a `WeakSub` — a tag probe.
+    #[inline]
+    pub(in crate::value) fn is_weak_sub(&self) -> bool {
+        matches!(classify(self.0.get()), Classified::Kind(Kind::WeakSub))
+    }
+
     /// Whether this word is a `Capture` — a tag probe.
     #[inline]
     pub(in crate::value) fn is_capture(&self) -> bool {
