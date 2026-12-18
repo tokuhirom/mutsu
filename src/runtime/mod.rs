@@ -9,6 +9,7 @@ pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
 mod complex_real;
 pub(crate) mod eval_caller_world;
+pub(crate) mod eval_pure_unit;
 mod module_check_restart;
 mod mop_macro_refute;
 impl crate::runtime::lexical_state::LexicalState {
