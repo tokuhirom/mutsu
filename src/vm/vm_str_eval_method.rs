@@ -21,7 +21,7 @@ impl Interpreter {
     // Cost: O(1) for any other call (one symbol compare); the shadow query
     // is memoized.
     #[inline]
-    pub(super) fn try_str_eval_method(
+    pub(crate) fn try_str_eval_method(
         &mut self,
         target: &Value,
         method_sym: Symbol,
