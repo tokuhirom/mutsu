@@ -1,6 +1,6 @@
 # ADR-22584: A user type written in a signature or a declaration is resolved once per site
 
-- **Status**: Proposed (2026-12-18)
+- **Status**: Accepted (maintainer (via project chat, 2026-12-18 11:54 JST); proposed 2026-12-18)
 - Date: 2026-12-18
 - Issue: [#22584](https://github.com/tokuhirom/mutsu/issues/22584)
 - Extends: [ADR-21102](21102-a-routines-return-type-is-resolved-once-per-routine.md) (a routine's
