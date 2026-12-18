@@ -84,6 +84,10 @@ pub(crate) struct MethodCallPlan {
     /// The slot body declares a `my`, so its slot frame keeps a full
     /// call-frame record and an overlay (`vm_method_slot_frame::slot_body_declares`).
     pub(crate) slot_overlay: bool,
+    /// The slot body passes a parameter on, so its slot frame keeps a full
+    /// call-frame record and marks the parameters readonly
+    /// (`vm_method_slot_frame::slot_body_passes_params`).
+    pub(crate) slot_marks_params: bool,
     /// `attr_default_classes` for the owner and receiver class: whether the
     /// lean and slot frames register attribute defaults on entry
     /// (`vm_method_attr_defaults`).
@@ -507,6 +511,9 @@ impl Interpreter {
             slot_frame,
             slot_return_guard: slot_return.flatten().filter(|_| slot_frame),
             slot_overlay: slot_frame && super::vm_method_slot_frame::slot_body_declares(cc),
+            slot_marks_params: slot_frame
+                && super::vm_method_slot_frame::slot_body_passes_params(def, cc, owner)
+                    == Some(true),
             attr_defaults: self
                 .types
                 .attr_default_classes(owner.as_str(), receiver.as_str()),

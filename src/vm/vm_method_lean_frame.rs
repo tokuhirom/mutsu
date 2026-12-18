@@ -209,6 +209,8 @@ pub(super) struct LeanMethodCall<'a> {
     pub(super) slot_body: Option<&'a CompiledCode>,
     /// The slot body declares a `my` (`MethodCallPlan::slot_overlay`).
     pub(super) slot_overlay: bool,
+    /// The slot body passes a parameter on (`MethodCallPlan::slot_marks_params`).
+    pub(super) slot_marks_params: bool,
     /// The phase step's attributive-parameter slots
     /// (`vm_attr_param_slots`); `None` for a method call.
     pub(super) attr_slots: Option<&'a super::vm_attr_param_slots::AttrSlotHint>,
@@ -320,6 +322,7 @@ impl Interpreter {
             // The lean frame runs the method's own code.
             slot_body: _,
             slot_overlay: _,
+            slot_marks_params: _,
             attr_slots,
         } = call;
         let owner_class: &str = owner_sym.as_str();
