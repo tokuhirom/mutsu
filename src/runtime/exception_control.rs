@@ -79,7 +79,7 @@ impl Interpreter {
             return None;
         }
         if let ValueView::Package(name) = target.view() {
-            return self.exception_type_object_refusal(&name.resolve(), method).map(Err);
+            return self.exception_type_object_refusal(name.as_str(), method).map(Err);
         }
         if !target.instance_is_exception_by_name() {
             return None;

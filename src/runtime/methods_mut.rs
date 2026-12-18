@@ -558,7 +558,7 @@ fn normalize_push_unshift_arg(arg: Value) -> Value {
 pub(crate) fn normalize_incdec_source_for_mut(value: Value) -> Value {
     match value.view() {
         ValueView::Nil => Value::int(0),
-        ValueView::Package(name) => match name.resolve().as_str() {
+        ValueView::Package(name) => match name.as_str() {
             "Num" | "num" => Value::num(0.0),
             "Rat" => crate::value::make_rat(0, 1),
             "Complex" => Value::complex(0.0, 0.0),

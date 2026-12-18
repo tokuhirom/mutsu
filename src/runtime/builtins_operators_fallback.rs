@@ -23,7 +23,7 @@ fn is_dead_end_self_referential_routine(v: &Value, name: &str) -> bool {
     matches!(
         v.view(),
         ValueView::Routine { package, name: rname, .. }
-            if rname.resolve() == name && crate::qualified::is_global_package(package)
+            if rname.as_str() == name && crate::qualified::is_global_package(package)
     )
 }
 
@@ -514,7 +514,7 @@ impl Interpreter {
         {
             let buf = target.deref_container();
             if let ValueView::Instance { class_name, .. } = buf.view()
-                && crate::runtime::utils::is_buf_like_class(&class_name.resolve())
+                && crate::runtime::utils::is_buf_like_class(class_name.as_str())
             {
                 return self.make_subbuf_rw_proxy(buf, rest, "Int");
             }
@@ -722,7 +722,7 @@ impl Interpreter {
                     // Test::Describe) is invoked through it.
                     || match v.view() {
                         ValueView::Instance { class_name, .. } => {
-                            self.types.class_has_method(&class_name.resolve(), "CALL-ME")
+                            self.types.class_has_method(class_name.as_str(), "CALL-ME")
                         }
                         _ => false,
                     }

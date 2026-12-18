@@ -251,7 +251,7 @@ impl Interpreter {
                 None => Ok(false),
             },
             ValueView::Routine { name, .. } => self
-                .resolve_function_with_types(&name.resolve(), args)
+                .resolve_function_with_types(name.as_str(), args)
                 .map(|def| def.is_some()),
             _ => Ok(false),
         }

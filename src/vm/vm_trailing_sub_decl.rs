@@ -23,7 +23,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Option<Value> {
         if !(ret_val.is_nil()
-            || matches!(ret_val.view(), ValueView::Package(n) if n.resolve() == "Any"))
+            || matches!(ret_val.view(), ValueView::Package(n) if n.as_str() == "Any"))
         {
             return None;
         }

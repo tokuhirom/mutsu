@@ -60,5 +60,5 @@ fn is_composed_routine_named(value: &Value, name: &str) -> bool {
     let ValueView::Sub(data) = inner.view() else {
         return false;
     };
-    data.name.resolve() == name && data.routine_cell.get().is_some()
+    data.name.as_str() == name && data.routine_cell.get().is_some()
 }

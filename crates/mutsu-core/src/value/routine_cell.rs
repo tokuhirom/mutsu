@@ -123,6 +123,15 @@ static ANY_COMPOSED: AtomicBool = AtomicBool::new(false);
 /// §3.3's guard: a program that wraps nothing pays one relaxed load for it.
 static ANY_WRAPPED: AtomicBool = AtomicBool::new(false);
 
+/// Set once any routine has had a wrapper other than a bound `$!do` body
+/// stored; never cleared. A `$!do` rebind (NativeCall's `Native.setup` binds
+/// one per `is native` routine) changes only what calls of that routine run,
+/// so the fast paths that check no callee of their own ask this one (#22598).
+static ANY_REWRAPPED: AtomicBool = AtomicBool::new(false);
+
+/// The wrap-chain handle of a bound `$!do` body (`code_do_attr::DO_BODY_HANDLE`).
+pub const DO_BODY_HANDLE: u64 = 0;
+
 /// See the module docs. Cloning shares the cell: a clone of the handle is the
 /// same routine. A Raku-level `.clone` of a routine takes [`Self::forked`].
 #[derive(Clone, Default)]
@@ -401,6 +410,15 @@ impl RoutineCell {
         ANY_WRAPPED.load(Ordering::Relaxed)
     }
 
+    /// Whether any routine in the process has ever had a wrapper other than a
+    /// bound `$!do` body stored: a `.wrap`, or a chain a wrapper edited. A
+    /// caller that answers this `false` still has to step aside for a callee
+    /// of its own whose cell [`Self::has_wrappers`].
+    // Cost: O(1).
+    pub fn any_rewrapped() -> bool {
+        ANY_REWRAPPED.load(Ordering::Relaxed)
+    }
+
     /// Whether the routine's wrap chain holds an entry.
     // Cost: O(1).
     pub fn has_wrappers(&self) -> bool {
@@ -442,6 +460,9 @@ impl RoutineCell {
         self.0.has_wrappers.store(any, Ordering::Release);
         if any {
             ANY_WRAPPED.store(true, Ordering::Relaxed);
+            if chain.iter().any(|(handle, _)| *handle != DO_BODY_HANDLE) {
+                ANY_REWRAPPED.store(true, Ordering::Relaxed);
+            }
         }
         result
     }
@@ -537,7 +558,7 @@ impl super::SubData {
     /// compiled block standing in for one.
     // Cost: O(1).
     pub fn is_named_routine(&self) -> bool {
-        !self.name.resolve().is_empty()
+        !self.name.as_str().is_empty()
             && !(self.compiled_routine.is_none() && self.compiled_code.is_some())
     }
 }

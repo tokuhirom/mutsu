@@ -668,7 +668,7 @@ impl Interpreter {
                         && let Some(message) =
                             crate::builtins::method_introspection::augment_core_method_conflict(
                                 name,
-                                &proto_name.resolve(),
+                                proto_name.as_str(),
                                 false,
                             )
                     {
@@ -1601,7 +1601,7 @@ impl Interpreter {
             {
                 if self
                     .types.registry()
-                    .method_entry_proto(regex_owner, &proto_name.resolve())
+                    .method_entry_proto(regex_owner, proto_name.as_str())
                     .is_none()
                 {
                     self.register_proto_method_decl(regex_owner, type_owner, &op.raw, None)?;

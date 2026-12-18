@@ -36,7 +36,7 @@ fn io(
     // On the type object rakudo's `Dateish.IO` refuses the invocant's
     // concreteness (`Date.IO`), as every `Dateish:D` method does.
     if let crate::value::ValueView::Package(name) = target.view() {
-        return crate::runtime::utils::dateish_io_concreteness_error(&name.resolve()).map(Err);
+        return crate::runtime::utils::dateish_io_concreteness_error(name.as_str()).map(Err);
     }
     let path = target.to_string_value();
     if path.contains('\0') {

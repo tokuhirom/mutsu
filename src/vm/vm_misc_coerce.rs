@@ -84,7 +84,7 @@ impl Interpreter {
         crate::runtime::require_numeric_candidate(&val)?;
         let is_range_instance = if let ValueView::Instance { class_name, .. } = val.view() {
             self.types
-                .class_mro(&class_name.resolve())
+                .class_mro(class_name.as_str())
                 .iter()
                 .any(|name| *name == crate::sym!("Range"))
         } else {
@@ -259,7 +259,7 @@ impl Interpreter {
         // materialize a lazy Match.
         if val.is_package_value()
             && let ValueView::Package(name) = val.view()
-            && name.resolve() == "Mu"
+            && name.as_str() == "Mu"
         {
             return Err(RuntimeError::new(format!(
                 "Cannot resolve caller prefix:<~>({}:U); none of these signatures matches:\n    (\\a)",

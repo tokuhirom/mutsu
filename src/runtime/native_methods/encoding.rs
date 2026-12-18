@@ -27,7 +27,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
-        self.is_opaque_iteration_buffer_class(&class_name.resolve())
+        self.is_opaque_iteration_buffer_class(class_name.as_str())
             .then_some(crate::builtins::method_table::carried_state::ITERATION_BUFFER)
     }
 

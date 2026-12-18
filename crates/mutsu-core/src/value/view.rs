@@ -1124,11 +1124,7 @@ impl Value {
     /// this; where the bracket is unknown, use `is_one_element_scalar`, which
     /// leaves an Associative target to its own key protocol.
     pub fn is_one_element_under_positional_subscript(&self) -> bool {
-        self.is_one_element_scalar()
-            || matches!(
-                self.view(),
-                ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
-            )
+        self.is_one_element_scalar() || self.0.is_associative_view()
     }
 
     // ---- consuming extractors (move the payload out) ----
@@ -1183,7 +1179,7 @@ impl Value {
         &mut self,
         f: impl FnOnce(&mut Gc<ArrayData>, &mut ArrayKind) -> R,
     ) -> Option<R> {
-        if !matches!(self.view(), ValueView::Array(..)) {
+        if !self.0.is_array_view() {
             return None;
         }
         Some(self.with_repr_mut(|r| match r {
@@ -1334,7 +1330,7 @@ impl Value {
     /// Returns `None` (without calling `f`) otherwise.
     #[inline]
     pub fn with_hash_mut<R>(&mut self, f: impl FnOnce(&mut Gc<HashData>) -> R) -> Option<R> {
-        if !matches!(self.view(), ValueView::Hash(..)) {
+        if !self.0.is_hash_view() {
             return None;
         }
         Some(self.with_repr_mut(|r| match r {
@@ -1350,7 +1346,7 @@ impl Value {
         &mut self,
         f: impl FnOnce(&mut Gc<SetData>, &mut bool) -> R,
     ) -> Option<R> {
-        if !matches!(self.view(), ValueView::Set(..)) {
+        if !(self.0.is_set_kind(false) || self.0.is_set_kind(true)) {
             return None;
         }
         Some(self.with_repr_mut(|r| match r {
@@ -1366,7 +1362,7 @@ impl Value {
         &mut self,
         f: impl FnOnce(&mut Gc<BagData>, &mut bool) -> R,
     ) -> Option<R> {
-        if !matches!(self.view(), ValueView::Bag(..)) {
+        if !(self.0.is_bag_kind(false) || self.0.is_bag_kind(true)) {
             return None;
         }
         Some(self.with_repr_mut(|r| match r {
@@ -1382,7 +1378,7 @@ impl Value {
         &mut self,
         f: impl FnOnce(&mut Gc<MixData>, &mut bool) -> R,
     ) -> Option<R> {
-        if !matches!(self.view(), ValueView::Mix(..)) {
+        if !(self.0.is_mix_kind(false) || self.0.is_mix_kind(true)) {
             return None;
         }
         Some(self.with_repr_mut(|r| match r {
@@ -1398,7 +1394,7 @@ impl Value {
         &mut self,
         f: impl FnOnce(&mut crate::gc::Gc<SubData>) -> R,
     ) -> Option<R> {
-        if !matches!(self.view(), ValueView::Sub(..)) {
+        if !self.0.is_sub() {
             return None;
         }
         Some(self.with_repr_mut(|r| match r {
@@ -1415,7 +1411,7 @@ impl Value {
         &mut self,
         f: impl FnOnce(&mut crate::value::EntryRoot, &mut Vec<crate::value::EntryStep>) -> R,
     ) -> Option<R> {
-        if !matches!(self.view(), ValueView::HashEntryRef { .. }) {
+        if !self.0.is_hash_entry_ref() {
             return None;
         }
         Some(self.with_repr_mut(|r| match r {

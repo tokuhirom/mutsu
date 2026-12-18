@@ -75,7 +75,7 @@ impl Interpreter {
             }
             Some(crate::opcode::CompiledDeclPlanRef::ProtoToken(plan_idx)) => {
                 let (name, param_defs) = &code.proto_token_plans[plan_idx as usize];
-                self.register_proto_token_decl(&name.resolve(), param_defs);
+                self.register_proto_token_decl(name.as_str(), param_defs);
                 Ok(())
             }
             Some(crate::opcode::CompiledDeclPlanRef::Token(plan_idx)) => {
@@ -109,7 +109,7 @@ impl Interpreter {
             let result = loan_env!(
                 self,
                 register_enum_decl(
-                    &name.resolve(),
+                    name.as_str(),
                     variants,
                     (*is_export).then_some(export_tags.as_slice()),
                     base_type.as_deref(),
@@ -137,8 +137,8 @@ impl Interpreter {
                 }
             }
             // Store language revision metadata from the version captured at parse time
-            if !name.resolve().is_empty() {
-                let key = self.enum_registry_key(&name.resolve());
+            if !name.as_str().is_empty() {
+                let key = self.enum_registry_key(name.as_str());
                 self.types
                     .store_language_revision_from_version(&key, language_version);
             }

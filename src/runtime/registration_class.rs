@@ -1037,12 +1037,12 @@ impl Interpreter {
             crate::qualified::is_qualified_str(lookup) && pkg == lookup && !registry_has_lookup(self, pkg)
         };
         if let ValueView::Package(pkg) = self.resolve_indirect_type_name(lookup).view()
-            && !qualified_namespace_only(&pkg.resolve())
+            && !qualified_namespace_only(pkg.as_str())
         {
             return format!("{}{}", pkg.resolve(), suffix);
         }
         if let Some(ValueView::Package(pkg)) = self.env.get(lookup).map(Value::view)
-            && !qualified_namespace_only(&pkg.resolve())
+            && !qualified_namespace_only(pkg.as_str())
         {
             return format!("{}{}", pkg.resolve(), suffix);
         }

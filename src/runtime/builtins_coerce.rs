@@ -190,7 +190,7 @@ impl Interpreter {
             return false;
         };
         let target = normalize_buf_type_name(name);
-        let own = normalize_buf_type_name(&class_name.resolve());
+        let own = normalize_buf_type_name(class_name.as_str());
         own == target
             || target
                 .strip_prefix("Blob")

@@ -104,8 +104,8 @@ impl Interpreter {
             } = method_value.view()
             {
                 let source_key = crate::runtime::dispatch_key::qualified_intern(
-                    &package.resolve(),
-                    &name.resolve(),
+                    package.as_str(),
+                    name.as_str(),
                 );
                 let Some(source_defs) = self.types.routines().token_defs.get(&source_key).cloned()
                 else {
@@ -173,13 +173,13 @@ impl Interpreter {
             } = method_value.view()
                 && !private
                 && let Some(is_rw) = self
-                    .types.collect_class_attributes(&package.resolve())
+                    .types.collect_class_attributes(package.as_str())
                     .iter()
                     .find(|attr| attr.is_public && attr.name == name.resolve())
                     .map(|attr| attr.is_rw)
                 && self
                     .types.registry()
-                    .user_method_overloads(&package.resolve(), &name.resolve())
+                    .user_method_overloads(package.as_str(), name.as_str())
                     .is_none()
             {
                 // `method () { self.attr }`: the alias answers through the

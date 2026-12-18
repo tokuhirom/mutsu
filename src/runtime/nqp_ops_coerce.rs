@@ -100,7 +100,7 @@ fn is_invokable(v: &Value) -> bool {
         | ValueView::RegexWithAdverbs(_) => true,
         ValueView::Mixin(inner, _) => is_invokable(inner),
         ValueView::Package(name) => matches!(
-            name.resolve().as_str(),
+            name.as_str(),
             "Code"
                 | "Block"
                 | "Routine"

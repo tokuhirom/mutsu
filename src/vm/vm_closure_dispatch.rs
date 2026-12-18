@@ -399,7 +399,7 @@ impl Interpreter {
         // (local names starting with '!') being called on an instance should throw.
         // In Raku, $!attr in a method is only valid inside the class that owns it.
         {
-            let method_pkg = data.package.resolve();
+            let method_pkg = data.package.as_str();
             let invocant = args.first();
             // Only a body with `$!attr` locals can fail this check, so ask that
             // (a scan of the closure's own locals) before viewing the first
@@ -412,7 +412,7 @@ impl Interpreter {
             if has_attr_locals
                 && let Some(ValueView::Instance { class_name, .. }) = invocant.map(Value::view)
             {
-                let class = class_name.resolve();
+                let class = class_name.as_str();
                 // Only check free-standing methods (not defined in a class, or defined
                 // in a different class than the invocant).
                 // A closure written in a ROLE method carries the role as its
@@ -420,8 +420,8 @@ impl Interpreter {
                 // are its composer's, so that is not a foreign method.
                 let is_foreign = method_pkg != class
                     && (crate::qualified::is_global_package(data.package)
-                        || (!self.types.has_class(&method_pkg)
-                            && !self.types.registry().roles.contains_key(&method_pkg)));
+                        || (!self.types.has_class(method_pkg)
+                            && !self.types.registry().roles.contains_key(method_pkg)));
                 if is_foreign {
                     return Err(RuntimeError::new(format!(
                         "Cannot access private attribute from outside class {}",
@@ -924,7 +924,7 @@ impl Interpreter {
                         e,
                         &crate::runtime::call_site::CallSite::none(),
                         data.package,
-                        &data.name.resolve(),
+                        data.name.as_str(),
                         &data.param_defs,
                         &args,
                     ));
@@ -1834,7 +1834,7 @@ impl Interpreter {
                 ValueView::Str(s) => Some(s.to_string()),
                 _ => None,
             })
-            .map(|spec| self.resolve_return_spec_in(&data.package.resolve(), &spec));
+            .map(|spec| self.resolve_return_spec_in(data.package.as_str(), &spec));
 
         // Environment writeback: merge changes back to caller
         let frame = self.pop_call_frame();

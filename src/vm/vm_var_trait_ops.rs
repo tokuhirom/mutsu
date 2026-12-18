@@ -168,7 +168,7 @@ impl Interpreter {
                 type_args,
             } = applied.view()
             && let Ok(Some(punned)) =
-                self.ensure_parametric_role_pun_class(&base_name.resolve(), type_args)
+                self.ensure_parametric_role_pun_class(base_name.as_str(), type_args)
         {
             punned
         } else if (name.starts_with('%') || name.starts_with('@'))
@@ -1364,7 +1364,7 @@ impl Interpreter {
         } = bound.view()
         {
             return self
-                .ensure_parametric_role_pun_class(&base_name.resolve(), type_args)
+                .ensure_parametric_role_pun_class(base_name.as_str(), type_args)
                 .ok()
                 .flatten();
         }

@@ -70,7 +70,7 @@ impl Interpreter {
         // A scoped family's answer depends on the executing compunit, which
         // the key does not carry (#11004, `runtime/unit_multi_scope.rs`).
         if self.module.operator_has_import_scope_sym(sym) {
-            return self.has_multi_candidates(&sym.resolve());
+            return self.has_multi_candidates(sym.as_str());
         }
         let generation = self.caches.fn_resolve_gen;
         let key = self.bare_name_ctx_key(sym);
@@ -83,7 +83,7 @@ impl Interpreter {
         {
             return cached;
         }
-        let result = self.has_multi_candidates(&sym.resolve());
+        let result = self.has_multi_candidates(sym.as_str());
         self.caches.multi_candidates_cache.insert(
             generation,
             self.caches.fn_resolve_gen,

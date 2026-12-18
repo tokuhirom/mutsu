@@ -33,7 +33,7 @@ impl Interpreter {
         } = effective_arg.view()
             && (class_name == crate::sym!("IO::Path")
                 || self
-                    .types.class_mro(&class_name.resolve())
+                    .types.class_mro(class_name.as_str())
                     .iter()
                     .any(|n| *n == crate::sym!("IO::Path")))
         {

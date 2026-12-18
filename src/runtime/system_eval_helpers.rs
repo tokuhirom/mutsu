@@ -246,7 +246,7 @@ impl Interpreter {
         // the outer `constant b` (`constant b = 1; { EVAL 'b' }`).
         let mut names: Vec<String> = self
             .env
-            .visible_keys_where(|name| name.starts_with(MARKER))
+            .visible_user_keys_where(|name| name.starts_with(MARKER))
             .into_iter()
             .filter_map(|name| {
                 let stored = name.strip_prefix(MARKER)?;
@@ -288,7 +288,7 @@ impl Interpreter {
             if matches!(value.view(), ValueView::Package(_)) {
                 return None;
             }
-            term_name(&spelling.resolve())
+            term_name(spelling.as_str())
         }));
         names.sort_unstable();
         names.dedup();

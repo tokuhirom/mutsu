@@ -83,7 +83,7 @@ impl Interpreter {
                     ..
                 } if positional_path.is_none()
                     && self
-                        .types.class_mro(&class_name.resolve())
+                        .types.class_mro(class_name.as_str())
                         .iter()
                         .any(|n| *n == crate::sym!("IO::Path")) =>
                 {

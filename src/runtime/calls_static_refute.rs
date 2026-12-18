@@ -151,6 +151,6 @@ impl Interpreter {
 fn is_compile_time_refutation(err: &RuntimeError) -> bool {
     err.exception.as_ref().is_some_and(|ex| {
         matches!(ex.view(), ValueView::Instance { class_name, .. }
-            if class_name.resolve() == "X::TypeCheck::Argument")
+            if class_name.as_str() == "X::TypeCheck::Argument")
     })
 }

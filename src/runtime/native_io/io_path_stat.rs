@@ -180,7 +180,7 @@ impl Interpreter {
             || self
                 .types.class_mro(class_name)
                 .iter()
-                .any(|c| Self::is_io_path_spec_variant(&c.resolve()));
+                .any(|c| Self::is_io_path_spec_variant(c.as_str()));
         let spec = if implies_spec {
             String::new()
         } else {

@@ -630,7 +630,7 @@ impl Interpreter {
             attributes,
             ..
         } = target.view()
-            && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+            && crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
         {
             crate::value::value_buf::buf_elems_or_empty(&attributes)
         } else if crate::value::value_buf::buf_target(&target).is_some() {
@@ -1233,7 +1233,7 @@ impl Interpreter {
         if !method_is_nodal
             && pending_warn.is_none()
             && let ValueView::Instance { class_name, .. } = target.view()
-            && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+            && crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
             && let Some(buf) = crate::value::value_buf::buf_from_hyper_results(class_name, &results)
         {
             self.stack.push(buf);
@@ -1753,7 +1753,7 @@ impl Interpreter {
         // A `Buf`/`Blob` keeps its type when every result is storable (#21517).
         if !is_nodal_list_method(&callable_name)
             && let ValueView::Instance { class_name, .. } = target.view()
-            && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+            && crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
             && let Some(buf) = crate::value::value_buf::buf_from_hyper_results(class_name, &results)
         {
             self.stack.push(buf);

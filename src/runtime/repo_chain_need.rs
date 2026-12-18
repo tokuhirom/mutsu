@@ -186,7 +186,7 @@ impl Interpreter {
         let answer = &answer.deref_container();
         let is_compunit = matches!(
             answer.view(),
-            ValueView::Instance { class_name, .. } if class_name.resolve() == "CompUnit"
+            ValueView::Instance { class_name, .. } if class_name.as_str() == "CompUnit"
         );
         if !is_compunit {
             return Ok(());
@@ -333,8 +333,8 @@ impl Interpreter {
         {
             let attrs = attributes.as_map();
             let prefix = attrs.get("prefix").map(Value::to_string_value);
-            let mro = self.types.class_mro(&class_name.resolve());
-            let is_a = |name: &str| class_name.resolve() == name || mro.iter().any(|c| c.as_str() == name);
+            let mro = self.types.class_mro(class_name.as_str());
+            let is_a = |name: &str| class_name.as_str() == name || mro.iter().any(|c| c.as_str() == name);
             match prefix {
                 Some(prefix) if is_a("CompUnit::Repository::Installation") => {
                     links.push(RepoLink::Installation(prefix))
@@ -406,7 +406,7 @@ fn stash_unit_of_compunit(compunit: &Value) -> Option<Value> {
     };
     let unit = attributes.as_map().get("unit")?.deref_container();
     match unit.view() {
-        ValueView::Instance { class_name, .. } if class_name.resolve() == "Stash" => Some(unit),
+        ValueView::Instance { class_name, .. } if class_name.as_str() == "Stash" => Some(unit),
         _ => None,
     }
 }

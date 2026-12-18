@@ -296,7 +296,7 @@ impl Interpreter {
                 | ValueView::WeakSub(_)
                 | ValueView::Regex(_)
                 | ValueView::RegexWithAdverbs(_)
-        ) || (matches!(unwrapped.view(), ValueView::Instance { class_name, .. } if class_name.resolve() == "WhateverCode" || class_name.resolve() == "HyperWhateverCode"))
+        ) || (matches!(unwrapped.view(), ValueView::Instance { class_name, .. } if class_name.as_str() == "WhateverCode" || class_name.as_str() == "HyperWhateverCode"))
             || matches!(unwrapped.view(), ValueView::Whatever);
         if is_callable {
             return Ok(());

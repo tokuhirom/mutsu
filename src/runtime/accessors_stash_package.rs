@@ -927,8 +927,8 @@ impl Interpreter {
 fn type_member_stash_key(val: &Value, qualified_key: &str, stash_key: String) -> String {
     match val.view() {
         ValueView::Package(sym)
-            if sym.resolve() == qualified_key
-                || sym.resolve().ends_with(&format!("::{qualified_key}")) =>
+            if sym.as_str() == qualified_key
+                || sym.as_str().ends_with(&format!("::{qualified_key}")) =>
         {
             stash_key.strip_prefix('$').map_or(stash_key.clone(), str::to_string)
         }

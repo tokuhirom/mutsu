@@ -521,7 +521,7 @@ impl Interpreter {
             } else {
                 // Check class_attribute_default for instance attributes
                 let class_default = if let ValueView::Instance { class_name, .. } = target.view() {
-                    self.class_attribute_default_with_role_fallback(&class_name.resolve(), &method)
+                    self.class_attribute_default_with_role_fallback(class_name.as_str(), &method)
                 } else {
                     None
                 };
@@ -543,7 +543,7 @@ impl Interpreter {
         // Type check for typed hash/array attribute subscript assignment
         // (e.g., $o.h<a> = 'b' where h is Int, or $o.a[2] = $*IN where a is Int)
         if let ValueView::Instance { class_name, .. } = target.view() {
-            let tc = self.get_attr_type_constraint(&class_name.resolve(), &method);
+            let tc = self.get_attr_type_constraint(class_name.as_str(), &method);
             let is_hash_attr = matches!(current.view(), ValueView::Hash(_));
             let is_array_attr = matches!(current.view(), ValueView::Array(..));
             // An object hash (`%.h{Str:D}`) checks elements against the value type.
@@ -561,7 +561,7 @@ impl Interpreter {
                     // class's attribute list.
                     Some(attr) => matches!(attr.sigil, '%' | '@'),
                     None => self
-                        .types.collect_class_attributes(&class_name.resolve())
+                        .types.collect_class_attributes(class_name.as_str())
                         .iter()
                         .find(|attr| attr.name == method)
                         .is_none_or(|attr| matches!(attr.sigil, '%' | '@')),
@@ -900,7 +900,7 @@ impl Interpreter {
         // updated in place by the propagation above (#21257).
         if let ValueView::Instance { class_name, .. } = target.view()
             && let Some(def) =
-                self.resolve_method(&class_name.resolve(), &method, &method_args, &target)?
+                self.resolve_method(class_name.as_str(), &method, &method_args, &target)?
             && crate::runtime::methods_mut_method_lvalue::method_refuses_lvalue_store(&def)
         {
             return Ok(effective_value);
@@ -960,7 +960,7 @@ impl Interpreter {
         // `is default(...)`, else the attribute's declared default, else Nil.
         let absent_default = self.container_default(&current).or_else(|| {
             if let ValueView::Instance { class_name, .. } = target.view() {
-                self.class_attribute_default_with_role_fallback(&class_name.resolve(), &method)
+                self.class_attribute_default_with_role_fallback(class_name.as_str(), &method)
             } else {
                 None
             }

@@ -38,7 +38,7 @@ impl Interpreter {
             }
             ValueView::Pair(..) | ValueView::ValuePair(..) => "Pair".to_string(),
             ValueView::Instance { class_name, .. } if self.instance_has_no_numeric(&topic) => {
-                crate::value::user_facing_type_name(class_name.resolve().as_str()).into_owned()
+                crate::value::user_facing_type_name(class_name.as_str()).into_owned()
             }
             _ => return Ok(()),
         };

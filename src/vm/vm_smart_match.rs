@@ -205,7 +205,7 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
 
         // Junction ~~ Junction/Mu type: a Junction IS a Junction, don't autothread
         (ValueView::Junction { .. }, ValueView::Package(name))
-            if matches!(name.resolve().as_str(), "Junction" | "Mu") =>
+            if matches!(name.as_str(), "Junction" | "Mu") =>
         {
             Some(true)
         }
@@ -363,8 +363,8 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
             ValueView::Instance {
                 class_name: cn_b, ..
             },
-        ) if crate::runtime::utils::is_buf_or_blob_class(&cn_a.resolve())
-            && crate::runtime::utils::is_buf_or_blob_class(&cn_b.resolve()) =>
+        ) if crate::runtime::utils::is_buf_or_blob_class(cn_a.as_str())
+            && crate::runtime::utils::is_buf_or_blob_class(cn_b.as_str()) =>
         {
             let lb = Interpreter::extract_buf_bytes(left);
             let rb = Interpreter::extract_buf_bytes(right);
@@ -946,7 +946,7 @@ impl Interpreter {
         if let ValueView::Instance { class_name, .. } = left.view()
             && let right_decont = right.deref_container()
             && let ValueView::Enum { value, .. } = right_decont.descalarize().view()
-            && self.has_user_method(&class_name.resolve(), "Numeric")
+            && self.has_user_method(class_name.as_str(), "Numeric")
         {
             return self.vm_smart_match_into(left, &value.to_value(), err);
         }

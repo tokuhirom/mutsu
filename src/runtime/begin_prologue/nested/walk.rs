@@ -175,7 +175,7 @@ impl Walker<'_> {
                 let reads_inner_lexical = super::Scan::of(&body)
                     .free()
                     .iter()
-                    .any(|sym| self.find_binding(&sym.resolve(), None).is_some());
+                    .any(|sym| self.find_binding(sym.as_str(), None).is_some());
                 self.lifting_declaration = true;
                 let lifted =
                     !reads_inner_lexical && self.lift(&body, None, &PhaserKind::Begin);

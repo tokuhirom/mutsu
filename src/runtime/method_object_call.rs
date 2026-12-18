@@ -45,7 +45,7 @@ impl Interpreter {
                     attributes,
                     ..
                 } = target.view()
-                && self.types.is_method_object_class(&class_name.resolve())
+                && self.types.is_method_object_class(class_name.as_str())
             {
                 let am = attributes.as_map();
                 if let Some(result) = self.call_method_object_own_chain(&am, args) {
@@ -103,7 +103,7 @@ impl Interpreter {
                     return Some(result);
                 }
                 if (is_method_table_entry
-                    || (matches!(class_name.resolve().as_str(), "Method" | "Submethod")
+                    || (matches!(class_name.as_str(), "Method" | "Submethod")
                         && matches!(
                             am.get("__mutsu_lookup_class").map(Value::view),
                             Some(ValueView::Str(owner))

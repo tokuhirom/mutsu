@@ -82,7 +82,7 @@ impl Interpreter {
                 return Some(self.sub_signature_value(&proto));
             }
         }
-        if let Some(sig) = self.dispatcher_signature(&data.package.resolve(), &disp_name) {
+        if let Some(sig) = self.dispatcher_signature(data.package.as_str(), &disp_name) {
             return Some(sig);
         }
         // The name's own scope has popped (an imported multi used after its
@@ -142,11 +142,11 @@ impl Interpreter {
     pub(crate) fn routine_dispatcher_raku(&mut self, value: &Value) -> Option<String> {
         match value.view() {
             ValueView::Routine { package, name, .. } => {
-                self.dispatcher_raku(&package.resolve(), &name.resolve())
+                self.dispatcher_raku(package.as_str(), name.as_str())
             }
             ValueView::Sub(data) => {
                 let disp_name = multi_sub_dispatcher_name(&data)?;
-                self.dispatcher_raku(&data.package.resolve(), &disp_name)
+                self.dispatcher_raku(data.package.as_str(), &disp_name)
             }
             _ => None,
         }

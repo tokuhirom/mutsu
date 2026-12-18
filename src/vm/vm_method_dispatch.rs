@@ -1345,7 +1345,14 @@ impl Interpreter {
         // Interned once per def, not per call (#10961).
         let name_syms = method_def.param_def_name_syms();
         let binds = method_def.param_binds();
-        for ((pd, &sym), &bind) in method_def.param_defs.iter().zip(name_syms).zip(binds) {
+        let nominals = method_def.param_nominal_syms();
+        for (((pd, &sym), &bind), &nominal) in method_def
+            .param_defs
+            .iter()
+            .zip(name_syms)
+            .zip(binds)
+            .zip(nominals)
+        {
             if pd.name.is_empty()
                 || pd.is_type_only()
                 || pd.is_parens()
@@ -1375,7 +1382,7 @@ impl Interpreter {
                 continue;
             }
             let kind = crate::vm::vm_scalar_param_bind::readonly_kind_for_bind(
-                self.resolve_param_bind(bind, pd),
+                self.resolve_param_bind_sym(bind, pd, nominal),
             );
             if self.lexicals.readonly_kind_sym(sym) == Some(kind) {
                 continue; // already read-only this way (e.g. caller-owned same name)
@@ -2514,7 +2521,7 @@ impl Interpreter {
         let return_fast = method_def
             .return_type
             .as_deref()
-            .and_then(|spec| self.method_return_fast(owner_sym, spec));
+            .and_then(|_| self.method_return_fast(owner_sym, method_def.return_type_sym()?));
         let effective_return_spec = method_def
             .return_type
             .as_deref()

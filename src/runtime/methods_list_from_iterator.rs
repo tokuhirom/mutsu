@@ -23,7 +23,7 @@ impl Interpreter {
         iterator: &Value,
     ) -> Result<Value, RuntimeError> {
         let user_iterator = matches!(iterator.view(), ValueView::Instance { class_name, .. }
-            if class_name != crate::sym!("Iterator") && self.class_does_role(&class_name.resolve(), "Iterator"));
+            if class_name != crate::sym!("Iterator") && self.class_does_role(class_name.as_str(), "Iterator"));
         let items: Vec<Value> = if let ValueView::Instance {
             class_name,
             attributes,

@@ -127,7 +127,7 @@ fn grow(
     // 1)` with a user `multi method ASSIGN-POS`) is not an undefined invocant to
     // vivify: the class's method runs.
     if let ValueView::Package(name) = value.view()
-        && interp.has_user_method(&name.resolve(), method)
+        && interp.has_user_method(name.as_str(), method)
     {
         return None;
     }
@@ -138,14 +138,14 @@ fn grow(
     // A role's type object is not an `Any` (`my Positional $p; $p.push(1)`
     // matches no `Any:U` candidate), so it is not vivified.
     let role_type = matches!(value.view(), ValueView::Package(name)
-        if interp.types.is_role_type_name(&name.resolve()));
+        if interp.types.is_role_type_name(name.as_str()));
     match value.view() {
         ValueView::Nil => {}
         ValueView::Package(name) if name == crate::sym!("Any") || name == crate::sym!("Mu") => {}
         // A typed container's hole (`my Array of Int @x` reads one as
         // `Array[Int]`) vivifies to a container of that type.
         ValueView::Package(name)
-            if place.receiver_cell().is_some() && name.resolve().starts_with("Array[") => {}
+            if place.receiver_cell().is_some() && name.as_str().starts_with("Array[") => {}
         // Any other type object a named binding holds (`my Int $x`, `my $x =
         // Foo`) is an undefined invocant too: the binding vivifies through
         // an ordinary assignment, whose type check refuses an `Array` into
@@ -164,7 +164,7 @@ fn grow(
     if place.receiver_cell().is_some() {
         let mut fresh = Value::real_array(Vec::new());
         if let ValueView::Package(name) = value.view() {
-            Interpreter::tag_element_value_type_in_place(&fresh, &name.resolve());
+            Interpreter::tag_element_value_type_in_place(&fresh, name.as_str());
         }
         if let Err(err) = vivify_cell(interp, place, &fresh) {
             return Some(Err(err));
@@ -310,7 +310,7 @@ fn vivify_hash_then(
     if place.receiver_cell().is_some() {
         let mut fresh = Value::hash(crate::value::ValueMap::default());
         if let ValueView::Package(name) = place.value().view() {
-            Interpreter::tag_element_value_type_in_place(&fresh, &name.resolve());
+            Interpreter::tag_element_value_type_in_place(&fresh, name.as_str());
         }
         if let Err(err) = vivify_cell(interp, place, &fresh) {
             return Some(Err(err));
@@ -395,7 +395,7 @@ fn any_bind_key(
     if place.receiver_cell().is_some() {
         let fresh = Value::hash(crate::value::ValueMap::default());
         if let ValueView::Package(name) = place.value().view() {
-            Interpreter::tag_element_value_type_in_place(&fresh, &name.resolve());
+            Interpreter::tag_element_value_type_in_place(&fresh, name.as_str());
         }
         if let Err(err) = vivify_cell(interp, place, &fresh) {
             return Some(Err(err));

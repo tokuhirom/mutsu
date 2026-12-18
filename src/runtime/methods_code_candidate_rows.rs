@@ -79,7 +79,7 @@ impl Interpreter {
                     data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
             {
                 let name_based =
-                    self.routine_candidate_subs(&data.package.resolve(), disp_name.as_str());
+                    self.routine_candidate_subs(data.package.as_str(), disp_name.as_str());
                 // The family is the union of the name's candidates and the
                 // captured ones the name does not reach (a hook's dispatcher
                 // imported next to another module's candidates of the same
@@ -104,7 +104,7 @@ impl Interpreter {
                         }
                     }
                     return Some(Ok(Value::array(self.with_joined_setting_candidates(
-                        &data.package.resolve(),
+                        data.package.as_str(),
                         disp_name.as_str(),
                         union,
                     ))));
@@ -114,8 +114,8 @@ impl Interpreter {
             if let Some(cands) = Self::captured_dispatch_candidates(data) {
                 if cands.is_empty() {
                     let builtin = self.builtin_routine_candidates(
-                        &data.package.resolve(),
-                        &data.name.resolve(),
+                        data.package.as_str(),
+                        data.name.as_str(),
                     );
                     if !builtin.is_empty() {
                         return Some(Ok(Value::array(builtin)));
@@ -173,7 +173,7 @@ impl Interpreter {
             let builtin = if own_code {
                 Vec::new()
             } else {
-                self.builtin_routine_candidates(&data.package.resolve(), &data.name.resolve())
+                self.builtin_routine_candidates(data.package.as_str(), data.name.as_str())
             };
             if !builtin.is_empty() {
                 return Some(Ok(Value::array(builtin)));
@@ -260,11 +260,11 @@ impl Interpreter {
                 data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
             {
                 let name_based =
-                    self.routine_candidate_subs(&data.package.resolve(), disp_name.as_str());
+                    self.routine_candidate_subs(data.package.as_str(), disp_name.as_str());
                 if !name_based.is_empty() {
                     let call_args = Self::capture_to_call_args(&args[0]);
                     let family = self.with_joined_setting_candidates(
-                        &data.package.resolve(),
+                        data.package.as_str(),
                         disp_name.as_str(),
                         name_based,
                     );
@@ -276,8 +276,8 @@ impl Interpreter {
                 let call_args = Self::capture_to_call_args(&args[0]);
                 if cands.is_empty() {
                     let builtin = self.builtin_routine_candidates(
-                        &data.package.resolve(),
-                        &data.name.resolve(),
+                        data.package.as_str(),
+                        data.name.as_str(),
                     );
                     if !builtin.is_empty() {
                         return Some(self.cando_matching(builtin, &call_args));
@@ -292,7 +292,7 @@ impl Interpreter {
             let builtin = if data.env.contains_key("__mutsu_is_multi_candidate") {
                 Vec::new()
             } else {
-                self.builtin_routine_candidates(&data.package.resolve(), &data.name.resolve())
+                self.builtin_routine_candidates(data.package.as_str(), data.name.as_str())
             };
             if !builtin.is_empty() {
                 return Some(self.cando_matching(builtin, &call_args));

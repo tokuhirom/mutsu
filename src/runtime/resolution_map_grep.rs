@@ -1517,7 +1517,7 @@ fn stmt_yields_lazy_map_grep(stmt: &crate::ast::Stmt) -> bool {
         tail,
         crate::ast::Stmt::Expr(
             crate::ast::Expr::MethodCall { name, .. } | crate::ast::Expr::Call { name, .. }
-        ) if matches!(name.resolve().as_str(), "map" | "grep")
+        ) if matches!(name.as_str(), "map" | "grep")
     )
 }
 

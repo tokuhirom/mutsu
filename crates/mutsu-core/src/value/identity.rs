@@ -170,7 +170,7 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
         (ValueView::Enum { .. }, ValueView::Enum { .. }) => left == right,
         (ValueView::Package(name), ValueView::Int(0))
         | (ValueView::Int(0), ValueView::Package(name))
-            if name.resolve() == "int" =>
+            if name.as_str() == "int" =>
         {
             true
         }

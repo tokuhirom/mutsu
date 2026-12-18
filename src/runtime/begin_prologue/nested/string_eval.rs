@@ -31,7 +31,7 @@ fn is_source_text(arg: &Expr) -> bool {
 impl<'ast> Visit<'ast> for Finder {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if let Stmt::Call { name, args, .. } = stmt
-            && STRING_EVALERS.contains(&name.resolve().as_str())
+            && STRING_EVALERS.contains(&name.as_str())
             && matches!(args.first(), Some(CallArg::Positional(arg)) if is_source_text(arg))
         {
             self.0 = true;
@@ -43,7 +43,7 @@ impl<'ast> Visit<'ast> for Finder {
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if let Expr::Call { name, args, .. } = expr
-            && STRING_EVALERS.contains(&name.resolve().as_str())
+            && STRING_EVALERS.contains(&name.as_str())
             && args.first().is_some_and(is_source_text)
         {
             self.0 = true;

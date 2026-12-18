@@ -209,7 +209,7 @@ impl Interpreter {
                 .collect();
             let result = (|| {
                 let result = self.register_compiled_sub_decl(
-                    &name.resolve(),
+                    name.as_str(),
                     &params,
                     &param_defs,
                     return_type.as_ref(),
@@ -240,7 +240,7 @@ impl Interpreter {
                         // the declaration, not just the innermost one.
                         self.register_exported_multi_candidates(
                             &package,
-                            &name.resolve(),
+                            name.as_str(),
                             &export_tags,
                             multi_keys,
                         );
@@ -248,13 +248,13 @@ impl Interpreter {
                             self.export_nested_sub_into(
                                 outer,
                                 &package,
-                                &name.resolve(),
+                                name.as_str(),
                                 &export_tags,
                             );
                         }
                     }
                     if multi && !self.module.suppress_exports {
-                        self.refresh_exported_multi_family(&name.resolve(), multi_keys, None);
+                        self.refresh_exported_multi_family(name.as_str(), multi_keys, None);
                     }
                     for (alt_params, alt_param_defs) in &signature_alternates {
                         let alt_metadata = crate::opcode::compiled_routine_metadata(
@@ -275,7 +275,7 @@ impl Interpreter {
                             &unit_import_sets,
                         );
                         let alt_outcome = self.register_sub_alternate_decl(
-                            &name.resolve(),
+                            name.as_str(),
                             alt_params,
                             alt_param_defs,
                             return_type.as_ref(),
@@ -299,7 +299,7 @@ impl Interpreter {
                                 multi_keys,
                             } = &alt_outcome
                         {
-                            self.refresh_exported_multi_family(&name.resolve(), multi_keys, None);
+                            self.refresh_exported_multi_family(name.as_str(), multi_keys, None);
                         }
                     }
                 }
@@ -320,7 +320,7 @@ impl Interpreter {
                 self.env_mut().insert(
                     MetaNs::InlinePackageSub.owned_key_from_parts(&[
                         &package,
-                        &name.resolve(),
+                        name.as_str(),
                         &site_fingerprint.to_string(),
                     ]),
                     Value::TRUE,
@@ -332,7 +332,7 @@ impl Interpreter {
                 self.env_mut().insert(
                     MetaNs::InlinePackageSub.owned_key_from_parts(&[
                         &package,
-                        &name.resolve(),
+                        name.as_str(),
                         "",
                     ]),
                     Value::TRUE,

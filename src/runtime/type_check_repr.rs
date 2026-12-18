@@ -307,7 +307,7 @@ impl crate::runtime::type_state::TypeState {
         let value = utils::decont_for_repr(value);
         match value.view() {
             ValueView::Package(name) => matches!(
-                name.resolve().as_str(),
+                name.as_str(),
                 "Array" | "List" | "Hash" | "Map" | "Pair" | "Range"
             ),
             ValueView::Array(..) | ValueView::Hash(_) => self

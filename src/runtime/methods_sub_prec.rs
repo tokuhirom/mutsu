@@ -46,7 +46,7 @@ impl Interpreter {
     ) -> Value {
         let declared = self.declared_op_prec(package, name, cell);
         let prec = declared.or_else(|| {
-            crate::op_prec::for_name(&name.resolve()).map(crate::op_prec::OpPrec::from_entries)
+            crate::op_prec::for_name(name.as_str()).map(crate::op_prec::OpPrec::from_entries)
         });
         let mut map = ValueMap::default();
         for (key, value) in prec.iter().flat_map(|prec| prec.entries()) {
@@ -72,7 +72,7 @@ impl Interpreter {
         field: &str,
     ) -> Value {
         let prec = self.declared_op_prec(package, name, cell).or_else(|| {
-            crate::op_prec::for_name(&name.resolve()).map(crate::op_prec::OpPrec::from_entries)
+            crate::op_prec::for_name(name.as_str()).map(crate::op_prec::OpPrec::from_entries)
         });
         let found = prec
             .iter()
@@ -103,7 +103,7 @@ impl Interpreter {
         {
             return Some(prec);
         }
-        let keys = self.fn_keys_for_base(&name.resolve());
+        let keys = self.fn_keys_for_base(name.as_str());
         keys.iter().find_map(|key| {
             self.types.routines()
                 .functions

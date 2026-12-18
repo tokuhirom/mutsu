@@ -347,7 +347,7 @@ impl Interpreter {
                 type_args,
             } = args[0].view()
                 && let Some(punned) =
-                    self.ensure_parametric_role_pun_class(&base_name.resolve(), type_args)?
+                    self.ensure_parametric_role_pun_class(base_name.as_str(), type_args)?
             {
                 return Ok(Value::package(Symbol::intern(&punned)));
             }

@@ -361,7 +361,7 @@ impl Interpreter {
                     class_name,
                     attributes,
                     ..
-                } if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()) => {
+                } if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) => {
                     result.extend(buf_elems_or_empty(&attributes));
                     true
                 }
@@ -387,7 +387,7 @@ impl Interpreter {
             if item.is_proxy_value() {
                 *item = self.auto_fetch_proxy(item)?;
             } else if let ValueView::Instance { class_name, .. } = item.view()
-                && !crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+                && !crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
             {
                 *item = self.call_method_with_values(item.clone(), "Int", vec![])?;
             }

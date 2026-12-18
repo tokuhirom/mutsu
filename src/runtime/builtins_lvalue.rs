@@ -451,7 +451,7 @@ impl Interpreter {
                 attributes,
                 ..
             } if crate::value::value_buf::has_buf_elems(&attributes)
-                && !crate::runtime::utils::is_blob_like_class(&class_name.resolve()) =>
+                && !crate::runtime::utils::is_blob_like_class(class_name.as_str()) =>
             {
                 // The source is another Buf, a list of elements or one element
                 // (`Buf.STORE(Blob)`, `(Iterable)`, `(Any:D)`).
@@ -772,7 +772,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         match callable.view() {
             ValueView::Routine { name, .. } => {
-                self.assign_named_sub_lvalue_with_values(&name.resolve(), call_args, value)
+                self.assign_named_sub_lvalue_with_values(name.as_str(), call_args, value)
             }
             ValueView::Sub(data) => {
                 let data = data.clone();

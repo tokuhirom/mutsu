@@ -340,7 +340,7 @@ fn element_needs_trailing_comma(v: &Value) -> bool {
         | ValueView::Slip(_)
         | ValueView::Hash(_) => true,
         ValueView::Package(name) => matches!(
-            name.resolve().as_str(),
+            name.as_str(),
             "Iterable"
                 | "List"
                 | "Array"
@@ -1210,23 +1210,19 @@ fn raku_value_node(v: &Value) -> String {
         ValueView::Version { .. } => version_raku_repr(&v.to_string_value()),
         // An enum value renders qualified (`Order::Less`); without this arm a
         // nested enum fell through to its bare string value (`Less`).
-        ValueView::Enum { enum_type, key, .. } => {
-            enum_raku_repr(&enum_type.resolve(), &key.resolve())
-        }
+        ValueView::Enum { enum_type, key, .. } => enum_raku_repr(enum_type.as_str(), key.as_str()),
         // A Uni / normalization form nested in a container keeps its
         // constructor form (`Uni.new(0x0061).NFC`), not its decoded text.
         ValueView::Uni(u) => uni_raku_repr(&u.text(), &u.form),
         // A lexical class/role's type object may carry a mangled storage
         // name (ADR-0047 P1: `Foo\u{0}<decl-id>`) -- `.raku` must show the
         // user-facing bare name.
-        ValueView::Package(name) => {
-            crate::value::user_facing_type_name(&name.resolve()).into_owned()
-        }
+        ValueView::Package(name) => crate::value::user_facing_type_name(name.as_str()).into_owned(),
         // A parameterized role type object renders as `Cup[EggNog]`.
         ValueView::ParametricRole {
             base_name,
             type_args,
-        } => crate::value::parametric_role_display_name(&base_name.resolve(), type_args),
+        } => crate::value::parametric_role_display_name(base_name.as_str(), type_args),
         ValueView::Range(a, b) => {
             format!(
                 "{}..{}",
