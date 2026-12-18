@@ -149,3 +149,71 @@ pub(super) unsafe extern "C" fn kernel_elem_store_num(
     // SAFETY: see the function's safety contract.
     unsafe { store_element(nodes, slot, index, Value::num(value)) }
 }
+
+/// The element at `index` of the slot's stored array as the run holds it now,
+/// when it is in range: a read of an array the region also stores
+/// (`ElemSlot::live`), which has no view because a store may grow it.
+///
+/// # Safety
+/// As [`store_element`]: `nodes` is the run's table and outlives the run.
+// Cost: O(v), v <= ELEM_VIEWS = entries scanned.
+#[inline(always)]
+unsafe fn live_element(nodes: *const StoreNode, slot: u32, index: i64) -> Option<Value> {
+    let i = usize::try_from(index).ok()?;
+    // SAFETY: `nodes` holds `ELEM_VIEWS` initialized entries (contract).
+    let nodes = unsafe { std::slice::from_raw_parts(nodes, ELEM_VIEWS) };
+    let entry = nodes.iter().find(|n| n.slot == slot)?;
+    // SAFETY: a used entry points to a handle the run's `StoreNodes` owns and
+    // keeps in place for the whole run (contract). The borrow below ends
+    // before this helper returns, so no store overlaps it: the kernel calls
+    // its helpers one at a time on this thread, the only mutator
+    // (`kernel_elem_entry_ok`).
+    let items: &Gc<ArrayData> = unsafe { &*entry.node };
+    items.as_slice().get(i).cloned()
+}
+
+/// `@a[$i]` for a plain `Int` element of an array the region also stores.
+///
+/// # Safety
+/// As [`live_element`]; `out` points to a writable `i64`.
+// Cost: O(v), v <= ELEM_VIEWS.
+pub(super) unsafe extern "C" fn kernel_elem_read_int_live(
+    nodes: *const StoreNode,
+    _unused: *const u8,
+    slot: u32,
+    index: i64,
+    out: *mut i64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    match unsafe { live_element(nodes, slot, index) }.and_then(|v| v.as_int()) {
+        Some(n) => {
+            // SAFETY: `out` is writable (contract).
+            unsafe { *out = n };
+            KERNEL_ELEM_OK
+        }
+        None => KERNEL_ELEM_DECLINE,
+    }
+}
+
+/// `@a[$i]` for a plain `Num` element of an array the region also stores.
+///
+/// # Safety
+/// As [`live_element`]; `out` points to a writable `f64`.
+// Cost: O(v), v <= ELEM_VIEWS.
+pub(super) unsafe extern "C" fn kernel_elem_read_num_live(
+    nodes: *const StoreNode,
+    _unused: *const u8,
+    slot: u32,
+    index: i64,
+    out: *mut f64,
+) -> u32 {
+    // SAFETY: see the function's safety contract.
+    match unsafe { live_element(nodes, slot, index) }.and_then(|v| v.as_num()) {
+        Some(f) => {
+            // SAFETY: `out` is writable (contract).
+            unsafe { *out = f };
+            KERNEL_ELEM_OK
+        }
+        None => KERNEL_ELEM_DECLINE,
+    }
+}

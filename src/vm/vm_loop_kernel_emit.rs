@@ -390,6 +390,7 @@ impl Em<'_, '_> {
                     use super::vm_loop_kernel_types::ElemShape;
                     let v = match (shape, second) {
                         (ElemShape::Array, _) => self.elem_read(slot, index, kind),
+                        (ElemShape::Live, _) => self.elem_read_live(slot, index, kind),
                         (ElemShape::Hash, _) => match key_kind {
                             K::IntKey(prefix) => self.hash_read_prefixed(slot, prefix, index, kind),
                             _ => self.hash_read(slot, index, kind),
