@@ -40,66 +40,69 @@
   "dist": "CSS::TagSet",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 22,
-        "plan": 22,
-        "secs": 4.14,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.96,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/tag-set-pango.t",
       "raku": {
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 7.31,
+        "secs": 4.75,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 11,
-        "plan": 11,
-        "secs": 16.22,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.77,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/tag-set-pdf.t",
       "raku": {
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 8.47,
+        "secs": 4.99,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in binding to parameter '$prop-num'; expected UInt but got UIntPosRef (Proxy)",
         "nok": 0,
-        "ok": 12,
-        "plan": 12,
-        "secs": 12.95,
+        "ok": 0,
+        "plan": null,
+        "secs": 3.36,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/tag-set-xhtml.t",
       "raku": {
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 7.52,
+        "secs": 6.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -114,10 +117,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "273ab79f",
+    "mutsu_commit": "fb423859",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -128,13 +131,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/C/SS/CSS_TAGSET/095dbd2cdc57ece26ec7cdf31726aabd1d0a88df.tar.gz"
   },
-  "status": "green",
+  "status": "red",
   "totals": {
     "baseline_assertions": 45,
     "baseline_files": 3,
-    "mutsu_assertions": 45,
-    "parity_files": 3,
-    "regressed_files": 0
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 3
   },
   "version": "0.1.4"
 }
