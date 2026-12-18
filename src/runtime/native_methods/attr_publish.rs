@@ -125,14 +125,14 @@ mod tests {
         // The handler writes, as a handler does: into its own copy.
         working.insert("started", Value::TRUE);
         assert_eq!(
-            cell.as_map().get("started"),
+            cell.as_map().get(crate::sym!("started")),
             None,
             "the private working map must not be visible on its own"
         );
 
         // ...and publishes before the wake.
         publish.publish(&working);
-        assert_eq!(cell.as_map().get("started"), Some(&Value::TRUE));
+        assert_eq!(cell.as_map().get(crate::sym!("started")), Some(&Value::TRUE));
     }
 
     /// Publishing **rebases** the before-image, so a key the handler published and
@@ -157,7 +157,7 @@ mod tests {
         // The handler returns; its final map still carries the published value.
         publish.commit(&working);
         assert_eq!(
-            cell.as_map().get("pid"),
+            cell.as_map().get(crate::sym!("pid")),
             Some(&Value::int(42)),
             "a key the handler published and did not touch again must not be \
              re-committed over a later write"
@@ -176,8 +176,8 @@ mod tests {
         working.insert("pid", Value::int(7));
         publish.commit(&working);
 
-        assert_eq!(cell.as_map().get("started"), Some(&Value::TRUE));
-        assert_eq!(cell.as_map().get("pid"), Some(&Value::int(7)));
+        assert_eq!(cell.as_map().get(crate::sym!("started")), Some(&Value::TRUE));
+        assert_eq!(cell.as_map().get(crate::sym!("pid")), Some(&Value::int(7)));
     }
 
     /// A removal after the publish is a removal, not a no-op: the rebased image
@@ -190,11 +190,11 @@ mod tests {
 
         working.insert("emitted", Value::int(1));
         publish.publish(&working);
-        assert_eq!(cell.as_map().get("emitted"), Some(&Value::int(1)));
+        assert_eq!(cell.as_map().get(crate::sym!("emitted")), Some(&Value::int(1)));
 
         working.remove("emitted");
         publish.commit(&working);
-        assert_eq!(cell.as_map().get("emitted"), None);
+        assert_eq!(cell.as_map().get(crate::sym!("emitted")), None);
     }
 
     /// A detached publish point has no receiver to publish to, and says so by

@@ -63,7 +63,7 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
                 let (y, m, d, _, _, _, _) = temporal::datetime_attrs(&attributes.as_map());
                 // The source's formatter carries over unless one is given.
                 if formatter.is_none() {
-                    formatter = attributes.as_map().get("formatter").cloned();
+                    formatter = attributes.as_map().get(crate::sym!("formatter")).cloned();
                 }
                 year = y;
                 month = m;
@@ -76,7 +76,7 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
             } if class_name == crate::sym!("Date") => {
                 let (y, m, d) = temporal::date_attrs(&attributes.as_map());
                 if formatter.is_none() {
-                    formatter = attributes.as_map().get("formatter").cloned();
+                    formatter = attributes.as_map().get(crate::sym!("formatter")).cloned();
                 }
                 year = y;
                 month = m;
@@ -89,7 +89,7 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
             } if class_name == crate::sym!("Instant") => {
                 let tai = attributes
                     .as_map()
-                    .get("value")
+                    .get(crate::sym!("value"))
                     .and_then(crate::runtime::to_float_value)
                     .unwrap_or(0.0);
                 let posix = temporal::instant_to_posix(tai);
@@ -334,7 +334,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
             } if class_name == crate::sym!("Date") => {
                 let (y, m, d) = temporal::date_attrs(&attributes.as_map());
                 if formatter.is_none() {
-                    formatter = attributes.as_map().get("formatter").cloned();
+                    formatter = attributes.as_map().get(crate::sym!("formatter")).cloned();
                 }
                 year = y;
                 month = m;
@@ -351,7 +351,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
             } if class_name == crate::sym!("Instant") => {
                 let val = attributes
                     .as_map()
-                    .get("value")
+                    .get(crate::sym!("value"))
                     .cloned()
                     .unwrap_or(Value::int(0));
                 let (tai_int, tai_frac) = match val.view() {

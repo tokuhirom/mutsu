@@ -1860,7 +1860,7 @@ impl Interpreter {
             ) if class_name == crate::sym!("Duration") => {
                 let n = attributes
                     .as_map()
-                    .get("value")
+                    .get(crate::sym!("value"))
                     .cloned()
                     .unwrap_or(Value::num(0.0));
                 self.smart_match_inner(&n, right, err)
@@ -1880,7 +1880,7 @@ impl Interpreter {
             ) if class_name == crate::sym!("Duration") => {
                 let n = attributes
                     .as_map()
-                    .get("value")
+                    .get(crate::sym!("value"))
                     .cloned()
                     .unwrap_or(Value::num(0.0));
                 self.smart_match_inner(left, &n, err)
@@ -2100,7 +2100,7 @@ impl Interpreter {
                 },
                 _,
             ) if class_name == crate::sym!("X::AdHoc") => {
-                if let Some(payload) = attributes.as_map().get("payload") {
+                if let Some(payload) = attributes.as_map().get(crate::sym!("payload")) {
                     self.smart_match_into(payload, right, err)
                 } else {
                     false
@@ -2219,7 +2219,7 @@ impl Interpreter {
             {
                 attributes
                     .as_map()
-                    .get("name")
+                    .get(crate::sym!("name"))
                     .is_some_and(|name| **s == name.to_string_value())
             }
             // Instance ~~ Type or other: identity check (false)
@@ -2377,12 +2377,12 @@ fn io_path_attrs_for_accepts(
 ) -> (String, String) {
     let path = attrs
         .as_map()
-        .get("path")
+        .get(crate::sym!("path"))
         .map(|v: &Value| v.to_string_value())
         .unwrap_or_default();
     let cwd = attrs
         .as_map()
-        .get("cwd")
+        .get(crate::sym!("cwd"))
         .map(|v: &Value| v.to_string_value())
         .unwrap_or_else(|| {
             std::env::current_dir()

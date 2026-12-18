@@ -162,7 +162,7 @@ impl Interpreter {
     fn failure_wrapping(&self, exception: Value) -> Value {
         let mut attrs = HashMap::new();
         let thrown = matches!(exception.view(), ValueView::Instance { attributes, .. }
-            if attributes.as_map().contains_key("backtrace"));
+            if attributes.as_map().contains_key(crate::sym!("backtrace")));
         if !thrown {
             attrs.insert(
                 Self::FAILURE_ORIGIN_BACKTRACE_ATTR.to_string(),

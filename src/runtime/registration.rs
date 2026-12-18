@@ -664,8 +664,9 @@ impl Interpreter {
         args: &[Value],
         site: &CallSite,
     ) -> Result<bool, RuntimeError> {
-        let has_fn = self.has_declared_function_cached(name);
-        let has_multi = self.has_multi_function_cached(name);
+        let name_sym = Symbol::intern(name);
+        let has_fn = self.has_declared_function_cached_sym(name, name_sym);
+        let has_multi = self.has_multi_function_cached_sym(name, name_sym);
         if !has_fn && !has_multi {
             return Ok(false);
         }
@@ -678,7 +679,7 @@ impl Interpreter {
         // code that re-registered the family), and the uncached probe walks
         // every key of the name's family -- ~1,400 per call for Red's
         // operators -- on each call of a user sub that shadows a builtin.
-        if self.has_multi_function_cached(name) {
+        if self.has_multi_function_cached_sym(name, name_sym) {
             self.args_match_multi_candidate_in_scope(args, &def, site)
         } else {
             // In the sub's declaring package and compunit, as a multi
@@ -715,7 +716,10 @@ impl Interpreter {
         // the gate: the native function tables are much wider than
         // `BUILTIN_FUNCTION_NAMES` -- `pick`, the name in #8064, is dispatched
         // by `builtins::native_function` without appearing there at all.)
-        if !self.has_declared_function_cached(name) || self.has_multi_function_cached(name) {
+        let name_sym = Symbol::intern(name);
+        if !self.has_declared_function_cached_sym(name, name_sym)
+            || self.has_multi_function_cached_sym(name, name_sym)
+        {
             return false;
         }
         // Resolution, not mere registration: the registry is flat, so this is

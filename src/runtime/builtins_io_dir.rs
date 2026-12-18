@@ -39,10 +39,10 @@ impl Interpreter {
         {
             requested = attributes
                 .as_map()
-                .get("path")
+                .get(crate::sym!("path"))
                 .map(|v| v.to_string_value())
                 .unwrap_or_default();
-            requested_cwd_opt = attributes.as_map().get("cwd").map(|v| v.to_string_value());
+            requested_cwd_opt = attributes.as_map().get(crate::sym!("cwd")).map(|v| v.to_string_value());
         }
         check_null_in_path(&requested)?;
         let path_buf = if Path::new(&requested).is_absolute() {
@@ -145,10 +145,10 @@ impl Interpreter {
         {
             requested = attributes
                 .as_map()
-                .get("path")
+                .get(crate::sym!("path"))
                 .map(|v| v.to_string_value())
                 .unwrap_or_default();
-            requested_cwd_opt = attributes.as_map().get("cwd").map(|v| v.to_string_value());
+            requested_cwd_opt = attributes.as_map().get(crate::sym!("cwd")).map(|v| v.to_string_value());
         }
         check_null_in_path(&requested)?;
         let path_buf = if Path::new(&requested).is_absolute() {

@@ -58,7 +58,7 @@ impl Interpreter {
         let wants_text = !err.has_backtrace();
         let wants_value = err.exception.as_ref().is_some_and(|exc| {
             matches!(exc.view(), ValueView::Instance { attributes, .. }
-                if !attributes.as_map().contains_key("backtrace"))
+                if !attributes.as_map().contains_key(crate::sym!("backtrace")))
         });
         if !wants_text && !wants_value {
             return;

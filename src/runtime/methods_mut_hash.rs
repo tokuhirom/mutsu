@@ -56,10 +56,10 @@ impl Interpreter {
                 } if crate::value::types::is_stash_class_name(class_name.as_str())
                     && attributes
                         .as_map()
-                        .get("symbols")
+                        .get(crate::sym!("symbols"))
                         .is_some_and(|v| matches!(v.view(), ValueView::Hash(_))) =>
                 {
-                    if let Some(symbols) = attributes.as_map().get("symbols")
+                    if let Some(symbols) = attributes.as_map().get(crate::sym!("symbols"))
                         && let ValueView::Hash(h) = symbols.view()
                     {
                         for (k, v) in h.iter() {
@@ -128,10 +128,10 @@ impl Interpreter {
                 } if crate::value::types::is_stash_class_name(class_name.as_str())
                     && attributes
                         .as_map()
-                        .get("symbols")
+                        .get(crate::sym!("symbols"))
                         .is_some_and(|v| matches!(v.view(), ValueView::Hash(_))) =>
                 {
-                    if let Some(symbols) = attributes.as_map().get("symbols")
+                    if let Some(symbols) = attributes.as_map().get(crate::sym!("symbols"))
                         && let ValueView::Hash(h) = symbols.view()
                     {
                         for (k, v) in h.map.iter() {

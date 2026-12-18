@@ -1523,6 +1523,26 @@ impl Interpreter {
         {
             return val;
         }
+        // A plain instance takes its arm below through the header peek, not
+        // the general view (ADR-22594).
+        if val.plain_instance_class().is_some() {
+            if let Some(crate::value::InstancePeek { attributes, .. }) = val.as_instance()
+                && attributes.peek(|map| {
+                    (map.has_undeclared()
+                        || map
+                            .layout()
+                            .is_none_or(|layout| layout.declares_container_storage()))
+                        && (map.contains_key(crate::symbol::wk::array_storage())
+                            || map.contains_key(crate::symbol::wk::hash_storage()))
+                })
+            {
+                attributes.insert(
+                    crate::builtins::methods_0arg::raku_repr::RAKU_SCALAR_ITEMIZED_KEY,
+                    Value::TRUE,
+                );
+            }
+            return val;
+        }
         match val.view() {
             ValueView::Array(items, kind) if !kind.is_itemized() => {
                 Value::array_with_kind(items.clone(), kind.itemize())

@@ -62,7 +62,7 @@ impl Interpreter {
             ..
         } = value.view()
             && crate::value::failure_class::is_failure_class(class_name)
-            && let Some(exc) = attributes.as_map().get("exception").cloned()
+            && let Some(exc) = attributes.as_map().get(crate::sym!("exception")).cloned()
         {
             exc
         } else {
@@ -6285,7 +6285,7 @@ impl Interpreter {
                 } = val.view()
                     && crate::value::failure_class::is_failure_class(class_name)
                 {
-                    if let Some(exc) = attributes.as_map().get("exception") {
+                    if let Some(exc) = attributes.as_map().get(crate::sym!("exception")) {
                         exc.clone()
                     } else {
                         val

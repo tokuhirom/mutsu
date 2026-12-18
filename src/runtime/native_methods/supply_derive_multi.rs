@@ -274,7 +274,7 @@ impl Interpreter {
         if state_finished(id) {
             self.call_sub_value(closer, vec![])?;
         } else if let ValueView::Instance { attributes: em, .. } = emitter.view()
-            && let Some(sid) = em.as_map().get("supplier_id").and_then(Value::as_int)
+            && let Some(sid) = em.as_map().get(crate::sym!("supplier_id")).and_then(Value::as_int)
         {
             super::state_supplier::register_supplier_close_callback(sid as u64, closer);
         }
@@ -310,7 +310,7 @@ impl Interpreter {
     /// still holds (the close callbacks `multi_start` registered).
     fn multi_release(&mut self, emitter: &Value) -> Result<(), RuntimeError> {
         if let ValueView::Instance { attributes, .. } = emitter.view()
-            && let Some(sid) = attributes.as_map().get("supplier_id").and_then(Value::as_int)
+            && let Some(sid) = attributes.as_map().get(crate::sym!("supplier_id")).and_then(Value::as_int)
         {
             for cb in super::state_supplier::take_supplier_close_callbacks(sid as u64) {
                 self.call_sub_value(cb, vec![])?;

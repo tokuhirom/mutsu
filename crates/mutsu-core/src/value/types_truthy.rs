@@ -20,7 +20,7 @@ impl Value {
             // Fall back to the attribute
             attributes
                 .as_map()
-                .get("handled")
+                .get(crate::sym!("handled"))
                 .is_some_and(|v| v.truthy())
         } else {
             false
@@ -47,6 +47,11 @@ impl Value {
         // A Bool answers from its tag, without the general view (ADR-22594).
         if let Some(b) = self.0.as_bool() {
             return b;
+        }
+        // An Array/List takes its arm below through the typed peek.
+        if let Some((items, _)) = self.as_array() {
+            let _structure = super::container_lock::ContainerStructGuard::acquire_for(None, self);
+            return !items.is_empty() || items.is_lazy();
         }
         match self.view() {
             // A `VarRef` is a transient binder wrapper: it is as true as the
@@ -109,11 +114,19 @@ impl Value {
                     // Proc is truthy when the child both exited with 0 and was
                     // not killed by a signal (a signal death reports
                     // `exitcode = 0`, so the exit code alone is not enough).
-                    let exited_clean = match attributes.as_map().get("exitcode").map(Value::view) {
+                    let exited_clean = match attributes
+                        .as_map()
+                        .get(crate::sym!("exitcode"))
+                        .map(Value::view)
+                    {
                         Some(ValueView::Int(code)) => code == 0,
                         _ => false,
                     };
-                    let signal = match attributes.as_map().get("signal").map(Value::view) {
+                    let signal = match attributes
+                        .as_map()
+                        .get(crate::sym!("signal"))
+                        .map(Value::view)
+                    {
                         Some(ValueView::Int(sig)) => sig,
                         _ => 0,
                     };
@@ -131,7 +144,7 @@ impl Value {
                 }
                 // `Duration` does `Real`: a zero Duration is false.
                 if class_name == crate::sym!("Duration")
-                    && let Some(v) = attributes.as_map().get("value")
+                    && let Some(v) = attributes.as_map().get(crate::sym!("value"))
                 {
                     return v.truthy();
                 }

@@ -553,6 +553,10 @@ impl Interpreter {
         if let Some(b) = val.as_bool() {
             return b;
         }
+        // A plain instance reads its class from the header (its arm below).
+        if let Some(class_name) = val.plain_instance_class() {
+            return self.instance_truthy(val, class_name, error);
+        }
         match val.view() {
             ValueView::Package(name) => {
                 let class_name = name.as_str();
@@ -570,7 +574,10 @@ impl Interpreter {
                 // `adopt_published_mixin` first, as the resolution does, so a
                 // mixin type composed on another thread is seen here too.
                 self.adopt_published_mixin(class_name);
-                if self.method_candidate_levels(class_name, "Bool").is_empty() {
+                if self
+                    .method_candidate_levels_sym(name, crate::sym!("Bool"))
+                    .is_empty()
+                {
                     return val.truthy();
                 }
                 // A probe: a type object's `Bool` that dies keeps the old

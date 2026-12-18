@@ -885,14 +885,12 @@ impl Interpreter {
             let bound = crate::env::with_static_links_suppressed(|| {
                 loan_env!(
                     self,
-                    // `param_name_syms.params` is `data.params` interned once per
-                    // code object, so the legacy (pointy-block / placeholder)
-                    // binding path names each parameter without re-hashing it per
-                    // call (#8302).
-                    bind_function_args_values_with_legacy_syms(
+                    // `param_name_syms` holds `data.params` and `data.param_defs`'
+                    // names interned once per code object, so neither binding
+                    // path re-hashes a parameter name per call (#8302).
+                    bind_function_args_values_with_syms(
                         &data.param_defs,
                         &data.params,
-                        &param_name_syms.params,
                         &args,
                         crate::runtime::types::CalleeArgsUsage {
                             reads: Some((cc.reads_args_array, cc.reads_args_hash)),
@@ -900,7 +898,9 @@ impl Interpreter {
                             caller_topic_readonly: false,
                             skip_constraint_recheck: constraints_verified,
                             arg_sources: crate::runtime::types::ArgSourcesFrom::Pending,
-                        }
+                        },
+                        &param_name_syms.param_defs,
+                        &param_name_syms.params
                     )
                 )
             });
@@ -1334,10 +1334,14 @@ impl Interpreter {
         // A captured variable that lives in a local slot is flushed to env on
         // exit (above) rather than written through env during the body, so its
         // change is not visible via `free_at_entry`; force the writeback then.
-        let has_captured_local = cc
-            .locals
-            .iter()
-            .any(|n| !n.is_empty() && data.env.contains_key(n));
+        // Probed by the chunk's pre-interned slot symbols, not by name.
+        let has_captured_local = cc.locals.iter().enumerate().any(|(i, n)| {
+            !n.is_empty()
+                && match cc.locals_sym.get(i) {
+                    Some(&sym) => data.env.contains_key_sym(sym),
+                    None => data.env.contains_key(n),
+                }
+        });
         // A resume-safe CONTROL handler run inline at a warn raise site inside
         // this body writes the *installing* frame's lexicals into this frame's
         // env, with no call opcode to mark the mutation. Snapshot the write

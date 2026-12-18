@@ -817,7 +817,7 @@ impl Interpreter {
                 ..
             } = target.view()
             && crate::value::attribute_class::is_attribute_class(class_name)
-            && attributes.as_map().contains_key("DEPRECATED")
+            && attributes.as_map().contains_key(crate::sym!("DEPRECATED"))
         {
             return vec![Value::routine_parts(
                 crate::sym!("Attribute"),

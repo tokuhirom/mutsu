@@ -60,7 +60,9 @@ pub(super) struct Em<'f, 'c> {
     pub(super) ctxp: ClValue,
     pub(super) poll_sig: SigRef,
     pub(super) poll_fn: usize,
-    pub(super) poll_offset: i32,
+    /// The back-edges left before the next poll, held in a register for
+    /// the run (the context's word is only this run's own countdown).
+    pub(super) poll_left: Variable,
     pub(super) ptr: types::Type,
     /// The callee table and sub-kernel context offsets in the loop context.
     pub(super) callees_offset: i32,
@@ -84,6 +86,8 @@ pub(super) struct Em<'f, 'c> {
     pub(super) rat_sig: SigRef,
     /// The `Str` lanes of the region (ADR-22513).
     pub(super) strv: super::vm_loop_kernel_strv::StrvTyped,
+    /// The memo of each loop-invariant `Str` comparison, by its ip.
+    pub(super) cmp_memo: BTreeMap<u32, Variable>,
 }
 
 impl Em<'_, '_> {
@@ -148,19 +152,20 @@ impl Em<'_, '_> {
 
     /// The back-edge safepoint countdown.
     pub(super) fn poll(&mut self) {
-        let mf = MemFlagsData::trusted();
-        let left = self
-            .b
-            .ins()
-            .load(types::I32, mf, self.ctxp, self.poll_offset);
+        let left = self.b.use_var(self.poll_left);
         let left = self.b.ins().iadd_imm_s(left, -1);
-        self.b.ins().store(mf, left, self.ctxp, self.poll_offset);
+        self.b.def_var(self.poll_left, left);
         let poll_blk = self.b.create_block();
         let go = self.b.create_block();
         self.b.ins().brif(left, go, &[], poll_blk, &[]);
         self.b.switch_to_block(poll_blk);
         let f = self.b.ins().iconst(self.ptr, self.poll_fn as i64);
         self.b.ins().call_indirect(self.poll_sig, f, &[self.ctxp]);
+        let every = self.b.ins().iconst(
+            types::I32,
+            i64::from(super::vm_loop_kernel_compile::LOOP_POLL_EVERY),
+        );
+        self.b.def_var(self.poll_left, every);
         self.b.ins().jump(go, &[]);
         self.b.switch_to_block(go);
     }

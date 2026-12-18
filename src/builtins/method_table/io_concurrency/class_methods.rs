@@ -293,7 +293,9 @@ fn repository_for_spec(i: &mut Interpreter, _t: &Value, args: &[Value], _n: Name
     // A `CompUnit::Repository::Spec` (what `.from-string` answers) names its
     // repository by short-id and path; a plain string is that text already.
     let spec = match args[0].view() {
-        ValueView::Instance { attributes, .. } if attributes.as_map().contains_key("short-id") => {
+        ValueView::Instance { attributes, .. }
+            if attributes.as_map().contains_key(crate::sym!("short-id")) =>
+        {
             let field = |key: &str| {
                 attributes
                     .as_map()

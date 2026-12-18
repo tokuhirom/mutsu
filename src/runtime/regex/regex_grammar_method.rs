@@ -167,7 +167,7 @@ impl Interpreter {
             // A negative `pos` is a failed cursor (what `callsame` into a
             // built-in rule answers when it does not match), not a zero-width
             // success.
-            let end = match attributes.as_map().get("pos").and_then(|p| p.as_int()) {
+            let end = match attributes.as_map().get(crate::sym!("pos")).and_then(|p| p.as_int()) {
                 Some(p) if p < 0 => return None,
                 Some(p) => p as usize,
                 None => pos,
@@ -182,7 +182,7 @@ impl Interpreter {
             .match_to()
             .or_else(|| {
                 if let ValueView::Instance { attributes, .. } = v.view() {
-                    attributes.as_map().get("to").and_then(|t| t.as_int())
+                    attributes.as_map().get(crate::sym!("to")).and_then(|t| t.as_int())
                 } else {
                     None
                 }

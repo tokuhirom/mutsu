@@ -408,6 +408,9 @@ impl Interpreter {
             return result;
         }
         let target = self.types.mixin_lazy_inner(&target, method).unwrap_or(target);
+        // The method's symbol, interned at most once for the whole funnel.
+        let method_sym_cell = std::cell::OnceCell::new();
+        let method_sym = || *method_sym_cell.get_or_init(|| Symbol::intern(method));
         let target_was_seq = target.is_seq_value();
         // ADR-0064: a `.VAR` reflection descriptor is a CONTAINER, and a
         // container is transparent for ordinary method dispatch -- everything
@@ -601,7 +604,7 @@ impl Interpreter {
         // declares) finds the row by the shape's owners here, which accepts any
         // argument as the class's per-site hooks did.
         if let Some(owners) = crate::builtins::method_table::opaque_owners_of(&target)
-            && !self.native_lever_a_user_override_sym(&target, Symbol::intern(method))
+            && !self.native_lever_a_user_override_sym(&target, method_sym())
             && !self.types.enum_composes_role_method(&target, method)
             && let Some(answer) = crate::builtins::method_table::invoke_owner(
                 self,
@@ -786,7 +789,7 @@ impl Interpreter {
             &crate::vm::vm_dispatch_protocol::ProtocolCall {
                 target: &target,
                 method,
-                method_sym: crate::symbol::Symbol::intern(method),
+                method_sym: method_sym(),
                 args: &args,
                 modifier: None,
             },
@@ -838,7 +841,7 @@ impl Interpreter {
                 .types.class_mro(class_name.as_str())
                 .iter()
                 .any(|name| *name == crate::sym!("DateTime") || *name == crate::sym!("Date"))
-            && let Some(formatter) = attributes.as_map().get("formatter")
+            && let Some(formatter) = attributes.as_map().get(crate::sym!("formatter"))
         {
             let saved_env = self.env().clone();
             let saved_readonly = self.lexicals.enter_readonly_frame();
@@ -863,7 +866,7 @@ impl Interpreter {
             if let Some(result) = crate::builtins::method_table::invoke_mut(
                 self,
                 &mut place,
-                Symbol::intern(method),
+                method_sym(),
                 &args,
             ) {
                 return result;
@@ -900,7 +903,7 @@ impl Interpreter {
         // the rows are found by their owner, after its own methods declined.
         if let ValueView::Instance { class_name, .. } = target.view()
             && class_name != crate::sym!("Attribute")
-            && crate::builtins::method_table::owner_declares("Attribute", Symbol::intern(method))
+            && crate::builtins::method_table::owner_declares("Attribute", method_sym())
             && self
                 .classhow_mro_unhidden_names(&target)
                 .iter()
@@ -1114,7 +1117,7 @@ impl Interpreter {
                 type_args,
             } = target.view()
                 && let Some(punned) =
-                    self.param_role_pun_memo_get(base_name, type_args, Symbol::intern(method))
+                    self.param_role_pun_memo_get(base_name, type_args, method_sym())
             {
                 // The same call re-dispatched to this pun before, and no type,
                 // role or pun has been registered or withdrawn since.
@@ -1139,7 +1142,7 @@ impl Interpreter {
                     self.param_role_pun_memo_insert(
                         base_name,
                         type_args,
-                        Symbol::intern(method),
+                        method_sym(),
                         punned,
                     );
                     return self.call_method_with_values(Value::package(punned), method, args);
@@ -1183,7 +1186,7 @@ impl Interpreter {
         }
 
         // Native fast path bypass and dispatch
-        let method_sym = crate::symbol::Symbol::intern(method);
+        let method_sym = method_sym();
         // The built-in rows answer unless the receiver's state needs the
         // interpreter or a declaration of the program takes the call (the one
         // shadow query, ADR-11276 §2.3).
@@ -1366,7 +1369,7 @@ impl Interpreter {
             && !method.starts_with('^')
             && let Some(type_name) = attributes
                 .as_map()
-                .get("__mutsu_how_target")
+                .get(crate::sym!("__mutsu_how_target"))
                 .and_then(|v| v.as_str().map(str::to_string))
             && let type_sym = crate::symbol::Symbol::intern(&type_name)
             && let meta_name = format!("^{method}")
@@ -1457,8 +1460,8 @@ impl Interpreter {
             // Mixin ("Package"/"Any" -> the real name) collapses the old
             // `value_type_name`-based owner had.
             let type_name = self.dispatch_owner_name(&target);
-            if self.has_user_method(type_name, method)
-                && !self.dispatch.native_base_bypass_hit(&target, Symbol::intern(method))
+            if self.has_user_method_sym(type_name, method_sym)
+                && !self.dispatch.native_base_bypass_hit(&target, method_sym)
                 && !self.user_override_outranked_by_builtin(type_name, method)
                 && !self.builtin_candidate_outranks_user(&target, type_name, method, &args)?
             {

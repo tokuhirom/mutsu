@@ -925,7 +925,7 @@ impl Interpreter {
                         ..
                     } = value.view()
                         && crate::value::failure_class::is_failure_class(class_name)
-                        && let Some(ex) = attributes.as_map().get("exception")
+                        && let Some(ex) = attributes.as_map().get(crate::sym!("exception"))
                     {
                         let mut err = RuntimeError::new(ex.to_string_value());
                         err.exception = Some(Box::new(ex.clone()));
@@ -937,7 +937,7 @@ impl Interpreter {
                     ..
                 }) = args.first().map(Value::view)
                     && crate::value::failure_class::is_failure_class(class_name)
-                    && let Some(ex) = attributes.as_map().get("exception")
+                    && let Some(ex) = attributes.as_map().get(crate::sym!("exception"))
                 {
                     let mut err = RuntimeError::new(ex.to_string_value());
                     err.exception = Some(Box::new(ex.clone()));

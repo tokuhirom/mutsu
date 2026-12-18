@@ -173,7 +173,7 @@ fn setting_leading_location(name: &str) -> Option<(&'static str, i64)> {
 fn frame_file_value(frames: &[Value]) -> Value {
     if let Some(last) = frames.last()
         && let ValueView::Instance { attributes, .. } = last.view()
-        && let Some(f) = attributes.as_map().get("file")
+        && let Some(f) = attributes.as_map().get(crate::sym!("file"))
     {
         return f.clone();
     }

@@ -174,7 +174,7 @@ pub(crate) fn stash_symbols(v: &Value) -> Option<Value> {
             attributes,
             ..
         } if crate::value::types::is_stash_class_name(class_name.as_str()) => {
-            attributes.as_map().get("symbols").cloned()
+            attributes.as_map().get(crate::sym!("symbols")).cloned()
         }
         _ => None,
     }

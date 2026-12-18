@@ -158,7 +158,7 @@ pub(crate) fn place_undeclared_variable(
     if class_name.as_str() != "X::Undeclared" || attributes.contains_key("pre") {
         return err;
     }
-    let Some(symbol) = attributes.as_map().get("symbol").map(Value::to_string_value) else {
+    let Some(symbol) = attributes.as_map().get(crate::sym!("symbol")).map(Value::to_string_value) else {
         return err;
     };
     let Some(at) = first_use(source, &symbol) else {

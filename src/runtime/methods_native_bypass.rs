@@ -106,7 +106,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Vec<Value> {
         let mut how_args = args.to_vec();
-        let how_target = match attributes.as_map().get("name").map(|v| v.view()) {
+        let how_target = match attributes.as_map().get(crate::sym!("name")).map(|v| v.view()) {
             Some(ValueView::Str(type_name)) => type_name.to_string(),
             _ => return how_args,
         };

@@ -150,7 +150,7 @@ fn exception_value(target: &Value) -> Option<Value> {
     let ValueView::Instance { attributes, .. } = target.view() else {
         return None;
     };
-    attributes.as_map().get("exception").cloned()
+    attributes.as_map().get(crate::sym!("exception")).cloned()
 }
 
 /// The wrapped exception's message, `<type> with no message` without one, and
@@ -190,7 +190,7 @@ fn backtrace_text(target: &Value) -> String {
         Some(origin) => match origin.view() {
             ValueView::Instance { attributes, .. } => attributes
                 .as_map()
-                .get("text")
+                .get(crate::sym!("text"))
                 .map(Value::to_string_value)
                 .unwrap_or_default(),
             _ => origin.to_string_value(),
@@ -316,7 +316,7 @@ fn raku_pure(target: &Value, _args: &[Value]) -> Answer {
     if class_name != crate::sym!("X::AdHoc") {
         return None;
     }
-    let payload = attributes.as_map().get("payload").cloned()?;
+    let payload = attributes.as_map().get(crate::sym!("payload")).cloned()?;
     let rendered = format!(
         "X::AdHoc.new(payload => {})",
         crate::value::raku_repr::raku_value(&payload)

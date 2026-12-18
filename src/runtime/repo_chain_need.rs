@@ -384,7 +384,7 @@ fn compunit_over_loaded_source(compunit: &Value) -> bool {
     let ValueView::Instance { attributes, .. } = compunit.view() else {
         return false;
     };
-    let Some(handle) = attributes.as_map().get("handle").map(Value::deref_container) else {
+    let Some(handle) = attributes.as_map().get(crate::sym!("handle")).map(Value::deref_container) else {
         return false;
     };
     matches!(handle.view(), ValueView::Instance { attributes, .. }
@@ -400,11 +400,11 @@ fn stash_unit_of_compunit(compunit: &Value) -> Option<Value> {
     let ValueView::Instance { attributes, .. } = compunit.view() else {
         return None;
     };
-    let handle = attributes.as_map().get("handle")?.deref_container();
+    let handle = attributes.as_map().get(crate::sym!("handle"))?.deref_container();
     let ValueView::Instance { attributes, .. } = handle.view() else {
         return None;
     };
-    let unit = attributes.as_map().get("unit")?.deref_container();
+    let unit = attributes.as_map().get(crate::sym!("unit"))?.deref_container();
     match unit.view() {
         ValueView::Instance { class_name, .. } if class_name.as_str() == "Stash" => Some(unit),
         _ => None,
@@ -429,7 +429,7 @@ impl crate::runtime::module_state::ModuleState {
         let ValueView::Instance { attributes, .. } = compunit.view() else {
             return;
         };
-        let Some(symbols) = attributes.as_map().get("globalish-symbols").cloned() else {
+        let Some(symbols) = attributes.as_map().get(crate::sym!("globalish-symbols")).cloned() else {
             return;
         };
         let names: Vec<String> = symbols

@@ -28,9 +28,9 @@ fn delta_commit_keeps_a_concurrent_writers_key() {
     updated.insert("a", Value::int(1));
     cell.commit_attrs_delta(&before, &updated);
 
-    assert_eq!(cell.as_map().get("a"), Some(&Value::int(1)));
+    assert_eq!(cell.as_map().get(crate::sym!("a")), Some(&Value::int(1)));
     assert_eq!(
-        cell.as_map().get("b"),
+        cell.as_map().get(crate::sym!("b")),
         Some(&Value::int(2)),
         "a key neither side touched must survive the commit"
     );
@@ -39,7 +39,7 @@ fn delta_commit_keeps_a_concurrent_writers_key() {
     let working = cell.to_map();
     cell.insert("c", Value::int(3));
     cell.commit_attrs(working);
-    assert_eq!(cell.as_map().get("c"), None);
+    assert_eq!(cell.as_map().get(crate::sym!("c")), None);
 }
 
 /// A key the method genuinely removed is removed, and nothing else is.
@@ -57,9 +57,9 @@ fn delta_commit_applies_removals() {
     cell.insert("late", Value::int(3));
     cell.commit_attrs_delta(&before, &updated);
 
-    assert_eq!(cell.as_map().get("keep"), Some(&Value::int(1)));
-    assert_eq!(cell.as_map().get("drop"), None);
-    assert_eq!(cell.as_map().get("late"), Some(&Value::int(3)));
+    assert_eq!(cell.as_map().get(crate::sym!("keep")), Some(&Value::int(1)));
+    assert_eq!(cell.as_map().get(crate::sym!("drop")), None);
+    assert_eq!(cell.as_map().get(crate::sym!("late")), Some(&Value::int(3)));
 }
 
 /// Both threads rewrote the same key: last commit wins, and the key the other
@@ -78,8 +78,11 @@ fn delta_commit_last_writer_wins_on_a_contended_key() {
     updated.insert("x", Value::int(1));
     cell.commit_attrs_delta(&before, &updated);
 
-    assert_eq!(cell.as_map().get("x"), Some(&Value::int(1)));
-    assert_eq!(cell.as_map().get("other"), Some(&Value::int(7)));
+    assert_eq!(cell.as_map().get(crate::sym!("x")), Some(&Value::int(1)));
+    assert_eq!(
+        cell.as_map().get(crate::sym!("other")),
+        Some(&Value::int(7))
+    );
 }
 
 /// A handler that changed nothing must not write at all, so it cannot clobber
@@ -94,7 +97,7 @@ fn delta_commit_of_an_untouched_map_is_a_no_op() {
     cell.insert("x", Value::int(5));
     cell.commit_attrs_delta(&before, &working);
 
-    assert_eq!(cell.as_map().get("x"), Some(&Value::int(5)));
+    assert_eq!(cell.as_map().get(crate::sym!("x")), Some(&Value::int(5)));
 }
 
 /// Two threads hammering one cell through the delta commit: every key
@@ -161,11 +164,15 @@ fn lazy_attributes_materialize_once_on_first_read() {
     assert!(obj.as_map_raw().get("lazy").is_none());
     assert_eq!(calls(&source), 0);
     assert_eq!(
-        obj.as_map().get("lazy").map(|v| v.to_string_value()),
+        obj.as_map()
+            .get(crate::sym!("lazy"))
+            .map(|v| v.to_string_value()),
         Some("7".into())
     );
     assert_eq!(
-        obj.as_map().get("eager").map(|v| v.to_string_value()),
+        obj.as_map()
+            .get(crate::sym!("eager"))
+            .map(|v| v.to_string_value()),
         Some("1".into())
     );
     assert!(obj.contains_key("lazy"));
@@ -179,8 +186,8 @@ fn a_write_first_materializes_too() {
     let obj = lazy_attrs(&source);
     obj.insert("other", Value::int(3));
     assert_eq!(calls(&source), 1);
-    assert!(obj.as_map().get("lazy").is_some());
-    assert!(obj.as_map().get("other").is_some());
+    assert!(obj.as_map().get(crate::sym!("lazy")).is_some());
+    assert!(obj.as_map().get(crate::sym!("other")).is_some());
 }
 
 /// An independent copy and a reblessed alias both carry the deferred
@@ -190,12 +197,12 @@ fn clone_and_rebless_carry_lazy_attributes() {
     let source = Arc::new(CountingSource::default());
     let obj = lazy_attrs(&source);
     let copy = obj.clone();
-    assert!(copy.as_map().get("lazy").is_some());
+    assert!(copy.as_map().get(crate::sym!("lazy")).is_some());
     let source2 = Arc::new(CountingSource::default());
     let obj2 = crate::gc::Gc::new(lazy_attrs(&source2));
     let alias = InstanceAttrs::with_class(&obj2, crate::sym!("U"));
-    assert!(alias.as_map().get("lazy").is_some());
-    assert!(obj2.as_map().get("lazy").is_some());
+    assert!(alias.as_map().get(crate::sym!("lazy")).is_some());
+    assert!(obj2.as_map().get(crate::sym!("lazy")).is_some());
     assert_eq!(calls(&source2), 1);
 }
 
@@ -207,7 +214,7 @@ fn alias_forwards_to_its_owner() {
     let owner = crate::gc::Gc::new(attrs());
     let alias = crate::gc::Gc::new(InstanceAttrs::with_class(&owner, crate::sym!("U")));
     alias.insert("x", Value::int(1));
-    assert_eq!(owner.as_map().get("x"), Some(&Value::int(1)));
+    assert_eq!(owner.as_map().get(crate::sym!("x")), Some(&Value::int(1)));
     owner.set_which_memo(Arc::from("T|1"));
     assert_eq!(alias.which_memo().as_deref(), Some("T|1"));
     assert_eq!(alias.class_name(), crate::sym!("U"));
@@ -216,7 +223,7 @@ fn alias_forwards_to_its_owner() {
     let alias2 = InstanceAttrs::with_class(&alias, crate::sym!("V"));
     assert!(std::ptr::eq(alias2.owner(), &*owner));
     drop(owner);
-    assert_eq!(alias.as_map().get("x"), Some(&Value::int(1)));
+    assert_eq!(alias.as_map().get(crate::sym!("x")), Some(&Value::int(1)));
 }
 
 /// The DESTROY dedup table (ADR-19510 D4): an object's DESTROY fires once,

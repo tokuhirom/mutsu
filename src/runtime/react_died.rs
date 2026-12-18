@@ -175,7 +175,7 @@ impl Interpreter {
                 .unwrap_or_else(|| (*attributes.as_map()).clone());
             let supply_id = self.resolve_supply_channel_id_for_react(&root_attrs);
             let is_lines = matches!(
-                attributes.as_map().get("is_lines").map(Value::view),
+                attributes.as_map().get(crate::sym!("is_lines")).map(Value::view),
                 Some(ValueView::Bool(true))
             );
             let head_limit = extract_supply_head_limit(&(attributes).as_map())
@@ -213,7 +213,7 @@ impl Interpreter {
             // Without this a `supply { whenever $x.Supply.Channel.Supply { ... } }`
             // body's inner subscription was dropped here and replayed as a finite
             // source, so nothing it was fed afterwards arrived (#16026).
-            if let Some(ValueView::Channel(ch)) = attributes.as_map().get("channel").map(Value::view)
+            if let Some(ValueView::Channel(ch)) = attributes.as_map().get(crate::sym!("channel")).map(Value::view)
             {
                 let last_cbs = items
                     .get(2)
@@ -234,7 +234,7 @@ impl Interpreter {
                 });
             }
             if let Some(ValueView::Int(sid)) =
-                attributes.as_map().get("supplier_id").map(Value::view)
+                attributes.as_map().get(crate::sym!("supplier_id")).map(Value::view)
             {
                 let last_cbs = items
                     .get(2)

@@ -555,7 +555,7 @@ impl Interpreter {
                                         && !attributes.contains_key("supply_id"))
                                     || attributes
                                         .as_map()
-                                        .get("supply_id")
+                                        .get(crate::sym!("supply_id"))
                                         .and_then(|v| match v.view() {
                                             ValueView::Int(i) => Some(i as u64),
                                             _ => None,
@@ -668,7 +668,7 @@ impl Interpreter {
                                 ..
                             } = inner_supply.view()
                                 && let Some(ValueView::Int(sid)) =
-                                    inner_attrs.as_map().get("supplier_id").map(Value::view)
+                                    inner_attrs.as_map().get(crate::sym!("supplier_id")).map(Value::view)
                             {
                                 let supplier_id = sid as u64;
                                 // ADR-0028 Slice 2: this registration bypasses
@@ -767,14 +767,14 @@ impl Interpreter {
                                 // does.
                                 if let Some(interval) = inner_attrs
                                     .as_map()
-                                    .get("scheduler_interval")
+                                    .get(crate::sym!("scheduler_interval"))
                                     .map(Value::to_f64)
                                     && let Some(scheduler) =
-                                        inner_attrs.as_map().get("scheduler").cloned()
+                                        inner_attrs.as_map().get(crate::sym!("scheduler")).cloned()
                                 {
                                     let delay = inner_attrs
                                         .as_map()
-                                        .get("scheduler_delay")
+                                        .get(crate::sym!("scheduler_delay"))
                                         .map(Value::to_f64)
                                         .unwrap_or(0.0);
                                     if let Err(err) = self.cue_scheduler_interval(
@@ -801,7 +801,7 @@ impl Interpreter {
                                 // buffered before this whenever subscribed (after
                                 // the outer tap is wired, so the body's `emit`
                                 // reaches the subscriber).
-                                if inner_attrs.as_map().contains_key("preserving") {
+                                if inner_attrs.as_map().contains_key(crate::sym!("preserving")) {
                                     for v in supplier_take_preserved_backlog(supplier_id) {
                                         self.call_supply_callback(body_cb.clone(), vec![v])?;
                                     }
@@ -813,10 +813,10 @@ impl Interpreter {
                                 // to its supplier (`Supply.merge` of a live and
                                 // a cold source); nothing will emit them to the
                                 // tap registered above, so deliver them now.
-                                if !inner_attrs.as_map().contains_key("preserving")
-                                    && !inner_attrs.as_map().get("live").is_some_and(Value::truthy)
+                                if !inner_attrs.as_map().contains_key(crate::sym!("preserving"))
+                                    && !inner_attrs.as_map().get(crate::sym!("live")).is_some_and(Value::truthy)
                                     && let Some(ValueView::Array(seeded, ..)) =
-                                        inner_attrs.as_map().get("values").map(Value::view)
+                                        inner_attrs.as_map().get(crate::sym!("values")).map(Value::view)
                                 {
                                     for v in seeded.iter() {
                                         self.call_supply_callback(
@@ -872,7 +872,7 @@ impl Interpreter {
                                 if let Some(cid) = close_supplier_id
                                     && let Some(ValueView::Array(cbs, ..)) = inner_attrs
                                         .as_map()
-                                        .get("on_close_callbacks")
+                                        .get(crate::sym!("on_close_callbacks"))
                                         .map(Value::view)
                                 {
                                     for cb in cbs.iter() {
@@ -884,7 +884,7 @@ impl Interpreter {
                                 // subscription along with the backlog above: no
                                 // future `done` will ever run the callbacks just
                                 // registered, so run them now.
-                                if inner_attrs.as_map().contains_key("preserving")
+                                if inner_attrs.as_map().contains_key(crate::sym!("preserving"))
                                     && supplier_snapshot(supplier_id).1
                                     && supplier_take_preserved_terminal(supplier_id)
                                 {
@@ -939,7 +939,7 @@ impl Interpreter {
                                 // Point the outer Tap at the OS listener so
                                 // `$tap.close` stops listening (Raku closes the
                                 // upstream source when the downstream tap closes).
-                                if let Some(lid) = inner_attrs.as_map().get("listener-id") {
+                                if let Some(lid) = inner_attrs.as_map().get(crate::sym!("listener-id")) {
                                     tap_handle_attrs.insert("listener-id".to_string(), lid.clone());
                                 }
                                 // This source keeps the enclosing supply open
@@ -995,7 +995,7 @@ impl Interpreter {
                                 attributes: inner_attrs,
                                 ..
                             } = inner_supply.view()
-                                && inner_attrs.as_map().contains_key("on_demand_callback")
+                                && inner_attrs.as_map().contains_key(crate::sym!("on_demand_callback"))
                             {
                                 // On-demand whenever source: chain a REAL tap so
                                 // liveness propagates. Materializing the source

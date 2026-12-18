@@ -1101,7 +1101,7 @@ pub(crate) fn var_meta_descriptor_defers(target: &Value, method: &str) -> bool {
             target.view(),
             ValueView::Instance { attributes, .. }
                 if matches!(
-                    attributes.as_map().get("__mutsu_var_target").map(Value::view),
+                    attributes.as_map().get(crate::sym!("__mutsu_var_target")).map(Value::view),
                     Some(ValueView::Str(_))
                 )
         )

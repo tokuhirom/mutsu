@@ -474,6 +474,27 @@ impl Interpreter {
             self.stack.push(val);
             return Ok(());
         }
+        // `$_.EVAL` on a plain string goes straight to `EVAL` (#22586); the
+        // probes between here and the general entry all decline it.
+        if name.sym == crate::sym!("EVAL")
+            && arity == 0
+            && modifier_idx.is_none()
+            && !quoted
+            && arg_sources_idx.is_none()
+            && !self.accessor_ref().get()
+            && let Some(target) = self.stack.last()
+            && target.is_str_value()
+        {
+            let target = target.clone();
+            if let Some(result) = self.try_str_eval_method(&target, name.sym, &[]) {
+                crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "str-eval");
+                self.dispatch.call_arg_source_slots.clear();
+                self.dispatch.set_pending_call_arg_sources(None);
+                self.stack.pop();
+                self.stack.push(result?);
+                return Ok(());
+            }
+        }
         // A no-argument pure native method on an immutable scalar receiver
         // (`$chunk.chars`, `$s.defined`, `$n.Int`): the gate further down
         // (`try_env_pure_mut_dispatch`) answers exactly this shape, and every

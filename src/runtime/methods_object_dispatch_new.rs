@@ -168,7 +168,7 @@ impl Interpreter {
         let cn = class_name.resolve();
         let is_exc = cn == "Exception" || cn.starts_with("X::") || cn.starts_with("CX::");
         if !is_exc
-            || attributes.as_map().contains_key("message")
+            || attributes.as_map().contains_key(crate::sym!("message"))
             || !self.has_user_method(&cn, "message")
         {
             return Ok(Value::instance_parts(class_name, attributes, id));
