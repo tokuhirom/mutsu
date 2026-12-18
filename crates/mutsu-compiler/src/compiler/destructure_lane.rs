@@ -13,10 +13,14 @@
 //! - in statement position the block's value (`($a, $b)`) was built and then
 //!   sunk, which observes nothing: it is a List of variables just declared.
 //!   [`Compiler::destructure_result_is_unobservable`] lets the sunk form skip
-//!   it.
+//!   it;
+//! - when the RHS is a list of plain items (`($a, $b)`) or a ternary of two
+//!   such lists, and every target is a plain predeclared scalar,
+//!   [`Compiler::direct_destructure`] assigns the items straight into the
+//!   targets: no helper, no staging array, no `Index` per target (#22591).
 
 use super::Compiler;
-use crate::ast::{Expr, Stmt};
+use crate::ast::{AssignOp, Expr, Stmt};
 use crate::opcode::OpCode;
 use crate::symbol::Symbol;
 
@@ -76,4 +80,178 @@ impl Compiler {
             _ => false,
         })
     }
+
+    /// The statements of a destructuring declaration `stmts` with the
+    /// staging array taken out, when its shape allows it: the predeclared
+    /// plain `$` targets, then `@__destructure_tmp__ =
+    /// __mutsu_list_assign_rhs(RHS)`, then one `$t_i = @__destructure_tmp__[i]`
+    /// per target in order, where RHS is a list of exactly as many plain
+    /// items ([`Compiler::is_direct_destructure_item`]) or a ternary of two
+    /// such lists. Each target is then assigned its item directly
+    /// (`$t_i = item_i`; under a ternary, inside an `if`/`else` that evaluates
+    /// the condition once). `None` for every other shape.
+    ///
+    /// Assigning item by item instead of evaluating the whole list first is
+    /// the same: a plain item cannot mention a target (that is checked), and
+    /// cannot be a `Slip` that would shift the later items.
+    // Cost: O(n), n = statements plus the RHS's items.
+    pub(super) fn direct_destructure(stmts: &[Stmt]) -> Option<Vec<Stmt>> {
+        let tmp_at = stmts.iter().position(
+            |s| matches!(s, Stmt::VarDecl { name, .. } if name == "@__destructure_tmp__"),
+        )?;
+        let Stmt::VarDecl {
+            expr: Expr::Call { name, args, .. },
+            marks,
+            type_constraint: None,
+            bind: None,
+            where_constraint: None,
+            custom_traits,
+            ..
+        } = &stmts[tmp_at]
+        else {
+            return None;
+        };
+        if !name.with_str(|n| n == "__mutsu_list_assign_rhs")
+            || !custom_traits.is_empty()
+            || marks.bound
+        {
+            return None;
+        }
+        let [rhs] = args.as_slice() else {
+            return None;
+        };
+        // The element steps: `$t_i = @__destructure_tmp__[i]`, i = 0, 1, ...
+        let mut targets: Vec<&String> = Vec::new();
+        let mut end = tmp_at + 1;
+        while let Some(Stmt::Assign {
+            name,
+            expr,
+            op: AssignOp::Assign,
+            target_is_sigilless: false,
+        }) = stmts.get(end)
+        {
+            let Expr::Index {
+                target,
+                index,
+                is_positional: true,
+                ..
+            } = expr
+            else {
+                break;
+            };
+            let at_tmp = matches!(&**target, Expr::ArrayVar(t) if t == "__destructure_tmp__");
+            let at_i =
+                matches!(&**index, Expr::Literal(l) if l.as_int() == Some(targets.len() as i64));
+            if !at_tmp || !at_i || name.starts_with(['@', '%', '&']) {
+                return None;
+            }
+            targets.push(name);
+            end += 1;
+        }
+        if targets.is_empty() {
+            return None;
+        }
+        // Every target is predeclared before the staging array, and nothing
+        // after the element steps reads the staging array.
+        let predeclared = |t: &String| {
+            stmts[..tmp_at]
+                .iter()
+                .any(|s| matches!(s, Stmt::VarDecl { name, .. } if name == t))
+        };
+        if !targets.iter().all(|t| predeclared(t)) {
+            return None;
+        }
+        if stmts[end..]
+            .iter()
+            .any(|s| !matches!(s, Stmt::Expr(Expr::ArrayLiteral(items)) if items.iter().all(|i| matches!(i, Expr::Var(_)))))
+        {
+            return None;
+        }
+        let bare = |t: &str| t.strip_prefix('$').unwrap_or(t).to_string();
+        let target_names: Vec<String> = targets.iter().map(|t| bare(t)).collect();
+        let items_of = |list: &Expr| -> Option<Vec<Expr>> {
+            let Expr::ArrayLiteral(items) = ungrouped(list) else {
+                return None;
+            };
+            (items.len() == targets.len()
+                && items
+                    .iter()
+                    .all(|i| Self::is_direct_destructure_item(i, &target_names)))
+            .then(|| items.clone())
+        };
+        let assigns = |items: Vec<Expr>| -> Vec<Stmt> {
+            targets
+                .iter()
+                .zip(items)
+                .map(|(t, item)| Stmt::Assign {
+                    name: (*t).clone(),
+                    expr: item,
+                    op: AssignOp::Assign,
+                    target_is_sigilless: false,
+                })
+                .collect()
+        };
+        let direct = match ungrouped(rhs) {
+            list @ Expr::ArrayLiteral(_) => assigns(items_of(list)?),
+            Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => vec![Stmt::If {
+                cond: (**cond).clone(),
+                then_branch: assigns(items_of(then_expr)?),
+                else_branch: assigns(items_of(else_expr)?),
+                binding_var: None,
+                is_statement_modifier: true,
+                is_unless: false,
+                with_kind: None,
+            }],
+            _ => return None,
+        };
+        let mut out = stmts[..tmp_at].to_vec();
+        out.extend(direct);
+        out.extend_from_slice(&stmts[end..]);
+        Some(out)
+    }
+
+    /// Whether `item`, one element of a destructuring RHS list, is plain
+    /// enough to assign straight into its target: a literal, a scalar
+    /// variable that is not one of the `targets` (bare names), an element
+    /// read of such a variable, or an infix of plain operands. Such an item
+    /// yields one value (never a `Slip`, which a call could return and the
+    /// list would flatten) and cannot observe the targets.
+    // Cost: O(size of item).
+    fn is_direct_destructure_item(item: &Expr, targets: &[String]) -> bool {
+        match item {
+            Expr::Literal(_) => true,
+            Expr::Var(name) => !targets.iter().any(|t| t == name),
+            Expr::Index {
+                target,
+                index,
+                is_positional: true,
+                ..
+            } => {
+                let target_ok = match &**target {
+                    Expr::ArrayVar(_) => true,
+                    Expr::Var(name) => !targets.iter().any(|t| t == name),
+                    _ => false,
+                };
+                target_ok && Self::is_direct_destructure_item(index, targets)
+            }
+            Expr::Binary { left, right, .. } => {
+                Self::is_direct_destructure_item(left, targets)
+                    && Self::is_direct_destructure_item(right, targets)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// `expr` without its parentheses (`(($a, $b))` is the list `$a, $b`).
+// Cost: O(depth).
+fn ungrouped(mut expr: &Expr) -> &Expr {
+    while let Expr::Grouped(inner) = expr {
+        expr = inner;
+    }
+    expr
 }
