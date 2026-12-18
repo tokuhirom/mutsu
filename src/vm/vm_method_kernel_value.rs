@@ -29,9 +29,11 @@ pub(super) enum KV {
     /// A user type object is not one: its class could declare `defined` or
     /// `Bool`.
     U(Value),
-    /// A plain object `Instance` (no lazy `Match`): only passed through to
-    /// the result. Every operator, truth test and `.defined` bails on it,
-    /// since its class may declare `Bool`, `defined` or a coercion.
+    /// A plain object `Instance` (no lazy `Match`): passed through to the
+    /// result. Every operator bails on it, since its class may declare a
+    /// coercion; a truth test and `.defined` answer it only when its class
+    /// can declare neither `Bool` nor `defined`
+    /// (`Interpreter::kernel_object_answer`), and bail otherwise.
     O(Value),
 }
 
@@ -78,8 +80,8 @@ impl KV {
 
     /// The value's truth, as `.Bool` answers it for these built-in values:
     /// a `Str` is false only when empty (`"0"` is true), a number when zero,
-    /// an undefined value always; `None` (a bail) for an object, whose class
-    /// may declare `Bool`.
+    /// an undefined value always; `None` for an object, whose class may
+    /// declare `Bool` (`Interpreter::kernel_truthy` answers it).
     // Cost: O(1).
     pub(super) fn truthy(&self) -> Option<bool> {
         Some(match self {

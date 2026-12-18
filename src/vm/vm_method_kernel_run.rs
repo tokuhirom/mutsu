@@ -208,12 +208,13 @@ impl Interpreter {
                     stack[sp - 1] = kv::str_eq(&stack[sp - 1], &stack[sp], negate)?;
                 }
                 KOp::Not => {
-                    stack[sp - 1] = KV::B(!stack[sp - 1].truthy()?);
+                    stack[sp - 1] = KV::B(!self.kernel_truthy(&stack[sp - 1])?);
                 }
                 KOp::Defined => {
-                    stack[sp - 1] = match stack[sp - 1] {
-                        // Its class may declare `defined`.
-                        KV::O(_) => return None,
+                    stack[sp - 1] = match &stack[sp - 1] {
+                        KV::O(object) => {
+                            KV::B(self.kernel_object_answer(object, crate::sym!("defined"))?)
+                        }
                         KV::U(_) => KV::B(false),
                         _ => KV::B(true),
                     };
@@ -229,12 +230,12 @@ impl Interpreter {
                 KOp::JumpIfFalse(t) => {
                     sp -= 1;
                     let cond = std::mem::replace(&mut stack[sp], KV::I(0));
-                    if !cond.truthy()? {
+                    if !self.kernel_truthy(&cond)? {
                         pc = usize::from(t);
                     }
                 }
                 KOp::JumpIfTrue(t) => {
-                    if stack[sp - 1].truthy()? {
+                    if self.kernel_truthy(&stack[sp - 1])? {
                         pc = usize::from(t);
                     }
                 }
@@ -250,6 +251,41 @@ impl Interpreter {
             }
         }
         Some(std::mem::replace(&mut stack[0], KV::I(0)))
+    }
+
+    /// A kernel value's truth as `eval_truthy` answers it: a built-in
+    /// value's own ([`KV::truthy`]), and a plain object's through
+    /// [`Self::kernel_object_answer`]. A class's `defined` does not decide its
+    /// truth (rakudo's instances boolify through `Bool` alone).
+    // Cost: O(1); an object adds one memoized probe.
+    fn kernel_truthy(&mut self, v: &KV) -> Option<bool> {
+        match v {
+            KV::O(object) => self.kernel_object_answer(object, crate::symbol::wk::bool_method()),
+            _ => v.truthy(),
+        }
+    }
+
+    /// `object.Bool` or `object.defined` (`method`) for a plain object whose
+    /// class cannot resolve `method` to a method of its own: no level of its
+    /// MRO declares it and no composed built-in role answers it
+    /// (`class_may_declare_method`, the probe `instance_truthy` skips its
+    /// resolution on). Then both are `Mu`'s: the object's raw truth, as
+    /// `instance_truthy` answers it there, and `True`. `None` (a bail) for a
+    /// class that may declare it, and for a `Failure`, whose answers are its
+    /// own.
+    // Cost: O(1) on the probe memo's hit.
+    fn kernel_object_answer(&mut self, object: &Value, method: Symbol) -> Option<bool> {
+        let class = object.plain_instance_class()?;
+        if crate::value::failure_class::is_failure_class(class) {
+            return None;
+        }
+        // A mixin type composed on another thread is registered first, as
+        // `instance_truthy` does before its probe.
+        self.adopt_published_mixin(class.as_str());
+        if self.class_may_declare_method(class, method) {
+            return None;
+        }
+        Some(method == crate::sym!("defined") || object.truthy())
     }
 
     /// What the `~` operator's plain-operand path requires besides plain
