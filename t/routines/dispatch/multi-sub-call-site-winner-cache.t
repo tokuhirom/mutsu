@@ -5,7 +5,7 @@ use Test;
 # next call with the same types goes straight to the winner (#22600). The
 # cache must keep every dispatch answer the uncached path gives.
 
-plan 11;
+plan 13;
 
 multi sub b(Int $k, Numeric $x) { "int:" ~ ($k + $x) }
 multi sub b(Str $k, Numeric $x) { "str:" ~ $k ~ $x }
@@ -79,4 +79,22 @@ multi sub q(Str $k) { "str" }
     is @got.join(","), "int,int,int", 'a proto with a nominal gate dispatches through the cache';
     my $str = "x";
     is q($str), "str", 'a later argument type re-dispatches past the cached winner, as in rakudo';
+}
+
+multi sub u(UInt:D $k) { "uint" }
+multi sub u(Int:D $k) { "int" }
+{
+    my @got;
+    for -2..2 -> $k { @got.push: u($k) }
+    for 2...-2 -> $k { @got.push: u($k) }
+    is @got.join(","), "int,int,uint,uint,uint,uint,uint,uint,int,int",
+        'a UInt candidate is re-checked on each call through the cached plan';
+}
+
+multi sub v(Int $k where * > 10) { "big" }
+multi sub v(Int $k) { "small" }
+{
+    my @got;
+    for 9..12 -> $k { @got.push: v($k) }
+    is @got.join(","), "small,small,big,big", 'a where candidate picks per value through the cached plan';
 }

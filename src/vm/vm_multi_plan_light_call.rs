@@ -25,7 +25,9 @@
 //! (`StageProgram::checks_are_inline_wheres`) is taken.
 
 use super::*;
+use crate::compiled_lazy::RoutineBodySlot;
 use crate::runtime::resolution_caches::{MultiLightWinner, MultiPlanLight};
+use crate::value::FunctionDefHostExt;
 
 impl Interpreter {
     /// The winner of a cached value-dependent multi call, with its compiled
@@ -66,21 +68,24 @@ impl Interpreter {
         }
         let argc = Self::positional_light_argc(args);
         let admitted = entry.winners.iter().all(|w| {
-            compiled_fns
-                .get(&w.key)
-                .filter(|cf| cf.fingerprint == w.fingerprint)
-                .is_some_and(|cf| {
-                    // The program checks every constraint of the candidate it
-                    // picks (ADR-18580 D2).
-                    self.is_positional_light_call_eligible_where(
-                        cf,
-                        name,
-                        argc,
-                        args,
-                        Some(code),
-                        super::vm_call_eligibility::LightBindTrust::Constraints,
-                    )
-                })
+            match &w.body {
+                Some(body) => Some(body),
+                None => compiled_fns
+                    .get(&w.key)
+                    .filter(|cf| cf.fingerprint == w.fingerprint),
+            }
+            .is_some_and(|cf| {
+                // The program checks every constraint of the candidate it
+                // picks (ADR-18580 D2).
+                self.is_positional_light_call_eligible_where(
+                    cf,
+                    name,
+                    argc,
+                    args,
+                    Some(code),
+                    super::vm_call_eligibility::LightBindTrust::Constraints,
+                )
+            })
         });
         if !admitted {
             return None;
@@ -112,54 +117,12 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         site: &crate::runtime::CallSite,
     ) {
-        let pkg_sym = self.current_package_sym();
         let generation = self.caches.fn_resolve_gen;
-        // A family refused once is refused for every key: its calls skip the
-        // key derivation below (an allocation per call on
-        // `bench-multi-dispatch`'s subset family).
-        if self
-            .caches
-            .multi_plan_light_refused
-            .get(generation, &(pkg_sym, name_sym), || {
-                self.dispatch.fn_family_gens.of_name(name_sym)
-            })
-            .is_some()
-        {
-            return;
-        }
-        let Some(keys) = self.multi_arg_type_keys_at(args, site) else {
+        let Some((key, plan_key, plan, candidates)) =
+            self.plan_light_prelude((name, name_sym), args, winner, site)
+        else {
             return;
         };
-        let key = (pkg_sym, name_sym, keys);
-        if self
-            .caches
-            .multi_plan_light_cache
-            .get(generation, &key, || {
-                self.dispatch.fn_family_gens.of_name(name_sym)
-            })
-            .is_some()
-        {
-            return;
-        }
-        let plan = if self.module.is_unit_scoped_routine_name(name) {
-            None
-        } else {
-            self.light_bare_multi_plan(name, args, &key.2)
-        };
-        let Some((plan_key, plan)) = plan else {
-            self.caches.multi_plan_light_refused.insert(
-                generation,
-                self.caches.fn_resolve_gen,
-                || self.dispatch.fn_family_gens.of_name(name_sym),
-                (pkg_sym, name_sym),
-                (),
-            );
-            return;
-        };
-        let candidates = crate::runtime::multi_dispatch_plan::plan_program_candidates(&plan);
-        if !candidates.iter().any(|c| Arc::ptr_eq(c, winner)) {
-            return;
-        }
         // The winner's body is the one this call is about to run; every other
         // candidate's is found the way `find_compiled_function_inner` finds a
         // multi winner's, by its body fingerprint, among the family's keys.
@@ -186,6 +149,124 @@ impl Interpreter {
                 key: *body_key,
                 fingerprint: body.fingerprint,
                 body: None,
+            });
+        }
+        self.caches.multi_plan_light_cache.insert(
+            generation,
+            self.caches.fn_resolve_gen,
+            || self.dispatch.fn_family_gens.of_name(name_sym),
+            key,
+            Arc::new(MultiPlanLight {
+                plan_key,
+                plan,
+                winners,
+            }),
+        );
+    }
+
+    /// What both recorders share: the call's key, unless it is already
+    /// recorded or the family is refused, and the family's keyed plan with the
+    /// candidates its program can pick, which must include `winner`.
+    // Cost: O(a + c), a = arguments, c = candidates; once per family the plan.
+    #[allow(clippy::type_complexity)]
+    fn plan_light_prelude(
+        &mut self,
+        (name, name_sym): (&str, Symbol),
+        args: &[Value],
+        winner: &Arc<crate::ast::FunctionDef>,
+        site: &crate::runtime::CallSite,
+    ) -> Option<(
+        crate::runtime::FuncMultiResolveKey,
+        crate::runtime::multi_dispatch_plan::BareMultiPlanKey,
+        Arc<crate::runtime::multi_dispatch_plan::BareMultiPlan>,
+        Vec<Arc<crate::ast::FunctionDef>>,
+    )> {
+        let pkg_sym = self.current_package_sym();
+        let generation = self.caches.fn_resolve_gen;
+        // A family refused once is refused for every key: its calls skip the
+        // key derivation below (an allocation per call on
+        // `bench-multi-dispatch`'s subset family).
+        if self
+            .caches
+            .multi_plan_light_refused
+            .get(generation, &(pkg_sym, name_sym), || {
+                self.dispatch.fn_family_gens.of_name(name_sym)
+            })
+            .is_some()
+        {
+            return None;
+        }
+        let keys = self.multi_arg_type_keys_at(args, site)?;
+        let key = (pkg_sym, name_sym, keys);
+        if self
+            .caches
+            .multi_plan_light_cache
+            .get(generation, &key, || {
+                self.dispatch.fn_family_gens.of_name(name_sym)
+            })
+            .is_some()
+        {
+            return None;
+        }
+        let plan = if self.module.is_unit_scoped_routine_name(name) {
+            None
+        } else {
+            self.light_bare_multi_plan(name, args, &key.2)
+        };
+        let Some((plan_key, plan)) = plan else {
+            self.caches.multi_plan_light_refused.insert(
+                generation,
+                self.caches.fn_resolve_gen,
+                || self.dispatch.fn_family_gens.of_name(name_sym),
+                (pkg_sym, name_sym),
+                (),
+            );
+            return None;
+        };
+        let candidates = crate::runtime::multi_dispatch_plan::plan_program_candidates(&plan);
+        if !candidates.iter().any(|c| Arc::ptr_eq(c, winner)) {
+            return None;
+        }
+        Some((key, plan_key, plan, candidates))
+    }
+
+    /// [`Self::note_multi_plan_light_call`] for a winner the registry
+    /// resolved, which the caller's `compiled_fns` does not hold (#22600):
+    /// every candidate the program can pick records its own compiled body,
+    /// and the family is taken only when each lives in the running
+    /// compilation unit.
+    // Cost: as `note_multi_plan_light_call`, plus one (cached) compile per
+    // candidate, once per key.
+    pub(super) fn note_multi_plan_light_def_call(
+        &mut self,
+        (name, name_sym): (&str, Symbol),
+        args: &[Value],
+        winner: &Arc<crate::ast::FunctionDef>,
+        site: &crate::runtime::CallSite,
+    ) {
+        let generation = self.caches.fn_resolve_gen;
+        let Some((key, plan_key, plan, candidates)) =
+            self.plan_light_prelude((name, name_sym), args, winner, site)
+        else {
+            return;
+        };
+        let mut winners = Vec::with_capacity(candidates.len());
+        for candidate in &candidates {
+            if candidate.dispatchee().is_some() {
+                return;
+            }
+            let body = match candidate.compiled_fn() {
+                Some(compiled) => Arc::clone(compiled),
+                None => self.otf_compile_function_def(candidate),
+            };
+            if self.io.unit_of_source_sym(body.source_file_sym()) != self.current_unit {
+                return;
+            }
+            winners.push(MultiLightWinner {
+                def: Arc::clone(candidate),
+                key: candidate.name,
+                fingerprint: body.fingerprint,
+                body: Some(body),
             });
         }
         self.caches.multi_plan_light_cache.insert(

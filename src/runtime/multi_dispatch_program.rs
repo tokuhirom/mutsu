@@ -143,7 +143,7 @@ impl Interpreter {
             let simple = !has_named
                 && def.param_defs.len() == args.len()
                 && !(def.param_defs.is_empty() && !def.params.is_empty())
-                && def.param_defs.iter().all(Self::is_simple_positional_param)
+                && def.param_defs.iter().all(is_simple_stage_param)
                 && Self::simple_where_reads_no_parameter(&def.param_defs);
             if simple {
                 let (nominal_ok, checks) =
@@ -506,4 +506,26 @@ fn arity_excludes(def: &FunctionDef, positionals: usize) -> bool {
         }
     }
     required > positionals || count < positionals
+}
+
+/// [`Interpreter::is_simple_positional_param`] that also takes a `:D`/`:U`
+/// smiley on the type: the definedness half is in the argument type key,
+/// and [`Interpreter::split_candidate_checks`] answers it once per key (for a
+/// subset as for a nominal type). Without it a `UInt:D` or `Int:D` family
+/// (`Math::Polynomial::Chebyshev`, #22600) had no program and ranked its
+/// candidates on every call.
+// Cost: O(1); a copy of the parameter when it has a smiley, once per key.
+fn is_simple_stage_param(pd: &ParamDef) -> bool {
+    match pd
+        .type_constraint
+        .as_deref()
+        .and_then(|tc| tc.strip_suffix(":D").or_else(|| tc.strip_suffix(":U")))
+    {
+        Some(base) => {
+            let mut plain = pd.clone();
+            plain.type_constraint = Some(base.to_string());
+            Interpreter::is_simple_positional_param(&plain)
+        }
+        None => Interpreter::is_simple_positional_param(pd),
+    }
 }
