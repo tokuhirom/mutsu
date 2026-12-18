@@ -47,7 +47,7 @@ impl Interpreter {
         let mut pad = ValueMap::default();
         pad.insert(
             "$?PACKAGE".to_string(),
-            Value::package(crate::symbol::Symbol::intern("GLOBAL")),
+            Value::package(crate::sym!("GLOBAL")),
         );
         if let Some((path, None)) = self.resolve_module_path(name)
             && let Ok(source) = std::fs::read_to_string(&path)

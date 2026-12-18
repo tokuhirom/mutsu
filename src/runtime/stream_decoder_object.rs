@@ -95,7 +95,7 @@ pub(crate) fn configure(
     slots.set_slot(TRANSLATE_NL, Value::truth(translate_nl));
     slots.set_slot(
         BYTES,
-        crate::value::value_buf::make_buf(Symbol::intern("Buf[uint8]"), Vec::new()),
+        crate::value::value_buf::make_buf(crate::sym!("Buf[uint8]"), Vec::new()),
     );
     store_queues(slots, TextQueues::default());
     Ok(())

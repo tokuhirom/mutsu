@@ -79,7 +79,7 @@ impl Interpreter {
         let head = self.build_bundled_chain();
         if let ValueView::Instance { attributes, .. } = repo.view() {
             attributes.write_keys(vec![
-                (Symbol::intern("next-repo"), Some(head.clone())),
+                (crate::sym!("next-repo"), Some(head.clone())),
                 (Symbol::intern(BUNDLED_TAIL_PENDING_ATTR), None),
             ]);
         }
@@ -149,7 +149,7 @@ impl Interpreter {
         attrs.insert("__mutsu_precomp_enabled".to_string(), Value::TRUE);
         attrs.insert(BUNDLED_DIST_ATTR.to_string(), Value::str(dist_dir));
         attrs.insert("next-repo".to_string(), next);
-        Value::make_instance(Symbol::intern("CompUnit::Repository::FileSystem"), attrs)
+        Value::make_instance(crate::sym!("CompUnit::Repository::FileSystem"), attrs)
     }
 
 
@@ -234,7 +234,7 @@ impl Interpreter {
         attrs.insert("meta".to_string(), meta);
         attrs.insert("files".to_string(), files);
         Some(Value::make_instance(
-            Symbol::intern("Distribution::Path"),
+            crate::sym!("Distribution::Path"),
             attrs,
         ))
     }

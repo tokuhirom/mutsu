@@ -139,7 +139,7 @@ impl Interpreter {
         let Some(class_name) = self.types.user_iterator_class_with(iterator, "push-all") else {
             return Ok(false);
         };
-        let target = self.nqp_create(Value::package(Symbol::intern("IterationBuffer")))?;
+        let target = self.nqp_create(Value::package(crate::sym!("IterationBuffer")))?;
         if self.is_iterator_role_default(&class_name, "push-all", std::slice::from_ref(&target))? {
             return Ok(false);
         }

@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn state_init_ranges() {
         let mut code = CompiledCode::new();
-        let k = Symbol::intern("$x@1");
+        let k = crate::sym!("$x@1");
         code.state_locals.push((0, k));
         code.ops.push(OpCode::Pop);
         code.ops.push(OpCode::StateVarInit(0, k));
@@ -412,9 +412,9 @@ mod tests {
     fn state_locals_in_range_are_listed_once_in_order() {
         let mut code = CompiledCode::new();
         let (a, b, c) = (
-            Symbol::intern("$a@1"),
-            Symbol::intern("$b@1"),
-            Symbol::intern("$c@1"),
+            crate::sym!("$a@1"),
+            crate::sym!("$b@1"),
+            crate::sym!("$c@1"),
         );
         code.state_locals.push((0, a));
         code.state_locals.push((1, b));
@@ -442,8 +442,7 @@ mod tests {
             body_end: 3,
             succeed_boundary: false,
         });
-        code.ops
-            .push(OpCode::StateVarInit(4, Symbol::intern("$n@1")));
+        code.ops.push(OpCode::StateVarInit(4, crate::sym!("$n@1")));
         code.ops.push(OpCode::SetTopic);
         code.ops.push(OpCode::Pop);
         let facts = code.block_range_facts(0, 3);

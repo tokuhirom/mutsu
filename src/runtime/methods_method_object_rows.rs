@@ -5,7 +5,6 @@
 
 use super::*;
 use super::CodeOp;
-use crate::symbol::Symbol;
 
 impl Interpreter {
     /// `method` of the method object `target`, or `None` when the object does
@@ -116,8 +115,8 @@ impl Interpreter {
                 Value::array(candidates),
             );
             let carrier = Value::make_sub(
-                Symbol::intern("Method"),
-                Symbol::intern("assuming"),
+                crate::sym!("Method"),
+                crate::sym!("assuming"),
                 Vec::<String>::new(),
                 Vec::<crate::ast::ParamDef>::new(),
                 Vec::<crate::ast::Stmt>::new(),
@@ -199,7 +198,7 @@ impl Interpreter {
                             &cls, &meth, idx, handle_id, &target,
                         );
                         return Some(Ok(Value::make_instance(
-                            Symbol::intern("Routine::WrapHandle"),
+                            crate::sym!("Routine::WrapHandle"),
                             wh,
                         )));
                     }

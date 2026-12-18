@@ -4968,7 +4968,7 @@ fn parameter_binding_error(
     let mut ex_attrs = std::collections::HashMap::new();
     ex_attrs.insert("message".to_string(), Value::str(err.message.to_string()));
     let exception =
-        Value::make_instance(Symbol::intern("X::TypeCheck::Binding::Parameter"), ex_attrs);
+        Value::make_instance(crate::sym!("X::TypeCheck::Binding::Parameter"), ex_attrs);
     err.exception = Some(Box::new(exception));
     err.with_parameter_object(pd, interp.map(|i| i as _))
 }

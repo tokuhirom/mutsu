@@ -98,7 +98,7 @@ fn render(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
         // The `Signature` rows' renderings (`method_table::signature`).
         ValueView::Instance { class_name, .. } if class_name == crate::sym!("Signature") => {
             let id = crate::builtins::method_table::owner_row(
-                crate::symbol::Symbol::intern("Signature"),
+                crate::sym!("Signature"),
                 crate::symbol::Symbol::intern(method),
                 0,
             )?;

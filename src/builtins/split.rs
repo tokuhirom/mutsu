@@ -1,4 +1,3 @@
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, StrBody, Value, ValueView};
 use std::sync::Arc;
 
@@ -66,7 +65,6 @@ impl SplitOpts {
             active.push("v");
         }
         if active.len() > 1 {
-            use crate::symbol::Symbol;
             use std::collections::HashMap;
             let nogo: Vec<Value> = active.iter().map(|s| Value::str(s.to_string())).collect();
             let mut attrs = HashMap::new();
@@ -78,7 +76,7 @@ impl SplitOpts {
                 source
             );
             attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let exc = Value::make_instance(Symbol::intern("X::Adverb"), attrs);
+            let exc = Value::make_instance(crate::sym!("X::Adverb"), attrs);
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(exc));
             return Err(err);
@@ -99,7 +97,7 @@ pub(crate) fn parse_split_limit(value: &Value) -> Result<Option<usize>, RuntimeE
             .to_string();
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("message".to_string(), Value::str(msg.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::TypeCheck::Argument"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::TypeCheck::Argument"), attrs);
         let mut err = RuntimeError::new(msg);
         err.exception = Some(Box::new(ex));
         return Err(err);

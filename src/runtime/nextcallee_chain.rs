@@ -30,7 +30,7 @@ const TEMPLATE: &str = "sub (|c) is raw { __mutsu_nextcallee_continue(&?ROUTINE,
 /// The env key of the chain a continuation carries.
 // Cost: O(1) after the first call (the key is memoized).
 fn chain_key() -> crate::symbol::Symbol {
-    crate::meta_ns::MetaNs::NextcalleeChain.key(crate::symbol::Symbol::intern("chain"))
+    crate::meta_ns::MetaNs::NextcalleeChain.key(crate::sym!("chain"))
 }
 
 impl Interpreter {

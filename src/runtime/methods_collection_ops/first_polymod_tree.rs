@@ -106,7 +106,7 @@ impl Interpreter {
                     adverb_list
                 ));
                 err.exception = Some(Box::new(Value::make_instance(
-                    Symbol::intern("X::Adverb"),
+                    crate::sym!("X::Adverb"),
                     std::collections::HashMap::new(),
                 )));
                 return Err(err);
@@ -236,7 +236,7 @@ impl Interpreter {
             };
         }
         let source_values = if let Some(on_demand_cb) = attributes.get("on_demand_callback") {
-            let emitter = Value::make_instance(Symbol::intern("Supplier"), {
+            let emitter = Value::make_instance(crate::sym!("Supplier"), {
                 let mut a = HashMap::new();
                 a.insert("done".to_string(), Value::FALSE);
                 a
@@ -278,7 +278,7 @@ impl Interpreter {
             "live".to_string(),
             attributes.get("live").cloned().unwrap_or(Value::FALSE),
         );
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 
     /// `$n.polymod(@divisors)` — successive modular decomposition.

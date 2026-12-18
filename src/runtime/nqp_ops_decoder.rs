@@ -9,7 +9,6 @@
 
 use super::stream_decoder_object::{self as decoder, InstanceSlots};
 use crate::runtime::RuntimeError;
-use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 
 /// How many operands each op takes (MoarVM's ops have a fixed count, and
@@ -147,7 +146,7 @@ impl crate::runtime::type_state::TypeState {
                 let class = match operand(args, 1).view() {
                     ValueView::Instance { class_name, .. } => class_name,
                     ValueView::Package(name) => name,
-                    _ => Symbol::intern("Buf[uint8]"),
+                    _ => crate::sym!("Buf[uint8]"),
                 };
                 let n = usize::try_from(iarg(args, 2)).unwrap_or(0);
                 decoder::with_decoder(&mut slots, |d| Ok(d.take_bytes(n))).map(|taken| {

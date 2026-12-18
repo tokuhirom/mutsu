@@ -10,7 +10,6 @@ use super::temporal::{
     instance_instant_raw, instance_instant_value, make_duration, make_duration_real,
     numify_beside_temporal, rebuild_date_like, rebuild_datetime_like, value_add, value_sub,
 };
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView, make_big_fat_rat, make_big_rat_arith};
 use num_bigint::BigInt as NumBigInt;
 
@@ -20,7 +19,7 @@ use num_bigint::BigInt as NumBigInt;
 fn make_instant(tai: Value) -> Value {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("value".to_string(), super::temporal::tai_rat(&tai));
-    Value::make_instance(Symbol::intern("Instant"), attrs)
+    Value::make_instance(crate::sym!("Instant"), attrs)
 }
 
 // ── Arithmetic operators ─────────────────────────────────────────────

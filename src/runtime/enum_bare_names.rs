@@ -305,7 +305,7 @@ impl crate::runtime::type_state::TypeState {
         attrs.insert("alias".to_string(), Value::str(name.to_string()));
         attrs.insert("package-name".to_string(), Value::str(pkg_name));
         attrs.insert("package-type".to_string(), Value::str("enum".to_string()));
-        let ex = Value::make_instance(crate::symbol::Symbol::intern("X::PoisonedAlias"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::PoisonedAlias"), attrs);
         let mut err = crate::value::RuntimeError::new(message);
         err.exception = Some(Box::new(ex));
         Err(err)

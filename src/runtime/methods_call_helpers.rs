@@ -467,7 +467,7 @@ impl Interpreter {
                     ex_attrs.insert("message".to_string(), Value::str(msg.clone()));
                     ex_attrs.insert("got".to_string(), fill.clone());
                     ex_attrs.insert("expected".to_string(), Value::str("Int".to_string()));
-                    let exception = Value::make_instance(Symbol::intern("X::TypeCheck"), ex_attrs);
+                    let exception = Value::make_instance(crate::sym!("X::TypeCheck"), ex_attrs);
                     let mut err = RuntimeError::new(msg);
                     err.exception = Some(Box::new(exception));
                     return Err(err);
@@ -496,7 +496,7 @@ pub(super) fn promise_combinator_error(combinator: &str) -> RuntimeError {
     );
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(message.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Promise::Combinator"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Promise::Combinator"), attrs);
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(ex));
     err

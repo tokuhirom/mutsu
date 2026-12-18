@@ -26,7 +26,7 @@ pub(crate) type NodeActionTarget = (Option<Option<Symbol>>, Option<String>);
 /// `FALLBACK`, which an actions class may answer every rule name with.
 fn fallback_sym() -> Symbol {
     static SYM: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
-    *SYM.get_or_init(|| Symbol::intern("FALLBACK"))
+    *SYM.get_or_init(|| crate::sym!("FALLBACK"))
 }
 
 impl Interpreter {

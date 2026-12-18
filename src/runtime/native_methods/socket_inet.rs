@@ -177,7 +177,7 @@ impl crate::runtime::io_state::IoState {
         let mut attrs = HashMap::new();
         attrs.insert("handle".to_string(), Value::int(new_id as i64));
         Ok(Value::make_instance(
-            crate::symbol::Symbol::intern("IO::Socket::INET"),
+            crate::sym!("IO::Socket::INET"),
             attrs,
         ))
     

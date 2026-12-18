@@ -679,7 +679,7 @@ mod tests {
     #[test]
     fn inline_loop_saves_only_the_consuming_frames_bindings() {
         let topic = crate::symbol::wk::topic();
-        let captured_name = Symbol::intern("inline_capture_from_caller");
+        let captured_name = crate::sym!("inline_capture_from_caller");
         let mut caller = Env::new();
         caller.insert_sym(topic, Value::int(42));
         caller.insert_sym(captured_name, Value::int(7));
@@ -721,17 +721,17 @@ mod tests {
             assert_eq!(droppable_subject(&k), expected, "{name}");
             assert_eq!(droppable_subject(&k), expected, "{name} (memoized)");
         }
-        assert!(droppable_subject(&Symbol::intern("CookieName")).is_some());
+        assert!(droppable_subject(&crate::sym!("CookieName")).is_some());
         assert!(droppable_subject(&Symbol::intern("\u{1}Stream")).is_some());
         assert!(
-            droppable_subject(&Symbol::intern("__mutsu_state_key::__ANON_STATE#11__")).is_some()
+            droppable_subject(&crate::sym!("__mutsu_state_key::__ANON_STATE#11__")).is_some()
         );
-        assert!(droppable_subject(&Symbol::intern("$x")).is_none());
+        assert!(droppable_subject(&crate::sym!("$x")).is_none());
     }
 
     #[test]
     fn a_unicode_term_and_its_metadata_stand_for_the_term() {
-        let n = Some(Symbol::intern("ℕ"));
+        let n = Some(crate::sym!("ℕ"));
         for key in [
             "\\ℕ",
             "__mutsu_sigilless_readonly::\\ℕ",
@@ -741,7 +741,7 @@ mod tests {
         }
         assert_eq!(
             droppable_subject_uncached(&Symbol::intern("__mutsu_constant_var::\\N")),
-            Some(Symbol::intern("N"))
+            Some(crate::sym!("N"))
         );
         // Metadata of a sigiled variable is read by machinery that does not
         // name it, so it stays in the plan.

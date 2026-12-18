@@ -17,7 +17,7 @@ pub fn literal_return_type(node: &RakuAstNode) -> Item {
 /// `QuotedString.return-type` / `QuoteWordsAtom.return-type`: `Str`.
 // Cost: O(1).
 pub fn string_return_type() -> Item {
-    Item::package(crate::symbol::Symbol::intern("Str"))
+    Item::package(crate::sym!("Str"))
 }
 
 /// `Literal.compile-time-value`: the value the literal holds.

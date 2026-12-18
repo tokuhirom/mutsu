@@ -46,7 +46,7 @@ pub fn call(node: &RakuAstNode, method: &str) -> Option<Item> {
             Some(match smiley.as_ref().map(|v| v.view()) {
                 Some(ItemView::Str("D")) => Item::truth(true),
                 Some(ItemView::Str("U")) => Item::truth(false),
-                _ => Item::package(crate::symbol::Symbol::intern("Bool")),
+                _ => Item::package(crate::sym!("Bool")),
             })
         }
         _ => None,

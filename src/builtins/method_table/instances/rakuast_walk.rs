@@ -20,7 +20,6 @@ use super::super::{Handler, MethodRow, Named, RowFlags};
 use super::rakuast_node::children;
 use super::rakuast_visit::native_node;
 use crate::runtime::Interpreter;
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 pub(super) static ROWS: &[MethodRow] = &[
@@ -132,7 +131,7 @@ fn literalize(
     let ValueView::RakuAst(node) = base.view() else {
         return None;
     };
-    let cannot = Value::package(Symbol::intern("RakuAST::Node::CannotLiteralize"));
+    let cannot = Value::package(crate::sym!("RakuAST::Node::CannotLiteralize"));
     // A block literalizes as the `Map` its statements' literal values build
     // (`{ 1, 2 }` is `Map.new(("1" => 2))`; an odd count dies as `Map.new` does).
     if let Some(exprs) = crate::rakuast_model::literalize::block_expressions(node) {
@@ -162,7 +161,7 @@ fn literalize(
             )));
         }
         return Some(interp.call_method_with_values(
-            Value::package(Symbol::intern("Map")),
+            Value::package(crate::sym!("Map")),
             "new",
             flat,
         ));

@@ -96,7 +96,7 @@ impl SharedPromise {
     }
 
     pub fn new() -> Self {
-        Self::new_with_class(Symbol::intern("Promise"))
+        Self::new_with_class(crate::sym!("Promise"))
     }
 
     pub fn new_with_class(class_name: Symbol) -> Self {
@@ -137,7 +137,7 @@ impl SharedPromise {
                     result,
                     output: String::new(),
                     stderr_output: String::new(),
-                    class_name: Symbol::intern("Promise"),
+                    class_name: crate::sym!("Promise"),
                     waiters: Vec::new(),
                     wake_next: 0,
                     wake_granted: 0,

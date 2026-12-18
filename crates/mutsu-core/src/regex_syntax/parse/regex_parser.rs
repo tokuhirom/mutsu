@@ -80,10 +80,8 @@ impl<'a> RegexParser<'a> {
     /// The current package's symbol; `GLOBAL` without a runtime.
     // Cost: O(1).
     pub fn package_sym(&self) -> crate::symbol::Symbol {
-        self.rt.map_or_else(
-            || crate::symbol::Symbol::intern("GLOBAL"),
-            |rt| rt.current_package_sym(),
-        )
+        self.rt
+            .map_or_else(|| crate::sym!("GLOBAL"), |rt| rt.current_package_sym())
     }
 
     /// Whether the current package is a grammar (or class) that defines its

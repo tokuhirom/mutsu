@@ -64,7 +64,7 @@ impl Interpreter {
             return cell.clone();
         }
         let cell = cur
-            .unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern("Any")))
+            .unwrap_or_else(|| Value::package(crate::sym!("Any")))
             .into_container_ref();
         self.env_mut().insert("_".to_string(), cell.clone());
         cell

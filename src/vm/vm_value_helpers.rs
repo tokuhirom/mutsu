@@ -81,7 +81,7 @@ impl Interpreter {
                 var_name, suggestion
             )),
         );
-        let ex = Value::make_instance(Symbol::intern("X::Undeclared"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Undeclared"), attrs);
         let mut err = RuntimeError::new(format!(
             "X::Undeclared: Variable '{}' is not declared. Did you mean '{}'?",
             var_name, suggestion

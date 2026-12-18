@@ -1114,7 +1114,7 @@ impl Interpreter {
         // `__mutsu_var_target` to turn this object back into a live VarRef.
         let var_obj = match var_obj.view() {
             ValueView::Instance { attributes, .. } => {
-                Value::make_instance(Symbol::intern("Variable"), attributes.as_map().clone())
+                Value::make_instance(crate::sym!("Variable"), attributes.as_map().clone())
             }
             _ => var_obj,
         };

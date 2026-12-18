@@ -108,7 +108,7 @@ impl Interpreter {
             let mut sd_attrs = std::collections::HashMap::new();
             sd_attrs.insert("before".to_string(), Value::str(text));
             sd_attrs.insert("after".to_string(), Value::str(translated));
-            Value::make_instance(Symbol::intern("StrDistance"), sd_attrs)
+            Value::make_instance(crate::sym!("StrDistance"), sd_attrs)
         };
         self.stack.push(result);
         Ok(())
@@ -185,7 +185,7 @@ impl Interpreter {
             attrs.insert("message".to_string(), Value::str(msg.clone()));
             let mut err = RuntimeError::new(format!("X::Multi::Ambiguous: {msg}"));
             err.exception = Some(Box::new(Value::make_instance(
-                Symbol::intern("X::Multi::Ambiguous"),
+                crate::sym!("X::Multi::Ambiguous"),
                 attrs,
             )));
             return Err(err);
@@ -649,7 +649,7 @@ fn hyperop_infinite_error(side: &str) -> RuntimeError {
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     let mut err = RuntimeError::new(format!("X::HyperOp::Infinite: {}", msg));
     err.exception = Some(Box::new(Value::make_instance(
-        crate::symbol::Symbol::intern("X::HyperOp::Infinite"),
+        crate::sym!("X::HyperOp::Infinite"),
         attrs,
     )));
     err
@@ -666,7 +666,7 @@ fn hyperop_nondwim_error(left_elems: usize, right_elems: usize, op: &str) -> Run
     attrs.insert(
         "operator".to_string(),
         Value::routine_parts(
-            crate::symbol::Symbol::intern("GLOBAL"),
+            crate::sym!("GLOBAL"),
             crate::symbol::Symbol::intern(&format!("infix:<{}>", op)),
             false,
         ),
@@ -679,7 +679,7 @@ fn hyperop_nondwim_error(left_elems: usize, right_elems: usize, op: &str) -> Run
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     let mut err = RuntimeError::new(format!("X::HyperOp::NonDWIM: {}", msg));
     err.exception = Some(Box::new(Value::make_instance(
-        crate::symbol::Symbol::intern("X::HyperOp::NonDWIM"),
+        crate::sym!("X::HyperOp::NonDWIM"),
         attrs,
     )));
     err

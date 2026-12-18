@@ -83,7 +83,7 @@ impl Interpreter {
                 .map(|b| Value::int(i64::from(b)))
                 .collect();
             return Ok(crate::value::value_buf::make_buf(
-                Symbol::intern("Buf[uint8]"),
+                crate::sym!("Buf[uint8]"),
                 byte_vals,
             ));
         }

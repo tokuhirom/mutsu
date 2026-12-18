@@ -1385,14 +1385,13 @@ impl Interpreter {
                     } else {
                         let mut attrs = std::collections::HashMap::new();
                         attrs.insert("message".to_string(), Value::str(e.message.to_string()));
-                        Value::make_instance(crate::symbol::Symbol::intern("Exception"), attrs)
+                        Value::make_instance(crate::sym!("Exception"), attrs)
                     }
                 })
                 .collect();
             let mut attrs = std::collections::HashMap::new();
             attrs.insert("exceptions".to_string(), Value::array(exceptions));
-            let exception =
-                Value::make_instance(crate::symbol::Symbol::intern("X::PhaserExceptions"), attrs);
+            let exception = Value::make_instance(crate::sym!("X::PhaserExceptions"), attrs);
             let mut err = RuntimeError::new("Multiple exceptions in LEAVE phasers".to_string());
             err.exception = Some(Box::new(exception));
             Err(err)
@@ -1730,7 +1729,7 @@ pub(crate) fn vm_panic_error(message: String) -> RuntimeError {
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(message));
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::AdHoc"),
+        crate::sym!("X::AdHoc"),
         attrs,
     )));
     err

@@ -44,7 +44,7 @@ impl Interpreter {
             };
             let depth = depth.max(0) as usize;
             let value = if slot == crate::opcode::LEXICAL_STASH_EXPORT_SLOT {
-                Value::package(Symbol::intern("EXPORT"))
+                Value::package(crate::sym!("EXPORT"))
             } else if slot == LEXICAL_STASH_ROUTINE_SLOT
                 && let Some(routine) = name.strip_prefix('&')
             {

@@ -30,5 +30,5 @@ pub(crate) fn pack_enabled(file: Option<Symbol>) -> bool {
 }
 
 fn key(file: Option<Symbol>) -> Symbol {
-    file.unwrap_or_else(|| Symbol::intern(""))
+    file.unwrap_or_else(|| crate::sym!(""))
 }

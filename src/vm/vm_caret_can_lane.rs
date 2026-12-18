@@ -57,7 +57,7 @@ impl Interpreter {
             }
         }
         if Self::is_metamodel_how(&class)
-            || self.has_user_method_sym(class.as_str(), crate::symbol::Symbol::intern("^can"))
+            || self.has_user_method_sym(class.as_str(), crate::sym!("^can"))
         {
             return None;
         }

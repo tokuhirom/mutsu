@@ -136,7 +136,7 @@ impl InstanceAttrs {
     /// interior-mutability and GC tracing machinery of ordinary instances but
     /// is not a Raku object: it has no user identity or DESTROY lifecycle.
     pub fn role_storage(attributes: AttrMap) -> Self {
-        Self::new(Symbol::intern("Any"), attributes, 0, false)
+        Self::new(crate::sym!("Any"), attributes, 0, false)
     }
 
     /// A node that rebuilds the live object `id` (a copy of it under a new

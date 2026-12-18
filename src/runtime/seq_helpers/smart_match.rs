@@ -1209,7 +1209,7 @@ impl Interpreter {
                     self.smart_match_into(hash_val, val, err)
                 } else {
                     // Key not in hash: compare against an undefined type object.
-                    self.smart_match_into(&Value::package(Symbol::intern("Mu")), val, err)
+                    self.smart_match_into(&Value::package(crate::sym!("Mu")), val, err)
                 }
             }
             (ValueView::Hash(map), ValueView::ValuePair(key, val)) => {
@@ -1217,7 +1217,7 @@ impl Interpreter {
                 if let Some(hash_val) = map.get(&key) {
                     self.smart_match_into(hash_val, val, err)
                 } else {
-                    self.smart_match_into(&Value::package(Symbol::intern("Mu")), val, err)
+                    self.smart_match_into(&Value::package(crate::sym!("Mu")), val, err)
                 }
             }
             // Any ~~ Pair (`$x ~~ :so`, a `where :!so` clause): the method the

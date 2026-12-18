@@ -45,10 +45,7 @@ impl RuntimeError {
             "qualifier-type".to_string(),
             Value::package(crate::symbol::Symbol::intern(qualifier)),
         );
-        let ex = Value::make_instance(
-            crate::symbol::Symbol::intern("X::Method::InvalidQualifier"),
-            attrs,
-        );
+        let ex = Value::make_instance(crate::sym!("X::Method::InvalidQualifier"), attrs);
         // Keep the `"X::Type: text"` message spelling the previous plain
         // `RuntimeError` here used, so anything matching on the rendered text
         // (and the type-name recovery in `exception_value`) is unaffected.
@@ -258,7 +255,7 @@ impl RuntimeError {
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         failure_attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(crate::symbol::Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     /// X::Immutable - Cannot modify an immutable value
@@ -309,7 +306,7 @@ impl RuntimeError {
         if let Some(ex) = err.exception {
             failure_attrs.insert("exception".to_string(), *ex);
         }
-        Value::make_instance(crate::symbol::Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     /// X::Cannot::Lazy with an action string and "onto" type (e.g., for .Capture on lazy lists)

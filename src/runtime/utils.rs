@@ -1,4 +1,3 @@
-use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
 
 use crate::value::ValueMap;
@@ -62,7 +61,7 @@ pub(crate) fn cannot_lazy_failure_onto(action: &str, what: &str) -> Value {
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// The `X::Cannot::Lazy` of [`cannot_lazy_failure_onto`] itself, for a
@@ -78,7 +77,7 @@ pub(crate) fn cannot_lazy_exception(action: &str, what: &str) -> Value {
     ex_attrs.insert("message".to_string(), Value::str(message));
     ex_attrs.insert("action".to_string(), Value::str(action.to_string()));
     ex_attrs.insert("what".to_string(), Value::str(what.to_string()));
-    Value::make_instance(Symbol::intern("X::Cannot::Lazy"), ex_attrs)
+    Value::make_instance(crate::sym!("X::Cannot::Lazy"), ex_attrs)
 }
 
 /// Build the Failure returned by an empty reduction whose operator has no
@@ -97,11 +96,11 @@ pub(crate) fn no_zero_arg_meaning_failure(op: &str) -> Value {
         Value::str(format!("No zero-argument meaning for: {}", long_name)),
     );
     ex_attrs.insert("name".to_string(), Value::str(long_name));
-    let exception = Value::make_instance(Symbol::intern("X::NoZeroArgMeaning"), ex_attrs);
+    let exception = Value::make_instance(crate::sym!("X::NoZeroArgMeaning"), ex_attrs);
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// If `value` is an unbounded range of any element type (`1..*`, `^Inf`,
@@ -237,11 +236,11 @@ pub(crate) fn make_empty_array_failure_what(op: &str, what: &str) -> Value {
     );
     ex_attrs.insert("action".to_string(), Value::str(op.to_string()));
     ex_attrs.insert("what".to_string(), Value::str(what.to_string()));
-    let exception = Value::make_instance(Symbol::intern("X::Cannot::Empty"), ex_attrs);
+    let exception = Value::make_instance(crate::sym!("X::Cannot::Empty"), ex_attrs);
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 /// Embed original (non-string) keys for an object hash into its `HashData`,
 /// returning the (possibly rebuilt) value. The map travels WITH the hash

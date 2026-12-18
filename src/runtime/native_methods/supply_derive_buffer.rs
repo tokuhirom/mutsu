@@ -136,7 +136,7 @@ pub(super) fn buffer_finish(id: u64) -> Vec<Value> {
             // `tail(1)` of a source that emitted nothing still emits one
             // undefined value (rakudo's `$last` was never assigned).
             if count == 1 && values.is_empty() {
-                values.push(Value::package(crate::symbol::Symbol::intern("Any")));
+                values.push(Value::package(crate::sym!("Any")));
             }
             values
         }
@@ -352,7 +352,7 @@ impl Interpreter {
         attrs.insert("values".to_string(), Value::array(values));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::FALSE);
-        let finite = Value::make_instance(crate::symbol::Symbol::intern("Supply"), attrs);
+        let finite = Value::make_instance(crate::sym!("Supply"), attrs);
         let result = self.call_method_with_values(finite, &name, args)?;
         let list = self.call_method_with_values(result, "list", Vec::new())?;
         Ok(Self::value_to_list(&list))
@@ -362,7 +362,7 @@ impl Interpreter {
     // Cost: O(a), a = the attributes.
     pub(in crate::runtime) fn supply_from_attrs(attributes: &AttrMap) -> Value {
         let attrs: crate::value::ValueMap = attributes.into();
-        Value::make_instance(crate::symbol::Symbol::intern("Supply"), attrs)
+        Value::make_instance(crate::sym!("Supply"), attrs)
     }
 
     /// One value through a buffering stage's tap `id`; `emitter` is the

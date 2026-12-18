@@ -14,7 +14,6 @@ use super::state_scheduled_pump::{
     ScheduledCueKind, register_cue_thunk, scheduled_pump_send, take_cue_thunk,
 };
 use crate::runtime::*;
-use crate::symbol::Symbol;
 use crate::value::{AttrMap, ValueView};
 
 impl Interpreter {
@@ -108,18 +107,18 @@ impl Interpreter {
 fn build_scheduled_cue_run_thunk(thunk_id: u64) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("cue_thunk_id".to_string(), Value::int(thunk_id as i64));
-    let instance = Value::make_instance(Symbol::intern("__ScheduledTapPump"), attrs);
+    let instance = Value::make_instance(crate::sym!("__ScheduledTapPump"), attrs);
     let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::MethodCall {
         target: Box::new(crate::ast::Expr::Host(crate::ast::HostValue::new(instance))),
-        name: Symbol::intern("__mutsu_scheduled_run_cue"),
+        name: crate::sym!("__mutsu_scheduled_run_cue"),
         args: Vec::new(),
         modifier: None,
         quoted: false, sugar: false,
     })];
     Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
         fixtures: None,
-        package: Symbol::intern("GLOBAL"),
-        name: Symbol::intern(""),
+        package: crate::sym!("GLOBAL"),
+        name: crate::sym!(""),
         params: crate::value::empty_params(),
         param_defs: crate::value::empty_param_defs(),
         body: std::sync::Arc::new(body),

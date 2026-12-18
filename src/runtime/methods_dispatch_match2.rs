@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 use crate::core_ext::MapGrepPlanSlotSourceExt;
 
 impl Interpreter {
@@ -121,7 +120,7 @@ impl Interpreter {
                 attrs.insert("squish_scan_index".to_string(), Value::int(0));
                 attrs.insert("squish_prev_key".to_string(), Value::NIL);
                 attrs.insert("squish_initialized".to_string(), Value::FALSE);
-                return Ok(Value::make_instance(Symbol::intern("Iterator"), attrs));
+                return Ok(Value::make_instance(crate::sym!("Iterator"), attrs));
             }
         }
         // Pure construction (no env / no re-entry): shared with the VM's native
@@ -274,7 +273,7 @@ impl Interpreter {
         // (a buf-backed class reports its length, a `Stash` its symbol count,
         // anything else raku's `Any.elems` of 1).
         if matches!(target.view(), ValueView::Instance { .. }) {
-            return crate::builtins::native_method_0arg(&target, Symbol::intern("elems"));
+            return crate::builtins::native_method_0arg(&target, crate::sym!("elems"));
         }
         Some(self.call_function("elems", vec![target]))
     }
@@ -317,7 +316,7 @@ impl Interpreter {
         attrs.insert("using".to_string(), Value::str(using.clone()));
         attrs.insert("suggestion".to_string(), Value::str(SUGGESTION.to_string()));
         attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(crate::symbol::Symbol::intern("X::Cannot::Map"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Cannot::Map"), attrs);
         let mut err = RuntimeError::new(format!("X::Cannot::Map: {message}"));
         err.exception = Some(Box::new(ex));
         Err(err)

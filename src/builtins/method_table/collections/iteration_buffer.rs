@@ -13,7 +13,6 @@
 use super::super::{Handler, MethodRow, Named, RowFlags};
 use crate::runtime::Interpreter;
 use crate::runtime::nqp_ops_list::ITERATION_BUFFER_ITEMS;
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
@@ -182,7 +181,7 @@ fn argument_items(value: &Value) -> Result<Vec<Value>, RuntimeError> {
 }
 
 fn mu() -> Value {
-    Value::package(Symbol::intern("Mu"))
+    Value::package(crate::sym!("Mu"))
 }
 
 /// What a refused row reports, as MoarVM names the REPR op it hit first.

@@ -249,8 +249,8 @@ fn container_ref_itemized_roundtrips_as_the_same_value_repr_variant() {
 fn sample_sub() -> Gc<SubData> {
     Gc::new(SubData {
         fixtures: None,
-        package: Symbol::intern("Main"),
-        name: Symbol::intern("nanbox-test-sub"),
+        package: crate::sym!("Main"),
+        name: crate::sym!("nanbox-test-sub"),
         params: crate::value::empty_params(),
         param_defs: crate::value::empty_param_defs(),
         body: std::sync::Arc::new(vec![]),
@@ -310,7 +310,7 @@ fn weak_sub_stays_weak_and_expires() {
 
 #[test]
 fn instance_reads_class_and_id_back_from_the_pointee() {
-    let class = Symbol::intern("NanboxTestClass");
+    let class = crate::sym!("NanboxTestClass");
     let mut attrs = AttrMap::new();
     attrs.insert("x".to_string(), Value::int(1));
     // queue_destroy=false: keep the DESTROY registry out of a unit test.
@@ -453,10 +453,10 @@ pub(super) fn every_variant_samples() -> Vec<ValueRepr> {
             }),
             true,
         ),
-        ValueRepr::Package(Symbol::intern("Foo::Bar")),
+        ValueRepr::Package(crate::sym!("Foo::Bar")),
         ValueRepr::Routine {
-            package: Symbol::intern("Main"),
-            name: Symbol::intern("frobnicate"),
+            package: crate::sym!("Main"),
+            name: crate::sym!("frobnicate"),
             is_regex: true,
             captured_regex: None,
         },
@@ -473,8 +473,8 @@ pub(super) fn every_variant_samples() -> Vec<ValueRepr> {
             which_id: Default::default(),
         })),
         ValueRepr::Enum {
-            enum_type: Symbol::intern("Color"),
-            key: Symbol::intern("Red"),
+            enum_type: crate::sym!("Color"),
+            key: crate::sym!("Red"),
             value: EnumValue::Int(0),
             index: 0,
         },
@@ -581,27 +581,27 @@ pub(super) fn every_variant_samples() -> Vec<ValueRepr> {
             fetcher: Box::new(Value::NIL),
             storer: Box::new(Value::NIL),
             subclass: Some((
-                Symbol::intern("MyProxy"),
-                crate::value::proxy_subclass_attrs(Symbol::intern("MyProxy"), AttrMap::new()),
+                crate::sym!("MyProxy"),
+                crate::value::proxy_subclass_attrs(crate::sym!("MyProxy"), AttrMap::new()),
             )),
             decontainerized: true,
             var_object: false,
         },
         ValueRepr::ParametricRole {
-            base_name: Symbol::intern("R1"),
+            base_name: crate::sym!("R1"),
             type_args: vec![Value::str("C1".to_string())],
         },
         ValueRepr::CustomType(Box::new(CustomTypeData {
             how: Box::new(Value::NIL),
             repr: "P6opaque".to_string(),
-            name: Symbol::intern("CustomT"),
+            name: crate::sym!("CustomT"),
             id: 1,
         })),
         ValueRepr::CustomTypeInstance(Box::new(CustomTypeInstanceData {
             type_id: 1,
             how: Box::new(Value::NIL),
             repr: "P6opaque".to_string(),
-            type_name: Symbol::intern("CustomT"),
+            type_name: crate::sym!("CustomT"),
             attributes: Arc::new(ValueMap::default()),
             id: 2,
         })),
@@ -733,7 +733,7 @@ fn payload_free_kinds_survive_clone_and_drop_without_payload_op() {
         ValueRepr::HyperWhatever,
         ValueRepr::Bool(true),
         ValueRepr::Bool(false),
-        ValueRepr::Package(crate::symbol::Symbol::intern("Int")),
+        ValueRepr::Package(crate::sym!("Int")),
     ];
     for repr in payload_free {
         let expect = format!("{repr:?}");

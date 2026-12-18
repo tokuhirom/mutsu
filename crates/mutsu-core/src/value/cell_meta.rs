@@ -269,8 +269,8 @@ mod tests {
     #[test]
     fn name_and_flags_stay_inline() {
         let meta = CellMeta::new();
-        meta.name_once(crate::symbol::Symbol::intern("$a"));
-        meta.name_once(crate::symbol::Symbol::intern("$b"));
+        meta.name_once(crate::sym!("$a"));
+        meta.name_once(crate::sym!("$b"));
         meta.set_flag(NATIVE_TYPED, true);
         meta.update(|b| with_readonly(b, 5));
         assert!(meta.extras().is_none());
@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn inline_bits_move_into_the_box() {
         let meta = CellMeta::new();
-        meta.name_once(crate::symbol::Symbol::intern("$x"));
+        meta.name_once(crate::sym!("$x"));
         meta.set_flag(DECLARED_UNTYPED, true);
         let extras = meta.extras_or_init();
         *extras.default.lock().unwrap() = Some(Value::Int(3));

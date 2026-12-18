@@ -407,7 +407,7 @@ fn key_type_error(dim: usize, expected: &str, got: &Value, repr: &str) -> Runtim
     attrs.insert("message".to_string(), Value::str(message.clone()));
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::TypeCheck::Binding"),
+        crate::sym!("X::TypeCheck::Binding"),
         attrs,
     )));
     err

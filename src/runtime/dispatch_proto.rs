@@ -285,7 +285,7 @@ impl Interpreter {
                     // This dispatch failure is against a `proto` signature.
                     attrs.insert("protoguilt".to_string(), Value::TRUE);
                     err.exception = Some(Box::new(Value::make_instance(
-                        Symbol::intern("X::TypeCheck::Argument"),
+                        crate::sym!("X::TypeCheck::Argument"),
                         attrs,
                     )));
                     return Err(err);

@@ -12,7 +12,6 @@
 //! stage's worker.
 
 use crate::runtime::*;
-use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 /// The derive mode of a per-tap eager stage.
@@ -108,7 +107,7 @@ fn with_finish(mut closers: Vec<Value>, sid: u64) -> Vec<Value> {
     let mut supplier_attrs = HashMap::new();
     supplier_attrs.insert("done".to_string(), Value::FALSE);
     supplier_attrs.insert("supplier_id".to_string(), Value::int(sid as i64));
-    let supplier = Value::make_instance(Symbol::intern("Supplier"), supplier_attrs);
+    let supplier = Value::make_instance(crate::sym!("Supplier"), supplier_attrs);
     closers.push(super::native_method_shim(supplier, "done", false));
     closers
 }

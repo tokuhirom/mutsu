@@ -140,12 +140,12 @@ impl Interpreter {
             if let Some(frame) = self.callframe_value_in(1, callsite_line, 0, false) {
                 return Ok(frame);
             }
-            return Ok(Value::package(Symbol::intern("Mu")));
+            return Ok(Value::package(crate::sym!("Mu")));
         }
 
         let start_idx = match caller_start_idx {
             Some(idx) => idx,
-            None => return Ok(Value::package(Symbol::intern("Mu"))),
+            None => return Ok(Value::package(crate::sym!("Mu"))),
         };
 
         if let Some(ref filter) = type_filter {
@@ -174,7 +174,7 @@ impl Interpreter {
                     found += 1;
                 }
             }
-            return Ok(Value::package(Symbol::intern("Mu")));
+            return Ok(Value::package(crate::sym!("Mu")));
         }
 
         // No type filter: skip N non-block frames from the caller position
@@ -190,7 +190,7 @@ impl Interpreter {
             }
             skipped += 1;
         }
-        Ok(Value::package(Symbol::intern("Mu")))
+        Ok(Value::package(crate::sym!("Mu")))
     }
 
     /// Get the call-site line for a routine frame at the given index.
@@ -268,7 +268,7 @@ impl Interpreter {
         attrs.insert("inline".to_string(), Value::FALSE);
         attrs.insert("annotations".to_string(), self.build_annotations(&attrs));
         // caller() returns Control::Caller type per spec
-        Value::make_instance(Symbol::intern("Control::Caller"), attrs)
+        Value::make_instance(crate::sym!("Control::Caller"), attrs)
     }
 
 
@@ -413,7 +413,7 @@ impl Interpreter {
                 matches!(s, Stmt::SubDecl { name, multi: false, .. } if *name == crate::sym!("MAIN"))
             }) {
                 stmts.push(Stmt::Expr(crate::ast::Expr::Call {
-                    name: crate::symbol::Symbol::intern("__mutsu_dispatch_main"),
+                    name: crate::sym!("__mutsu_dispatch_main"),
                     args: Vec::new(),
                     listop: false,
                 }));
@@ -506,7 +506,7 @@ impl Interpreter {
                 attrs.insert("lang".to_string(), Value::str(lang));
                 attrs.insert("message".to_string(), Value::str(message.clone()));
                 let ex = Value::make_instance(
-                    crate::symbol::Symbol::intern("X::Eval::NoSuchLang"),
+                    crate::sym!("X::Eval::NoSuchLang"),
                     attrs,
                 );
                 let mut err = RuntimeError::new(message);

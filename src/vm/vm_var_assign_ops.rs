@@ -126,7 +126,7 @@ impl Interpreter {
             let dims = Value::array(shape.iter().map(|&d| Value::int(d as i64)).collect());
             return self
                 .try_native_array_construct(
-                    crate::symbol::Symbol::intern("Array"),
+                    crate::sym!("Array"),
                     "Array",
                     &None,
                     &[

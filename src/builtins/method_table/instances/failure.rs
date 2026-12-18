@@ -350,7 +350,7 @@ fn bool_row(target: &Value, _args: &[Value]) -> Answer {
 // Cost: O(1).
 fn int_row(target: &Value, _args: &[Value]) -> Answer {
     Some(if target.is_failure_handled() {
-        Ok(Value::package(Symbol::intern("Int")))
+        Ok(Value::package(crate::sym!("Int")))
     } else {
         Err(explode(target))
     })

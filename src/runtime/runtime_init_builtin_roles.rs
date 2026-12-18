@@ -13,7 +13,6 @@ use super::registry::RoleTable;
 use super::registry_sharded_map::ShardedMap;
 use super::{MethodDef, RoleDef};
 use crate::ast::{Expr, Stmt};
-use crate::symbol::Symbol;
 
 /// The empty-bodied built-in roles.
 const EMPTY_ROLES: &[&str] = &[
@@ -127,7 +126,7 @@ fn role(methods: HashMap<String, Vec<MethodDef>>) -> RoleDef {
 // Cost: O(1).
 fn stub_method() -> MethodDef {
     let body = vec![Stmt::Expr(Expr::Call {
-        name: Symbol::intern("__mutsu_stub_die"),
+        name: crate::sym!("__mutsu_stub_die"),
         args: vec![],
         listop: false,
     })];

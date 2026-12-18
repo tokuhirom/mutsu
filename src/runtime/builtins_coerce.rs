@@ -32,7 +32,7 @@ impl Interpreter {
         // `.Seq`; several arguments are the elements of a fresh Seq.
         if name == "Seq" {
             return match args {
-                [] => Ok(Value::package(Symbol::intern("Seq(Any)"))),
+                [] => Ok(Value::package(crate::sym!("Seq(Any)"))),
                 [only] => {
                     if self.type_matches_value("Seq", only.descalarize()) {
                         Ok(only.descalarize().clone())
@@ -78,7 +78,7 @@ impl Interpreter {
     /// same flattening and metadata-aware implementation as Map.new(...).
     pub(crate) fn builtin_map_coerce(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         if args.is_empty() {
-            return Ok(Value::package(Symbol::intern("Map(Any)")));
+            return Ok(Value::package(crate::sym!("Map(Any)")));
         }
         if args.len() == 1
             && let ValueView::Package(sym) = args[0].view()
@@ -88,7 +88,7 @@ impl Interpreter {
                 sym.resolve()
             ))));
         }
-        self.try_native_hash_construct(Symbol::intern("Map"), &None, args)
+        self.try_native_hash_construct(crate::sym!("Map"), &None, args)
     }
 
     // Cost: O(1) dispatch plus the delegated method's cost (`Int(x)` is `x.Int`).

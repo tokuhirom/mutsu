@@ -106,11 +106,11 @@ impl<'a> AttrPublisher<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::symbol::Symbol;
+    
     use crate::value::Value;
 
     fn cell() -> InstanceAttrs {
-        InstanceAttrs::new(Symbol::intern("T"), AttrMap::new(), 1, false)
+        InstanceAttrs::new(crate::sym!("T"), AttrMap::new(), 1, false)
     }
 
     /// The visibility window (tokuhirom/mutsu#7943 consequence 1): what a handler

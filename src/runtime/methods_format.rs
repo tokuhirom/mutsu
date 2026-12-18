@@ -8,7 +8,6 @@
 use std::collections::HashMap;
 
 use crate::ast::{Expr, ParamDef, Stmt};
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 use super::Interpreter;
@@ -74,7 +73,7 @@ impl Interpreter {
             crate::value::numeric_payload::STR_PAYLOAD.to_string(),
             Value::str(fmt),
         );
-        Value::make_instance(Symbol::intern("Format"), attrs)
+        Value::make_instance(crate::sym!("Format"), attrs)
     }
 
     /// `Format.new($format)`: the first positional argument's string.
@@ -117,12 +116,12 @@ impl Interpreter {
             call_args.push(Expr::Var(pname));
         }
         let body = vec![Stmt::Expr(Expr::Call {
-            name: Symbol::intern("sprintf"),
+            name: crate::sym!("sprintf"),
             args: call_args, listop: false,
         })];
         Value::make_sub(
-            Symbol::intern("Formatter"),
-            Symbol::intern("format"),
+            crate::sym!("Formatter"),
+            crate::sym!("format"),
             params,
             param_defs,
             body,
@@ -363,7 +362,7 @@ fn format_throw_arity(fmt: &str, args_have: usize, args_used: usize) -> RuntimeE
     attrs.insert("message".to_string(), Value::str(message.clone()));
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Str::Sprintf::Directives::Count"),
+        crate::sym!("X::Str::Sprintf::Directives::Count"),
         attrs,
     )));
     err
@@ -396,7 +395,7 @@ fn cannot_lazy_fmt() -> RuntimeError {
     );
     let mut err = RuntimeError::new("Cannot .fmt a lazy list".to_string());
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Cannot::Lazy"),
+        crate::sym!("X::Cannot::Lazy"),
         attrs,
     )));
     err

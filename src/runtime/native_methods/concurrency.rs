@@ -1,5 +1,4 @@
 use crate::runtime::*;
-use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 use super::state_lock::*;
@@ -98,7 +97,7 @@ impl Interpreter {
         attrs.insert("lock-id".to_string(), Value::int(lock_id as i64));
         attrs.insert("cond-id".to_string(), Value::int(cond_id as i64));
         Ok(Value::make_instance(
-            Symbol::intern("Lock::ConditionVariable"),
+            crate::sym!("Lock::ConditionVariable"),
             attrs,
         ))
     }
@@ -117,12 +116,12 @@ impl Interpreter {
             &["Semaphore"],
             method,
             &args,
-            || Value::make_instance_without_destroy(Symbol::intern("Semaphore"), attributes.clone()),
+            || Value::make_instance_without_destroy(crate::sym!("Semaphore"), attributes.clone()),
         ) {
             return result;
         }
         match method {
-            "WHAT" => Ok(Value::package(Symbol::intern("Semaphore"))),
+            "WHAT" => Ok(Value::package(crate::sym!("Semaphore"))),
             "Str" | "gist" => Ok(Value::str_from("Semaphore")),
             _ => Err(RuntimeError::new(format!(
                 "No native method '{}' on Semaphore",
@@ -363,7 +362,7 @@ impl Interpreter {
             &["Promise::Vow"],
             method,
             &args,
-            || Value::make_instance(Symbol::intern("Promise::Vow"), attributes.clone()),
+            || Value::make_instance(crate::sym!("Promise::Vow"), attributes.clone()),
         ) {
             return Some(result);
         }
@@ -402,12 +401,12 @@ impl Interpreter {
             &["Thread"],
             method,
             &[],
-            || Value::make_instance_without_destroy(Symbol::intern("Thread"), attributes.clone()),
+            || Value::make_instance_without_destroy(crate::sym!("Thread"), attributes.clone()),
         ) {
             return result;
         }
         if method == "WHAT" {
-            return Ok(Value::package(crate::symbol::Symbol::intern("Thread")));
+            return Ok(Value::package(crate::sym!("Thread")));
         }
         Err(RuntimeError::new(format!(
             "No method '{}' on Thread",

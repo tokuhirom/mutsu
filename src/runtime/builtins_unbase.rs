@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 impl Interpreter {
@@ -22,7 +21,7 @@ impl Interpreter {
                 "message".to_string(),
                 Value::str(format!("No value supplied for base-{} conversion", radix)),
             );
-            let exception = Value::make_instance(Symbol::intern("X::Numeric::Confused"), attrs);
+            let exception = Value::make_instance(crate::sym!("X::Numeric::Confused"), attrs);
             let mut err =
                 RuntimeError::new(format!("No value supplied for base-{} conversion", radix));
             err.exception = Some(Box::new(exception));
@@ -74,7 +73,7 @@ impl Interpreter {
                         type_name
                     )),
                 );
-                let exception = Value::make_instance(Symbol::intern("X::Numeric::Confused"), attrs);
+                let exception = Value::make_instance(crate::sym!("X::Numeric::Confused"), attrs);
                 let mut err = RuntimeError::new(format!(
                     "Cannot convert {} to a radix-{} number: \
                      please supply a Str value, not a {}",
@@ -305,9 +304,9 @@ fn unbase_failure(text: &str, radix: u32) -> Value {
     attrs.insert("reason".to_string(), Value::str(reason));
     attrs.insert("target-name".to_string(), Value::str("Numeric".to_string()));
     attrs.insert("message".to_string(), Value::str(message));
-    let exception = Value::make_instance(Symbol::intern("X::Str::Numeric"), attrs);
+    let exception = Value::make_instance(crate::sym!("X::Str::Numeric"), attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }

@@ -172,7 +172,7 @@ fn io_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>
     }
     // A `Distribution::Resource` answers the plain `IO::Path` it stands for.
     let class = if ctx.class == crate::sym!("Distribution::Resource") {
-        Symbol::intern("IO::Path")
+        crate::sym!("IO::Path")
     } else {
         ctx.class
     };
@@ -265,7 +265,7 @@ fn parts_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeErr
     parts.insert("dirname".to_string(), Value::str(dirname));
     parts.insert("basename".to_string(), Value::str(basename));
     Some(Ok(Value::make_instance(
-        Symbol::intern("IO::Path::Parts"),
+        crate::sym!("IO::Path::Parts"),
         parts,
     )))
 }

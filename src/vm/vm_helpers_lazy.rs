@@ -1036,7 +1036,7 @@ impl Interpreter {
                         Value::int(n as i64),
                     ))),
                 );
-                let head = Value::make_instance(Symbol::intern("HeadIterator"), attrs);
+                let head = Value::make_instance(crate::sym!("HeadIterator"), attrs);
                 return Ok(Some(Value::seq_deferred(
                     crate::value::SeqSource::Iterator(head),
                 )));

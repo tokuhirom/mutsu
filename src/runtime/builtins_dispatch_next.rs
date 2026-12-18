@@ -2084,7 +2084,7 @@ pub(super) fn no_dispatcher_error(func_name: &str) -> RuntimeError {
         )),
     );
     let msg = format!("{func_name} is not in the dynamic scope of a dispatcher");
-    let ex = Value::make_instance(Symbol::intern("X::NoDispatcher"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::NoDispatcher"), attrs);
     RuntimeError {
         exception: Some(Box::new(ex)),
         ..RuntimeError::new(msg)

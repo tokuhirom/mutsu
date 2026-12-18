@@ -3,7 +3,6 @@
 //! `method_table::instances::compunit_repo`).
 
 use crate::runtime::Interpreter;
-use crate::symbol::Symbol;
 use crate::value::{AttrMap, RuntimeError, Value};
 use crate::meta_ns::MetaNs;
 use std::collections::HashMap;
@@ -89,7 +88,7 @@ impl Interpreter {
                 attrs.insert("repo-id".to_string(), Value::str(short_name_str.clone()));
                 attrs.insert("short-name".to_string(), Value::str(short_name_str));
                 attrs.insert("precompiled".to_string(), Value::FALSE);
-                let compunit = Value::make_instance(Symbol::intern("CompUnit"), attrs);
+                let compunit = Value::make_instance(crate::sym!("CompUnit"), attrs);
                 self.module.cur_repo_loaded_push(&prefix, compunit.clone());
                 Ok(compunit)
     }
@@ -217,7 +216,7 @@ impl Interpreter {
                     "precompiled".to_string(),
                     Value::truth(precompiled && repo_precomp_enabled),
                 );
-                let compunit = Value::make_instance(Symbol::intern("CompUnit"), attrs);
+                let compunit = Value::make_instance(crate::sym!("CompUnit"), attrs);
                 self.env.insert(cache_key, compunit.clone());
                 self.module.cur_repo_loaded_push(&prefix, compunit.clone());
                 Ok(compunit)

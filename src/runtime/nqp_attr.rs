@@ -196,8 +196,8 @@ mod tests {
     #[test]
     fn attr_names_resolve_like_the_generic_ops() {
         let n = NqpAttrName::new("@!items");
-        assert_eq!(n.read_key, Symbol::intern("items"));
-        assert_eq!(n.write_key, Some(Symbol::intern("items")));
+        assert_eq!(n.read_key, crate::sym!("items"));
+        assert_eq!(n.write_key, Some(crate::sym!("items")));
         // No twigil: the name is its own key.
         let n = NqpAttrName::new("plain");
         assert_eq!(n.read_key, n.name);
@@ -210,8 +210,8 @@ mod tests {
         // A public twigil is not stripped for a read (see `nqp_attr_bare`),
         // but is for a bind.
         let n = NqpAttrName::new("$.x");
-        assert_eq!(n.read_key, Symbol::intern("$.x"));
-        assert_eq!(n.write_key, Some(Symbol::intern("x")));
+        assert_eq!(n.read_key, crate::sym!("$.x"));
+        assert_eq!(n.write_key, Some(crate::sym!("x")));
     }
 
     #[test]

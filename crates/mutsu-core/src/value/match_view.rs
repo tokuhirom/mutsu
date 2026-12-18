@@ -443,7 +443,7 @@ impl Value {
     /// Every other slot is returned unchanged.
     pub fn unbound_capture_as_mu(self) -> Value {
         if self.is_nil() {
-            Value::package(crate::symbol::Symbol::intern("Mu"))
+            Value::package(crate::sym!("Mu"))
         } else {
             self
         }
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn materialized_match_ast_write_reaches_retained_cursor() {
-        let cursor = Value::make_instance(Symbol::intern("Match"), AttrMap::default());
+        let cursor = Value::make_instance(crate::sym!("Match"), AttrMap::default());
         let retained = cursor.clone();
         assert!(cursor.set_match_ast_in_place(Value::int(42)));
         assert_eq!(

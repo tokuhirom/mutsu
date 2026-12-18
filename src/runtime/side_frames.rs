@@ -108,7 +108,7 @@ impl SideFrames {
         line: Option<u32>,
         file: Option<Symbol>,
     ) -> usize {
-        let frame = side_frame(package, Symbol::intern("<unit>"), line, file, Some(unit), false);
+        let frame = side_frame(package, crate::sym!("<unit>"), line, file, Some(unit), false);
         self.push(depth, frame, true)
     }
 
@@ -183,7 +183,7 @@ mod tests {
         assert!(side.innermost_eval().is_none());
         side.enter_block(0, p, Some(1), None);
         assert!(side.innermost_eval().is_none());
-        let e = side.enter_eval(1, Symbol::intern("EVAL_0"), p, Some(2), None);
+        let e = side.enter_eval(1, crate::sym!("EVAL_0"), p, Some(2), None);
         side.enter_block(1, p, Some(3), None);
         side.enter_block(2, p, Some(4), None);
         assert_eq!(side.innermost_eval().map(|f| f.depth), Some(1));

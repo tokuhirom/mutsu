@@ -206,7 +206,7 @@ impl Interpreter {
             let mut arr = Self::fresh_autoviv_container(true);
             if let Some(()) = arr.with_array_mut(|gc, _| {
                 let data = crate::value::gc_data_mut(gc);
-                Self::autoviv_resize_tracking(data, idx, Value::package(Symbol::intern("Any")))
+                Self::autoviv_resize_tracking(data, idx, Value::package(crate::sym!("Any")))
                     .map(|()| {
                         data.replace_elem_raw(idx, value.clone());
                     })

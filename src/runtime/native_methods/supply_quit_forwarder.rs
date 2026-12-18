@@ -31,7 +31,6 @@
 use super::state::supplier_status;
 use crate::runtime::native_supply_methods::QuitOutcome;
 use crate::runtime::*;
-use crate::symbol::Symbol;
 use crate::value::AttrMap;
 use crate::value::ValueView;
 
@@ -99,7 +98,7 @@ impl Interpreter {
         if !super::state::supplier_mark_block_terminated(sid as u64) {
             return Ok(());
         }
-        let emitter = Value::make_instance(Symbol::intern("Supplier"), {
+        let emitter = Value::make_instance(crate::sym!("Supplier"), {
             let mut a = HashMap::new();
             a.insert("done".to_string(), Value::FALSE);
             a.insert("supplier_id".to_string(), Value::int(sid));
@@ -148,7 +147,7 @@ impl Interpreter {
             Value::int(emitter_supplier_id as i64),
         );
         attrs.insert("quit_phasers".to_string(), Value::array(quit_phasers));
-        let instance = Value::make_instance(Symbol::intern("__SupplyQuitForwarder"), attrs);
+        let instance = Value::make_instance(crate::sym!("__SupplyQuitForwarder"), attrs);
         super::native_shim::native_method_shim(instance, "__mutsu_supply_forward_quit", true)
     }
 }

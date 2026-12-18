@@ -2800,7 +2800,7 @@ impl Interpreter {
             Symbol::intern(&key),
             std::sync::Arc::new(FunctionDef {
                 is_cached: false,
-                package: Symbol::intern("GLOBAL"),
+                package: crate::sym!("GLOBAL"),
                 name: Symbol::intern(name),
                 params: params.to_vec().into(),
                 param_defs: param_defs.to_vec().into(),

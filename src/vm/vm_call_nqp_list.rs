@@ -50,7 +50,7 @@ fn list_op(id: u16, arity: usize) -> Option<ListOp> {
 // Cost: O(1), a tag probe and a symbol compare.
 fn is_plain_iteration_buffer(v: &Value) -> bool {
     static CLASS: std::sync::OnceLock<crate::symbol::Symbol> = std::sync::OnceLock::new();
-    let class = *CLASS.get_or_init(|| crate::symbol::Symbol::intern("IterationBuffer"));
+    let class = *CLASS.get_or_init(|| crate::sym!("IterationBuffer"));
     matches!(v.view(), ValueView::Instance { class_name, .. } if class_name == class)
 }
 

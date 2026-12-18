@@ -34,7 +34,7 @@ use std::sync::LazyLock;
 /// The attribute holding the per-slot objects (`NIL` where none is cached).
 // Cost: O(1).
 fn children_key() -> Symbol {
-    static KEY: LazyLock<Symbol> = LazyLock::new(|| Symbol::intern("carray-children"));
+    static KEY: LazyLock<Symbol> = LazyLock::new(|| crate::sym!("carray-children"));
     *KEY
 }
 
@@ -42,14 +42,14 @@ fn children_key() -> Symbol {
 /// byte block this array owns, or the address as an `Int`.
 // Cost: O(1).
 fn keep_key() -> Symbol {
-    static KEY: LazyLock<Symbol> = LazyLock::new(|| Symbol::intern("carray-keep"));
+    static KEY: LazyLock<Symbol> = LazyLock::new(|| crate::sym!("carray-keep"));
     *KEY
 }
 
 /// The attribute holding the element type object.
 // Cost: O(1).
 fn of_key() -> Symbol {
-    static KEY: LazyLock<Symbol> = LazyLock::new(|| Symbol::intern("carray-of"));
+    static KEY: LazyLock<Symbol> = LazyLock::new(|| crate::sym!("carray-of"));
     *KEY
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn install_ref_storage(attrs: &InstanceAttrs, elem: Value) {
 /// `address`, not an owned address table.
 // Cost: O(1).
 fn view_key() -> Symbol {
-    static KEY: LazyLock<Symbol> = LazyLock::new(|| Symbol::intern("carray-view"));
+    static KEY: LazyLock<Symbol> = LazyLock::new(|| crate::sym!("carray-view"));
     *KEY
 }
 
@@ -77,7 +77,7 @@ fn view_key() -> Symbol {
 /// array at `addr` (the instance's `address`).
 // Cost: O(1).
 pub(crate) fn install_ref_view(attrs: &InstanceAttrs, elem: Value, addr: usize) {
-    attrs.insert(Symbol::intern("address"), Value::int(addr as i64));
+    attrs.insert(crate::sym!("address"), Value::int(addr as i64));
     attrs.insert(view_key(), Value::TRUE);
     attrs.insert(children_key(), Value::array(Vec::new()));
     attrs.insert(keep_key(), Value::array(Vec::new()));

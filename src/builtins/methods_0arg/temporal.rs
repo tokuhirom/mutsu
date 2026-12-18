@@ -1,4 +1,3 @@
-use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::{RuntimeError, Value, ValueView};
 use std::collections::HashMap;
@@ -238,7 +237,7 @@ pub fn make_datetime(
         epoch_days as f64 * 86400.0 + hour as f64 * 3600.0 + minute as f64 * 60.0 + second
             - timezone as f64;
     attrs.insert("epoch".to_string(), Value::num(epoch_secs));
-    Value::make_instance(Symbol::intern("DateTime"), attrs)
+    Value::make_instance(crate::sym!("DateTime"), attrs)
 }
 
 /// Whether `value` is a Date/DateTime carrying a user `:formatter`. Its
@@ -305,7 +304,7 @@ fn temporal_invalid_format_error(invalid_str: &str, target: &str, format: &str) 
     attrs.insert("target".to_string(), Value::str(target.to_string()));
     attrs.insert("format".to_string(), Value::str(format.to_string()));
     attrs.insert("message".to_string(), Value::str(message.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::Temporal::InvalidFormat"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::Temporal::InvalidFormat"), attrs);
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(ex));
     err

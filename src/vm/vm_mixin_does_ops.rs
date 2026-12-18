@@ -498,7 +498,7 @@ fn does_type_object_error(op: &str, type_name: &str) -> RuntimeError {
     attrs.insert("typename".to_string(), Value::str(type_name.to_string()));
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Does::TypeObject"),
+        crate::sym!("X::Does::TypeObject"),
         attrs,
     )));
     err
@@ -525,7 +525,7 @@ fn mixin_not_composable_error(target: &Value, rolish: &Value) -> RuntimeError {
     attrs.insert("rolish".to_string(), rolish.clone());
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Mixin::NotComposable"),
+        crate::sym!("X::Mixin::NotComposable"),
         attrs,
     )));
     err

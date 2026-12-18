@@ -99,7 +99,7 @@ impl Interpreter {
         // do (`isolated_eval_unit`).
         let saved_standalone = std::mem::replace(&mut self.module.standalone_eval_unit, true);
         let saved_package = self.current_package_sym();
-        self.set_current_package_sym(crate::symbol::Symbol::intern("GLOBAL"));
+        self.set_current_package_sym(crate::sym!("GLOBAL"));
         let result = self.eval_eval_string(&code_str);
         self.set_current_package_sym(saved_package);
         self.module.standalone_eval_unit = saved_standalone;
@@ -107,13 +107,13 @@ impl Interpreter {
         let mut unit_hash = ValueMap::default();
         unit_hash.insert(
             "$?PACKAGE".to_string(),
-            Value::package(crate::symbol::Symbol::intern("GLOBAL")),
+            Value::package(crate::sym!("GLOBAL")),
         );
         let mut handle_attrs = ValueMap::default();
         handle_attrs.insert("unit".to_string(), Value::hash(unit_hash));
         handle_attrs.insert(LOADED_SOURCE_HANDLE_ATTR.to_string(), Value::TRUE);
         Ok(Value::make_instance(
-            crate::symbol::Symbol::intern("CompUnit::Handle"),
+            crate::sym!("CompUnit::Handle"),
             handle_attrs,
         ))
     }
@@ -161,7 +161,7 @@ impl Interpreter {
         let saved_source_file =
             crate::parser::set_parser_source_file(Some(path.to_string_lossy().to_string()));
         let saved_package = self.current_package_sym();
-        self.set_current_package_sym(crate::symbol::Symbol::intern("GLOBAL"));
+        self.set_current_package_sym(crate::sym!("GLOBAL"));
         let result = (|| {
             let (stmts, _) = crate::parser::parse_program(&code).map_err(|err| {
                 RuntimeError::new(format!(
@@ -189,12 +189,12 @@ impl Interpreter {
         let mut unit_hash = ValueMap::default();
         unit_hash.insert(
             "$?PACKAGE".to_string(),
-            Value::package(crate::symbol::Symbol::intern("GLOBAL")),
+            Value::package(crate::sym!("GLOBAL")),
         );
         let mut handle_attrs = ValueMap::default();
         handle_attrs.insert("unit".to_string(), Value::hash(unit_hash));
         Ok(Value::make_instance(
-            crate::symbol::Symbol::intern("CompUnit::Handle"),
+            crate::sym!("CompUnit::Handle"),
             handle_attrs,
         ))
     }

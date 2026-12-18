@@ -12,7 +12,6 @@
 //! decline: `any_enum_views` answers them (an enum lists its enumeration).
 
 use super::{Handler, MethodRow, RowFlags};
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueMap, ValueView};
 
 macro_rules! any_rows {
@@ -338,7 +337,7 @@ fn pairup(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>
             let msg = "Odd number of elements found for .pairup()";
             let mut attrs = std::collections::HashMap::new();
             attrs.insert("message".to_string(), Value::str(msg.to_string()));
-            let ex = Value::make_instance(Symbol::intern("X::Pairup::OddNumber"), attrs);
+            let ex = Value::make_instance(crate::sym!("X::Pairup::OddNumber"), attrs);
             let mut err = RuntimeError::new(format!("X::Pairup::OddNumber: {msg}"));
             err.exception = Some(Box::new(ex));
             return Some(Err(err));
@@ -394,10 +393,7 @@ pub(crate) fn invert(target: &Value, args: &[Value]) -> Option<Result<Value, Run
     let got_type = crate::value::types::what_type_name(&got);
     let mut attrs = ValueMap::default();
     attrs.insert("operation".to_string(), Value::str_from("invert"));
-    attrs.insert(
-        "expected".to_string(),
-        Value::package(Symbol::intern("Pair")),
-    );
+    attrs.insert("expected".to_string(), Value::package(crate::sym!("Pair")));
     attrs.insert("got".to_string(), got);
     attrs.insert(
         "message".to_string(),

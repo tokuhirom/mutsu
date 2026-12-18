@@ -8,7 +8,6 @@
 use super::temporal::{reclass, with_attrs, with_attrs_class};
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::methods_0arg::temporal;
-use crate::symbol::Symbol;
 use crate::value::temporal_core::date_attrs;
 use crate::value::{AttrMap, RuntimeError, Value};
 
@@ -98,7 +97,7 @@ pub(crate) fn which(attributes: &AttrMap, class: &str) -> Value {
         "WHICH".to_string(),
         Value::str(format!("{class}|{}", temporal::daycount(year, month, day))),
     );
-    Value::make_instance(Symbol::intern("ValueObjAt"), attrs)
+    Value::make_instance(crate::sym!("ValueObjAt"), attrs)
 }
 
 /// `Date.raku`: the constructor call that rebuilds the date.

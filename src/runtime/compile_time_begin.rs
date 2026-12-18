@@ -898,13 +898,13 @@ impl Interpreter {
                         Some(crate::parser::ScopeVarReach::Param(type_constraint)) => {
                             Some(match type_constraint.as_deref() {
                                 None if name.starts_with('&') => {
-                                    Value::package(crate::symbol::Symbol::intern("Callable"))
+                                    Value::package(crate::sym!("Callable"))
                                 }
                                 // A typed one holds the parameterized
                                 // `Callable` (`Callable[Int]` for `Int &cb`),
                                 // a smiley kept (`Callable[Str:D]`).
                                 Some(ty) if name.starts_with('&') => Value::parametric_role(
-                                    crate::symbol::Symbol::intern("Callable"),
+                                    crate::sym!("Callable"),
                                     vec![Value::package(crate::symbol::Symbol::intern(
                                         ty.split(['(', '[']).next().unwrap_or(ty),
                                     ))],
