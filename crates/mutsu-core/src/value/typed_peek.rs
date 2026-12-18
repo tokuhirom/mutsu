@@ -33,6 +33,22 @@ impl Value {
         self.0.as_array()
     }
 
+    /// The node if this views as `ValueView::Hash` (a plain or itemized
+    /// `Hash`, or a raw `VMHash`): exactly that variant's payload.
+    // Cost: O(1).
+    #[inline]
+    pub fn as_hash(&self) -> Option<GcRef<'_, HashData>> {
+        self.0.as_hash()
+    }
+
+    /// The key and value if this views as `ValueView::Pair` (a Pair whose
+    /// key is a string): exactly that variant's payload.
+    // Cost: O(1).
+    #[inline]
+    pub fn as_string_pair(&self) -> Option<(&String, &Value)> {
+        self.0.as_string_pair()
+    }
+
     /// The node, borrowed, if this views as `ValueView::Array`.
     // Cost: O(1).
     #[inline]

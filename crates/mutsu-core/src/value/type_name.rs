@@ -34,6 +34,10 @@ pub fn value_type_name(value: &Value) -> &'static str {
     if value.plain_instance_class().is_some() {
         return "Any";
     }
+    // A code value answers through the typed peek (its arm below).
+    if let Some(data) = value.as_sub() {
+        return sub_type_name(data);
+    }
     if let Some((_, kind)) = value.as_array() {
         return if kind.is_real_array() {
             "Array"
@@ -137,23 +141,7 @@ pub fn value_type_name(value: &Value) -> &'static str {
             }
         }
         ValueView::Nil => "Nil",
-        ValueView::Sub(data) => match data
-            .env
-            .get_sym(crate::symbol::well_known::callable_type())
-            .map(Value::view)
-        {
-            Some(ValueView::Str(kind)) if kind.as_str() == "Method" => "Method",
-            Some(ValueView::Str(kind)) if kind.as_str() == "Submethod" => "Submethod",
-            Some(ValueView::Str(kind)) if kind.as_str() == "WhateverCode" => "WhateverCode",
-            Some(ValueView::Str(kind)) if kind.as_str() == "Block" => "Block",
-            _ => {
-                if data.is_bare_block {
-                    "Block"
-                } else {
-                    "Sub"
-                }
-            }
-        },
+        ValueView::Sub(data) => sub_type_name(&data),
         ValueView::WeakSub(_) => "Sub",
         // A builtin routine handle is a `Sub` (Rakudo: `&say.^name` is "Sub"),
         // except a builtin-method lookup handle (`"abc".^lookup("uc")`), whose
@@ -260,5 +248,27 @@ pub fn unbox_debug_name(value: &Value) -> std::borrow::Cow<'static, str> {
         format!("{name} mixin").into()
     } else {
         name.into()
+    }
+}
+
+/// The `Sub` arm of [`value_type_name`]: the kind its env records, else
+/// `Block` for a bare block and `Sub` for the rest.
+fn sub_type_name(data: &super::SubData) -> &'static str {
+    match data
+        .env
+        .get_sym(crate::symbol::well_known::callable_type())
+        .and_then(Value::as_str)
+    {
+        Some("Method") => "Method",
+        Some("Submethod") => "Submethod",
+        Some("WhateverCode") => "WhateverCode",
+        Some("Block") => "Block",
+        _ => {
+            if data.is_bare_block {
+                "Block"
+            } else {
+                "Sub"
+            }
+        }
     }
 }

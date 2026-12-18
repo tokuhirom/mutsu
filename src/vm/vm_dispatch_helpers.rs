@@ -980,7 +980,7 @@ impl Interpreter {
         // imported proto, #20117): resolving a candidate here would call it
         // directly. `call_sub_value` runs the chain, and the wrappee it
         // reaches dispatches the candidates.
-        if let ValueView::Sub(data) = target.view()
+        if let Some(data) = target.as_sub()
             && data
                 .env
                 .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
@@ -988,7 +988,7 @@ impl Interpreter {
         {
             return self.call_sub_value(target, args);
         }
-        if let ValueView::Sub(data) = target.view()
+        if let Some(data) = target.as_sub()
             && data
                 .env
                 .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
@@ -1053,7 +1053,7 @@ impl Interpreter {
         // dispatches the chain — or, on the callsame/callwith original-sub leg
         // (one-shot `wrap_skip_once`), runs the sub directly. A recursive
         // named call from inside the original re-enters the chain like Raku.
-        if let ValueView::Sub(data) = target.view()
+        if let Some(data) = target.as_sub()
             && self.has_wrap_chain(&data)
         {
             return self.call_sub_value(target, args);
@@ -1062,7 +1062,7 @@ impl Interpreter {
         // Multi-method dispatcher Sub (`^find_method`/`.can` on a multi):
         // re-dispatch with args[0] as invocant instead of binding the first
         // candidate's signature (see sub_multi_method_dispatcher_name).
-        if let ValueView::Sub(data) = target.view()
+        if let Some(data) = target.as_sub()
             && !args.is_empty()
             && let Some(meth) = Self::sub_multi_method_dispatcher_name(&data)
         {
@@ -1082,7 +1082,7 @@ impl Interpreter {
         // `CompiledCode` and returned `Nil` for this shape). Args are
         // ignored, matching what the on-demand-compiled AST-body Sub this
         // replaces did (its body never referenced any parameter either).
-        if let ValueView::Sub(data) = target.view()
+        if let Some(data) = target.as_sub()
             && data.is_decl_expr_thunk
             && let Some(ref cc) = data.compiled_code
         {

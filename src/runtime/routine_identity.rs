@@ -61,6 +61,16 @@ impl Interpreter {
     /// never mixed into, and a value that is already current.
     // Cost: O(1); one atomic load for a routine never mixed into.
     pub(crate) fn routine_current_view(value: &Value) -> Option<Value> {
+        // A code value reads its cell through the typed peek (the `Sub` arm
+        // below, ADR-22594); only a `Mixin` can answer otherwise.
+        if let Some(data) = value.as_sub() {
+            let cell = &data.routine_cell;
+            cell.get()?;
+            return cell.composed_view(value.clone());
+        }
+        if !value.is_mixin_value() {
+            return None;
+        }
         match value.view() {
             // The cell is asked first: a routine never mixed into (nearly
             // every closure call) must not pay the `Arc` allocation.

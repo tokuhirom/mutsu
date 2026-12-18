@@ -342,7 +342,12 @@ impl Interpreter {
         if let Some(class_name) = left.plain_instance_class() {
             return self.memo_receiver_class(left, class_name).then_some(class_name);
         }
-        if left.is_lazy_match_value() {
+        // Scalars and aggregates key nothing (the `_` arm): from the tag.
+        if left.is_lazy_match_value()
+            || left.is_scalar_leaf()
+            || left.is_array_view_value()
+            || left.is_hash_view_value()
+        {
             return None;
         }
         match left.view() {

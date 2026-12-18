@@ -270,10 +270,9 @@ impl Interpreter {
                 // of exactly that class passes. Anything else -- a subclass
                 // instance, the type object, a junction -- goes to the general
                 // binder, which decides it in full.
-                Some(tc) => matches!(
-                    a.view(),
-                    ValueView::Instance { class_name, .. } if class_name.as_str() == tc
-                ),
+                Some(tc) => a
+                    .as_instance()
+                    .is_some_and(|instance| instance.class_name.as_str() == tc),
             }
         })
     }

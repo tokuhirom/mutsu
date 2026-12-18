@@ -29,9 +29,68 @@ impl Value {
 
     /// Mark this Failure as handled in the global registry.
     pub fn mark_failure_handled(&self) {
-        if let ValueView::Instance { id, .. } = self.view() {
-            super::mark_failure_handled(id);
+        // The header peek answers as the `Instance` view would (ADR-22594).
+        if let Some(instance) = self.as_instance() {
+            super::mark_failure_handled(instance.id);
         }
+    }
+
+    /// The `Instance` arm of [`Value::truthy`].
+    fn instance_truthy_arm(&self, class_name: Symbol, attributes: &InstanceAttrs) -> bool {
+        if class_name == crate::sym!("Proc") {
+            // Proc is truthy when the child both exited with 0 and was
+            // not killed by a signal (a signal death reports
+            // `exitcode = 0`, so the exit code alone is not enough).
+            let exited_clean = match attributes.as_map().get("exitcode").map(Value::view) {
+                Some(ValueView::Int(code)) => code == 0,
+                _ => false,
+            };
+            let signal = match attributes.as_map().get("signal").map(Value::view) {
+                Some(ValueView::Int(sig)) => sig,
+                _ => 0,
+            };
+            return exited_clean && signal == 0;
+        }
+        if crate::value::failure_class::is_failure_class(class_name) {
+            return false;
+        }
+        // `StrDistance.Bool` is its distance's: false when `tr///`
+        // changed nothing (`before` and `after` agree).
+        if class_name == crate::sym!("StrDistance") {
+            let map = attributes.as_map();
+            return map.get("before").map(Value::to_string_value)
+                != map.get("after").map(Value::to_string_value);
+        }
+        // `Duration` does `Real`: a zero Duration is false.
+        if class_name == crate::sym!("Duration")
+            && let Some(v) = attributes.as_map().get("value")
+        {
+            return v.truthy();
+        }
+        // A failed `.subparse` Match is falsy (but still defined).
+        if self.is_match_instance() && self.match_is_failed() {
+            return false;
+        }
+        // An `nqp::iterator` (runtime::nqp_iter): truthy while
+        // elements remain, so `while $it { nqp::shift($it) }` ends.
+        if class_name == crate::sym!("BOOTIter") {
+            let map = attributes.as_map();
+            let len = match map.get("items").map(Value::view) {
+                Some(ValueView::Array(items, _)) => items.len() as i64,
+                _ => 0,
+            };
+            let pos = map.get("pos").and_then(Value::as_int).unwrap_or(0);
+            return pos < len;
+        }
+        // Buf/Blob: truthy when non-empty
+        let cn = class_name.as_str();
+        if crate::value::buf_class_names::is_buf_or_blob_class(cn) {
+            return crate::value::value_buf::with_buf_elems(&attributes, |items| {
+                !items.is_empty()
+            })
+            .unwrap_or(false);
+        }
+        true
     }
 
     pub fn truthy(&self) -> bool {
@@ -47,6 +106,12 @@ impl Value {
         // A Bool answers from its tag, without the general view (ADR-22594).
         if let Some(b) = self.0.as_bool() {
             return b;
+        }
+        // A plain instance takes its arm below through the header peek.
+        if self.plain_instance_class().is_some()
+            && let Some(instance) = self.as_instance()
+        {
+            return self.instance_truthy_arm(instance.class_name, &instance.attributes);
         }
         // An Array/List takes its arm below through the typed peek.
         if let Some((items, _)) = self.as_array() {
@@ -109,62 +174,7 @@ impl Value {
                 class_name,
                 attributes,
                 ..
-            } => {
-                if class_name == crate::sym!("Proc") {
-                    // Proc is truthy when the child both exited with 0 and was
-                    // not killed by a signal (a signal death reports
-                    // `exitcode = 0`, so the exit code alone is not enough).
-                    let exited_clean = match attributes.as_map().get("exitcode").map(Value::view) {
-                        Some(ValueView::Int(code)) => code == 0,
-                        _ => false,
-                    };
-                    let signal = match attributes.as_map().get("signal").map(Value::view) {
-                        Some(ValueView::Int(sig)) => sig,
-                        _ => 0,
-                    };
-                    return exited_clean && signal == 0;
-                }
-                if crate::value::failure_class::is_failure_class(class_name) {
-                    return false;
-                }
-                // `StrDistance.Bool` is its distance's: false when `tr///`
-                // changed nothing (`before` and `after` agree).
-                if class_name == crate::sym!("StrDistance") {
-                    let map = attributes.as_map();
-                    return map.get("before").map(Value::to_string_value)
-                        != map.get("after").map(Value::to_string_value);
-                }
-                // `Duration` does `Real`: a zero Duration is false.
-                if class_name == crate::sym!("Duration")
-                    && let Some(v) = attributes.as_map().get("value")
-                {
-                    return v.truthy();
-                }
-                // A failed `.subparse` Match is falsy (but still defined).
-                if self.is_match_instance() && self.match_is_failed() {
-                    return false;
-                }
-                // An `nqp::iterator` (runtime::nqp_iter): truthy while
-                // elements remain, so `while $it { nqp::shift($it) }` ends.
-                if class_name == crate::sym!("BOOTIter") {
-                    let map = attributes.as_map();
-                    let len = match map.get("items").map(Value::view) {
-                        Some(ValueView::Array(items, _)) => items.len() as i64,
-                        _ => 0,
-                    };
-                    let pos = map.get("pos").and_then(Value::as_int).unwrap_or(0);
-                    return pos < len;
-                }
-                // Buf/Blob: truthy when non-empty
-                let cn = class_name.as_str();
-                if crate::value::buf_class_names::is_buf_or_blob_class(cn) {
-                    return crate::value::value_buf::with_buf_elems(&attributes, |items| {
-                        !items.is_empty()
-                    })
-                    .unwrap_or(false);
-                }
-                true
-            }
+            } => self.instance_truthy_arm(class_name, &attributes),
             ValueView::Junction { kind, values } => match kind {
                 JunctionKind::Any => values.iter().any(|v| v.truthy()),
                 JunctionKind::All => values.iter().all(|v| v.truthy()),

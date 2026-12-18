@@ -55,14 +55,13 @@ pub(super) fn plan_arg_kind_ok(arg: &Value) -> bool {
 /// no lane key ([`Interpreter::plain_lane_arg_keys_into`]).
 // Cost: O(1).
 fn plan_aggregate_kind_ok(arg: &Value) -> bool {
-    match arg.view() {
-        ValueView::Array(..) => {
-            crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted('@', arg)
-        }
-        ValueView::Hash(..) => {
-            crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted('%', arg)
-        }
-        _ => false,
+    // From the tag (ADR-22594).
+    if arg.is_array_view_value() {
+        crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted('@', arg)
+    } else if arg.is_hash_view_value() {
+        crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted('%', arg)
+    } else {
+        false
     }
 }
 

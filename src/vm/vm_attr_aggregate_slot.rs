@@ -76,10 +76,9 @@ impl Interpreter {
             && self
                 .read_self_attr_cell_for_op(code, name_idx, target_slot)
                 .is_some_and(|v| {
-                    matches!(
-                        v.deref_container().descalarize().view(),
-                        ValueView::Hash(_) | ValueView::Array(..)
-                    )
+                    let v = v.deref_container();
+                    let v = v.descalarize();
+                    v.is_hash_view_value() || v.is_array_view_value()
                 })
         {
             return AttrOpPre::NamedScalarContainer(self.attr_elem_env_snapshot(code, name_idx));

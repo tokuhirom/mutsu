@@ -71,6 +71,11 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
         }
         return al.len().cmp(&bl.len()) as i32;
     }
+    // Two Strs take the string fallback of the `_` arm below, from the tag
+    // (ADR-22594).
+    if a.is_str_value() && b.is_str_value() {
+        return a.string_value_cow().cmp(&b.string_value_cow()) as i32;
+    }
     match (a.view(), b.view()) {
         (
             ValueView::Version {

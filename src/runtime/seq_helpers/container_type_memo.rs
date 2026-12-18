@@ -35,6 +35,11 @@ impl Interpreter {
         if left.is_iteration_buffer_view() || left.is_vm_collection() {
             return None;
         }
+        // Only an Array or a Hash keys (the arms below): every other kind
+        // refuses from the tag (ADR-22594).
+        if !left.is_array_view_value() && !left.is_hash_view_value() {
+            return None;
+        }
         match left.view() {
             ValueView::Array(data, kind) => {
                 use crate::value::ArrayKind;

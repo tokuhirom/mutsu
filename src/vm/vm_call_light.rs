@@ -1751,11 +1751,13 @@ pub(crate) fn light_arg_any_needs_lookup(val: &Value) -> bool {
     if val.is_lazy_match_value() {
         return false;
     }
-    match val.view() {
-        ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Mixin(..) => true,
-        // A raw native-element `VMArray` is not an `Any` (#12689).
-        _ => val.is_vm_array(),
-    }
+    // A package, an instance or a mixin needs the lookup; a raw
+    // native-element `VMArray` is not an `Any` (#12689). All from the tag
+    // (ADR-22594).
+    val.is_package_value()
+        || val.is_instance_view_value()
+        || val.is_mixin_value()
+        || val.is_vm_array()
 }
 
 /// Return type check that handles type objects, Nil, and Failure passthrough.

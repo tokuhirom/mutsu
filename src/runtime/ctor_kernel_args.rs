@@ -80,9 +80,7 @@ impl KernelKeys {
     fn key_index(&self, args: KernelArgs<'_>, pos: usize) -> Option<usize> {
         match args {
             KernelArgs::Pairs(pairs) => {
-                let ValueView::Pair(key, _) = pairs.get(pos)?.view() else {
-                    return None;
-                };
+                let (key, _) = pairs.get(pos)?.as_string_pair()?;
                 let key = key.as_str();
                 self.names.iter().position(|k| &**k == key)
             }
@@ -121,10 +119,7 @@ impl KernelArgs<'_> {
     #[inline]
     pub(super) fn value(&self, pos: usize) -> Option<Value> {
         match self {
-            Self::Pairs(args) => match args.get(pos)?.view() {
-                ValueView::Pair(_, value) => Some(value.clone()),
-                _ => None,
-            },
+            Self::Pairs(args) => args.get(pos)?.as_string_pair().map(|(_, value)| value.clone()),
             Self::Kv(_, values) => values.get(pos).cloned(),
         }
     }
