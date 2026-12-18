@@ -76,15 +76,19 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             r = after;
         }
 
-        // Check for named prefix ':'
-        if let Some(after) = r.strip_prefix(':') {
+        // Check for named prefix ':' (`::T` is a type capture, not named)
+        if let Some(after) = r.strip_prefix(':')
+            && !after.starts_with(':')
+        {
             is_named = true;
             r = after;
         }
 
         // Try to parse a type constraint before the variable (e.g. `Foo $d`)
         let mut per_var_type_constraint = None;
-        if let Some((after_tc, tc)) = parse_decl_type_constraint(r) {
+        if elements::sigilless_or_type_capture(r).is_none()
+            && let Some((after_tc, tc)) = parse_decl_type_constraint(r)
+        {
             let (after_tc_ws, _) = ws(after_tc)?;
             // Only treat as type if followed by a sigil or sigilless backslash
             if after_tc_ws.starts_with('$')
@@ -156,7 +160,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         }
 
         // Sigilless variable: \c or \name
-        if let Some(after_backslash) = r.strip_prefix('\\') {
+        if let Some(after_backslash) = elements::sigilless_or_type_capture(r) {
             let (r2, name) = ident(after_backslash)?;
             register_term_symbol_from_decl_name(&name);
             let (r2, _) = ws(r2)?;
