@@ -55,7 +55,7 @@ pub(super) fn replayable_type_word(name: &str) -> bool {
         && crate::runtime::types::strip_type_smiley(name).0 == name
 }
 
-/// The type words of the slot body `cc` that [`slot_frame_body_ok`] admitted
+/// The type words of the slot body `cc` that [`slot_frame_body_ok`](super::vm_method_slot_frame::slot_frame_body_ok) admitted
 /// (`GetBareWord` sites and `CallMethodMut` receivers on a type word);
 /// `None` when it reads none.
 // Cost: O(n), n = ops, once per plan.
