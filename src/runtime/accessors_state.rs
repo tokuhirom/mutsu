@@ -381,6 +381,9 @@ impl Interpreter {
         if crate::value::RoutineCell::any_rewrapped() {
             return true;
         }
+        if !super::wrap_tables::wrap_probe_name_may_match(name) {
+            return false;
+        }
         let wraps = self.dispatch.wraps.read();
         if !wraps.wrapped_family_names.is_empty() && wraps.wrapped_family_names.contains(name) {
             return true;

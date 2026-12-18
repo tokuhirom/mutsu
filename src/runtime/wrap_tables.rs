@@ -6,6 +6,45 @@
 use crate::value::{FunctionDefHostExt};
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
+/// A process-wide filter over the names [`WrapTables::do_bound_names`] and
+/// [`WrapTables::wrapped_family_names`] hold, for every interpreter: a bit per
+/// hashed name tail, set when a name is added and never cleared. A by-name
+/// call whose tail's bit is clear reaches neither table, so the wrap probe
+/// answers it without the tables' lock or interning the name (#22667).
+static WRAP_PROBE_NAME_FILTER: [std::sync::atomic::AtomicU64; 16] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 16];
+
+/// The filter bit of `name`, read from its last byte and the byte before it
+/// unless that is a `:`. A `::` segment tail of a name ends with the same
+/// bytes as the name, and a one-byte tail follows a `:`, so a name and its
+/// short name share a bit.
+// Cost: O(1).
+fn wrap_probe_name_bit(name: &str) -> (usize, u64) {
+    let bytes = name.as_bytes();
+    let last = bytes.last().copied().unwrap_or(0) as usize;
+    let prev = match bytes.len().checked_sub(2).and_then(|i| bytes.get(i)).copied() {
+        Some(b':') | None => 0,
+        Some(byte) => byte as usize + 1,
+    };
+    let hash = (last.wrapping_mul(0x9E37) ^ prev.wrapping_mul(0x85EB)) & 1023;
+    (hash >> 6, 1u64 << (hash & 63))
+}
+
+/// Record that the wrap tables now hold `name` (a full or short name).
+// Cost: O(1).
+pub(crate) fn note_wrap_probe_name(name: &str) {
+    let (word, bit) = wrap_probe_name_bit(name);
+    WRAP_PROBE_NAME_FILTER[word].fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether `name`, or its `::` short name, may be in the wrap tables. `false`
+/// is exact: neither table holds it.
+// Cost: O(1).
+pub(crate) fn wrap_probe_name_may_match(name: &str) -> bool {
+    let (word, bit) = wrap_probe_name_bit(name);
+    WRAP_PROBE_NAME_FILTER[word].load(std::sync::atomic::Ordering::Relaxed) & bit != 0
+}
+
 /// The routine `.wrap` state of the program (ADR-17216: world, shared by
 /// every thread through [`super::dispatch_state::DispatchState::wraps`]). A routine's chain lives in
 /// its own `RoutineCell` (ADR-20889 W1); these tables only index the cells.
@@ -179,12 +218,16 @@ impl Interpreter {
                     if let Some(ValueView::Str(family)) =
                         data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
                     {
-                        wraps.wrapped_family_names.insert(family.to_string());
+                        let family = family.to_string();
+                        note_wrap_probe_name(&family);
+                        wraps.wrapped_family_names.insert(family);
                     } else if data.env.contains_key("__mutsu_is_multi_candidate") {
                         // A candidate's chain is on its declaration's cell; a
                         // call of the family's name finds it through the
                         // family's dispatcher (#21058).
-                        wraps.wrapped_family_names.insert(data.name.resolve());
+                        let name = data.name.resolve();
+                        note_wrap_probe_name(&name);
+                        wraps.wrapped_family_names.insert(name);
                     }
                     data.routine_cell.clone()
                 }
