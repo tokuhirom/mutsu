@@ -118,6 +118,13 @@ thread_local! {
     static STATEMENT_SPAN: std::cell::Cell<SrcSpan> = const { std::cell::Cell::new(SrcSpan::NONE) };
 }
 
+/// A top-level statement the sink walk passes over: it ends the statement
+/// span the last `SetLine` placed, as [`walk_stmt`] would.
+// Cost: O(1).
+pub(super) fn skip_statement() {
+    STATEMENT_SPAN.with(|s| s.set(SrcSpan::NONE));
+}
+
 pub(super) fn walk_stmt(stmt: &Stmt, nil_hint: bool, line: &std::cell::Cell<i64>) {
     if let Stmt::SetLine(n, span) = stmt {
         line.set(*n);
