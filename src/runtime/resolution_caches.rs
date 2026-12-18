@@ -111,6 +111,10 @@ pub(crate) type ProtoMethodFound = (
     Option<(Symbol, std::sync::Arc<crate::runtime::FunctionDef>)>,
 );
 
+/// One `accessor_elem_constraint` entry: the registry write generation and
+/// the package type-alias count it was resolved under, and the answer.
+pub(crate) type AccessorElemEntry = (u64, usize, Option<Option<String>>);
+
 #[derive(Default)]
 pub(crate) struct ResolutionCaches {
     /// The compiled `Sub` of each setting routine a program took as `&NAME`
@@ -793,6 +797,12 @@ pub(crate) struct ResolutionCaches {
     /// admission, by `(type spelling, :D admitted)`, valid for the registry
     /// write generation in the first field
     /// (`Interpreter::nominal_type_admission`).
+    /// The element type a `%`-sigiled public attribute's accessor exposes
+    /// (`Some(None)` untyped, `None` not a plain public `%` attribute), by
+    /// `(class, accessor)`, with the registry write generation and the
+    /// package type-alias count it was resolved under
+    /// (`Interpreter::accessor_hash_elements_constraint`).
+    pub(crate) accessor_elem_constraint: rustc_hash::FxHashMap<(Symbol, Symbol), AccessorElemEntry>,
     pub(crate) nominal_type_admission: (
         u64,
         rustc_hash::FxHashMap<(Symbol, bool), NominalAdmissionEntry>,
