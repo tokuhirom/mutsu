@@ -131,8 +131,25 @@ impl<'a> CodeText<'a> {
 
     /// Whether the code -- as opposed to the prose around it -- contains
     /// `needle`.
+    // Cost: O(n), n = code bytes.
     pub(crate) fn contains(&self, needle: &str) -> bool {
-        self.0.len() >= needle.len() && self.0.contains(needle)
+        self.find_from(needle).next().is_some()
+    }
+
+    /// The offsets where `needle` starts in the code. A memchr scan for its
+    /// first byte with a compare at each hit: the code views asked here are
+    /// often a short `EVAL` string, where a substring searcher's setup costs
+    /// more than the scan (#22586).
+    // Cost: O(n), n = code bytes.
+    fn find_from<'n>(&'n self, needle: &'n str) -> impl Iterator<Item = usize> + Clone + 'n {
+        let hay = self.0.as_bytes();
+        let first = needle.as_bytes().first().copied();
+        let fits = hay.len() >= needle.len();
+        first
+            .filter(|_| fits)
+            .into_iter()
+            .flat_map(move |b| memchr::memchr_iter(b, hay))
+            .filter(move |&at| hay[at..].starts_with(needle.as_bytes()))
     }
 
     /// Whether the code contains `needle` as a whole name: not followed by an
@@ -159,7 +176,7 @@ impl<'a> CodeText<'a> {
         let Some(first) = words.next() else {
             return false;
         };
-        self.0.match_indices(first).any(|(at, _)| {
+        self.find_from(first).any(|at| {
             let mut tail = &self.0[at + first.len()..];
             for word in words.clone() {
                 let trimmed = tail.trim_start();
@@ -301,6 +318,17 @@ mod tests {
         // Round-trip through the public constructor so the tests exercise the
         // same path the prelude gates take.
         CodeText::from_source(source).0.into_owned()
+    }
+
+    #[test]
+    fn contains_finds_every_occurrence_of_the_first_byte() {
+        let text = CodeText::from_source("RatRationa Rational");
+        assert!(text.contains("Rational"));
+        assert!(text.contains("l"));
+        assert!(!text.contains("Rationals"));
+        assert!(!CodeText::from_source("Ra").contains("Rational"));
+        assert!(CodeText::from_source("my $é = Rational").contains_name("Rational"));
+        assert!(!CodeText::from_source("RationalX Rational::Y").contains_name("Rational"));
     }
 
     #[test]
