@@ -737,6 +737,16 @@ impl Interpreter {
         crate::vm::vm_stats::record_function_dispatch();
         self.sync_world_wraps();
         self.sync_world_tokens();
+        // `$obj.attr<k> = v`'s write-through builtin, whose common shape
+        // stores in place without the general dispatch (the name is
+        // internal, so nothing can shadow it).
+        if !call_has_named
+            && !call_has_slip
+            && code.const_sym(name_idx) == super::vm_index_assign_method_site::index_assign_method_sym()
+            && let Some(done) = self.try_index_assign_method_site(arity)
+        {
+            return done;
+        }
         if let Some(done) = self.exec_call_func_preamble(code, name_idx, arity, compiled_fns, site)
         {
             return done;
@@ -4204,3 +4214,4 @@ impl Interpreter {
         crate::routine_scans::declares_state(body)
     }
 }
+

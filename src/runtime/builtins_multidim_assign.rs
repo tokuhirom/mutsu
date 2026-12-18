@@ -78,6 +78,9 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if let Some(stored) = self.try_accessor_hash_elem_store_lane(args) {
+            return stored;
+        }
         let Some(crate::lvalue_call_values::ValueLvalueCall::IndexAssignMethod(call)) =
             crate::lvalue_call_values::classify_values(crate::lvalue_call::INDEX_ASSIGN_METHOD, args)
         else {

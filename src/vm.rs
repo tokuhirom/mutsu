@@ -356,6 +356,7 @@ mod vm_given_when_gather;
 mod vm_given_when_ops;
 pub(crate) mod vm_handler_snapshot;
 mod vm_hash_key_bind_assign;
+mod vm_index_assign_method_site;
 mod vm_hash_subclass_delegate;
 mod vm_helpers;
 mod vm_helpers_junction;
