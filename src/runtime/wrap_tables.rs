@@ -19,21 +19,32 @@ static WRAP_PROBE_NAME_FILTER: [std::sync::atomic::AtomicU64; 16] =
 /// `::` short name is a suffix of its qualified name right after a `:`, so
 /// the two share this tail, which is what lets the filter take either.
 // Cost: O(|name|), one reverse `memchr`.
-fn colon_tail(name: &str) -> &str {
-    name.as_bytes()
-        .iter()
-        .rposition(|&byte| byte == b':')
-        .and_then(|at| name.get(at + 1..))
-        .unwrap_or(name)
+fn colon_tail(name: &str) -> &[u8] {
+    let bytes = name.as_bytes();
+    memchr::memrchr(b':', bytes)
+        .and_then(|at| bytes.get(at + 1..))
+        .unwrap_or(bytes)
 }
 
-/// The two filter bits of `name`: (word, mask) pairs.
-// Cost: O(|name|).
+/// The two filter bits of `name`: (word, mask) pairs. The hash reads the
+/// tail's length and its first and last eight bytes: names that share all
+/// three only share bits, which a filter allows.
+// Cost: O(1) after the `memchr`.
 fn wrap_probe_name_bits(name: &str) -> [(usize, u64); 2] {
-    use std::hash::BuildHasher;
-    let hash = rustc_hash::FxBuildHasher.hash_one(colon_tail(name));
-    let bit = |h: u64| ((h >> 6 & 15) as usize, 1u64 << (h & 63));
-    [bit(hash), bit(hash >> 32)]
+    let tail = colon_tail(name);
+    let word_at = |at: usize| {
+        let mut word = [0u8; 8];
+        if let Some(chunk) = tail.get(at..(at + 8).min(tail.len())) {
+            word[..chunk.len()].copy_from_slice(chunk);
+        }
+        u64::from_le_bytes(word)
+    };
+    let head = word_at(0);
+    let last = word_at(tail.len().saturating_sub(8));
+    let hash = (head ^ last.rotate_left(29) ^ (tail.len() as u64))
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let bit = |h: u64| ((h >> 58) as usize & 15, 1u64 << (h >> 52 & 63));
+    [bit(hash), bit(hash << 12)]
 }
 
 /// Record that the wrap tables now hold `name` (a full or short name).
