@@ -15,6 +15,9 @@
 # - `crates/mutsu-lsp`: the language server (ADR-0065 D7). It tracks mutsu's
 #   parser in lock-step, so it lives in this repository, but in its own crate,
 #   so its JSON-RPC dependencies stay out of the interpreter's tree.
+# - `crates/mutsu-capi`: the C ABI (ADR-20336), `libmutsu_capi` and
+#   `include/mutsu.h`, built on `mutsu::embed` alone. Built and tested
+#   explicitly (`-p mutsu-capi`).
 #
 # `default-members` makes a bare `cargo build` / `cargo test` at the repo root
 # build what it built before the split: the library (and its unit tests) and
@@ -22,7 +25,7 @@
 # which cargo unifies onto the library in that one invocation. The server is
 # built and tested explicitly (`-p mutsu-lsp`), which is what CI does, and so
 # is the browser build (`-p mutsu-wasm`, for wasm32).
-members = ["crates/mutsu-cli", "crates/mutsu-compiler", "crates/mutsu-core", "crates/mutsu-lsp", "crates/mutsu-syntax", "crates/mutsu-wasm"]
+members = ["crates/mutsu-capi", "crates/mutsu-cli", "crates/mutsu-compiler", "crates/mutsu-core", "crates/mutsu-lsp", "crates/mutsu-syntax", "crates/mutsu-wasm"]
 # The loom model of ADR-18637 is its own workspace, so loom stays out of this one.
 exclude = ["crates/loom-cell-snapshot"]
 default-members = [".", "crates/mutsu-cli", "crates/mutsu-compiler", "crates/mutsu-core", "crates/mutsu-syntax"]

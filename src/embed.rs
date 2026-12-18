@@ -420,7 +420,7 @@ impl Raku {
     fn begin_run(&mut self) {
         self.interpreter.io.clear_output();
         let _ = self.interpreter.io.take_stderr_output();
-        self.interpreter.control.reset_exit_for_next_run();
+        self.interpreter.reset_exit_for_next_run();
     }
 
     fn take_output(&mut self) -> Output {

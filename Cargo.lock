@@ -763,6 +763,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mutsu-capi"
+version = "1.0.0"
+dependencies = [
+ "mutsu",
+]
+
+[[package]]
 name = "mutsu-cli"
 version = "1.0.0"
 dependencies = [
