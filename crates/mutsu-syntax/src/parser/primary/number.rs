@@ -363,6 +363,19 @@ pub(super) fn integer_no_warn(input: &str) -> PResult<'_, Expr> {
 }
 
 fn integer_impl(input: &str, warn: bool) -> PResult<'_, Expr> {
+    // Plain ASCII digits that end the literal (`3`, `45`): no radix prefix,
+    // separator, exponent or suffix can follow, and no String is built (#22586).
+    let bytes = input.as_bytes();
+    let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+    if (1..=18).contains(&digits)
+        && (digits == 1 || bytes[0] != b'0')
+        && bytes.get(digits).is_none_or(|&b| {
+            b.is_ascii() && !b.is_ascii_alphanumeric() && !matches!(b, b'_' | b'.' | b'\\')
+        })
+        && let Ok(n) = input[..digits].parse::<i64>()
+    {
+        return Ok((&input[digits..], Expr::Literal(crate::ast::Literal::int(n))));
+    }
     check_multi_underscore(input)?;
     // Hex: 0x...
     if let Some(result) = parse_prefixed_radix(input, "0x", "0X", 16, |c| {
