@@ -964,6 +964,37 @@ pub(super) fn enrich_expected_error(
     }
 }
 
+/// rakudo's `S` (sequential) metaoperator: `S` glued to an infix (`S%%`,
+/// `S..`, `Sorelse`) is that infix, evaluated without the parallelism a
+/// junction or hyper operator could give it. mutsu never runs an infix in
+/// parallel, so the metaoperator only has to be accepted: `parse_op` reads the
+/// base operator after the `S`, and the returned length covers the `S` too.
+// Cost: O(parse_op).
+pub(in crate::parser) fn sequential_meta<T>(
+    r: &str,
+    parse_op: impl Fn(&str) -> Option<(T, usize)>,
+) -> Option<(T, usize)> {
+    let inner = r.strip_prefix('S')?;
+    if inner.starts_with(|c: char| c.is_whitespace() || c == 'S')
+        || crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(r)
+    {
+        return None;
+    }
+    parse_op(inner).map(|(op, len)| (op, len + 1))
+}
+
+/// The [`crate::ast::BinaryForm`] of a word-logical infix spelled at `r`:
+/// `Sequential` under the `S` metaoperator (`Sorelse`), whose operands are not
+/// thunks of their own when a `*` primes (`(Any Sorelse *.succ)(41)` is 42).
+// Cost: O(1).
+pub(in crate::parser) fn sequential_form(r: &str) -> crate::ast::BinaryForm {
+    if r.starts_with('S') {
+        crate::ast::BinaryForm::Sequential
+    } else {
+        crate::ast::BinaryForm::Infix
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::ComparisonOp::*;
@@ -1016,36 +1047,5 @@ mod tests {
         assert!(!crate::chain_compare::is_chain_op(&TokenKind::Ident(
             "x".to_string()
         )));
-    }
-}
-
-/// rakudo's `S` (sequential) metaoperator: `S` glued to an infix (`S%%`,
-/// `S..`, `Sorelse`) is that infix, evaluated without the parallelism a
-/// junction or hyper operator could give it. mutsu never runs an infix in
-/// parallel, so the metaoperator only has to be accepted: `parse_op` reads the
-/// base operator after the `S`, and the returned length covers the `S` too.
-// Cost: O(parse_op).
-pub(in crate::parser) fn sequential_meta<T>(
-    r: &str,
-    parse_op: impl Fn(&str) -> Option<(T, usize)>,
-) -> Option<(T, usize)> {
-    let inner = r.strip_prefix('S')?;
-    if inner.starts_with(|c: char| c.is_whitespace() || c == 'S')
-        || crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(r)
-    {
-        return None;
-    }
-    parse_op(inner).map(|(op, len)| (op, len + 1))
-}
-
-/// The [`crate::ast::BinaryForm`] of a word-logical infix spelled at `r`:
-/// `Sequential` under the `S` metaoperator (`Sorelse`), whose operands are not
-/// thunks of their own when a `*` primes (`(Any Sorelse *.succ)(41)` is 42).
-// Cost: O(1).
-pub(in crate::parser) fn sequential_form(r: &str) -> crate::ast::BinaryForm {
-    if r.starts_with('S') {
-        crate::ast::BinaryForm::Sequential
-    } else {
-        crate::ast::BinaryForm::Infix
     }
 }
