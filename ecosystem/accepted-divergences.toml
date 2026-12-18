@@ -78,6 +78,20 @@ them does (35/4 and 36/3 both occur, #22444), so only the plan and the first fai
 mutsu will not adopt a hand-off lock to win a test-side race (maintainer decision 2026-11-12, #17566)."""
 
 [[divergence]]
+dist = "Cro::ZeroMQ"
+file = "t/zeromq-xpub-xsub.t"
+shape = { verdict = "fail", ok = 0, nok = 1, plan = 1, first_failure = "XPUB/XSUB pair works" }
+issue = 22709
+reason = """the test publishes its one message the moment the PUB socket connects, while the \
+subscription still has to travel SUB -> XPUB -> (the test's own poll-loop forwarder) -> XSUB -> PUB. \
+A ZeroMQ PUB drops a message no subscription matches yet, so the test passes only when the PUB side \
+happens to send after that hop. rakudo usually wins the race because its first NativeCall calls are \
+slow, and still loses it (1 of 9 local runs, and a flaky record on the rea sweep); mutsu reaches the \
+send sooner and loses it every time. The forwarding itself works on mutsu: re-emitting the message \
+every 0.1 s, or a `sleep 0.2` before the send, passes 3/3. A test-side race, not emulated (standing \
+maintainer rule 2026-12-13: do not bend mutsu to a module's own bug, #22709)."""
+
+[[divergence]]
 dist = "Datastar::SDK"
 file = "t/02-signals.rakutest"
 shape = { verdict = "fail", ok = 18, nok = 1, plan = 19, first_failure = "rejects an invalid Unicode scalar during serialization" }
