@@ -219,9 +219,7 @@ pub(crate) fn is_boot_collection_invocant(target: &Value) -> bool {
         || (target.is_package_value() && boot_type_object_name(target).is_some())
         // Tag-probed: `view()` of a lazy Match (never a boot object) would
         // materialize it.
-        || (!target.is_lazy_match_value()
-            && matches!(target.view(), ValueView::Instance { class_name, .. }
-                if is_boot_object_class_sym(class_name)))
+        || target.plain_instance_class().is_some_and(is_boot_object_class_sym)
 }
 
 

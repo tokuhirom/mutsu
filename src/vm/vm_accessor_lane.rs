@@ -216,9 +216,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         method_sym: crate::symbol::Symbol,
         target: &Value,
     ) -> Option<(u32, u32)> {
-        let ValueView::Instance { attributes, .. } = target.view() else {
-            return None;
-        };
+        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
         let layout_id = attributes.as_map().layout()?.id();
         let entry = *self.accessor_lane.get(&(layout_id, method_sym))?;
         Some((layout_id, entry))
