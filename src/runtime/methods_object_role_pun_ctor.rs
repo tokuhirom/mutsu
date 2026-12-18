@@ -17,7 +17,7 @@ impl Interpreter {
     /// ([`Self::role_bindings_native_ok`]).
     // Cost: O(b + a), b = role bindings, a = the class's attributes.
     pub(crate) fn role_pun_native_constructible(&self, cn: &str) -> bool {
-        let registry = self.registry();
+        let registry = self.types.registry();
         registry.class_role_param_bindings.contains_key(cn)
             && registry
                 .classes
@@ -67,7 +67,7 @@ impl Interpreter {
         cn: &str,
         mut constraints: HashMap<String, String>,
     ) -> HashMap<String, String> {
-        let registry = self.registry();
+        let registry = self.types.registry();
         let Some(bindings) = registry.class_role_param_bindings.get(cn) else {
             return constraints;
         };

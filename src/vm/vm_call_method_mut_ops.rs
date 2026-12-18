@@ -253,7 +253,7 @@ impl Interpreter {
         let instance_front_missed = match front {
             super::vm_instance_method_front::InstanceFront::Done(result) => {
                 // The bookkeeping this function's own exit does.
-                self.set_pending_call_arg_sources(None);
+                self.dispatch.set_pending_call_arg_sources(None);
                 self.dispatch.call_arg_source_slots.clear();
                 self.caches.ctor_lane_candidate = None;
                 return result;
@@ -346,7 +346,7 @@ impl Interpreter {
         // leftover names against stale env keys (S32-hash/multislice-6e.t:
         // `-> \k, \v { Pair.new(k,v) }` repeated the first chunk). Clear on
         // every exit, mirroring the CallFunc/CallOnCodeVar set-then-clear pair.
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
         // The constructor-lane candidate is scoped to this dispatch too: one a
         // probe claimed must not be installed by a later, unrelated arrival at
@@ -551,7 +551,7 @@ impl Interpreter {
             && !quoted
             && arg_sources_idx.is_none()
             && !self.accessor_ref().get()
-            && !self.registry().method_name_ever_wrapped(name.raw)
+            && !self.types.registry().method_name_ever_wrapped(name.raw)
             && !Self::scalar_early_lane_skips(name.raw)
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && let Some(target) = self.stack.last()
@@ -570,7 +570,7 @@ impl Interpreter {
                 // The bookkeeping the full path's argument decode performs for
                 // a call without argument sources.
                 self.dispatch.call_arg_source_slots.clear();
-                self.set_pending_call_arg_sources(None);
+                self.dispatch.set_pending_call_arg_sources(None);
                 self.stack.pop();
                 self.stack.push(result?);
                 return Ok(());
@@ -587,7 +587,7 @@ impl Interpreter {
             && let Some(result) = self.try_array_count_lane(name.raw, name.sym)
         {
             self.dispatch.call_arg_source_slots.clear();
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
             self.stack.pop();
             self.stack.push(result?);
             return Ok(());
@@ -600,7 +600,7 @@ impl Interpreter {
             && let Some(result) = self.try_mop_reflection_lane(name.raw)
         {
             self.dispatch.call_arg_source_slots.clear();
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
             self.stack.pop();
             self.stack.push(result?);
             return Ok(());
@@ -704,7 +704,8 @@ impl Interpreter {
         let args = Self::hllize_call_args(args);
         // The callee reads the same names this op keeps using below: share
         // one allocation rather than cloning the vector and every name in it.
-        self.set_pending_call_arg_sources_shared(arg_sources.clone());
+        self.dispatch
+            .set_pending_call_arg_sources_shared(arg_sources.clone());
         // Elements appended to a NATIVE integer array store through the native
         // slot, so each one wraps to the element width exactly as an assignment
         // does (`my uint8 @e; @e.push(1, 300, 2)` stores 1, 44, 2). Done here,
@@ -724,7 +725,10 @@ impl Interpreter {
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in CallMethodMut target".to_string())
         })?;
-        let target = self.mixin_lazy_inner(&target, method).unwrap_or(target);
+        let target = self
+            .types
+            .mixin_lazy_inner(&target, method)
+            .unwrap_or(target);
         self.prepare_attribute_set_value_arg(code, &target, method_sym, &mut args);
         // A plain gather argument of a built-in method is read the way
         // Rakudo's method reads it (ADR-11678 §8.3).
@@ -766,7 +770,7 @@ impl Interpreter {
             let found = found?;
             let armed = self.arm_raw_invocant_for_found_method(code, target_name, &target, &found);
             let result = self.invoke_user_found_method(found, &target, &args);
-            self.disarm_raw_invocant_arrival(armed);
+            self.dispatch.disarm_raw_invocant_arrival(armed);
             self.stack.push(result?);
             return Ok(());
         }
@@ -788,7 +792,7 @@ impl Interpreter {
         // call runs it (`vm_call_method_ops`): a class method on the type
         // object (`DateTime.now`, #13626) reaches the native path otherwise.
         if matches!(modifier, None | Some("?"))
-            && self.has_any_wrap_chains()
+            && self.types.has_any_wrap_chains()
             && let Some(result) = self.try_builtin_value_method_wrap(&target, method_sym, &args)
         {
             self.stack.push(result?);
@@ -1106,7 +1110,7 @@ impl Interpreter {
         let proto_armed = self.proto_method_declared_for(&target, method)
             && self.arm_raw_invocant_arrival(code, target_name, &target, method_sym, &args);
         let proto_result = self.try_proto_method_body(&target, method, &args);
-        self.disarm_raw_invocant_arrival(proto_armed);
+        self.dispatch.disarm_raw_invocant_arrival(proto_armed);
         if let Some(result) = proto_result {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "proto");
             let v = result?;
@@ -1471,6 +1475,7 @@ impl Interpreter {
                         && !self.has_user_method(cn, method)
                         && attributes.contains_key(crate::symbol::wk::array_storage())
                         && self
+                            .types
                             .mro_readonly(cn)
                             .iter()
                             .any(|n| Self::is_positional_base(n))
@@ -1513,8 +1518,9 @@ impl Interpreter {
                             self.stack.push(produced);
                             return Ok(());
                         }
-                        if let Some(list_source) =
-                            self.positional_subclass_list_source(cn, &storage, method)
+                        if let Some(list_source) = self
+                            .types
+                            .positional_subclass_list_source(cn, &storage, method)
                             && let Some(result) =
                                 self.try_native_method(&list_source, method_sym, &args)
                         {

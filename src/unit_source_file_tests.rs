@@ -136,7 +136,7 @@ fn a_script_a_module_and_an_eval_each_name_their_own_unit() {
     // names a file, and the two units are told apart.
     let mut seen_module = false;
     let mut seen_script = false;
-    for def in interp.routines().functions.values_all() {
+    for def in interp.types.routines().functions.values_all() {
         let Some(compiled) = def.compiled_fn() else {
             continue;
         };

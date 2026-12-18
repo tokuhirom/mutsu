@@ -6,7 +6,7 @@ impl Interpreter {
     /// A named call argument's live cell, if its binding has one.
     // Cost: O(1) map and slot probes.
     pub(super) fn call_site_source_cell(&self, index: usize) -> Option<&Value> {
-        let name = self.pending_call_arg_sources()?.get(index)?.as_deref()?;
+        let name = self.dispatch.pending_call_arg_sources()?.get(index)?.as_deref()?;
         let slot = self
             .dispatch.call_arg_source_slots
             .get(&crate::symbol::Symbol::intern(name));
@@ -19,7 +19,7 @@ impl Interpreter {
     /// container, or `None` when the call site did not name two variables.
     // Cost: O(c), c = length of the `:=` alias chains of the two names.
     pub(super) fn call_site_containers_identical(&self, args: &[Value]) -> Option<bool> {
-        let sources = self.pending_call_arg_sources()?;
+        let sources = self.dispatch.pending_call_arg_sources()?;
         if let (Some(left), Some(right)) =
             (self.call_site_source_cell(0), self.call_site_source_cell(1))
             && crate::value::identity::container_identity_identical(left, right)

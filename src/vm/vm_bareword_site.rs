@@ -75,7 +75,7 @@ impl Interpreter {
         if self.push_bare_word_memo_hit(code, name_idx) {
             return Ok(());
         }
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let sites = code.constants.len();
         let idx = name_idx as usize;
         // A call-chain term (`callsame`, `nextcallee`, ...) this site saw
@@ -189,7 +189,7 @@ impl Interpreter {
                         && (unit_lexical
                             || self.env_binds_name_to(name_sym, sym)
                             || chunk_declares_no_types(code)
-                            || self.is_unit_lexical_type_of(code, name_sym, sym))))
+                            || self.module.is_unit_lexical_type_of(code, name_sym, sym))))
                     && bareword_memoizable(name)
                     && self.env_leaves_type_name_as(name_sym, sym)
                     && self.smiley_base_unbound(name_sym)
@@ -319,22 +319,6 @@ impl Interpreter {
         };
         self.stack.push(value);
         true
-    }
-
-    /// A bare word that resolved to nothing but its own name, read by a loaded
-    /// module's code, is the `my` class / role that module's compunit declared,
-    /// when it has one: the load may have bound it in a tier the code's static
-    /// link skips (a `use` under an `EVAL`'s import region, #17129).
-    // Cost: O(1).
-    /// Returns whether it replaced the answer.
-    /// Whether `storage` is the unit-level lexical (`my`) type `code`'s own
-    /// compunit declared under the spelling `name` -- the answer the bareword
-    /// chain gives for it everywhere in that unit, whichever branch of the
-    /// chain produced it.
-    // Cost: O(1), one hash probe.
-    fn is_unit_lexical_type_of(&self, code: &CompiledCode, name: Symbol, storage: Symbol) -> bool {
-        code.source_file
-            .is_some_and(|unit| self.module.unit_lexical_type(unit, name) == Some(storage))
     }
 
     /// `Enums::Status` in a module routine where `Enums` is the module's own
@@ -482,7 +466,7 @@ impl Interpreter {
         }
         self.env_binds_name_to(name, sym)
             || chunk_declares_no_types(code)
-            || self.is_unit_lexical_type_of(code, name, sym)
+            || self.module.is_unit_lexical_type_of(code, name, sym)
     }
 
     /// Whether `env` binds the bareword `name` to the type object a type
@@ -516,7 +500,7 @@ impl Interpreter {
             let qualified =
                 crate::qualified::qualified_text(pkg.split("::&").next().unwrap_or(&pkg), name);
             self.resolve_lexical_type_key(qualified.as_str())
-                .filter(|key| self.has_role(key))
+                .filter(|key| self.types.has_role(key))
         })
     }
 
@@ -528,14 +512,18 @@ impl Interpreter {
     pub(crate) fn mixin_role_sym(&self, name: Symbol) -> Option<Symbol> {
         let spelled = name.resolve();
         match self.resolve_bare_type_name(&spelled) {
-            Some(resolved) => self.has_role(&resolved).then(|| Symbol::intern(&resolved)),
-            None if self.has_role(&spelled) => Some(name),
+            Some(resolved) => self
+                .types
+                .has_role(&resolved)
+                .then(|| Symbol::intern(&resolved)),
+            None if self.types.has_role(&spelled) => Some(name),
             // A module-level `my role R` called from one of the module's own
             // subs is not bound in the sub's `env`; only its mangled storage
             // key (`R\u{0}<decl-id>`) says it exists.
             None => self
+                .types
                 .unique_lexical_type_key(&spelled)
-                .filter(|key| self.has_role(key))
+                .filter(|key| self.types.has_role(key))
                 .or_else(|| self.package_lexical_role_key(&spelled))
                 .map(|key| Symbol::intern(&key)),
         }
@@ -610,5 +598,23 @@ fn same_memo_value(a: &Value, b: &Value) -> bool {
             },
         ) => t1 == t2 && k1 == k2,
         _ => false,
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// A bare word that resolved to nothing but its own name, read by a loaded
+    /// module's code, is the `my` class / role that module's compunit declared,
+    /// when it has one: the load may have bound it in a tier the code's static
+    /// link skips (a `use` under an `EVAL`'s import region, #17129).
+    // Cost: O(1).
+    /// Returns whether it replaced the answer.
+    /// Whether `storage` is the unit-level lexical (`my`) type `code`'s own
+    /// compunit declared under the spelling `name` -- the answer the bareword
+    /// chain gives for it everywhere in that unit, whichever branch of the
+    /// chain produced it.
+    // Cost: O(1), one hash probe.
+    fn is_unit_lexical_type_of(&self, code: &CompiledCode, name: Symbol, storage: Symbol) -> bool {
+        code.source_file
+            .is_some_and(|unit| self.unit_lexical_type(unit, name) == Some(storage))
     }
 }

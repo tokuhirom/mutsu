@@ -143,7 +143,7 @@ impl Interpreter {
         }
         let saved = std::mem::replace(&mut *ours, Arc::clone(&theirs));
         drop(ours);
-        let before = self.registry_write_generation();
+        let before = self.types.registry_write_generation();
         let assigned = self.types.swap_generations.assigned(&theirs, before);
         drop(theirs);
         // The base-name key index (`fn_keys_by_base`) describes the functions
@@ -152,7 +152,7 @@ impl Interpreter {
         // (an inner `sub` the caller's map lacks reads as unregistered, or one
         // it has as registered). Set the caller's index aside and start an
         // empty one over the installed map.
-        let keys_index = self.take_fn_keys_index();
+        let keys_index = self.dispatch.take_fn_keys_index();
         self.set_routine_generation(assigned);
         Some(SavedRoutineTables {
             tables: saved,
@@ -170,11 +170,11 @@ impl Interpreter {
             .routines
             .write()
             .unwrap_or_else(|e| e.into_inner()) = saved.tables;
-        self.restore_fn_keys_index(saved.keys_index);
+        self.dispatch.restore_fn_keys_index(saved.keys_index);
         // Nothing was written during the call (the generation is still the one
         // the swap assigned, and no other thread published a registry write):
         // the content before the call is back, and so is its generation.
-        let generation = if self.registry_write_generation() == saved.assigned {
+        let generation = if self.types.registry_write_generation() == saved.assigned {
             saved.before
         } else {
             crate::runtime::registry_gen::next_generation()

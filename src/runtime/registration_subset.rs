@@ -61,7 +61,7 @@ impl Interpreter {
         let shadows_package_subset = is_my
             && decl_id != 0
             && self
-                .registry()
+                .types.registry()
                 .subsets
                 .get(name)
                 .is_some_and(|existing| !existing.lexical);
@@ -91,7 +91,7 @@ impl Interpreter {
         // role body `::?CLASS` is the composing class, which is not known
         // here, so it is left as written.
         let base = if matches!(base, "?CLASS" | "::?CLASS")
-            && !self.registry().roles.contains_key(pkg.as_str())
+            && !self.types.registry().roles.contains_key(pkg.as_str())
             && !crate::qualified::is_global_package(crate::qualified::known_symbol(&pkg))
         {
             pkg.as_str()
@@ -135,7 +135,7 @@ impl Interpreter {
                 .as_str()
                 .to_string();
             self.types.subset_predicate_cache.remove(&qualified);
-            self.registry_mut()
+            self.types.registry_mut()
                 .subsets
                 .insert(qualified.clone(), def.clone());
             if !self.qualified_identity_binding_is_redundant(&qualified, &qualified) {
@@ -180,7 +180,7 @@ impl Interpreter {
             };
             let storage = format!("{qualified}\u{0}{decl_id}");
             self.types.subset_predicate_cache.remove(&storage);
-            self.registry_mut()
+            self.types.registry_mut()
                 .subsets
                 .insert(storage.clone(), def.clone());
             self.types.mark_my_scoped_package_item(storage.clone());
@@ -241,10 +241,10 @@ impl Interpreter {
             // declaration's, as the routine-local record below expects
             // (`hide_dynamic_callers_local_subs`, #16099).
             if !shadows_package_subset {
-                self.registry_mut().subsets.insert(name.to_string(), def);
+                self.types.registry_mut().subsets.insert(name.to_string(), def);
             }
         } else {
-            self.registry_mut().subsets.insert(name.to_string(), def);
+            self.types.registry_mut().subsets.insert(name.to_string(), def);
         }
         if crate::runtime::types::is_core_scalar_check_name(name) {
             self.types.core_scalar_name_subset = true;
@@ -257,6 +257,9 @@ impl Interpreter {
         canonical
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Whether `name` is an `our`-scoped subset by that exact spelling: a
     /// package symbol visible to `::('name')` wherever the program runs,
     /// whichever routine or thread declared it (ADR-17216). A `my subset`

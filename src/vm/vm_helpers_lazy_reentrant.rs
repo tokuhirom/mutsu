@@ -23,7 +23,9 @@ impl Interpreter {
                 .running_collector = collector;
         }
     }
+}
 
+impl crate::runtime::async_state::AsyncState {
     /// When `list`'s gather body is running further up the call stack, the
     /// first `needed` elements it has taken so far. `None` when the body is
     /// not running (the ordinary pull path applies).
@@ -43,7 +45,7 @@ impl Interpreter {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .running_collector?;
-        let taken = self.async_state.gather_items_at(depth)?;
+        let taken = self.gather_items_at(depth)?;
         if needed <= taken.len() {
             return Some(Ok(taken[..needed].to_vec()));
         }

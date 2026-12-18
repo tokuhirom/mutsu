@@ -321,8 +321,8 @@ impl Interpreter {
         // An object reblessed on another thread may carry a mixin type this
         // thread has not composed yet (#11456).
         self.adopt_published_mixin(class_name);
-        let role_bindings = self.registry().get_role_param_bindings(class_name);
-        let mro_full = self.class_mro(class_name);
+        let role_bindings = self.types.registry().get_role_param_bindings(class_name);
+        let mro_full = self.types.class_mro(class_name);
         let truncate_at: Option<usize> =
             boundary_owner.and_then(|owner| mro_full.iter().position(|s| *s == owner));
         let mro: &[Symbol] = match truncate_at {
@@ -346,7 +346,7 @@ impl Interpreter {
         // candidate; the memo lists them so the walk is O(candidate levels),
         // not O(MRO depth) with a registry probe per level.
         let levels = self.method_candidate_levels(class_name, method_name);
-        let augment_cutoff = self.registry().augment_cutoff(mro, method_name);
+        let augment_cutoff = self.types.registry().augment_cutoff(mro, method_name);
         // A more-derived level declared `multi` candidates: its implicit proto
         // dispatches over multis only, so an ancestor's `only` method is
         // skipped rather than a further candidate, while an ancestor's multis
@@ -370,12 +370,12 @@ impl Interpreter {
             // source; ordinary composed roles keep their flattened class rows
             // and remain on the canonical path.
             let overloads = if cn.as_str() == class_name
-                && !self.registry().classes.contains_key(cn.as_str())
+                && !self.types.registry().classes.contains_key(cn.as_str())
             {
-                self.registry()
+                self.types.registry()
                     .get_method_overloads_with_role_fallback(cn.as_str(), method_name)
             } else {
-                self.registry()
+                self.types.registry()
                     .get_method_overloads(cn.as_str(), method_name)
             };
             if let Some(overloads) = overloads {
@@ -536,36 +536,6 @@ impl Interpreter {
         s.split('(').next().unwrap_or(s)
     }
 
-    /// Count the visible (non-private, non-ancestor-submethod) overloads of
-    /// `method_name` across `class_name`'s MRO — the same visibility filter as
-    /// `resolve_all_methods_with_owner`, but without cloning any overload Vec
-    /// or running signature matching, and with an early-out at 2. Used to skip
-    /// the remaining-candidates pass entirely for single-candidate submethod
-    /// dispatch (BUILD/TWEAK on every construction).
-    pub(crate) fn count_visible_method_candidates(
-        &mut self,
-        class_name: &str,
-        method_name: &str,
-    ) -> usize {
-        let mro = self.class_mro(class_name);
-        let registry = self.registry();
-        let mut count = 0usize;
-        for cn in mro.iter() {
-            let is_ancestor = cn.as_str() != class_name;
-            let overloads =
-                registry.get_method_overloads_with_role_fallback(cn.as_str(), method_name);
-            if let Some(ovs) = overloads {
-                count += ovs
-                    .iter()
-                    .filter(|d| !(d.is_private || (d.is_my && is_ancestor)))
-                    .count();
-                if count > 1 {
-                    return count;
-                }
-            }
-        }
-        count
-    }
 
     pub(crate) fn resolve_all_methods_with_owner(
         &mut self,
@@ -573,8 +543,8 @@ impl Interpreter {
         method_name: &str,
         arg_values: &[Value],
     ) -> Result<Vec<(Symbol, MethodDef)>, RuntimeError> {
-        let role_bindings = self.registry().get_role_param_bindings(class_name);
-        let mro = self.class_mro(class_name);
+        let role_bindings = self.types.registry().get_role_param_bindings(class_name);
+        let mro = self.types.class_mro(class_name);
         let mut matches = Vec::new();
         for cn in mro.iter() {
             // An MRO entry may be a regular class or a punned role used as a
@@ -583,7 +553,7 @@ impl Interpreter {
             // Single guard for both the class and role method tables; clone the
             // matched overload Vec out so the guard drops before re-entry below.
             let overloads = self
-                .registry()
+                .types.registry()
                 .get_method_overloads_with_role_fallback(cn.as_str(), method_name);
             if let Some(overloads) = overloads {
                 let is_ancestor = cn.as_str() != class_name;
@@ -649,7 +619,7 @@ impl Interpreter {
             .iter()
             .filter_map(|(_, def)| def.role_origin.as_deref())
             .collect();
-        let registry = self.registry();
+        let registry = self.types.registry();
         let owner_is_unpunned_role = |owner: &str| {
             registry.roles.contains_key(owner) && !registry.classes.contains_key(owner)
         };
@@ -700,12 +670,12 @@ impl Interpreter {
         method_name: &str,
         arg_values: &[Value],
     ) -> Result<(Vec<(Symbol, MethodDef)>, bool), RuntimeError> {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let mut defining_levels: Vec<Symbol> = Vec::new();
         for cn in mro.iter() {
             let is_ancestor = cn.as_str() != class_name;
             if let Some(overloads) = self
-                .registry()
+                .types.registry()
                 .get_method_overloads(cn.as_str(), method_name)
             {
                 let has_visible = overloads
@@ -720,7 +690,7 @@ impl Interpreter {
             return Ok((Vec::new(), false));
         }
         let any_multi = defining_levels.iter().any(|cn| {
-            self.registry()
+            self.types.registry()
                 .get_method_overloads(cn.as_str(), method_name)
                 .is_some_and(|ovs| ovs.iter().any(|d| d.is_multi))
         });
@@ -749,5 +719,38 @@ impl Interpreter {
         }
         self.drop_flattened_role_duplicates(&mut matches);
         Ok((matches, any_failed))
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Count the visible (non-private, non-ancestor-submethod) overloads of
+    /// `method_name` across `class_name`'s MRO — the same visibility filter as
+    /// `resolve_all_methods_with_owner`, but without cloning any overload Vec
+    /// or running signature matching, and with an early-out at 2. Used to skip
+    /// the remaining-candidates pass entirely for single-candidate submethod
+    /// dispatch (BUILD/TWEAK on every construction).
+    pub(crate) fn count_visible_method_candidates(
+        &mut self,
+        class_name: &str,
+        method_name: &str,
+    ) -> usize {
+        let mro = self.class_mro(class_name);
+        let registry = self.registry();
+        let mut count = 0usize;
+        for cn in mro.iter() {
+            let is_ancestor = cn.as_str() != class_name;
+            let overloads =
+                registry.get_method_overloads_with_role_fallback(cn.as_str(), method_name);
+            if let Some(ovs) = overloads {
+                count += ovs
+                    .iter()
+                    .filter(|d| !(d.is_private || (d.is_my && is_ancestor)))
+                    .count();
+                if count > 1 {
+                    return count;
+                }
+            }
+        }
+        count
     }
 }

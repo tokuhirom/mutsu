@@ -2,31 +2,6 @@ use crate::value::LiteralValueExt;
 use super::*;
 use crate::meta_ns::MetaNs;
 impl Interpreter {
-    /// Whether the role attribute backing a mixin override key
-    /// (`__mutsu_attr__{method}`) is declared `is rw`. Scans the mixin's
-    /// `__mutsu_role__*` entries for a role that declares the attribute; an
-    /// ad-hoc mixin with no declaring role stays writable (matching the
-    /// lenient ad-hoc branch of the Instance mixin path).
-    fn mixin_attr_is_rw(&self, mixins: &crate::value::MixinOverrides, method: &str) -> bool {
-        let mut found_attr = false;
-        for role_name in mixins
-            .keys()
-            .filter_map(|k| k.strip_prefix("__mutsu_role__"))
-        {
-            let base = role_name.split('[').next().unwrap_or(role_name);
-            for candidate in [role_name, base] {
-                for attr in self.collect_role_attributes_for_class(candidate) {
-                    if attr.name == method && attr.is_public {
-                        if attr.is_rw || attr.sigil == '@' || attr.sigil == '%' {
-                            return true;
-                        }
-                        found_attr = true;
-                    }
-                }
-            }
-        }
-        !found_attr
-    }
 
     /// An `is rw` lvalue call (`$obj.method = value`) found no matching
     /// method overload, no attribute accessor, and no native method for
@@ -42,26 +17,13 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> RuntimeError {
-        if self.class_has_user_method(class_name, method) {
+        if self.types.class_has_user_method(class_name, method) {
             self.user_method_no_match(target, class_name, method, args)
         } else {
             super::methods_signature_errors::make_method_not_found_error(method, class_name, false)
         }
     }
 
-    fn mixin_has_public_attr(&self, mixins: &crate::value::MixinOverrides, method: &str) -> bool {
-        mixins
-            .keys()
-            .filter_map(|key| key.strip_prefix("__mutsu_role__"))
-            .any(|role_name| {
-                let base = role_name.split('[').next().unwrap_or(role_name);
-                [role_name, base].iter().any(|candidate| {
-                    self.collect_role_attributes_for_class(candidate)
-                        .iter()
-                        .any(|attr| attr.name == method && attr.is_public)
-                })
-            })
-    }
 
     /// Write `value` into element `idx` of the array `target` for an
     /// rw-method lvalue (`@a.head = v`, `@a.tail ~= 'x'`, `@a.first(…) = v`).
@@ -136,7 +98,7 @@ impl Interpreter {
         // `__mutsu_deep_readonly::<name>` env probe — see `ReadonlyKind`'s
         // doc comment.
         if let Some(var_name) = target_var
-            && self.readonly_kind(var_name) == Some(crate::ast::ReadonlyKind::ImmutableDeep)
+            && self.lexicals.readonly_kind(var_name) == Some(crate::ast::ReadonlyKind::ImmutableDeep)
         {
             let repr = value.to_string_value();
             return Err(RuntimeError::assignment_ro_typename(
@@ -276,7 +238,7 @@ impl Interpreter {
             if matches!(inner.view(), ValueView::Hash(_) | ValueView::Nil)
                 || matches!(inner.view(), ValueView::Package(n) if matches!(n.resolve().as_str(), "Any" | "Mu"))
             {
-                let old_meta = self.container_type_metadata(inner);
+                let old_meta = self.types.container_type_metadata(inner);
                 // Enforce the declared element type, so
                 // `my Str %a; %a.AT-KEY("K") = 1` raises X::TypeCheck::Assignment
                 // just like `%a<K> = 1` does.
@@ -410,10 +372,10 @@ impl Interpreter {
                 _ => None,
             };
             if let Some(cn) = class_name_for_lookup
-                && self.has_class_level_attr(&cn, method)
+                && self.types.has_class_level_attr(&cn, method)
             {
                 let stored = self.class_scoped_attr_store_value(&cn, method, value)?;
-                self.set_class_level_attr(&cn, method, stored.clone());
+                self.types.set_class_level_attr(&cn, method, stored.clone());
                 return Ok(stored);
             }
         }
@@ -539,7 +501,7 @@ impl Interpreter {
                         assigned_value = def;
                     }
                     let cn = class_name;
-                    self.store_qualified_attr(
+                    self.types.store_qualified_attr(
                         &mut updated,
                         &cn.resolve(),
                         qualifier,
@@ -574,7 +536,7 @@ impl Interpreter {
                 }
             } else {
                 // No explicit method found — try auto-accessor for public `is rw` attributes
-                let class_attrs = self.collect_class_attributes(qualifier);
+                let class_attrs = self.types.collect_class_attributes(qualifier);
                 let mut found_rw = false;
                 let mut found_sigil = '$';
                 for attr in &class_attrs {
@@ -621,7 +583,7 @@ impl Interpreter {
                         assigned_value = def;
                     }
                     let cn = class_name;
-                    self.store_qualified_attr(
+                    self.types.store_qualified_attr(
                         &mut updated,
                         &cn.resolve(),
                         qualifier,
@@ -695,7 +657,7 @@ impl Interpreter {
             if let ValueView::Mixin(minner, mixins) = inner.view() {
                 let mixin_attr_key = MetaNs::Attr.owned_key_for_str(method);
                 if mixins.contains_key(&mixin_attr_key) {
-                    if !self.mixin_attr_is_rw(mixins, method) {
+                    if !self.types.mixin_attr_is_rw(mixins, method) {
                         return Err(RuntimeError::new(format!(
                             "X::Assignment::RO: method '{}' is not rw",
                             method
@@ -738,8 +700,8 @@ impl Interpreter {
         // the mixin attribute entry directly.
         if let ValueView::Mixin(inner, mixins) = target.view() {
             let mixin_attr_key = MetaNs::Attr.owned_key_for_str(method);
-            if mixins.contains_key(&mixin_attr_key) && self.mixin_has_public_attr(mixins, method) {
-                if !self.mixin_attr_is_rw(mixins, method) {
+            if mixins.contains_key(&mixin_attr_key) && self.types.mixin_has_public_attr(mixins, method) {
+                if !self.types.mixin_attr_is_rw(mixins, method) {
                     return Err(RuntimeError::new(format!(
                         "X::Assignment::RO: method '{}' is not rw",
                         method
@@ -847,7 +809,7 @@ impl Interpreter {
                 let saved_sources = self.dispatch.take_pending_call_arg_sources();
                 let result =
                     self.call_method_with_values(target.clone(), method, method_args.clone());
-                self.set_pending_call_arg_sources(saved_sources);
+                self.dispatch.set_pending_call_arg_sources(saved_sources);
                 self.in_lvalue_assignment = was_lvalue;
                 let result = result?;
                 // An `is rw` accessor on a type object hands back a Proxy
@@ -872,7 +834,7 @@ impl Interpreter {
                 self.in_lvalue_assignment = true;
                 let saved_sources = self.dispatch.take_pending_call_arg_sources();
                 let result = self.call_method_with_values(target.clone(), method, method_args);
-                self.set_pending_call_arg_sources(saved_sources);
+                self.dispatch.set_pending_call_arg_sources(saved_sources);
                 self.in_lvalue_assignment = was_lvalue;
                 let result = result?;
                 if let Some(assigned) = self.assign_lvalue_container(&result, value.clone()) {
@@ -926,7 +888,7 @@ impl Interpreter {
                 self.in_lvalue_assignment = true;
                 let saved_sources = self.dispatch.take_pending_call_arg_sources();
                 let result = self.call_method_with_values(target.clone(), method, method_args);
-                self.set_pending_call_arg_sources(saved_sources);
+                self.dispatch.set_pending_call_arg_sources(saved_sources);
                 self.in_lvalue_assignment = was_lvalue;
                 let result = result?;
                 if let Some(assigned) = self.assign_lvalue_container(&result, value.clone()) {
@@ -966,7 +928,7 @@ impl Interpreter {
                 .resolve_method(&class_name.resolve(), method, &method_args, &target)?
                 .is_none()
             && !self
-                .collect_class_attributes(&class_name.resolve())
+                .types.collect_class_attributes(&class_name.resolve())
                 .iter()
                 .any(|attr| attr.name == method && attr.is_public)
             && let Some((attr_key, delegate)) =
@@ -1008,7 +970,7 @@ impl Interpreter {
                 .resolve_method(&class_name.resolve(), method, &method_args, &target)?
                 .is_none()
             && !self
-                .collect_class_attributes(&class_name.resolve())
+                .types.collect_class_attributes(&class_name.resolve())
                 .iter()
                 .any(|attr| attr.name == method && attr.is_public)
             && let Some(fallback) = self.resolve_method(
@@ -1028,7 +990,7 @@ impl Interpreter {
                 "FALLBACK",
                 vec![Value::str(method.to_string())],
             );
-            self.set_pending_call_arg_sources(saved_sources);
+            self.dispatch.set_pending_call_arg_sources(saved_sources);
             self.in_lvalue_assignment = was_lvalue;
             return self.assign_through_rw_result(result?, value);
         }
@@ -1043,7 +1005,7 @@ impl Interpreter {
             // attribute definition of the MRO: `$obj.attr = v` on an `is rw`
             // accessor paid ~15k instructions for that clone and its drop
             // (Timezones::ZoneInfo's `$tmp.year = ...`, #15079).
-            let public_attr = self.find_public_class_attribute(&class_name.resolve(), method);
+            let public_attr = self.types.find_public_class_attribute(&class_name.resolve(), method);
             let mut found_public_rw = false;
             let mut attr_sigil = '$';
             if let Some(attr) = public_attr {
@@ -1085,7 +1047,7 @@ impl Interpreter {
                                 let type_name = match held.view() {
                                     ValueView::Package(sym) => sym.resolve(),
                                     _ => self
-                                        .collect_class_attributes(&class_name.resolve())
+                                        .types.collect_class_attributes(&class_name.resolve())
                                         .into_iter()
                                         .find(|a| a.name == method && a.is_public)
                                         .and_then(|a| a.type_constraint)
@@ -1303,7 +1265,7 @@ impl Interpreter {
                     // preserves destination metadata, so tagging only the incoming
                     // value would lose the declaration when the destination is
                     // still plain (`has CSV::Field @.fields` is one example).
-                    let existing = if !self.has_container_type_metadata(&existing)
+                    let existing = if !self.types.has_container_type_metadata(&existing)
                         && let Some(tc) =
                             self.get_attr_type_constraint(&class_name.resolve(), method)
                         && !matches!(tc.as_str(), "Mu" | "Any")
@@ -1531,7 +1493,7 @@ impl Interpreter {
             // reads it through a differently-sigiled alias.
             let resolved_sigil = if attr_sigil == '%'
                 || self
-                    .collect_class_attributes(&class_name.resolve())
+                    .types.collect_class_attributes(&class_name.resolve())
                     .iter()
                     .any(|attr| attr.name == attr_name && attr.sigil == '%')
             {
@@ -1730,7 +1692,7 @@ impl Interpreter {
         // half of the same lvalue return, which already does this.
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let method_result = self.call_method_with_values(target.clone(), method, method_args);
-        self.set_pending_call_arg_sources(saved_sources);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         let method_result = method_result?;
         if matches!(method_result.view(), ValueView::Proxy { .. }) {
@@ -1902,5 +1864,47 @@ impl Interpreter {
                         .any(Self::stmt_contains_return_rw_call)
             });
         !Self::method_is_rw_capable(method_def) && !returns_rw_attr
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether the role attribute backing a mixin override key
+    /// (`__mutsu_attr__{method}`) is declared `is rw`. Scans the mixin's
+    /// `__mutsu_role__*` entries for a role that declares the attribute; an
+    /// ad-hoc mixin with no declaring role stays writable (matching the
+    /// lenient ad-hoc branch of the Instance mixin path).
+    fn mixin_attr_is_rw(&self, mixins: &crate::value::MixinOverrides, method: &str) -> bool {
+        let mut found_attr = false;
+        for role_name in mixins
+            .keys()
+            .filter_map(|k| k.strip_prefix("__mutsu_role__"))
+        {
+            let base = role_name.split('[').next().unwrap_or(role_name);
+            for candidate in [role_name, base] {
+                for attr in self.collect_role_attributes_for_class(candidate) {
+                    if attr.name == method && attr.is_public {
+                        if attr.is_rw || attr.sigil == '@' || attr.sigil == '%' {
+                            return true;
+                        }
+                        found_attr = true;
+                    }
+                }
+            }
+        }
+        !found_attr
+    }
+
+    fn mixin_has_public_attr(&self, mixins: &crate::value::MixinOverrides, method: &str) -> bool {
+        mixins
+            .keys()
+            .filter_map(|key| key.strip_prefix("__mutsu_role__"))
+            .any(|role_name| {
+                let base = role_name.split('[').next().unwrap_or(role_name);
+                [role_name, base].iter().any(|candidate| {
+                    self.collect_role_attributes_for_class(candidate)
+                        .iter()
+                        .any(|attr| attr.name == method && attr.is_public)
+                })
+            })
     }
 }

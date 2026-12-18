@@ -121,13 +121,6 @@ impl Interpreter {
             .map(|v| v.deref_container())
     }
 
-    pub(super) fn restore_topic_readonly(&mut self, saved: Option<crate::ast::ReadonlyKind>) {
-        match saved {
-            Some(kind) => self.mark_readonly_sym_with(crate::symbol::wk::topic(), kind),
-            None => self.unmark_readonly_sym(crate::symbol::wk::topic()),
-        }
-    }
-
     /// Bind the loop's implicit topic: `env["_"]` plus the frame's topic slot
     /// when it has one (see [`Interpreter::save_loop_topic_local`]).
     ///
@@ -336,7 +329,7 @@ impl Interpreter {
             });
         let saved_param_readonly = param_name
             .as_deref()
-            .and_then(|name| self.readonly_kind(name));
+            .and_then(|name| self.lexicals.readonly_kind(name));
 
         // The loop parameter's env key and readonly-set name: the chunk's
         // pre-interned constant, so no iteration interns the name (the
@@ -599,7 +592,7 @@ impl Interpreter {
             .enumerate()
             .map(|(i, name)| {
                 let val = self.env().get(name).cloned();
-                let was_readonly = self.readonly_kind(name);
+                let was_readonly = self.lexicals.readonly_kind(name);
                 let sigilless_key = crate::runtime::sigilless_readonly_key(name);
                 let sigilless_ro = self.env().get_sym(sigilless_key).cloned();
                 let saved_local = spec
@@ -777,7 +770,7 @@ impl Interpreter {
         // must therefore clear that mark, not merely refrain from setting one:
         // `for 1, 2 { for @b { $_ = 1 } }` wrongly threw "Cannot assign to an
         // immutable value". Saved and restored on every exit path below.
-        let saved_topic_readonly = binds_implicit_topic.then(|| self.readonly_kind("_"));
+        let saved_topic_readonly = binds_implicit_topic.then(|| self.lexicals.readonly_kind("_"));
         // An IMMUTABLE QuantHash source is readonly all the way down: nothing
         // reachable through the topic may be written.
         let topic_deep_readonly = !spec.is_rw && binds_implicit_topic && source_immutable_quant;
@@ -1322,11 +1315,11 @@ impl Interpreter {
                     } else {
                         crate::ast::ReadonlyKind::Immutable
                     };
-                    self.mark_readonly_with("_", kind);
+                    self.lexicals.mark_readonly_with("_", kind);
                 } else if binds_implicit_topic {
                     // See `saved_topic_readonly`: this loop's topic is writable, so
                     // an enclosing construct's mark must not carry into the body.
-                    self.unmark_readonly("_");
+                    self.lexicals.unmark_readonly("_");
                 }
                 // Mark named params readonly when not in rw mode.
                 // Skip @-sigil and %-sigil params: they bind to a mutable
@@ -1342,7 +1335,7 @@ impl Interpreter {
                 // This iteration's binding shadows any same-named readonly
                 // binding outside the loop, including an `is copy` loop param.
                 if let Some(ref name) = param_name {
-                    self.unmark_readonly(name);
+                    self.lexicals.unmark_readonly(name);
                 }
                 if (!spec.is_rw || ((bare_buffer_item || bare_sigilless_source) && !param_is_copy))
                     && !spec.param_slot_only
@@ -1352,9 +1345,10 @@ impl Interpreter {
                 {
                     let sym = param_sym.unwrap_or_else(|| Symbol::intern(name));
                     if (bare_buffer_item || bare_sigilless_source) && spec.param_sigilless {
-                        self.mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::ImmutableValue);
+                        self.lexicals
+                            .mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::ImmutableValue);
                     } else {
-                        self.mark_readonly_sym(sym);
+                        self.lexicals.mark_readonly_sym(sym);
                     }
                 }
                 // `%`-sigil for-loop bindings preserve a QuantHash value (and keep
@@ -1380,7 +1374,7 @@ impl Interpreter {
                 // re-bind variables that may be readonly from an outer scope.
                 for mp_name in &spec.multi_param_names {
                     // Clear regular readonly flag
-                    self.unmark_readonly(mp_name);
+                    self.lexicals.unmark_readonly(mp_name);
                     // Clear sigilless readonly flag
                     let key = crate::runtime::sigilless_readonly_key(mp_name);
                     self.env_mut().insert_sym_noting(key, Value::FALSE);
@@ -1829,10 +1823,10 @@ impl Interpreter {
                                     inner: nested.map(Box::new),
                                 });
                             if let Some(saved) = saved_topic_readonly {
-                                self.restore_topic_readonly(saved);
+                                self.lexicals.restore_topic_readonly(saved);
                             }
                             if let Some(ref name) = param_name {
-                                self.restore_readonly(name, saved_param_readonly);
+                                self.lexicals.restore_readonly(name, saved_param_readonly);
                             }
                             self.topic_state.topic_source_var = saved_topic_source;
                             self.topic_state.quanthash_bind_params = saved_quanthash_bind;
@@ -1843,10 +1837,10 @@ impl Interpreter {
                         Err(e) => {
                             // Restore the topic marking before propagating error
                             if let Some(saved) = saved_topic_readonly {
-                                self.restore_topic_readonly(saved);
+                                self.lexicals.restore_topic_readonly(saved);
                             }
                             if let Some(ref name) = param_name {
-                                self.restore_readonly(name, saved_param_readonly);
+                                self.lexicals.restore_readonly(name, saved_param_readonly);
                             }
                             // Restore the loop param's prior binding on abnormal exit
                             // (`return`, an exception, an outer loop's `last`/`next`):
@@ -1868,17 +1862,17 @@ impl Interpreter {
                 }
             }
             self.release_loop_body_slots(release.as_deref());
-            if self.is_halted() {
+            if self.control.is_halted() {
                 break;
             }
         }
         // Restore the topic marking after loop completion
         if let Some(saved) = saved_topic_readonly {
-            self.restore_topic_readonly(saved);
+            self.lexicals.restore_topic_readonly(saved);
         }
         // Restore the shadowed binding's readonly state after loop completion.
         if let Some(ref name) = param_name {
-            self.restore_readonly(name, saved_param_readonly);
+            self.lexicals.restore_readonly(name, saved_param_readonly);
         }
         // Restore saved multi-param values and readonly state
         for (name, saved_val, was_readonly, sigilless_ro, saved_local) in saved_multi_params {
@@ -1926,7 +1920,7 @@ impl Interpreter {
                 // variable of the enclosing scope.
                 self.locals[slot] = Value::NIL;
             }
-            self.restore_readonly(&name, was_readonly);
+            self.lexicals.restore_readonly(&name, was_readonly);
             let sigilless_key = crate::runtime::sigilless_readonly_key(&name);
             if let Some(ro_val) = sigilless_ro {
                 self.env_mut().insert_sym_noting(sigilless_key, ro_val);
@@ -2080,5 +2074,14 @@ fn live_array_len(array: &Value) -> usize {
             items.len()
         }
         _ => 0,
+    }
+}
+
+impl crate::runtime::lexical_state::LexicalState {
+    pub(super) fn restore_topic_readonly(&mut self, saved: Option<crate::ast::ReadonlyKind>) {
+        match saved {
+            Some(kind) => self.mark_readonly_sym_with(crate::symbol::wk::topic(), kind),
+            None => self.unmark_readonly_sym(crate::symbol::wk::topic()),
+        }
     }
 }

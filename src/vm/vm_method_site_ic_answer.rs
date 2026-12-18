@@ -25,8 +25,8 @@ impl Interpreter {
         end: usize,
     ) -> Vec<KernelSiteEntry> {
         let addr = code as *const CompiledCode as usize;
-        let method_generation = self.registry().method_generation;
-        let write_generation = self.registry_write_generation();
+        let method_generation = self.types.registry().method_generation;
+        let write_generation = self.types.registry_write_generation();
         let mut out = Vec::new();
         for (&(site, ip, _), entry) in &self.caches.method_site_ic {
             let at = ip as usize;
@@ -77,23 +77,11 @@ impl Interpreter {
             return None;
         }
         if !self.method_site_ic_gates_clear()
-            || self.registry().method_generation != entry.method_generation
+            || self.types.registry().method_generation != entry.method_generation
         {
             return None;
         }
         Some((entry.action.clone(), entry.write_generation))
-    }
-
-    /// Whether a `Plan` entry recorded under `write_generation` may still be
-    /// replayed for `method`.
-    // Cost: O(1).
-    pub(super) fn method_site_ic_plan_current(
-        &self,
-        method: Symbol,
-        write_generation: u64,
-    ) -> bool {
-        self.registry_write_generation() == write_generation
-            && !self.registry().method_sym_ever_wrapped(method)
     }
 
     /// The value an `Accessor` entry answers for `receiver` at the call at
@@ -110,7 +98,7 @@ impl Interpreter {
         (method, arity): (Symbol, usize),
         receiver: &Value,
     ) -> Option<Value> {
-        if arity != 0 || self.has_any_wrap_chains() {
+        if arity != 0 || self.types.has_any_wrap_chains() {
             return None;
         }
         self.sync_source_line(code, ip);
@@ -132,10 +120,24 @@ impl Interpreter {
     /// The exit bookkeeping of an answered `Accessor` entry.
     // Cost: O(1).
     pub(super) fn method_site_ic_accessor_exit(&mut self, mutating: bool) {
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         if mutating {
             self.dispatch.call_arg_source_slots.clear();
         }
         self.caches.ctor_lane_candidate = None;
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether a `Plan` entry recorded under `write_generation` may still be
+    /// replayed for `method`.
+    // Cost: O(1).
+    pub(super) fn method_site_ic_plan_current(
+        &self,
+        method: Symbol,
+        write_generation: u64,
+    ) -> bool {
+        self.registry_write_generation() == write_generation
+            && !self.registry().method_sym_ever_wrapped(method)
     }
 }

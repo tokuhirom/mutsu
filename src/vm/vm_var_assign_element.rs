@@ -73,9 +73,9 @@ impl Interpreter {
         // external-binding guard).
         {
             let current = self.env().get(var_name).cloned().unwrap_or(Value::NIL);
-            if self.has_container_type_metadata(&current)
+            if self.types.has_container_type_metadata(&current)
                 || self.var_default(var_name).is_some()
-                || self.is_readonly(var_name)
+                || self.lexicals.is_readonly(var_name)
             {
                 return None;
             }
@@ -162,7 +162,7 @@ impl Interpreter {
             let current = self.env().get(var_name).cloned().unwrap_or(Value::NIL);
             if self.element_constraint_for(var_name, &current).is_some()
                 || self.var_default(var_name).is_some()
-                || self.is_readonly(var_name)
+                || self.lexicals.is_readonly(var_name)
             {
                 return None;
             }
@@ -1378,7 +1378,7 @@ impl Interpreter {
             .env()
             .get_sym(save_var_sym)
             .cloned()
-            .and_then(|v| self.container_type_metadata(&v));
+            .and_then(|v| self.types.container_type_metadata(&v));
         // Guard against stale pointer-keyed defaults (Arc reuse across
         // allocations): only trust the saved default when a name-based
         // var_default is also registered.
@@ -1440,7 +1440,7 @@ impl Interpreter {
         // entry silently degrades them to string-keyed lookups returning Nil.
         if let Some(info) = saved_type_meta_outer
             && let Some(container) = self.env().get_sym(save_var_sym).cloned()
-            && self.container_type_metadata(&container).as_ref() != Some(&info)
+            && self.types.container_type_metadata(&container).as_ref() != Some(&info)
         {
             // Hashes embed metadata in `HashData`, so the re-tagged value must
             // be written back into both env and the fast-path local slot

@@ -46,7 +46,7 @@ fn suppressed_publish_writes_env_but_not_the_shared_lane() {
         "the cross-thread lane must be left alone"
     );
     assert!(
-        !interp.is_shared_var_dirty("*url"),
+        !interp.threads.is_shared_var_dirty("*url"),
         "a suppressed mirror must not mark the name dirty, or the next \
          sync pulls the lane back over the live binding"
     );
@@ -75,7 +75,7 @@ fn unsuppressed_write_publishes_to_the_shared_lane() {
             }),
         Some("assigned".to_string())
     );
-    assert!(interp.is_shared_var_dirty("*url"));
+    assert!(interp.threads.is_shared_var_dirty("*url"));
 }
 
 /// Entering a critical section refreshes only what ANOTHER thread committed.
@@ -132,9 +132,9 @@ fn reset_atomic_var_key_removes_only_retired_value_key_from_dirty_set() {
 
     interp.reset_atomic_var_key("x");
 
-    assert!(!interp.is_shared_var_dirty(value_key));
+    assert!(!interp.threads.is_shared_var_dirty(value_key));
     assert!(
-        interp.is_shared_var_dirty("x"),
+        interp.threads.is_shared_var_dirty("x"),
         "the bare name remains load-bearing for published atomic seeds"
     );
 }
@@ -147,9 +147,9 @@ fn reset_atomic_var_key_decl_removes_only_retired_value_key_from_dirty_set() {
 
     interp.reset_atomic_var_key_decl("x");
 
-    assert!(!interp.is_shared_var_dirty(value_key));
+    assert!(!interp.threads.is_shared_var_dirty(value_key));
     assert!(
-        interp.is_shared_var_dirty("x"),
+        interp.threads.is_shared_var_dirty("x"),
         "declaration retirement must not clear the bare name"
     );
 }

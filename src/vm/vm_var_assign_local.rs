@@ -293,7 +293,7 @@ impl Interpreter {
                     crate::value::ArrayKind::Shaped,
                 );
                 crate::runtime::utils::mark_shaped_array(&assigned, Some(shape));
-                if let Some(info) = self.container_type_metadata(&lhs_current) {
+                if let Some(info) = self.types.container_type_metadata(&lhs_current) {
                     assigned = self.tag_container_metadata(assigned, info);
                 }
             }
@@ -568,7 +568,7 @@ impl Interpreter {
         // next `sub` declaration was rejected as a redeclaration of itself.
         let anchor = self.current_unit;
         let names: std::collections::HashSet<String> = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             registry
                 .functions
                 .iter_all()
@@ -586,10 +586,10 @@ impl Interpreter {
                             .then(|| name.to_string())
                     })?;
                     let declared_here = def.source_file.is_none()
-                        || self.unit_of_declaring_file(def.source_file.as_deref()) == anchor;
+                        || self.io.unit_of_declaring_file(def.source_file.as_deref()) == anchor;
                     let imported_here = packages
                         .iter()
-                        .any(|package| self.imported_routine_alias(package, &name));
+                        .any(|package| self.module.imported_routine_alias(package, &name));
                     (declared_here
                         || imported_here
                         || self.env().get(&format!("&{name}")).is_some())
@@ -1091,6 +1091,7 @@ impl Interpreter {
         // working reassignment path before this delegation subsystem
         // existed) to avoid changing established Array-subclass behavior.
         let native_hash_subclass = self
+            .types
             .mro_readonly(cn)
             .iter()
             .any(|n| Self::is_associative_base(n));
@@ -1214,10 +1215,10 @@ impl Interpreter {
         if self.sigilless_slot_readonly_marked(code, idx) {
             return true;
         }
-        !self.no_readonly_vars()
+        !self.lexicals.no_readonly_vars()
             && match code.locals_sym.get(idx).copied() {
-                Some(sym) => self.readonly_kind_sym(sym),
-                None => self.readonly_kind(name),
+                Some(sym) => self.lexicals.readonly_kind_sym(sym),
+                None => self.lexicals.readonly_kind(name),
             } == Some(crate::ast::ReadonlyKind::ImmutableValue)
     }
 
@@ -1235,7 +1236,7 @@ impl Interpreter {
                     .map(Value::view),
                 Some(ValueView::Bool(true))
             ))
-            || self.readonly_kind(name) == Some(crate::ast::ReadonlyKind::ImmutableValue)
+            || self.lexicals.readonly_kind(name) == Some(crate::ast::ReadonlyKind::ImmutableValue)
     }
 
     /// Pop the RHS and route it through the tied instance's `STORE`, returning

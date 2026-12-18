@@ -147,7 +147,9 @@ impl Interpreter {
                 .place_env_get(place, var_name)
                 .cloned()
                 .unwrap_or(Value::NIL);
-            if self.has_container_type_metadata(&current) || self.is_readonly(var_name) {
+            if self.types.has_container_type_metadata(&current)
+                || self.lexicals.is_readonly(var_name)
+            {
                 return None;
             }
         }
@@ -459,7 +461,7 @@ impl Interpreter {
                 ValueView::Instance { class_name, .. } => {
                     vm.has_user_method(&class_name.resolve(), name)
                 }
-                _ => vm.mixin_role_has_method(&target, name),
+                _ => vm.types.mixin_role_has_method(&target, name),
             };
             let method = if declares(self, primary) {
                 Some(primary)
@@ -541,7 +543,7 @@ impl Interpreter {
         let declared_type_del = self
             .place_env_get(place, &var_name)
             .cloned()
-            .and_then(|v| self.container_type_metadata(&v))
+            .and_then(|v| self.types.container_type_metadata(&v))
             .and_then(|info| info.declared_type);
         let _target_is_mixhash = declared_type_del.as_deref().is_some_and(|t| t == "MixHash");
         let _target_is_baghash = declared_type_del.as_deref().is_some_and(|t| t == "BagHash");
@@ -587,7 +589,7 @@ impl Interpreter {
         let saved_meta = self
             .place_env_get(place, &var_name)
             .cloned()
-            .and_then(|v| self.container_type_metadata(&v));
+            .and_then(|v| self.types.container_type_metadata(&v));
         // Save container default (pointer-keyed) before delete so we can
         // re-apply it after `Arc::make_mut` changes the pointer. Only
         // trust this when a name-based `var_default` is also registered
@@ -759,7 +761,7 @@ impl Interpreter {
         // (no-op Arc for array/instance side-table containers).
         if let Some(info) = saved_meta
             && let Some(container) = self.place_env_get(place, &var_name).cloned()
-            && !self.has_container_type_metadata(&container)
+            && !self.types.has_container_type_metadata(&container)
         {
             let tagged = self.tag_container_metadata(container, info);
             self.place_env_insert(place, &var_name, tagged.clone());

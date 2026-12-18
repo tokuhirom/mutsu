@@ -105,7 +105,7 @@ pub(super) fn local_read_unspoiled_for(code: &CompiledCode, idx: usize) -> bool 
 /// `postcircumfix:<{ }>` outranks the core subscript.
 // Cost: O(1) (latch loads).
 pub(super) fn process_latches_clear(interp: &Interpreter, positional: bool) -> bool {
-    !(interp.is_thread_clone()
+    !(interp.io.is_thread_clone()
         || crate::runtime::shared_store::atomic_lane_entries_exist()
         || crate::value::container_lock::multi_mutator_threads_live()
         || interp.threads.shared_vars_active

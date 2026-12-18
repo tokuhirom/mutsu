@@ -177,9 +177,9 @@ impl Interpreter {
                 // `try_proto_method_body`'s Instance-only gate means this can
                 // never actually re-intercept for such an invocant.
                 if rw_sources.is_some() {
-                    self.set_pending_call_arg_sources(rw_sources);
+                    self.dispatch.set_pending_call_arg_sources(rw_sources);
                 } else if ctx.call_arg_sources.is_some() {
-                    self.set_pending_call_arg_sources(ctx.call_arg_sources.clone());
+                    self.dispatch.set_pending_call_arg_sources(ctx.call_arg_sources.clone());
                 }
                 return self.call_method_with_values(ctx.invocant, &proto_name, args);
             };
@@ -188,9 +188,9 @@ impl Interpreter {
             // by-name re-dispatch pipeline): restore the original call site's
             // argument sources so an `is rw` candidate can bind through.
             if rw_sources.is_some() {
-                self.set_pending_call_arg_sources(rw_sources);
+                self.dispatch.set_pending_call_arg_sources(rw_sources);
             } else if ctx.call_arg_sources.is_some() {
-                self.set_pending_call_arg_sources(ctx.call_arg_sources.clone());
+                self.dispatch.set_pending_call_arg_sources(ctx.call_arg_sources.clone());
             }
             let boundary_owner = Some(Symbol::intern(&owner));
             let receiver_class_name = invocant_class.expect("owner_and_proto implies Some");
@@ -209,7 +209,7 @@ impl Interpreter {
                 Err(e) => {
                     // No candidate runs to consume the call-site sources set
                     // above for it.
-                    self.set_pending_call_arg_sources(None);
+                    self.dispatch.set_pending_call_arg_sources(None);
                     return Err(e);
                 }
             };
@@ -219,7 +219,7 @@ impl Interpreter {
             // (#11701). The redispatch bypass is keyed by call depth, which the
             // proto body's frames have left, so re-key it to the depth the
             // candidate runs at.
-            let saved_bypass = if self.registry().dispatcher_wrapped_methods.contains(&proto_name) {
+            let saved_bypass = if self.types.registry().dispatcher_wrapped_methods.contains(&proto_name) {
                 let key = (
                     proto_name.clone(),
                     self.call_frames.len(),
@@ -277,11 +277,11 @@ impl Interpreter {
         };
         let had_rw_sources = rw_sources.is_some();
         if had_rw_sources {
-            self.set_pending_call_arg_sources(rw_sources);
+            self.dispatch.set_pending_call_arg_sources(rw_sources);
         }
         let resolved = self.resolve_proto_candidate_with_types(&proto_name, &args, &site);
         if had_rw_sources && !matches!(resolved, Ok(Some(_))) {
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
         }
         let Some(def) = resolved? else {
             // No candidate takes a Junction argument whole: `{*}` threads it,
@@ -336,7 +336,7 @@ impl Interpreter {
                 dispatch_token,
             ));
         }
-        self.push_samewith_context(&proto_name, None, None);
+        self.dispatch.push_samewith_context(&proto_name, None, None);
         // The compiled entry replaces the run_block(&def.body) body run that
         // lived here (ADR-0019 C6d-3): it enforces empty_sig, binds parameters
         // (including the rw writeback), pushes the routine frame, and performs
@@ -346,7 +346,7 @@ impl Interpreter {
         // callable and must propagate.
         let result = self.call_routine_def(&def, args);
         if had_rw_sources {
-            self.set_pending_call_arg_sources(None);
+            self.dispatch.set_pending_call_arg_sources(None);
         }
         self.dispatch.pop_samewith_context();
         if pushed_dispatch {
@@ -382,7 +382,7 @@ impl Interpreter {
         // the whole functions map (#17553).
         let base_keys = self.fn_keys_for_base(name);
         let mut candidates: Vec<(String, Arc<FunctionDef>)> = Vec::new();
-        let registry = self.routines();
+        let registry = self.types.routines();
         for key in base_keys.iter() {
             let Some(def) = registry.functions.get(key) else {
                 continue;
@@ -480,7 +480,7 @@ impl Interpreter {
         });
         let generation = (
             self.caches.fn_resolve_gen,
-            self.routines().proto_generation(),
+            self.types.routines().proto_generation(),
         );
         if self.caches.proto_winner_memo_gen != generation {
             self.caches.proto_winner_memo.clear();
@@ -501,7 +501,7 @@ impl Interpreter {
         let resolved = self.resolve_function_with_types_keyed(name, arg_values, Some(&key.4), site)?;
         // A resolution that itself registered something is not remembered.
         if let Some(def) = &resolved
-            && (self.caches.fn_resolve_gen, self.routines().proto_generation()) == generation
+            && (self.caches.fn_resolve_gen, self.types.routines().proto_generation()) == generation
         {
             self.caches.proto_winner_memo.insert(key, def.clone());
         }
@@ -641,7 +641,7 @@ impl Interpreter {
         let global_prefix = format!("GLOBAL::{}/", name);
         let bare_prefix = format!("{}/", name);
         let mut seen_sigs = std::collections::HashSet::new();
-        let registry = self.routines();
+        let registry = self.types.routines();
         let mut candidates: Vec<_> = registry
             .functions
             .iter_materialized()

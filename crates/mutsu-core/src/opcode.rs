@@ -9810,6 +9810,30 @@ impl CompiledCode {
         }
     }
 
+    /// Mark the slots a slotless `SetVarDynamic` in `start..end` names (see
+    /// [`Self::mark_declared_slots`], whose by-name half this is).
+    // Cost: O(r * l), r = ops in the range, l = locals of the chunk.
+    fn mark_slots_named_by_slotless_decls(&self, start: usize, end: usize, slots: &mut [bool]) {
+        let end = end.min(self.ops.len());
+        for op in &self.ops[start.min(end)..end] {
+            if let OpCode::SetVarDynamic {
+                name_idx,
+                local_slot: None,
+                ..
+            } = op
+                && let Some(ValueView::Str(name)) =
+                    self.constants.get(*name_idx as usize).map(Value::view)
+            {
+                let bare = name.strip_prefix('$').unwrap_or(name.as_str());
+                for (slot, local) in self.locals.iter().enumerate() {
+                    if local == name.as_str() || local == bare {
+                        slots[slot] = true;
+                    }
+                }
+            }
+        }
+    }
+
     fn mark_local_access_slots(&self, start: usize, end: usize, slots: &mut [bool]) {
         let end = end.min(self.ops.len());
         for op in &self.ops[start.min(end)..end] {
@@ -11552,6 +11576,7 @@ impl CompiledCode {
         let mut for_loop_slots = vec![false; n];
         let mut block_scope_slots = vec![false; n];
         let mut block_local_scope_slots = vec![false; n];
+        let mut block_local_declared = vec![false; n];
         let mut gather_slots = vec![false; n];
         let mut package_scope_slots = vec![false; n];
         let mut package_scope_lists: Vec<(usize, Vec<u32>)> = Vec::new();
@@ -11596,7 +11621,17 @@ impl CompiledCode {
                     // same-named peers) meet the exit restore by name; an
                     // enclosing local the branch merely reads or writes
                     // through its slot is never reconciled from the env.
+                    // A declaration whose name no other slot carries is
+                    // filtered out below (`block_local_declared`).
                     self.mark_declared_slots(
+                        op_idx + 1,
+                        *body_end as usize,
+                        &mut block_local_declared,
+                    );
+                    // A declaration with no slot of its own (an env-only `my`)
+                    // that names a slot shadows it by name: that slot is
+                    // restored by name at the exit, whoever else shares it.
+                    self.mark_slots_named_by_slotless_decls(
                         op_idx + 1,
                         *body_end as usize,
                         &mut block_local_scope_slots,
@@ -11639,6 +11674,27 @@ impl CompiledCode {
             self.mark_same_named_slot_peers(&mut block_scope_slots);
         }
         if has_block_local_scope {
+            // A branch's declaration is restored by name at the branch's exit
+            // only when its name is shared: the general declaration records it
+            // in `block_declared_vars`, and the exit takes the name back or
+            // restores the shadowed outer binding. A slot that is the only one
+            // with its name needs none of that. Its declaration takes the
+            // env-free lane (`env_free_decl_slot`), which resets the slot on
+            // every entry, and nothing outside the branch reaches the slot: a
+            // by-name reader is marked above (`mark_name_access_slots`) and a
+            // closure capture gives the slot a cell. Marking such a slot made
+            // every `my` inside an `if` branch keep an env mirror, write it on
+            // each declaration and remove it on each exit (#18274).
+            let mut slots_per_name: std::collections::HashMap<&str, u32> =
+                std::collections::HashMap::with_capacity(n);
+            for name in &self.locals {
+                *slots_per_name.entry(name.as_str()).or_insert(0) += 1;
+            }
+            for (slot, declared) in block_local_declared.iter().copied().enumerate() {
+                if declared && slots_per_name.get(self.locals[slot].as_str()).copied() > Some(1) {
+                    block_local_scope_slots[slot] = true;
+                }
+            }
             self.mark_same_named_slot_peers(&mut block_local_scope_slots);
         }
         // `exec_package_scope_op` restores the SAME "every simultaneously live

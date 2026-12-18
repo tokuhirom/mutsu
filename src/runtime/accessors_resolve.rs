@@ -103,51 +103,11 @@ impl Interpreter {
         }
     }
 
-    /// Check all methods in a class for assignment to native-typed read-only
-    /// parameters. Returns the first error found, or None.
-    pub(crate) fn check_class_native_readonly_param_errors(
-        &self,
-        class_name: &str,
-    ) -> Option<crate::value::RuntimeError> {
-        // No user-code re-entry here (only the static compiler check runs), so a
-        // let-bound guard is safe.
-        let registry = self.registry();
-        registry.classes.get(class_name)?;
-        for method_name in registry.owner_method_names(class_name) {
-            let Some(overloads) =
-                registry.user_method_overloads(class_name, &method_name.resolve())
-            else {
-                continue;
-            };
-            for def in &overloads {
-                if let Some(err_val) =
-                    crate::compiler::Compiler::check_native_readonly_param_assignment(
-                        &def.param_defs,
-                        &def.body,
-                    )
-                {
-                    let msg = if let ValueView::Instance { attributes, .. } = err_val.view() {
-                        attributes
-                            .as_map()
-                            .get("message")
-                            .map(|v| v.to_string_value())
-                            .unwrap_or_else(|| "Cannot assign to readonly variable".to_string())
-                    } else {
-                        "Cannot assign to readonly variable".to_string()
-                    };
-                    let mut err = crate::value::RuntimeError::new(msg);
-                    err.exception = Some(Box::new(err_val));
-                    return Some(err);
-                }
-            }
-        }
-        None
-    }
 
     /// Compile method bodies for a given class using the bytecode compiler.
     pub(crate) fn compile_class_methods(&mut self, class_name: &str) {
         let dist = self.module.resolve_package_distribution(class_name);
-        self.registry_mut()
+        self.types.registry_mut()
             .map_user_methods_in_place(Symbol::intern(class_name), |def| {
                 Self::compile_method_def_in_place_with_dist(def, class_name, dist.clone());
             });
@@ -156,7 +116,7 @@ impl Interpreter {
     /// Compile method bodies for a given role.
     pub(crate) fn compile_role_methods(&mut self, role_name: &str) {
         let dist = self.module.resolve_package_distribution(role_name);
-        if let Some(role_def) = self.registry_mut().roles.get_mut(role_name) {
+        if let Some(role_def) = self.types.registry_mut().roles.get_mut(role_name) {
             Self::compile_methods_for_map(&mut role_def.methods, role_name, dist);
         }
     }
@@ -279,7 +239,7 @@ impl Interpreter {
         // declaration registered in instead (#11070).
         let captured_readonly = compiled_body.get::<crate::compiled_lazy::RoutineBody>().map(|body| body.get()).and_then(|cf| {
             if cf.code.declared_in_routine {
-                self.capture_readonly_state(&cf.code)
+                self.lexicals.capture_readonly_state(&cf.code)
             } else if writes_free_vars || !cf.code.nested_sub_written_free.is_empty() {
                 declared_readonly
             } else {
@@ -1283,6 +1243,50 @@ impl Interpreter {
             .find_map(|key| self.get_our_var(key))
             .map(|value| value.deref_container())
             .filter(crate::runtime::types::value_is_defined)
+    }
+}
+
+
+impl crate::runtime::type_state::TypeState {
+    /// Check all methods in a class for assignment to native-typed read-only
+    /// parameters. Returns the first error found, or None.
+    pub(crate) fn check_class_native_readonly_param_errors(
+        &self,
+        class_name: &str,
+    ) -> Option<crate::value::RuntimeError> {
+        // No user-code re-entry here (only the static compiler check runs), so a
+        // let-bound guard is safe.
+        let registry = self.registry();
+        registry.classes.get(class_name)?;
+        for method_name in registry.owner_method_names(class_name) {
+            let Some(overloads) =
+                registry.user_method_overloads(class_name, &method_name.resolve())
+            else {
+                continue;
+            };
+            for def in &overloads {
+                if let Some(err_val) =
+                    crate::compiler::Compiler::check_native_readonly_param_assignment(
+                        &def.param_defs,
+                        &def.body,
+                    )
+                {
+                    let msg = if let ValueView::Instance { attributes, .. } = err_val.view() {
+                        attributes
+                            .as_map()
+                            .get("message")
+                            .map(|v| v.to_string_value())
+                            .unwrap_or_else(|| "Cannot assign to readonly variable".to_string())
+                    } else {
+                        "Cannot assign to readonly variable".to_string()
+                    };
+                    let mut err = crate::value::RuntimeError::new(msg);
+                    err.exception = Some(Box::new(err_val));
+                    return Some(err);
+                }
+            }
+        }
+        None
     }
 }
 

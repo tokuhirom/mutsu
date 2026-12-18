@@ -141,7 +141,7 @@ impl Interpreter {
         {
             return;
         }
-        let plan = if self.is_unit_scoped_routine_name(name) {
+        let plan = if self.module.is_unit_scoped_routine_name(name) {
             None
         } else {
             self.light_bare_multi_plan(name, args, &key.2)

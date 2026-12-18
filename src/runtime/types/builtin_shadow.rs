@@ -31,6 +31,6 @@ impl Interpreter {
             // Only a type declared by its short name inside the package is
             // its lexical: `class Foo::List` (or a loaded `unit class
             // Pkg::List`) leaves a bare `List` the core one (#12907).
-            .find(|q| self.has_type_direct(q.as_str()) && !self.is_compound_declared_name(q.as_str()))
+            .find(|q| self.has_type_direct(q.as_str()) && !self.types.is_compound_declared_name(q.as_str()))
     }
 }

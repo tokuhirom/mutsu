@@ -73,7 +73,7 @@ impl Interpreter {
             if accessor_fast_read_excluded(name) || this.cstruct_class_name(cn).is_some() {
                 return false;
             }
-            if this.class_attribute_deprecated(cn, name).is_some() {
+            if this.types.class_attribute_deprecated(cn, name).is_some() {
                 return false;
             }
             if !matches!(
@@ -85,7 +85,8 @@ impl Interpreter {
             !this
                 .attribute_accessor_owner(cn, name)
                 .is_some_and(|owner| {
-                    this.registry()
+                    this.types
+                        .registry()
                         .method_wrap_chain(owner.as_str(), name, 0)
                         .is_some()
                 })
@@ -105,7 +106,7 @@ impl Interpreter {
         method_sym: Symbol,
     ) -> Option<Result<Value, RuntimeError>> {
         if self.accessor_ref().get()
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || target.is_lazy_match_value()
         {
@@ -152,7 +153,7 @@ impl Interpreter {
             || quoted
             || arg_sources_idx.is_some()
             || self.accessor_ref().get()
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -174,7 +175,7 @@ impl Interpreter {
             return None;
         }
         let target = self.stack.pop()?;
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         match self.try_fast_accessor_read(&target, method_sym, &[], false, false) {
             Some(result) => {
                 crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "accessor");

@@ -123,6 +123,7 @@ impl Interpreter {
             Done(Option<String>),
             NeedsDecode(Vec<u8>, String),
         }
+        let table = std::sync::Arc::clone(&self.io.io_handles);
         let outcome = self.with_handle_mut(handle_value, |state| {
             if state.closed {
                 return Err(RuntimeError::io_closed("handle operation"));
@@ -144,10 +145,9 @@ impl Interpreter {
                 IoHandleTarget::Stdin => {
                     let seps = state.line_separators.clone();
                     let chomp = state.line_chomp;
-                    let line = {
-                        let mut stdin = super::exit_aware_read::StdinReader::lock();
-                        Self::read_record_with_separators(&mut stdin, &seps, chomp)?
-                    };
+                    let line = table.with_stdin(|mut stdin| {
+                        Self::read_record_with_separators(&mut stdin, &seps, chomp)
+                    })?;
                     if line.is_none() {
                         state.stream_hit_eof = true;
                     }
@@ -271,19 +271,18 @@ impl Interpreter {
             state.read_attempted = true;
             Ok(())
         })?;
+        let table = std::sync::Arc::clone(&self.io.io_handles);
         self.with_handle_mut(handle_value, |state| match state.target {
             IoHandleTarget::Stdout | IoHandleTarget::Stderr => {
                 Err(RuntimeError::new("Handle not readable"))
             }
             IoHandleTarget::Stdin => {
-                use std::io::Read;
                 let mut buffer = vec![0u8; count];
-                let bytes_read = {
-                    let mut stdin = super::exit_aware_read::StdinReader::lock();
-                    stdin.read(&mut buffer).map_err(|err| {
+                let bytes_read = table
+                    .with_stdin(|stdin| stdin.read(&mut buffer))
+                    .map_err(|err| {
                         super::exit_aware_read::read_error(err, "Failed to read from stdin")
-                    })?
-                };
+                    })?;
                 buffer.truncate(bytes_read);
                 if bytes_read == 0 && count > 0 {
                     state.stream_hit_eof = true;

@@ -38,39 +38,22 @@ impl Interpreter {
         }
         for frame in self.routine_stack.iter().rev() {
             match frame.def_file {
-                Some(file) => return self.unit_of_source_sym(Some(file)),
+                Some(file) => return self.io.unit_of_source_sym(Some(file)),
                 None if frame.is_block => continue,
                 None => break,
             }
         }
-        self.unit_of_source_sym(self.current_source_file_sym())
+        self.io.unit_of_source_sym(self.current_source_file_sym())
     }
 
     /// The unit a routine *declared* in `file` belongs to. Mirrors
     /// [`Self::executing_unit_sym`]'s normalization so the two agree on the
     /// main script.
     pub(crate) fn declaring_unit_sym(&self) -> Symbol {
-        self.unit_of_source_sym(self.current_source_file_sym())
+        self.io.unit_of_source_sym(self.current_source_file_sym())
     }
 
-    /// The compunit a routine declared in `file` belongs to, for a path held
-    /// as a `String` (`FunctionDef::source_file`). Used to run a module's
-    /// `sub EXPORT` anchored to the module's own unit rather than to whoever
-    /// happens to be importing it.
-    pub(crate) fn unit_of_declaring_file(&self, file: Option<&str>) -> Symbol {
-        self.unit_of_source_sym(file.map(Symbol::intern))
-    }
 
-    /// The compunit a routine declared in `file` belongs to, for a caller that
-    /// already holds the path as a `Symbol` (a `CompiledFunction`'s cached
-    /// `source_file_sym`, a routine frame's `def_file`).
-    pub(crate) fn unit_of_source_sym(&self, file: Option<Symbol>) -> Symbol {
-        match file {
-            None => crate::runtime::main_unit(),
-            Some(f) if Some(f) == self.io.program_path_sym => crate::runtime::main_unit(),
-            Some(f) => f,
-        }
-    }
 
     /// Install `file` as the ambient `?FILE`, and its compunit as
     /// `current_unit`, handing back what to restore.
@@ -111,7 +94,7 @@ impl Interpreter {
     pub(crate) fn enter_source_file_sym(&mut self, file: Symbol) -> (Option<Value>, Symbol) {
         let key = crate::symbol::wk::file();
         let saved = self.env.get_sym(key).cloned();
-        let unit = self.unit_of_source_sym(Some(file));
+        let unit = self.io.unit_of_source_sym(Some(file));
         let program = (unit == crate::runtime::main_unit())
             .then_some(self.io.program_path_sym)
             .flatten();
@@ -618,5 +601,26 @@ impl crate::runtime::module_state::ModuleState {
             unit = crate::runtime::eval_unit_parent(sym);
         }
         false
+    }
+}
+
+impl crate::runtime::io_state::IoState {
+    /// The compunit a routine declared in `file` belongs to, for a path held
+    /// as a `String` (`FunctionDef::source_file`). Used to run a module's
+    /// `sub EXPORT` anchored to the module's own unit rather than to whoever
+    /// happens to be importing it.
+    pub(crate) fn unit_of_declaring_file(&self, file: Option<&str>) -> Symbol {
+        self.unit_of_source_sym(file.map(Symbol::intern))
+    }
+
+    /// The compunit a routine declared in `file` belongs to, for a caller that
+    /// already holds the path as a `Symbol` (a `CompiledFunction`'s cached
+    /// `source_file_sym`, a routine frame's `def_file`).
+    pub(crate) fn unit_of_source_sym(&self, file: Option<Symbol>) -> Symbol {
+        match file {
+            None => crate::runtime::main_unit(),
+            Some(f) if Some(f) == self.program_path_sym => crate::runtime::main_unit(),
+            Some(f) => f,
+        }
     }
 }

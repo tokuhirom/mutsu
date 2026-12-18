@@ -105,7 +105,7 @@ impl Interpreter {
             // usage narrows to the candidates its first argument selects.
             let usage = self.generate_usage(&usage_candidates, positional.first());
             if help_requested {
-                self.emit_output(&format!("{usage}\n"));
+                self.io.emit_output(&format!("{usage}\n"));
             } else {
                 self.emit_stderr(&format!("{usage}\n"));
             }

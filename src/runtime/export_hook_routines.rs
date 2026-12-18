@@ -22,7 +22,7 @@ impl Interpreter {
     pub(super) fn export_routine_candidates(
         &self,
     ) -> Vec<(crate::symbol::Symbol, Arc<FunctionDef>)> {
-        self.routines()
+        self.types.routines()
             .functions
             .iter_materialized()
             .filter(|(k, _)| Self::is_export_routine_key(&k.resolve()))
@@ -60,7 +60,7 @@ impl Interpreter {
         &mut self,
     ) -> Vec<(crate::symbol::Symbol, Arc<FunctionDef>)> {
         let keys: Vec<crate::symbol::Symbol> = self
-            .routines()
+            .types.routines()
             .functions
             .keys_materialized()
             .filter(|k| Self::is_export_routine_key(&k.resolve()))

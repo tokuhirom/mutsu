@@ -45,7 +45,7 @@ impl Interpreter {
                     attributes,
                     ..
                 } = target.view()
-                && self.is_method_object_class(&class_name.resolve())
+                && self.types.is_method_object_class(&class_name.resolve())
             {
                 let am = attributes.as_map();
                 if let Some(result) = self.call_method_object_own_chain(&am, args) {
@@ -113,7 +113,7 @@ impl Interpreter {
                                     // (`Map.^lookup('new')(MyMap)`) re-enters
                                     // the subclass's own `new` by name.
                                     || (matches!(inv.view(), ValueView::Package(_))
-                                        && (self.has_class(owner.as_str()) || self.is_role(owner.as_str()))))
+                                        && (self.types.has_class(owner.as_str()) || self.types.is_role(owner.as_str()))))
                                     && self.type_matches_value(owner.as_str(), inv))
                         )))
                     && !is_multi_candidate
@@ -145,7 +145,7 @@ impl Interpreter {
                         // ordinary source-level privacy checks.
                         self.types.push_method_class_authorizing_private(&owner.to_string());
                         let result = self.call_method_with_values(invocant, &method_name, args);
-                        self.pop_method_class();
+                        self.types.pop_method_class();
                         return Some(result);
                     }
                     // The entry is its owner's candidate, not whatever
@@ -153,7 +153,7 @@ impl Interpreter {
                     if !is_private
                         && let Some(ValueView::Str(owner)) =
                             am.get("__mutsu_lookup_class").map(Value::view)
-                        && let Some(qualified) = self.owner_bound_method_name(
+                        && let Some(qualified) = self.types.owner_bound_method_name(
                             Symbol::intern(&owner),
                             Symbol::intern(&method_name),
                             &invocant,
@@ -164,7 +164,7 @@ impl Interpreter {
                         // answers `UserClass::name` on its instance. A core
                         // owner (`Mu::perl`, `Any::gist`) keeps the cascade,
                         // whose by-name arms implement those methods.
-                        if self.has_class(owner.as_str())
+                        if self.types.has_class(owner.as_str())
                             && !Self::is_builtin_type(owner.as_str())
                             && let Some(result) =
                                 self.dispatch_qualified_call(&invocant, qualified.as_str(), &args)
@@ -200,7 +200,7 @@ impl Interpreter {
                     // `^find_method` answers with this same dispatcher.
                     if let Some(ValueView::Str(owner)) =
                         am.get("__mutsu_lookup_class").map(Value::view)
-                        && let Some(qualified) = self.owner_bound_method_name(
+                        && let Some(qualified) = self.types.owner_bound_method_name(
                             Symbol::intern(&owner),
                             Symbol::intern(meth.as_str()),
                             &invocant,
@@ -238,7 +238,7 @@ impl Interpreter {
             return None;
         };
         if !crate::sym_in!(class_name, "Method" | "Submethod")
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self.has_user_method(class_name.as_str(), "CALL-ME")
         {
@@ -262,7 +262,7 @@ impl Interpreter {
         let user_owner = matches!(
             attributes.get("__mutsu_lookup_class").map(Value::view),
             Some(ValueView::Str(owner))
-                if self.has_class(owner.as_str()) && !Self::is_builtin_type(owner.as_str())
+                if self.types.has_class(owner.as_str()) && !Self::is_builtin_type(owner.as_str())
         );
         drop(attributes);
         if !user_owner {
@@ -297,9 +297,9 @@ impl Interpreter {
         }
         let (qualifier, actual) = super::methods_qualified::split_method_qualifier_last(method)?;
         let qualifier = self.lexical_env_remap_name(qualifier);
-        let qualifier_is_role = self.is_role(&qualifier);
+        let qualifier_is_role = self.types.is_role(&qualifier);
         let pushed = if qualifier_is_role {
-            self.push_qualified_method_dispatch_frame(&qualifier, args, target.clone())
+            self.dispatch.push_qualified_method_dispatch_frame(&qualifier, args, target.clone())
         } else {
             match self.push_method_dispatch_frame(&qualifier, actual, args, target.clone(), None) {
                 Ok(pushed) => pushed,
@@ -308,7 +308,7 @@ impl Interpreter {
         };
         let result = self.dispatch_qualified_method(target, method, args);
         if pushed {
-            self.pop_method_dispatch();
+            self.dispatch.pop_method_dispatch();
         }
         // `push_method_dispatch_frame` always pushes the samewith context
         // (the frame itself is only built when a deferral builtin is named
@@ -317,7 +317,7 @@ impl Interpreter {
         // later `samewith` re-dispatched the qualified method (`Eq.new`
         // after `self.Mu::new`) instead of its own routine.
         if !qualifier_is_role {
-            self.pop_method_samewith_context();
+            self.dispatch.pop_method_samewith_context();
         }
         result
     }

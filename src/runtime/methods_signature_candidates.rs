@@ -33,7 +33,7 @@ impl Interpreter {
         // file bare (`EVAL_0`, or the `:filename` given), even when the EVAL
         // runs inside a module (#21836).
         if let Some(src) = source_file
-            && crate::runtime::eval_unit_parent(self.unit_of_source_sym(Some(src))).is_some()
+            && crate::runtime::eval_unit_parent(self.io.unit_of_source_sym(Some(src))).is_some()
         {
             return file;
         }
@@ -326,7 +326,7 @@ impl Interpreter {
         // multi-dispatcher convention above).
         let exact_local = Symbol::intern(crate::qualified::qualified_text(package, name).as_str());
         let exact_global = Symbol::intern(&format!("GLOBAL::{name}"));
-        let registry = self.routines();
+        let registry = self.types.routines();
         if let Some(def) = registry
             .token_defs
             .get(&exact_local)

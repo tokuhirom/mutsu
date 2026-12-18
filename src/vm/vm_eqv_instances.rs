@@ -43,19 +43,23 @@ impl<'a> RakudoInstanceEqv<'a> {
         let mode = if self.interp.has_user_method_including_role(&name, "raku") {
             None
         } else {
-            let attrs = self.interp.collect_class_attributes_display_order(&name);
-            let attrs = if attrs.is_empty() && self.interp.registry().roles.contains_key(&name) {
-                self.interp.collect_role_attributes_for_class(&name)
-            } else {
-                attrs
-            };
+            let attrs = self
+                .interp
+                .types
+                .collect_class_attributes_display_order(&name);
+            let attrs =
+                if attrs.is_empty() && self.interp.types.registry().roles.contains_key(&name) {
+                    self.interp.types.collect_role_attributes_for_class(&name)
+                } else {
+                    attrs
+                };
             // The default `.raku` Rakudo compares leaves out the attributes
             // `.new` cannot set: the private ones and the public `is
             // built(False)` ones.
             let mut private: Vec<String> = Vec::new();
             for attr in &attrs {
                 let hidden = if attr.is_public {
-                    !self.interp.is_attribute_buildable(&name, &attr.name)
+                    !self.interp.types.is_attribute_buildable(&name, &attr.name)
                 } else {
                     !attrs.iter().any(|a| a.is_public && a.name == attr.name)
                 };
@@ -72,7 +76,10 @@ impl<'a> RakudoInstanceEqv<'a> {
     // Cost: O(d), d = MRO depth of `class`.
     fn is_exception_class(&mut self, class: Symbol) -> bool {
         let exception = Symbol::intern("Exception");
-        self.interp.class_mro(class.as_str()).contains(&exception)
+        self.interp
+            .types
+            .class_mro(class.as_str())
+            .contains(&exception)
     }
 
     /// `$value.raku` through ordinary method dispatch (the default rendering
@@ -157,8 +164,8 @@ impl EqvInstanceHook for RakudoInstanceEqv<'_> {
         if self.error.is_some() {
             return Some(false);
         }
-        if !(self.interp.mixin_composes_method(a, "raku")
-            && self.interp.mixin_composes_method(b, "raku"))
+        if !(self.interp.types.mixin_composes_method(a, "raku")
+            && self.interp.types.mixin_composes_method(b, "raku"))
         {
             return None;
         }

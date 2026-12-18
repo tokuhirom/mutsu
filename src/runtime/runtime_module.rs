@@ -202,13 +202,6 @@ impl Interpreter {
         std::sync::Arc::make_mut(&mut self.module.imported_routine_aliases).insert(alias);
     }
 
-    pub(crate) fn imported_routine_alias(&self, package: &str, name: &str) -> bool {
-        self.module
-            .imported_routine_aliases
-            .contains(&Symbol::intern(
-                crate::qualified::qualified_text(package, name).as_str(),
-            ))
-    }
 
     /// Whether `name` is an imported routine alias of any package a bare name
     /// resolves through here (`bare_name_packages_syms`).
@@ -258,10 +251,10 @@ impl Interpreter {
         // The caller has already set `current_package` to the role/class this
         // `use`/`need` statement belongs to (`type_owner`/`base_role_name`).
         let owner_sym = self.current_package_sym();
-        let before: HashSet<Symbol> = self.routines().functions.keys_materialized().copied().collect();
+        let before: HashSet<Symbol> = self.types.routines().functions.keys_materialized().copied().collect();
         let result = body(self);
         let new_keys: Vec<Symbol> = self
-            .routines()
+            .types.routines()
             .functions
             .keys_materialized()
             .filter(|k| !before.contains(*k))
@@ -413,7 +406,7 @@ impl Interpreter {
             let program_path = self.io.program_path_sym;
             let mut changed_keys = self.undo_import_writes(import_writes);
             changed_keys.extend(self.drop_foreign_global_main_candidates(program_path));
-            changed_keys.extend(self.drop_foreign_global_main_proto(program_path));
+            changed_keys.extend(self.types.drop_foreign_global_main_proto(program_path));
             self.io.newline_mode = newline_mode;
             self.module.strict_mode = strict_mode;
             self.module.fatal_mode = fatal_mode;
@@ -627,7 +620,7 @@ impl Interpreter {
                 && crate::qualified::is_qualified_str(module)
             {
                 let is_contributor = {
-                    let registry = self.registry();
+                    let registry = self.types.registry();
                     registry.classes.contains_key(module) || registry.roles.contains_key(module)
                 };
                 if is_contributor {
@@ -697,15 +690,15 @@ impl Interpreter {
         let outer_reused_types = std::mem::take(&mut self.module.chain_reused_types);
         // Copies of the type tables (reference-count bumps) to diff against
         // after the load; copying their names cost ~1,000 `String`s per `use`.
-        let class_snapshot = self.registry().classes.clone();
-        let role_snapshot = self.registry().roles.clone();
-        let enum_snapshot = self.registry().enum_types.clone();
-        let subset_snapshot = self.registry().subsets.clone();
+        let class_snapshot = self.types.registry().classes.clone();
+        let role_snapshot = self.types.registry().roles.clone();
+        let enum_snapshot = self.types.registry().enum_types.clone();
+        let subset_snapshot = self.types.registry().subsets.clone();
         let env_snapshot: rustc_hash::FxHashSet<Symbol> = self.env.keys().copied().collect();
         let package_symbols_before = self.module.module_toplevel.package_symbols.clone();
         let func_keys_before: rustc_hash::FxHashSet<Symbol> =
-            self.routines().functions.keys_materialized().copied().collect();
-        let proto_keys_before = std::sync::Arc::clone(&self.routines().proto_functions);
+            self.types.routines().functions.keys_materialized().copied().collect();
+        let proto_keys_before = std::sync::Arc::clone(&self.types.routines().proto_functions);
 
         // `Test` and `NativeCall` load rakudo's own `.rakumod` (#7566, #11203),
         // which run their own `is export` declarations.
@@ -788,7 +781,7 @@ impl Interpreter {
                 module
             };
             let class_names: Vec<String> = self
-                .registry()
+                .types.registry()
                 .classes
                 .keys_added_since(&class_snapshot)
                 .cloned()
@@ -864,7 +857,7 @@ impl Interpreter {
                     .map(|(head, tail)| (head.as_str(), tail.as_str()))
             {
                 let module_declares_own_class = {
-                    let registry = self.registry();
+                    let registry = self.types.registry();
                     registry.classes.contains_key(module) || registry.roles.contains_key(module)
                 };
                 let chain_has_package_decl =
@@ -884,7 +877,7 @@ impl Interpreter {
                             .any(|(m, types)| m != module && types.contains(name))
                     };
                     let hide: Vec<String> = {
-                        let registry = self.registry();
+                        let registry = self.types.registry();
                         registry
                             .classes
                             .keys_added_since(&class_snapshot)
@@ -909,7 +902,7 @@ impl Interpreter {
                 }
             }
             let registered: HashSet<String> = {
-                let registry = self.registry();
+                let registry = self.types.registry();
                 registry
                     .classes
                     .keys_added_since(&class_snapshot)
@@ -1028,7 +1021,7 @@ impl Interpreter {
                     // Also rename multi-dispatch variants (`GLOBAL::name/sig`).
                     let prefix = format!("GLOBAL::{}/", name);
                     let multi_keys: Vec<Symbol> = self
-                        .routines()
+                        .types.routines()
                         .functions
                         .keys_materialized()
                         .filter(|k| {
@@ -1086,7 +1079,7 @@ impl Interpreter {
                 }
             }
             let non_exported_op_globals: Vec<Symbol> = self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_materialized()
                 .filter(|k| {
@@ -1107,7 +1100,7 @@ impl Interpreter {
                         // the source routine was not marked `is export` here.
                         base.contains(":<")
                             && !exported_op_names.contains(base)
-                            && !self.routines().our_scoped_functions.contains_key(k)
+                            && !self.types.routines().our_scoped_functions.contains_key(k)
                     } else {
                         false
                     }
@@ -1154,7 +1147,7 @@ impl Interpreter {
                     }
                 }
                 let leaked_globals: Vec<Symbol> = self
-                    .routines()
+                    .types.routines()
                     .functions
                     .keys_materialized()
                     .filter(|k| {
@@ -1202,7 +1195,7 @@ impl Interpreter {
             //    scope: `{ use Foo } EVAL('foo()')` still dies
             //    (roast S11-modules/lexical.t).
             let module_funcs: Vec<Symbol> = self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_materialized()
                 .filter(|k| !func_keys_before.contains(k))
@@ -1446,5 +1439,15 @@ impl crate::runtime::type_state::TypeState {
                 table.remove(&importer);
             }
         }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    pub(crate) fn imported_routine_alias(&self, package: &str, name: &str) -> bool {
+        self
+            .imported_routine_aliases
+            .contains(&Symbol::intern(
+                crate::qualified::qualified_text(package, name).as_str(),
+            ))
     }
 }

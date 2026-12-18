@@ -61,7 +61,7 @@ impl Interpreter {
         };
         loan_env!(self, set_pending_callsite_line(callsite_line));
         // The general path leaves no call-argument sources pending.
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         let name = Self::const_str(code, name_idx);
         let result = match self.try_native_atomic_function(name, &args) {
             Some(Ok(result)) => result,

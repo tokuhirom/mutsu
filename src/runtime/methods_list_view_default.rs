@@ -74,7 +74,7 @@ impl Interpreter {
                     .call_method_with_values(seq, "hash", Vec::new())
                     .map(Some);
             }
-            if method == "hash" && self.is_plain_user_class(&cn) {
+            if method == "hash" && self.types.is_plain_user_class(&cn) {
                 let one = Value::array(vec![target.clone()]);
                 return self
                     .call_method_with_values(one, "hash", Vec::new())
@@ -91,6 +91,9 @@ impl Interpreter {
             .map(Some)
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Whether every class in `cn`'s MRO (bar `Any`/`Mu`) is user-declared.
     // Cost: O(d), d = MRO depth.
     fn is_plain_user_class(&mut self, cn: &str) -> bool {

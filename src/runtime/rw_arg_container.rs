@@ -39,7 +39,7 @@ impl Interpreter {
         positional: usize,
     ) -> bool {
         let keys = self.fn_keys_for_base(name);
-        self.keys_bind_container_at(&keys, positional)
+        self.types.keys_bind_container_at(&keys, positional)
     }
 
     /// [`Self::named_routine_binds_container_at`] for a caller that already
@@ -53,7 +53,7 @@ impl Interpreter {
         positional: usize,
     ) -> bool {
         let keys = self.fn_keys_for_base_sym(name, name_sym);
-        self.keys_bind_container_at(&keys, positional)
+        self.types.keys_bind_container_at(&keys, positional)
     }
 
     /// [`Self::named_routine_binds_container_at_sym`] that tells "no routine
@@ -70,7 +70,7 @@ impl Interpreter {
         if keys.is_empty() {
             return None;
         }
-        Some(self.keys_bind_container_at(&keys, positional))
+        Some(self.types.keys_bind_container_at(&keys, positional))
     }
 
     /// Whether any registered candidate of the routine `name` takes a native
@@ -88,7 +88,7 @@ impl Interpreter {
             return false;
         }
         let keys = self.fn_keys_for_base_sym(name, name_sym);
-        let registry = self.routines();
+        let registry = self.types.routines();
         keys.iter().any(|k| {
             registry.functions.get(k).is_some_and(|def| {
                 def.param_defs
@@ -104,6 +104,36 @@ impl Interpreter {
         })
     }
 
+}
+
+/// Whether the `positional`-th of `params` (a signature's positional
+/// parameters, in order) binds the caller's container. For
+/// [`crate::opcode::RWARG_POSITIONAL_UNKNOWN`] — an argument after a `|slip`,
+/// whose index is only known at run time — whether *any* of them does: the
+/// over-approximating direction, as for a `multi`'s candidates.
+pub(crate) fn positional_binds_container_at<'a>(
+    mut params: impl Iterator<Item = &'a crate::ast::ParamDef>,
+    positional: usize,
+) -> bool {
+    if positional == crate::opcode::RWARG_POSITIONAL_UNKNOWN as usize {
+        return params.any(|p| p.binds_caller_container() || p.is_does_target());
+    }
+    params
+        .nth(positional)
+        .is_some_and(|p| p.binds_caller_container() || p.is_does_target())
+}
+
+/// Whether a signature takes a named argument by the caller's container: a
+/// named `is rw`/`is raw` parameter, or a bare `|c` capture that forwards it
+/// (#20421). The gate for [`crate::opcode::RWARG_NAMED`].
+// Cost: O(q), q = the signature's parameters.
+pub(crate) fn named_binds_container(params: &[crate::ast::ParamDef]) -> bool {
+    params
+        .iter()
+        .any(|p| (p.named && p.binds_caller_container()) || p.is_plain_capture())
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Shared body of the entry points above.
     fn keys_bind_container_at(
         &mut self,
@@ -133,31 +163,4 @@ impl Interpreter {
             })
         })
     }
-}
-
-/// Whether the `positional`-th of `params` (a signature's positional
-/// parameters, in order) binds the caller's container. For
-/// [`crate::opcode::RWARG_POSITIONAL_UNKNOWN`] — an argument after a `|slip`,
-/// whose index is only known at run time — whether *any* of them does: the
-/// over-approximating direction, as for a `multi`'s candidates.
-pub(crate) fn positional_binds_container_at<'a>(
-    mut params: impl Iterator<Item = &'a crate::ast::ParamDef>,
-    positional: usize,
-) -> bool {
-    if positional == crate::opcode::RWARG_POSITIONAL_UNKNOWN as usize {
-        return params.any(|p| p.binds_caller_container() || p.is_does_target());
-    }
-    params
-        .nth(positional)
-        .is_some_and(|p| p.binds_caller_container() || p.is_does_target())
-}
-
-/// Whether a signature takes a named argument by the caller's container: a
-/// named `is rw`/`is raw` parameter, or a bare `|c` capture that forwards it
-/// (#20421). The gate for [`crate::opcode::RWARG_NAMED`].
-// Cost: O(q), q = the signature's parameters.
-pub(crate) fn named_binds_container(params: &[crate::ast::ParamDef]) -> bool {
-    params
-        .iter()
-        .any(|p| (p.named && p.binds_caller_container()) || p.is_plain_capture())
 }

@@ -32,9 +32,9 @@ impl Interpreter {
         {
             return false;
         }
-        let registry = self.registry();
+        let registry = self.types.registry();
         std::iter::once(class)
-            .chain(self.mro_readonly(class).iter().map(|owner| owner.as_str()))
+            .chain(self.types.mro_readonly(class).iter().map(|owner| owner.as_str()))
             .find_map(|owner| {
                 let definition = registry.classes.get(owner)?;
                 definition.attributes.iter()

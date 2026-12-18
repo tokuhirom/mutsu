@@ -329,7 +329,7 @@ impl Interpreter {
             interpreter.add_default_site_repo();
             // Rakudo's own core setting bootstraps `nqp::gethllsym("default",
             // "SysConfig")` at BEGIN time (see `bootstrap_hll_syms`).
-            interpreter.bootstrap_hll_syms();
+            interpreter.lexicals.bootstrap_hll_syms();
         }
         interpreter
     }

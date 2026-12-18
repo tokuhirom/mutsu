@@ -24,7 +24,7 @@ impl Interpreter {
         } else {
             None
         };
-        let kind = own_kind.unwrap_or_else(|| self.readonly_kind(bare));
+        let kind = own_kind.unwrap_or_else(|| self.lexicals.readonly_kind(bare));
         matches!(
             kind,
             Some(

@@ -164,7 +164,7 @@ impl Interpreter {
     pub(super) fn method_site_ic_kernel_exit(&mut self, code: &CompiledCode) {
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
-        self.discard_pending_call_arg_sources();
+        self.dispatch.discard_pending_call_arg_sources();
         self.dispatch.call_arg_source_slots.clear();
         self.coherence.pending_rw_writeback_sources.clear();
         self.apply_pending_rw_writeback(code);

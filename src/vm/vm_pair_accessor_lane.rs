@@ -157,7 +157,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if !crate::sym_in!(name, "key" | "value")
             || !Self::is_plain_pair_receiver(target)
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self.pair_accessor_overridden(name)
         {
@@ -190,7 +190,7 @@ impl Interpreter {
             || quoted
             || !crate::sym_in!(name, "key" | "value")
             || (self.accessor_ref().get() && name != crate::sym!("value"))
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -224,7 +224,7 @@ impl Interpreter {
         self.stack.pop();
         self.accessor_ref().set(false);
         self.dispatch.call_arg_source_slots.clear();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.method_dispatch_pure = true;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "pair-accessor-lane");
         Some(value)
@@ -241,7 +241,7 @@ impl Interpreter {
     /// remembered `true`, or no answer yet, probes again.
     // Cost: O(1) on a remembered `false`; else the probe, O(1) amortized.
     fn pair_accessor_overridden(&mut self, name: Symbol) -> bool {
-        let generation = self.registry().method_generation;
+        let generation = self.types.registry().method_generation;
         let idx = usize::from(name == crate::sym!("value"));
         let (memo_generation, answers) = self.caches.pair_accessor_override;
         if memo_generation == generation && answers[idx] == Some(false) {

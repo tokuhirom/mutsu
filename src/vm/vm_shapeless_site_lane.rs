@@ -77,7 +77,7 @@ impl Interpreter {
         if Self::is_array_hash_attr_twigil(Self::const_str(code, target_name_idx)) {
             return None;
         }
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let key = (type_sym, type_object, method);
         if let Some(&(memo_gen, row)) = self.caches.shapeless_site_lane.get(&key)
             && memo_gen == generation

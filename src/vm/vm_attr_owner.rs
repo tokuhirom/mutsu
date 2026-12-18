@@ -23,8 +23,8 @@ impl Interpreter {
     ) -> (Option<crate::symbol::Symbol>, bool) {
         let method_owner = || {
             (
-                self.method_class_stack_top_sym(),
-                self.method_class_top_is_role(),
+                self.types.method_class_stack_top_sym(),
+                self.types.method_class_top_is_role(),
             )
         };
         let Some((code, _)) = site else {
@@ -77,7 +77,7 @@ impl Interpreter {
         };
         let role_root = |name: &str| name.split(['[', '\0']).next().unwrap_or(name).to_string();
         let role = role_root(role.as_str());
-        let registry = self.registry();
+        let registry = self.types.registry();
         let mro = registry.classes.get(class.as_str())?.mro.clone();
         mro.iter()
             .find(|level| {

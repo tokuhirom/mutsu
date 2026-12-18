@@ -65,7 +65,7 @@ impl Interpreter {
             // A qualified name (`G::q`) names its last part's value.
             let variant = crate::qualified::unqualified_part(crate::symbol::Symbol::intern(name)).resolve();
             let variant = variant.as_str();
-            let Some((index, value)) = self.registry().enum_types.get(key).and_then(|variants| {
+            let Some((index, value)) = self.types.registry().enum_types.get(key).and_then(|variants| {
                 variants
                     .iter()
                     .enumerate()
@@ -125,7 +125,7 @@ impl Interpreter {
             .map(|name| Symbol::intern(self.current_package_qualified(name)))
             .filter(|fq| self.dispatch.parse_installed_subs.contains(fq))
             .collect();
-        let registry = self.routines();
+        let registry = self.types.routines();
         RoutineNamesSnapshot {
             adopted,
             proto_markers: registry.proto_subs_snapshot(),
@@ -176,9 +176,9 @@ impl Interpreter {
             names.iter().any(|name| name == base)
         };
         let stale_functions: Vec<Symbol> =
-            self.routines().functions.keys_materialized().filter(|key| wanted(key)).copied().collect();
+            self.types.routines().functions.keys_materialized().filter(|key| wanted(key)).copied().collect();
         let stale_protos: Vec<Symbol> =
-            self.routines().proto_functions.keys().filter(|key| wanted(key)).copied().collect();
+            self.types.routines().proto_functions.keys().filter(|key| wanted(key)).copied().collect();
         {
             let mut registry = self.types.routines_mut();
             let functions = registry.functions_mut();
@@ -202,7 +202,7 @@ impl Interpreter {
         let before = snapshot.proto_markers;
         let wanted_marker = |key: &String| wanted(&Symbol::intern(key));
         let changed = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             let now = registry.proto_subs_snapshot();
             now.iter()
                 .chain(before.iter())

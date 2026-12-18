@@ -28,7 +28,7 @@ impl Interpreter {
         // inner-instance fallback and .sum is reported as missing.
         if matches!(method, "sum" | "min" | "max" | "minmax")
             && matches!(target.view(), ValueView::Mixin(..))
-            && self.mixin_composes_method(&target, "iterator")
+            && self.types.mixin_composes_method(&target, "iterator")
         {
             let items = match self.drive_user_iterator_items(&target) {
                 Ok(items) => items,
@@ -391,7 +391,7 @@ impl Interpreter {
         if let Some(first) = args.first()
             && let ValueView::Mixin(inner, _) = first.view()
             && let ValueView::Sub(data) = inner.view()
-            && !self.mixin_composes_method(first, "CALL-ME")
+            && !self.types.mixin_composes_method(first, "CALL-ME")
         {
             // A phaser table bound on the mixin (`$!phasers`) replaces the
             // block's loop phasers.
@@ -449,7 +449,7 @@ impl Interpreter {
         let items = if live_array {
             Vec::new()
         } else if matches!(target.view(), ValueView::Mixin(..))
-            && self.mixin_composes_method(&target, "iterator")
+            && self.types.mixin_composes_method(&target, "iterator")
         {
             // A role-punned Iterable keeps its storage in the wrapped object;
             // the generic list converter cannot see that storage and would

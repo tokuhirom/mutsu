@@ -117,6 +117,9 @@ impl Interpreter {
         *stmts = combined;
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Whether the prelude's stand-in class `name` must not be declared
     /// because a loaded module already declared a role of that name (the
     /// distribution `Hash::Ordered` reached through another module, which the

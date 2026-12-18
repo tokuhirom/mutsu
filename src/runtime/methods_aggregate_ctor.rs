@@ -39,7 +39,7 @@ impl Interpreter {
                 "Must use a native array with a type parameter (e.g. array[int].new)",
             ));
         }
-        if let Some(shape) = self.jagged_dims_from_new_args(args)? {
+        if let Some(shape) = self.types.jagged_dims_from_new_args(args)? {
             let data = args.iter().find_map(|arg| match arg.view() {
                 ValueView::Pair(name, value) if name == "data" => Some(value.clone()),
                 _ => None,
@@ -54,7 +54,7 @@ impl Interpreter {
             });
             return self.construct_jagged_array(&shape, data, type_args);
         }
-        if let Some(dims) = self.shaped_dims_from_new_args(args)? {
+        if let Some(dims) = self.types.shaped_dims_from_new_args(args)? {
             // Check for :data argument to populate the shaped array
             let data = args.iter().find_map(|arg| match arg.view() {
                 ValueView::Pair(name, value) if name == "data" => Some(value.clone()),
@@ -563,33 +563,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Register `Foo[T]` as a class whose only parent is `Foo`, so an instance
-    /// named `Foo[T]` dispatches like a `Foo` (the MRO is `Foo[T]`, then `Foo`'s).
-    // Cost: O(m), m = length of `Foo`'s MRO (once per distinct `Foo[T]`).
-    fn register_parameterized_subclass(&mut self, base: &str, name: &str) {
-        if self.registry().classes.contains_key(name) {
-            return;
-        }
-        let mut mro = vec![Symbol::intern(name)];
-        mro.extend(self.class_mro(base).iter().copied());
-        self.registry_mut().classes.insert(
-            name.to_string(),
-            super::ClassDef {
-                parents: vec![base.to_string()],
-                attributes: Default::default(),
-                attribute_types: HashMap::new(),
-                attribute_smileys: HashMap::new(),
-                attribute_built: HashMap::new(),
-                embedded_attributes: super::HashSet::new(),
-                alias_attributes: super::HashSet::new(),
-                native_methods: super::HashSet::new(),
-                mro: mro.into(),
-                wildcard_handles: vec![],
-                class_level_attrs: ValueMap::default(),
-            }
-            .into(),
-        );
-    }
 
     /// `Foo[T].new(...)` on a user class that inherits `Array`: construct the
     /// class's own instance, check the elements against `T`, tag its backing
@@ -604,8 +577,8 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let resolved = name.resolve();
         let (base, type_args) = Self::parse_parametric_type_name(&resolved)?;
-        if !self.registry().classes.contains_key(&base)
-            || !self.class_mro(&base).iter().any(|n| *n == crate::sym!("Array"))
+        if !self.types.registry().classes.contains_key(&base)
+            || !self.types.class_mro(&base).iter().any(|n| *n == crate::sym!("Array"))
         {
             return None;
         }
@@ -629,7 +602,7 @@ impl Interpreter {
             if constraint.starts_with(char::is_uppercase) {
                 self.check_typed_array_items(&constraint, &crate::runtime::utils::value_to_list(&storage))?;
             }
-            self.register_parameterized_subclass(&base, &resolved);
+            self.types.register_parameterized_subclass(&base, &resolved);
             let tagged = self.tag_container_metadata(
                 storage,
                 crate::runtime::ContainerTypeInfo {
@@ -673,5 +646,35 @@ impl Interpreter {
             "Hash" | "Map" => Some(self.try_native_hash_construct(class_name, &type_args, args)),
             _ => None,
         }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Register `Foo[T]` as a class whose only parent is `Foo`, so an instance
+    /// named `Foo[T]` dispatches like a `Foo` (the MRO is `Foo[T]`, then `Foo`'s).
+    // Cost: O(m), m = length of `Foo`'s MRO (once per distinct `Foo[T]`).
+    fn register_parameterized_subclass(&mut self, base: &str, name: &str) {
+        if self.registry().classes.contains_key(name) {
+            return;
+        }
+        let mut mro = vec![Symbol::intern(name)];
+        mro.extend(self.class_mro(base).iter().copied());
+        self.registry_mut().classes.insert(
+            name.to_string(),
+            super::ClassDef {
+                parents: vec![base.to_string()],
+                attributes: Default::default(),
+                attribute_types: HashMap::new(),
+                attribute_smileys: HashMap::new(),
+                attribute_built: HashMap::new(),
+                embedded_attributes: super::HashSet::new(),
+                alias_attributes: super::HashSet::new(),
+                native_methods: super::HashSet::new(),
+                mro: mro.into(),
+                wildcard_handles: vec![],
+                class_level_attrs: ValueMap::default(),
+            }
+            .into(),
+        );
     }
 }

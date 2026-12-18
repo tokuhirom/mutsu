@@ -143,6 +143,7 @@ impl Interpreter {
     // length of its type's spelling.
     pub(super) fn bind_light_aggregate_constraint(&mut self, name: &str, sym: Symbol, val: &Value) {
         let typed = self
+            .types
             .container_type_metadata(val)
             .filter(|info| !info.value_type.is_empty())
             .map(|info| match info.key_type {
@@ -192,7 +193,7 @@ impl Interpreter {
         // `arg_sources` table (`set_pending_call_arg_sources`). So a plain
         // `Array`/`Hash` value paired with an `@`/`%` source name in that table
         // is the method-call equivalent of the sub path's varref container arg.
-        let arg_sources = self.pending_call_arg_sources();
+        let arg_sources = self.dispatch.pending_call_arg_sources();
         let mut arg_idx = 0usize;
         for pd in method_def.param_defs.iter() {
             if pd.is_invocant || pd.named {
@@ -241,35 +242,13 @@ impl Interpreter {
             let plain_container_with_source = sigil.is_some_and(|sigil| {
                 src.is_some_and(|n| n.starts_with('@') || n.starts_with('%'))
                     && !(Self::light_aggregate_arg_admitted(sigil, arg)
-                        && !self.has_container_type_metadata(arg))
+                        && !self.types.has_container_type_metadata(arg))
             });
             if varref_container || plain_container_with_source {
                 return true;
             }
         }
         false
-    }
-
-    /// The argument a plain `@x`/`%x` method parameter
-    /// ([`crate::opcode::FastParamCheck::light_aggregate_sigil`]) binds on
-    /// the fast and lean frames: the caller's container itself, de-itemized
-    /// like the general binder's `@`/`%` bind. Records the bind in `binds`
-    /// (its index in the frame's parameter values, and the argument's source
-    /// variable name) for [`Self::finish_light_aggregate_binds`].
-    // Cost: O(1).
-    pub(super) fn light_aggregate_param_value(
-        &self,
-        val: Value,
-        arg_idx: usize,
-        param_idx: usize,
-        binds: &mut Vec<(usize, Option<String>)>,
-    ) -> Value {
-        let source = self
-            .pending_call_arg_sources()
-            .and_then(|sources| sources.get(arg_idx))
-            .and_then(|name| name.clone());
-        binds.push((param_idx, source));
-        crate::runtime::types::unwrap_varref_value(val).deitemize_for_sigil_bind()
     }
 
     /// A light-bound plain `@x`/`%x` carries its constraint in the callee's
@@ -288,5 +267,29 @@ impl Interpreter {
             self.bind_light_aggregate_constraint(name, sym, &val);
             val.name_attribute_container(source.as_deref());
         }
+    }
+}
+
+impl crate::runtime::dispatch_state::DispatchState {
+    /// The argument a plain `@x`/`%x` method parameter
+    /// ([`crate::opcode::FastParamCheck::light_aggregate_sigil`]) binds on
+    /// the fast and lean frames: the caller's container itself, de-itemized
+    /// like the general binder's `@`/`%` bind. Records the bind in `binds`
+    /// (its index in the frame's parameter values, and the argument's source
+    /// variable name) for [`crate::runtime::Interpreter::finish_light_aggregate_binds`].
+    // Cost: O(1).
+    pub(super) fn light_aggregate_param_value(
+        &self,
+        val: Value,
+        arg_idx: usize,
+        param_idx: usize,
+        binds: &mut Vec<(usize, Option<String>)>,
+    ) -> Value {
+        let source = self
+            .pending_call_arg_sources()
+            .and_then(|sources| sources.get(arg_idx))
+            .and_then(|name| name.clone());
+        binds.push((param_idx, source));
+        crate::runtime::types::unwrap_varref_value(val).deitemize_for_sigil_bind()
     }
 }

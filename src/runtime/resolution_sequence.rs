@@ -228,7 +228,7 @@ impl Interpreter {
         // ambiguous outcome" rule) need it reset here too.
         self.dispatch.dispatch_ambiguous = false;
         let owner = TypeId::intern(cn);
-        let mro_arc = self.class_mro(cn);
+        let mro_arc = self.types.class_mro(cn);
         let mro: Vec<Symbol> = mro_arc.iter().copied().collect();
         let seq = match self
             .caches
@@ -250,7 +250,7 @@ impl Interpreter {
                 built
             }
         };
-        let role_bindings = self.registry().get_role_param_bindings(cn);
+        let role_bindings = self.types.registry().get_role_param_bindings(cn);
         self.pick_method_winner_from_sequence(
             &mro,
             cn,
@@ -275,13 +275,13 @@ impl Interpreter {
         visibility: MethodVisibility,
         role_fallback: RoleFallback,
     ) -> ResolvedSequence {
-        let generation = self.registry().method_generation;
+        let generation = self.types.registry().method_generation;
         let mut candidates = Vec::new();
         let mut native_binding_found = false;
         // `augment`ed candidates the class's own multi dispatcher predates are
         // not part of it (#16049).
         let augment_cutoff = {
-            let reg = self.registry();
+            let reg = self.types.registry();
             if reg.frozen_dispatchers.is_empty() {
                 None
             } else {
@@ -294,16 +294,16 @@ impl Interpreter {
             let owner_str = owner.as_str();
             let overloads = match role_fallback {
                 RoleFallback::Disabled
-                    if level == 0 && !self.registry().classes.contains_key(owner_str) =>
+                    if level == 0 && !self.types.registry().classes.contains_key(owner_str) =>
                 {
-                    self.registry()
+                    self.types.registry()
                         .get_method_overloads_with_role_fallback(owner_str, name.as_str())
                 }
                 RoleFallback::Disabled => self
-                    .registry()
+                    .types.registry()
                     .user_method_overloads(owner_str, name.as_str()),
                 RoleFallback::Enabled => self
-                    .registry()
+                    .types.registry()
                     .get_method_overloads_with_role_fallback(owner_str, name.as_str()),
             };
             if let Some(overloads) = overloads {
@@ -338,7 +338,7 @@ impl Interpreter {
                 let hardcoded =
                     level == 0 && Interpreter::hardcoded_native_method(owner_str, name.as_str());
                 let registered = self
-                    .registry()
+                    .types.registry()
                     .classes
                     .get(owner_str)
                     .is_some_and(|cd| cd.native_methods.contains(name.as_str()));
@@ -704,7 +704,7 @@ impl Interpreter {
             self.dispatch.dispatch_ambiguous = saved_ambiguous;
             return;
         }
-        let role_bindings = self.registry().get_role_param_bindings(class_name);
+        let role_bindings = self.types.registry().get_role_param_bindings(class_name);
         let mro: Vec<Symbol> = chain.iter().map(|t| t.symbol()).collect();
         // A probe: a `MUTSU_VM_STATS` shadow check over candidates with no
         // `where` clause (skipped above); the real resolution drives dispatch.
@@ -793,7 +793,7 @@ impl Interpreter {
             return;
         }
         let method_sym = Symbol::intern(method);
-        let mro = self.class_mro(receiver_class);
+        let mro = self.types.class_mro(receiver_class);
         let chain: Vec<TypeId> = mro.iter().map(|s| TypeId::from_symbol(*s)).collect();
         // RoleFallback::Enabled — the whole point of this ticket's fix: the
         // real deferral walker (`resolve_deferral_expansion`, E9a) consults
@@ -816,7 +816,7 @@ impl Interpreter {
         if has_where_candidate {
             return;
         }
-        let role_bindings = self.registry().get_role_param_bindings(receiver_class);
+        let role_bindings = self.types.registry().get_role_param_bindings(receiver_class);
         // A probe: a `MUTSU_VM_STATS` shadow check over candidates with no
         // `where` clause (skipped above); the real frame build drives dispatch.
         let matched = self
@@ -842,7 +842,7 @@ impl Interpreter {
                 skipped_chosen = true;
                 continue;
             }
-            if self.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
+            if self.types.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
                 continue;
             }
             shadow_fps.push(fp);
@@ -1093,7 +1093,7 @@ mod tests {
         let mut i = interp();
         i.run("role R { method greet { 'r' } }\nclass C does R { }")
             .unwrap();
-        let mro = i.class_mro("C");
+        let mro = i.types.class_mro("C");
         let chain: Vec<TypeId> = mro.iter().map(|s| TypeId::from_symbol(*s)).collect();
         assert!(
             chain.iter().any(|t| t.as_str() == "R"),

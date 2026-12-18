@@ -138,10 +138,10 @@ fn perl(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 // Cost: O(s + m), s = subset chain length, m = MRO length.
 fn isa(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     // A mixin is never the bare role mixed into it.
-    if let Some(isa) = i.mixin_isa(t, args.first()?) {
+    if let Some(isa) = i.types.mixin_isa(t, args.first()?) {
         return Some(Ok(isa));
     }
-    i.mu_isa_late(t, args.first()?).map(Ok)
+    i.types.mu_isa_late(t, args.first()?).map(Ok)
 }
 
 // Cost: O(n), n = chars of a type-object name.

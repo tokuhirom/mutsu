@@ -90,7 +90,7 @@ impl Interpreter {
         answer: SiteLaneAnswer,
     ) -> Result<(), RuntimeError> {
         crate::vm::vm_stats::record_method_dispatch();
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
         // An inert scalar receiver answered under an accessor-ref request
         // (`f(.key.Str)` into a sigilless parameter) consumes it, as the full

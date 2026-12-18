@@ -152,7 +152,7 @@ impl Interpreter {
         };
         if cursor_class != "Match"
             && !self
-                .class_mro(&cursor_class)
+                .types.class_mro(&cursor_class)
                 .iter()
                 .any(|c| *c == crate::sym!("Match"))
         {

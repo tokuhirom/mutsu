@@ -210,7 +210,7 @@ impl Interpreter {
             return Default::default();
         };
         let added: Vec<(Symbol, std::sync::Arc<crate::ast::FunctionDef>)> = self
-            .routines()
+            .types.routines()
             .functions
             .iter_materialized()
             .filter(|(key, def)| {
@@ -231,7 +231,7 @@ impl Interpreter {
         routines: &[(Symbol, std::sync::Arc<crate::ast::FunctionDef>)],
     ) -> Option<crate::runtime::RoutineRegistrySnapshot> {
         let missing: Vec<&(Symbol, std::sync::Arc<crate::ast::FunctionDef>)> = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             routines
                 .iter()
                 .filter(|(key, _)| !registry.functions.contains_key_or_pending(*key))

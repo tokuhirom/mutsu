@@ -65,7 +65,7 @@ impl Interpreter {
     // probe; the general walk once per pair and registry stamp.
     pub(super) fn builtin_type_conforms(&self, sub: Symbol, sup: Symbol) -> Option<bool> {
         let memo = &self.caches.type_conformance.builtin;
-        memo.sync_stamp(self.registry().type_stamp());
+        memo.sync_stamp(self.types.registry().type_stamp());
         if !self.is_unredefined_core_type(sub) || !self.is_unredefined_core_type(sup) {
             return None;
         }
@@ -100,7 +100,7 @@ impl Interpreter {
         let memo = &self.caches.type_conformance.builtin;
         let cached = memo.core_names.borrow().get(&name.raw()).copied();
         let plain_core = cached.unwrap_or_else(|| {
-            let answer = self.is_core_type_unregistered(name);
+            let answer = self.types.is_core_type_unregistered(name);
             memo.core_names.borrow_mut().insert(name.raw(), answer);
             answer
         });
@@ -115,6 +115,9 @@ impl Interpreter {
         env_ok && name.with_str(|s| self.package_type_alias(s).is_none())
     }
 
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Whether `name` is a known core type constraint, unparameterised and
     /// without a smiley, that no registered class, role, enum or subset
     /// redefines.

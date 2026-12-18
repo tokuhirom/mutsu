@@ -156,7 +156,7 @@ impl Interpreter {
                     ValueView::Instance { class_name, .. } => class_name,
                     _ => pkg,
                 };
-                let native = !self.buildplan_replaced_in_mro(class)
+                let native = !self.types.buildplan_replaced_in_mro(class)
                     && self.native_ctor_plan(class).eligible;
                 match native
                     .then(|| self.try_native_default_construct(class, &[]))

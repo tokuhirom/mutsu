@@ -112,7 +112,7 @@ impl Interpreter {
                 && !matches!(val.view(), ValueView::Mixin(inner, _)
                     if matches!(inner.view(), ValueView::Instance { class_name, .. }
                         if self.has_user_method(class_name.as_str(), "STORE")))
-                && self.mixin_composes_method(&val, "sink");
+                && self.types.mixin_composes_method(&val, "sink");
             // A lazy Match answers its class without the view, which
             // would force its materialization.
             let instance_class = if !user_sink || mixin_sink {

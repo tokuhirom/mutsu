@@ -210,7 +210,7 @@ impl Interpreter {
         // punned role parent (`is SomeRole`) installs pun state the role's own
         // re-declaration resets, so a class built from either is rebuilt with
         // them.
-        let registry = self.registry();
+        let registry = self.types.registry();
         let names_role = |name: &str| {
             let base = name.split_once('[').map_or(name, |(base, _)| base);
             registry.roles.contains_key(base)
@@ -235,6 +235,48 @@ impl Interpreter {
         })
     }
 
+
+
+
+    /// Re-enter the declaration of the registered class `name` whose site
+    /// keeps its type (`CompiledClassDeclPlan::reentry_keeps_type`): run the
+    /// body's per-entry statements in the class scope, as a full
+    /// registration runs them, without touching the class (#18070).
+    // Cost: the body's per-entry statements, plus one class-table read.
+    pub(crate) fn reenter_class_decl(
+        &mut self,
+        name: &str,
+        modifiers: super::ClassDeclModifiers<'_>,
+    ) -> Result<(), RuntimeError> {
+        let Some(class_def) = self.types.registry().classes.get(name).cloned() else {
+            return Ok(());
+        };
+        let class_lang_rev =
+            super::registration_class::language_revision_letter(modifiers.language_version);
+        self.run_class_body(
+            name,
+            class_def.into_value(),
+            modifiers.is_hidden,
+            modifiers.class_is_rw,
+            &class_lang_rev,
+            modifiers.own_attribute_names,
+            modifiers.attr_decls,
+            modifiers.attr_type_aliases,
+            modifiers.method_name_chunks,
+            modifiers.method_decls,
+            modifiers.declared_static_names,
+            modifiers.nested_decl_names,
+            modifiers.compiled_fns,
+            modifiers.body_plan,
+            modifiers.is_hoisted_shell,
+            true,
+            modifiers.traits_ran_in_shell,
+        )?;
+        Ok(())
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Whether `storage` is still the class a full registration stamped with
     /// `stamp`: the stamp is unchanged, and the class is registered and not
     /// reduced to a stub since.
@@ -260,42 +302,5 @@ impl Interpreter {
         if self.registry().class_site_stamps.contains_key(storage) {
             self.registry_mut().class_site_stamps.remove(storage);
         }
-    }
-
-    /// Re-enter the declaration of the registered class `name` whose site
-    /// keeps its type (`CompiledClassDeclPlan::reentry_keeps_type`): run the
-    /// body's per-entry statements in the class scope, as a full
-    /// registration runs them, without touching the class (#18070).
-    // Cost: the body's per-entry statements, plus one class-table read.
-    pub(crate) fn reenter_class_decl(
-        &mut self,
-        name: &str,
-        modifiers: super::ClassDeclModifiers<'_>,
-    ) -> Result<(), RuntimeError> {
-        let Some(class_def) = self.registry().classes.get(name).cloned() else {
-            return Ok(());
-        };
-        let class_lang_rev =
-            super::registration_class::language_revision_letter(modifiers.language_version);
-        self.run_class_body(
-            name,
-            class_def.into_value(),
-            modifiers.is_hidden,
-            modifiers.class_is_rw,
-            &class_lang_rev,
-            modifiers.own_attribute_names,
-            modifiers.attr_decls,
-            modifiers.attr_type_aliases,
-            modifiers.method_name_chunks,
-            modifiers.method_decls,
-            modifiers.declared_static_names,
-            modifiers.nested_decl_names,
-            modifiers.compiled_fns,
-            modifiers.body_plan,
-            modifiers.is_hoisted_shell,
-            true,
-            modifiers.traits_ran_in_shell,
-        )?;
-        Ok(())
     }
 }

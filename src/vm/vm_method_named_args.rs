@@ -235,8 +235,8 @@ impl Interpreter {
     // Cost: O(1) when nothing is pending; otherwise the drains' own cost.
     #[inline]
     fn finish_named_ctor_site(&mut self, code: &CompiledCode) {
-        if self.pending_call_arg_sources().is_some() {
-            self.discard_pending_call_arg_sources();
+        if self.dispatch.pending_call_arg_sources().is_some() {
+            self.dispatch.discard_pending_call_arg_sources();
         }
         if !self.dispatch.call_arg_source_slots.is_empty() {
             self.dispatch.call_arg_source_slots.clear();

@@ -182,6 +182,7 @@ impl Interpreter {
                         base,
                         "Positional" | "Array" | "List" | "Seq" | "Slip" | "Range" | "Buf" | "Blob"
                     ) || self
+                        .types
                         .class_composed_roles(base)
                         .is_some_and(|roles| roles.iter().any(|r| r == "Positional"))
                 }
@@ -208,7 +209,7 @@ impl Interpreter {
                             | "buf16"
                             | "buf32"
                     ) || self
-                        .class_composed_roles(&cn)
+                        .types.class_composed_roles(&cn)
                         .is_some_and(|roles| roles.iter().any(|r| r == "Positional"))
                         || attributes.contains_key(crate::symbol::wk::array_storage())
                         // Positional reached through a composed role's own
@@ -635,7 +636,7 @@ impl Interpreter {
         }
         // A subset anywhere in the program can redirect a constraint name, so
         // the constraint below would no longer be self-describing.
-        if !self.registry().subsets.is_empty() {
+        if !self.types.registry().subsets.is_empty() {
             return false;
         }
         match code.declared_constraint(idx) {
@@ -1116,7 +1117,7 @@ impl Interpreter {
         // The store just recorded this frame's verdict on the bind in the
         // registry, which is authoritative for the frame's own name.
         let source_kind = if scalar {
-            self.readonly_kind(&name)
+            self.lexicals.readonly_kind(&name)
         } else {
             None
         };
@@ -1339,7 +1340,7 @@ impl Interpreter {
             if is_rebind && local_name == "_" && self.topic_state.given_topic_depth > 0 {
                 bind_source
                     .as_deref()
-                    .and_then(|source| self.readonly_kind(source))
+                    .and_then(|source| self.lexicals.readonly_kind(source))
             } else {
                 None
             };
@@ -1695,7 +1696,7 @@ impl Interpreter {
             // `check_readonly_for_modify`.
             // Nothing is readonly yet: skip the sigil-strip + `Symbol::intern` of
             // the bare name (this runs on every declaration).
-            if !self.no_readonly_vars() {
+            if !self.lexicals.no_readonly_vars() {
                 let sym = code.locals_sym.get(idx).copied();
                 if name.starts_with('&') {
                     // A code variable is marked under its exact `&name` key,
@@ -1703,8 +1704,8 @@ impl Interpreter {
                     // same-named `$name`'s, whose readonly mark (a parameter
                     // `$c`) a `my &c` declaration must leave alone.
                     match sym {
-                        Some(sym) => self.unmark_readonly_sym(sym),
-                        None => self.unmark_readonly(name),
+                        Some(sym) => self.lexicals.unmark_readonly_sym(sym),
+                        None => self.lexicals.unmark_readonly(name),
                     }
                 } else {
                     let bare = name.trim_start_matches(['$', '@', '%']);
@@ -1713,8 +1714,10 @@ impl Interpreter {
                     // name's (equal strings intern to equal symbols) — the
                     // common case, and the one that runs per declaration (#7736).
                     match sym {
-                        Some(sym) if bare.len() == name.len() => self.unmark_readonly_sym(sym),
-                        _ => self.unmark_readonly(bare),
+                        Some(sym) if bare.len() == name.len() => {
+                            self.lexicals.unmark_readonly_sym(sym)
+                        }
+                        _ => self.lexicals.unmark_readonly(bare),
                     }
                 }
             }
@@ -1854,7 +1857,7 @@ impl Interpreter {
                 Some(&sym) if bare.len() == local.len() => sym,
                 _ => Symbol::intern(bare),
             };
-            self.mark_readonly_sym_with(bare_sym, kind);
+            self.lexicals.mark_readonly_sym_with(bare_sym, kind);
             record_on_own_binding(self, bare, kind);
         }
         // Code variables retain their sigil in the lexical store. Keep an
@@ -1873,7 +1876,7 @@ impl Interpreter {
                 None
             };
             if let Some(kind) = kind {
-                self.mark_readonly_with(&code.locals[idx], kind);
+                self.lexicals.mark_readonly_with(&code.locals[idx], kind);
                 self.record_readonly_on_own_binding(code, &code.locals[idx], kind);
             }
         }
@@ -2196,6 +2199,7 @@ impl Interpreter {
                                 | "buf16"
                                 | "buf32"
                         ) || self
+                            .types
                             .class_composed_roles(&cn)
                             .is_some_and(|roles| roles.iter().any(|r| r == "Positional"));
                         if does_positional {
@@ -2481,7 +2485,7 @@ impl Interpreter {
                 );
                 crate::runtime::utils::mark_shaped_array(&assigned, Some(shape));
                 // Preserve container type metadata
-                if let Some(info) = self.container_type_metadata(&lhs_current) {
+                if let Some(info) = self.types.container_type_metadata(&lhs_current) {
                     assigned = self.tag_container_metadata(assigned, info);
                 }
             } else if let Some(shape) = lhs_shape.as_ref().filter(|shape| shape.len() > 1)
@@ -2772,7 +2776,7 @@ impl Interpreter {
             if !is_bind
                 && !scalar_bind
                 && (!is_vardecl || has_explicit_initializer)
-                && let Some(err) = self.native_store_unbox_refusal(constraint, &val)
+                && let Some(err) = self.types.native_store_unbox_refusal(constraint, &val)
             {
                 return Err(err);
             }
@@ -2862,7 +2866,7 @@ impl Interpreter {
                             | ("str", ValueView::Str(_))
                             | ("num" | "num64", ValueView::Num(_))
                     )
-                    && self.registry().subsets.is_empty();
+                    && self.types.registry().subsets.is_empty();
                 // A sized native int (`int32`, `uint8`, ...) admits every
                 // `Int` (the general checker's `is_native_int_type` arm) and
                 // coerces it to itself; only the overflow wrap below changes
@@ -2872,7 +2876,7 @@ impl Interpreter {
                     || !binding
                         && matches!(val.view(), ValueView::Int(_))
                         && crate::runtime::native_types::is_native_int_type(constraint)
-                        && self.registry().subsets.is_empty();
+                        && self.types.registry().subsets.is_empty();
                 // A sigilless alias of a typed `@`/`%` variable carries the
                 // variable's *element* type (`alias_param_declared_type`), so
                 // its element stores are checked through the alias; storing
@@ -2965,12 +2969,12 @@ impl Interpreter {
             // the bind's own decision and let the assignment through (#9277).
             // A bind to a bare type object (`$v := IB`, #9730) is the same
             // shape with a different wording and needs the same exception.
-            if !self.no_readonly_vars()
+            if !self.lexicals.no_readonly_vars()
                 && !bind_marks_immutable
                 && !bind_marks_non_scalar_container
                 && !bind_marks_type_object
             {
-                self.unmark_readonly(name);
+                self.lexicals.unmark_readonly(name);
             }
             if crate::env::sigilless_readonly_keys_possible() {
                 let readonly_key = runtime::sigilless_readonly_key(name);
@@ -3020,7 +3024,7 @@ impl Interpreter {
             for (alias_key, readonly_key, var_name) in aliases_to_remove {
                 self.env_mut().remove_sym(alias_key);
                 self.env_mut().remove_sym(readonly_key);
-                self.unmark_readonly(&var_name);
+                self.lexicals.unmark_readonly(&var_name);
             }
         }
         if let Some(source_name) = bind_source {
@@ -3049,7 +3053,7 @@ impl Interpreter {
             // variable, exactly as `$ro = 3` would be. Writing an unconditional
             // `False` here made the alias writable and silently dropped the store.
             // (The SetGlobal bind path already propagates this.)
-            let source_kind = self.readonly_kind(&resolved_source);
+            let source_kind = self.lexicals.readonly_kind(&resolved_source);
             let readonly_key = runtime::sigilless_readonly_key(name);
             if source_kind.is_some() {
                 self.env_mut().insert_sym_noting(readonly_key, Value::TRUE);
@@ -3076,9 +3080,9 @@ impl Interpreter {
                 self.env_mut().remove_sym(readonly_key);
             }
             if let Some(kind) = source_kind {
-                self.mark_readonly_with(name, kind);
+                self.lexicals.mark_readonly_with(name, kind);
             }
-            self.mark_sigilless_alias_seen();
+            self.lexicals.mark_sigilless_alias_seen();
             // Create a shared ContainerRef for cross-scope binding (source in
             // outer call frame) OR same-scope rebinding (`:=` on existing vars).
             // ContainerRef ensures bidirectional container sharing: writing to
@@ -3197,7 +3201,7 @@ impl Interpreter {
             if scalar_source.is_some() {
                 self.env_mut()
                     .insert_sym_noting(alias_key, Value::str(effective_source.clone()));
-                self.mark_sigilless_alias_seen();
+                self.lexicals.mark_sigilless_alias_seen();
             }
             // Whole-container `:=` bind (`my @b := @a`, `my %h2 := %h`,
             // `my $ref := @a`): share a single `ContainerRef` cell between the
@@ -3267,7 +3271,7 @@ impl Interpreter {
                     // Untyped source: `None` clears any declared constraint
                     // inherited from this variable's own declaration so it does
                     // not over-constrain the shared container.
-                    let constraint = self.bound_container_constraint(name, &inner);
+                    let constraint = self.types.bound_container_constraint(name, &inner);
                     self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
                 }
                 let container = Value::container_ref(cell);
@@ -3554,7 +3558,7 @@ impl Interpreter {
                 if is_vardecl
                     && let ValueView::ContainerRef(cell) = container.view()
                     && cell.binding_decision().is_none()
-                    && self.readonly_kind(&resolved_source).is_none()
+                    && self.lexicals.readonly_kind(&resolved_source).is_none()
                 {
                     cell.set_binding_decision(None);
                 }
@@ -3867,7 +3871,7 @@ impl Interpreter {
             // Not for a container-trait declaration's internal bind marker
             // (`my %h is BagHash = ...`, see `check_associative_bind_value`):
             // its trait constraint is what `ApplyVarTrait` reads next.
-            let constraint = self.bound_container_constraint(name, &val);
+            let constraint = self.types.bound_container_constraint(name, &val);
             if constraint.is_some() || !marks.trait_init() {
                 self.loan_env_for(|i| i.set_var_bound_type_constraint(name, constraint));
             }
@@ -4041,7 +4045,7 @@ impl Interpreter {
         // Mark variable as readonly when storing a LazyThunk. Tag-probed first:
         // a `view()` would materialize a lazy Match (see `exec_get_local_op`).
         if val.is_lazy_thunk_value() && matches!(val.view(), ValueView::LazyThunk(..)) {
-            self.mark_readonly(name);
+            self.lexicals.mark_readonly(name);
         }
         // `(B)` per-store env-write: a slot-authoritative plain lexical skips its
         // env mirror — the slot is the single source of truth, so env-COW drops
@@ -4283,10 +4287,10 @@ impl Interpreter {
             // `$_ := value` replaces the topic's binding. Later writes in
             // this given/with body must no longer target the old source.
             if val.is_container_ref() {
-                self.unmark_readonly(name);
+                self.lexicals.unmark_readonly(name);
             } else {
                 let kind = topic_rebind_source_kind.unwrap_or(crate::ast::ReadonlyKind::Immutable);
-                self.mark_readonly_with(name, kind);
+                self.lexicals.mark_readonly_with(name, kind);
             }
             self.topic_state.given_topic_rebound = true;
             self.topic_state.topic_source_var = None;
@@ -4310,7 +4314,7 @@ impl Interpreter {
                     .constant_var_names_seen
                     .insert(Symbol::intern(name));
                 self.note_constant_marker(name);
-            } else if is_vardecl && !is_bind && self.constant_name_seen(name, None) {
+            } else if is_vardecl && !is_bind && self.lexicals.constant_name_seen(name, None) {
                 self.clear_constant_marker(name);
             }
         }
@@ -4360,7 +4364,7 @@ impl Interpreter {
         // declaration's own traits re-mark it right after this op. Journaled
         // like any unmark, so leaving the frame restores the outer mark.
         if !self.lexicals.readonly_vars.borrow().is_empty() {
-            self.unmark_readonly_sym(name_sym);
+            self.lexicals.unmark_readonly_sym(name_sym);
         }
         // A scalar declaration whose slot is its variable's only home keeps
         // nothing in env and no per-scope bookkeeping: see
@@ -4440,9 +4444,9 @@ impl Interpreter {
         // state left over from a previous lexical with the same name
         // (e.g. when `my @arr[N]` is declared inside a loop body).
         if name.starts_with('@') {
-            self.clear_atomic_array_state(name);
+            self.threads.clear_atomic_array_state(name);
         } else if name.starts_with('%') {
-            self.clear_atomic_hash_state(name);
+            self.threads.clear_atomic_hash_state(name);
         }
         // Before this loop-body-local declaration overwrites the env entry for
         // `name`, record the outer value it shadows so the enclosing same-named
@@ -4633,7 +4637,7 @@ impl Interpreter {
         // this name as a per-iteration `owned_capture` (see Interpreter::loop_local_vars).
         // The first declaration also records whether the name was readonly
         // already, so the scope exit drops only the mark this body adds.
-        let readonly_now = self.is_readonly_sym(name_sym);
+        let readonly_now = self.lexicals.is_readonly_sym(name_sym);
         if let Some(set) = self.topic_state.loop_local_vars.last_mut()
             && set.insert(name_sym)
             && !readonly_now

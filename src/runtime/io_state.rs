@@ -126,6 +126,7 @@ impl IoState {
                 shared_thread_output: Some(shared_out),
                 shared_thread_stderr: Some(shared_err),
                 last_handle_result: None,
+                callback: None,
             }))
         };
         Self {

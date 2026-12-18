@@ -33,7 +33,7 @@ impl Interpreter {
         // (role, attr) and skip the per-instance attribute registration, so
         // no per-instance accessor shadows the class-level fallback.
         if decl.is_my || decl.is_our {
-            self.registry_mut().role_class_level_attrs.insert(
+            self.types.registry_mut().role_class_level_attrs.insert(
                 (cx.name.to_string(), attr_name_str.clone()),
                 decl.default.clone(),
             );
@@ -46,7 +46,7 @@ impl Interpreter {
         // can be transferred to the consuming class at composition and
         // its element type enforced.
         if let Some(it) = &decl.is_type {
-            self.registry_mut()
+            self.types.registry_mut()
                 .role_attribute_is_types
                 .insert((cx.name.to_string(), attr_name_str.clone()), it.clone());
         }
@@ -62,12 +62,12 @@ impl Interpreter {
             // spelling to, as a class attribute's is
             // (`class_body_has_decl`): the consuming class may not import it.
             let tc = self.lexical_type_storage_name(tc.clone());
-            self.registry_mut()
+            self.types.registry_mut()
                 .role_attribute_types
                 .insert((cx.name.to_string(), attr_name_str.clone()), tc);
         }
         if let Some(ts) = &decl.type_smiley {
-            self.registry_mut()
+            self.types.registry_mut()
                 .role_attribute_smileys
                 .insert((cx.name.to_string(), attr_name_str.clone()), ts.clone());
         }
@@ -77,7 +77,7 @@ impl Interpreter {
         // it is copied to the consuming class and evaluated at instance
         // construction (with type params bound).
         if let Some(def_arg) = &decl.is_default {
-            self.registry_mut().role_attribute_default_exprs.insert(
+            self.types.registry_mut().role_attribute_default_exprs.insert(
                 (cx.name.to_string(), attr_name_str.clone()),
                 def_arg.clone(),
             );
@@ -93,13 +93,13 @@ impl Interpreter {
             // Record the conflict; the existing one came from a composed role.
             // We need to figure out which role contributed it.
             let parent_role = self
-                .registry()
+                .types.registry()
                 .role_parents
                 .get(cx.name)
                 .and_then(|parents| {
                     parents.iter().find(|p| {
                         let base = p.split_once('[').map(|(b, _)| b).unwrap_or(p.as_str());
-                        self.registry().roles.get(base).is_some_and(|r| {
+                        self.types.registry().roles.get(base).is_some_and(|r| {
                             r.attributes
                                 .iter()
                                 .any(|a| a.name == attr_name_str && a.sigil == decl.sigil)
@@ -161,7 +161,7 @@ impl Interpreter {
                 .insert(attr_name_str.clone(), built);
         }
         if Self::declares_box_target(&decl) {
-            self.register_box_target(cx.name, &attr_name_str);
+            self.types.register_box_target(cx.name, &attr_name_str);
         }
         let attr_var_name = if decl.is_public {
             format!(".{}", attr_name_str)
@@ -170,7 +170,7 @@ impl Interpreter {
         };
         let handles = self.expand_handle_specs_with(&decl.handles, &decl.handle_exprs);
         self.apply_handle_specs_to_role(&handles, &attr_var_name, &mut cx.role_def);
-        self.record_role_attribute_traits(cx, &decl, &attr_name_str);
+        self.types.record_role_attribute_traits(cx, &decl, &attr_name_str);
         Ok(())
     }
 
@@ -339,7 +339,7 @@ impl Interpreter {
             }
             if let Stmt::ProtoDecl { name, .. } = &op.raw
                 && self
-                    .registry()
+                    .types.registry()
                     .role_registered_sub_protos
                     .contains(&(role_name.to_string(), name.resolve()))
             {
@@ -355,7 +355,7 @@ impl Interpreter {
             }
             self.run_role_body_stmt(&op.raw)?;
             if let Stmt::ProtoDecl { name, .. } = &op.raw {
-                self.registry_mut()
+                self.types.registry_mut()
                     .role_registered_sub_protos
                     .insert((role_name.to_string(), name.resolve()));
             }
@@ -382,7 +382,7 @@ impl Interpreter {
             .filter_map(|op| op.chunk.as_ref());
         let mut begins = begins.peekable();
         if begins.peek().is_none()
-            || !self.registry_mut().role_body_begins_run.insert(role_id)
+            || !self.types.registry_mut().role_body_begins_run.insert(role_id)
         {
             return Ok(());
         }

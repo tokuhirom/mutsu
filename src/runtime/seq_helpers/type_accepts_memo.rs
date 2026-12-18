@@ -97,7 +97,7 @@ impl Interpreter {
         if let Some(hit) = self.remembered_type_check(&key) {
             return hit;
         }
-        if !(self.scalar_memo_type_admissible(base) && self.type_name_names_itself(base)) {
+        if !(self.types.scalar_memo_type_admissible(base) && self.type_name_names_itself(base)) {
             return self.type_object_accepts_uncached(left, type_name);
         }
         self.memoized_instance_type_check(key, |vm| {
@@ -133,7 +133,7 @@ impl Interpreter {
             return;
         };
         {
-            let registry = self.registry();
+            let registry = self.types.registry();
             let ty = type_name.as_str();
             if registry.classes.contains_key(ty) || registry.roles.contains_key(ty) {
                 return;
@@ -150,7 +150,7 @@ impl Interpreter {
     // Cost: O(1) expected.
     pub(crate) fn remembered_type_check(&self, key: &(Symbol, Symbol, MemoCheck)) -> Option<bool> {
         let memo = &self.caches.instance_type_accepts;
-        if memo.0 != self.registry_write_generation() {
+        if memo.0 != self.types.registry_write_generation() {
             return None;
         }
         memo.1.get(key).copied()
@@ -265,7 +265,7 @@ impl Interpreter {
         key: (Symbol, Symbol, MemoCheck),
         check: impl FnOnce(&mut Self) -> bool,
     ) -> bool {
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let memo = &mut self.caches.instance_type_accepts;
         if memo.0 != generation {
             memo.1.clear();
@@ -278,7 +278,7 @@ impl Interpreter {
         // The check may have written the registry (a published mixin class
         // adopted on this thread): remember it only under the generation the
         // answer was computed for.
-        if self.registry_write_generation() == generation {
+        if self.types.registry_write_generation() == generation {
             self.caches.instance_type_accepts.1.insert(key, answer);
         }
         answer
@@ -395,7 +395,7 @@ impl Interpreter {
         }
         let name = class.as_str();
         self.types.user_declared_classes.contains(name)
-            || self.registry().classes.contains_key(name)
+            || self.types.registry().classes.contains_key(name)
             || crate::builtin_types::catalog::builtin_type_info(name).is_some()
             || Self::is_core_meta_object_class(name)
     }
@@ -458,22 +458,6 @@ impl Interpreter {
             && !has_lone_colon(base)
     }
 
-    /// Whether the registry and the core tables make `base` a nominal type
-    /// whose answer for a built-in scalar reads nothing but the scalar's
-    /// type: a core role, a core class of the catalog, or a registered class
-    /// or role -- never a subset or an enum. Stable for one registry write
-    /// generation.
-    // Cost: up to six hash probes.
-    fn scalar_memo_type_admissible(&self, base: &str) -> bool {
-        let registry = self.registry();
-        if registry.subsets.contains_key(base) || registry.enum_types.contains_key(base) {
-            return false;
-        }
-        registry.classes.contains_key(base)
-            || registry.roles.contains_key(base)
-            || crate::runtime::types::is_builtin_role_name(base)
-            || crate::builtin_types::catalog::builtin_type_info(base).is_some()
-    }
 
     /// Whether the type name `ty` means that very type here: no type capture
     /// or package alias resolves it, and the name is bound in scope to
@@ -508,4 +492,23 @@ fn has_lone_colon(name: &str) -> bool {
         i += 1;
     }
     false
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether the registry and the core tables make `base` a nominal type
+    /// whose answer for a built-in scalar reads nothing but the scalar's
+    /// type: a core role, a core class of the catalog, or a registered class
+    /// or role -- never a subset or an enum. Stable for one registry write
+    /// generation.
+    // Cost: up to six hash probes.
+    fn scalar_memo_type_admissible(&self, base: &str) -> bool {
+        let registry = self.registry();
+        if registry.subsets.contains_key(base) || registry.enum_types.contains_key(base) {
+            return false;
+        }
+        registry.classes.contains_key(base)
+            || registry.roles.contains_key(base)
+            || crate::runtime::types::is_builtin_role_name(base)
+            || crate::builtin_types::catalog::builtin_type_info(base).is_some()
+    }
 }

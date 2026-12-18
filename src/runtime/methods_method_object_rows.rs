@@ -29,7 +29,7 @@ impl Interpreter {
         else {
             return None;
         };
-        if !self.is_method_object_class(&class_name.resolve()) {
+        if !self.types.is_method_object_class(&class_name.resolve()) {
             return None;
         }
         // A `Method`'s `candidates`/`dispatchees` are its dispatcher's own
@@ -151,7 +151,7 @@ impl Interpreter {
                         attributes,
                         ..
                     } = target.view()
-                    && self.is_method_object_class(&class_name.resolve())
+                    && self.types.is_method_object_class(&class_name.resolve())
                 {
                     // The read guard must be gone before `insert` below takes
                     // the write lock.
@@ -162,7 +162,7 @@ impl Interpreter {
                         )));
                     };
                     let new_name = new_name.to_string_value();
-                    self.registry_mut()
+                    self.types.registry_mut()
                         .rename_method_candidate(&cls, &meth, idx, &new_name);
                     attributes.insert("name", Value::str(new_name.clone()));
                     return Some(Ok(Value::str(new_name)));
@@ -181,7 +181,7 @@ impl Interpreter {
                         attributes,
                         ..
                     } = target.view()
-                    && self.is_method_object_class(&class_name.resolve())
+                    && self.types.is_method_object_class(&class_name.resolve())
                     && let Some(wrapper) = args.first().cloned()
                 {
                     let am = attributes.as_map();
@@ -193,7 +193,7 @@ impl Interpreter {
                         let handle_id = crate::runtime::dispatch_state::next_wrap_handle_id();
                         let (cls, meth) = (cls.to_string(), meth.to_string());
                         let own = super::dispatcher_wrap::method_object_cell(&am);
-                        self.registry_mut()
+                        self.types.registry_mut()
                             .push_method_wrap(own.as_ref(), &cls, &meth, idx, handle_id, wrapper);
                         let wh = super::methods_sub::method_wrap_handle_attrs(
                             &cls, &meth, idx, handle_id, &target,
@@ -212,7 +212,7 @@ impl Interpreter {
                         attributes,
                         ..
                     } = target.view()
-                    && self.is_method_object_class(&class_name.resolve())
+                    && self.types.is_method_object_class(&class_name.resolve())
                 {
                     let am = attributes.as_map();
                     let wrapped = match (
@@ -221,7 +221,7 @@ impl Interpreter {
                         super::dispatcher_wrap::method_object_wrap_slot(&am),
                     ) {
                         (Some(ValueView::Str(cls)), Some(ValueView::Str(meth)), Some(idx)) => self
-                            .registry()
+                            .types.registry()
                             .method_object_wrap_chain(
                                 super::dispatcher_wrap::method_object_cell(&am).as_ref(),
                                 &cls,
@@ -243,7 +243,7 @@ impl Interpreter {
                         attributes,
                         ..
                     } = target.view()
-                    && self.is_method_object_class(&class_name.resolve())
+                    && self.types.is_method_object_class(&class_name.resolve())
                     && let am = attributes.as_map()
                     && let (Some(ValueView::Str(cls)), Some(ValueView::Str(meth)), Some(idx)) = (
                         am.get("__mutsu_lookup_class").map(Value::view),
@@ -254,7 +254,7 @@ impl Interpreter {
                     let (cls, meth) = (cls.to_string(), meth.to_string());
                     let own = super::dispatcher_wrap::method_object_cell(&am);
                     if args.is_empty() {
-                        return Some(match self.registry_mut().pop_method_wrap(own.as_ref(), &cls, &meth, idx) {
+                        return Some(match self.types.registry_mut().pop_method_wrap(own.as_ref(), &cls, &meth, idx) {
                             Some(_) => Ok(Value::TRUE),
                             None => Err(super::methods_sub::routine_unwrap_error(
                                 "Cannot unwrap routine: not wrapped",
@@ -267,7 +267,7 @@ impl Interpreter {
                         )));
                     };
                     return Some(if self
-                        .registry_mut()
+                        .types.registry_mut()
                         .remove_method_wrap(own.as_ref(), &cls, &meth, idx, handle_id)
                     {
                         Ok(Value::TRUE)

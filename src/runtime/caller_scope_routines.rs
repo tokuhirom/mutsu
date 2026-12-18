@@ -63,7 +63,7 @@ impl Interpreter {
             Some(frame) => CallerScope {
                 package: frame.package,
                 lexical_package: frame.lexical_package,
-                unit: self.unit_of_source_sym(frame.def_file),
+                unit: self.io.unit_of_source_sym(frame.def_file),
             },
             None => CallerScope {
                 package: Symbol::intern("GLOBAL"),
@@ -81,9 +81,9 @@ impl Interpreter {
             .packages()
             .find_map(|pkg| {
                 let def = self
-                    .routines()
+                    .types.routines()
                     .function_def(crate::qualified::qualified(pkg, name_sym))?;
-                (self.unit_of_declaring_file(def.source_file.as_deref()) == scope.unit)
+                (self.io.unit_of_declaring_file(def.source_file.as_deref()) == scope.unit)
                     .then(|| self.sub_value_from_function_def((*def).clone()))
             })
             .or_else(|| self.unit_import_routine(scope.unit, name))
@@ -111,7 +111,7 @@ impl Interpreter {
         let scope = self.caller_scope(depth);
         let packages: Vec<Symbol> = scope.packages().collect();
         let mut names: Vec<String> = Vec::new();
-        for key in self.routines().functions.keys_including_pending() {
+        for key in self.types.routines().functions.keys_including_pending() {
             let Some((package, tail)) = crate::qualified::split_qualified(*key) else {
                 continue;
             };

@@ -64,7 +64,7 @@ impl Interpreter {
             .rev()
             .find(|f| !f.is_inlined_block && !(f.is_block && f.def_file.is_none()))?
             .def_file?;
-        let unit = self.unit_of_source_sym(Some(def_file));
+        let unit = self.io.unit_of_source_sym(Some(def_file));
         self.lexicals
             .compunit_lexical_units
             .read()
@@ -93,7 +93,7 @@ impl Interpreter {
         if self.lexicals.compunit_lexical_units.read().is_empty() {
             return None;
         }
-        let unit = self.unit_of_source_sym(Some(def_file));
+        let unit = self.io.unit_of_source_sym(Some(def_file));
         if !self.lexicals.compunit_lexical_units.read().contains(&unit) {
             return None;
         }

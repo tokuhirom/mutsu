@@ -229,7 +229,7 @@ impl Interpreter {
     pub(crate) fn user_type_skips_item_wrap(&self, name: &str) -> bool {
         let sym = crate::symbol::Symbol::lookup(name)
             .unwrap_or_else(|| crate::symbol::Symbol::intern(name));
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         {
             let mut memo = self.types.nominal_bind_memo.borrow_mut();
             if memo.generation != Some(generation) {
@@ -240,7 +240,7 @@ impl Interpreter {
             }
         }
         let answer = self.user_type_skips_item_wrap_uncached(name);
-        if self.registry_write_generation() == generation {
+        if self.types.registry_write_generation() == generation {
             self.types
                 .nominal_bind_memo
                 .borrow_mut()
@@ -257,6 +257,7 @@ impl Interpreter {
         // stops a cyclic `subset A of B; subset B of A` from looping.
         for _ in 0..64 {
             let base = self
+                .types
                 .registry()
                 .subsets
                 .get(name.as_str())

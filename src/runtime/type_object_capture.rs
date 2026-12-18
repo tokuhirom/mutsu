@@ -6,7 +6,7 @@
 use super::*;
 use crate::builtins::methods_0arg::type_capture::{TypeCapture, answer, builtin_kind};
 
-impl Interpreter {
+impl crate::runtime::type_state::TypeState {
     /// `.Capture` of the type object `name`, walking its MRO: the first user
     /// class with a public attribute, or the first core class the table
     /// lists, decides. A class with neither answers `\()`, and so does a role

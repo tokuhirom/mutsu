@@ -302,8 +302,8 @@ impl Interpreter {
                     if !is_stub
                         && !*is_lexical
                         && !self.module.suppress_cross_eval_class_redeclaration_check
-                        && self.has_class(&qualified)
-                        && !self.registry().lexical_classes.contains(&qualified)
+                        && self.types.has_class(&qualified)
+                        && !self.types.registry().lexical_classes.contains(&qualified)
                         && !self
                             .dispatch
                             .eval_unit_composed

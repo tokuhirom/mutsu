@@ -189,7 +189,7 @@ impl Interpreter {
         // `String`s plus two more per owner for the registry key. With no
         // method wrap installed anywhere (the overwhelmingly common case)
         // the answer is known without any of that: bail on the empty table.
-        if !self.has_any_wrap_chains() {
+        if !self.types.has_any_wrap_chains() {
             return None;
         }
         // A wrapper is user code. The LTM prefix measurement and the
@@ -201,9 +201,9 @@ impl Interpreter {
             return None;
         }
         if let Some(chain) = self
-                .mro_readonly(receiver_pkg)
+                .types.mro_readonly(receiver_pkg)
                 .into_iter()
-                .find_map(|owner| self.get_method_wrap_chain(&owner, name, 0))
+                .find_map(|owner| self.types.get_method_wrap_chain(&owner, name, 0))
         {
             return Some(chain);
         }
@@ -222,7 +222,7 @@ impl Interpreter {
     fn lexical_token_wrap_chain(&self, pkg: &str, name: &str) -> Option<Vec<(u64, Value)>> {
         if name.is_empty()
             || name.starts_with(['&', '$', '.', ':', '{', '@'])
-            || !self.registry().method_name_ever_wrapped(name)
+            || !self.types.registry().method_name_ever_wrapped(name)
         {
             return None;
         }
@@ -236,7 +236,7 @@ impl Interpreter {
                     ..
                 } if routine.as_str() == name => {
                     let key = Self::token_wrap_package(local, &package.resolve());
-                    self.get_method_wrap_chain(&key, name, 0)
+                    self.types.get_method_wrap_chain(&key, name, 0)
                 }
                 _ => None,
             };
@@ -244,7 +244,7 @@ impl Interpreter {
         // A mainline `my token` lives in a slot the match's env does not
         // carry, but the call resolves to it in GLOBAL.
         let global = crate::symbol::wk::global_package();
-        let chain = self.get_method_wrap_chain(global.as_str(), name, 0)?;
+        let chain = self.types.get_method_wrap_chain(global.as_str(), name, 0)?;
         self.resolve_token_patterns_static_in_pkg(name, Symbol::intern(pkg))
             .first()
             .is_some_and(|(_, _, owner, _)| *owner == global)
@@ -439,7 +439,7 @@ impl Interpreter {
             .last()
             .map(|(_, value)| value.clone())
             .ok_or_else(|| RuntimeError::new("Cannot dispatch an empty token method wrap chain"))?;
-        self.push_wrap_dispatch_frame(super::super::WrapDispatchFrame {
+        self.dispatch.push_wrap_dispatch_frame(super::super::WrapDispatchFrame {
             sub_id: original_id,
             remaining,
             args: call_args.clone(),
@@ -738,7 +738,7 @@ impl Interpreter {
         pkg: Symbol,
         arg_values: &[Value],
     ) -> Option<Option<(usize, RegexCaptures)>> {
-        if !self.has_any_wrap_chains() {
+        if !self.types.has_any_wrap_chains() {
             return None;
         }
         let spellings = Self::proto_candidate_spellings(rule, sym_key);
@@ -854,7 +854,7 @@ impl Interpreter {
             return None;
         }
         let how = self
-            .registry()
+            .types.registry()
             .grammar_custom_how
             .get(pkg.as_str())
             .cloned()?;

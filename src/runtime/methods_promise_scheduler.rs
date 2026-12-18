@@ -32,7 +32,7 @@ impl Interpreter {
             return None;
         }
         // Only a scheduler that actually provides `cue` can drive the promise.
-        self.class_has_method(&class_name.resolve(), "cue")
+        self.types.class_has_method(&class_name.resolve(), "cue")
             .then_some(sched)
     }
 

@@ -29,7 +29,7 @@ impl Interpreter {
         let exact_global = format!("GLOBAL::{name}");
         let prefix_global = format!("GLOBAL::{name}/");
         let mut candidates = Vec::new();
-        let registry = self.routines();
+        let registry = self.types.routines();
         // Every key scanned has `name`'s base name; the caller materialized
         // its deferred registrations (ADR-21203).
         debug_assert!(
@@ -123,7 +123,7 @@ impl Interpreter {
             .filter(|(def, _)| {
                 def.dispatchee().is_none()
                     && def.source_file.is_some()
-                    && self.unit_of_declaring_file(def.source_file.as_deref()) == unit
+                    && self.io.unit_of_declaring_file(def.source_file.as_deref()) == unit
             })
             .collect();
         self.candidate_subs_from_defs(defs)

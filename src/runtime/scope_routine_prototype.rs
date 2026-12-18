@@ -185,7 +185,7 @@ impl Interpreter {
         // A dispatchee already registered (the candidate's in-sequence
         // registration after its hoisted one) keeps its rank.
         let present: Vec<u64> = {
-            let registry = self.routines();
+            let registry = self.types.routines();
             registry
                 .functions
                 .values_all()
@@ -304,7 +304,7 @@ impl Interpreter {
         let family = crate::qualified::qualified(package, Symbol::intern(name));
         let family = family.as_str();
         let mut added: Vec<(u64, Value)> = self
-            .routines()
+            .types.routines()
             .functions
             .iter_all()
             .filter(|(key, def)| {

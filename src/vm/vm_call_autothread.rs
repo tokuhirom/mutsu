@@ -353,7 +353,7 @@ impl Interpreter {
                 let has_call_me = if let ValueView::Mixin(_, mixins) = callable.view() {
                     mixins.keys().any(|key| {
                         key.strip_prefix("__mutsu_role__")
-                            .is_some_and(|rn| self.role_has_method(rn, "CALL-ME"))
+                            .is_some_and(|rn| self.types.role_has_method(rn, "CALL-ME"))
                     })
                 } else {
                     false
@@ -721,6 +721,7 @@ impl Interpreter {
             return;
         }
         let owners: Vec<String> = self
+            .types
             .class_mro(class_name)
             .iter()
             .map(|cn| cn.resolve())
@@ -745,6 +746,7 @@ impl Interpreter {
         let mut overloads = Vec::new();
         for cn in owners {
             if let Some(found) = self
+                .types
                 .registry()
                 .get_method_overloads_with_role_fallback(cn.as_str(), bare)
             {
@@ -974,7 +976,7 @@ impl Interpreter {
                 return true;
             }
             matches!(
-                me.resolve_subset_base_type(nominal).as_str(),
+                me.types.resolve_subset_base_type(nominal).as_str(),
                 "Mu" | "Junction"
             )
         };

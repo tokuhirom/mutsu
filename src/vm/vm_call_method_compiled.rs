@@ -57,7 +57,8 @@ impl Interpreter {
         let sigiled_target = format!("@{target_name}");
         if !self.threads.shared_vars_active
             || !matches!(
-                self.get_shared_var(&sigiled_target)
+                self.threads
+                    .get_shared_var(&sigiled_target)
                     .as_ref()
                     .map(Value::view),
                 Some(ValueView::Array(..))
@@ -193,7 +194,7 @@ impl Interpreter {
         if captured_env.is_some() {
             for (slot, name) in captured_bindings.iter() {
                 if (name.starts_with('@') || name.starts_with('%'))
-                    && self.get_shared_var(name).is_some()
+                    && self.threads.get_shared_var(name).is_some()
                 {
                     // Leave shared collections unmaterialized in locals.
                     // GetLocal will read the shared value on demand.
@@ -315,7 +316,7 @@ impl Interpreter {
         if let Some(captured) = captured_env {
             for (slot, name) in writeback_bindings.iter() {
                 if matches!(
-                    self.get_shared_var(name).as_ref().map(Value::view),
+                    self.threads.get_shared_var(name).as_ref().map(Value::view),
                     Some(ValueView::Array(..) | ValueView::Hash(..))
                 ) {
                     continue;
@@ -327,7 +328,7 @@ impl Interpreter {
                 }
                 if captured.contains_key(name)
                     && !matches!(
-                        self.get_shared_var(name).as_ref().map(Value::view),
+                        self.threads.get_shared_var(name).as_ref().map(Value::view),
                         Some(ValueView::Array(..) | ValueView::Hash(..))
                     )
                 {
@@ -382,7 +383,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         // Nothing is wrapped anywhere: no invocant clone for the entry, which
         // would take and drop one per method call.
-        if !self.has_any_wrap_chains() {
+        if !self.types.has_any_wrap_chains() {
             return None;
         }
         let outermost = match self.enter_method_wrap_chain(
@@ -398,10 +399,10 @@ impl Interpreter {
         };
         let mut call_args = vec![target.clone()];
         call_args.extend(args.to_vec());
-        self.shift_arg_sources_for_wrap_invocant();
+        self.dispatch.shift_arg_sources_for_wrap_invocant();
         let result = self.call_method_wrapper(outermost, call_args);
-        self.pop_method_dispatch();
-        self.pop_method_samewith_context();
+        self.dispatch.pop_method_dispatch();
+        self.dispatch.pop_method_samewith_context();
         Some(result)
     }
 }

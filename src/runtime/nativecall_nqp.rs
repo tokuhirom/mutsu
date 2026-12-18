@@ -75,7 +75,7 @@ impl Interpreter {
                 // box into; MoarVM's cast rejects it.
                 if let ValueView::Package(name) = target.view()
                     && self
-                        .registry()
+                        .types.registry()
                         .uninstantiable_classes
                         .contains(name.as_str())
                 {
@@ -236,7 +236,7 @@ impl Interpreter {
         };
         let size = self
             .native_size_of_type(&type_name)
-            .or_else(|| self.native_decl_size(&type_name));
+            .or_else(|| self.types.native_decl_size(&type_name));
         match size {
             Some(size) => Ok(Value::int(size as i64)),
             // Rakudo's wording, so a binding that greps the message still works.
@@ -247,28 +247,6 @@ impl Interpreter {
         }
     }
 
-    /// The size of a `native`-declared type from its recorded traits: `is
-    /// nativesize(N)` is N bits, `is ctype<...>` names a C type. `None` for any
-    /// other type.
-    // Cost: O(1).
-    fn native_decl_size(&self, type_name: &str) -> Option<usize> {
-        let decl = self.native_decl(type_name)?;
-        let is_num = decl.repr.as_deref() == Some("P6num");
-        Some(match decl.nativesize? {
-            bits if bits > 0 => (bits as usize).div_ceil(8),
-            // MoarVM's C-type codes (see `native_decl::ctype_nativesize`).
-            -1 if is_num => std::mem::size_of::<f32>(),
-            -2 if is_num => std::mem::size_of::<f64>(),
-            -1 => std::mem::size_of::<std::ffi::c_char>(),
-            -2 => std::mem::size_of::<std::ffi::c_short>(),
-            -3 => std::mem::size_of::<std::ffi::c_int>(),
-            -4 => std::mem::size_of::<std::ffi::c_long>(),
-            -5 => std::mem::size_of::<std::ffi::c_longlong>(),
-            -6 => std::mem::size_of::<usize>(),
-            -7 => std::mem::size_of::<bool>(),
-            _ => return None,
-        })
-    }
 
     /// `nativecast($target-type, $source)`: reinterpret the C pointer carried
     /// by `$source` as `$target-type`. The only way to reach the fields of a
@@ -299,13 +277,13 @@ impl Interpreter {
                 unsafe { crate::value::gc_contents_mut(&array) }.promote_native_storage(elem_type);
             }
         }
-        let addr = self.carray_element_address(source);
+        let addr = self.types.carray_element_address(source);
         // Upstream's `Pointer[T]` / `CArray[T]` are mixin type objects, and a
         // class declared `is repr('CArray')` boxes a CArray over the address
         // by its REPR; a NULL cast answers the type object, as MoarVM does.
         let boxes_by_repr = match target.view() {
             ValueView::Mixin(..) => true,
-            ValueView::Package(class) => self.is_carray_repr_class(class.as_str()),
+            ValueView::Package(class) => self.types.is_carray_repr_class(class.as_str()),
             _ => false,
         };
         if boxes_by_repr {
@@ -341,5 +319,30 @@ impl Interpreter {
             crate::runtime::keep_cast_source(&cast, source);
         }
         Ok(cast)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The size of a `native`-declared type from its recorded traits: `is
+    /// nativesize(N)` is N bits, `is ctype<...>` names a C type. `None` for any
+    /// other type.
+    // Cost: O(1).
+    fn native_decl_size(&self, type_name: &str) -> Option<usize> {
+        let decl = self.native_decl(type_name)?;
+        let is_num = decl.repr.as_deref() == Some("P6num");
+        Some(match decl.nativesize? {
+            bits if bits > 0 => (bits as usize).div_ceil(8),
+            // MoarVM's C-type codes (see `native_decl::ctype_nativesize`).
+            -1 if is_num => std::mem::size_of::<f32>(),
+            -2 if is_num => std::mem::size_of::<f64>(),
+            -1 => std::mem::size_of::<std::ffi::c_char>(),
+            -2 => std::mem::size_of::<std::ffi::c_short>(),
+            -3 => std::mem::size_of::<std::ffi::c_int>(),
+            -4 => std::mem::size_of::<std::ffi::c_long>(),
+            -5 => std::mem::size_of::<std::ffi::c_longlong>(),
+            -6 => std::mem::size_of::<usize>(),
+            -7 => std::mem::size_of::<bool>(),
+            _ => return None,
+        })
     }
 }

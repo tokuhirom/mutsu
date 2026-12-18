@@ -344,8 +344,12 @@ fn predictive_count_only(
     body: &Arc<SeqBody>,
     _: &TouchCtx,
 ) -> Option<Result<Value, RuntimeError>> {
-    (body.is_empty() && interp.predictive_seq_iter_for(body.identity()).is_some())
-        .then(|| Ok(target.clone()))
+    (body.is_empty()
+        && interp
+            .types
+            .predictive_seq_iter_for(body.identity())
+            .is_some())
+    .then(|| Ok(target.clone()))
 }
 
 /// `.sink` runs the `Seq` for its effects.

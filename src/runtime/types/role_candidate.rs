@@ -47,6 +47,32 @@ pub(crate) fn split_role_candidate_type_name(name: &str) -> Option<(&str, u64)> 
 }
 
 impl Interpreter {
+
+
+
+
+    /// The user-facing (group) name of a role type object, for display and for
+    /// the `name` a `ParametricRoleHOW` reports.
+    pub(crate) fn role_type_object_display_name(&self, value: &Value) -> String {
+        match value.view() {
+            ValueView::Package(name) => {
+                crate::value::user_facing_type_name(&name.resolve()).into_owned()
+            }
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } => attributes
+                .as_map()
+                .get("__mutsu_role_base_name")
+                .map(|v| v.to_string_value())
+                .unwrap_or_else(|| class_name.resolve()),
+            _ => value.to_string_value(),
+        }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// `(group, role_id)` when `name` is a role-candidate site key naming a
     /// *live* declaration — i.e. the group half is a registered role and the id
     /// half matches either one of its recorded candidates or the group's own
@@ -106,26 +132,6 @@ impl Interpreter {
                     && attrs.contains_key("__mutsu_role_base_name")
             }
             _ => false,
-        }
-    }
-
-    /// The user-facing (group) name of a role type object, for display and for
-    /// the `name` a `ParametricRoleHOW` reports.
-    pub(crate) fn role_type_object_display_name(&self, value: &Value) -> String {
-        match value.view() {
-            ValueView::Package(name) => {
-                crate::value::user_facing_type_name(&name.resolve()).into_owned()
-            }
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } => attributes
-                .as_map()
-                .get("__mutsu_role_base_name")
-                .map(|v| v.to_string_value())
-                .unwrap_or_else(|| class_name.resolve()),
-            _ => value.to_string_value(),
         }
     }
 }

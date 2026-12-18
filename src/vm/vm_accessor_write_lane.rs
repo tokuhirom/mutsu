@@ -79,6 +79,7 @@ impl Interpreter {
                 return None;
             }
             let rw_scalar = this
+                .types
                 .find_public_class_attribute(cn, name)
                 .is_some_and(|attr| attr.is_public && attr.is_rw && attr.sigil == '$');
             rw_scalar.then(|| this.attr_store_has_constraint(cn, name))
@@ -97,7 +98,7 @@ impl Interpreter {
     ) -> Option<Result<(), RuntimeError>> {
         if code.const_sym(name_idx).as_str() != crate::lvalue_call::ASSIGN_METHOD
             || arity != 5
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -153,7 +154,7 @@ impl Interpreter {
         }
         let constrained = self.accessor_write_plain(class_name, method_sym)?;
         let cn = class_name.as_str();
-        if self.has_class_level_attr(cn, method) {
+        if self.types.has_class_level_attr(cn, method) {
             return None;
         }
         // A slot bound to a container (`:=`, `.VAR` mixin) or a Proxy is
@@ -171,7 +172,7 @@ impl Interpreter {
             // variable (`$!attr`/`$.attr` inside a method) is refreshed by it.
             if var == "self"
                 || var.starts_with("__")
-                || self.readonly_kind(var) == Some(crate::ast::ReadonlyKind::ImmutableDeep)
+                || self.lexicals.readonly_kind(var) == Some(crate::ast::ReadonlyKind::ImmutableDeep)
                 || self.attribute_variable_bound(method)
             {
                 return None;

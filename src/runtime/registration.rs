@@ -287,11 +287,11 @@ impl Interpreter {
         required: &MethodDef,
     ) -> usize {
         let mut count = 0usize;
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         for parent in mro.iter().skip(1) {
             // No user-code re-entry in this loop body (only static helpers), so a
             // let-bound guard is safe.
-            let registry = self.registry();
+            let registry = self.types.registry();
             let Some(defs) = registry.user_method_overloads(parent.as_str(), method_name) else {
                 continue;
             };
@@ -311,9 +311,9 @@ impl Interpreter {
     /// (non-stub) method of this name, regardless of signature — rakudo's
     /// name-based satisfaction of role requirements, applied to inheritance.
     fn inherited_any_concrete_method(&mut self, class_name: &str, method_name: &str) -> bool {
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         for parent in mro.iter().skip(1) {
-            let registry = self.registry();
+            let registry = self.types.registry();
             // A built-in parent (the `Attribute` an `$attr does R` mixin type
             // inherits from) implements the method with a native row.
             if !registry.classes.contains_key(parent.as_str())
@@ -368,7 +368,7 @@ impl Interpreter {
         if required.is_multi && !Self::stub_is_nullary(required) {
             return false;
         }
-        self.collect_class_attributes(class_name)
+        self.types.collect_class_attributes(class_name)
             .iter()
             .any(|a| a.is_public && a.name == method_name)
     }
@@ -381,14 +381,14 @@ impl Interpreter {
         // store now, so this function reads/writes it directly instead of an
         // in-flight `ClassDef` parameter.
         let method_names: Vec<String> = self
-            .registry()
+            .types.registry()
             .owner_method_names(class_name)
             .iter()
             .map(Symbol::resolve)
             .collect();
         for method_name in method_names {
             let Some(all_defs) = self
-                .registry()
+                .types.registry()
                 .user_method_overloads(class_name, &method_name)
             else {
                 continue;
@@ -532,7 +532,7 @@ impl Interpreter {
                             // X::Comp-flavored compile error naming every role
                             // that requires the method.
                             let mut role_names: Vec<String> = self
-                                .registry()
+                                .types.registry()
                                 .user_method_overloads(class_name, &method_name)
                                 .map(|defs| {
                                     defs.iter()
@@ -637,10 +637,10 @@ impl Interpreter {
                 if stubs.is_empty() {
                     continue; // nothing changed, skip update
                 }
-                self.registry_mut()
+                self.types.registry_mut()
                     .remove_user_methods(owner, Symbol::intern(&method_name));
             } else {
-                self.registry_mut()
+                self.types.registry_mut()
                     .set_user_methods(owner, Symbol::intern(&method_name), concrete);
             }
         }
@@ -748,7 +748,7 @@ impl Interpreter {
         if canonical_owner == caller_class {
             return true;
         }
-        let registry = self.registry();
+        let registry = self.types.registry();
         let trusts_caller = |owner: &str, trusted: &Vec<String>| {
             trusted.iter().any(|t| t == caller_class)
                 || trusted
@@ -818,7 +818,7 @@ impl Interpreter {
             None => owner_class.to_string(),
         };
         if let Some(invocant_class) = invocant_class
-            && let Some(mro) = self.registry().class_mro_cached(invocant_class)
+            && let Some(mro) = self.types.registry().class_mro_cached(invocant_class)
         {
             let mro: Vec<String> = mro.iter().map(crate::symbol::Symbol::resolve).collect();
             if !mro.contains(&canonical_owner) {
@@ -852,7 +852,7 @@ impl Interpreter {
                 .module_routine_providers
                 .is_empty();
         self.bare_name_packages_syms().iter().any(|pkg| {
-            self.routines().has_declared_function(pkg.as_str(), name)
+            self.types.routines().has_declared_function(pkg.as_str(), name)
                 && (!gate || {
                     let key = dispatch_key::qualified_intern(pkg.as_str(), name);
                     self.prelude_visible_here(key) && self.module_routine_visible_here(key)
@@ -887,7 +887,7 @@ impl Interpreter {
                 let keys = self.fn_keys_for_base(name);
                 let packages = self.bare_name_packages_syms();
                 let found = self
-                    .routines()
+                    .types.routines()
                     .has_multi_function(Some(&keys), &packages, name);
                 self.caches.multi_fn_cache.insert(generation, key, found);
                 base_keys = Some(keys);
@@ -915,7 +915,7 @@ impl Interpreter {
         // interned has no keys.
         let base_keys = self.peek_fn_keys_for_base(name);
         let base_keys = base_keys.as_deref();
-        self.routines().has_multi_function(base_keys, &packages, name)
+        self.types.routines().has_multi_function(base_keys, &packages, name)
             && (!self.module.operator_has_import_scope(name)
                 || self.any_visible_candidate_of(base_keys, &packages, name))
     }

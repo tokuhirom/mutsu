@@ -29,7 +29,7 @@ impl Interpreter {
                 .split_once('[')
                 .map_or(resolved.as_str(), |(base, _)| base)
                 .to_string();
-            if !self.has_role(&base) {
+            if !self.types.has_role(&base) {
                 return Err(RuntimeError::new(format!("Unknown role: {resolved}")));
             }
             direct.push(resolved.clone());
@@ -44,7 +44,7 @@ impl Interpreter {
                 if !composed.contains(&name) {
                     composed.push(name.clone());
                 }
-                if let Some(parents) = self.registry().role_parents.get(&name) {
+                if let Some(parents) = self.types.registry().role_parents.get(&name) {
                     for parent in parents.clone() {
                         let parent_base = parent
                             .split_once('[')
@@ -55,7 +55,7 @@ impl Interpreter {
                 }
             }
         }
-        let mut registry = self.registry_mut();
+        let mut registry = self.types.registry_mut();
         registry
             .class_composed_roles
             .insert(enum_type_name.to_string(), composed);
@@ -65,6 +65,59 @@ impl Interpreter {
         Ok(())
     }
 
+
+
+    /// Run a composed role's method for an enum receiver (`red.greet`,
+    /// `Col.greet`, `A.ACCEPTS(5)`). `None` means no composed role supplies it,
+    /// so the caller keeps its own dispatch.
+    pub(crate) fn dispatch_enum_role_method(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let enum_name = self.types.enum_receiver_with_roles(target)?;
+        let roles = self
+            .types.registry()
+            .class_composed_roles
+            .get(&enum_name)
+            .cloned()
+            .unwrap_or_default();
+        for role_name in roles {
+            let Some(overloads) = self
+                .types.registry()
+                .roles
+                .get(&role_name)
+                .and_then(|role| role.methods.get(method))
+                .cloned()
+            else {
+                continue;
+            };
+            for def in overloads {
+                let matched = match self.method_args_match(args, &def.param_defs) {
+                    Ok(matched) => matched,
+                    Err(e) => return Some(Err(e)),
+                };
+                if def.is_private || !matched {
+                    continue;
+                }
+                let result = self.run_resolved_method_compiled_or_treewalk(
+                    &role_name,
+                    &role_name,
+                    method,
+                    def,
+                    AttrMap::new(),
+                    args.to_vec(),
+                    Some(target.clone()),
+                );
+                return Some(result.map(|(value, _)| value));
+            }
+        }
+        None
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// The enum type name a receiver stands for, when that enum composes roles.
     fn enum_receiver_with_roles(&self, target: &Value) -> Option<String> {
         let name = match target.view() {
@@ -98,54 +151,5 @@ impl Interpreter {
                     .iter()
                     .any(|role| self.role_or_parent_has_method(role, method))
             })
-    }
-
-    /// Run a composed role's method for an enum receiver (`red.greet`,
-    /// `Col.greet`, `A.ACCEPTS(5)`). `None` means no composed role supplies it,
-    /// so the caller keeps its own dispatch.
-    pub(crate) fn dispatch_enum_role_method(
-        &mut self,
-        target: &Value,
-        method: &str,
-        args: &[Value],
-    ) -> Option<Result<Value, RuntimeError>> {
-        let enum_name = self.enum_receiver_with_roles(target)?;
-        let roles = self
-            .registry()
-            .class_composed_roles
-            .get(&enum_name)
-            .cloned()
-            .unwrap_or_default();
-        for role_name in roles {
-            let Some(overloads) = self
-                .registry()
-                .roles
-                .get(&role_name)
-                .and_then(|role| role.methods.get(method))
-                .cloned()
-            else {
-                continue;
-            };
-            for def in overloads {
-                let matched = match self.method_args_match(args, &def.param_defs) {
-                    Ok(matched) => matched,
-                    Err(e) => return Some(Err(e)),
-                };
-                if def.is_private || !matched {
-                    continue;
-                }
-                let result = self.run_resolved_method_compiled_or_treewalk(
-                    &role_name,
-                    &role_name,
-                    method,
-                    def,
-                    AttrMap::new(),
-                    args.to_vec(),
-                    Some(target.clone()),
-                );
-                return Some(result.map(|(value, _)| value));
-            }
-        }
-        None
     }
 }

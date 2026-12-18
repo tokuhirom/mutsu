@@ -57,7 +57,7 @@ impl Interpreter {
         let Some((layout_id, slot)) = code.attr_sites.cached(code.attr_site_words(), idx) else {
             return Ok(false);
         };
-        if self.method_class_top_is_role() {
+        if self.types.method_class_top_is_role() {
             return Ok(false);
         }
         let Some(self_val) = self.attr_access_self(code) else {
@@ -118,7 +118,7 @@ impl Interpreter {
             Self::array_inplace_reassign(&old_gc, &new_gc, ArrayKind::Array)
         };
         self.stack.pop();
-        self.record_build_attr_write(&attributes, key);
+        self.types.record_build_attr_write(&attributes, key);
         self.locals[idx] = stored;
         Ok(true)
     }

@@ -137,7 +137,7 @@ impl Interpreter {
             }
         };
         let method = code.const_sym(name_idx);
-        let method_generation = self.registry().method_generation;
+        let method_generation = self.types.registry().method_generation;
         let key = super::vm_method_site_ic::site_key(code, call_ip);
         let entry = self
             .caches
@@ -155,20 +155,23 @@ impl Interpreter {
         }
         let (args, ops, temp) = match action {
             MethodSiteIcAction::Accessor(slot) => {
-                if arity != 0 || self.has_any_wrap_chains() {
+                if arity != 0 || self.types.has_any_wrap_chains() {
                     return None;
                 }
                 let attr = self.call_accessor_attr(slot, &shape, method)?;
                 (Vec::new(), vec![CallOp::SelfAttr(attr)], None)
             }
             MethodSiteIcAction::Plan { arg_keys, plan } => {
-                if !self.method_site_ic_plan_current(method, write_generation) {
+                if !self
+                    .types
+                    .method_site_ic_plan_current(method, write_generation)
+                {
                     return None;
                 }
                 let (kernel, body) = Self::method_site_ic_kernel_of(arity, &arg_keys, &plan)?;
                 if kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
                     || !super::vm_method_kernel_run::kernels_on()
-                    || self.any_routine_wrapped()
+                    || self.dispatch.any_routine_wrapped()
                     || !self.slot_frame_entry_ok(&plan.slot_atomic_names)
                 {
                     return None;
@@ -289,7 +292,7 @@ impl Interpreter {
     ) -> Option<TempShape> {
         if self.caches.ctor_lane.is_empty()
             || self.accessor_ref().get()
-            || self.registry_has_destroy_methods()
+            || self.types.registry_has_destroy_methods()
         {
             return None;
         }
@@ -301,7 +304,7 @@ impl Interpreter {
             super::vm_method_site_ic::site_key(body, ctor.call_ip as usize),
             class,
             &ctor.keys,
-            self.registry_write_generation(),
+            self.types.registry_write_generation(),
             spec_epoch,
         )?;
         if !memo.lazy_ok {

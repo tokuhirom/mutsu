@@ -83,7 +83,8 @@ impl Interpreter {
         // (#9791).
         crate::runtime::require_numeric_candidate(&val)?;
         let is_range_instance = if let ValueView::Instance { class_name, .. } = val.view() {
-            self.class_mro(&class_name.resolve())
+            self.types
+                .class_mro(&class_name.resolve())
                 .iter()
                 .any(|name| *name == crate::sym!("Range"))
         } else {
@@ -93,7 +94,7 @@ impl Interpreter {
         // dispatch a role-provided Numeric method before falling back to the
         // generic value coercion (which cannot see the mixin's method table).
         if matches!(val.view(), ValueView::Instance { .. })
-            || self.mixin_role_has_method(&val, "Numeric")
+            || self.types.mixin_role_has_method(&val, "Numeric")
             || self.mixin_inner_instance_has_user_method(&val, "Numeric")
         {
             // Slice F: a user `Numeric` method can mutate a captured-outer caller
@@ -170,7 +171,7 @@ impl Interpreter {
         }
         // `+(5 but R)` is `(5 but R).Numeric`, which is the value itself.
         if crate::value::mixin_identity::prefix_coercion_keeps_mixin(&val, "Numeric")
-            && !self.mixin_composes_method(&val, "Numeric")
+            && !self.types.mixin_composes_method(&val, "Numeric")
         {
             self.stack.push(val);
             return Ok(());
@@ -215,7 +216,7 @@ impl Interpreter {
         let val = self.object_endpoint_range_for_str(val)?;
         // `~("s" but R)` is the value itself, as `.Str` of a Str is.
         if crate::value::mixin_identity::prefix_coercion_keeps_mixin(&val, "Str")
-            && !self.mixin_composes_method(&val, "Str")
+            && !self.types.mixin_composes_method(&val, "Str")
         {
             self.stack.push(val);
             return Ok(());
@@ -536,13 +537,13 @@ impl Interpreter {
         use crate::builtins::method_table;
         let receiver = method_table::Receiver::of(val)?;
         if crate::runtime::find_method_intercept::any_user_find_method()
-            || self.wrap_chains_may_reach(val)
+            || self.types.wrap_chains_may_reach(val)
             || self.dispatch.native_base_bypass.is_some()
         {
             return None;
         }
         let method = crate::symbol::wk::str_method();
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let row = match self.caches.str_coerce_row {
             Some((r, g, row)) if r == receiver && g == generation => row?,
             _ => {

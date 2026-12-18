@@ -37,7 +37,7 @@ impl Interpreter {
         // resolve relative to the declaring class, not to the method that
         // happens to be constructing the object: anchor the running-package
         // lookups on it for the duration of the check.
-        self.push_method_class_sym(scope.package, None);
+        self.types.push_method_class_sym(scope.package, None);
         // Closures the predicate builds (`where { chk($^a) }`) stamp the file of
         // the innermost routine frame as their own `source_file`, and enter
         // that compunit when called. Construction runs under the caller's
@@ -57,7 +57,7 @@ impl Interpreter {
         );
         let ok = self.check_attribute_where_constraint_in_scope(pred, value);
         self.pop_routine();
-        self.pop_method_class();
+        self.types.pop_method_class();
         self.set_current_package_sym(saved_package_sym);
         self.current_unit = saved_unit;
         ok
@@ -140,14 +140,14 @@ impl Interpreter {
         &mut self,
         class_name: &str,
     ) -> std::sync::Arc<HashMap<String, String>> {
-        if self.registry().classes.contains_key(class_name) {
+        if self.types.registry().classes.contains_key(class_name) {
             let plan = self.native_ctor_plan(crate::symbol::Symbol::intern(class_name));
             return plan.type_constraints.clone();
         }
         std::sync::Arc::new(self.collect_attribute_type_constraints(class_name))
     }
 
-    /// [`Self::collect_per_class_attrs`] for `class_name`, shared: a registered
+    /// [`crate::runtime::type_state::TypeState::collect_per_class_attrs`] for `class_name`, shared: a registered
     /// class answers from its memoized plan.
     // Cost: O(1) for a registered class with a memoized plan; otherwise
     // O(m * a), m = MRO length, a = attributes per class.
@@ -155,16 +155,16 @@ impl Interpreter {
         &mut self,
         class_name: &str,
     ) -> std::sync::Arc<Vec<(String, ClassAttributeDef)>> {
-        if self.registry().classes.contains_key(class_name) {
+        if self.types.registry().classes.contains_key(class_name) {
             let plan = self.native_ctor_plan(crate::symbol::Symbol::intern(class_name));
             if let Some(shared) = plan.per_class_attrs.get() {
                 return shared.clone();
             }
-            let shared = std::sync::Arc::new(self.collect_per_class_attrs(class_name));
+            let shared = std::sync::Arc::new(self.types.collect_per_class_attrs(class_name));
             let _ = plan.per_class_attrs.set(shared.clone());
             return shared;
         }
-        std::sync::Arc::new(self.collect_per_class_attrs(class_name))
+        std::sync::Arc::new(self.types.collect_per_class_attrs(class_name))
     }
 
     pub(crate) fn collect_attribute_type_constraints(
@@ -176,9 +176,9 @@ impl Interpreter {
         // attribute, typed or not, so a base's same-named type does not
         // apply (#17994, as `get_attr_type_constraint`).
         let mut declared: std::collections::HashSet<String> = Default::default();
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         for owner in mro.iter() {
-            let owned: Vec<(String, String)> = match self.registry().classes.get(owner.as_str()) {
+            let owned: Vec<(String, String)> = match self.types.registry().classes.get(owner.as_str()) {
                 Some(class_def) => {
                     let owned = class_def
                         .attribute_types
@@ -220,7 +220,7 @@ impl Interpreter {
                     || crate::qualified::is_type_capture(&constraint)
                     // A user `subset` may be spelled lower-case (`bom-ref`);
                     // only the native types (`int`, `str`) stay exempt.
-                    || self.is_subset_type_name(&constraint))
+                    || self.types.is_subset_type_name(&constraint))
                 && let Some(value) = attrs.get(storage_key)
                 && !value.is_nil()
             {
@@ -315,7 +315,7 @@ impl Interpreter {
         smiley: &str,
     ) -> String {
         let base = self
-            .registry()
+            .types.registry()
             .classes
             .get(class_name)
             .and_then(|cd| cd.attribute_types.get(attr_name))
@@ -333,10 +333,10 @@ impl Interpreter {
         constraint: &str,
     ) -> String {
         let smiley = self
-            .class_mro(class_name)
+            .types.class_mro(class_name)
             .iter()
             .find_map(|c| {
-                self.registry()
+                self.types.registry()
                     .classes
                     .get(c.as_str())
                     .and_then(|cd| cd.attribute_smileys.get(attr_name))
@@ -368,52 +368,7 @@ impl Interpreter {
         }
     }
 
-    /// [`Self::collect_smiley_rules`] for the registered class `class_name`,
-    /// memoized on its `plan`.
-    // Cost: O(1) once memoized.
-    pub(crate) fn plan_smiley_rules(
-        &mut self,
-        class_name: &str,
-        plan: &crate::runtime::NativeCtorPlan,
-    ) -> std::sync::Arc<crate::runtime::SmileyRules> {
-        match plan.smiley_rules.get() {
-            Some(rules) => rules.clone(),
-            None => {
-                let rules = std::sync::Arc::new(self.collect_smiley_rules(class_name));
-                let _ = plan.smiley_rules.set(rules.clone());
-                rules
-            }
-        }
-    }
 
-    /// The smileys and `is required` names of `class_name`'s MRO: the most
-    /// derived declaration of a name wins. Pure class shape, memoized on the
-    /// class's `NativeCtorPlan`.
-    // Cost: O(m * a), m = MRO length, a = attributes per class.
-    fn collect_smiley_rules(&mut self, class_name: &str) -> crate::runtime::SmileyRules {
-        let mut rules = crate::runtime::SmileyRules::default();
-        let mut required = std::collections::HashSet::new();
-        let mro = self.class_mro(class_name);
-        let registry = self.registry();
-        for mro_class in mro.iter().map(|s| s.as_str()) {
-            if let Some(class_def) = registry.classes.get(mro_class) {
-                for (attr_name, smiley) in &class_def.attribute_smileys {
-                    if !rules.smileys.iter().any(|(name, _, _)| name == attr_name) {
-                        rules.smileys.push((attr_name.clone(), smiley.clone(), false));
-                    }
-                }
-                for attr in &class_def.attributes {
-                    if attr.is_required.is_some() {
-                        required.insert(attr.name.clone());
-                    }
-                }
-            }
-        }
-        for (name, _, is_required) in &mut rules.smileys {
-            *is_required = required.contains(name);
-        }
-        rules
-    }
 
     pub(crate) fn enforce_attribute_smiley_constraints(
         &mut self,
@@ -424,18 +379,18 @@ impl Interpreter {
         // A registered class answers from its memoized plan; an unregistered
         // one (whose plan is not memoized) is collected on the spot.
         let (rules, class_attrs, attr_type_constraints) =
-            if self.registry().classes.contains_key(class_name) {
+            if self.types.registry().classes.contains_key(class_name) {
                 let plan = self.native_ctor_plan(crate::symbol::Symbol::intern(class_name));
-                let rules = self.plan_smiley_rules(class_name, &plan);
+                let rules = self.types.plan_smiley_rules(class_name, &plan);
                 (rules, plan.class_attrs.clone(), plan.type_constraints.clone())
             } else {
-                let rules = std::sync::Arc::new(self.collect_smiley_rules(class_name));
+                let rules = std::sync::Arc::new(self.types.collect_smiley_rules(class_name));
                 if rules.smileys.is_empty() {
                     return Ok(());
                 }
                 (
                     rules,
-                    std::sync::Arc::new(self.collect_class_attributes(class_name)),
+                    std::sync::Arc::new(self.types.collect_class_attributes(class_name)),
                     std::sync::Arc::new(self.collect_attribute_type_constraints(class_name)),
                 )
             };
@@ -602,8 +557,8 @@ impl Interpreter {
                 .declaring_package
                 .map_or_else(|| class_name.to_string(), |p| p.resolve());
             let seeded = match self
-                .class_attribute_default(&declarer, &attr.name)
-                .or_else(|| self.class_attribute_default(class_name, &attr.name))
+                .types.class_attribute_default(&declarer, &attr.name)
+                .or_else(|| self.types.class_attribute_default(class_name, &attr.name))
             {
                 Some(is_default) if attr.sigil == '$' => is_default,
                 _ => self.seed_attr_value(class_name, &attr.name, attr.sigil, &attr_type_constraints),
@@ -635,6 +590,127 @@ impl Interpreter {
         attrs.insert("tertiary".to_string(), Value::int(tertiary));
         attrs.insert("quaternary".to_string(), Value::int(quaternary));
         Value::make_instance(Symbol::intern("Collation"), attrs)
+    }
+
+
+
+    /// Construct an instance for a class that does Baggy/Setty.
+    /// Positional args are counted like a Bag (or treated as Set elements),
+    /// and the result is stored as an Instance with internal storage.
+    pub(crate) fn construct_baggy_instance(
+        &mut self,
+        class_name: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        // A concrete QuantHash base in the MRO decides both the element
+        // semantics and the mutability of the backing store: `class C is
+        // BagHash` must be backed by a MUTABLE bag so `%c<a> = 5` works, while
+        // `class C is Bag` keeps the immutable one and still raises. Only a
+        // class that composes the bare `Baggy`/`Setty` role (no concrete base)
+        // falls back to the immutable default.
+        if let Some(base) = self.quanthash_base_kind(class_name) {
+            let storage = self.quanthash_base_storage(base, args.to_vec())?;
+            let mut attrs = HashMap::new();
+            attrs.insert("__baggy_data__".to_string(), storage);
+            return Ok(Value::make_instance(Symbol::intern(class_name), attrs));
+        }
+        let is_setty = self.types.class_is_setty(class_name);
+
+        if is_setty {
+            // Set-like construction: delegate to Set.new
+            // TODO: properly track the subclass type on the resulting value
+            self.dispatch_new(Value::package(Symbol::intern("Set")), args.to_vec())
+        } else {
+            // Bag-like construction: delegate to dispatch_to_bag_with_what for
+            // proper handling (pairs, hashes, etc.), then wrap as an Instance
+            // so that isa-ok checks for the subclass still work.
+            let items_array = Value::array(args.to_vec());
+            let bag_value = self.dispatch_to_bag_with_what(items_array, "Bag")?;
+
+            // Store the real Bag as __baggy_data__ on an Instance of the subclass
+            let mut attrs = HashMap::new();
+            attrs.insert("__baggy_data__".to_string(), bag_value);
+            Ok(Value::make_instance(Symbol::intern(class_name), attrs))
+        }
+    }
+}
+
+impl crate::runtime::module_state::ModuleState {
+    /// The scope an attribute declaration was written in: its compunit (the
+    /// captured unit of a role-composed declaration, else the unit that
+    /// declared its owning package) and that owning package, falling back to
+    /// `fallback_class` for a declaration that does not record its package.
+    // Cost: O(1) hash lookups.
+    pub(crate) fn attribute_decl_scope(
+        &self,
+        attr: &ClassAttributeDef,
+        fallback_class: &str,
+    ) -> AttrWhereScope {
+        let package = attr
+            .declaring_package
+            .unwrap_or_else(|| Symbol::intern(fallback_class));
+        let unit = attr
+            .captured_unit
+            .or_else(|| {
+                self.world.class_declaring_units.read()
+                    .get(package.as_str())
+                    .copied()
+            })
+            .or_else(|| {
+                self.world.class_declaring_units.read()
+                    .get(fallback_class)
+                    .copied()
+            });
+        AttrWhereScope { unit, package }
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// [`Self::collect_smiley_rules`] for the registered class `class_name`,
+    /// memoized on its `plan`.
+    // Cost: O(1) once memoized.
+    pub(crate) fn plan_smiley_rules(
+        &mut self,
+        class_name: &str,
+        plan: &crate::runtime::NativeCtorPlan,
+    ) -> std::sync::Arc<crate::runtime::SmileyRules> {
+        match plan.smiley_rules.get() {
+            Some(rules) => rules.clone(),
+            None => {
+                let rules = std::sync::Arc::new(self.collect_smiley_rules(class_name));
+                let _ = plan.smiley_rules.set(rules.clone());
+                rules
+            }
+        }
+    }
+
+    /// The smileys and `is required` names of `class_name`'s MRO: the most
+    /// derived declaration of a name wins. Pure class shape, memoized on the
+    /// class's `NativeCtorPlan`.
+    // Cost: O(m * a), m = MRO length, a = attributes per class.
+    fn collect_smiley_rules(&mut self, class_name: &str) -> crate::runtime::SmileyRules {
+        let mut rules = crate::runtime::SmileyRules::default();
+        let mut required = std::collections::HashSet::new();
+        let mro = self.class_mro(class_name);
+        let registry = self.registry();
+        for mro_class in mro.iter().map(|s| s.as_str()) {
+            if let Some(class_def) = registry.classes.get(mro_class) {
+                for (attr_name, smiley) in &class_def.attribute_smileys {
+                    if !rules.smileys.iter().any(|(name, _, _)| name == attr_name) {
+                        rules.smileys.push((attr_name.clone(), smiley.clone(), false));
+                    }
+                }
+                for attr in &class_def.attributes {
+                    if attr.is_required.is_some() {
+                        required.insert(attr.name.clone());
+                    }
+                }
+            }
+        }
+        for (name, _, is_required) in &mut rules.smileys {
+            *is_required = required.contains(name);
+        }
+        rules
     }
 
     /// Check if a class composes the Baggy or Setty role (directly or transitively).
@@ -706,75 +782,5 @@ impl Interpreter {
             return true;
         }
         false
-    }
-
-    /// Construct an instance for a class that does Baggy/Setty.
-    /// Positional args are counted like a Bag (or treated as Set elements),
-    /// and the result is stored as an Instance with internal storage.
-    pub(crate) fn construct_baggy_instance(
-        &mut self,
-        class_name: &str,
-        args: &[Value],
-    ) -> Result<Value, RuntimeError> {
-        // A concrete QuantHash base in the MRO decides both the element
-        // semantics and the mutability of the backing store: `class C is
-        // BagHash` must be backed by a MUTABLE bag so `%c<a> = 5` works, while
-        // `class C is Bag` keeps the immutable one and still raises. Only a
-        // class that composes the bare `Baggy`/`Setty` role (no concrete base)
-        // falls back to the immutable default.
-        if let Some(base) = self.quanthash_base_kind(class_name) {
-            let storage = self.quanthash_base_storage(base, args.to_vec())?;
-            let mut attrs = HashMap::new();
-            attrs.insert("__baggy_data__".to_string(), storage);
-            return Ok(Value::make_instance(Symbol::intern(class_name), attrs));
-        }
-        let is_setty = self.class_is_setty(class_name);
-
-        if is_setty {
-            // Set-like construction: delegate to Set.new
-            // TODO: properly track the subclass type on the resulting value
-            self.dispatch_new(Value::package(Symbol::intern("Set")), args.to_vec())
-        } else {
-            // Bag-like construction: delegate to dispatch_to_bag_with_what for
-            // proper handling (pairs, hashes, etc.), then wrap as an Instance
-            // so that isa-ok checks for the subclass still work.
-            let items_array = Value::array(args.to_vec());
-            let bag_value = self.dispatch_to_bag_with_what(items_array, "Bag")?;
-
-            // Store the real Bag as __baggy_data__ on an Instance of the subclass
-            let mut attrs = HashMap::new();
-            attrs.insert("__baggy_data__".to_string(), bag_value);
-            Ok(Value::make_instance(Symbol::intern(class_name), attrs))
-        }
-    }
-}
-
-impl crate::runtime::module_state::ModuleState {
-    /// The scope an attribute declaration was written in: its compunit (the
-    /// captured unit of a role-composed declaration, else the unit that
-    /// declared its owning package) and that owning package, falling back to
-    /// `fallback_class` for a declaration that does not record its package.
-    // Cost: O(1) hash lookups.
-    pub(crate) fn attribute_decl_scope(
-        &self,
-        attr: &ClassAttributeDef,
-        fallback_class: &str,
-    ) -> AttrWhereScope {
-        let package = attr
-            .declaring_package
-            .unwrap_or_else(|| Symbol::intern(fallback_class));
-        let unit = attr
-            .captured_unit
-            .or_else(|| {
-                self.world.class_declaring_units.read()
-                    .get(package.as_str())
-                    .copied()
-            })
-            .or_else(|| {
-                self.world.class_declaring_units.read()
-                    .get(fallback_class)
-                    .copied()
-            });
-        AttrWhereScope { unit, package }
     }
 }

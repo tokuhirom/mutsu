@@ -30,6 +30,7 @@ impl Interpreter {
             && let ValueView::Instance { attributes, .. } = target.view()
             && attributes.contains_key(crate::symbol::wk::array_storage())
             && self
+                .types
                 .mro_readonly(class)
                 .iter()
                 .any(|n| Self::is_positional_base(n))

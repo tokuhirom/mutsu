@@ -14,7 +14,7 @@ impl Interpreter {
         method: crate::symbol::Symbol,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if !self.registry().class_level_attr_names.contains(method.as_str()) {
+        if !self.types.registry().class_level_attr_names.contains(method.as_str()) {
             return None;
         }
         let Some(super::UserMethodOrAccessor::ClassScopedAccessor(owner)) =
@@ -27,7 +27,7 @@ impl Interpreter {
                 super::types::arity_message::too_many_positionals(1, 1, args.len() + 1),
             )));
         }
-        self.registry()
+        self.types.registry()
             .classes
             .get(owner.as_str())?
             .class_level_attrs
@@ -36,6 +36,40 @@ impl Interpreter {
             .map(Ok)
     }
 
+
+    /// The value an assignment through a class-scoped accessor stores
+    /// (`C.list = ()` for `my @.list of F`): like the declaration's
+    /// initializer, it is coerced to the attribute's sigil and keeps the
+    /// declared element type, so the attribute stays an `Array[F]` rather
+    /// than becoming the assigned `List`.
+    // Cost: O(n), n = elements assigned (the sigil coercion and element checks).
+    pub(crate) fn class_scoped_attr_store_value(
+        &mut self,
+        class_name: &str,
+        attr_name: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        let Some(current) = self.types.get_class_level_attr(class_name, attr_name) else {
+            return Ok(value);
+        };
+        let sigil = match current.view() {
+            ValueView::Array(..) => '@',
+            ValueView::Hash(..) => '%',
+            _ => return Ok(value),
+        };
+        let coerced = Self::coerce_attr_value_by_sigil(value, sigil).detach_shared_container();
+        let Some(meta) = self.types.container_type_metadata(&current) else {
+            return Ok(coerced);
+        };
+        let elem_type = match &meta.key_type {
+            Some(key) => format!("{}{{{}}}", meta.value_type, key),
+            None => meta.value_type.clone(),
+        };
+        self.finalize_typed_container_attr(attr_name, sigil, &elem_type, coerced)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
     /// Whether `method` called with `args` on `class_name` (its type object or
     /// an instance) is a class-scoped attribute's accessor (`my @.list`,
     /// `our $.elems`), which shadows the built-in method of the same name.
@@ -50,36 +84,5 @@ impl Interpreter {
         args.is_empty()
             && self.has_class_level_attr(class_name, method)
             && !self.has_public_accessor(class_name, method)
-    }
-
-    /// The value an assignment through a class-scoped accessor stores
-    /// (`C.list = ()` for `my @.list of F`): like the declaration's
-    /// initializer, it is coerced to the attribute's sigil and keeps the
-    /// declared element type, so the attribute stays an `Array[F]` rather
-    /// than becoming the assigned `List`.
-    // Cost: O(n), n = elements assigned (the sigil coercion and element checks).
-    pub(crate) fn class_scoped_attr_store_value(
-        &mut self,
-        class_name: &str,
-        attr_name: &str,
-        value: Value,
-    ) -> Result<Value, RuntimeError> {
-        let Some(current) = self.get_class_level_attr(class_name, attr_name) else {
-            return Ok(value);
-        };
-        let sigil = match current.view() {
-            ValueView::Array(..) => '@',
-            ValueView::Hash(..) => '%',
-            _ => return Ok(value),
-        };
-        let coerced = Self::coerce_attr_value_by_sigil(value, sigil).detach_shared_container();
-        let Some(meta) = self.container_type_metadata(&current) else {
-            return Ok(coerced);
-        };
-        let elem_type = match &meta.key_type {
-            Some(key) => format!("{}{{{}}}", meta.value_type, key),
-            None => meta.value_type.clone(),
-        };
-        self.finalize_typed_container_attr(attr_name, sigil, &elem_type, coerced)
     }
 }

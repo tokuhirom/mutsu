@@ -79,7 +79,7 @@ pub(crate) struct LexicalState {
         crate::runtime::world_cell::WorldCell<crate::runtime::our_var_table::OurVarTable>,
     /// The `our` variable an in-place mutation is running on, held here while
     /// the mutation's reference into it lives
-    /// ([`Interpreter::our_var_pinned_root`](crate::runtime::Interpreter::our_var_pinned_root)):
+    /// ([`LexicalState::our_var_pinned_root`](crate::runtime::lexical_state::LexicalState::our_var_pinned_root)):
     /// another thread's rebind of the key cannot free it meanwhile. One slot:
     /// the next pin replaces it, once the previous reference is gone.
     pub(crate) our_var_pin: Value,

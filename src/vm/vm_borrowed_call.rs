@@ -98,7 +98,7 @@ impl Interpreter {
         // cost the sequence only these probes, and once it has been seen not
         // borrowing for this receiver class, only the memo's compare.
         let class_name = self.locals[slots[0] as usize].as_instance()?.class_name;
-        let method_generation = self.registry().method_generation;
+        let method_generation = self.types.registry().method_generation;
         if shape.declined_for(class_name, method_generation) {
             return None;
         }
@@ -242,7 +242,10 @@ impl Interpreter {
                 )
                 .map(BorrowedAnswer::Accessor),
             MethodSiteIcAction::Plan { arg_keys, plan } => {
-                if !self.method_site_ic_plan_current(method, write_generation) {
+                if !self
+                    .types
+                    .method_site_ic_plan_current(method, write_generation)
+                {
                     return None;
                 }
                 self.method_site_ic_kernel_value(arity, &arg_keys, &plan, operands)

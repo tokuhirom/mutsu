@@ -221,7 +221,7 @@ impl Interpreter {
     ) -> Result<GenOutcome, RuntimeError> {
         // A wrapped routine runs its wrap chain, which lives on the routine
         // itself (ADR-20889 W1).
-        if self.any_routine_wrapped()
+        if self.dispatch.any_routine_wrapped()
             && target
                 .def
                 .as_ref()
@@ -251,7 +251,8 @@ impl Interpreter {
         frame_lexical: bool,
     ) -> Result<GenOutcome, RuntimeError> {
         if callee.params.len() != call.args.len()
-            || (self.any_routine_wrapped() && self.routine_is_wrapped(&call.name.resolve()))
+            || (self.dispatch.any_routine_wrapped()
+                && self.routine_is_wrapped(&call.name.resolve()))
         {
             return Ok(GenOutcome::NotLinked);
         }

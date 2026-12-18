@@ -47,7 +47,7 @@ impl Interpreter {
             || !crate::vm::vm_jit::local_read_unspoiled_by_any_name()
             || Self::atomic_name_possible(source)
             || !self.lexicals.var_bindings.is_empty()
-            || self.shared_vars_dirty_any()
+            || self.threads.shared_vars_dirty_any()
         {
             return None;
         }
@@ -310,7 +310,7 @@ impl Interpreter {
         if current.is_proxy_value()
             || current.is_varref()
             || matches!(current.view(), ValueView::HashEntryRef { .. })
-            || self.is_readonly("_")
+            || self.lexicals.is_readonly("_")
         {
             return None;
         }

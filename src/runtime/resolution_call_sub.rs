@@ -411,13 +411,13 @@ impl Interpreter {
         // (Red's CHECK-built templates calling an imported `infix:<lt>`), so
         // they are handed to the winner again.
         let arg_sources = self.dispatch.take_pending_call_arg_sources_shared();
-        self.set_pending_call_arg_sources_shared(arg_sources.clone());
+        self.dispatch.set_pending_call_arg_sources_shared(arg_sources.clone());
         if let Some((candidate, remaining, key_decided)) = self.pick_captured_multi_candidate(
             family_name.unwrap_or(""),
             candidates,
             &call_args,
         )? {
-            self.set_pending_call_arg_sources_shared(arg_sources.clone());
+            self.dispatch.set_pending_call_arg_sources_shared(arg_sources.clone());
             // An imported increment candidate joins the native increment's
             // core candidates and takes the call only when it out-ranks them,
             // as a registry candidate does (ADR-8751 stage 2).
@@ -452,7 +452,7 @@ impl Interpreter {
                 && cand_data.param_defs.iter().any(|pd| pd.slurpy)
             {
                 let candidate = self.caches.bind_family_dispatcher(candidate, family_name, func);
-                self.set_pending_call_arg_sources_shared(arg_sources);
+                self.dispatch.set_pending_call_arg_sources_shared(arg_sources);
                 return self.call_sub_value(candidate, call_args);
             }
         }
@@ -485,7 +485,7 @@ impl Interpreter {
         }
         if let Some(candidate) = candidates.first() {
             let candidate = self.caches.bind_family_dispatcher(candidate, family_name, func);
-            self.set_pending_call_arg_sources_shared(arg_sources);
+            self.dispatch.set_pending_call_arg_sources_shared(arg_sources);
             return self.call_sub_value(candidate, call_args);
         }
         Err(self.multi_no_match_error(family_name.unwrap_or(""), &call_args))
@@ -655,7 +655,7 @@ impl Interpreter {
     }
 
     /// The `{*}` of a proto a captured-candidate dispatcher ran
-    /// ([`Self::push_proto_dispatch_frame_over`]): `args` go to that
+    /// ([`crate::runtime::dispatch_state::DispatchState::push_proto_dispatch_frame_over`]): `args` go to that
     /// dispatcher's own candidates (ADR-8751 stage 2).
     // Cost: O(c * p), as [`Self::call_captured_candidates`].
     pub(crate) fn call_proto_frame_dispatcher(
@@ -801,14 +801,14 @@ impl Interpreter {
             // type's ancestors, so it only runs for a package that is a core
             // type at all.
             if !args.is_empty()
-                && !self.has_class(&package.resolve())
+                && !self.types.has_class(&package.resolve())
                 && crate::builtin_types::catalog::builtin_type_info(&package.resolve()).is_some()
             {
                 let pkg = package.resolve();
                 let method = name.resolve();
                 // A method of a core type with no catalog row (`Match.pos`,
                 // `.from`, `.orig`) still dispatches on an invocant of that type.
-                if self.is_builtin_type_method(&pkg, &method)
+                if self.types.is_builtin_type_method(&pkg, &method)
                     || self.type_matches_value(&pkg, &args[0])
                 {
                     let mut args = args;
@@ -859,7 +859,7 @@ impl Interpreter {
             let pkg = package.resolve();
             if !args.is_empty()
                 && !crate::qualified::is_global_package(crate::qualified::known_symbol(&pkg))
-                && self.has_class(&pkg)
+                && self.types.has_class(&pkg)
             {
                 let invocant = args[0].clone();
                 let method_args = args[1..].to_vec();
@@ -1002,10 +1002,10 @@ impl Interpreter {
                     sub_id: Self::wrap_frame_id(&data),
                     remaining,
                     args: sanitized_args.clone(),
-                    arg_sources: self.pending_call_arg_sources().cloned(),
+                    arg_sources: self.dispatch.pending_call_arg_sources().cloned(),
                     dispatch_token: 0,
                 };
-                self.push_wrap_dispatch_frame(frame);
+                self.dispatch.push_wrap_dispatch_frame(frame);
                 let result = self.call_method_wrapper(outermost, sanitized_args);
                 self.dispatch.pop_wrap_dispatch_frame();
                 return result;
@@ -1172,7 +1172,7 @@ impl Interpreter {
                 // comes back to the captured candidates (ADR-8751 stage 2).
                 if let Some(proto) = data.env.get_sym(crate::symbol::wk::multi_dispatch_proto()).cloned()
                 {
-                    self.push_proto_dispatch_frame_over(
+                    self.dispatch.push_proto_dispatch_frame_over(
                         family_name.clone().unwrap_or_default(),
                         call_args.clone(),
                         func_for_family,

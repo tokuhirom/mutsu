@@ -317,7 +317,7 @@ impl Interpreter {
                 let scopes = resolver_scopes(target);
                 let imported = |routine: &str| self.unit_routine_imported(routine);
                 let imported_type =
-                    |name: &str| self.has_class(name) || self.slang_minted_type(name);
+                    |name: &str| self.types.has_class(name) || self.slang_minted_type(name);
                 Some(Ok((crate::rakuast::resolve_lexical(
                     &crate::rakuast::Item::from_values(&scopes),
                     &name,
@@ -456,19 +456,6 @@ impl Interpreter {
         ))
     }
 
-    /// The handle `Variable.block` answers: an object of the type of the code
-    /// that owns the declaration being applied (`Sub`, `Method`, ...), `Block`
-    /// when the trait runs at the declaration itself.
-    pub(crate) fn variable_block_handle(&self) -> Value {
-        let mut attrs = HashMap::new();
-        attrs.insert(VARIABLE_BLOCK_MARK.to_string(), Value::TRUE);
-        let owner = self
-            .control
-            .var_trait_site
-            .as_ref()
-            .map_or("Block", |site| site.owner.as_str());
-        Value::make_instance(crate::symbol::Symbol::intern(owner), attrs)
-    }
 
     /// `Variable.block.add_phaser(NAME, code)` from a variable trait handler.
     ///
@@ -595,5 +582,20 @@ impl crate::runtime::module_state::ModuleState {
             .last_mut()
             .map(|scope| std::mem::take(&mut scope.leave_phasers))
             .unwrap_or_default()
+    }
+}
+
+impl crate::runtime::control_state::ControlState {
+    /// The handle `Variable.block` answers: an object of the type of the code
+    /// that owns the declaration being applied (`Sub`, `Method`, ...), `Block`
+    /// when the trait runs at the declaration itself.
+    pub(crate) fn variable_block_handle(&self) -> Value {
+        let mut attrs = HashMap::new();
+        attrs.insert(VARIABLE_BLOCK_MARK.to_string(), Value::TRUE);
+        let owner = self
+            .var_trait_site
+            .as_ref()
+            .map_or("Block", |site| site.owner.as_str());
+        Value::make_instance(crate::symbol::Symbol::intern(owner), attrs)
     }
 }

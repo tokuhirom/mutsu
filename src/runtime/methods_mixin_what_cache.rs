@@ -14,7 +14,7 @@ impl Interpreter {
     /// Build the `.WHAT` value for a role-mixed (`Mixin`) value: the base
     /// value's own `.WHAT`, wrapped with the shared, composition-keyed
     /// `overrides` node every value with the same composition uses (see
-    /// [`Self::mixin_composition_overrides`]).
+    /// [`crate::runtime::type_state::TypeState::mixin_composition_overrides`]).
     // Cost: O(1) on a class-instance memo hit, else O(r log r) for the composition key.
     pub(super) fn mixin_what_value(
         &mut self,
@@ -43,7 +43,7 @@ impl Interpreter {
         let base_what = self.mixin_base_what(inner, mixins, args)?;
         let base_type_name = base_what.to_string_value();
         let key = crate::value::types::mixin_composition_key(&base_type_name, mixins);
-        let overrides = self.mixin_composition_overrides(key, mixins);
+        let overrides = self.types.mixin_composition_overrides(key, mixins);
         let what = Value::mixin_parts(Arc::new(base_what), overrides);
         if let Some(key) = node_key {
             let memo = &mut self.caches.mixin_what_by_node;
@@ -73,35 +73,6 @@ impl Interpreter {
         self.dispatch_what(inner.as_ref(), args.to_vec())
     }
 
-    /// Get-or-create the shared `Gc<MixinOverrides>` node for a composition
-    /// key. Every `.WHAT` call (and every `.^set_name`/`.^name` on a `Mixin`
-    /// value, direct or via `.WHAT`) for the same composition resolves to
-    /// this exact node, so a rename written into its locked
-    /// `MixinOverrides::type_name` slot on one
-    /// alias is visible through every other — including instances
-    /// constructed AFTER the write (verified against `raku`, see ADR-0060).
-    /// The node is shared by threads spawned after it was made, so nothing
-    /// may write its `overrides` map in place (#14765).
-    ///
-    /// On a cache miss, the new node is seeded with `mixins`' filtered
-    /// composition markers ([`crate::value::types::filter_composition_markers`])
-    /// rather than left empty: `.^name`/`what_type_name` on the `.WHAT`
-    /// value itself then synthesizes the right `Base+{Role,...}` display
-    /// straight from the shared node, and two different compositions get
-    /// content-different (not merely differently-keyed) overrides maps.
-    pub(super) fn mixin_composition_overrides(
-        &self,
-        key: String,
-        mixins: &crate::value::MixinOverrides,
-    ) -> crate::gc::Gc<crate::value::MixinOverrides> {
-        self.registry_mut()
-            .mixin_what_cache
-            .entry(key)
-            .or_insert_with(|| {
-                crate::gc::Gc::new(crate::value::types::filter_composition_markers(mixins).into())
-            })
-            .clone()
-    }
 
     /// Derive a `Mixin` instance's composition key and resolve it to the
     /// shared cache entry, computing the base type name the same way
@@ -117,7 +88,7 @@ impl Interpreter {
         let base_what = self.mixin_base_what(inner, mixins, &[])?;
         let base_type_name = base_what.to_string_value();
         let key = crate::value::types::mixin_composition_key(&base_type_name, mixins);
-        Ok(self.mixin_composition_overrides(key, mixins))
+        Ok(self.types.mixin_composition_overrides(key, mixins))
     }
 
     /// The type name a role-mixed value `target` (a `Mixin` over `inner` with
@@ -176,7 +147,7 @@ impl Interpreter {
         // role markers, whose `.WHAT` was then not `R.^pun` (Game::Entities
         // keys its component registry by `.^pun` for a role type object and
         // by `.WHAT` for an instance).
-        let pre_existing_class = self.registry().classes.contains_key(role_name);
+        let pre_existing_class = self.types.registry().classes.contains_key(role_name);
         self.ensure_role_punned_to_class(role_name)?;
         if !pre_existing_class {
             self.withdraw_role_pun(role_name);
@@ -188,7 +159,7 @@ impl Interpreter {
         // SAME cache entry (both omit the marker when a role carries no
         // minted id, e.g. mutsu's natively-modelled core roles).
         let role_id = self
-            .registry()
+            .types.registry()
             .roles
             .get(role_name)
             .map_or(0, |r| r.role_id);
@@ -201,13 +172,11 @@ impl Interpreter {
         let base_what = Value::package(Symbol::intern(role_name));
         let base_type_name = base_what.to_string_value();
         let key = crate::value::types::mixin_composition_key(&base_type_name, &mixins);
-        let overrides = self.mixin_composition_overrides(key, &mixins);
+        let overrides = self.types.mixin_composition_overrides(key, &mixins);
         Ok(Value::mixin_parts(Arc::new(base_what), overrides))
     }
 }
 
-impl Interpreter {
-}
 
 impl crate::runtime::resolution_caches::ResolutionCaches {
     /// The symbol a role mixin over a class instance or type object keys as
@@ -238,5 +207,37 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         }
         memo.insert(node, (mixins.clone(), sym));
         Some(sym)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Get-or-create the shared `Gc<MixinOverrides>` node for a composition
+    /// key. Every `.WHAT` call (and every `.^set_name`/`.^name` on a `Mixin`
+    /// value, direct or via `.WHAT`) for the same composition resolves to
+    /// this exact node, so a rename written into its locked
+    /// `MixinOverrides::type_name` slot on one
+    /// alias is visible through every other — including instances
+    /// constructed AFTER the write (verified against `raku`, see ADR-0060).
+    /// The node is shared by threads spawned after it was made, so nothing
+    /// may write its `overrides` map in place (#14765).
+    ///
+    /// On a cache miss, the new node is seeded with `mixins`' filtered
+    /// composition markers ([`crate::value::types::filter_composition_markers`])
+    /// rather than left empty: `.^name`/`what_type_name` on the `.WHAT`
+    /// value itself then synthesizes the right `Base+{Role,...}` display
+    /// straight from the shared node, and two different compositions get
+    /// content-different (not merely differently-keyed) overrides maps.
+    pub(super) fn mixin_composition_overrides(
+        &self,
+        key: String,
+        mixins: &crate::value::MixinOverrides,
+    ) -> crate::gc::Gc<crate::value::MixinOverrides> {
+        self.registry_mut()
+            .mixin_what_cache
+            .entry(key)
+            .or_insert_with(|| {
+                crate::gc::Gc::new(crate::value::types::filter_composition_markers(mixins).into())
+            })
+            .clone()
     }
 }

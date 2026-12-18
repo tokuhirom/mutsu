@@ -178,7 +178,7 @@ impl Interpreter {
         // user subclass of `IO::Path` included, shows the instance's own SPEC.
         let implies_spec = Self::is_io_path_spec_variant(&display)
             || self
-                .class_mro(class_name)
+                .types.class_mro(class_name)
                 .iter()
                 .any(|c| Self::is_io_path_spec_variant(&c.resolve()));
         let spec = if implies_spec {

@@ -78,7 +78,7 @@ impl Interpreter {
         def: Arc<FunctionDef>,
         multi: bool,
     ) {
-        if !publishable_package(package) || self.is_my_scoped_type_name(package) {
+        if !publishable_package(package) || self.types.is_my_scoped_type_name(package) {
             return;
         }
         let index = self
@@ -102,7 +102,7 @@ impl Interpreter {
             return;
         };
         let package = package.as_str();
-        if !publishable_package(package) || self.is_my_scoped_type_name(package) {
+        if !publishable_package(package) || self.types.is_my_scoped_type_name(package) {
             return;
         }
         let index = self.dispatch.world_tokens.append(WorldTokenEntry::Proto {
@@ -139,7 +139,7 @@ impl Interpreter {
         };
         self.dispatch.world_tokens_seen = len;
         let missing: Vec<WorldTokenEntry> = {
-            let routines = self.routines();
+            let routines = self.types.routines();
             new.into_iter()
                 .filter(|entry| match entry {
                     WorldTokenEntry::Token { key, def, multi } => {

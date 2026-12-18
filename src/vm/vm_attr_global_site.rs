@@ -72,9 +72,17 @@ impl Interpreter {
         let (owner, is_role) = self.attr_access_owner(Some((at.code, at.site)));
         let key = (owner?.resolve(), bare.to_string());
         let expected = if is_role {
-            self.registry().role_attribute_is_types.get(&key).cloned()
+            self.types
+                .registry()
+                .role_attribute_is_types
+                .get(&key)
+                .cloned()
         } else {
-            self.registry().class_attribute_is_types.get(&key).cloned()
+            self.types
+                .registry()
+                .class_attribute_is_types
+                .get(&key)
+                .cloned()
         }?;
         Some(self.bind_declared_container_value(&expected, value))
     }

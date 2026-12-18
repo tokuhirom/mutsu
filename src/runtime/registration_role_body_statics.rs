@@ -39,7 +39,7 @@ impl Interpreter {
                 Value::hash(ValueMap::default())
             };
             let container = self
-                .registry_mut()
+                .types.registry_mut()
                 .role_body_static_aggregates
                 .entry((role_name.to_string(), name.to_string()))
                 .or_insert(fresh)
@@ -92,7 +92,7 @@ impl Interpreter {
             return;
         };
         let Some(container) = self
-            .registry()
+            .types.registry()
             .role_body_static_aggregates
             .get(&(role_name.to_string(), name.to_string()))
             .cloned()
@@ -115,14 +115,14 @@ impl Interpreter {
     // Cost: O(r * v), r = roles composed into `class`, v = their static
     // aggregates (a scan of the role statics only when any exist).
     pub(super) fn share_filled_role_body_statics(&mut self, class: &str) {
-        if self.registry().role_body_static_aggregates.is_empty() {
+        if self.types.registry().role_body_static_aggregates.is_empty() {
             return;
         }
-        let Some(roles) = self.registry().class_composed_roles.get(class).cloned() else {
+        let Some(roles) = self.types.registry().class_composed_roles.get(class).cloned() else {
             return;
         };
         let filled: Vec<(String, Value)> = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             registry
                 .role_body_static_aggregates
                 .iter()

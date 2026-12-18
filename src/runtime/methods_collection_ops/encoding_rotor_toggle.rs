@@ -1,42 +1,6 @@
 use super::*;
 
 impl Interpreter {
-    pub(crate) fn dispatch_encoding_registry_find(
-        &self,
-        args: &[Value],
-    ) -> Result<Value, RuntimeError> {
-        let name = args
-            .first()
-            .map(|v| v.to_string_value())
-            .unwrap_or_default();
-        if let Some(entry) = self.find_encoding(&name) {
-            if let Some(ref user_type) = entry.user_type {
-                // User-registered encoding: return an instance of the user's type
-                return Ok(user_type.clone());
-            }
-            // Built-in encoding: create an Encoding::Builtin instance
-            let mut attrs = HashMap::new();
-            attrs.insert("name".to_string(), Value::str(entry.name.clone()));
-            let alt_names: Vec<Value> = entry
-                .alternative_names
-                .iter()
-                .map(|s| Value::str(s.clone()))
-                .collect();
-            attrs.insert("alternative-names".to_string(), Value::array(alt_names));
-            Ok(Value::make_instance(
-                Symbol::intern("Encoding::Builtin"),
-                attrs,
-            ))
-        } else {
-            // Throw X::Encoding::Unknown
-            let mut ex_attrs = HashMap::new();
-            ex_attrs.insert("name".to_string(), Value::str(name.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Encoding::Unknown"), ex_attrs);
-            let mut err = RuntimeError::new(format!("Unknown encoding '{}'", name));
-            err.exception = Some(Box::new(ex));
-            Err(err)
-        }
-    }
 
     pub(crate) fn dispatch_encoding_registry_register(
         &mut self,
@@ -470,4 +434,43 @@ enum ToggleSource {
     Iterable(Value),
     /// The iterator of an iterable argument being drained.
     Pulling(Value, std::collections::VecDeque<Value>, usize),
+}
+
+impl crate::runtime::io_state::IoState {
+    pub(crate) fn dispatch_encoding_registry_find(
+        &self,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let name = args
+            .first()
+            .map(|v| v.to_string_value())
+            .unwrap_or_default();
+        if let Some(entry) = self.find_encoding(&name) {
+            if let Some(ref user_type) = entry.user_type {
+                // User-registered encoding: return an instance of the user's type
+                return Ok(user_type.clone());
+            }
+            // Built-in encoding: create an Encoding::Builtin instance
+            let mut attrs = HashMap::new();
+            attrs.insert("name".to_string(), Value::str(entry.name.clone()));
+            let alt_names: Vec<Value> = entry
+                .alternative_names
+                .iter()
+                .map(|s| Value::str(s.clone()))
+                .collect();
+            attrs.insert("alternative-names".to_string(), Value::array(alt_names));
+            Ok(Value::make_instance(
+                Symbol::intern("Encoding::Builtin"),
+                attrs,
+            ))
+        } else {
+            // Throw X::Encoding::Unknown
+            let mut ex_attrs = HashMap::new();
+            ex_attrs.insert("name".to_string(), Value::str(name.clone()));
+            let ex = Value::make_instance(Symbol::intern("X::Encoding::Unknown"), ex_attrs);
+            let mut err = RuntimeError::new(format!("Unknown encoding '{}'", name));
+            err.exception = Some(Box::new(ex));
+            Err(err)
+        }
+    }
 }

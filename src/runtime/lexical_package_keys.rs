@@ -95,7 +95,7 @@ impl Interpreter {
             .find(|candidate| {
                 candidate.with_str(|text| {
                     self.module.chain_declared_packages.contains(text)
-                        || self.is_known_package(text)
+                        || self.types.is_known_package(text)
                 })
             })
     }
@@ -119,7 +119,8 @@ impl Interpreter {
         let Some(parent) = crate::qualified::package_parent(name_sym) else {
             return;
         };
-        if (!written_short && parent != self.current_package_sym()) || self.is_role(parent.as_str())
+        if (!written_short && parent != self.current_package_sym())
+            || self.types.is_role(parent.as_str())
         {
             return;
         }

@@ -200,7 +200,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let format_arg = args.first()?;
-        if !Self::is_format_instance(format_arg) || self.has_class("Format") {
+        if !Self::is_format_instance(format_arg) || self.types.has_class("Format") {
             return None;
         }
         let fmt = Self::format_string_of(format_arg)?;

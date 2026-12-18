@@ -316,7 +316,7 @@ impl Interpreter {
                     // key-decided (the key tells a type object from an
                     // instance), and answered here.
                     let (base, smiley) = crate::runtime::types::strip_type_smiley(tc);
-                    if self.constraint_is_subset(base) {
+                    if self.types.constraint_is_subset(base) {
                         let concrete = crate::runtime::types::value_is_concrete(&arg);
                         nominal_ok &= match smiley {
                             Some(":D") => concrete,
@@ -388,10 +388,10 @@ impl Interpreter {
         if tc.contains([':', '[', '(', '\0']) {
             return None;
         }
-        let subset = self.registry().subsets.get(tc).cloned()?;
+        let subset = self.types.registry().subsets.get(tc).cloned()?;
         if subset.predicate_closure.is_some()
             || subset.base.contains([':', '[', '(', '\0'])
-            || self.constraint_is_subset(&subset.base)
+            || self.types.constraint_is_subset(&subset.base)
         {
             return None;
         }

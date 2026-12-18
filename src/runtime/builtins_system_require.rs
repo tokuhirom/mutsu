@@ -210,14 +210,14 @@ impl Interpreter {
         self.check_undeclared_routines_mainline(&stmts)?;
         let saved_package = self.current_package();
         let before_function_keys: std::collections::HashSet<Symbol> =
-            self.routines().functions.keys_materialized().copied().collect();
+            self.types.routines().functions.keys_materialized().copied().collect();
         let before_env_keys: std::collections::HashSet<Symbol> = self.env.keys().copied().collect();
         let before_class_keys: std::collections::HashSet<String> =
-            self.registry().classes.keys().cloned().collect();
+            self.types.registry().classes.keys().cloned().collect();
         let before_role_keys: std::collections::HashSet<String> =
-            self.registry().roles.keys().cloned().collect();
+            self.types.registry().roles.keys().cloned().collect();
         let before_enum_keys: std::collections::HashSet<String> =
-            self.registry().enum_types.keys().cloned().collect();
+            self.types.registry().enum_types.keys().cloned().collect();
         // A required file is a fresh compilation unit, not a continuation of the
         // requiring scope: its top-level declarations must not be qualified with
         // the caller's package (a `require` issued from inside a module's sub —
@@ -274,18 +274,18 @@ impl Interpreter {
         // `class`/`role`/`enum` declaration survive a returned call frame.
         // See `require_loaded_type_names`'s doc comment.
         let new_type_names: Vec<String> = self
-            .registry()
+            .types.registry()
             .classes
             .keys()
             .filter(|k| !before_class_keys.contains(*k))
             .chain(
-                self.registry()
+                self.types.registry()
                     .roles
                     .keys()
                     .filter(|k| !before_role_keys.contains(*k)),
             )
             .chain(
-                self.registry()
+                self.types.registry()
                     .enum_types
                     .keys()
                     .filter(|k| !before_enum_keys.contains(*k)),
@@ -301,7 +301,7 @@ impl Interpreter {
         {
             let pkg_sym = Symbol::intern(pkg);
             let mut fn_aliases: Vec<(Symbol, std::sync::Arc<FunctionDef>)> = Vec::new();
-            for (name, def) in self.routines().functions.iter_materialized() {
+            for (name, def) in self.types.routines().functions.iter_materialized() {
                 if before_function_keys.contains(name) {
                     continue;
                 }
@@ -310,7 +310,7 @@ impl Interpreter {
                     continue;
                 }
                 let alias_sym = crate::qualified::qualified(pkg_sym, tail);
-                if !self.routines().functions.contains_key(&alias_sym) {
+                if !self.types.routines().functions.contains_key(&alias_sym) {
                     fn_aliases.push((alias_sym, def.clone()));
                 }
             }
@@ -340,7 +340,7 @@ impl Interpreter {
             }
 
             let mut class_aliases: Vec<(String, String, ClassDef)> = Vec::new();
-            for (name, class_def) in &self.registry().classes {
+            for (name, class_def) in &self.types.registry().classes {
                 if before_class_keys.contains(name) {
                     continue;
                 }
@@ -349,12 +349,12 @@ impl Interpreter {
                     crate::qualified::last_segment(Symbol::intern(name)),
                 )
                 .as_str();
-                if !self.registry().classes.contains_key(alias) {
+                if !self.types.registry().classes.contains_key(alias) {
                     class_aliases.push((name.clone(), alias.to_string(), class_def.clone().into_value()));
                 }
             }
             for (name, alias, class_def) in class_aliases {
-                self.registry_mut().classes.insert(alias.clone(), class_def.into());
+                self.types.registry_mut().classes.insert(alias.clone(), class_def.into());
                 // ADR-0019 F4c-9b: the aliased class's method rows must also
                 // land in the registry's canonical `method_entries` table
                 // under the alias name -- there is no `ClassDef::methods`
@@ -362,10 +362,10 @@ impl Interpreter {
                 // copy from, so copy the rows directly instead.
                 let name_owner = crate::symbol::Symbol::intern(&name);
                 let alias_owner = crate::symbol::Symbol::intern(&alias);
-                let rows = self.registry().user_method_rows_for_owner(name_owner);
-                self.registry_mut()
+                let rows = self.types.registry().user_method_rows_for_owner(name_owner);
+                self.types.registry_mut()
                     .restore_user_method_rows(alias_owner, rows);
-                self.registry_mut().sync_accessor_entries(alias_owner);
+                self.types.registry_mut().sync_accessor_entries(alias_owner);
             }
         }
 
@@ -405,7 +405,7 @@ impl Interpreter {
             let prefix = format!("{pkg}::MAIN");
             // Collect `Pkg::MAIN`, `Pkg::MAIN/<arity>`, `Pkg::MAIN/<...>:<sig>`.
             let to_promote: Vec<(String, std::sync::Arc<FunctionDef>)> = self
-                .routines()
+                .types.routines()
                 .functions
                 .iter_materialized()
                 .filter(|(k, _)| {
@@ -486,7 +486,7 @@ impl Interpreter {
     /// restoring them afterward achieves both at once.
     pub(crate) fn hide_toplevel_global_routines(&mut self) -> HiddenToplevelRoutines {
         let keys: Vec<Symbol> = self
-            .routines()
+            .types.routines()
             .functions
             .keys_materialized()
             .filter(|k| {
@@ -530,7 +530,7 @@ impl Interpreter {
                 amp_env.push((k, v));
             }
         }
-        let aliases = if self.routines().functions.has_pending() {
+        let aliases = if self.types.routines().functions.has_pending() {
             crate::runtime::cow_table_mut(&mut self.types.routines_mut().functions).take_alias_map()
         } else {
             None
@@ -695,7 +695,7 @@ impl Interpreter {
             // (`multi crypt(...) is export` of Crypt::Libcrypt).
             let candidate_prefix = format!("{}/", source.as_str());
             if self
-                .routines()
+                .types.routines()
                 .functions
                 .keys_materialized()
                 .any(|k| k.resolve().starts_with(&candidate_prefix))
@@ -703,7 +703,7 @@ impl Interpreter {
                 // The listed name denotes the whole family: bind a dispatcher
                 // over its candidates, not the (absent) single routine.
                 let candidates: Vec<_> = self
-                    .routines()
+                    .types.routines()
                     .functions
                     .iter_materialized()
                     .filter(|(k, _)| k.resolve().starts_with(&candidate_prefix))
@@ -730,7 +730,7 @@ impl Interpreter {
             // A package-less module declares its routines in GLOBAL.
             let global = Symbol::intern(&format!("GLOBAL::{name}"));
             return self
-                .routines()
+                .types.routines()
                 .functions
                 .contains_key(&global)
                 .then(|| (self.resolve_code_var(name), RequiredKey::Routine));
@@ -769,10 +769,10 @@ impl Interpreter {
 
         let source_single =
             crate::qualified::qualified(Symbol::intern(module), Symbol::intern(symbol));
-        if self.has_class(source_single.as_str()) || self.is_role(source_single.as_str()) {
+        if self.types.has_class(source_single.as_str()) || self.types.is_role(source_single.as_str()) {
             return Some((Value::package(source_single), RequiredKey::Term));
         }
-        if self.has_class(symbol) || self.is_role(symbol) {
+        if self.types.has_class(symbol) || self.types.is_role(symbol) {
             return Some((Value::package(Symbol::intern(symbol)), RequiredKey::Term));
         }
         // An exported enum key (`enum HashAlgorithm is export (ARGON2I13 => ..)`)
@@ -786,7 +786,7 @@ impl Interpreter {
             return Some((value, RequiredKey::EnumKey));
         }
         if let Some(value) = self.env.get_sym(source_single).cloned() {
-            if self.routines().functions.contains_key(&source_single)
+            if self.types.routines().functions.contains_key(&source_single)
                 && matches!(value.view(), ValueView::Int(_))
             {
                 return None;
@@ -848,7 +848,7 @@ impl Interpreter {
         let target_single = format!("GLOBAL::{name}");
         let target_prefix = format!("GLOBAL::{name}/");
         let function_entries: Vec<(Symbol, std::sync::Arc<FunctionDef>)> = self
-            .routines()
+            .types.routines()
             .functions
             .iter_materialized()
             .filter_map(|(k, v)| {
@@ -1084,6 +1084,20 @@ impl Interpreter {
             result?;
         } else {
             return Err(RuntimeError::new("require expects a module name"));
+        }
+
+        // `require ::($name)` of a name nothing had declared yet: rakudo's
+        // value is the symbol looked up AFTER the load, so a module that does
+        // not declare it leaves `No such symbol` (X::NoSuchSymbol), and no
+        // package of that name appears. DB::Xoos's `(try require ::($n)) ===
+        // Nil` probe depends on it (#22572).
+        if let Some(module) = module_name.as_ref()
+            && imports.is_empty()
+            && Self::missing_symbol_name_from_failure(&module_value).is_some()
+            && Self::missing_symbol_name_from_failure(&self.resolve_indirect_type_name(module))
+                .is_some()
+        {
+            return Ok(module_value);
         }
 
         let in_method_context = !self.types.method_class_stack.is_empty();

@@ -109,7 +109,7 @@ impl Interpreter {
         };
         // Only a class the program declared (or built through the MOP) takes
         // the delegation methods; an attribute with no package answers `Any`.
-        if !self.registry().classes.contains_key(&package) {
+        if !self.types.registry().classes.contains_key(&package) {
             return None;
         }
         let bare = raw_name.trim_start_matches(|c: char| "$@%&.!".contains(c));
@@ -134,7 +134,7 @@ impl Interpreter {
         let owner = Symbol::intern(&package);
         let mut wildcards = Vec::new();
         {
-            let mut registry = self.registry_mut();
+            let mut registry = self.types.registry_mut();
             for handle in &resolved {
                 match handle {
                     ResolvedHandle::Method {

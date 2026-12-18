@@ -21,7 +21,7 @@ impl Interpreter {
     /// name but not walked further.
     // Cost: O(g), g = roles reachable through `role`'s role-parent graph.
     pub(super) fn role_type_object_distance(&self, role: &str, base: &str) -> Option<usize> {
-        let registry = self.registry();
+        let registry = self.types.registry();
         if !registry.roles.contains_key(role) {
             return None;
         }

@@ -409,7 +409,7 @@ impl crate::runtime::Interpreter {
     /// three name the same class, so matching falls back to the last `::`
     /// component on both sides.
     pub(crate) fn cstruct_class_name(&self, name: &str) -> Option<String> {
-        let reg = self.registry();
+        let reg = self.types.registry();
         // A union is a struct whose fields overlay one another: it has the same
         // handle, the same field reads and writes, and the same body, with every
         // offset 0 (ADR-11209).
@@ -436,7 +436,7 @@ impl crate::runtime::Interpreter {
     /// `name` spells (bare or qualified), if any.
     // Cost: O(c), c = classes declared `is repr('CPointer')`.
     pub(crate) fn cpointer_class_name(&self, name: &str) -> Option<String> {
-        let set = &self.registry().cpointer_classes;
+        let set = &self.types.registry().cpointer_classes;
         if set.is_empty() {
             return None;
         }
@@ -464,7 +464,7 @@ impl crate::runtime::Interpreter {
     pub(crate) fn is_native_handle_class(&self, name: &str) -> bool {
         let short = short_base_name(name);
         let base = short.split_once('[').map_or(short, |(base, _)| base);
-        let reg = self.registry();
+        let reg = self.types.registry();
         [
             &reg.cstruct_classes,
             &reg.cpointer_classes,
@@ -480,7 +480,7 @@ impl crate::runtime::Interpreter {
     /// `CArray` over the C memory it points at.
     // Cost: O(c), c = classes declared `is repr('CArray')`.
     fn is_carray_repr_spelling(&self, spelling: &str) -> bool {
-        let reg = self.registry();
+        let reg = self.types.registry();
         if reg.carray_classes.is_empty() {
             return false;
         }
@@ -526,7 +526,7 @@ impl crate::runtime::Interpreter {
         // A struct that embeds itself has no size in C either, and following it
         // here would recurse forever through `cstruct_size_align`.
         let _guard = LayoutGuard::enter(&registered)?;
-        let attrs = self.collect_class_attributes(&registered);
+        let attrs = self.types.collect_class_attributes(&registered);
         let mut fields: Vec<FieldDecl> = attrs
             .iter()
             .map(|attr| {
@@ -585,7 +585,7 @@ impl crate::runtime::Interpreter {
             .collect();
         let mut layout = layout_struct(&fields, |n| handle_fields.contains(n))?;
         // Every member of a union starts at the beginning.
-        if self.registry().cunion_classes.contains(&registered) {
+        if self.types.registry().cunion_classes.contains(&registered) {
             for field in &mut layout {
                 field.offset = 0;
             }
@@ -598,8 +598,8 @@ impl crate::runtime::Interpreter {
     /// reason [`Self::get_attr_type_constraint`] does: the layout of a subclass
     /// includes its parent's fields, declared in the parent's body.
     pub(crate) fn is_embedded_attribute(&self, class_name: &str, attr_name: &str) -> bool {
-        self.mro_readonly(class_name).iter().any(|cls| {
-            self.registry()
+        self.types.mro_readonly(class_name).iter().any(|cls| {
+            self.types.registry()
                 .classes
                 .get(cls)
                 .is_some_and(|cd| cd.embedded_attributes.contains(attr_name))
@@ -610,7 +610,7 @@ impl crate::runtime::Interpreter {
     /// back as, or `None` when `attr_name` is not a shaped `@` attribute.
     fn embedded_array_tag(&mut self, class_name: &str, attr_name: &str) -> Option<String> {
         let attr = self
-            .collect_class_attributes(class_name)
+            .types.collect_class_attributes(class_name)
             .into_iter()
             .find(|a| a.name == attr_name)?;
         if attr.sigil != '@' || attr.declared_shape.is_none() {
@@ -803,7 +803,7 @@ impl crate::runtime::Interpreter {
         // into a `has int32 $.field is rw` dies with the unbox refusal, as
         // the same store to a plain class's native attribute does.
         if let Some(declared) = self.get_attr_type_constraint(&registered, name)
-            && let Some(err) = self.native_store_unbox_refusal(&declared, value)
+            && let Some(err) = self.types.native_store_unbox_refusal(&declared, value)
         {
             return Err(err);
         }
@@ -1010,7 +1010,7 @@ impl crate::runtime::Interpreter {
         // reference (`CArray[Str]`) has no storage node and so keeps
         // `P6opaque`, which is the safe direction (§2.1).
         if (crate::value::value_carray::is_native_carray_class(&class_name.resolve())
-            || self.is_carray_repr_class(class_name.as_str()))
+            || self.types.is_carray_repr_class(class_name.as_str()))
             && let Some(body) = crate::value::value_carray::carray_repr_body_address(&attributes)
         {
             return Some(match method {
@@ -1027,7 +1027,7 @@ impl crate::runtime::Interpreter {
             .as_str()
             .to_string();
         let is_cunion = {
-            let reg = self.registry();
+            let reg = self.types.registry();
             reg.cunion_classes.contains(&name)
                 || reg.cunion_classes.iter().any(|c| {
                     crate::qualified::last_segment(crate::symbol::Symbol::intern(c)).as_str()
@@ -1035,7 +1035,7 @@ impl crate::runtime::Interpreter {
                 })
         };
         let is_cppstruct = {
-            let reg = self.registry();
+            let reg = self.types.registry();
             reg.cppstruct_classes.contains(&name)
                 || reg.cppstruct_classes.iter().any(|c| {
                     crate::qualified::last_segment(crate::symbol::Symbol::intern(c)).as_str()
@@ -1048,7 +1048,7 @@ impl crate::runtime::Interpreter {
             "CUnion"
         } else if self.is_cstruct_class(&name) {
             "CStruct"
-        } else if self.is_carray_repr_class(&name)
+        } else if self.types.is_carray_repr_class(&name)
             // The native provider's own `CArray[T]` handle is named, not declared.
             || short == "CArray"
             || short.starts_with("CArray[")
@@ -1074,7 +1074,7 @@ impl crate::runtime::Interpreter {
     /// `die "Need a CStruct" unless T.REPR eq 'CStruct'`.
     pub(crate) fn declared_class_repr(&self, name: &str) -> Option<&'static str> {
         let short = crate::qualified::last_segment(crate::symbol::Symbol::intern(name)).as_str();
-        let reg = self.registry();
+        let reg = self.types.registry();
         // A lexical class (`my class NS::CProb is repr('CStruct')`) is stored
         // under `Name\0<decl-id>`; the spelling a signature, a type object
         // built from one, or an importer's alias uses is the source name
@@ -1111,7 +1111,7 @@ impl crate::runtime::Interpreter {
             // signature's nested parameterisation reaches here as the bare
             // spelling, and upstream's `validnctype` reads its `.REPR`.
             let base = name.split_once('[').map_or(name, |(base, _)| base);
-            self.is_carray_repr_class(base).then_some("CArray")
+            self.types.is_carray_repr_class(base).then_some("CArray")
         }
     }
 }

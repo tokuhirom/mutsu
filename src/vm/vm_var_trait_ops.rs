@@ -199,7 +199,7 @@ impl Interpreter {
         let trait_name = if trait_name.ends_with(']')
             && (name.starts_with('%') || name.starts_with('@'))
             && let Some((base, _)) = trait_name.split_once('[')
-            && self.registry().roles.contains_key(base)
+            && self.types.registry().roles.contains_key(base)
             && let Ok(applied) = self.call_function("EVAL", vec![Value::str(trait_name.clone())])
             && let ValueView::ParametricRole {
                 base_name,
@@ -211,8 +211,8 @@ impl Interpreter {
             punned
         } else if (name.starts_with('%') || name.starts_with('@'))
             && !trait_name.contains('[')
-            && self.registry().roles.contains_key(&trait_name)
-            && !self.registry().classes.contains_key(&trait_name)
+            && self.types.registry().roles.contains_key(&trait_name)
+            && !self.types.registry().classes.contains_key(&trait_name)
             // A bare role whose type parameters all have defaults is punned
             // with those defaults bound, as `Q.new` does (`role Q[::T = Int]`:
             // `my %h is Q` sees `T` as `Int`, #15991).
@@ -425,7 +425,8 @@ impl Interpreter {
                         self.set_env_with_main_alias(&name_str, list);
                     }
                 }
-                self.mark_readonly_with(name, crate::ast::ReadonlyKind::ImmutableValue);
+                self.lexicals
+                    .mark_readonly_with(name, crate::ast::ReadonlyKind::ImmutableValue);
                 self.record_readonly_on_own_binding(
                     code,
                     name,
@@ -831,7 +832,7 @@ impl Interpreter {
         // For array/hash variables with a class trait that inherits from Array[X] or Hash[V,K],
         // propagate the element type constraint so .of works correctly.
         if name.starts_with('@') || name.starts_with('%') {
-            let element_type = self.find_parameterized_container_parent(&trait_name);
+            let element_type = self.types.find_parameterized_container_parent(&trait_name);
             if let Some(et) = element_type {
                 if has_arg {
                     self.stack.pop(); // discard unused trait argument
@@ -900,8 +901,8 @@ impl Interpreter {
         let at_sigil_user_store =
             name.starts_with('@') && self.has_user_method_including_role(&trait_name, "STORE");
         if name.starts_with('@')
-            && (self.registry().classes.contains_key(&trait_name)
-                || self.registry().roles.contains_key(&trait_name))
+            && (self.types.registry().classes.contains_key(&trait_name)
+                || self.types.registry().roles.contains_key(&trait_name))
         {
             if has_arg {
                 self.stack.pop();
@@ -915,6 +916,7 @@ impl Interpreter {
                 .or_else(|| self.get_env_with_main_alias(&name_str));
             let store_arg = Self::custom_container_store_arg(stashed_init, init_source.clone());
             let is_array_subclass = self
+                .types
                 .class_mro(&trait_name)
                 .iter()
                 .any(|n| *n == crate::sym!("Array"));
@@ -1001,8 +1003,8 @@ impl Interpreter {
         // method probes must look in the role registry too — the class MRO does
         // not reach a bare role's own methods.
         if name.starts_with('%')
-            && (self.registry().classes.contains_key(&trait_name)
-                || self.registry().roles.contains_key(&trait_name))
+            && (self.types.registry().classes.contains_key(&trait_name)
+                || self.types.registry().roles.contains_key(&trait_name))
         {
             if has_arg {
                 self.stack.pop();
@@ -1025,10 +1027,14 @@ impl Interpreter {
             let instance = self.try_compiled_method_or_interpret(type_obj, "new", vec![])?;
             // Computed after `new`: a bare role (`role R is Hash`) is punned by
             // `new`, and only the punned class's MRO reaches `Hash`.
-            let role_is_hash = self.registry().role_associative_base(&trait_name).is_some();
+            let role_is_hash = self
+                .types
+                .registry()
+                .role_associative_base(&trait_name)
+                .is_some();
             let has_store = role_is_hash
                 || self
-                    .class_mro(&trait_name)
+                    .types.class_mro(&trait_name)
                     .iter()
                     .any(|n| *n == crate::sym!("Hash") || *n == crate::sym!("Map"))
                 // A QuantHash subclass (`my %b is AccountableBagHash = ...`)
@@ -1365,8 +1371,8 @@ impl Interpreter {
         // Checked before the registered-name early return: the concretization
         // itself can already be registered as a role under this very name.
         if let Some((base, args)) = Self::parse_parametric_type_name(trait_name)
-            && (self.registry().roles.contains_key(&base)
-                || self.registry().role_candidates.contains_key(&base))
+            && (self.types.registry().roles.contains_key(&base)
+                || self.types.registry().role_candidates.contains_key(&base))
             && args
                 .iter()
                 .all(|a| Self::is_builtin_type(a) || self.has_type(a))
@@ -1380,8 +1386,8 @@ impl Interpreter {
                 .ok()
                 .flatten();
         }
-        if self.registry().classes.contains_key(trait_name)
-            || self.registry().roles.contains_key(trait_name)
+        if self.types.registry().classes.contains_key(trait_name)
+            || self.types.registry().roles.contains_key(trait_name)
         {
             return None;
         }
@@ -1407,8 +1413,8 @@ impl Interpreter {
         if aliased == trait_name {
             return None;
         }
-        (self.registry().classes.contains_key(&aliased)
-            || self.registry().roles.contains_key(&aliased))
+        (self.types.registry().classes.contains_key(&aliased)
+            || self.types.registry().roles.contains_key(&aliased))
         .then_some(aliased)
     }
 }

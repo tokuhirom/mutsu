@@ -125,12 +125,12 @@ impl Interpreter {
                 }
                 return self.try_compiled_method_or_interpret_inner(punned, method_sym, args);
             }
-            if !self.registry().classes.contains_key(role_name)
-                && self.is_role(role_name)
+            if !self.types.registry().classes.contains_key(role_name)
+                && self.types.is_role(role_name)
                 // CALL-ME already has the role callable/coercion dispatch path.
                 && !matches!(method, "new" | "CALL-ME")
                 && !crate::runtime::role_type_object_keeps_mu_method(method)
-                && self.role_or_parent_has_method(&self.role_group_name(role_name), method)
+                && self.types.role_or_parent_has_method(&self.types.role_group_name(role_name), method)
             {
                 self.ensure_role_punned_to_class(role_name)?;
                 let result = self.try_compiled_method_or_interpret_inner(target, method_sym, args);
@@ -148,7 +148,7 @@ impl Interpreter {
             ));
         }
         if let Some(class_name) = new_on_package
-            && let Some(err) = self.uninstantiable_error(class_name.as_str())
+            && let Some(err) = self.types.uninstantiable_error(class_name.as_str())
         {
             return Err(err);
         }
@@ -430,9 +430,9 @@ impl Interpreter {
                             false,
                         );
                         if pushed_dispatch {
-                            self.pop_method_dispatch();
+                            self.dispatch.pop_method_dispatch();
                         }
-                        self.pop_method_samewith_context();
+                        self.dispatch.pop_method_samewith_context();
                         let (result, reconciled) = method_result?;
                         if let Some(id) = target_id {
                             // Commit only a `:=`-adjusted snapshot: an unadjusted
@@ -712,7 +712,7 @@ impl Interpreter {
                         self.try_populate_fast_cache(cache_key, cn, owner_class, &method_def, &cc);
                     }
 
-                    let trusted = self.multi_method_winner_trust(&method_def);
+                    let trusted = self.types.multi_method_winner_trust(&method_def);
                     return self.dispatch_compiled_method(
                         class_sym,
                         owner_class,

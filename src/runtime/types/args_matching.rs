@@ -136,7 +136,7 @@ impl Interpreter {
         def: &FunctionDef,
         site: &CallSite,
     ) -> Result<bool, RuntimeError> {
-        if self.candidate_shape_excludes(args, &def.param_defs) {
+        if self.types.candidate_shape_excludes(args, &def.param_defs) {
             return Ok(false);
         }
         let package = def.package;
@@ -154,93 +154,6 @@ impl Interpreter {
         })
     }
 
-    /// Whether `param_defs` cannot take `args` by SHAPE alone -- the positional
-    /// arity, a required named parameter nobody supplied, a named argument no
-    /// parameter consumes -- so the candidate can be refused before its scope
-    /// is entered and before the matcher allocates its working vectors and
-    /// snapshots the env. Each test is the one `args_match_param_types_inner`
-    /// makes (same counting of variadics, captures and `%`-slurpies); it only
-    /// moves them first. A refusal there happens before any argument value is
-    /// looked at, so nothing is skipped that could have run user code, except
-    /// for the named-argument tests, which in the matcher follow the positional
-    /// type checks: those are applied only when no `subset` exists and no
-    /// parameter carries a `where` or a sub-signature, i.e. when the checks
-    /// they would have followed cannot run user code.
-    // Cost: O(p + a * p), p = parameters of the candidate, a = arguments.
-    fn candidate_shape_excludes(&self, args: &[Value], param_defs: &[ParamDef]) -> bool {
-        if param_defs.is_empty() {
-            return false;
-        }
-        let mut required = 0usize;
-        let mut max_positional = 0usize;
-        let mut variadic = false;
-        for pd in param_defs {
-            if pd.named || (pd.slurpy && pd.name.starts_with('%')) {
-                continue;
-            }
-            if pd.is_variadic()
-                || pd.name == "_capture"
-                || (pd.slurpy && pd.sigilless)
-                || pd.is_capture_subsignature()
-            {
-                variadic = true;
-                continue;
-            }
-            max_positional += 1;
-            if pd.default.is_none() && !pd.optional_marker {
-                required += 1;
-            }
-        }
-        let positional = args
-            .iter()
-            .filter(|arg| !arg.unwrap_varref().is_string_pair_value())
-            .count();
-        if positional < required || (!variadic && positional > max_positional) {
-            return true;
-        }
-        if !self.registry().subsets.is_empty()
-            || param_defs.iter().any(|pd| {
-                pd.where_constraint.is_some()
-                    || pd.code_signature.is_some()
-                    || (pd.sub_signature.is_some() && !pd.named_alias)
-            })
-        {
-            return false;
-        }
-        let has_named_slurpy = param_defs.iter().any(|pd| {
-            pd.is_capture_subsignature() || (pd.slurpy && (pd.name.starts_with('%') || pd.sigilless))
-        });
-        if !has_named_slurpy {
-            for arg in args {
-                let arg = arg.unwrap_varref();
-                if let ValueView::Pair(key, _) = arg.view() {
-                    let consumed = param_defs.iter().any(|pd| {
-                        if pd.named {
-                            pd.answers_named_key(key)
-                        } else {
-                            pd.name.strip_prefix(':') == Some(key.as_str())
-                        }
-                    });
-                    if !consumed {
-                        return true;
-                    }
-                }
-            }
-        }
-        for pd in param_defs.iter().filter(|pd| pd.named) {
-            if pd.required && pd.default.is_none() {
-                let supplied = args.iter().any(|a| {
-                    let a = a.unwrap_varref();
-                    a.is_string_pair_value()
-                        && matches!(a.view(), ValueView::Pair(key, _) if pd.answers_named_key(key))
-                });
-                if !supplied {
-                    return true;
-                }
-            }
-        }
-        false
-    }
 
     /// Run `f` in candidate `def`'s declaring package and compilation unit:
     /// the scope its signature-time code (`where` clauses, defaults) was
@@ -667,7 +580,7 @@ impl Interpreter {
                         && let Some(constraint) = &pd.type_constraint
                         && !pd.name.starts_with('@')
                         && !pd.name.starts_with('%')
-                        && self.constraint_is_subset(Self::constraint_base_name(
+                        && self.types.constraint_is_subset(Self::constraint_base_name(
                             crate::runtime::types::strip_type_smiley(constraint).0,
                         ))
                         && let Ok(default) = self.with_candidate_package(candidate_package, |this| {
@@ -1066,7 +979,7 @@ impl Interpreter {
                             }
                             for key in &ph_keys {
                                 self.env.insert(key.clone(), arg.clone());
-                                self.mark_readonly(key);
+                                self.lexicals.mark_readonly(key);
                             }
                             let r = {
                                 let ev = self
@@ -1074,7 +987,7 @@ impl Interpreter {
                                 self.where_truthy(ev)
                             };
                             for key in &ph_keys {
-                                self.unmark_readonly(key);
+                                self.lexicals.unmark_readonly(key);
                             }
                             r
                         }
@@ -1923,5 +1836,95 @@ impl crate::runtime::dispatch_state::DispatchState {
             arg_idx += 1;
         }
         true
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Whether `param_defs` cannot take `args` by SHAPE alone -- the positional
+    /// arity, a required named parameter nobody supplied, a named argument no
+    /// parameter consumes -- so the candidate can be refused before its scope
+    /// is entered and before the matcher allocates its working vectors and
+    /// snapshots the env. Each test is the one `args_match_param_types_inner`
+    /// makes (same counting of variadics, captures and `%`-slurpies); it only
+    /// moves them first. A refusal there happens before any argument value is
+    /// looked at, so nothing is skipped that could have run user code, except
+    /// for the named-argument tests, which in the matcher follow the positional
+    /// type checks: those are applied only when no `subset` exists and no
+    /// parameter carries a `where` or a sub-signature, i.e. when the checks
+    /// they would have followed cannot run user code.
+    // Cost: O(p + a * p), p = parameters of the candidate, a = arguments.
+    fn candidate_shape_excludes(&self, args: &[Value], param_defs: &[ParamDef]) -> bool {
+        if param_defs.is_empty() {
+            return false;
+        }
+        let mut required = 0usize;
+        let mut max_positional = 0usize;
+        let mut variadic = false;
+        for pd in param_defs {
+            if pd.named || (pd.slurpy && pd.name.starts_with('%')) {
+                continue;
+            }
+            if pd.is_variadic()
+                || pd.name == "_capture"
+                || (pd.slurpy && pd.sigilless)
+                || pd.is_capture_subsignature()
+            {
+                variadic = true;
+                continue;
+            }
+            max_positional += 1;
+            if pd.default.is_none() && !pd.optional_marker {
+                required += 1;
+            }
+        }
+        let positional = args
+            .iter()
+            .filter(|arg| !arg.unwrap_varref().is_string_pair_value())
+            .count();
+        if positional < required || (!variadic && positional > max_positional) {
+            return true;
+        }
+        if !self.registry().subsets.is_empty()
+            || param_defs.iter().any(|pd| {
+                pd.where_constraint.is_some()
+                    || pd.code_signature.is_some()
+                    || (pd.sub_signature.is_some() && !pd.named_alias)
+            })
+        {
+            return false;
+        }
+        let has_named_slurpy = param_defs.iter().any(|pd| {
+            pd.is_capture_subsignature() || (pd.slurpy && (pd.name.starts_with('%') || pd.sigilless))
+        });
+        if !has_named_slurpy {
+            for arg in args {
+                let arg = arg.unwrap_varref();
+                if let ValueView::Pair(key, _) = arg.view() {
+                    let consumed = param_defs.iter().any(|pd| {
+                        if pd.named {
+                            pd.answers_named_key(key)
+                        } else {
+                            pd.name.strip_prefix(':') == Some(key.as_str())
+                        }
+                    });
+                    if !consumed {
+                        return true;
+                    }
+                }
+            }
+        }
+        for pd in param_defs.iter().filter(|pd| pd.named) {
+            if pd.required && pd.default.is_none() {
+                let supplied = args.iter().any(|a| {
+                    let a = a.unwrap_varref();
+                    a.is_string_pair_value()
+                        && matches!(a.view(), ValueView::Pair(key, _) if pd.answers_named_key(key))
+                });
+                if !supplied {
+                    return true;
+                }
+            }
+        }
+        false
     }
 }

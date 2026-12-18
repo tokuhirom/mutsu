@@ -97,8 +97,8 @@ impl Interpreter {
             return true;
         };
         match sym {
-            Some(sym) => self.mark_readonly_sym_with(sym, kind),
-            None => self.mark_readonly_with(name, kind),
+            Some(sym) => self.lexicals.mark_readonly_sym_with(sym, kind),
+            None => self.lexicals.mark_readonly_with(name, kind),
         }
         self.locals[idx] = Self::readonly_value_binding(v, kind);
         true
@@ -311,7 +311,7 @@ impl Interpreter {
         }
         // A readonly source (a parameter) makes its alias readonly too, which
         // the general store records by name.
-        if !self.no_readonly_vars() && self.readonly_kind_sym(src_sym).is_some() {
+        if !self.lexicals.no_readonly_vars() && self.lexicals.readonly_kind_sym(src_sym).is_some() {
             return None;
         }
         let desc = code.simple_scalar_local_desc(idx)?;

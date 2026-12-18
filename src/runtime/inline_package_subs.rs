@@ -365,7 +365,7 @@ impl Interpreter {
         let single = crate::qualified::qualified(Symbol::intern(source), name_sym);
         let prefix = format!("{}/", single.as_str());
         let entries: Vec<(Option<String>, Arc<FunctionDef>)> = self
-            .routines()
+            .types.routines()
             .functions
             .iter_all()
             .filter_map(|(key, def)| {

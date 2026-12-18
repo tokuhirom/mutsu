@@ -415,6 +415,7 @@ impl Interpreter {
                 return Ok(None);
             };
             if !this
+                .types
                 .class_mro(&class_name.resolve())
                 .iter()
                 .any(|name| *name == crate::sym!("Range"))

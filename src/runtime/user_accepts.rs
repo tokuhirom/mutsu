@@ -43,9 +43,9 @@ impl Interpreter {
         {
             return Ok(true);
         }
-        let mro = self.class_mro(class_name);
+        let mro = self.types.class_mro(class_name);
         let only_multis = mro.iter().all(|owner| {
-            self.registry()
+            self.types.registry()
                 .user_method_overloads(owner.as_str(), method)
                 .is_none_or(|defs| defs.iter().all(|def| def.is_multi))
         });

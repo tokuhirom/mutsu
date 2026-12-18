@@ -47,7 +47,7 @@ impl Interpreter {
         };
         self.trir_adopt_call_line(call.line);
         // ADR-0110 §3.3's run-time guard, as on the outermost door.
-        if self.any_routine_wrapped() && self.routine_is_wrapped(&call.name.resolve()) {
+        if self.dispatch.any_routine_wrapped() && self.routine_is_wrapped(&call.name.resolve()) {
             return Ok(None);
         }
         if !link.current_in(compiled_fns) {

@@ -129,7 +129,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let saved_depth = self.stack.len();
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         let try_ip = *ip;
         let body_start = try_ip + 1;
         // A lazy-gather pull that suspended inside this body re-enters here:

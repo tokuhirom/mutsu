@@ -155,7 +155,7 @@ impl Interpreter {
         let saved_topic = self.save_decl_expr_topic();
         if body.iter().all(|s| matches!(s, Stmt::Expr(_))) {
             let (code, compiled_fns) = self.compile_block_value(body);
-            let let_mark = self.let_saves_len();
+            let let_mark = self.control.let_saves_len();
             self.push_block_scope_depth();
             let result = self.run_nested(&code, &compiled_fns);
             self.pop_block_scope_depth();
@@ -218,7 +218,7 @@ impl Interpreter {
         fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
         let saved_topic = self.save_decl_expr_topic();
-        let let_mark = self.let_saves_len();
+        let let_mark = self.control.let_saves_len();
         self.push_block_scope_depth();
         let result = self.run_nested(code, fns);
         self.pop_block_scope_depth();

@@ -21,7 +21,7 @@
 //! pattern is instantiated, its plain `<name ...>`, `<?name>` and `<!name>`
 //! calls of a lexical of the same body are bound to it
 //! ([`bind_lexical_subrule_refs`]); the unqualified registry walk
-//! ([`Interpreter::collect_lexical_token_defs`],
+//! ([`crate::runtime::type_state::TypeState::collect_lexical_token_defs`],
 //! [`Interpreter::collect_lexical_token_patterns`]) consults only the
 //! package's own body's lexicals, ahead of its rules, and every other
 //! lexical only when no rule of the name exists at all (a char-class item
@@ -315,31 +315,8 @@ impl Interpreter {
         }
     }
 
-    /// Append `scope`'s lexical rule `name` to `defs` unless a nearer scope
-    /// already supplied `name`, recording it in `seen` so the scope's own
-    /// method `name` (and every ancestor's) is skipped after it.
-    // Cost: O(|name|) plus one registry probe; one relaxed load when no
-    // lexical rule exists.
-    pub(crate) fn collect_lexical_token_defs(
-        &self,
-        scope: &str,
-        name: &str,
-        defs: &mut Vec<std::sync::Arc<FunctionDef>>,
-        seen: &mut std::collections::HashSet<String>,
-    ) {
-        if seen.contains(name) {
-            return;
-        }
-        let Some(key) = lexical_token_key(scope, name) else {
-            return;
-        };
-        if let Some(found) = self.routines().token_defs.get(&key).cloned() {
-            defs.extend(found);
-            seen.insert(name.to_string());
-        }
-    }
 
-    /// [`Self::collect_lexical_token_defs`] for the pattern-text resolution:
+    /// [`crate::runtime::type_state::TypeState::collect_lexical_token_defs`] for the pattern-text resolution:
     /// (pattern, dispatch package, declaration package, no `:sym<..>` key).
     // Cost: as `collect_lexical_token_defs`.
     pub(crate) fn collect_lexical_token_patterns(
@@ -355,7 +332,7 @@ impl Interpreter {
         let Some(key) = lexical_token_key(scope, name) else {
             return;
         };
-        let Some(found) = self.routines().token_defs.get(&key).cloned() else {
+        let Some(found) = self.types.routines().token_defs.get(&key).cloned() else {
             return;
         };
         let before = out.len();
@@ -391,7 +368,7 @@ impl Interpreter {
         let frame = self.routine_stack_top()?;
         for scope in crate::qualified::package_ancestors(frame.package) {
             let key = lexical_token_key(scope.as_str(), name)?;
-            let Some(defs) = self.routines().token_defs.get(&key).cloned() else {
+            let Some(defs) = self.types.routines().token_defs.get(&key).cloned() else {
                 continue;
             };
             let def = defs.first()?;
@@ -408,5 +385,31 @@ impl Interpreter {
             };
         }
         None
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Append `scope`'s lexical rule `name` to `defs` unless a nearer scope
+    /// already supplied `name`, recording it in `seen` so the scope's own
+    /// method `name` (and every ancestor's) is skipped after it.
+    // Cost: O(|name|) plus one registry probe; one relaxed load when no
+    // lexical rule exists.
+    pub(crate) fn collect_lexical_token_defs(
+        &self,
+        scope: &str,
+        name: &str,
+        defs: &mut Vec<std::sync::Arc<FunctionDef>>,
+        seen: &mut std::collections::HashSet<String>,
+    ) {
+        if seen.contains(name) {
+            return;
+        }
+        let Some(key) = lexical_token_key(scope, name) else {
+            return;
+        };
+        if let Some(found) = self.routines().token_defs.get(&key).cloned() {
+            defs.extend(found);
+            seen.insert(name.to_string());
+        }
     }
 }

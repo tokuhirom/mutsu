@@ -70,9 +70,12 @@ impl Interpreter {
         let name = class.as_str();
         if !name.starts_with("RakuAST::")
             || self.types.user_declared_classes.contains(name)
-            || self.registry().class_has_custom_how(name)
+            || self.types.registry().class_has_custom_how(name)
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.registry().method_name_ever_wrapped(method.as_str())
+            || self
+                .types
+                .registry()
+                .method_name_ever_wrapped(method.as_str())
             || self.accessor_ref().get()
             || self.native_lever_a_user_override_sym(target, method)
             || args.iter().any(|arg| {
@@ -114,11 +117,11 @@ impl Interpreter {
         }
         let class = target.package_symbol()?;
         if !self.types.user_declared_classes.contains(class.as_str())
-            || self.registry().class_has_custom_how(class.as_str())
+            || self.types.registry().class_has_custom_how(class.as_str())
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.has_any_wrap_chains()
+            || self.types.has_any_wrap_chains()
             || self.accessor_ref().get()
-            || self.mro_declares_user_new(class)
+            || self.types.mro_declares_user_new(class)
             || self
                 .lookup_proto_method(class.as_str(), method.as_str())
                 .is_some()
@@ -146,6 +149,7 @@ impl Interpreter {
         }
         if has_positional
             && !self
+                .types
                 .class_mro(class.as_str())
                 .iter()
                 .any(|ancestor| Self::is_positional_base(ancestor.as_str()))
@@ -241,7 +245,7 @@ impl Interpreter {
         if self.caches.ctor_lane.is_empty()
             || self.accessor_ref().get()
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.registry().method_name_ever_wrapped("new")
+            || self.types.registry().method_name_ever_wrapped("new")
         {
             return None;
         }
@@ -300,7 +304,7 @@ impl Interpreter {
         // Read before the latches `ctor_lane_kv_class` checks (the spec
         // gate's snapshot order).
         let spec_epoch = crate::spec_gate::snapshot_epoch();
-        let write_generation = self.registry_write_generation();
+        let write_generation = self.types.registry_write_generation();
         let memo = match self.caches.native_ctor_plan_cache.kv_site_hit(
             site,
             class_sym,
@@ -317,7 +321,7 @@ impl Interpreter {
                 // simply never hit.
                 let direct = kernel.direct_slots(&plan, &order, keys.len());
                 let lazy_ok = Self::ctor_plan_runs_no_user_code(&plan)
-                    && !self.buildplan_replaced_in_mro(class_sym);
+                    && !self.types.buildplan_replaced_in_mro(class_sym);
                 let memo = std::sync::Arc::new(crate::runtime::CtorKvSiteMemo {
                     direct,
                     lazy_ok,

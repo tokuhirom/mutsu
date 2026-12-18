@@ -33,7 +33,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn role_default_pun_memo_hit(&self, role: Symbol, method: Symbol) -> Option<Symbol> {
         let &(pun, generation) = self.caches.role_default_pun_memo.get(&(role, method))?;
-        (generation == self.registry_write_generation()).then_some(pun)
+        (generation == self.types.registry_write_generation()).then_some(pun)
     }
 
     /// The pun class a call of `method` on the role type object `target`
@@ -54,10 +54,12 @@ impl Interpreter {
         }
         let name = role.as_str();
         let method_name = method.as_str();
-        if self.registry().classes.contains_key(name)
-            || !self.is_role(name)
+        if self.types.registry().classes.contains_key(name)
+            || !self.types.is_role(name)
             || crate::runtime::role_type_object_keeps_mu_method(method_name)
-            || !self.role_or_parent_has_method(&self.role_group_name(name), method_name)
+            || !self
+                .types
+                .role_or_parent_has_method(&self.types.role_group_name(name), method_name)
         {
             return Ok(None);
         }
@@ -75,7 +77,7 @@ impl Interpreter {
         };
         if let ValueView::Package(pun) = punned.view() {
             // Read after the pun was made: composing it moved the generation.
-            let generation = self.registry_write_generation();
+            let generation = self.types.registry_write_generation();
             self.caches
                 .role_default_pun_memo
                 .insert((role, method), (pun, generation));

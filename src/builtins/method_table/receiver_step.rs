@@ -301,8 +301,16 @@ pub(crate) fn general_entry_owns(
     }
     if matches!(method, "pick" | "roll") && argc <= 1 {
         return match target.view() {
-            ValueView::Package(name) => interp.registry().enum_types.contains_key(name.as_str()),
-            ValueView::Str(name) => interp.registry().enum_types.contains_key(name.as_str()),
+            ValueView::Package(name) => interp
+                .types
+                .registry()
+                .enum_types
+                .contains_key(name.as_str()),
+            ValueView::Str(name) => interp
+                .types
+                .registry()
+                .enum_types
+                .contains_key(name.as_str()),
             _ => false,
         };
     }
@@ -310,7 +318,7 @@ pub(crate) fn general_entry_owns(
         && argc == 0
         && !target.is_lazy_match_value()
         && matches!(target.view(), ValueView::Hash(_))
-        && interp.has_container_type_metadata(target)
+        && interp.types.has_container_type_metadata(target)
 }
 
 /// Whether `target`'s elements are pulled through an iterator the rows cannot
@@ -333,8 +341,8 @@ fn iterates_elsewhere(interp: &mut Interpreter, target: &Value, method: &str) ->
                 && !interp.has_user_method(class_name.as_str(), method)
         }
         ValueView::Mixin(..) => {
-            interp.mixin_composes_method(target, "iterator")
-                && !interp.mixin_composes_method(target, method)
+            interp.types.mixin_composes_method(target, "iterator")
+                && !interp.types.mixin_composes_method(target, method)
         }
         _ => false,
     }

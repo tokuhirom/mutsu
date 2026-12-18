@@ -57,7 +57,7 @@ impl Interpreter {
     ) -> Option<Result<(), RuntimeError>> {
         let arg_sources_idx = site.arg_sources_idx;
         let arg_kinds = site.arg_kinds;
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         let sites = code.constants.len();
         let route = code
             .native_call_sites
@@ -68,7 +68,7 @@ impl Interpreter {
                 .env()
                 .get_sym(dispatch_key::amp_sym(name_sym))
                 .is_some()
-            || self.any_routine_wrapped()
+            || self.dispatch.any_routine_wrapped()
             || self.module.export_amp_override_names.contains(&name_sym)
             || self.class_lexical_method_callable(code, name_sym).is_some()
         {
@@ -102,7 +102,7 @@ impl Interpreter {
         self.stack.truncate(start);
         let (mut args, callsite_line) = self.sanitize_call_args_owned(args);
         loan_env!(self, set_pending_callsite_line(callsite_line));
-        self.set_pending_call_arg_sources(None);
+        self.dispatch.set_pending_call_arg_sources(None);
         if route == ROUTE_MAKE {
             // What the funnel's `make` lane does, without the funnel
             // (`try_make_builtin_call`): nothing it checks can have changed
@@ -170,7 +170,7 @@ impl Interpreter {
         generation: u64,
     ) {
         if self.caches.native_arm_answered.take() != Some(name_sym)
-            || self.registry_write_generation() != generation
+            || self.types.registry_write_generation() != generation
         {
             return;
         }

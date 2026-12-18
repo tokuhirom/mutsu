@@ -19,7 +19,7 @@ impl Interpreter {
             return;
         }
         let minted = crate::runtime::metamodel_new_type::is_minted_type_name(name)
-            || self.registry().minted_type_names.contains(name);
+            || self.types.registry().minted_type_names.contains(name);
         if !minted || self.types.published_minted_types.contains(name) {
             return;
         }
@@ -27,12 +27,12 @@ impl Interpreter {
         // thread created at run time (a role specialization, another minted
         // type) is missing on the sibling too.
         let mut names: Vec<String> = vec![name.to_string()];
-        for parent in self.class_mro(name).iter() {
+        for parent in self.types.class_mro(name).iter() {
             if !names.iter().any(|n| n == parent.as_str()) {
                 names.push(parent.to_string());
             }
         }
-        if let Some(roles) = self.registry().class_composed_roles.get(name) {
+        if let Some(roles) = self.types.registry().class_composed_roles.get(name) {
             for role in roles {
                 if !names.contains(role) {
                     names.push(role.clone());
@@ -41,7 +41,7 @@ impl Interpreter {
         }
         let type_names = TypeNames::new(names.iter().map(String::as_str));
         let mut registry = Registry::default();
-        Registry::copy_type_entries(&self.registry(), &mut registry, &type_names);
+        Registry::copy_type_entries(&self.types.registry(), &mut registry, &type_names);
         let method_fallbacks = names
             .iter()
             .filter_map(|n| {
@@ -81,7 +81,7 @@ impl Interpreter {
         if !self.types.published_minted_types.may_hold() {
             return false;
         }
-        if self.registry().classes.contains_key(name) {
+        if self.types.registry().classes.contains_key(name) {
             return false;
         }
         let Some(entries) = self
@@ -94,7 +94,7 @@ impl Interpreter {
         // Only the names this thread lacks: a parent or role it already has is
         // its own declaration and stays as it is.
         let missing: Vec<&str> = {
-            let registry = self.registry();
+            let registry = self.types.registry();
             entries
                 .names
                 .iter()
@@ -107,7 +107,7 @@ impl Interpreter {
             return false;
         }
         {
-            let mut registry = self.registry_mut();
+            let mut registry = self.types.registry_mut();
             Registry::copy_type_entries(&entries.registry, &mut registry, &type_names);
             registry.bump_method_generation();
         }
@@ -137,6 +137,6 @@ impl Interpreter {
         }
         self.caches.native_ctor_plan_cache.clear();
         self.caches.native_ctor_plan_builtin.clear();
-        self.registry().classes.contains_key(name)
+        self.types.registry().classes.contains_key(name)
     }
 }

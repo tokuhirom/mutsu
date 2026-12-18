@@ -43,6 +43,7 @@ impl Interpreter {
         if method_sym.as_str().starts_with('!')
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self
+                .types
                 .registry()
                 .method_name_ever_wrapped(method_sym.as_str())
             || args.iter().any(|a| {
@@ -91,6 +92,7 @@ impl Interpreter {
         };
         if crate::runtime::find_method_intercept::any_user_find_method()
             || self
+                .types
                 .registry()
                 .method_name_ever_wrapped(method_sym.as_str())
         {
@@ -127,6 +129,7 @@ impl Interpreter {
             self.resolve_user_method_or_accessor_sym(cn, method_sym),
             Some(crate::runtime::UserMethodOrAccessor::Method)
         ) || self
+            .types
             .registry()
             .class_level_attr_names
             .contains(method_sym.as_str())

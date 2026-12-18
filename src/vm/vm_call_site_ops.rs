@@ -634,7 +634,7 @@ impl Interpreter {
         jump_to: usize,
         can_skip: bool,
     ) -> u32 {
-        let scoped_key = self.scoped_state_key(base_key);
+        let scoped_key = self.lexicals.scoped_state_key(base_key);
         let Some(stored) = self.lexicals.get_state_var(scoped_key) else {
             return GUARD_RUN_INIT;
         };
@@ -644,7 +644,7 @@ impl Interpreter {
             && self.lean_state_steady(code, *slot as usize, stored)
         {
             let name_sym = Self::state_slot_name_sym(code, *slot as usize);
-            self.unmark_readonly_sym(name_sym);
+            self.lexicals.unmark_readonly_sym(name_sym);
             return GUARD_PAST_INIT;
         }
         self.stack.push(Value::NIL);

@@ -49,14 +49,15 @@ fn formatted(
     let class = class_name.resolve();
     if !interp.class_does_role(&class, "Dateish")
         || interp
+            .types
             .class_mro(&class)
             .iter()
             .any(|c| crate::sym_in!(*c, "Date" | "DateTime"))
     {
         return None;
     }
-    interp.push_method_class(&class);
+    interp.types.push_method_class(&class);
     let result = interp.call_method_with_values(target.clone(), "!formatter", Vec::new());
-    interp.pop_method_class();
+    interp.types.pop_method_class();
     Some(result)
 }

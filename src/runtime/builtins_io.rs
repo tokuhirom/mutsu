@@ -106,7 +106,7 @@ impl Interpreter {
                 // an IO::Path: `slurp(%?RESOURCES<x.json>)` reads its file.
                 || class_name == crate::sym!("Distribution::Resource")
                 || self
-                    .class_mro(&class_name.resolve())
+                    .types.class_mro(&class_name.resolve())
                     .iter()
                     .any(|n| *n == crate::sym!("IO::Path")))
         {

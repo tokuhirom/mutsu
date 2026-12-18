@@ -95,7 +95,7 @@ impl Interpreter {
     fn read_only_check_clear_rest(&self, code: &CompiledCode, sym: crate::symbol::Symbol) -> bool {
         !crate::env::sigilless_readonly_key_possible_for(sym)
             && !Self::lean_readonly_term_named(code, sym)
-            && !self.is_readonly_sym(sym)
+            && !self.lexicals.is_readonly_sym(sym)
             && !self.light_sigilless_readonly_live()
     }
 
@@ -183,13 +183,13 @@ impl Interpreter {
         // `check_readonly_for_modify(name)` would re-intern the name on each
         // execution just to miss the set. The error construction (readonly
         // hit) is the cold path.
-        if !binding_decided_writable && self.is_readonly_sym(code.const_sym(name_idx)) {
+        if !binding_decided_writable && self.lexicals.is_readonly_sym(code.const_sym(name_idx)) {
             let name = Self::const_str(code, name_idx);
             // A term that IS its value (`constant term:<$x> =
             // Obj.new`, `constant x = ...`) bound to an object with a
             // user `STORE` is assignable, as a sigilless `my \x` is
             // below (#9566).
-            if self.readonly_kind(name) == Some(crate::ast::ReadonlyKind::ImmutableValue)
+            if self.lexicals.readonly_kind(name) == Some(crate::ast::ReadonlyKind::ImmutableValue)
                 && self.sigilless_value_has_store(code, name)
             {
                 self.sigilless_store_context().set(true);
@@ -297,7 +297,7 @@ impl Interpreter {
             .locals
             .get(slot as usize)
             .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
-            && self.is_readonly("_")
+            && self.lexicals.is_readonly("_")
     }
 
     /// [`Self::for_topic_slot_is_readonly_value`] for the topic named by a
@@ -314,7 +314,7 @@ impl Interpreter {
     ) -> bool {
         slot == u32::MAX
             && sym == crate::symbol::wk::topic()
-            && self.is_readonly("_")
+            && self.lexicals.is_readonly("_")
             && self.env().get_sym(sym).is_some_and(|v| {
                 // The loop's captured topic cell holds the item.
                 let v = v.deref_container();
@@ -371,7 +371,8 @@ impl Interpreter {
         // assignment check. A value-bound slot may still hold a cell (mutsu's
         // representation of the bind), which is not a container the program
         // can write through.
-        self.readonly_kind_sym(sym)
+        self.lexicals
+            .readonly_kind_sym(sym)
             .is_some_and(|kind| kind != crate::ast::ReadonlyKind::Alias)
             && !self
                 .locals

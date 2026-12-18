@@ -124,7 +124,7 @@ impl Interpreter {
             // full path, which attaches that metadata.
             if matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
                 && entry & LANE_NEEDS_META != 0
-                && !self.has_container_type_metadata(&value)
+                && !self.types.has_container_type_metadata(&value)
             {
                 return None;
             }
@@ -184,6 +184,7 @@ impl Interpreter {
             return;
         }
         if self
+            .types
             .class_attribute_deprecated(&class_name.resolve(), method)
             .is_some()
         {
@@ -193,7 +194,7 @@ impl Interpreter {
         // the declaration: `is rw` hands the container back as stored; a `@`/`%`
         // attribute with an element type tags a container that lacks one.
         let cn = class_name.resolve();
-        let shape = self.find_public_class_attribute(&cn, method);
+        let shape = self.types.find_public_class_attribute(&cn, method);
         let is_rw = shape.as_ref().is_some_and(|a| a.is_rw);
         let needs_meta = shape.as_ref().is_some_and(|a| matches!(a.sigil, '@' | '%'))
             && self

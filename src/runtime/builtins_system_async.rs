@@ -316,7 +316,7 @@ impl Interpreter {
         // ADR-17790: the `start` body's own `await` parks instead of blocking.
         if let Some(armed) = self.async_state.task_park.armed.take()
             && armed.call_depth == self.call_frames.len()
-            && let Some(on) = self.await_park_target(args)
+            && let Some(on) = self.threads.await_park_target(args)
         {
             let park = &mut self.async_state.task_park;
             park.parked_on = Some(on);
@@ -338,7 +338,7 @@ impl Interpreter {
             match arg.view() {
                 ValueView::Promise(shared) => {
                     let (result, output, stderr) = shared.wait();
-                    self.emit_output(&output);
+                    self.io.emit_output(&output);
                     self.io.output_sink_mut().stderr_output.push_str(&stderr);
                     if shared.status() == "Broken" {
                         self.sync_shared_vars_to_env();
@@ -359,7 +359,7 @@ impl Interpreter {
                         match elem.view() {
                             ValueView::Promise(shared) => {
                                 let (result, output, stderr) = shared.wait();
-                                self.emit_output(&output);
+                                self.io.emit_output(&output);
                                 self.io.output_sink_mut().stderr_output.push_str(&stderr);
                                 if shared.status() == "Broken" {
                                     self.sync_shared_vars_to_env();
@@ -396,7 +396,7 @@ impl Interpreter {
         self.run_pending_instance_destroys()?;
 
         // Drain shared thread output buffers (concurrent output interleaved in real order).
-        self.drain_shared_thread_output();
+        self.io.drain_shared_thread_output();
 
         // Slip results flatten into the surrounding await result list (slip
         // semantics): `await start { (2, 3).Slip }, start { 4 }` yields
@@ -424,48 +424,6 @@ impl Interpreter {
         }
     }
 
-    /// The promise an `await` of `args` parks on (ADR-17790): the first
-    /// unresolved one, when every argument is a Promise or a list of them.
-    /// `None` -- block, as always -- when one is anything else (a lazy Seq
-    /// would be reified, a Channel received from), when all are resolved, or
-    /// while the task holds a `Lock`: the lock is the thread's, and a parked
-    /// task may resume on another one.
-    // Cost: O(a), a = the arguments and the items of list arguments.
-    fn await_park_target(&self, args: &[Value]) -> Option<crate::value::SharedPromise> {
-        if self.threads.in_critical_section() {
-            return None;
-        }
-        let mut target = None;
-        let mut note = |v: &Value| -> bool {
-            let v = v.unwrap_varref().deref_container();
-            match v.view() {
-                ValueView::Promise(shared) => {
-                    if target.is_none() && !shared.is_resolved() {
-                        target = Some(shared.clone());
-                    }
-                    true
-                }
-                _ => false,
-            }
-        };
-        for arg in args {
-            let arg = arg.unwrap_varref().deref_container();
-            match arg.view() {
-                ValueView::Promise(_) => {
-                    if !note(&arg) {
-                        return None;
-                    }
-                }
-                ValueView::Array(items, ..) => {
-                    if !items.iter().all(&mut note) {
-                        return None;
-                    }
-                }
-                _ => return None,
-            }
-        }
-        target
-    }
 
     fn unwrap_async_status_result(value: Value) -> Result<Value, RuntimeError> {
         if let ValueView::Instance {
@@ -594,4 +552,49 @@ pub(crate) fn rearm_signal_supply(attrs: &crate::value::AttrMap) {
     // Re-arming only ever follows a `signal()` call that succeeded, and that
     // call started the reader thread, so this cannot hit a refused spawn.
     let _ = arm_signal_supply(supply_id, &signals.to_vec());
+}
+
+impl crate::runtime::thread_sharing::ThreadSharing {
+    /// The promise an `await` of `args` parks on (ADR-17790): the first
+    /// unresolved one, when every argument is a Promise or a list of them.
+    /// `None` -- block, as always -- when one is anything else (a lazy Seq
+    /// would be reified, a Channel received from), when all are resolved, or
+    /// while the task holds a `Lock`: the lock is the thread's, and a parked
+    /// task may resume on another one.
+    // Cost: O(a), a = the arguments and the items of list arguments.
+    fn await_park_target(&self, args: &[Value]) -> Option<crate::value::SharedPromise> {
+        if self.in_critical_section() {
+            return None;
+        }
+        let mut target = None;
+        let mut note = |v: &Value| -> bool {
+            let v = v.unwrap_varref().deref_container();
+            match v.view() {
+                ValueView::Promise(shared) => {
+                    if target.is_none() && !shared.is_resolved() {
+                        target = Some(shared.clone());
+                    }
+                    true
+                }
+                _ => false,
+            }
+        };
+        for arg in args {
+            let arg = arg.unwrap_varref().deref_container();
+            match arg.view() {
+                ValueView::Promise(_) => {
+                    if !note(&arg) {
+                        return None;
+                    }
+                }
+                ValueView::Array(items, ..) => {
+                    if !items.iter().all(&mut note) {
+                        return None;
+                    }
+                }
+                _ => return None,
+            }
+        }
+        target
+    }
 }

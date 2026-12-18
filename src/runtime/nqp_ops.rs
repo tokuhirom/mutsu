@@ -652,7 +652,7 @@ impl Interpreter {
             "bindpos_i" | "bindpos_n" => {
                 let target = args.first().cloned().unwrap_or(Value::NIL);
                 let val = args.get(2).cloned().unwrap_or(Value::int(0));
-                if self.carray_bind_before_start(&target, iarg(args, 1)) {
+                if self.types.carray_bind_before_start(&target, iarg(args, 1)) {
                     return Some(Ok(val));
                 }
                 // A native list holds natives: the value is converted, and a

@@ -18,10 +18,10 @@ impl Interpreter {
             "tryfindmethod" => true,
             "rebless" => return Some(self.nqp_rebless(args)),
             "setwho" => return Some(self.nqp_set_who(args)),
-            "setparameterizer" => return Some(self.nqp_set_parameterizer(args.to_vec())),
+            "setparameterizer" => return Some(self.types.nqp_set_parameterizer(args.to_vec())),
             "parameterizetype" => return Some(self.nqp_parameterize_type(args.to_vec())),
             "typeparameterized" | "typeparameters" | "typeparameterat" => {
-                return Some(self.nqp_type_parameter_op(op, args));
+                return Some(self.types.nqp_type_parameter_op(op, args));
             }
             _ => return None,
         };
@@ -56,7 +56,7 @@ impl Interpreter {
                 "nqp::setwho needs a type object as its first operand",
             ));
         };
-        self.registry_mut().who_overrides.insert(key, stash);
+        self.types.registry_mut().who_overrides.insert(key, stash);
         Ok(ty)
     }
 
@@ -71,29 +71,6 @@ impl Interpreter {
         }
     }
 
-    /// `typeparameterized` / `typeparameters` / `typeparameterat`: what the
-    /// parameterizer was given when it made the type.
-    // Cost: O(1).
-    fn nqp_type_parameter_op(&mut self, op: &str, args: &[Value]) -> Result<Value, RuntimeError> {
-        let ty = args.first().cloned().unwrap_or(Value::NIL);
-        let from = self.types.type_parameterization(&ty);
-        if op == "typeparameterized" {
-            // The root, or null for a type that is not a parameterization.
-            return Ok(from.map_or(Value::NIL, |(root, _)| root));
-        }
-        let Some((_, params)) = from else {
-            return Err(RuntimeError::new("This type is not parameterized"));
-        };
-        if op == "typeparameters" {
-            return Ok(params);
-        }
-        let idx = args.get(1).map_or(0, crate::value::numeric_coerce::to_int);
-        let item = match params.view() {
-            ValueView::Array(items, _) => usize::try_from(idx).ok().and_then(|i| items.get(i).cloned()),
-            _ => None,
-        };
-        Ok(item.unwrap_or(Value::NIL))
-    }
 
     /// `nqp::rebless($obj, $type)`: give `$obj` the type `$type`, which must be
     /// a mixin type (`$obj.^mixin(R)`'s type object), as Rakudo requires. The
@@ -136,5 +113,31 @@ impl Interpreter {
             result = self.eval_does_values_mutating(result, role)?;
         }
         Ok(result)
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// `typeparameterized` / `typeparameters` / `typeparameterat`: what the
+    /// parameterizer was given when it made the type.
+    // Cost: O(1).
+    fn nqp_type_parameter_op(&mut self, op: &str, args: &[Value]) -> Result<Value, RuntimeError> {
+        let ty = args.first().cloned().unwrap_or(Value::NIL);
+        let from = self.type_parameterization(&ty);
+        if op == "typeparameterized" {
+            // The root, or null for a type that is not a parameterization.
+            return Ok(from.map_or(Value::NIL, |(root, _)| root));
+        }
+        let Some((_, params)) = from else {
+            return Err(RuntimeError::new("This type is not parameterized"));
+        };
+        if op == "typeparameters" {
+            return Ok(params);
+        }
+        let idx = args.get(1).map_or(0, crate::value::numeric_coerce::to_int);
+        let item = match params.view() {
+            ValueView::Array(items, _) => usize::try_from(idx).ok().and_then(|i| items.get(i).cloned()),
+            _ => None,
+        };
+        Ok(item.unwrap_or(Value::NIL))
     }
 }

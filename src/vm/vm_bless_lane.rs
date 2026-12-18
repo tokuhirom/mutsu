@@ -135,7 +135,7 @@ impl Interpreter {
             || quoted
             || self.accessor_ref().get()
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.registry().method_name_ever_wrapped("bless")
+            || self.types.registry().method_name_ever_wrapped("bless")
         {
             return None;
         }
@@ -195,7 +195,7 @@ impl Interpreter {
         // What the stretch leaves behind for a call with these arguments.
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
-        self.set_pending_call_arg_sources_shared(sources);
+        self.dispatch.set_pending_call_arg_sources_shared(sources);
         if args.iter().any(Self::ctor_arg_may_hold_lazy)
             && let Err(e) = self.reify_map_grep_seq_method_args(&target, method_sym, &args)
         {

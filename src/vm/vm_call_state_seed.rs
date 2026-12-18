@@ -33,7 +33,7 @@ impl Interpreter {
     // initialized; plus O(s^2 + env-chain depth) per uninitialized slot.
     pub(super) fn load_routine_state_locals(&mut self, code: &CompiledCode, seeded: bool) {
         for (slot, key) in &code.state_locals {
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
                 continue;
@@ -47,7 +47,7 @@ impl Interpreter {
                 *s == *slot
                     && self
                         .lexicals
-                        .get_state_var(self.scoped_state_key(*k))
+                        .get_state_var(self.lexicals.scoped_state_key(*k))
                         .is_some()
             });
             if !any_hit
@@ -71,7 +71,7 @@ impl Interpreter {
     // by-name probe (none for an env-free slot).
     pub(super) fn sync_routine_state_locals(&mut self, code: &CompiledCode) {
         for (slot, key) in &code.state_locals {
-            let scoped_key = self.scoped_state_key(*key);
+            let scoped_key = self.lexicals.scoped_state_key(*key);
             let env_free = code.state_env_free.get(*slot).copied().unwrap_or(false);
             let current = if env_free {
                 self.locals.get(*slot)

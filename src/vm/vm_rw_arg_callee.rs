@@ -93,7 +93,7 @@ impl Interpreter {
                 // is asked BEFORE the stack read and the method-name allocation
                 // for the reason slice 3a measured: most of that gate's cost was
                 // the argument extraction, not the resolve.
-                if !self.registry().any_container_binding_method_param {
+                if !self.types.registry().any_container_binding_method_param {
                     // ...but a spurious `false` would silently switch the
                     // feature off, so a debug build re-derives the slow answer
                     // and fails the `t/` suite if a future registration path
@@ -332,8 +332,8 @@ impl Interpreter {
         let invocant = invocant.deref_container();
         let class_name = Self::raw_invocant_class_name(&invocant);
         let name = Symbol::intern(method);
-        let mro = self.class_mro(&class_name);
-        let registry = self.registry();
+        let mro = self.types.class_mro(&class_name);
+        let registry = self.types.registry();
         mro.iter()
             .any(|owner| registry.any_method_binds_container_at(*owner, name, positional))
     }

@@ -175,7 +175,7 @@ fn unpack(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answe
 
 // Cost: O(n), n = values of the enum.
 fn enums(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
-    i.dispatch_enums(t)
+    i.types.dispatch_enums(t)
 }
 
 // Cost: O(1) amortized (one metadata map insert).

@@ -27,7 +27,7 @@ pub(crate) struct ClassRegSnapshot {
 
 impl ClassRegSnapshot {
     pub(super) fn capture(interp: &Interpreter, name: &str) -> Self {
-        let reg = interp.registry();
+        let reg = interp.types.registry();
         Self {
             prev_class: reg.classes.get(name).cloned().map(crate::runtime::registry_cow_table::CowTable::into_value),
             prev_hidden: reg.hidden_classes.contains(name),
@@ -50,7 +50,7 @@ impl ClassRegSnapshot {
     /// Rollback writes are purely registry mutations with no user-code
     /// re-entry, so they take a single write guard for the whole block.
     pub(crate) fn restore(&self, this: &mut Interpreter, name: &str) {
-        let mut reg = this.registry_mut();
+        let mut reg = this.types.registry_mut();
         if let Some(class_def) = self.prev_class.clone() {
             reg.classes.insert(name.to_string(), class_def.into());
         } else {
@@ -100,7 +100,7 @@ impl ClassRegSnapshot {
     }
 }
 
-impl Interpreter {
+impl crate::runtime::type_state::TypeState {
     /// Detect X::Redeclaration when a class redefines a role in the same scope.
     /// Only check user-declared roles (not pre-registered builtins like Iterator).
     /// Lexical classes (`my class`) are allowed to shadow outer role names.
@@ -190,7 +190,6 @@ impl Interpreter {
             reg.class_how_values.remove(name);
         }
     }
-
 
     /// Publish the class shell before the body walk: record `trusts`, clear
     /// stale wrap chains, record `hides` parents and `does`-only roles, and

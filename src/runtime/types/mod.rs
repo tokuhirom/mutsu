@@ -263,163 +263,19 @@ impl Interpreter {
 
 
 
-    /// Check if a variable is readonly.
-    pub(crate) fn is_readonly(&self, name: &str) -> bool {
-        self.is_readonly_sym(readonly_name_sym(name))
-    }
 
-    /// Check if an already-interned name is readonly.
-    #[inline]
-    pub(crate) fn is_readonly_sym(&self, sym: Symbol) -> bool {
-        self.lexicals.readonly_vars.borrow().contains_key(&sym)
-    }
 
-    /// Why `name` is readonly, or `None` when it is writable.
-    #[inline]
-    pub(crate) fn readonly_kind(&self, name: &str) -> Option<ReadonlyKind> {
-        self.readonly_kind_sym(readonly_name_sym(name))
-    }
 
-    /// [`Self::readonly_kind`] for an already-interned name.
-    #[inline]
-    pub(crate) fn readonly_kind_sym(&self, sym: Symbol) -> Option<ReadonlyKind> {
-        self.lexicals.readonly_vars.borrow().get(&sym).copied()
-    }
 
-    /// Mark a variable as readonly *as a binding alias* — a non-`is rw`
-    /// parameter or a `for`-loop alias. See [`ReadonlyKind`] for the other
-    /// kinds and [`Self::mark_readonly_with`] for how to record them.
-    pub(crate) fn mark_readonly(&mut self, name: &str) {
-        self.mark_readonly_sym(Symbol::intern(name));
-    }
 
-    /// Mark the scalar parameters synthesized for a placeholder block as
-    /// readonly aliases. Placeholder parameters are stored with their twigil
-    /// (`^name`/`:name`) in `SubData::params`, and assignment targets preserve
-    /// that name. Also mark the de-twigilled spelling because reads and some
-    /// lowered writes resolve through that alias. Aggregate placeholders have
-    /// their own container semantics and are deliberately left out here.
-    pub(crate) fn mark_placeholder_params_readonly(&mut self, params: &[String]) {
-        for param in params {
-            let Some(name) = param.strip_prefix('^').or_else(|| param.strip_prefix(':')) else {
-                continue;
-            };
-            if !name.is_empty() {
-                self.mark_readonly(param);
-                self.mark_readonly(name);
-            }
-        }
-    }
 
-    /// Mark a variable as readonly, recording *why*.
-    pub(crate) fn mark_readonly_with(&mut self, name: &str, kind: ReadonlyKind) {
-        self.mark_readonly_sym_with(readonly_name_sym(name), kind);
-    }
 
-    /// Put a name back into the state a previous [`Self::readonly_kind`] read
-    /// observed: writable when `kind` is `None`, readonly *with the same kind*
-    /// otherwise. Used by the save/override/restore pairs around a topic
-    /// (`$_`) whose readonly-ness is borrowed from another lvalue.
-    pub(crate) fn restore_readonly(&mut self, name: &str, kind: Option<ReadonlyKind>) {
-        match kind {
-            Some(kind) => self.mark_readonly_with(name, kind),
-            None => self.unmark_readonly(name),
-        }
-    }
 
-    /// Mark an already-interned name as a readonly binding alias.
-    #[inline]
-    pub(crate) fn mark_readonly_sym(&mut self, sym: Symbol) {
-        self.mark_readonly_sym_with(sym, ReadonlyKind::Alias);
-    }
 
-    /// Mark an already-interned name as readonly with an explicit kind. The
-    /// membership test comes first so a no-op mark (the common case: a
-    /// recursive/monomorphic call re-marking a param the caller's frame
-    /// already marked) journals nothing.
-    #[inline]
-    pub(crate) fn mark_readonly_sym_with(&mut self, sym: Symbol, kind: ReadonlyKind) {
-        // The steady state of a recursive/monomorphic call: the name is already
-        // in the set with exactly this kind (an outer frame marked it), so the
-        // insert would overwrite a value with itself and the journal arm below
-        // would be `Some(_) => {}`. Answering that from the set's direct-mapped
-        // cache turns a hash insert into one array load on the hottest path.
-        let already = self.lexicals.readonly_vars.borrow().marked_with(sym, kind);
-        if already {
-            return;
-        }
-        let previous = self.lexicals.readonly_vars.borrow_mut().insert(sym, kind);
-        if self.lexicals.readonly_frames.get() == 0 {
-            return;
-        }
-        match previous {
-            None => self
-                .lexicals
-                .readonly_undo
-                .borrow_mut()
-                .push(ReadonlyUndo::Marked(sym)),
-            Some(old) if old != kind => self
-                .lexicals
-                .readonly_undo
-                .borrow_mut()
-                .push(ReadonlyUndo::Rekinded(sym, old)),
-            Some(_) => {}
-        }
-    }
 
-    /// True when nothing at all is marked readonly. Lets a caller on the
-    /// declaration hot path skip the sigil-strip + `Symbol::intern` that
-    /// [`Self::unmark_readonly`] would need just to miss.
-    #[inline]
-    pub(crate) fn no_readonly_vars(&self) -> bool {
-        self.lexicals.readonly_vars.borrow().is_empty()
-    }
 
-    /// Remove a variable from the readonly set.
-    pub(crate) fn unmark_readonly(&mut self, name: &str) {
-        self.unmark_readonly_sym(readonly_name_sym(name));
-    }
 
-    /// Clear a readonly mark on the topic `_`, if there is one.
-    ///
-    /// Every routine and method call has to do this before binding its own
-    /// `$_` (a caller's `given`/`with`/`for` may have marked the topic
-    /// read-only, and that must not leak into the callee). The guard used to
-    /// be "is the readonly set non-empty", which is true for any program with
-    /// a single readonly parameter live anywhere on the stack -- so the call
-    /// paid a full hash `remove` that missed. `ReadonlySet` tracks the topic's
-    /// membership directly, so the common case is one branch and no hashing.
-    #[inline]
-    pub(crate) fn unmark_readonly_topic(&mut self) {
-        // Bind first: the `borrow()` must end before `unmark_readonly_sym`
-        // takes a `borrow_mut()`.
-        let marked = self.lexicals.readonly_vars.borrow().topic_marked();
-        if marked {
-            self.unmark_readonly_sym(crate::symbol::wk::topic());
-        }
-    }
 
-    /// Remove an already-interned name from the readonly set. Like
-    /// `mark_readonly_sym`, a no-op unmark journals nothing. A remove that
-    /// exactly cancels the journal's newest entry (the per-iteration
-    /// mark/unmark churn of loop topics) pops it instead of appending, so a
-    /// long loop inside an open scope keeps the journal flat. The scope
-    /// sentinel bounds the cancellation to the current frame's own entries —
-    /// an outer frame's mark stays journaled so its exit re-marks the name.
-    #[inline]
-    pub(crate) fn unmark_readonly_sym(&mut self, sym: Symbol) {
-        let removed = self.lexicals.readonly_vars.borrow_mut().remove(&sym);
-        if let Some(kind) = removed
-            && self.lexicals.readonly_frames.get() > 0
-        {
-            let mut undo = self.lexicals.readonly_undo.borrow_mut();
-            if undo.last() == Some(&ReadonlyUndo::Marked(sym)) {
-                undo.pop();
-            } else {
-                undo.push(ReadonlyUndo::Unmarked(sym, kind));
-            }
-        }
-    }
 
     /// Check if a variable is readonly and return an error if so.
     ///
@@ -459,7 +315,7 @@ impl Interpreter {
         // same assertion without a debug-only `Symbol::intern` call (see
         // `Env::get_for`).
         debug_assert_eq!(name_sym.as_str(), name);
-        match self.readonly_kind_sym(name_sym) {
+        match self.lexicals.readonly_kind_sym(name_sym) {
             None => Ok(()),
             Some(ReadonlyKind::Alias) => Err(RuntimeError::readonly_variable()),
             Some(ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep) => {
@@ -554,9 +410,9 @@ impl Interpreter {
             Some(sym) => {
                 // `lookup`, not `intern` -- see `baked_param_name_sym` (#7766).
                 debug_assert_eq!(Symbol::lookup(name), Some(sym));
-                self.is_readonly_sym(sym)
+                self.lexicals.is_readonly_sym(sym)
             }
-            None => self.is_readonly(name),
+            None => self.lexicals.is_readonly(name),
         };
         if readonly {
             return true;
@@ -989,7 +845,7 @@ impl Interpreter {
                 let bare = crate::symbol::Symbol::intern(attr_name);
                 let sigil = crate::value::attr_twigil_sigil(name).unwrap_or('$');
                 let key = Self::attr_key_in_map(
-                    self.method_class_stack_top_sym(),
+                    self.types.method_class_stack_top_sym(),
                     bare,
                     name.contains('!'),
                     sigil,
@@ -1040,23 +896,23 @@ impl Interpreter {
         else {
             return value;
         };
-        if self.container_type_metadata(&value).is_some() {
+        if self.types.container_type_metadata(&value).is_some() {
             return value;
         }
         // The slot's own metadata once the attribute is initialized; before
         // that (BUILD runs ahead of the defaults), its declared constraint.
         let map = attributes.as_map();
         let from_slot = Self::attr_key_in_map(
-            self.method_class_stack_top_sym(),
+            self.types.method_class_stack_top_sym(),
             crate::symbol::Symbol::intern(bare),
             name.contains('!'),
             sigil,
             &map,
         )
         .and_then(|key| map.get(key).cloned())
-        .and_then(|current| self.container_type_metadata(&current));
+        .and_then(|current| self.types.container_type_metadata(&current));
         let owner = self
-            .method_class_stack_top_sym()
+            .types.method_class_stack_top_sym()
             .map_or_else(|| class_name.resolve(), |sym| sym.resolve());
         let Some(info) = from_slot.or_else(|| self.declared_attr_container_type(&owner, bare, sigil))
         else {
@@ -1077,7 +933,7 @@ impl Interpreter {
     ) -> Option<crate::runtime::ContainerTypeInfo> {
         let constraints = self.attribute_type_constraints_shared(owner);
         let seed = self.seed_attr_value(owner, bare, sigil, &constraints);
-        self.container_type_metadata(&seed)
+        self.types.container_type_metadata(&seed)
     }
 
     /// [`Self::declared_attr_container_type`] applied to `value`, the value an
@@ -1091,7 +947,7 @@ impl Interpreter {
         sigil: char,
         value: Value,
     ) -> Value {
-        if self.container_type_metadata(&value).is_some() {
+        if self.types.container_type_metadata(&value).is_some() {
             return value;
         }
         match self.declared_attr_container_type(owner, bare, sigil) {
@@ -1383,7 +1239,7 @@ impl Interpreter {
         {
             return self.nominal_type_object_name_for_constraint(&qualified);
         }
-        if let Some(subset) = self.registry().subsets.get(&base_name) {
+        if let Some(subset) = self.types.registry().subsets.get(&base_name) {
             if language_version_is_6e_or_newer(&subset.version) {
                 // In v6.e, the default for a subset variable is the base type's
                 // type object (the subset's "nominalization").
@@ -1518,7 +1374,7 @@ impl Interpreter {
         // The defaults are evaluated in the role's declaring scope, so the
         // answer depends only on what is declared: remember it for the current
         // registry state.
-        let generation = self.registry_write_generation();
+        let generation = self.types.registry_write_generation();
         if let Some((seen, materialized)) = self.types.default_role_parametrizations.get(&role_sym)
             && *seen == generation
         {
@@ -1545,8 +1401,8 @@ impl Interpreter {
         // used as a type-parameter default is exactly this shape); its
         // candidates are recorded under the group's name. See
         // `types/role_candidate.rs`.
-        let role_name = self.role_group_name(&role_name.resolve());
-        let Some(candidates) = self.registry().role_candidates.get(&role_name).cloned() else {
+        let role_name = self.types.role_group_name(&role_name.resolve());
+        let Some(candidates) = self.types.registry().role_candidates.get(&role_name).cloned() else {
             return Ok(value);
         };
         let Some(candidate) = candidates.into_iter().find(|candidate| {
@@ -1790,6 +1646,165 @@ impl crate::runtime::lexical_state::LexicalState {
         *self.readonly_vars.borrow_mut() = saved.vars;
         *self.readonly_undo.borrow_mut() = saved.undo;
         self.readonly_frames.set(saved.frames);
+    }
+}
+
+
+impl crate::runtime::lexical_state::LexicalState {
+    /// Check if a variable is readonly.
+    pub(crate) fn is_readonly(&self, name: &str) -> bool {
+        self.is_readonly_sym(readonly_name_sym(name))
+    }
+
+    /// Check if an already-interned name is readonly.
+    #[inline]
+    pub(crate) fn is_readonly_sym(&self, sym: Symbol) -> bool {
+        self.readonly_vars.borrow().contains_key(&sym)
+    }
+
+    /// Why `name` is readonly, or `None` when it is writable.
+    #[inline]
+    pub(crate) fn readonly_kind(&self, name: &str) -> Option<ReadonlyKind> {
+        self.readonly_kind_sym(readonly_name_sym(name))
+    }
+
+    /// [`Self::readonly_kind`] for an already-interned name.
+    #[inline]
+    pub(crate) fn readonly_kind_sym(&self, sym: Symbol) -> Option<ReadonlyKind> {
+        self.readonly_vars.borrow().get(&sym).copied()
+    }
+
+    /// Mark a variable as readonly *as a binding alias* — a non-`is rw`
+    /// parameter or a `for`-loop alias. See [`ReadonlyKind`] for the other
+    /// kinds and [`Self::mark_readonly_with`] for how to record them.
+    pub(crate) fn mark_readonly(&mut self, name: &str) {
+        self.mark_readonly_sym(Symbol::intern(name));
+    }
+
+    /// Mark the scalar parameters synthesized for a placeholder block as
+    /// readonly aliases. Placeholder parameters are stored with their twigil
+    /// (`^name`/`:name`) in `SubData::params`, and assignment targets preserve
+    /// that name. Also mark the de-twigilled spelling because reads and some
+    /// lowered writes resolve through that alias. Aggregate placeholders have
+    /// their own container semantics and are deliberately left out here.
+    pub(crate) fn mark_placeholder_params_readonly(&mut self, params: &[String]) {
+        for param in params {
+            let Some(name) = param.strip_prefix('^').or_else(|| param.strip_prefix(':')) else {
+                continue;
+            };
+            if !name.is_empty() {
+                self.mark_readonly(param);
+                self.mark_readonly(name);
+            }
+        }
+    }
+
+    /// Mark a variable as readonly, recording *why*.
+    pub(crate) fn mark_readonly_with(&mut self, name: &str, kind: ReadonlyKind) {
+        self.mark_readonly_sym_with(readonly_name_sym(name), kind);
+    }
+
+    /// Put a name back into the state a previous [`Self::readonly_kind`] read
+    /// observed: writable when `kind` is `None`, readonly *with the same kind*
+    /// otherwise. Used by the save/override/restore pairs around a topic
+    /// (`$_`) whose readonly-ness is borrowed from another lvalue.
+    pub(crate) fn restore_readonly(&mut self, name: &str, kind: Option<ReadonlyKind>) {
+        match kind {
+            Some(kind) => self.mark_readonly_with(name, kind),
+            None => self.unmark_readonly(name),
+        }
+    }
+
+    /// Mark an already-interned name as a readonly binding alias.
+    #[inline]
+    pub(crate) fn mark_readonly_sym(&mut self, sym: Symbol) {
+        self.mark_readonly_sym_with(sym, ReadonlyKind::Alias);
+    }
+
+    /// Mark an already-interned name as readonly with an explicit kind. The
+    /// membership test comes first so a no-op mark (the common case: a
+    /// recursive/monomorphic call re-marking a param the caller's frame
+    /// already marked) journals nothing.
+    #[inline]
+    pub(crate) fn mark_readonly_sym_with(&mut self, sym: Symbol, kind: ReadonlyKind) {
+        // The steady state of a recursive/monomorphic call: the name is already
+        // in the set with exactly this kind (an outer frame marked it), so the
+        // insert would overwrite a value with itself and the journal arm below
+        // would be `Some(_) => {}`. Answering that from the set's direct-mapped
+        // cache turns a hash insert into one array load on the hottest path.
+        let already = self.readonly_vars.borrow().marked_with(sym, kind);
+        if already {
+            return;
+        }
+        let previous = self.readonly_vars.borrow_mut().insert(sym, kind);
+        if self.readonly_frames.get() == 0 {
+            return;
+        }
+        match previous {
+            None => self
+                .readonly_undo
+                .borrow_mut()
+                .push(ReadonlyUndo::Marked(sym)),
+            Some(old) if old != kind => self
+                .readonly_undo
+                .borrow_mut()
+                .push(ReadonlyUndo::Rekinded(sym, old)),
+            Some(_) => {}
+        }
+    }
+
+    /// True when nothing at all is marked readonly. Lets a caller on the
+    /// declaration hot path skip the sigil-strip + `Symbol::intern` that
+    /// [`Self::unmark_readonly`] would need just to miss.
+    #[inline]
+    pub(crate) fn no_readonly_vars(&self) -> bool {
+        self.readonly_vars.borrow().is_empty()
+    }
+
+    /// Remove a variable from the readonly set.
+    pub(crate) fn unmark_readonly(&mut self, name: &str) {
+        self.unmark_readonly_sym(readonly_name_sym(name));
+    }
+
+    /// Clear a readonly mark on the topic `_`, if there is one.
+    ///
+    /// Every routine and method call has to do this before binding its own
+    /// `$_` (a caller's `given`/`with`/`for` may have marked the topic
+    /// read-only, and that must not leak into the callee). The guard used to
+    /// be "is the readonly set non-empty", which is true for any program with
+    /// a single readonly parameter live anywhere on the stack -- so the call
+    /// paid a full hash `remove` that missed. `ReadonlySet` tracks the topic's
+    /// membership directly, so the common case is one branch and no hashing.
+    #[inline]
+    pub(crate) fn unmark_readonly_topic(&mut self) {
+        // Bind first: the `borrow()` must end before `unmark_readonly_sym`
+        // takes a `borrow_mut()`.
+        let marked = self.readonly_vars.borrow().topic_marked();
+        if marked {
+            self.unmark_readonly_sym(crate::symbol::wk::topic());
+        }
+    }
+
+    /// Remove an already-interned name from the readonly set. Like
+    /// `mark_readonly_sym`, a no-op unmark journals nothing. A remove that
+    /// exactly cancels the journal's newest entry (the per-iteration
+    /// mark/unmark churn of loop topics) pops it instead of appending, so a
+    /// long loop inside an open scope keeps the journal flat. The scope
+    /// sentinel bounds the cancellation to the current frame's own entries —
+    /// an outer frame's mark stays journaled so its exit re-marks the name.
+    #[inline]
+    pub(crate) fn unmark_readonly_sym(&mut self, sym: Symbol) {
+        let removed = self.readonly_vars.borrow_mut().remove(&sym);
+        if let Some(kind) = removed
+            && self.readonly_frames.get() > 0
+        {
+            let mut undo = self.readonly_undo.borrow_mut();
+            if undo.last() == Some(&ReadonlyUndo::Marked(sym)) {
+                undo.pop();
+            } else {
+                undo.push(ReadonlyUndo::Unmarked(sym, kind));
+            }
+        }
     }
 }
 

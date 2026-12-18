@@ -283,7 +283,7 @@ impl Interpreter {
         // unless the mixin brings its own `iterator`.
         if let ValueView::Mixin(inner, _) = iterable.view()
             && matches!(inner.view(), ValueView::LazyList(_) | ValueView::Seq(_))
-            && !self.mixin_composes_method(&iterable, "iterator")
+            && !self.types.mixin_composes_method(&iterable, "iterator")
         {
             iterable = Value::clone(inner);
         }
@@ -472,7 +472,7 @@ impl Interpreter {
                 crate::value::container_lock::ContainerStructGuard::acquire_for(None, &iterable);
             Self::hash_live_pairs(&gc, iterable.hash_is_itemized())
         } else if let Some((class, _)) = crate::value::value_buf::buf_target(&iterable)
-            && self.is_carray_repr_class(class.as_str())
+            && self.types.is_carray_repr_class(class.as_str())
         {
             // A non-itemized `CArray[T]` (`for $obj.edges`, `for f()`) iterates
             // its elements; `for $carray` stays one item like any `$` source.
@@ -833,7 +833,7 @@ impl Interpreter {
                 }
                 _ => false,
             };
-            if self.mixin_composes_method(iterable, "iterator") || inner_iterable {
+            if self.types.mixin_composes_method(iterable, "iterator") || inner_iterable {
                 return self.drive_user_iterator_items(iterable).map(Some);
             }
             return Ok(None);
@@ -906,7 +906,7 @@ impl Interpreter {
                 ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
                 _ => None,
             };
-            if self.mixin_composes_method(iterable, "iterator")
+            if self.types.mixin_composes_method(iterable, "iterator")
                 || inner_class.is_some_and(|cn| self.has_user_method(&cn, "iterator"))
             {
                 return self.drive_user_iterator_items(iterable).map(Some);
@@ -1020,7 +1020,7 @@ impl Interpreter {
             {
                 self.call_user_iterator_on_mixin(iterable)?
             } else if matches!(iterable.view(), ValueView::Mixin(..))
-                && !self.mixin_composes_method(iterable, "iterator")
+                && !self.types.mixin_composes_method(iterable, "iterator")
             {
                 // Only the wrapped class declares `iterator` (`Q.new but role {...}`):
                 // run it with the mixed value as `self` (#15973).

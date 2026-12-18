@@ -305,7 +305,7 @@ fn set_rw(_i: &mut Interpreter, target: &Value, _args: &[Value], _named: Named<'
 /// `Attribute.build`: what builds the attribute's value.
 // Cost: O(1).
 fn build(i: &mut Interpreter, target: &Value, _args: &[Value], _named: Named<'_>) -> Answer {
-    with_meta(target, |meta| Ok(i.attribute_meta_build(meta)))
+    with_meta(target, |meta| Ok(i.types.attribute_meta_build(meta)))
 }
 
 /// `Attribute.set_build(&build)`.
@@ -319,7 +319,9 @@ fn set_build(i: &mut Interpreter, target: &Value, args: &[Value], _named: Named<
 /// `Attribute.get_value($obj)`.
 // Cost: O(1).
 fn get_value(i: &mut Interpreter, target: &Value, args: &[Value], _named: Named<'_>) -> Answer {
-    with_meta(target, |meta| i.attribute_meta_get_value(meta, &args[0]))
+    with_meta(target, |meta| {
+        i.types.attribute_meta_get_value(meta, &args[0])
+    })
 }
 
 /// `Attribute.set_value($obj, $value)`.
@@ -348,7 +350,7 @@ fn set_value(i: &mut Interpreter, target: &Value, args: &[Value], _named: Named<
             ValueView::Hash(_) => args[1].hash_is_itemized(),
             _ => false,
         };
-        if i.arg_source_is_scalar_var(1) && itemized_aggregate {
+        if i.dispatch.arg_source_is_scalar_var(1) && itemized_aggregate {
             Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
                 args[1].clone(),
             )))
