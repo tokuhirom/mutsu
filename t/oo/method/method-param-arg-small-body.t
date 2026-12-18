@@ -4,7 +4,7 @@ use Test;
 # private methods on self, or return a parameter run in a lighter frame;
 # parameters stay readonly for the callees.
 
-plan 12;
+plan 14;
 
 class P {
     has $.n = 0;
@@ -48,3 +48,13 @@ my $w = 1;
 $o.pa($w);
 $w = 2;
 is $w, 2, 'a caller variable passed through stays writable';
+
+# A container-protocol call on a parameter or the invocant reaches an
+# `is Hash` instance's own storage.
+class HS is Hash { method bind-self($k, $v) { self.BIND-KEY($k, $v) } }
+class HB { method bind-on($h, $k) { $h.BIND-KEY($k, 7) } }
+my $hs = HS.new;
+$hs.bind-self("k$_", $_) for ^3;
+is $hs.keys.sort.join(','), 'k0,k1,k2', 'self.BIND-KEY with parameters, repeated';
+HB.new.bind-on($hs, "p$_") for ^3;
+is $hs<p2>, 7, '$param.BIND-KEY with a parameter, repeated';
