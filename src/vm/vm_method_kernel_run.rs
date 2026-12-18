@@ -1,10 +1,35 @@
 //! Running a method kernel (`vm_method_kernel`): the per-entry gates, the
 //! straight-line evaluation, and the reads and self-calls it makes.
 
-use super::vm_method_kernel::{KERNEL_STACK, KOp, MAX_BAIL_STREAK, MethodKernel};
+use super::vm_method_kernel::{KERNEL_STACK, KOp, MAX_BAIL_STREAK, MAX_KERNEL_STORES, MethodKernel};
 use super::vm_method_kernel_value::{self as kv, KV};
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
+
+/// The attribute stores a phase-step kernel has buffered (ADR-22710 D2), in
+/// body order: `(local slot, value)`.
+pub(super) struct StoreBuf {
+    pub(super) len: usize,
+    pub(super) items: [(u32, KV); MAX_KERNEL_STORES],
+}
+
+impl StoreBuf {
+    pub(super) fn new() -> Self {
+        Self {
+            len: 0,
+            items: std::array::from_fn(|_| (u32::MAX, KV::I(0))),
+        }
+    }
+
+    /// The value buffered for local slot `idx`, if the body stored it.
+    // Cost: O(s), s = stores so far (at most `MAX_KERNEL_STORES`).
+    fn get(&self, idx: u32) -> Option<&KV> {
+        self.items[..self.len]
+            .iter()
+            .find(|(slot, _)| *slot == idx)
+            .map(|(_, v)| v)
+    }
+}
 
 /// How deep a kernel may run the kernels of its receiver's leaf methods
 /// (`full-info` → `describe` is one level).
@@ -101,10 +126,20 @@ impl Interpreter {
             return None;
         }
         match kernel.stack_need {
-            0..=4 => self.run_method_kernel_on::<4>(kernel, body, receiver, args, depth, folded),
-            5..=8 => self.run_method_kernel_on::<8>(kernel, body, receiver, args, depth, folded),
-            _ => self
-                .run_method_kernel_on::<KERNEL_STACK>(kernel, body, receiver, args, depth, folded),
+            0..=4 => {
+                self.run_method_kernel_on::<4>(kernel, body, receiver, args, (depth, folded), None)
+            }
+            5..=8 => {
+                self.run_method_kernel_on::<8>(kernel, body, receiver, args, (depth, folded), None)
+            }
+            _ => self.run_method_kernel_on::<KERNEL_STACK>(
+                kernel,
+                body,
+                receiver,
+                args,
+                (depth, folded),
+                None,
+            ),
         }
     }
 
@@ -112,14 +147,14 @@ impl Interpreter {
     /// kernel's `stack_need`, which `MethodKernel::compile` computed from
     /// these very ops.
     // Cost: see `try_method_kernel`.
-    fn run_method_kernel_on<const N: usize>(
+    pub(super) fn run_method_kernel_on<const N: usize>(
         &mut self,
         kernel: &MethodKernel,
         body: &CompiledCode,
         receiver: &Value,
         args: &[Value],
-        depth: u8,
-        folded: bool,
+        (depth, folded): (u8, bool),
+        mut stores: Option<&mut StoreBuf>,
     ) -> Option<KV> {
         let mut stack: [KV; N] = std::array::from_fn(|_| KV::I(0));
         let mut sp = 0usize;
@@ -146,8 +181,32 @@ impl Interpreter {
                     sp += 1;
                 }
                 KOp::Attr(idx) => {
-                    stack[sp] = self.kernel_attr_read(body, idx as usize, receiver)?;
+                    stack[sp] = match stores.as_deref().and_then(|b| b.get(idx)) {
+                        Some(stored) => stored.clone(),
+                        None => self.kernel_attr_read(body, idx as usize, receiver)?,
+                    };
                     sp += 1;
+                }
+                KOp::AttrAccessor(idx, name, memo) => {
+                    let target = match stores.as_deref().and_then(|b| b.get(idx)) {
+                        Some(stored) => stored.clone(),
+                        None => self.kernel_attr_read(body, idx as usize, receiver)?,
+                    };
+                    let KV::O(target) = target else {
+                        return None;
+                    };
+                    stack[sp] = match self.kernel_accessor_read(kernel, memo, &target, name) {
+                        AccessorRead::Value(v) => v,
+                        AccessorRead::NotHeld | AccessorRead::Bail => return None,
+                    };
+                    sp += 1;
+                }
+                KOp::AttrStore(idx) => {
+                    let buf = stores.as_deref_mut()?;
+                    sp -= 1;
+                    let value = std::mem::replace(&mut stack[sp], KV::I(0));
+                    *buf.items.get_mut(buf.len)? = (idx, value);
+                    buf.len += 1;
                 }
                 KOp::SelfValue => {
                     stack[sp] = KV::of(receiver)?;
@@ -198,6 +257,33 @@ impl Interpreter {
                 }
                 KOp::Negate => {
                     stack[sp - 1] = kv::negate(&stack[sp - 1])?;
+                }
+                KOp::MaxMin(is_max) => {
+                    if !self.kernel_core_minmax_ok(kernel, is_max) {
+                        return None;
+                    }
+                    sp -= 1;
+                    let take_right = match (&stack[sp - 1], &stack[sp]) {
+                        (KV::I(a), KV::I(b)) => {
+                            if is_max {
+                                b > a
+                            } else {
+                                b < a
+                            }
+                        }
+                        (KV::F(a), KV::F(b)) if !a.is_nan() && !b.is_nan() => {
+                            if is_max {
+                                b > a
+                            } else {
+                                b < a
+                            }
+                        }
+                        _ => return None,
+                    };
+                    let right = std::mem::replace(&mut stack[sp], KV::I(0));
+                    if take_right {
+                        stack[sp - 1] = right;
+                    }
                 }
                 KOp::NumCmp(cmp) => {
                     sp -= 1;
@@ -275,7 +361,9 @@ impl Interpreter {
     /// own.
     // Cost: O(1) on the probe memo's hit.
     fn kernel_object_answer(&mut self, object: &Value, method: Symbol) -> Option<bool> {
-        let class = object.plain_instance_class()?;
+        let Some(class) = object.plain_instance_class() else {
+            return self.kernel_type_object_answer(object, method);
+        };
         if crate::value::failure_class::is_failure_class(class) {
             return None;
         }
@@ -286,6 +374,29 @@ impl Interpreter {
             return None;
         }
         Some(method == crate::sym!("defined") || object.truthy())
+    }
+
+    /// [`Self::kernel_object_answer`] for a user type object: undefined and
+    /// false unless its class can resolve `method` to a method of its own (a
+    /// role's type object boolifies through `Mu` whatever the role declares,
+    /// as `eval_truthy` answers it).
+    // Cost: O(1) on the probe memo's hit.
+    fn kernel_type_object_answer(&mut self, object: &Value, method: Symbol) -> Option<bool> {
+        let ValueView::Package(name) = object.view() else {
+            return None;
+        };
+        if name.with_str(|s| s.contains("+{")) {
+            return None;
+        }
+        let is_role = self.types.registry().roles.contains_key(name.as_str());
+        if is_role && method != crate::sym!("defined") {
+            return Some(false);
+        }
+        self.adopt_published_mixin(name.as_str());
+        if self.class_may_declare_method(name, method) {
+            return None;
+        }
+        Some(false)
     }
 
     /// What the `~` operator's plain-operand path requires besides plain

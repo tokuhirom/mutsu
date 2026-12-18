@@ -29,8 +29,8 @@ pub(super) enum KV {
     /// A user type object is not one: its class could declare `defined` or
     /// `Bool`.
     U(Value),
-    /// A plain object `Instance` (no lazy `Match`): passed through to the
-    /// result. Every operator bails on it, since its class may declare a
+    /// A plain object `Instance` (no lazy `Match`), or a type object that is
+    /// not a built-in one (`U`): passed through to the result. Every operator bails on it, since its class may declare a
     /// coercion; a truth test and `.defined` answer it only when its class
     /// can declare neither `Bool` nor `defined`
     /// (`Interpreter::kernel_object_answer`), and bail otherwise.
@@ -60,7 +60,7 @@ impl KV {
             Some(KV::S(v.clone()))
         } else if v.is_nil() || v.type_object_shape().is_some() {
             Some(KV::U(v.clone()))
-        } else if v.plain_instance_class().is_some() {
+        } else if v.plain_instance_class().is_some() || v.is_package_value() {
             Some(KV::O(v.clone()))
         } else {
             None
