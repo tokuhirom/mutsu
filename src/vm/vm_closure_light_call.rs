@@ -323,7 +323,7 @@ impl Interpreter {
         if data
             .env
             .get_sym(crate::symbol::well_known::return_type())
-            .is_some_and(|spec| self.light_return_spec(&spec).is_none())
+            .is_some_and(|spec| self.light_return_spec(spec).is_none())
         {
             return None;
         }
@@ -559,7 +559,7 @@ impl Interpreter {
         // The return spec `closure_light_admits` let through, checked as the
         // untyped entry's finalizer checks it, once the caller's state is back.
         match data.env.get_sym(crate::symbol::well_known::return_type()) {
-            Some(spec) => match self.light_return_spec(&spec) {
+            Some(spec) => match self.light_return_spec(spec) {
                 Some(spec) => self.finalize_return_with_known_spec(result, spec, false, None),
                 None => result,
             },
