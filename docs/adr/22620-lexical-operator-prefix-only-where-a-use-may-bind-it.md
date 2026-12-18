@@ -1,6 +1,6 @@
 # ADR-22620: The compiler prefixes a built-in operator with `LexImportBuiltinOp` only where a `use` in scope may bind it
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-18, by tokuhirom, as proposed)
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22620](https://github.com/tokuhirom/mutsu/issues/22620)
 - **Related**:
