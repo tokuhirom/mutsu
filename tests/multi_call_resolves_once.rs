@@ -82,18 +82,22 @@ fn a_where_constrained_multi_resolves_once_per_call_in_a_loop() {
 #[test]
 fn a_subset_constrained_multi_resolves_once_per_call() {
     // The other flavour of value-dependent dispatch the resolution cache has to
-    // refuse: a subset's `where` is user code just as an inline one is.
+    // refuse: a subset's `where` is user code just as an inline one is. Since
+    // #22600 the first call records the family's keyed plan, whose stage
+    // program re-runs the subset check on every later call without a full
+    // resolution, so the count is at most one per call -- and the answer must
+    // still follow the value (`f(-1)` after `f(1)`).
     let src = "subset Pos of Int where * > 0;\n\
                multi sub f(Pos $x) { 1 }\n\
                multi sub f($x) { 2 }\n\
-               my $s = 0; for ^5 { $s += f(1) }; say $s;";
+               my $s = 0; for ^5 { $s += f(1) }; for ^5 { $s += f(-1) }; say $s;";
     let (out, err, ok) = run(src);
     assert!(ok, "run failed: {err}");
-    assert_eq!(out, "5\n");
-    assert_eq!(
-        full_resolves(&err, "f"),
-        5,
-        "five calls must resolve five times, not fifteen: {err}"
+    assert_eq!(out, "15\n");
+    let resolves = full_resolves(&err, "f");
+    assert!(
+        (1..=10).contains(&resolves),
+        "ten calls must resolve at most ten times, not thirty: {resolves} {err}"
     );
 }
 
