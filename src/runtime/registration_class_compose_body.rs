@@ -1035,11 +1035,13 @@ impl Interpreter {
             declared.extend(bound.iter().cloned());
             self.persist_role_body_lexicals_except(cx.name, &declared, &bound);
             // A parametric composition re-declares the subs only when it has
-            // value parameters for them to close over; otherwise the
-            // declaration under the role's lexical package serves.
+            // parameters for them to close over; otherwise the declaration
+            // under the role's lexical package serves. A type capture (`::T`)
+            // counts: a sub typed with `T` is checked against this
+            // composition's `T`, not against whichever composition declared
+            // the role package's copy last (#22604).
             let value_params: Vec<(String, Value)> = role_param_values
                 .iter()
-                .filter(|(name, _)| !type_capture_names.contains(*name))
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect();
             if role_lexical_package.is_none() || !value_params.is_empty() {
