@@ -7,7 +7,6 @@
 //! Unlike `.candidates`, `$path` is a file path, not a module short-name.
 
 use crate::runtime::Interpreter;
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueMap, ValueView, VersionPart};
 
 impl Interpreter {
@@ -52,7 +51,7 @@ impl Interpreter {
             Value::hash_with_data(Value::hash_arc(ValueMap::default())),
         );
         Ok(Value::array(vec![Value::make_instance(
-            Symbol::intern("Distribution::Hash"),
+            crate::sym!("Distribution::Hash"),
             attrs,
         )]))
     }

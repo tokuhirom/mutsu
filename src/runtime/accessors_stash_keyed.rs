@@ -524,7 +524,7 @@ impl Interpreter {
                 continue;
             }
             let global = crate::qualified::qualified(
-                Symbol::intern("GLOBAL"),
+                crate::sym!("GLOBAL"),
                 Symbol::intern(effective),
             );
             return Some(match self.env.get(global.as_str()) {

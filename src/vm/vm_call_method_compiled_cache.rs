@@ -183,7 +183,10 @@ impl Interpreter {
         args: &[Value],
         site: &CallSite,
     ) -> Option<Vec<crate::symbol::Symbol>> {
-        let mut keys = Vec::with_capacity(args.len());
+        // A variable argument keys its declared type behind a marker too
+        // (three symbols), and a hot call site passes variables: sized for
+        // that, so the key is built without a reallocation (#22600).
+        let mut keys = Vec::with_capacity(args.len() * 3);
         self.multi_arg_type_keys_impl(args, &mut keys, NamedArgs::Refuse, site.literal_native_args)
             .then_some(keys)
     }
@@ -219,7 +222,7 @@ impl Interpreter {
         args: &[Value],
         site: &CallSite,
     ) -> Option<Vec<crate::symbol::Symbol>> {
-        let mut keys = Vec::with_capacity(args.len() + 2);
+        let mut keys = Vec::with_capacity(args.len() * 3 + 2);
         self.multi_arg_type_keys_impl(args, &mut keys, NamedArgs::Key, site.literal_native_args)
             .then_some(keys)
     }
@@ -451,7 +454,7 @@ impl Interpreter {
                 ValueView::Capture { .. } => {
                     static CAPTURE: std::sync::OnceLock<crate::symbol::Symbol> =
                         std::sync::OnceLock::new();
-                    *CAPTURE.get_or_init(|| crate::symbol::Symbol::intern("Capture"))
+                    *CAPTURE.get_or_init(|| crate::sym!("Capture"))
                 }
                 _ => {
                     // The scalar types every numeric/string call passes are
@@ -1428,10 +1431,10 @@ mod multi_arg_type_keys_tests {
         // cache key.
         let mut i = interp();
         let int_key = i
-            .multi_arg_type_keys(&[Value::package(crate::symbol::Symbol::intern("Int"))])
+            .multi_arg_type_keys(&[Value::package(crate::sym!("Int"))])
             .unwrap();
         let str_key = i
-            .multi_arg_type_keys(&[Value::package(crate::symbol::Symbol::intern("Str"))])
+            .multi_arg_type_keys(&[Value::package(crate::sym!("Str"))])
             .unwrap();
         assert_ne!(int_key, str_key);
         assert_eq!(int_key[0].as_str(), "Int");

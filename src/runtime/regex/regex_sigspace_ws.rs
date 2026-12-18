@@ -54,7 +54,7 @@ impl Interpreter {
         if let Some(answer) = cached {
             return answer;
         }
-        let ws = Symbol::intern("ws");
+        let ws = crate::sym!("ws");
         let answer = if !self.resolve_token_patterns_static_in_pkg("ws", pkg).is_empty() {
             WsOverride::Rule
         } else if self.grammar_has_user_method_memo(pkg, ws) {

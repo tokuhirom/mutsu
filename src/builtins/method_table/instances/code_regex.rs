@@ -32,7 +32,7 @@ pub(super) fn answer(target: &Value, op: CodeOp) -> Answer {
         | CodeOp::Prec(PrecQuery::ImplementationDetail)
         | CodeOp::Onlystar => Value::FALSE,
         CodeOp::Dispatcher | CodeOp::Dispatchees | CodeOp::Soft => Value::NIL,
-        CodeOp::Package => Value::package(crate::symbol::Symbol::intern("Mu")),
+        CodeOp::Package => Value::package(crate::sym!("Mu")),
         CodeOp::Candidates => Value::array(vec![target.clone()]),
         CodeOp::Prec(PrecQuery::Prec) => Value::hash(ValueMap::default()),
         CodeOp::Prec(PrecQuery::Precedence | PrecQuery::Associative) => Value::str(String::new()),

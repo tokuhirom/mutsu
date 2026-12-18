@@ -442,8 +442,8 @@ pub(super) mod tests {
     pub(in crate::runtime) fn def() -> std::sync::Arc<FunctionDef> {
         std::sync::Arc::new(FunctionDef {
             is_cached: false,
-            package: Symbol::intern("GLOBAL"),
-            name: Symbol::intern("f"),
+            package: crate::sym!("GLOBAL"),
+            name: crate::sym!("f"),
             params: Default::default(),
             param_defs: Default::default(),
             body: Vec::new(),
@@ -477,7 +477,7 @@ pub(super) mod tests {
     fn a_write_renews_the_version() {
         let mut table = FunctionTable::default();
         let before = table.version();
-        table.map_mut().insert(Symbol::intern("GLOBAL::f"), def());
+        table.map_mut().insert(crate::sym!("GLOBAL::f"), def());
         assert_ne!(table.version(), before);
     }
 
@@ -508,7 +508,7 @@ pub(super) mod tests {
         let mut table = std::sync::Arc::new(FunctionTable::default());
         let base = table.version();
         let inner = def();
-        let key = Symbol::intern("GLOBAL::inner");
+        let key = crate::sym!("GLOBAL::inner");
 
         let snapshot = std::sync::Arc::clone(&table);
         transitions.install(&mut table, key, inner.clone());
@@ -551,7 +551,7 @@ pub(super) mod tests {
         let inner = def();
         let weak = std::sync::Arc::downgrade(&inner);
 
-        transitions.install(&mut table, Symbol::intern("GLOBAL::inner"), inner);
+        transitions.install(&mut table, crate::sym!("GLOBAL::inner"), inner);
 
         // Every other owner is gone: `inner` was moved into `install`, and
         // the only clone `table.map` held goes away with `table` itself.
@@ -576,7 +576,7 @@ pub(super) mod tests {
         let inner = def();
         let weak = std::sync::Arc::downgrade(&inner);
 
-        transitions.install(&mut table, Symbol::intern("GLOBAL::inner"), inner);
+        transitions.install(&mut table, crate::sym!("GLOBAL::inner"), inner);
         // Drop the table's own reference too, so afterwards the *only* thing
         // keeping `inner` alive is the memo's retained clone -- otherwise the
         // fillers below would just prove the table itself still holds it.
@@ -619,7 +619,7 @@ pub(super) mod tests {
 
         for _ in 0..16 {
             let snapshot = std::sync::Arc::clone(&table);
-            transitions.install(&mut table, Symbol::intern("GLOBAL::inner"), inner.clone());
+            transitions.install(&mut table, crate::sym!("GLOBAL::inner"), inner.clone());
             seen.insert(table.version());
             table = snapshot;
             seen.insert(table.version());
@@ -634,7 +634,7 @@ pub(super) mod tests {
         let mut transitions = FunctionTableTransitions::default();
         let mut table = std::sync::Arc::new(FunctionTable::default());
         let inner = def();
-        let key = Symbol::intern("GLOBAL::inner");
+        let key = crate::sym!("GLOBAL::inner");
         let mut installed = Vec::new();
         for _ in 0..3 {
             let snapshot = std::sync::Arc::clone(&table);
@@ -656,12 +656,12 @@ pub(super) mod tests {
         let memo_version = table.version();
         crate::runtime::cow_table_mut(&mut table)
             .map_mut()
-            .insert(Symbol::intern("GLOBAL::other"), def());
+            .insert(crate::sym!("GLOBAL::other"), def());
         assert_ne!(table.version(), memo_version);
         table = snapshot;
         transitions.install(&mut table, key, inner);
         assert_eq!(table.version(), memo_version);
-        assert!(!table.contains_key(&Symbol::intern("GLOBAL::other")));
+        assert!(!table.contains_key(&crate::sym!("GLOBAL::other")));
     }
 
     #[test]
@@ -669,7 +669,7 @@ pub(super) mod tests {
         let mut transitions = FunctionTableTransitions::default();
         let mut table = std::sync::Arc::new(FunctionTable::default());
         let base = table.version();
-        let (a, b) = (Symbol::intern("GLOBAL::a"), Symbol::intern("GLOBAL::b"));
+        let (a, b) = (crate::sym!("GLOBAL::a"), crate::sym!("GLOBAL::b"));
         transitions.install(&mut table, a, def());
         transitions.install(&mut table, b, def());
         assert_eq!(
@@ -683,7 +683,7 @@ pub(super) mod tests {
         // An ordinary write in between leaves no parent link to walk.
         crate::runtime::cow_table_mut(&mut table)
             .map_mut()
-            .insert(Symbol::intern("GLOBAL::c"), def());
+            .insert(crate::sym!("GLOBAL::c"), def());
         assert_eq!(
             transitions.keys_installed_since(base, table.version()),
             None
@@ -695,18 +695,18 @@ pub(super) mod tests {
         let mut table = std::sync::Arc::new(FunctionTable::default());
         std::sync::Arc::make_mut(&mut table)
             .map_mut()
-            .insert(Symbol::intern("GLOBAL::outer"), def());
+            .insert(crate::sym!("GLOBAL::outer"), def());
         let base_version = table.version();
 
         let snapshot = std::sync::Arc::clone(&table);
         std::sync::Arc::make_mut(&mut table)
             .map_mut()
-            .insert(Symbol::intern("GLOBAL::inner"), def());
+            .insert(crate::sym!("GLOBAL::inner"), def());
         assert_ne!(table.version(), base_version);
-        assert!(table.contains_key(&Symbol::intern("GLOBAL::inner")));
+        assert!(table.contains_key(&crate::sym!("GLOBAL::inner")));
 
         table = snapshot;
         assert_eq!(table.version(), base_version);
-        assert!(!table.contains_key(&Symbol::intern("GLOBAL::inner")));
+        assert!(!table.contains_key(&crate::sym!("GLOBAL::inner")));
     }
 }

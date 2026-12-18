@@ -53,7 +53,7 @@ impl Interpreter {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("batch".to_string(), Value::int(batch));
         attrs.insert("degree".to_string(), Value::int(degree));
-        Value::make_instance(crate::symbol::Symbol::intern("HyperConfiguration"), attrs)
+        Value::make_instance(crate::sym!("HyperConfiguration"), attrs)
     }
 
 

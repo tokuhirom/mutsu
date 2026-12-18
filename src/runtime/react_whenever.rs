@@ -1,6 +1,5 @@
 use super::*;
 use crate::runtime::native_methods::supply_channel::SupplyReceiver;
-use crate::symbol::Symbol;
 
 /// A subscription registered by a `whenever` block inside a `react` block.
 pub(crate) struct ReactSubscription {
@@ -639,7 +638,7 @@ pub(crate) fn value_array_items(value: &Value) -> Option<Vec<Value>> {
 fn new_whenever_tap(whenever_id: u64) -> Value {
     let mut attributes = HashMap::new();
     attributes.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
-    Value::make_instance(Symbol::intern("Tap"), attributes)
+    Value::make_instance(crate::sym!("Tap"), attributes)
 }
 
 fn stamp_whenever_tap(tap: Value, whenever_id: u64) -> Value {

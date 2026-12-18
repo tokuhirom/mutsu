@@ -38,8 +38,8 @@ fn dummy_method_def() -> MethodDef {
 #[test]
 fn set_user_methods_adds_replaces_and_drops_empty_rows() {
     let mut registry = Registry::default();
-    let owner = Symbol::intern("Foo");
-    let name = Symbol::intern("bar");
+    let owner = crate::sym!("Foo");
+    let name = crate::sym!("bar");
     registry.set_user_methods(owner, name, vec![dummy_method_def()]);
     assert_eq!(registry.owner_method_names("Foo"), vec![name]);
 
@@ -63,8 +63,8 @@ fn set_user_methods_adds_replaces_and_drops_empty_rows() {
 #[test]
 fn push_user_method_appends_a_multi_candidate() {
     let mut registry = Registry::default();
-    let owner = Symbol::intern("Foo");
-    let name = Symbol::intern("bar");
+    let owner = crate::sym!("Foo");
+    let name = crate::sym!("bar");
     registry.push_user_method(owner, name, dummy_method_def());
     registry.push_user_method(owner, name, dummy_method_def());
     assert_eq!(
@@ -79,8 +79,8 @@ fn push_user_method_appends_a_multi_candidate() {
 #[test]
 fn retain_user_methods_drops_the_row_once_the_last_candidate_is_filtered_out() {
     let mut registry = Registry::default();
-    let owner = Symbol::intern("Foo");
-    let name = Symbol::intern("bar");
+    let owner = crate::sym!("Foo");
+    let name = crate::sym!("bar");
     registry.set_user_methods(owner, name, vec![dummy_method_def()]);
     registry.retain_user_methods(owner, name, |_| false);
     assert!(registry.owner_method_names("Foo").is_empty());
@@ -94,8 +94,8 @@ fn retain_user_methods_drops_the_row_once_the_last_candidate_is_filtered_out() {
 #[test]
 fn remove_user_methods_is_set_user_methods_with_an_empty_vec() {
     let mut registry = Registry::default();
-    let owner = Symbol::intern("Foo");
-    let name = Symbol::intern("bar");
+    let owner = crate::sym!("Foo");
+    let name = crate::sym!("bar");
     registry.set_user_methods(owner, name, vec![dummy_method_def()]);
     registry.remove_user_methods(owner, name);
     assert!(registry.owner_method_names("Foo").is_empty());
@@ -104,8 +104,8 @@ fn remove_user_methods_is_set_user_methods_with_an_empty_vec() {
 #[test]
 fn clear_user_methods_for_owner_wipes_user_rows() {
     let mut registry = Registry::default();
-    let owner = Symbol::intern("Str");
-    let name = Symbol::intern("chars");
+    let owner = crate::sym!("Str");
+    let name = crate::sym!("chars");
     registry.set_user_methods(owner, name, vec![dummy_method_def()]);
     registry.clear_user_methods_for_owner(owner);
     assert!(registry.owner_method_names("Str").is_empty());
@@ -119,9 +119,9 @@ fn clear_user_methods_for_owner_wipes_user_rows() {
 #[test]
 fn rename_method_owner_moves_every_row() {
     let mut registry = Registry::default();
-    let old = Symbol::intern("OldName");
-    let new = Symbol::intern("NewName");
-    let name = Symbol::intern("greet");
+    let old = crate::sym!("OldName");
+    let new = crate::sym!("NewName");
+    let name = crate::sym!("greet");
     registry.set_user_methods(old, name, vec![dummy_method_def()]);
     registry.rename_method_owner(old, new);
     assert!(registry.owner_method_names("OldName").is_empty());
@@ -131,8 +131,8 @@ fn rename_method_owner_moves_every_row() {
 #[test]
 fn map_user_methods_in_place_mutates_every_candidate_without_touching_the_index() {
     let mut registry = Registry::default();
-    let owner = Symbol::intern("Foo");
-    let name = Symbol::intern("bar");
+    let owner = crate::sym!("Foo");
+    let name = crate::sym!("bar");
     registry.set_user_methods(owner, name, vec![dummy_method_def()]);
     registry.map_user_methods_in_place(owner, |def| def.is_rw = true);
     assert!(registry.method_entries[&MethodEntryKey { owner, name }].user_candidates[0].is_rw);
@@ -142,9 +142,9 @@ fn map_user_methods_in_place_mutates_every_candidate_without_touching_the_index(
 #[test]
 fn user_method_rows_round_trip_through_restore() {
     let mut registry = Registry::default();
-    let owner = Symbol::intern("Foo");
-    let a = Symbol::intern("a");
-    let b = Symbol::intern("b");
+    let owner = crate::sym!("Foo");
+    let a = crate::sym!("a");
+    let b = crate::sym!("b");
     registry.set_user_methods(owner, a, vec![dummy_method_def()]);
     registry.set_user_methods(owner, b, vec![dummy_method_def(), dummy_method_def()]);
     let rows = registry.user_method_rows_for_owner(owner);
@@ -168,7 +168,7 @@ fn user_method_rows_round_trip_through_restore() {
 #[test]
 fn sync_accessor_entries_derives_from_attributes_and_clears_stale_rows() {
     let mut registry = Registry::default();
-    let owner = Symbol::intern("Point");
+    let owner = crate::sym!("Point");
     let mut class = ClassDef::default();
     class.attributes.push(ClassAttributeDef {
         name: "x".to_string(),
@@ -193,7 +193,7 @@ fn sync_accessor_entries_derives_from_attributes_and_clears_stale_rows() {
     assert_eq!(
         registry.method_entries[&MethodEntryKey {
             owner,
-            name: Symbol::intern("x"),
+            name: crate::sym!("x"),
         }]
             .accessor,
         Some(true)
@@ -208,6 +208,6 @@ fn sync_accessor_entries_derives_from_attributes_and_clears_stale_rows() {
     registry.sync_accessor_entries(owner);
     assert!(!registry.method_entries.contains_key(&MethodEntryKey {
         owner,
-        name: Symbol::intern("x"),
+        name: crate::sym!("x"),
     }));
 }

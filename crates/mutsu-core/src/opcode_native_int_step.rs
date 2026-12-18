@@ -144,8 +144,7 @@ mod tests {
         assert!(!chunk_with(native_fresh(), "*p", false).native_int_step_slot(0));
         // A `state` slot.
         let mut code = chunk_with(native_fresh(), "p", false);
-        code.state_locals
-            .push((0, crate::symbol::Symbol::intern("__state_p")));
+        code.state_locals.push((0, crate::sym!("__state_p")));
         assert!(!code.native_int_step_slot(0));
         // Out of range.
         assert!(!chunk_with(native_fresh(), "p", false).native_int_step_slot(1));

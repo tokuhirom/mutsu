@@ -422,7 +422,7 @@ fn left_calls_of_atom(
         }
         RegexAtom::WsRule => {
             // `<.ws>` dispatches to whatever `ws` the grammar resolves to.
-            out.calls.push((pkg, Symbol::intern("ws")));
+            out.calls.push((pkg, crate::sym!("ws")));
             Some(true)
         }
         RegexAtom::Named(name) => {

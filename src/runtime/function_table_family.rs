@@ -90,7 +90,7 @@ mod tests {
     fn qualified_family_matches_a_scan() {
         // An interned but unregistered name, and a longer name sharing the
         // family's text as a prefix, are both excluded.
-        Symbol::intern("FamT1::f/9");
+        crate::symbol::Symbol::intern("FamT1::f/9");
         let t = table(&["FamT1::f", "FamT1::f/1", "FamT1::f/2:Int", "FamT1::ff/1", "FamT1::g/1"]);
         assert_eq!(
             sorted(t.family_keys("FamT1::f")),

@@ -169,7 +169,7 @@ pub(crate) fn vm_collection_method(
     // type and leaves every other method to the ordinary dispatch.
     if target.is_iteration_buffer_view() {
         return match method {
-            "WHAT" => Some(Ok(Value::package(Symbol::intern("IterationBuffer")))),
+            "WHAT" => Some(Ok(Value::package(crate::sym!("IterationBuffer")))),
             "^name" => Some(Ok(Value::str_from("IterationBuffer"))),
             "REPR" => Some(Ok(Value::str_from("VMArray"))),
             // `IterationBuffer` derives from `Any` alone, not from the
@@ -187,7 +187,7 @@ pub(crate) fn vm_collection_method(
         "WHAT" => Ok(Value::package(Symbol::intern(name))),
         "^name" => Ok(Value::str_from(name)),
         "REPR" => Ok(Value::str_from(boot_repr(name))),
-        "HOW" => Ok(Value::package(Symbol::intern("KnowHOW"))),
+        "HOW" => Ok(Value::package(crate::sym!("KnowHOW"))),
         "VAR" => Ok(target.clone()),
         // `.WHERE` is a pseudo-method every object answers, a raw collection
         // too (`nqp::objectid` lowers to it): its node's identity, the same

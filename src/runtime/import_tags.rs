@@ -19,7 +19,7 @@ pub(crate) fn no_such_import_tag(module: &str, tag: &str) -> RuntimeError {
     attrs.insert("message".to_string(), Value::str(message.clone()));
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(Value::make_instance(
-        crate::symbol::Symbol::intern("X::Import::NoSuchTag"),
+        crate::sym!("X::Import::NoSuchTag"),
         attrs,
     )));
     err

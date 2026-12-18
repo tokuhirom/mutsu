@@ -218,7 +218,7 @@ impl crate::runtime::type_state::TypeState {
             return Value::TRUE;
         }
         // No initializer: the type object `Mu` (rakudo).
-        Value::package(Symbol::intern("Mu"))
+        Value::package(crate::sym!("Mu"))
     }
 
     /// `Attribute.get_value($obj)`: the attribute's value in `$obj`.

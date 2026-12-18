@@ -253,7 +253,7 @@ impl Interpreter {
         })];
         Value::make_sub(
             Symbol::intern(&self.current_package()),
-            Symbol::intern("<whatevercode-x>"),
+            crate::sym!("<whatevercode-x>"),
             vec![param],
             Vec::new(),
             body,

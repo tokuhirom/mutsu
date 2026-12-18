@@ -20,7 +20,6 @@
 //! `&tap` (`supply_tappable`) takes it with `__mutsu_supply_tapped`.
 
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::AttrMap;
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -145,7 +144,7 @@ impl Interpreter {
         let id = NEXT_PENDING_TAP.fetch_add(1, Ordering::Relaxed);
         let mut handle_attrs = std::collections::HashMap::new();
         handle_attrs.insert(PENDING_TAP_ID.to_string(), Value::int(id as i64));
-        let handle = Value::make_instance(Symbol::intern("Tap"), handle_attrs);
+        let handle = Value::make_instance(crate::sym!("Tap"), handle_attrs);
         let hooked = self.call_supply_callback(hook, vec![handle.clone()]);
         let closed = take_pending_tap_close(id);
         hooked?;

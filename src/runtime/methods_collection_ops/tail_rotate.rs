@@ -20,7 +20,7 @@ impl Interpreter {
                 "message".to_string(),
                 Value::str_from("Cannot .tail a lazy list"),
             );
-            let exception = Value::make_instance(Symbol::intern("X::Cannot::Lazy"), attrs);
+            let exception = Value::make_instance(crate::sym!("X::Cannot::Lazy"), attrs);
             let mut err = RuntimeError::new("X::Cannot::Lazy");
             err.exception = Some(Box::new(exception));
             return Err(err);

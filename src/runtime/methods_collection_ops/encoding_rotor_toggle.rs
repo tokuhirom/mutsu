@@ -33,7 +33,7 @@ impl Interpreter {
                 let mut ex_attrs = HashMap::new();
                 ex_attrs.insert("name".to_string(), Value::str(conflicting_name.clone()));
                 let ex = Value::make_instance(
-                    Symbol::intern("X::Encoding::AlreadyRegistered"),
+                    crate::sym!("X::Encoding::AlreadyRegistered"),
                     ex_attrs,
                 );
                 let mut err = RuntimeError::new(format!(
@@ -276,7 +276,7 @@ impl Interpreter {
                             "Rotoring gap is too large and causes an index below zero".to_string(),
                         ),
                     );
-                    let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
+                    let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
                     let mut err =
                         RuntimeError::new("X::OutOfRange: Rotoring gap is too large".to_string());
                     err.exception = Some(Box::new(ex));
@@ -421,7 +421,7 @@ fn rotor_count_out_of_range(count: i64) -> RuntimeError {
     attrs.insert("got".to_string(), Value::int(count));
     attrs.insert("range".to_string(), Value::str("1..^Inf".to_string()));
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
+    let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
     let mut err = RuntimeError::new(format!("X::OutOfRange: {msg}"));
     err.exception = Some(Box::new(ex));
     err
@@ -461,14 +461,14 @@ impl crate::runtime::io_state::IoState {
                 .collect();
             attrs.insert("alternative-names".to_string(), Value::array(alt_names));
             Ok(Value::make_instance(
-                Symbol::intern("Encoding::Builtin"),
+                crate::sym!("Encoding::Builtin"),
                 attrs,
             ))
         } else {
             // Throw X::Encoding::Unknown
             let mut ex_attrs = HashMap::new();
             ex_attrs.insert("name".to_string(), Value::str(name.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Encoding::Unknown"), ex_attrs);
+            let ex = Value::make_instance(crate::sym!("X::Encoding::Unknown"), ex_attrs);
             let mut err = RuntimeError::new(format!("Unknown encoding '{}'", name));
             err.exception = Some(Box::new(ex));
             Err(err)

@@ -77,7 +77,7 @@ impl Interpreter {
         if let Some(data) = data {
             args.push(Value::pair("data".to_string(), data));
         }
-        self.try_native_array_construct(Symbol::intern("Array"), "Array", type_args, &args)
+        self.try_native_array_construct(crate::sym!("Array"), "Array", type_args, &args)
     }
 
     /// Tags an array (a jagged array or one of its rows) with the element

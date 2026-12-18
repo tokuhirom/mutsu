@@ -443,7 +443,7 @@ impl Interpreter {
         // `$_` is a declared lexical of every scope, `Any` until something
         // topicalizes it, so a lexical stash always answers it.
         if entries.get("$_").is_none_or(Value::is_nil) {
-            entries.insert("$_".to_string(), Value::package(Symbol::intern("Any")));
+            entries.insert("$_".to_string(), Value::package(crate::sym!("Any")));
         }
         self.pseudo_stash_hash_without_topic(entries)
     }

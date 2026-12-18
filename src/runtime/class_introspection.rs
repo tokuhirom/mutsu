@@ -609,7 +609,7 @@ pub(super) fn hardcoded_native_method(class_name: &str, method_name: &str) -> bo
 // Cost: two hash lookups.
 pub(super) fn io_path_method_takes_arguments(method: &str) -> bool {
     let method = Symbol::intern(method);
-    let owner = Symbol::intern("IO::Path");
+    let owner = crate::sym!("IO::Path");
     (1..=2).any(|arity| crate::builtins::method_table::owner_row(owner, method, arity).is_some())
 }
 

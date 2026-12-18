@@ -93,6 +93,34 @@ impl Interpreter {
         stmts: &[Stmt],
         imports_unseen: bool,
     ) -> Result<(), RuntimeError> {
+        // A pure-expression unit has no declaration, variable or type name
+        // for the other checks to judge: only its calls are checked. Debug
+        // builds run every check too and assert they agree.
+        if crate::runtime::eval_pure_unit::is_pure_expression_unit(stmts) {
+            let calls = self.check_eval_calls(stmts, imports_unseen);
+            debug_assert_eq!(
+                calls.is_ok(),
+                self.check_eval_all(stmts, imports_unseen).is_ok(),
+                "a pure-expression EVAL unit's call checks disagree with the full checks"
+            );
+            return calls;
+        }
+        self.check_eval_all(stmts, imports_unseen)
+    }
+
+    /// The checks of [`Self::validate_eval_source_with`] that judge calls,
+    /// the only ones a pure-expression unit can fail.
+    fn check_eval_calls(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
+        if !imports_unseen {
+            self.check_eval_undeclared_names(stmts)?;
+            self.check_eval_undeclared_routines(stmts)?;
+            self.check_eval_terms_in_source_order(stmts)?;
+        }
+        self.check_eval_param_type_constraints(stmts)
+    }
+
+    /// Every CHECK-time check of [`Self::validate_eval_source_with`], in order.
+    fn check_eval_all(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
         self.check_eval_mainline_placeholders(stmts)?;
         self.check_eval_class_redeclarations(stmts)?;
         self.check_eval_undeclared_trusts(stmts)?;
@@ -565,10 +593,16 @@ impl Interpreter {
         // A unit with a BEGIN prologue keeps its per-run capture bucket
         // (`eval_unit_capture_key`): the declaring frame's reads of the bucket
         // name the running unit's key (`eval_unit_declaring_key`, #16476).
-        crate::runtime::begin_prologue::lift_package_var_traits(&mut stmts);
-        crate::runtime::begin_prologue::lift_unit_var_traits(&mut stmts);
-        crate::runtime::begin_prologue::split_package_bodies(&mut stmts);
-        let prologue_len = crate::runtime::phasers::reorder_phasers_for_eval(&mut stmts);
+        // A pure-expression unit declares nothing these passes move.
+        let pure = crate::runtime::eval_pure_unit::is_pure_expression_unit(&stmts);
+        let prologue_len = if pure {
+            0
+        } else {
+            crate::runtime::begin_prologue::lift_package_var_traits(&mut stmts);
+            crate::runtime::begin_prologue::lift_unit_var_traits(&mut stmts);
+            crate::runtime::begin_prologue::split_package_bodies(&mut stmts);
+            crate::runtime::phasers::reorder_phasers_for_eval(&mut stmts)
+        };
         // Everything before this marker is the unit's BEGIN-time prologue: a
         // closure compiled after it treats a binding the prologue only declared
         // (`my &f := ...`) as a forward reference (#16351).
@@ -614,14 +648,19 @@ impl Interpreter {
         // "Variable '$a' is not declared". (Mirrors the identical `keys()`
         // -> `visible_keys_where` fix already made for the `&`-code-var
         // shadow snapshot in `eval_eval_string`.)
-        let eval_pre_lexicals: HashSet<crate::symbol::Symbol> = self
-            .env
-            .visible_keys_where(|s| {
-                crate::env::is_plain_user_lexical(s) && !s.starts_with('&')
-            })
-            .iter()
-            .map(|s| crate::symbol::Symbol::intern(s))
-            .collect();
+        //
+        // A pure-expression unit declares no lexical, so it skips the
+        // snapshot (debug builds still take it and assert nothing leaked).
+        let eval_pre_lexicals: Option<HashSet<crate::symbol::Symbol>> =
+            (!pure || cfg!(debug_assertions)).then(|| {
+                self.env
+                    .visible_keys_where(|s| {
+                        crate::env::is_plain_user_lexical(s) && !s.starts_with('&')
+                    })
+                    .iter()
+                    .map(|s| crate::symbol::Symbol::intern(s))
+                    .collect()
+            });
         // Removing only the *new* keys is not enough: a `my` whose name the
         // caller already uses SHADOWS it, and the shared env has one entry
         // per name, so the declaration overwrites the caller's value in
@@ -791,18 +830,25 @@ impl Interpreter {
         // never a free variable, so it is still dropped here (and a `my`
         // that shadows a caller name is separately restored by
         // `eval_shadowed` below).
-        let leaked: Vec<crate::symbol::Symbol> = self
-            .env
-            .keys()
-            .filter(|k| {
-                !eval_pre_lexicals.contains(k)
-                    && !snippet_free_var_writes.contains(k)
-                    && k.with_str(|s| {
-                        crate::env::is_plain_user_lexical(s) && !s.starts_with('&')
+        let leaked: Vec<crate::symbol::Symbol> = eval_pre_lexicals
+            .map(|pre| {
+                self.env
+                    .keys()
+                    .filter(|k| {
+                        !pre.contains(k)
+                            && !snippet_free_var_writes.contains(k)
+                            && k.with_str(|s| {
+                                crate::env::is_plain_user_lexical(s) && !s.starts_with('&')
+                            })
                     })
+                    .copied()
+                    .collect()
             })
-            .copied()
-            .collect();
+            .unwrap_or_default();
+        debug_assert!(
+            !pure || leaked.is_empty(),
+            "a pure-expression EVAL unit leaked lexicals {leaked:?}"
+        );
         for key in leaked {
             self.env.remove_sym(key);
         }

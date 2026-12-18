@@ -699,22 +699,22 @@ impl Interpreter {
             Value::FALSE
         } else if name == "Order::Less" {
             Value::enum_parts(
-                Symbol::intern("Order"),
-                Symbol::intern("Less"),
+                crate::sym!("Order"),
+                crate::sym!("Less"),
                 EnumValue::Int(-1),
                 0,
             )
         } else if name == "Order::Same" {
             Value::enum_parts(
-                Symbol::intern("Order"),
-                Symbol::intern("Same"),
+                crate::sym!("Order"),
+                crate::sym!("Same"),
                 EnumValue::Int(0),
                 1,
             )
         } else if name == "Order::More" {
             Value::enum_parts(
-                Symbol::intern("Order"),
-                Symbol::intern("More"),
+                crate::sym!("Order"),
+                crate::sym!("More"),
                 EnumValue::Int(1),
                 2,
             )
@@ -723,7 +723,7 @@ impl Interpreter {
             || name.starts_with("postfix:<"))
             && name.ends_with('>')
         {
-            Value::routine_parts(Symbol::intern("GLOBAL"), Symbol::intern(name), false)
+            Value::routine_parts(crate::sym!("GLOBAL"), Symbol::intern(name), false)
         } else if !matches!(name, "Inf" | "NaN")
             && !crate::vm::vm_value_helpers::is_pseudo_package_bare(name)
             && let Some(value) = self.active_sigilless_bareword(name_sym)
@@ -770,7 +770,7 @@ impl Interpreter {
             Value::slip_arc(std::sync::Arc::new(vec![]))
         } else if name == "GLOBALish" {
             // GLOBALish is the per-compunit alias for the GLOBAL package.
-            Value::package(Symbol::intern("GLOBAL"))
+            Value::package(crate::sym!("GLOBAL"))
         } else if crate::vm::vm_value_helpers::is_pseudo_package_bare(name) {
             // Pseudo-package names (MY, CORE, OUTER, CALLER, etc.) resolve to
             // Package values so that .WHO/.WHAT etc. work correctly.
@@ -1375,7 +1375,7 @@ impl Interpreter {
                 Value::str("'self' used where no object is available".to_string()),
             );
             err.exception = Some(Box::new(Value::make_instance(
-                Symbol::intern("X::Syntax::Self::WithoutObject"),
+                crate::sym!("X::Syntax::Self::WithoutObject"),
                 attrs,
             )));
             return Err(err);

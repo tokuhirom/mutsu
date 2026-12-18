@@ -80,7 +80,7 @@ fn repository_distribution_with_files(meta: ValueMap, files: Option<ValueMap>) -
         );
     }
     Value::make_instance_without_destroy(
-        crate::symbol::Symbol::intern("CompUnit::Repository::Distribution"),
+        crate::sym!("CompUnit::Repository::Distribution"),
         attrs,
     )
 }

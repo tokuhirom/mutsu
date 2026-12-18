@@ -123,7 +123,5 @@ pub(super) fn returns(target: &Value, _args: &[Value]) -> Option<Result<Value, R
         .as_map()
         .get("returns")
         .cloned()
-        .unwrap_or_else(|| {
-            Value::package(crate::symbol::Symbol::intern("Mu"))
-        })))
+        .unwrap_or_else(|| Value::package(crate::sym!("Mu")))))
 }

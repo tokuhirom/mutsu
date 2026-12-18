@@ -174,10 +174,22 @@ impl Interpreter {
         }
         // One lookup of the text serves both the qualification flag and the
         // binding key below.
-        let head = crate::qualified::known_symbol(name);
-        if crate::qualified::is_qualified(head)
-            || crate::builtin_types::catalog::builtin_type_info(name).is_some()
-        {
+        self.bound_lexical_type_storage_sym(crate::qualified::known_symbol(name))
+    }
+
+    /// [`Self::bound_lexical_type_storage`] for a caller that already holds
+    /// the spelling's symbol `head`.
+    // Cost: O(1) when no lexical type of the spelling was ever declared (one
+    // flag load); else as `bound_lexical_type_storage`.
+    pub(crate) fn bound_lexical_type_storage_sym(&self, head: Symbol) -> Option<Symbol> {
+        // No `name\0...` storage key was ever interned: no lexical type of
+        // this spelling exists anywhere, so the walk below could only miss
+        // (or find an ordinary package's own binding, which answers `None`).
+        if !crate::symbol::may_have_lexical_storage(head) || crate::qualified::is_qualified(head) {
+            return None;
+        }
+        let name = head.as_str();
+        if name.is_empty() || crate::builtin_types::catalog::builtin_type_info(name).is_some() {
             return None;
         }
         let env = self.env();

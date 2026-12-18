@@ -583,7 +583,7 @@ impl Interpreter {
                 .locals_sym
                 .get(slot as usize)
                 .copied()
-                .unwrap_or_else(|| Symbol::intern(""));
+                .unwrap_or_else(|| crate::sym!(""));
             args.push(Value::varref_slotted(sym, value, None, Some(slot)));
         }
         args

@@ -357,12 +357,12 @@ impl Interpreter {
         let msg = format!("Cannot find {goal} near position {pos}");
         let mut ex_attrs = HashMap::new();
         ex_attrs.insert("message".to_string(), Value::str(msg));
-        let exception = Value::make_instance(Symbol::intern("X::AdHoc"), ex_attrs);
+        let exception = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
 
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         failure_attrs.insert("handled".to_string(), Value::TRUE);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 
     pub(crate) fn dispatch_package_parse(
@@ -769,7 +769,7 @@ impl Interpreter {
                     }
                     self.env.insert("/".to_string(), Value::NIL);
                     if is_full_parse {
-                        return Ok(self.parse_failure_for_pattern(text, start_source.as_deref()));
+                        return Ok(self.parse_failure_for_pattern(package_name, text, start_source.as_deref()));
                     }
                     return Ok(self.make_failed_match_value(
                         text,
@@ -785,7 +785,7 @@ impl Interpreter {
                 {
                     self.env.insert("/".to_string(), Value::NIL);
                     if is_full_parse {
-                        return Ok(self.parse_failure_for_pattern(text, None));
+                        return Ok(self.parse_failure_for_pattern(package_name, text, None));
                     }
                     return Ok(self.make_failed_match_value(
                         text,
@@ -893,6 +893,7 @@ impl Interpreter {
                 self.env.insert("/".to_string(), Value::NIL);
                 if is_full_parse {
                     return Ok(self.parse_failure_for_pattern_from(
+                        package_name,
                         text,
                         failure_pattern.as_deref(),
                         partial_end,
@@ -936,7 +937,7 @@ impl Interpreter {
             {
                 self.env.insert("/".to_string(), Value::NIL);
                 if is_full_parse {
-                    return Ok(self.parse_failure_for_pattern(text, failure_pattern.as_deref()));
+                    return Ok(self.parse_failure_for_pattern(package_name, text, failure_pattern.as_deref()));
                 }
                 return Ok(self.make_failed_match_value(
                         text,
@@ -1081,16 +1082,7 @@ impl Interpreter {
         // globally-current language version: the latter is a mutable thread-local
         // that gets reset to the default whenever the parser re-enters (e.g. while
         // compiling a regex during the parse), so reading it here is unreliable.
-        let grammar_is_6e = match self
-            .types
-            .type_metadata
-            .get(package_name)
-            .and_then(|meta| meta.get("language-revision"))
-            .map(Value::view)
-        {
-            Some(ValueView::Str(rev)) => rev.as_str() >= "e",
-            _ => crate::parser::current_language_version().starts_with("6.e"),
-        };
+        let grammar_is_6e = self.grammar_parse_returns_failure(package_name);
         if is_full_parse
             && !grammar_is_6e
             && let Ok(v) = &result
@@ -1123,8 +1115,34 @@ impl Interpreter {
         Ok(())
     }
 
-    pub(super) fn parse_failure_for_pattern(&mut self, text: &str, pattern: Option<&str>) -> Value {
-        self.parse_failure_for_pattern_from(text, pattern, 0)
+    /// Whether a failed full `.parse` of `package_name` hands its `Failure`
+    /// back (6.e and later) rather than `Nil` (6.c/6.d). The decision is keyed
+    /// on the grammar's *declaration* revision (captured as type metadata),
+    /// not the globally-current language version: the latter is a mutable
+    /// thread-local that gets reset to the default whenever the parser
+    /// re-enters (e.g. while compiling a regex during the parse), so reading
+    /// it mid-parse is unreliable.
+    // Cost: O(1).
+    pub(super) fn grammar_parse_returns_failure(&self, package_name: &str) -> bool {
+        match self
+            .types
+            .type_metadata
+            .get(package_name)
+            .and_then(|meta| meta.get("language-revision"))
+            .map(Value::view)
+        {
+            Some(ValueView::Str(rev)) => rev.as_str() >= "e",
+            _ => crate::parser::current_language_version().starts_with("6.e"),
+        }
+    }
+
+    pub(super) fn parse_failure_for_pattern(
+        &mut self,
+        package_name: &str,
+        text: &str,
+        pattern: Option<&str>,
+    ) -> Value {
+        self.parse_failure_for_pattern_from(package_name, text, pattern, 0)
     }
 
     /// [`Self::parse_failure_for_pattern`] when the live match already reached
@@ -1133,12 +1151,19 @@ impl Interpreter {
     /// live answer is its floor.
     fn parse_failure_for_pattern_from(
         &mut self,
+        package_name: &str,
         text: &str,
         pattern: Option<&str>,
         known_end: usize,
     ) -> Value {
         if let Some(goal) = pattern.and_then(extract_tilde_goal_from_source) {
             return self.make_goal_failure_value(&goal, text.chars().count());
+        }
+        // A 6.c/6.d grammar's failed `.parse` returns `Nil`: the Failure built
+        // here is dropped unseen, so the diagnostic probe (a second full
+        // match of the start rule) would be wasted (#22602).
+        if !self.grammar_parse_returns_failure(package_name) {
+            return self.make_parse_failure_value(text, known_end);
         }
         let best_end = pattern
             .map(|pat| self.longest_complete_prefix_end(pat, text))
@@ -1254,14 +1279,14 @@ impl Interpreter {
         ex_attrs.insert("pre".to_string(), Value::str(pre));
         ex_attrs.insert("post".to_string(), Value::str(post));
         ex_attrs.insert("highexpect".to_string(), Value::array(Vec::new()));
-        let exception = Value::make_instance(Symbol::intern("X::Syntax::Confused"), ex_attrs);
+        let exception = Value::make_instance(crate::sym!("X::Syntax::Confused"), ex_attrs);
 
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         // TODO: Grammar.parse/subparse should return a failed Match, not a Failure.
         // Mark as handled so that stringifying doesn't throw prematurely.
         failure_attrs.insert("handled".to_string(), Value::TRUE);
-        Value::make_instance(Symbol::intern("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
 }
 

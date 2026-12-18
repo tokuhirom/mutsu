@@ -51,7 +51,7 @@ impl Interpreter {
                 name: name.trim_start_matches('$').to_string(),
                 anonymous: false,
                 expr: Expr::Call {
-                    name: Symbol::intern("__mutsu_outer_var"),
+                    name: crate::sym!("__mutsu_outer_var"),
                     args: vec![
                         Expr::Literal(crate::ast::Literal::str(file.resolve().to_string())),
                         Expr::Literal(crate::ast::Literal::int(i64::from(*from))),

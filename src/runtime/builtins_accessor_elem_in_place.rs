@@ -108,3 +108,159 @@ impl Interpreter {
         }
     }
 }
+
+impl Interpreter {
+    /// `$obj.attr<k> = v` for the common shape, before the general
+    /// `__mutsu_index_assign_method_lvalue` path: an instance's plain
+    /// generated accessor of a Str-keyed `%` attribute, a Str key, a plain
+    /// item value, no method arguments and no bind. The element type checks
+    /// the general path makes (the attribute's declared element type and the
+    /// container's own metadata) are made here, and the value is stored into
+    /// the attribute's own Hash in place. Every other shape -- and a value
+    /// that fails a check, whose error the general path reports -- answers
+    /// `None`, leaving `args` untouched for the general path.
+    // Cost: O(1) expected: one accessor-plan memo lookup, one constraint memo
+    // lookup, at most two type checks and one hash insert.
+    pub(crate) fn try_accessor_hash_elem_store_lane(
+        &mut self,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let Some(crate::lvalue_call_values::ValueLvalueCall::IndexAssignMethod(call)) =
+            crate::lvalue_call_values::classify_values(crate::lvalue_call::INDEX_ASSIGN_METHOD, args)
+        else {
+            return None;
+        };
+        let index = &call.index.unwrap_varref().deref_container();
+        if call.method_args.is_some() || !matches!(index.view(), ValueView::Str(_)) {
+            return None;
+        }
+        // The arguments may still be as the call site pushed them: a
+        // variable's `VarRef` or its scalar cell.
+        let value = &call.value.unwrap_varref().deref_container();
+        if !matches!(
+            value.view(),
+            ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Num(_)
+                | ValueView::Str(_)
+                | ValueView::Bool(_)
+                | ValueView::Rat(..)
+                | ValueView::FatRat(..)
+                | ValueView::BigRat(..)
+                | ValueView::Complex(..)
+                | ValueView::Enum { .. }
+                | ValueView::Instance { .. }
+                | ValueView::Version { .. }
+        ) {
+            return None;
+        }
+        let target = &call.invocant.unwrap_varref().deref_container();
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return None;
+        };
+        let ValueView::Str(method) = call.method.unwrap_varref().view() else {
+            return None;
+        };
+        let method_sym = crate::symbol::Symbol::intern(&method);
+        let elem_tc = self.accessor_hash_elements_constraint(class_name, method_sym)?;
+        // As the general path: the invocant's attribute cell is the one
+        // address every thread storing through this object agrees on.
+        let attrs_addr = crate::gc::Gc::as_ptr(&attributes) as usize;
+        let _guard = crate::value::container_lock::ContainerStructGuard::acquire(attrs_addr);
+        let current = match self.try_plain_accessor_value(target, method_sym)? {
+            Ok(current) => current,
+            Err(e) => return Some(Err(e)),
+        };
+        if current.is_proxy_value() || current.is_immutable_map() {
+            return None;
+        }
+        let ValueView::Hash(hash) = current.view() else {
+            return None;
+        };
+        if hash.key_type.is_some() {
+            return None;
+        }
+        let key = index.to_string_value();
+        // A Proxy element mediates its own store, and a read-only key refuses
+        // it: the general path's. A bound (`:=`) element's cell takes the
+        // value through `hash_insert_through`, as on the general path.
+        if let Some(existing) = Self::existing_element_container(&current, index, false)
+            && existing.is_proxy_value()
+        {
+            return None;
+        }
+        if Self::check_assign_key_writable(&hash, &key).is_err() {
+            return None;
+        }
+        if let Some(tc) = elem_tc.as_deref()
+            && !matches!(tc, "Mu" | "Any")
+            && !matches!(self.type_matches_value_checked(tc, value), Ok(true))
+        {
+            return None;
+        }
+        if let Some(info) = self.types.container_type_metadata(&current) {
+            let constraint = info.value_type.as_str();
+            if !constraint.is_empty()
+                && !matches!(constraint, "Mu" | "Any")
+                && elem_tc.as_deref() != Some(constraint)
+                && !self.type_matches_value(constraint, value)
+            {
+                return None;
+            }
+        }
+        match self.store_accessor_element_in_place(target, &method, &current, index, value) {
+            Ok(true) => Some(Ok(value.clone())),
+            Ok(false) => None,
+            Err(e) => Some(Err(e)),
+        }
+    }
+
+    /// The element type constraint of `class`'s public `%`-sigiled attribute
+    /// behind the accessor `method`: `Some(None)` when the elements are
+    /// untyped (or the attribute is a `$` one, whose type constrains the
+    /// attribute itself), `Some(Some(t))` for a typed one, `None` when no
+    /// plain public attribute answers or it is an object hash.
+    // Cost: O(1) expected after the first call per (class, accessor) and
+    // registry generation; O(m) to resolve, m = the class's MRO.
+    fn accessor_hash_elements_constraint(
+        &mut self,
+        class: crate::symbol::Symbol,
+        method: crate::symbol::Symbol,
+    ) -> Option<Option<String>> {
+        let generation = self.types.registry_write_generation();
+        let aliases = self.types.package_type_aliases.len();
+        if let Some((g, a, answer)) = self.caches.accessor_elem_constraint.get(&(class, method))
+            && *g == generation
+            && *a == aliases
+        {
+            return answer.clone();
+        }
+        let answer = match self.types.find_public_class_attribute(class.as_str(), method.as_str()) {
+            Some(attr) if attr.sigil == '%' => {
+                match self.get_attr_type_constraint(class.as_str(), method.as_str()) {
+                    None => Some(None),
+                    Some(tc) => {
+                        let (value_type, key_type) =
+                            crate::runtime::types::split_object_hash_constraint(&tc);
+                        if key_type.is_some() {
+                            None
+                        } else {
+                            Some(Some(value_type.to_string()))
+                        }
+                    }
+                }
+            }
+            Some(attr) if attr.sigil == '$' => Some(None),
+            _ => None,
+        };
+        self.caches
+            .accessor_elem_constraint
+            .insert((class, method), (generation, aliases, answer.clone()));
+        answer
+    }
+}

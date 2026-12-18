@@ -1,0 +1,82 @@
+use Test;
+
+# A multi call whose winner the registry resolves (not one in the caller's own
+# compiled table) is cached by argument types after its first call, and the
+# next call with the same types goes straight to the winner (#22600). The
+# cache must keep every dispatch answer the uncached path gives.
+
+plan 11;
+
+multi sub b(Int $k, Numeric $x) { "int:" ~ ($k + $x) }
+multi sub b(Str $k, Numeric $x) { "str:" ~ $k ~ $x }
+
+{
+    my @got;
+    my int $i = 0;
+    while $i < 6 {
+        @got.push: b($i %% 2 ?? $i !! "s$i", 1);
+        $i = $i + 1;
+    }
+    is @got.join(","), "int:1,str:s11,int:3,str:s31,int:5,str:s51",
+        'one call site alternating argument types reaches each candidate';
+}
+
+{
+    my $s = 0;
+    my int $i = 0;
+    while $i < 300 { $s = $s + b($i, 1).substr(4); $i = $i + 1 }
+    is $s, 45150, 'a native int variable argument keeps its winner over many calls';
+}
+
+multi sub n(Int $x) { "int(" ~ callsame() ~ ")" }
+multi sub n(Numeric $x) { "num" }
+{
+    my @got = (^3).map({ my $v = $_; n($v) });
+    is @got.join(","), "int(num),int(num),int(num)", 'callsame from a cached winner reaches the next candidate';
+}
+
+multi sub f(Int $x) { $x <= 0 ?? 0 !! $x + samewith($x - 1) }
+multi sub f(Str $x) { samewith($x.chars) }
+{
+    my @got;
+    for ^3 -> $k { @got.push: f($k + 3) }
+    is @got.join(","), "6,10,15", 'samewith from a cached winner re-dispatches';
+    is f("abcd"), 10, 'samewith across candidates from a cached winner';
+}
+
+multi sub w(Int $x) { $x * 2 }
+{
+    my @got;
+    for ^3 -> $k { @got.push: w($k) }
+    &w.wrap(-> |c { 100 + callsame });
+    for ^3 -> $k { @got.push: w($k) }
+    is @got.join(","), "0,2,4,100,102,104", 'a wrap added after the winner was cached runs';
+}
+
+{
+    multi sub b(Int $k, Int $x) { "inner:" ~ ($k * $x) }
+    my @got;
+    for ^3 -> $k { @got.push: b($k, 2) }
+    is @got.join(","), "inner:0,inner:2,inner:4", 'an inner scope candidate wins over the cached outer winner';
+}
+
+proto sub p(Int:D $k, Numeric:D $x) {*}
+multi sub p(Int:D $k, Numeric:D $x) { $k + $x }
+{
+    my @got;
+    for ^3 -> $k { @got.push: p($k, 1) }
+    is @got.join(","), "1,2,3", 'a proto-gated winner is reused for the same argument types';
+    my $int = Int;
+    dies-ok { p($int, 1) }, 'a type object argument still fails the proto gate after caching';
+}
+
+proto sub q(Int $k) {*}
+multi sub q(Int $k) { "int" }
+multi sub q(Str $k) { "str" }
+{
+    my @got;
+    for ^3 -> $k { @got.push: q($k) }
+    is @got.join(","), "int,int,int", 'a proto with a nominal gate dispatches through the cache';
+    my $str = "x";
+    is q($str), "str", 'a later argument type re-dispatches past the cached winner, as in rakudo';
+}

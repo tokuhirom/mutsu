@@ -107,7 +107,7 @@ impl Interpreter {
                 // `DELETE-KEY` answers the weight it removed.
                 let old = match self.try_native_method(
                     &storage,
-                    crate::symbol::Symbol::intern("AT-KEY"),
+                    crate::sym!("AT-KEY"),
                     std::slice::from_ref(key_arg),
                 ) {
                     Some(Ok(v)) => v,
@@ -153,7 +153,7 @@ impl Interpreter {
             return self
                 .try_native_method(
                     &storage,
-                    crate::symbol::Symbol::intern("AT-KEY"),
+                    crate::sym!("AT-KEY"),
                     std::slice::from_ref(&key_arg),
                 )
                 .or_else(|| {
@@ -168,7 +168,7 @@ impl Interpreter {
                 crate::builtins::method_table::invoke_mut(
                     self,
                     &mut place,
-                    crate::symbol::Symbol::intern("STORE"),
+                    crate::sym!("STORE"),
                     args,
                 )
             });

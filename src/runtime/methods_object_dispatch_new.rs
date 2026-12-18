@@ -94,7 +94,7 @@ pub(crate) fn constructor_positional_error(class_name: &str) -> RuntimeError {
     );
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(Value::make_instance(
-        Symbol::intern("X::Constructor::Positional"),
+        crate::sym!("X::Constructor::Positional"),
         attrs,
     )));
     err
@@ -503,7 +503,7 @@ impl Interpreter {
             );
             let mut attrs = HashMap::new();
             attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(Symbol::intern("X::Constructor::BadType"), attrs);
+            let ex = Value::make_instance(crate::sym!("X::Constructor::BadType"), attrs);
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(ex));
             return Err(err);
@@ -781,7 +781,7 @@ impl Interpreter {
                 let mut attrs = HashMap::new();
                 attrs.insert("file".to_string(), Value::str(String::new()));
                 attrs.insert("line".to_string(), Value::int(0));
-                attrs.insert("code".to_string(), Value::package(Symbol::intern("Code")));
+                attrs.insert("code".to_string(), Value::package(crate::sym!("Code")));
                 attrs.insert("subname".to_string(), Value::str(String::new()));
                 let mut positional = args.iter().filter(|arg| {
                     !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..))
@@ -930,7 +930,7 @@ impl Interpreter {
                     datetime_ctor_args = args.clone();
                 }
                 let datetime = self.dispatch_new(
-                    Value::package(Symbol::intern("DateTime")),
+                    Value::package(crate::sym!("DateTime")),
                     datetime_ctor_args,
                 )?;
                 let mut normalized_args = vec![datetime];
@@ -955,7 +955,7 @@ impl Interpreter {
             if is_date_subclass && !has_date_named_args && !self.has_user_method(class_key, "new") {
                 // Build Date first to extract year/month/day/days/formatter
                 let date =
-                    self.dispatch_new(Value::package(Symbol::intern("Date")), args.clone())?;
+                    self.dispatch_new(Value::package(crate::sym!("Date")), args.clone())?;
                 if let ValueView::Instance { attributes, .. } = date.view() {
                     // Now build the subclass instance with all Date attrs plus any custom named attrs
                     let mut new_args = Vec::new();
@@ -1010,7 +1010,7 @@ impl Interpreter {
                 && !self.has_user_method(class_key, "new")
             {
                 let native = crate::runtime::methods_object_native_ctors_io::build_native_proc_async_value(
-                    Symbol::intern("Proc::Async"),
+                    crate::sym!("Proc::Async"),
                     &args,
                 )?;
                 let ValueView::Instance {
@@ -1101,7 +1101,7 @@ impl Interpreter {
             let is_seq_subclass = cn_resolved != "Seq"
                 && self.types.class_mro(class_key).iter().any(|name| *name == crate::sym!("Seq"));
             if is_seq_subclass && (skip_user_new || !self.has_user_method(class_key, "new")) {
-                let seq = self.dispatch_new(Value::package(Symbol::intern("Seq")), args)?;
+                let seq = self.dispatch_new(Value::package(crate::sym!("Seq")), args)?;
                 let mut attrs = HashMap::new();
                 attrs.insert(
                     crate::builtins::native_base::SEQ_PAYLOAD.to_string(),
@@ -2443,7 +2443,7 @@ impl Interpreter {
                         // Attribute.new(:name<...>, :type(Int), :package<Foo>)
                         let attrs: HashMap<String, Value> =
                             attribute_facts_from_args(&args).collect();
-                        Ok(Value::make_instance(Symbol::intern("Attribute"), attrs))
+                        Ok(Value::make_instance(crate::sym!("Attribute"), attrs))
                     }
                     "Semaphore" => {
                         let permits = args

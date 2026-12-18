@@ -62,8 +62,7 @@ pub(crate) fn native_function(
                 .collect()
         });
     let args: &[Value] = unwrapped.as_deref().unwrap_or(args);
-    let name = name_sym.resolve();
-    let name = name.as_str();
+    let name = name_sym.as_str();
     // Junction constructors are pure value assembly (no autothreading: the
     // constructor wraps its arguments). Route every arity here.
     if matches!(name, "any" | "all" | "one" | "none") {

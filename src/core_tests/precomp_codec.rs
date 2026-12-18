@@ -1,6 +1,5 @@
 use crate::compiler::Compiler;
 use crate::precomp_codec::*;
-use crate::symbol::Symbol;
 use crate::value::Value;
 
 fn compile(src: &str) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
@@ -47,7 +46,7 @@ fn symbols_are_restored_by_name() {
 /// the id may name an unrelated live object.
 #[test]
 fn an_identity_carrying_constant_is_refused() {
-    let instance = Value::make_instance(Symbol::intern("Foo"), crate::value::AttrMap::default());
+    let instance = Value::make_instance(crate::sym!("Foo"), crate::value::AttrMap::default());
     assert!(encode(&instance).is_err());
     assert!(encode(&Value::int(42)).is_ok());
 }

@@ -342,7 +342,7 @@ impl crate::runtime::type_state::TypeState {
             Value::array(display_names.into_iter().map(Value::str).collect()),
         );
         attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(crate::symbol::Symbol::intern("X::Package::Stubbed"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::Package::Stubbed"), attrs);
         let mut err = RuntimeError::new(message);
         err.exception = Some(Box::new(ex));
         Err(err)

@@ -157,7 +157,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 name: "path".to_string(),
                 is_public: true,
                 default: Some(crate::opcode::DeclTraitArg::Ast(Box::new(Expr::Literal(
-                    crate::ast::Literal::package(Symbol::intern("IO")),
+                    crate::ast::Literal::package(crate::sym!("IO")),
                 )))),
                 captured_env: None,
                 captured_unit: None,

@@ -170,7 +170,7 @@ impl Interpreter {
             };
             let qualified = if already_qualified
                 || crate::qualified::is_global_package(pkg_sym)
-                || pkg_sym == Symbol::intern("Main")
+                || pkg_sym == crate::sym!("Main")
             {
                 name.to_string()
             } else {

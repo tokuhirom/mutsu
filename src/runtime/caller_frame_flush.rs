@@ -138,7 +138,7 @@ impl Interpreter {
             line: self.cur_source_line,
             file: self
                 .executing_source_file_sym()
-                .unwrap_or_else(|| Symbol::intern("")),
+                .unwrap_or_else(|| crate::sym!("")),
             package: self.current_package_sym(),
             frame,
             code: self.block_stack.last().cloned(),

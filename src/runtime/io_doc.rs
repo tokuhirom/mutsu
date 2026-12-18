@@ -35,7 +35,7 @@ impl Interpreter {
                     DocDeclKind::Package => {
                         Value::package(crate::symbol::Symbol::intern(&dc.wherefore_name))
                     }
-                    DocDeclKind::Block => Value::package(crate::symbol::Symbol::intern("Block")),
+                    DocDeclKind::Block => Value::package(crate::sym!("Block")),
                     DocDeclKind::Sub => {
                         // Use callable_type_override if set (Method, Submethod).
                         // A proto handle's .^name is "Sub" too (Rakudo; "Routine"
@@ -57,11 +57,11 @@ impl Interpreter {
                         Value::package(crate::symbol::Symbol::intern(&type_name))
                     }
                     DocDeclKind::GrammarRule => {
-                        Value::package(crate::symbol::Symbol::intern("Regex"))
+                        Value::package(crate::sym!("Regex"))
                     }
-                    DocDeclKind::Attr => Value::package(crate::symbol::Symbol::intern("Attribute")),
+                    DocDeclKind::Attr => Value::package(crate::sym!("Attribute")),
                     DocDeclKind::Param => {
-                        Value::package(crate::symbol::Symbol::intern("Parameter"))
+                        Value::package(crate::sym!("Parameter"))
                     }
                     // Left out of the installed table (see `install_doc_comments`).
                     DocDeclKind::Variable => Value::NIL,

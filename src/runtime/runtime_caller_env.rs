@@ -83,7 +83,7 @@ impl Interpreter {
         // file is the file the currently-executing routine was defined in.
         let file = self
             .executing_source_file_sym()
-            .unwrap_or_else(|| Symbol::intern(""));
+            .unwrap_or_else(|| crate::sym!(""));
         let line = self.cur_source_line;
         // A method body pushes no code frame, so inside a method the top of
         // `block_stack` is an outer routine's: the entry carries no code, and
@@ -237,7 +237,7 @@ impl Interpreter {
         let package = self.current_package_sym();
         for _ in 0..2 {
             self.callframe_stack.push(CallFrameEntry {
-                file: Symbol::intern("EVAL"),
+                file: crate::sym!("EVAL"),
                 line: 0,
                 code: None,
                 env: Env::new(),

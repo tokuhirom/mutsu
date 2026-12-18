@@ -18,7 +18,7 @@ pub(super) fn mop_macro_call_refuted(name: &str, args: &[Value]) -> RuntimeError
     );
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(message.clone()));
-    let exception = Value::make_instance(Symbol::intern("X::TypeCheck::Argument"), attrs);
+    let exception = Value::make_instance(crate::sym!("X::TypeCheck::Argument"), attrs);
     let mut err = RuntimeError::new(format!("X::TypeCheck::Argument: {message}"));
     err.exception = Some(Box::new(exception));
     err

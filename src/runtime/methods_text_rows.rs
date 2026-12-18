@@ -6,7 +6,6 @@
 //! implementation.
 
 use super::*;
-use crate::symbol::Symbol;
 
 impl Interpreter {
     /// `.subst($matcher, $replacement?, *%options)`. A string (non-regex)
@@ -107,7 +106,7 @@ impl Interpreter {
         // path named after the invocant's gist (`"(Str)".IO`) or `""`
         // (#9495).
         if matches!(target.view(), ValueView::Package(_) | ValueView::Nil) {
-            return Some(Ok(Value::package(Symbol::intern("IO::Path"))));
+            return Some(Ok(Value::package(crate::sym!("IO::Path"))));
         }
         let s = target.to_string_value();
         if s.contains('\0') {

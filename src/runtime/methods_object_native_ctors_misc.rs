@@ -117,7 +117,7 @@ impl Interpreter {
             // `Failure.new` with no explicit exception defaults to X::AdHoc in
             // Raku, not the abstract base Exception.
             attrs.insert("message".to_string(), Value::str("Failed".to_string()));
-            Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+            Value::make_instance(crate::sym!("X::AdHoc"), attrs)
         };
         let raw_exception = args
             .first()
@@ -134,7 +134,7 @@ impl Interpreter {
                 attrs.insert("message".to_string(), Value::str(raw.to_string_value()));
             }
             attrs.insert("payload".to_string(), raw.clone());
-            Value::make_instance(Symbol::intern("X::AdHoc"), attrs)
+            Value::make_instance(crate::sym!("X::AdHoc"), attrs)
         };
         let is_exception = if let ValueView::Instance { class_name, .. } = raw_exception.view() {
             let cn = class_name.resolve();
@@ -171,7 +171,7 @@ impl Interpreter {
         }
         attrs.insert("exception".to_string(), exception);
         attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(Symbol::intern("Failure"), attrs)
+        Value::make_instance(crate::sym!("Failure"), attrs)
     }
 }
 
@@ -190,7 +190,7 @@ pub(crate) fn build_native_strdistance_value(args: &[Value]) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("before".to_string(), Value::str(before));
     attrs.insert("after".to_string(), Value::str(after));
-    Value::make_instance(Symbol::intern("StrDistance"), attrs)
+    Value::make_instance(crate::sym!("StrDistance"), attrs)
 }
 
 /// VM-native construction for `FakeScheduler.new` — pure data: a fresh
@@ -202,7 +202,7 @@ pub(crate) fn build_native_fakescheduler_value() -> Value {
     super::native_methods::fake_scheduler_init(sched_id, 0.0);
     let mut attrs = HashMap::new();
     attrs.insert("scheduler_id".to_string(), Value::int(sched_id as i64));
-    Value::make_instance(Symbol::intern("FakeScheduler"), attrs)
+    Value::make_instance(crate::sym!("FakeScheduler"), attrs)
 }
 
 /// VM-native construction for `Proxy.new(:FETCH(...), :STORE(...))` — pure data
@@ -276,7 +276,7 @@ pub(crate) fn build_native_match_value(args: &[Value]) -> Value {
             Value::hash_bare_values(ValueMap::default()),
         );
     }
-    Value::make_instance(Symbol::intern("Match"), attrs)
+    Value::make_instance(crate::sym!("Match"), attrs)
 }
 
 /// VM-native construction for an allomorph type (`IntStr`/`NumStr`/`RatStr`/

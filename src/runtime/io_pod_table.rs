@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
 
@@ -31,7 +30,7 @@ pub(crate) fn make_pod_table_full(
     );
     attrs.insert("caption".to_string(), caption);
     attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(Symbol::intern("Pod::Block::Table"), attrs)
+    Value::make_instance(crate::sym!("Pod::Block::Table"), attrs)
 }
 
 /// Strip Z<...> formatting codes from a line.

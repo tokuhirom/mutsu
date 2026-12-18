@@ -279,7 +279,7 @@ impl Interpreter {
                 }
                 "encoding" => return Ok(Value::str("utf8".to_string())),
                 "IO" | "path" => {
-                    return Ok(Value::package(crate::symbol::Symbol::intern("IO::Path")));
+                    return Ok(Value::package(crate::sym!("IO::Path")));
                 }
                 // The OS descriptor of the child's stdout/stderr pipe end, as
                 // rakudo's `IO::Pipe.native-descriptor` answers it: a caller
@@ -444,7 +444,7 @@ impl Interpreter {
             }
             "IO" | "path" => {
                 // Returns the IO::Path type object (not an instance)
-                Ok(Value::package(crate::symbol::Symbol::intern("IO::Path")))
+                Ok(Value::package(crate::sym!("IO::Path")))
             }
             "split" => {
                 // Basic split for IO::Pipe

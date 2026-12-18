@@ -401,9 +401,9 @@ impl Interpreter {
             } else {
                 let arg = match got_prim {
                     0 => arg.clone(),
-                    BIND_VAL_STR => Value::package(Symbol::intern("Str")),
-                    BIND_VAL_INT | BIND_VAL_UINT => Value::package(Symbol::intern("Int")),
-                    _ => Value::package(Symbol::intern("Num")),
+                    BIND_VAL_STR => Value::package(crate::sym!("Str")),
+                    BIND_VAL_INT | BIND_VAL_UINT => Value::package(crate::sym!("Int")),
+                    _ => Value::package(crate::sym!("Num")),
                 };
                 if type_name != "Mu" && !self.type_matches_value(type_name, &arg) {
                     // A Junction may still autothread at run time.

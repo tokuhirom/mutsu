@@ -1,5 +1,4 @@
 use super::*;
-use crate::symbol::Symbol;
 
 impl Interpreter {
     #[allow(clippy::too_many_arguments)]
@@ -33,7 +32,7 @@ impl Interpreter {
             let call_file = self.executing_source_file_sym();
             self.push_block_routine_with_location(
                 self.current_package_sym(),
-                Symbol::intern(""),
+                crate::sym!(""),
                 call_line,
                 call_file,
                 // An inlined bare block belongs to its enclosing routine.

@@ -2,7 +2,6 @@
 //! helpers and the `QuitOutcome` enum.
 use super::native_methods::*;
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::AttrMap;
 
 impl Interpreter {
@@ -40,7 +39,7 @@ impl Interpreter {
                 if let Some(reason) = quit_reason {
                     supply_attrs.insert("quit_reason".to_string(), reason);
                 }
-                Ok(Value::make_instance(Symbol::intern("Supply"), supply_attrs))
+                Ok(Value::make_instance(crate::sym!("Supply"), supply_attrs))
             }
             "__mutsu_interval_tick" => {
                 // One tick of a scheduler-driven `Supply.interval`. The block

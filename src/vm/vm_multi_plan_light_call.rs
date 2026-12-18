@@ -185,6 +185,8 @@ impl Interpreter {
                 def: Arc::clone(candidate),
                 key: *body_key,
                 fingerprint: body.fingerprint,
+                body: None,
+                proto: None,
             });
         }
         self.caches.multi_plan_light_cache.insert(

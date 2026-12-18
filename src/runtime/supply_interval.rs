@@ -2,7 +2,6 @@
 //! `0, 1, 2, ...` every `$seconds` (ADR-11276 §9.196, a class-method row).
 
 use super::*;
-use crate::symbol::Symbol;
 use std::collections::HashMap;
 
 impl Interpreter {
@@ -70,7 +69,7 @@ impl Interpreter {
                 "supplier_id".to_string(),
                 Value::int(super::native_methods::next_supplier_id() as i64),
             );
-            return Ok(Value::make_instance(Symbol::intern("Supply"), attrs));
+            return Ok(Value::make_instance(crate::sym!("Supply"), attrs));
         }
 
         let supply_id = super::native_methods::next_supply_id();
@@ -98,6 +97,6 @@ impl Interpreter {
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
         attrs.insert("live".to_string(), Value::FALSE);
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 }

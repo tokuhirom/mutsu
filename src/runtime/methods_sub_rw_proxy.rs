@@ -162,7 +162,7 @@ impl Interpreter {
                 name: LEN_VAR.to_string(),
                 expr: Expr::MethodCall {
                     target: Box::new(Expr::Var(STORE_VALUE_VAR.to_string())),
-                    name: Symbol::intern("chars"),
+                    name: crate::sym!("chars"),
                     args: Vec::new(),
                     modifier: None,
                     quoted: false, sugar: false,

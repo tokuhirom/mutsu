@@ -82,7 +82,7 @@ fn fact_str(meta: &InstanceAttrs, key: &str) -> Option<String> {
 }
 
 fn mu() -> Value {
-    Value::package(Symbol::intern("Mu"))
+    Value::package(crate::sym!("Mu"))
 }
 
 /// `Attribute.name`: the attribute's name with its sigil and twigil.
@@ -216,7 +216,7 @@ fn container(target: &Value, _args: &[Value]) -> Answer {
             "__mutsu_attr_container_sigil".to_string(),
             Value::str(sigil),
         );
-        Ok(Value::make_instance(Symbol::intern("Scalar"), cmeta))
+        Ok(Value::make_instance(crate::sym!("Scalar"), cmeta))
     })
 }
 
@@ -250,8 +250,8 @@ fn auto_viv_container(
                         Value::package(name)
                     }
                     // An untyped `&` attribute starts out as the Callable type object.
-                    _ if sigil == "&" => Value::package(Symbol::intern("Callable")),
-                    _ => Value::package(Symbol::intern("Any")),
+                    _ if sigil == "&" => Value::package(crate::sym!("Callable")),
+                    _ => Value::package(crate::sym!("Any")),
                 };
                 let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(default));
                 // The container carries the attribute's type, so a store into

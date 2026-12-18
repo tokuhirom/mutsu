@@ -304,11 +304,11 @@ impl Interpreter {
                 "message".to_string(),
                 Value::str_from("Failed to flush handle"),
             );
-            let ex = Value::make_instance(Symbol::intern("X::IO::Flush"), ex_attrs);
+            let ex = Value::make_instance(crate::sym!("X::IO::Flush"), ex_attrs);
             let mut failure_attrs = HashMap::new();
             failure_attrs.insert("exception".to_string(), ex);
             Ok(Value::make_instance(
-                Symbol::intern("Failure"),
+                crate::sym!("Failure"),
                 failure_attrs,
             ))
         }

@@ -300,7 +300,7 @@ impl Interpreter {
         let (sink, handle) = self.socket_task("asyncreadbytes", args, (1, 2, 4))?;
         let buf_class = match operand(&args[3]).view() {
             ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => class_name,
-            _ => Symbol::intern("Buf"),
+            _ => crate::sym!("Buf"),
         };
         let stream = get_tcp_stream(id)
             .and_then(|s| {

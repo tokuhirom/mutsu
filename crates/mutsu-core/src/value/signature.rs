@@ -49,7 +49,7 @@ fn synthesized_thunk(name: &str, mut body: Vec<Stmt>, is_rw: bool) -> Value {
     }
     let Some(compile) = SYNTH_COMPILE.get() else {
         return Value::make_sub(
-            Symbol::intern(""),
+            crate::sym!(""),
             Symbol::intern(name),
             Vec::new(),
             Vec::new(),
@@ -940,7 +940,7 @@ pub fn make_signature_value_with_owner(
         "returns".to_string(),
         signature_type_value(&return_type, interp),
     );
-    let val = Value::make_instance(Symbol::intern("Signature"), attrs);
+    let val = Value::make_instance(crate::sym!("Signature"), attrs);
     // Register the SigInfo for later lookup (smartmatch, etc.)
     if let ValueView::Instance { id, .. } = val.view() {
         register_sig_info(id, info);
@@ -985,7 +985,7 @@ fn sig_param_to_parameter_instance_with_owner(
     if let Some(key) = owner_key {
         attrs.insert("__mutsu_owner_sub".to_string(), Value::str(key.clone()));
     }
-    Value::make_instance(Symbol::intern("Parameter"), attrs)
+    Value::make_instance(crate::sym!("Parameter"), attrs)
 }
 
 /// The `Parameter` for `p`: the object its custom traits mutated when one
@@ -995,7 +995,7 @@ fn sig_param_to_parameter_instance(p: &SigParam, interp: Option<&dyn SubsetBases
         return object;
     }
     let attrs = build_parameter_attrs(p, interp);
-    Value::make_instance(Symbol::intern("Parameter"), attrs)
+    Value::make_instance(crate::sym!("Parameter"), attrs)
 }
 
 /// A fresh `Parameter` for the declaration `p`, never the one a trait
@@ -1005,7 +1005,7 @@ pub fn fresh_parameter_value_from_param_def(
     interp: Option<&dyn SubsetBases>,
 ) -> Value {
     let attrs = build_parameter_attrs(&param_def_to_sig_param(p), interp);
-    Value::make_instance(Symbol::intern("Parameter"), attrs)
+    Value::make_instance(crate::sym!("Parameter"), attrs)
 }
 
 /// Build a standalone `Parameter` Value that knows which routine declared it,
@@ -1147,9 +1147,9 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
                 Value::Package(Symbol::intern(target)),
                 Value::Package(Symbol::intern(target)),
             ),
-            _ => (type_val.clone(), Value::Package(Symbol::intern("Mu"))),
+            _ => (type_val.clone(), Value::Package(crate::sym!("Mu"))),
         },
-        _ => (type_val.clone(), Value::Package(Symbol::intern("Mu"))),
+        _ => (type_val.clone(), Value::Package(crate::sym!("Mu"))),
     };
     attrs.insert("nominal_type".to_string(), nominal_type);
     attrs.insert("coerce_type".to_string(), coerce_type);
@@ -1277,7 +1277,7 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         let body = vec![Stmt::Expr(*default_expr.clone())];
         synthesized_thunk("<default>", body, false)
     } else {
-        Value::Package(Symbol::intern("Code"))
+        Value::Package(crate::sym!("Code"))
     };
     attrs.insert("default".to_string(), default_val);
     // `Parameter.raku` spells a literal default back (`Str :$a = "x"`).
@@ -1367,7 +1367,7 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
             },
             interp,
         ),
-        _ => Value::Package(Symbol::intern("Signature")),
+        _ => Value::Package(crate::sym!("Signature")),
     };
     attrs.insert("sub_signature".to_string(), sub_signature_val);
     // `.signature_constraint` (an undocumented MOP method `static::CLI` reads,
@@ -1376,7 +1376,7 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     // `where`, destructuring and `|c where :(...)` alike.
     attrs.insert(
         "signature_constraint".to_string(),
-        Value::Package(Symbol::intern("Signature")),
+        Value::Package(crate::sym!("Signature")),
     );
     attrs
 }

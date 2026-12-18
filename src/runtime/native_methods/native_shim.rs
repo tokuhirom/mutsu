@@ -84,8 +84,8 @@ pub(in crate::runtime) fn native_method_shim(
     env.insert(SHIM_INSTANCE.to_string(), instance);
     Value::sub_value(crate::gc::Gc::new(crate::value::SubData {
         fixtures: None,
-        package: Symbol::intern("GLOBAL"),
-        name: Symbol::intern(""),
+        package: crate::sym!("GLOBAL"),
+        name: crate::sym!(""),
         params: std::sync::Arc::new(params),
         param_defs: std::sync::Arc::new(param_defs),
         body: std::sync::Arc::new(body),

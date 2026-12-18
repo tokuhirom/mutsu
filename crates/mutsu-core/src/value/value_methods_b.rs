@@ -689,7 +689,7 @@ impl Value {
     pub fn make_bodiless_block(package: Symbol) -> Self {
         let mut data = Self::new_code_object(
             package,
-            Symbol::intern(""),
+            crate::sym!(""),
             Vec::new(),
             Vec::new(),
             Vec::new(),
@@ -718,7 +718,7 @@ impl Value {
         ),
     ) -> Self {
         Self::make_sub_compiled_in(
-            (Symbol::intern(""), name),
+            (crate::sym!(""), name),
             (params, param_defs, body),
             false,
             env,
@@ -971,7 +971,7 @@ impl Value {
         if let Some(p) = panic {
             map.insert("panic".to_string(), p);
         }
-        Self::make_instance(Symbol::intern("X::Comp::Group"), map)
+        Self::make_instance(crate::sym!("X::Comp::Group"), map)
     }
 
     /// Build an instance with the given id and a fresh attribute cell. Used for
@@ -1111,7 +1111,7 @@ impl Value {
                     "value".to_string(),
                     crate::value::make_rat(nanos, 1_000_000_000),
                 );
-                return Value::make_instance(Symbol::intern("Instant"), attrs);
+                return Value::make_instance(crate::sym!("Instant"), attrs);
             }
         }
         Self::make_instant_from_posix(current_time_secs_f64())
@@ -1123,7 +1123,7 @@ impl Value {
         let tai = crate::value::temporal_core::posix_to_instant(posix);
         let mut attrs = HashMap::new();
         attrs.insert("value".to_string(), Value::Num(tai));
-        Value::make_instance(Symbol::intern("Instant"), attrs)
+        Value::make_instance(crate::sym!("Instant"), attrs)
     }
 
     /// Create a Match object from TEXT-ONLY positional captures (no spans).

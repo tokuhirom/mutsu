@@ -80,7 +80,7 @@ fn layout_key() -> Symbol {
 
 // Cost: O(1).
 fn address_key() -> Symbol {
-    static KEY: LazyLock<Symbol> = LazyLock::new(|| Symbol::intern("address"));
+    static KEY: LazyLock<Symbol> = LazyLock::new(|| crate::sym!("address"));
     *KEY
 }
 

@@ -188,7 +188,7 @@ impl Interpreter {
             .map(|(k, v)| (k.to_string(), v.clone()))
             .collect();
         attrs.insert(Self::LIVE_RECIPE_KEY.to_string(), Value::TRUE);
-        Value::make_instance(Symbol::intern("Supply"), attrs)
+        Value::make_instance(crate::sym!("Supply"), attrs)
     }
 
 
@@ -238,7 +238,7 @@ impl Interpreter {
             ),
         ];
         let attrs_map: ValueMap = attributes.into();
-        let supply = Value::make_instance(Symbol::intern("Supply"), attrs_map);
+        let supply = Value::make_instance(crate::sym!("Supply"), attrs_map);
         self.call_method_with_values(supply, "tap", tap_args)?;
         Ok(())
     }
@@ -634,7 +634,7 @@ pub(super) fn make_on_demand_derived_supply_named(source: Value, mode: &str, cal
     attrs.insert("derive_source".to_string(), source);
     attrs.insert("derive_mode".to_string(), Value::str(mode.to_string()));
     attrs.insert("derive_callable".to_string(), callable);
-    Value::make_instance(Symbol::intern("Supply"), attrs)
+    Value::make_instance(crate::sym!("Supply"), attrs)
 }
 
 fn mode_name(mode: TransformMode) -> &'static str {

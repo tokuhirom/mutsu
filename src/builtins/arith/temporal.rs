@@ -1,7 +1,6 @@
 //! Date, Instant, and Duration arithmetic helpers.
 
 use super::rat::to_big_rat_parts;
-use crate::symbol::Symbol;
 use crate::value::{Value, ValueView, make_big_rat_arith};
 use num_traits::{FromPrimitive, Zero};
 
@@ -60,7 +59,7 @@ pub(crate) fn instance_days(value: &Value) -> Option<i64> {
 pub(crate) fn rebuild_date_like(original: &Value, new_days: i64) -> Value {
     let class_name = match original.view() {
         ValueView::Instance { class_name, .. } => class_name,
-        _ => Symbol::intern("Date"),
+        _ => crate::sym!("Date"),
     };
     let (y, m, d) = crate::builtins::methods_0arg::temporal::epoch_days_to_civil(new_days);
     let mut attrs = match original.view() {
@@ -140,7 +139,7 @@ pub(crate) fn instance_duration_raw_value(value: &Value) -> Option<Value> {
 pub(crate) fn make_duration_from_value(val: Value) -> Value {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("value".to_string(), val);
-    Value::make_instance(Symbol::intern("Duration"), attrs)
+    Value::make_instance(crate::sym!("Duration"), attrs)
 }
 
 pub(crate) fn instance_datetime_parts(
@@ -188,7 +187,7 @@ pub(crate) fn rebuild_datetime_like(
             attributes,
             ..
         } => (class_name, attributes.to_map()),
-        _ => (Symbol::intern("DateTime"), crate::value::AttrMap::new()),
+        _ => (crate::sym!("DateTime"), crate::value::AttrMap::new()),
     };
     attrs.insert("year", Value::int(year));
     attrs.insert("month", Value::int(month));

@@ -134,7 +134,7 @@ impl crate::runtime::eval_state::EvalState {
                 attrs.insert(CONTEXT_ID_ATTR.to_string(), Value::int(id as i64));
                 Value::make_instance(Symbol::intern(CONTEXT_CLASS), attrs)
             }
-            None => Value::package(Symbol::intern("Mu")),
+            None => Value::package(crate::sym!("Mu")),
         }
     }
 

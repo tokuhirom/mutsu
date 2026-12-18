@@ -162,7 +162,7 @@ impl Interpreter {
             }
             // An infinite operand makes the product a lazy stage, as for the
             // meta-operator form.
-            let combine = crate::vm::vm_meta_ops::meta_row_combine(Symbol::intern(""), false);
+            let combine = crate::vm::vm_meta_ops::meta_row_combine(crate::sym!(""), false);
             if let Some(pipe) = Self::lazy_cross_pipe(&operands, combine) {
                 return Ok(pipe);
             }
@@ -352,11 +352,11 @@ impl Interpreter {
                         sig_attrs.insert("params".to_string(), Value::array(Vec::new()));
                         attrs.insert(
                             "signature".to_string(),
-                            Value::make_instance(Symbol::intern("Signature"), sig_attrs),
+                            Value::make_instance(crate::sym!("Signature"), sig_attrs),
                         );
-                        attrs.insert("returns".to_string(), Value::package(Symbol::intern("Mu")));
-                        attrs.insert("of".to_string(), Value::package(Symbol::intern("Mu")));
-                        return Ok(Value::make_instance(Symbol::intern("Method"), attrs));
+                        attrs.insert("returns".to_string(), Value::package(crate::sym!("Mu")));
+                        attrs.insert("of".to_string(), Value::package(crate::sym!("Mu")));
+                        return Ok(Value::make_instance(crate::sym!("Method"), attrs));
                     }
                     Err(RuntimeError::syntax_confused_with_reason(
                         "Two terms in a row",
@@ -387,14 +387,11 @@ impl Interpreter {
                             sig_attrs.insert("params".to_string(), Value::array(Vec::new()));
                             attrs.insert(
                                 "signature".to_string(),
-                                Value::make_instance(Symbol::intern("Signature"), sig_attrs),
+                                Value::make_instance(crate::sym!("Signature"), sig_attrs),
                             );
-                            attrs.insert(
-                                "returns".to_string(),
-                                Value::package(Symbol::intern("Mu")),
-                            );
-                            attrs.insert("of".to_string(), Value::package(Symbol::intern("Mu")));
-                            return Ok(Value::make_instance(Symbol::intern("Method"), attrs));
+                            attrs.insert("returns".to_string(), Value::package(crate::sym!("Mu")));
+                            attrs.insert("of".to_string(), Value::package(crate::sym!("Mu")));
+                            return Ok(Value::make_instance(crate::sym!("Method"), attrs));
                         }
                         Err(RuntimeError::syntax_confused_with_reason(
                             "Two terms in a row",

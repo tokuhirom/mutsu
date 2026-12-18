@@ -18,6 +18,8 @@
 //! read, the samewith context, and the light bind.
 
 use super::*;
+use crate::compiled_lazy::RoutineBodySlot;
+use crate::value::FunctionDefHostExt;
 
 impl Interpreter {
     /// The cached multi call at a `CallFunc` site, or `false` (stack untouched)
@@ -94,11 +96,31 @@ impl Interpreter {
                 }
             }
         };
-        let Some(cf) = compiled_fns
-            .get(&hit.key)
-            .filter(|cf| cf.fingerprint == hit.fingerprint)
-        else {
+        // A winner resolved through a `{*}` proto stands only while that proto
+        // is the visible one: an inner scope's proto shadows it.
+        if let Some(proto) = &hit.proto
+            && !self
+                .resolve_proto_function_memoized(name)
+                .is_some_and(|current| Arc::ptr_eq(&current, proto))
+        {
             return Ok(false);
+        }
+        // A registry-resolved winner carries its own body (and nested-sub
+        // table); it runs light only inside the caller's own compilation unit,
+        // as `compile_and_call_function_def_named`'s light branch requires.
+        let owned = hit.body.as_ref();
+        let Some(cf) = (match owned {
+            Some(body) => (self.io.unit_of_source_sym(body.source_file_sym()) == self.current_unit)
+                .then_some(body),
+            None => compiled_fns
+                .get(&hit.key)
+                .filter(|cf| cf.fingerprint == hit.fingerprint),
+        }) else {
+            return Ok(false);
+        };
+        let compiled_fns = match owned {
+            Some(body) => body.compiled_fns.as_deref().unwrap_or(compiled_fns),
+            None => compiled_fns,
         };
         if !self.is_positional_light_call_eligible_where(
             cf,
@@ -206,6 +228,8 @@ impl Interpreter {
                     def: Arc::clone(def),
                     key: *k,
                     fingerprint: cf.fingerprint,
+                    body: None,
+                    proto: None,
                 },
             );
         self.caches.multi_light_cache.insert(
@@ -214,6 +238,84 @@ impl Interpreter {
             || self.dispatch.fn_family_gens.of_name(name_sym),
             key,
             entry,
+        );
+    }
+
+    /// Record a multi call whose winner the generic path resolved through the
+    /// registry -- not one of the caller's `compiled_fns` -- so the next call
+    /// with the same argument types takes [`Self::try_multi_light_call`]
+    /// instead of resolving and entering `compile_and_call_function_def_named`
+    /// again (#22600). The entry owns the winner's compiled body. Only for a
+    /// family whose winner is a pure function of the argument type keys, a
+    /// winner in the caller's compilation unit, and a call the positional
+    /// light bind admits.
+    // Cost: O(a + p) for a key already recorded, a = arguments, p = the
+    // winner's parameters; once per key also the winner's (cached) compile.
+    pub(super) fn note_multi_light_def_call(
+        &mut self,
+        code: &CompiledCode,
+        (name, name_sym): (&str, Symbol),
+        args: &[Value],
+        def: &Arc<crate::ast::FunctionDef>,
+        proto: Option<Arc<crate::ast::FunctionDef>>,
+        site: &crate::runtime::CallSite,
+    ) {
+        if self.in_lvalue_assignment || self.module.operator_has_import_scope_sym(name_sym) {
+            return;
+        }
+        let pkg_sym = self.current_package_sym();
+        if !self.func_multi_dispatch_type_cacheable(pkg_sym, name_sym, name) {
+            return;
+        }
+        let Some(keys) = self.multi_arg_type_keys_at(args, site) else {
+            return;
+        };
+        let generation = self.caches.fn_resolve_gen;
+        let key = (pkg_sym, name_sym, keys);
+        if self
+            .caches
+            .multi_light_cache
+            .get(generation, &key, || {
+                self.dispatch.fn_family_gens.of_name(name_sym)
+            })
+            .is_some()
+        {
+            return;
+        }
+        if def.dispatchee().is_some() {
+            return;
+        }
+        let cf = match def.compiled_fn() {
+            Some(compiled) => Arc::clone(compiled),
+            None => self.otf_compile_function_def(def),
+        };
+        if self.io.unit_of_source_sym(cf.source_file_sym()) != self.current_unit
+            || !self.is_positional_light_call_eligible_where(
+                &cf,
+                name,
+                Self::positional_light_argc(args),
+                args,
+                Some(code),
+                super::vm_call_eligibility::LightBindTrust::None,
+            )
+            || loan_env!(self, routine_is_test_assertion_by_name(name, args))
+            || self.routine_is_wrapped(name)
+        {
+            return;
+        }
+        let entry = crate::runtime::resolution_caches::MultiLightWinner {
+            def: Arc::clone(def),
+            key: def.name,
+            fingerprint: cf.fingerprint,
+            body: Some(cf),
+            proto,
+        };
+        self.caches.multi_light_cache.insert(
+            generation,
+            self.caches.fn_resolve_gen,
+            || self.dispatch.fn_family_gens.of_name(name_sym),
+            key,
+            Some(entry),
         );
     }
 

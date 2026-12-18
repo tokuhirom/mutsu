@@ -42,8 +42,8 @@ impl Interpreter {
             && self.mixin_container_role_value_type(target).is_some()
         {
             results.push(Value::routine_parts(
-                Symbol::intern("Mixin"),
-                Symbol::intern("of"),
+                crate::sym!("Mixin"),
+                crate::sym!("of"),
                 false,
             ));
         }
@@ -158,7 +158,7 @@ impl Interpreter {
         // A `does Sequence` instance under the mixin stringifies through its
         // own iterator (`vm_sequence_role_delegate.rs`).
         if self.is_iterator_sequence_instance(value) {
-            return self.try_sequence_role_delegate(value, Symbol::intern("Str"), &[]);
+            return self.try_sequence_role_delegate(value, crate::sym!("Str"), &[]);
         }
         None
     }

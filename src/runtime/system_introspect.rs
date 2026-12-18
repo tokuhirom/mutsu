@@ -50,7 +50,7 @@ impl Interpreter {
             attrs.insert("inline".to_string(), Value::FALSE);
             attrs.insert("__depth".to_string(), Value::int(0));
             attrs.insert("annotations".to_string(), self.build_annotations(&attrs));
-            return Some(Value::make_instance(Symbol::intern("CallFrame"), attrs));
+            return Some(Value::make_instance(crate::sym!("CallFrame"), attrs));
         }
 
         // depth >= 1: walk up the caller env stack
@@ -97,7 +97,7 @@ impl Interpreter {
         attrs.insert("inline".to_string(), Value::FALSE);
         attrs.insert("__depth".to_string(), Value::int(depth as i64));
         attrs.insert("annotations".to_string(), self.build_annotations(&attrs));
-        Some(Value::make_instance(Symbol::intern("CallFrame"), attrs))
+        Some(Value::make_instance(crate::sym!("CallFrame"), attrs))
     }
 
     /// `callframe_stack`, with the light-call stubs rebuilt into entries
@@ -134,7 +134,7 @@ impl Interpreter {
                 && !claimed(k)
             {
                 out.push(CallFrameEntry {
-                    file: f.file.unwrap_or_else(|| Symbol::intern("")),
+                    file: f.file.unwrap_or_else(|| crate::sym!("")),
                     line: f.line.map_or(0, i64::from),
                     code: None,
                     env: Env::new(),
@@ -240,7 +240,7 @@ impl Interpreter {
             // header from `callframe(1).code.file` / `.line`).
             _ => {
                 return bare_block_code(
-                    Symbol::intern("<unit>"),
+                    crate::sym!("<unit>"),
                     Some(entry.file.resolve()),
                     Some(1),
                 );
@@ -336,7 +336,7 @@ impl Interpreter {
         attrs.insert("inline".to_string(), Value::FALSE);
         attrs.insert("__depth".to_string(), Value::int(0));
         attrs.insert("annotations".to_string(), self.build_annotations(&attrs));
-        Value::make_instance(Symbol::intern("CallFrame"), attrs)
+        Value::make_instance(crate::sym!("CallFrame"), attrs)
     }
 
 
@@ -346,7 +346,7 @@ impl Interpreter {
     /// Its `line` is 1 (the unit entry point), its `code` is the `Mu` type
     /// object, and its annotations mirror `line`/`file`.
     fn setting_frame_value(&self, file: &str) -> Value {
-        let code = Value::package(Symbol::intern("Mu"));
+        let code = Value::package(crate::sym!("Mu"));
         let mut attrs = ValueMap::default();
         attrs.insert("line".to_string(), Value::int(1));
         attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(file.to_string())));
@@ -356,7 +356,7 @@ impl Interpreter {
         attrs.insert("inline".to_string(), Value::FALSE);
         attrs.insert("__depth".to_string(), Value::int(1));
         attrs.insert("annotations".to_string(), self.build_annotations(&attrs));
-        Value::make_instance(Symbol::intern("CallFrame"), attrs)
+        Value::make_instance(crate::sym!("CallFrame"), attrs)
     }
 
 
@@ -465,7 +465,7 @@ impl Interpreter {
 /// block frame (the real block body is inlined into the enclosing scope).
 // Cost: O(1).
 fn block_frame_code() -> Value {
-    bare_block_code(Symbol::intern(""), None, None)
+    bare_block_code(crate::sym!(""), None, None)
 }
 
 /// A defined, empty `Block` named `name`, reporting `file`/`line` as its
@@ -485,7 +485,7 @@ pub(crate) fn bare_block_sub_data(
 ) -> crate::value::SubData {
     crate::value::SubData {
         fixtures: None,
-        package: Symbol::intern("GLOBAL"),
+        package: crate::sym!("GLOBAL"),
         name,
         params: std::sync::Arc::new(Vec::new()),
         param_defs: std::sync::Arc::new(Vec::new()),

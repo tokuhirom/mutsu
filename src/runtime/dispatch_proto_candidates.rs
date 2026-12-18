@@ -290,19 +290,19 @@ mod indexed_gather_equivalence_tests {
         // (which moves `fn_resolve_gen`) refreshes it rather than serving the
         // stale one.
         assert_eq!(
-            i.resolve_all_multi_candidates_cached_sym("f", Symbol::intern("f"))
+            i.resolve_all_multi_candidates_cached_sym("f", crate::sym!("f"))
                 .len(),
             3
         );
         assert_eq!(
-            i.resolve_all_multi_candidates_cached_sym("f", Symbol::intern("f"))
+            i.resolve_all_multi_candidates_cached_sym("f", crate::sym!("f"))
                 .len(),
             3
         );
         i.run("multi sub f(Num $x, Num $y, Num $z) { 4 }")
             .expect("a fourth candidate registers");
         assert_eq!(
-            i.resolve_all_multi_candidates_cached_sym("f", Symbol::intern("f"))
+            i.resolve_all_multi_candidates_cached_sym("f", crate::sym!("f"))
                 .len(),
             4
         );

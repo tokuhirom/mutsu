@@ -9,6 +9,7 @@ pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
 mod complex_real;
 pub(crate) mod eval_caller_world;
+pub(crate) mod eval_pure_unit;
 mod module_check_restart;
 mod mop_macro_refute;
 impl crate::runtime::lexical_state::LexicalState {
@@ -238,8 +239,7 @@ pub(crate) fn phaser_prepost_error(is_pre: bool, condition: &str) -> RuntimeErro
     attrs.insert("phaser".to_string(), Value::str(phaser.to_string()));
     attrs.insert("condition".to_string(), Value::str(condition.to_string()));
     attrs.insert("message".to_string(), Value::str(message.clone()));
-    let exception =
-        Value::make_instance(crate::symbol::Symbol::intern("X::Phaser::PrePost"), attrs);
+    let exception = Value::make_instance(crate::sym!("X::Phaser::PrePost"), attrs);
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(exception));
     err
@@ -2414,8 +2414,7 @@ pub(crate) fn note_thread_spawned() {
 }
 
 pub(crate) fn main_unit() -> Symbol {
-    static MAIN: std::sync::LazyLock<Symbol> =
-        std::sync::LazyLock::new(|| Symbol::intern("<main>"));
+    static MAIN: std::sync::LazyLock<Symbol> = std::sync::LazyLock::new(|| crate::sym!("<main>"));
     *MAIN
 }
 
@@ -2698,7 +2697,7 @@ mod tests {
     use crate::compiled_lazy::RoutineBodySlot;
     use crate::env::Env;
     use crate::opcode::{CompiledCode, OpCode};
-    use crate::symbol::Symbol;
+
     use crate::value::{SubData, Value, ValueMap};
     use std::fs;
     use std::sync::Arc;
@@ -2718,7 +2717,7 @@ mod tests {
             .run("sub compiled-adapter() { 42 }; say compiled-adapter();")
             .unwrap();
         assert_eq!(output, "42\n");
-        let key = Symbol::intern("GLOBAL::compiled-adapter");
+        let key = crate::sym!("GLOBAL::compiled-adapter");
         let registry = interp.types.routines();
         let def = registry
             .functions
@@ -2734,7 +2733,7 @@ mod tests {
             .run("sub normalized(:$value = 42) { $value }; say normalized();")
             .unwrap();
         assert_eq!(output, "42\n");
-        let key = Symbol::intern("GLOBAL::normalized");
+        let key = crate::sym!("GLOBAL::normalized");
         let registry = interp.types.routines();
         let def = registry
             .functions
@@ -2764,7 +2763,7 @@ mod tests {
             let registry = interp.types.routines();
             let def = registry
                 .functions
-                .get(&Symbol::intern("GLOBAL::code-object-twice"))
+                .get(&crate::sym!("GLOBAL::code-object-twice"))
                 .expect("registered function candidate");
             (**def).clone()
         };
@@ -3016,8 +3015,8 @@ mod tests {
 
         let block = crate::gc::Gc::new(SubData {
             fixtures: None,
-            package: Symbol::intern("GLOBAL"),
-            name: Symbol::intern("__protect_test__"),
+            package: crate::sym!("GLOBAL"),
+            name: crate::sym!("__protect_test__"),
             params: crate::value::empty_params(),
             param_defs: crate::value::empty_param_defs(),
             body: std::sync::Arc::new(vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::int(0)))]),

@@ -110,65 +110,26 @@ impl Interpreter {
         module: &str,
     ) -> Option<(std::path::PathBuf, Option<String>)> {
         let prefix_path = Path::new(prefix);
-        let dist_dir = prefix_path.join("dist");
-        if !dist_dir.is_dir() {
+        // The per-process index of this repository's dist metadata, shared
+        // with the parser's import scan (#22601): only the dists that provide
+        // `module` have their metadata read again, for the selectors.
+        let index = mutsu_syntax::installed_repo_index::index_for(prefix_path);
+        let mut candidates: Vec<(std::path::PathBuf, String)> = Vec::new();
+        for provider in index.providers(module) {
+            let source_path = prefix_path.join("sources").join(&provider.file_id);
+            if !source_path.exists() {
+                continue;
+            }
+            let Ok(json_str) = std::fs::read_to_string(&provider.meta_path) else {
+                continue;
+            };
+            candidates.push((source_path, json_str));
+        }
+        if candidates.is_empty() {
             return None;
         }
-        let entries = std::fs::read_dir(&dist_dir).ok()?;
-        let mut candidates: Vec<(std::path::PathBuf, String)> = Vec::new();
-        let mut unmatched_metas: Vec<String> = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            let Ok(json_str) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            if let Some(file_id) = find_module_file_id_in_dist_json(&json_str, module) {
-                let source_path = prefix_path.join("sources").join(&file_id);
-                if source_path.exists() {
-                    candidates.push((source_path, json_str));
-                    continue;
-                }
-            }
-            unmatched_metas.push(json_str);
-        }
-        if !candidates.is_empty() {
-            return self
-                .select_dist_candidate(candidates, &self.module.pending_dist_selectors)
-                .map(|(source_path, json_str)| (source_path, Some(json_str)));
-        }
-        // `find_module_file_id_in_dist_json` is a hand-rolled scan that only
-        // understands `"provides": {"M": {"file": id}}`. Fall back to a real JSON
-        // parse for dists that spell `provides` differently (a bare string value).
-        for json_str in unmatched_metas {
-            let Ok(meta) = self.parse_json_to_value(&json_str) else {
-                continue;
-            };
-            let Some(provides) = meta.hash_get_str("provides") else {
-                continue;
-            };
-            let Some(entry_val) = provides.hash_get_str(module) else {
-                continue;
-            };
-            // entry_val is either {"file": "hash_id"} or just a string
-            let hash_id = match entry_val.view() {
-                ValueView::Hash(map) => map
-                    .get("file")
-                    .map(|v| v.to_string_value())
-                    .unwrap_or_default(),
-                _ => entry_val.to_string_value(),
-            };
-            if hash_id.is_empty() {
-                continue;
-            }
-            let source_path = prefix_path.join("sources").join(&hash_id);
-            if source_path.exists() {
-                return Some((source_path, None));
-            }
-        }
-        None
+        self.select_dist_candidate(candidates, &self.module.pending_dist_selectors)
+            .map(|(source_path, json_str)| (source_path, Some(json_str)))
     }
 
     /// Pick one installed dist among several that provide the requested module:
@@ -314,7 +275,7 @@ impl Interpreter {
             let mut site_attrs = HashMap::new();
             site_attrs.insert("prefix".to_string(), Value::str(dir.display().to_string()));
             let site_repo = Value::make_instance(
-                Symbol::intern("CompUnit::Repository::Installation"),
+                crate::sym!("CompUnit::Repository::Installation"),
                 site_attrs,
             );
             self.append_repo_to_chain_tail(site_repo);
@@ -332,7 +293,7 @@ impl Interpreter {
                     Value::str(core_dir.display().to_string()),
                 );
                 let core_repo = Value::make_instance(
-                    Symbol::intern("CompUnit::Repository::Installation"),
+                    crate::sym!("CompUnit::Repository::Installation"),
                     core_attrs,
                 );
                 self.append_repo_to_chain_tail(core_repo);
@@ -2504,35 +2465,6 @@ fn resolve_module_from_meta6(base_path: &Path, module: &str) -> Option<std::path
     None
 }
 
-/// Parse a dist JSON string and return the file ID for the given module name.
-/// Installed distributions store provides as {"ModuleName": {"file": "hexid"}}.
-fn find_module_file_id_in_dist_json(json_str: &str, module: &str) -> Option<String> {
-    let provides_pos = json_str.find("\"provides\"")?;
-    let after_provides = &json_str[provides_pos + 10..];
-    let colon_pos = after_provides.find(':')?;
-    let after_colon = after_provides[colon_pos + 1..].trim_start();
-    if !after_colon.starts_with('{') {
-        return None;
-    }
-    let module_key = format!("\"{}\"", module);
-    let module_pos = after_colon.find(&module_key)?;
-    let after_module = &after_colon[module_pos + module_key.len()..];
-    let colon2 = after_module.find(':')?;
-    let after_colon2 = after_module[colon2 + 1..].trim_start();
-    if after_colon2.starts_with('{') {
-        let file_key = "\"file\"";
-        let file_pos = after_colon2.find(file_key)?;
-        let after_file = &after_colon2[file_pos + file_key.len()..];
-        let colon3 = after_file.find(':')?;
-        let after_colon3 = after_file[colon3 + 1..].trim_start();
-        if let Some(stripped) = after_colon3.strip_prefix('"') {
-            let end = stripped.find('"')?;
-            return Some(stripped[..end].to_string());
-        }
-    }
-    None
-}
-
 /// Extract operator sub names (infix:<..>, prefix:<..>, etc.) that a
 /// module exports with `is export` (DEFAULT or MANDATORY tag). Used by
 /// `load_module` to populate `imported_operator_names` so EVAL can see
@@ -2641,7 +2573,7 @@ fn build_inst_distribution(prefix: &str, meta_val: &Value) -> Value {
     );
     attrs.insert("prefix".to_string(), Value::str(prefix.to_string()));
     Value::make_instance_without_destroy(
-        crate::symbol::Symbol::intern("CompUnit::Repository::Installation::LazyDistribution"),
+        crate::sym!("CompUnit::Repository::Installation::LazyDistribution"),
         attrs,
     )
 }

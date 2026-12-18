@@ -17,7 +17,6 @@ macro_rules! junction_row {
     };
 }
 use crate::builtins::method_table::Named;
-use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
 pub(super) static ROWS: &[MethodRow] = &[
@@ -217,7 +216,7 @@ pub(crate) fn batch(target: &Value, args: &[Value]) -> Option<Result<Value, Runt
         attrs.insert("got".to_string(), Value::int(n));
         attrs.insert("range".to_string(), Value::str_from("1..^Inf"));
         attrs.insert("message".to_string(), Value::str(message.clone()));
-        let ex = Value::make_instance(Symbol::intern("X::OutOfRange"), attrs);
+        let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
         let mut err = RuntimeError::new(message);
         err.exception = Some(Box::new(ex));
         return Some(Err(err));
@@ -299,7 +298,7 @@ pub(crate) fn supply_of(target: &Value) -> Option<Value> {
     attrs.insert("values".to_string(), Value::array(values));
     attrs.insert("taps".to_string(), Value::array(Vec::new()));
     attrs.insert("live".to_string(), Value::FALSE);
-    Some(Value::make_instance(Symbol::intern("Supply"), attrs))
+    Some(Value::make_instance(crate::sym!("Supply"), attrs))
 }
 
 /// `Any.tree`: every level of the receiver's elements as a `Seq`, a

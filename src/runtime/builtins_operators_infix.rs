@@ -1,6 +1,5 @@
 use super::*;
 use crate::rakuast::hyper_assign::assignment_metaop_base;
-use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 /// Whether `op` names a built-in set operator (ASCII or Unicode spelling).
@@ -263,11 +262,11 @@ impl Interpreter {
             sig_attrs.insert("params".to_string(), Value::array(Vec::new()));
             attrs.insert(
                 "signature".to_string(),
-                Value::make_instance(Symbol::intern("Signature"), sig_attrs),
+                Value::make_instance(crate::sym!("Signature"), sig_attrs),
             );
-            attrs.insert("returns".to_string(), Value::package(Symbol::intern("Mu")));
-            attrs.insert("of".to_string(), Value::package(Symbol::intern("Mu")));
-            return Ok(Value::make_instance(Symbol::intern("Method"), attrs));
+            attrs.insert("returns".to_string(), Value::package(crate::sym!("Mu")));
+            attrs.insert("of".to_string(), Value::package(crate::sym!("Mu")));
+            return Ok(Value::make_instance(crate::sym!("Method"), attrs));
         }
         if args.is_empty() {
             return Ok(reduction_identity(op));
@@ -379,7 +378,7 @@ impl Interpreter {
                         "message".to_string(),
                         Value::str_from("Cannot coerce a lazy list onto a Set"),
                     );
-                    let ex = Value::make_instance(Symbol::intern("X::Cannot::Lazy"), attrs);
+                    let ex = Value::make_instance(crate::sym!("X::Cannot::Lazy"), attrs);
                     let mut err = RuntimeError::new("Cannot coerce a lazy list onto a Set");
                     err.exception = Some(Box::new(ex));
                     return Err(err);

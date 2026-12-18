@@ -1,5 +1,4 @@
 use crate::runtime::*;
-use crate::symbol::Symbol;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -61,7 +60,7 @@ impl Interpreter {
                             "message".to_string(),
                             Value::str(format!("Failed to resolve '{}'", host)),
                         );
-                        let ex = Value::make_instance(Symbol::intern("Exception"), attrs);
+                        let ex = Value::make_instance(crate::sym!("Exception"), attrs);
                         let _ = self.call_sub_value(q, vec![ex]);
                     } else {
                         return Err(RuntimeError::new(format!("Failed to resolve '{}'", host)));
@@ -96,7 +95,7 @@ impl Interpreter {
                         };
                         let mut attrs = HashMap::new();
                         attrs.insert("message".to_string(), Value::str(message.clone()));
-                        let ex = Value::make_instance(Symbol::intern("Exception"), attrs);
+                        let ex = Value::make_instance(crate::sym!("Exception"), attrs);
                         let _ = self.call_sub_value(q, vec![ex]);
                         return Ok(failed_listen_socket(message));
                     }
@@ -159,7 +158,7 @@ impl Interpreter {
                         conn_attrs.insert("peer-port".to_string(), Value::int(peer_addr.port() as i64));
                         conn_attrs.insert("enc".to_string(), Value::str(accept_enc.clone()));
                         let conn_val =
-                            Value::make_instance(Symbol::intern("IO::Socket::Async"), conn_attrs);
+                            Value::make_instance(crate::sym!("IO::Socket::Async"), conn_attrs);
                         tx.send(SupplyEvent::Emit(conn_val)).is_ok()
                     })
                 };
@@ -194,7 +193,7 @@ impl Interpreter {
                     };
                     let mut attrs = HashMap::new();
                     attrs.insert("message".to_string(), Value::str(err.message.to_string()));
-                    let ex = Value::make_instance(Symbol::intern("X::AdHoc"), attrs);
+                    let ex = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
                     let _ = self.call_sub_value(q, vec![ex]);
                     return Ok(failed_listen_socket(err.message.to_string()));
                 }
@@ -210,7 +209,7 @@ impl Interpreter {
                 // the OS listener — closing that outer tap must stop
                 // listening, exactly like closing the Tap returned here.
                 supply_attrs.insert("listener-id".to_string(), Value::int(listener_id as i64));
-                let supply_val = Value::make_instance(Symbol::intern("Supply"), supply_attrs);
+                let supply_val = Value::make_instance(crate::sym!("Supply"), supply_attrs);
 
                 // If we are inside a react block, register the subscription so the
                 // react event loop drains the accept channel. Otherwise this is a
@@ -256,7 +255,7 @@ impl Interpreter {
                 tap_attrs.insert("socket-port".to_string(), Value::promise(socket_port));
                 tap_attrs.insert("socket-host".to_string(), Value::promise(socket_host));
                 Ok(Value::make_instance(
-                    Symbol::intern("IO::Socket::Async::ListenSocket"),
+                    crate::sym!("IO::Socket::Async::ListenSocket"),
                     tap_attrs,
                 ))
             }
@@ -306,7 +305,7 @@ impl Interpreter {
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::TRUE);
         attrs.insert("supply_id".to_string(), Value::int(supply_id as i64));
-        Ok(Value::make_instance(Symbol::intern("Supply"), attrs))
+        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 
     /// `IO::Socket::Async.print-to($host, $port, $str)` /
@@ -371,7 +370,7 @@ fn async_socket_status_result(status: &str, result: Value, cause: Value) -> Valu
     attrs.insert("status".to_string(), Value::str_from(status));
     attrs.insert("result".to_string(), result);
     attrs.insert("cause".to_string(), cause);
-    Value::make_instance(Symbol::intern("IO::Socket::Async::StatusResult"), attrs)
+    Value::make_instance(crate::sym!("IO::Socket::Async::StatusResult"), attrs)
 }
 
 pub(super) fn async_socket_kept(result: Value) -> Value {
@@ -404,11 +403,11 @@ fn failed_listen_socket(message: String) -> Value {
         let mut ex = HashMap::new();
         ex.insert("message".to_string(), Value::str(message.clone()));
         promise.break_with(
-            Value::make_instance(Symbol::intern("X::AdHoc"), ex),
+            Value::make_instance(crate::sym!("X::AdHoc"), ex),
             String::new(),
             String::new(),
         );
         attrs.insert(key.to_string(), Value::promise(promise));
     }
-    Value::make_instance(Symbol::intern("IO::Socket::Async::ListenSocket"), attrs)
+    Value::make_instance(crate::sym!("IO::Socket::Async::ListenSocket"), attrs)
 }

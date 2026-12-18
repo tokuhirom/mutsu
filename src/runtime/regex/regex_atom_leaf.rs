@@ -451,7 +451,7 @@ impl Interpreter {
                 attrs.insert("message".to_string(), Value::str(msg));
                 attrs.insert("method".to_string(), Value::str(method_name.clone()));
                 attrs.insert("typename".to_string(), Value::str("Match".to_string()));
-                let ex = Value::make_instance(Symbol::intern("X::Method::NotFound"), attrs);
+                let ex = Value::make_instance(crate::sym!("X::Method::NotFound"), attrs);
                 err.exception = Some(Box::new(ex));
                 *e.borrow_mut() = Some(err);
             });

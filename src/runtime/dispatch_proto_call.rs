@@ -571,7 +571,7 @@ impl Interpreter {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("message".to_string(), Value::str(message));
         err.exception = Some(Box::new(Value::make_instance(
-            Symbol::intern("X::Multi::NoMatch"),
+            crate::sym!("X::Multi::NoMatch"),
             attrs,
         )));
         err

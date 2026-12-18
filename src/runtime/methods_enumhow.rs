@@ -147,7 +147,7 @@ impl Interpreter {
                 return Ok(member);
             }
         }
-        Ok(Value::package(Symbol::intern("Mu")))
+        Ok(Value::package(crate::sym!("Mu")))
     }
 
     /// `EnumHOW.enum_value_list`: the value objects, in order.

@@ -2,7 +2,6 @@
 
 use super::CtorCall;
 use crate::runtime::*;
-use crate::symbol::Symbol;
 use crate::value::ValueView;
 
 impl Interpreter {
@@ -16,7 +15,7 @@ impl Interpreter {
             // (`try_native_builtin_construct`).
             let explicit = crate::runtime::call_helpers::named_value(&args, "scheduler");
             Ok(Value::promise(
-                self.new_bound_promise(Symbol::intern("Promise"), explicit),
+                self.new_bound_promise(crate::sym!("Promise"), explicit),
             ))
     }
 

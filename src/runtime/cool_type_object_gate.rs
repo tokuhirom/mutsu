@@ -181,7 +181,7 @@ impl Interpreter {
             || self.has_user_method_including_role(&class_name, method)
             || !self
                 .types.class_mro(&class_name)
-                .contains(&crate::symbol::Symbol::intern("Cool"))
+                .contains(&crate::sym!("Cool"))
         {
             return None;
         }

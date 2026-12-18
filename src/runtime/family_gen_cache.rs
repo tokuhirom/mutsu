@@ -311,14 +311,14 @@ mod tests {
     #[test]
     fn family_gens_bump_by_base_name() {
         let mut gens = FamilyGens::default();
-        let f = Symbol::intern("fgc_test_f");
+        let f = crate::sym!("fgc_test_f");
         assert_eq!(gens.of_name(f), 0);
         gens.bump(f);
         let after = gens.of_name(f);
         assert_ne!(after, 0);
         // A qualified spelling reads its base name's generation.
-        assert_eq!(gens.of_name(Symbol::intern("Pkg::fgc_test_f")), after);
-        gens.bump(Symbol::intern("fgc_test_g"));
+        assert_eq!(gens.of_name(crate::sym!("Pkg::fgc_test_f")), after);
+        gens.bump(crate::sym!("fgc_test_g"));
         assert_eq!(gens.of_name(f), after);
     }
 }

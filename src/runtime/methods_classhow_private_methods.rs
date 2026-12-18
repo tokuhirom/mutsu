@@ -3,7 +3,6 @@
 //! own private-method rows.
 
 use super::*;
-use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
 impl Interpreter {
@@ -114,7 +113,7 @@ impl Interpreter {
             .into_iter()
             .find(|(n, _)| n == name)
             .map(|(_, method)| method)
-            .unwrap_or_else(|| Value::package(Symbol::intern("Mu")))
+            .unwrap_or_else(|| Value::package(crate::sym!("Mu")))
     }
 
     /// `.^private_method_names`: the names of the class's own private methods,
