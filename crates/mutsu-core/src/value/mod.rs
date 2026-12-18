@@ -578,6 +578,7 @@ pub struct MixData {
 
 mod aliased_mut;
 pub mod big_gcd;
+pub mod big_rat_ops;
 mod gather_origin;
 pub use gather_origin::GatherOrigin;
 pub mod ancestor_stack;
@@ -2625,6 +2626,13 @@ pub fn make_big_rat_arith(num: NumBigInt, den: NumBigInt) -> Value {
         n = -n;
         d = -d;
     }
+    make_big_rat_arith_reduced(n, d)
+}
+
+/// [`make_big_rat_arith`] for a fraction already in lowest terms with a
+/// positive denominator (as `big_rat_ops::reduced_big_rat_op` answers).
+// Cost: O(n) for the range checks, n = words of the parts.
+pub fn make_big_rat_arith_reduced(n: NumBigInt, d: NumBigInt) -> Value {
     if let (Some(n_i64), Some(d_i64)) = (n.to_i64(), d.to_i64()) {
         Value::Rat(n_i64, d_i64)
     } else if d.to_u64().is_none() || d.bits() > 64 {
@@ -2663,6 +2671,13 @@ pub fn make_big_fat_rat(num: NumBigInt, den: NumBigInt) -> Value {
         n = -n;
         d = -d;
     }
+    make_big_fat_rat_reduced(n, d)
+}
+
+/// [`make_big_fat_rat`] for a fraction already in lowest terms with a
+/// positive denominator (as `big_rat_ops::reduced_big_rat_op` answers).
+// Cost: O(1) beyond the i64 range checks.
+pub fn make_big_fat_rat_reduced(n: NumBigInt, d: NumBigInt) -> Value {
     if let (Some(n_i64), Some(d_i64)) = (n.to_i64(), d.to_i64()) {
         // A FatRat that reduces into i64 range stays a FatRat (its identity is
         // not lost just because the current value is small).

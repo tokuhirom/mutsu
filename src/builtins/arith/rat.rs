@@ -236,6 +236,46 @@ pub(crate) fn rat_from_i128_or_num(n: i128, d: i128) -> Value {
     crate::value::make_big_rat_arith(NumBigInt::from(n), NumBigInt::from(d))
 }
 
+/// `an/ad OP bn/bd` on big parts, as a FatRat (`fat`) or an arithmetic Rat
+/// (`make_big_rat_arith`'s Num/FatRat overflow rule). Operands in lowest
+/// terms with positive denominators, as every value's parts are, reduce on
+/// the operands rather than on the products (#22603); anything else (a zero
+/// denominator, a division by zero) takes the textbook formula and its
+/// reduction.
+// Cost: two gcds of operand-sized numbers, plus the products.
+pub(crate) fn big_rat_op_value(
+    op: RatOp,
+    (an, ad): (NumBigInt, NumBigInt),
+    (bn, bd): (NumBigInt, NumBigInt),
+    fat: bool,
+) -> Value {
+    use crate::value::big_rat_ops::{BigRatOp, reduced_big_rat_op};
+    let big_op = match op {
+        RatOp::Add => BigRatOp::Add,
+        RatOp::Sub => BigRatOp::Sub,
+        RatOp::Mul => BigRatOp::Mul,
+        RatOp::Div => BigRatOp::Div,
+    };
+    if let Some((n, d)) = reduced_big_rat_op(big_op, &an, &ad, &bn, &bd) {
+        return if fat {
+            crate::value::make_big_fat_rat_reduced(n, d)
+        } else {
+            crate::value::make_big_rat_arith_reduced(n, d)
+        };
+    }
+    let (n, d) = match op {
+        RatOp::Add => (&an * &bd + &bn * &ad, ad * bd),
+        RatOp::Sub => (&an * &bd - &bn * &ad, ad * bd),
+        RatOp::Mul => (an * bn, ad * bd),
+        RatOp::Div => (an * bd, ad * bn),
+    };
+    if fat {
+        crate::value::make_big_fat_rat(n, d)
+    } else {
+        crate::value::make_big_rat_arith(n, d)
+    }
+}
+
 /// Check if arbitrary-precision rational arithmetic is needed: at least one
 /// operand requires BigInt precision (BigRat, BigInt, or FatRat) AND at least
 /// one operand is rational (Rat/FatRat/BigRat). Plain Rat-vs-Rat operations use
