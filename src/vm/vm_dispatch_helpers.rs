@@ -984,7 +984,7 @@ impl Interpreter {
             && data
                 .env
                 .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
-            && self.has_wrap_chain(&data)
+            && self.has_wrap_chain(data)
         {
             return self.call_sub_value(target, args);
         }
@@ -1002,7 +1002,7 @@ impl Interpreter {
                 // proto the name reaches here may be another module's (the
                 // program's `use Y` beside a module's `use X`, #20433).
                 let own_proto =
-                    !Self::is_lexical_family_dispatcher(&data) && self.has_proto_cached(&name);
+                    !Self::is_lexical_family_dispatcher(data) && self.has_proto_cached(&name);
                 if own_proto
                     && let Some(result) = self.vm_try_run_nontrivial_proto_body(
                         &name,
@@ -1054,7 +1054,7 @@ impl Interpreter {
         // (one-shot `wrap_skip_once`), runs the sub directly. A recursive
         // named call from inside the original re-enters the chain like Raku.
         if let Some(data) = target.as_sub()
-            && self.has_wrap_chain(&data)
+            && self.has_wrap_chain(data)
         {
             return self.call_sub_value(target, args);
         }
@@ -1064,7 +1064,7 @@ impl Interpreter {
         // candidate's signature (see sub_multi_method_dispatcher_name).
         if let Some(data) = target.as_sub()
             && !args.is_empty()
-            && let Some(meth) = Self::sub_multi_method_dispatcher_name(&data)
+            && let Some(meth) = Self::sub_multi_method_dispatcher_name(data)
         {
             let mut args = args;
             let invocant = args.remove(0);
