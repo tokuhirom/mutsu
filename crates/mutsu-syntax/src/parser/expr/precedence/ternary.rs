@@ -625,5 +625,8 @@ pub fn ternary_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 /// OR-level re-parse (assignment, list infix, feeds) can add nothing.
 // Cost: O(1).
 fn no_looser_operator_at(rest: &str) -> bool {
-    matches!(rest.as_bytes().first(), None | Some(b';' | b'}' | b')' | b']'))
+    matches!(
+        rest.as_bytes().first(),
+        None | Some(b';' | b'}' | b')' | b']')
+    )
 }
