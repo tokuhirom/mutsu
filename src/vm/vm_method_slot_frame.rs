@@ -167,7 +167,13 @@ fn slot_frame_ops_ok_reporting(
             ..
         } => {
             let name = cc.const_sym(*name_idx);
-            (is_param_slot(*slot) && name != crate::sym!("VAR"))
+            // A container-protocol method (`BIND-KEY`, `push`, ...) on an
+            // `is Hash`/`is Array` instance is delegated to its storage only
+            // by `CallMethodMut`'s own arm, which the `CallMethod` of the
+            // slot body would not reach.
+            (is_param_slot(*slot)
+                && name != crate::sym!("VAR")
+                && !container_protocol_method(name.as_str()))
                 // A query on a scalar attribute (`$!text.defined`): the slot
                 // body reads the attribute through its site and calls the
                 // method on the value. These built-in queries never rebind
@@ -501,6 +507,35 @@ fn merge_stack(into: &mut [u8], other: &[u8]) -> bool {
 pub(super) fn forward_target(target: i32, at: usize, n: usize) -> Option<usize> {
     let t = usize::try_from(target).ok()?;
     (t > at && t <= n).then_some(t)
+}
+
+/// The methods an `is Hash`/`is Array` (or `Map`/`List`) instance delegates
+/// to its storage through `CallMethodMut`'s arm (`vm_hash_subclass_delegate`,
+/// the array-storage block of `vm_call_method_mut_ops`): a slot body keeps
+/// the lean frame for a call of one of them on a parameter or the invocant.
+// Cost: O(1).
+fn container_protocol_method(name: &str) -> bool {
+    matches!(
+        name,
+        "AT-KEY"
+            | "ASSIGN-KEY"
+            | "BIND-KEY"
+            | "DELETE-KEY"
+            | "EXISTS-KEY"
+            | "AT-POS"
+            | "ASSIGN-POS"
+            | "BIND-POS"
+            | "DELETE-POS"
+            | "EXISTS-POS"
+            | "STORE"
+            | "push"
+            | "pop"
+            | "shift"
+            | "unshift"
+            | "append"
+            | "prepend"
+            | "splice"
+    )
 }
 
 /// The built-in queries a slot body may call on a scalar attribute in place
