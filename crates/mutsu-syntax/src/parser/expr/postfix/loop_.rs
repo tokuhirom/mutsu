@@ -2654,12 +2654,12 @@ fn postfix_expr_loop_from<'a>(
                 rest = r;
                 continue;
             }
-            // A zen angle slice `»<>` / `».<>`, like `»{}`, is a no-op
-            // subscript over each element.
+            // A zen angle slice `»<>` / `».<>` is the hyper zen `»{}`.
             if let Some(after) = after_hyper
                 .strip_prefix(".<>")
                 .or_else(|| after_hyper.strip_prefix("<>"))
             {
+                expr = hyper_zen_key_slice(expr);
                 rest = after;
                 continue;
             }
@@ -2671,7 +2671,7 @@ fn postfix_expr_loop_from<'a>(
             if let Some(r) = hyper_key_input {
                 let (r, _) = ws(r)?;
                 if let Some(after) = r.strip_prefix('}') {
-                    // A zen slice `»{}` is a no-op subscript over each element.
+                    expr = hyper_zen_key_slice(expr);
                     rest = after;
                     continue;
                 }
@@ -3461,4 +3461,18 @@ fn user_postfix_call(name: &str, operand: Expr) -> Expr {
 pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state::SuspendedUnit) {
     unit.take_cell(&PENDING_PREFIX_LEVEL, None);
     unit.take_cell(&PENDING_BUILTIN_PREFIX_LEVEL, None);
+}
+
+/// A hyper zen key slice `»{}` / `»<>`: Rakudo hands `&postcircumfix:<{ }>`
+/// to `nodemap`, which refuses a callable of more than one parameter, so the
+/// expression dies at run time with that error.
+fn hyper_zen_key_slice(expr: Expr) -> Expr {
+    Expr::MethodCall {
+        target: Box::new(expr),
+        name: Symbol::intern("nodemap"),
+        args: vec![Expr::CodeVar("postcircumfix:<{ }>".to_string())],
+        modifier: None,
+        quoted: false,
+        sugar: true,
+    }
 }

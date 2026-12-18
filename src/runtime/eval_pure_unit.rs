@@ -55,9 +55,42 @@ impl<'ast> Visit<'ast> for PureScan {
     }
 }
 
+/// True when every call of `stmts` is an operator routine (`postfix:<!>`).
+/// The parser reads an operator only where the calling scope declares it,
+/// so the name checks have no name of such a unit to judge (#22586).
+// Cost: O(n), n = nodes of `stmts`; stops at the first named call.
+pub(crate) fn calls_only_operators(stmts: &[Stmt]) -> bool {
+    let mut scan = OperatorCalls(true);
+    scan.visit_stmts(stmts);
+    scan.0
+}
+
+/// Stays true while every call seen names an operator routine.
+struct OperatorCalls(bool);
+
+impl<'ast> Visit<'ast> for OperatorCalls {
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !self.0 {
+            return;
+        }
+        if let Expr::Call { name, .. } = expr
+            && !name.with_str(|name| {
+                matches!(
+                    name.split_once(":<").map(|(category, _)| category),
+                    Some("prefix" | "postfix" | "infix" | "circumfix" | "postcircumfix")
+                )
+            })
+        {
+            self.0 = false;
+            return;
+        }
+        walk_expr(self, expr);
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_pure_expression_unit;
+    use super::{calls_only_operators, is_pure_expression_unit};
 
     fn pure(src: &str) -> bool {
         let (stmts, _) = crate::parser::parse_program(src).expect("parses");
@@ -80,5 +113,14 @@ mod tests {
         assert!(!pure("BEGIN { 1 }; 2"));
         assert!(!pure("use Test; 1"));
         assert!(!pure("1 + { my $y = 2 }()"));
+    }
+
+    #[test]
+    fn only_operator_calls_are_operator_only() {
+        let ops =
+            |src: &str| calls_only_operators(&crate::parser::parse_program(src).expect("parses").0);
+        assert!(ops("3e0 - 4 * (5 + 6)"));
+        assert!(ops("sub postfix:<!>($n) { 1 }; 3! + 4"));
+        assert!(!ops("abs(-3) + 1"));
     }
 }

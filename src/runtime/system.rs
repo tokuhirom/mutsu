@@ -97,7 +97,19 @@ impl Interpreter {
         // for the other checks to judge: only its calls are checked. Debug
         // builds run every check too and assert they agree.
         if crate::runtime::eval_pure_unit::is_pure_expression_unit(stmts) {
-            let calls = self.check_eval_calls(stmts, imports_unseen);
+            // Literals and operators only: only argument types are left to
+            // judge (#22586).
+            let calls = if crate::runtime::eval_pure_unit::calls_only_operators(stmts) {
+                let types = self.check_eval_param_type_constraints(stmts);
+                debug_assert_eq!(
+                    types.is_ok(),
+                    self.check_eval_calls(stmts, imports_unseen).is_ok(),
+                    "an operator-only EVAL unit's type checks disagree with its call checks"
+                );
+                types
+            } else {
+                self.check_eval_calls(stmts, imports_unseen)
+            };
             debug_assert_eq!(
                 calls.is_ok(),
                 self.check_eval_all(stmts, imports_unseen).is_ok(),
@@ -373,12 +385,19 @@ impl Interpreter {
         op_names: &[String],
         op_assoc: &HashMap<String, String>,
     ) -> Result<Value, RuntimeError> {
-        let user_sub_names = self.collect_eval_user_sub_names();
-        let user_value_term_names = self.collect_eval_user_value_term_names();
+        // A source that spells no name looks none up while it parses: it
+        // needs none of the caller's routine, term or type names (#22586).
+        let nameless = crate::unit_source_text::source_names_nothing(src);
+        let (user_sub_names, user_value_term_names) = if nameless {
+            (Vec::new(), Vec::new())
+        } else {
+            (self.collect_eval_user_sub_names(), self.collect_eval_user_value_term_names())
+        };
         // Parsing and static module probes can reset parser import tables.
         // Capture the calling unit's names before either step. The
         // registry's share one value between EVALs (ADR-22586 D2).
-        let mut scope_type_names = self.eval_caller_scope_type_names();
+        let mut scope_type_names =
+            if nameless { Vec::new() } else { self.eval_caller_scope_type_names() };
         // A REPL session's unit does not know the main program's types
         // (`runtime::repl_session_scope`): `Out(...)` is a call there.
         // Nor a module's it has not merged (ADR-11136), which the parse of an
