@@ -117,7 +117,8 @@ mod tests {
 
     #[test]
     fn only_operator_calls_are_operator_only() {
-        let ops = |src: &str| calls_only_operators(&crate::parser::parse_program(src).expect("parses").0);
+        let ops =
+            |src: &str| calls_only_operators(&crate::parser::parse_program(src).expect("parses").0);
         assert!(ops("3e0 - 4 * (5 + 6)"));
         assert!(ops("sub postfix:<!>($n) { 1 }; 3! + 4"));
         assert!(!ops("abs(-3) + 1"));
