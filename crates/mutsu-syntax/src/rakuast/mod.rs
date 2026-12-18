@@ -2182,6 +2182,18 @@ pub fn compile_time_compunit(
     Ok(Item::rakuast(Box::new(node)))
 }
 
+/// The tree `tree` with its lookups resolved against its own declarations
+/// (nothing imported), for [`crate::api::parse`].
+// Cost: O(n * d), n = nodes of the tree, d = scope depth.
+pub(crate) fn resolve_unit_tree(tree: Item) -> Item {
+    let ItemView::RakuAst(node) = tree.view() else {
+        return tree;
+    };
+    let mut node = RakuAstNode::clone(node);
+    resolve::annotate(&mut node, &|_| false, &|_| false);
+    Item::rakuast(Box::new(node))
+}
+
 /// Resolve the `<name>` assertions of a tree `Str.AST` built to the regex
 /// declarations in scope, as rakudo's `.AST` hands out a resolved tree
 /// (Red's regex compiler inlines a `my regex` it finds this way, #17501).
