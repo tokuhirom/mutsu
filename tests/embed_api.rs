@@ -283,3 +283,27 @@ fn eval_after_an_exit_returns_its_own_value() {
     assert!(raku.run("exit 3").unwrap().exited);
     assert_eq!(raku.eval("1 + 1").unwrap(), RakuValue::Int(2));
 }
+
+#[test]
+fn call_prefers_the_programs_routine_over_a_builtin() {
+    let mut raku = Raku::builder().build();
+    raku.run("sub kv(%h) { %h<b> }; multi sub uc(Int $n) { $n + 1 }")
+        .unwrap();
+    let mut h = std::collections::BTreeMap::new();
+    h.insert("a".to_string(), RakuValue::Int(1));
+    h.insert("b".to_string(), RakuValue::Int(2));
+    // The program's own `kv`, not the builtin (#22576).
+    assert_eq!(
+        raku.call("kv", &[RakuValue::Hash(h)]).unwrap(),
+        RakuValue::Int(2)
+    );
+    assert_eq!(
+        raku.call("uc", &[RakuValue::Int(4)]).unwrap(),
+        RakuValue::Int(5)
+    );
+    // A name the program never declared still calls the builtin.
+    assert_eq!(
+        raku.call("lc", &[RakuValue::Str("AB".into())]).unwrap(),
+        RakuValue::Str("ab".into())
+    );
+}
