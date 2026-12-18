@@ -27,7 +27,7 @@ use crate::scope::NameScope;
 /// `None` for any other expression.
 // Cost: O(n), n = size of `expr` (the binary is copied once without the
 // form, then viewed).
-pub(super) fn view(
+pub(super) fn view_sequential(
     names: &NameScope,
     expr: &Expr,
 ) -> Option<Result<RakuAstNode, ParseFailure>> {
@@ -81,7 +81,10 @@ fn wrap_infix(mut node: RakuAstNode) -> RakuAstNode {
 /// lowered, with each binary that application builds marked
 /// [`BinaryForm::Sequential`]. `None` when the infix is anything else.
 // Cost: O(n), n = size of `node` (copied once without the wrapper).
-pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr, ParseFailure>> {
+pub(super) fn lower_sequential(
+    names: &NameScope,
+    node: &RakuAstNode,
+) -> Option<Result<Expr, ParseFailure>> {
     let infix = named_child(node, "infix").ok()?;
     if infix.class != RakuAstClass::MetaInfixSequence {
         return None;

@@ -9,7 +9,19 @@
 //! aliases, the `Infix` takes it. Exact or absent: an operator whose text
 //! does not read as an alias keeps its ASCII name.
 
+use super::view::leaf_field;
 use super::{RakuAstClass, RakuAstNode};
+use crate::rakuast::Item;
+
+/// A plain `Infix.new("<op>")` node from a literal operator string.
+// Cost: O(n), n = length of `op`.
+pub(super) fn plain_infix(op: &str) -> RakuAstNode {
+    RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::Infix,
+        fields: vec![leaf_field(None, Item::str(op.to_string()))],
+    }
+}
 
 /// The Unicode spellings rakudo keeps for the infix the parser names `op`,
 /// each measured on rakudo 2026.09.
