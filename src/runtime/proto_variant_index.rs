@@ -93,25 +93,36 @@ impl crate::runtime::type_state::TypeState {
 
     // Cost: O(k * c + v log v), see `proto_variant_keys_sorted`.
     fn build_proto_variant_index(&self) -> VariantIndex {
-        let mut buckets: rustc_hash::FxHashMap<&'static str, Vec<Symbol>> =
+        // Each key carries its declaration order, read once from the defs in
+        // hand: the sort then compares plain pairs instead of looking both
+        // keys up in `token_defs` per comparison
+        // (`token_key_decl_order_sym`), which made a rebuild over a large
+        // grammar set cost tens of millions of instructions.
+        let mut buckets: rustc_hash::FxHashMap<&'static str, Vec<(u64, Symbol)>> =
             rustc_hash::FxHashMap::default();
-        for &key in self.routines().token_defs.keys() {
+        let routines = self.routines();
+        for (&key, defs) in routines.token_defs.iter() {
             let text = key.as_str();
+            let mut order = None;
             for (i, _) in text.match_indices(':') {
                 if is_proto_variant_suffix(&text[i..]) {
-                    buckets.entry(&text[..i]).or_default().push(key);
+                    let order = *order.get_or_insert_with(|| {
+                        defs.iter().map(|d| d.decl_order).min().unwrap_or(u64::MAX)
+                    });
+                    buckets.entry(&text[..i]).or_default().push((order, key));
                 }
             }
         }
+        drop(routines);
         buckets
             .into_iter()
             .map(|(prefix, mut keys)| {
-                keys.sort_by(|a, b| {
-                    self.token_key_decl_order_sym(*a)
-                        .cmp(&self.token_key_decl_order_sym(*b))
-                        .then_with(|| a.as_str().cmp(b.as_str()))
+                // Declaration order, then the key's text: a total order over
+                // distinct keys, as `token_key_decl_order_sym` gave.
+                keys.sort_unstable_by(|(ao, a), (bo, b)| {
+                    ao.cmp(bo).then_with(|| a.as_str().cmp(b.as_str()))
                 });
-                (prefix, Arc::new(keys))
+                (prefix, Arc::new(keys.into_iter().map(|(_, key)| key).collect()))
             })
             .collect()
     }

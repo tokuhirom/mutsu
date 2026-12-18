@@ -216,6 +216,38 @@ impl FirstSet {
         !prev.is_ascii() || (prev == '\r' && chars[i] == '\n')
     }
 
+    /// [`FirstSet::admits_at`] for a caller that asks several sets about the
+    /// same position: whether a multi-character grapheme cluster starts at
+    /// `i` (the `grapheme_end` question) is answered once and kept in
+    /// `cluster` for the next set.
+    // Cost: O(1) amortized; the first cluster question per position as
+    // `admits_at`.
+    #[inline]
+    pub(crate) fn admits_at_sharing(
+        &self,
+        chars: &[char],
+        i: usize,
+        cluster: &mut Option<bool>,
+    ) -> bool {
+        let c = chars[i];
+        if self.contains(c) {
+            return true;
+        }
+        if !self.mark_skewed {
+            return match chars.get(i + 1) {
+                None => false,
+                Some(&next) if next.is_ascii() => c == '\r' && next == '\n',
+                Some(_) => *cluster
+                    .get_or_insert_with(|| super::regex_helpers::grapheme_end(chars, i) > i + 1),
+            };
+        }
+        if i == 0 {
+            return false;
+        }
+        let prev = chars[i - 1];
+        !prev.is_ascii() || (prev == '\r' && chars[i] == '\n')
+    }
+
     /// The first position in `from..=last` that [`FirstSet::admits_at`]
     /// admits — the scan loop of every first-set narrowed scan, answering
     /// exactly what asking `admits_at` at each position in turn would.
@@ -503,4 +535,40 @@ pub(super) fn whitespace_first_set() -> FirstSet {
         }
     }
     set
+}
+
+#[cfg(test)]
+mod admits_at_sharing_tests {
+    use super::FirstSet;
+
+    /// `admits_at_sharing` answers as `admits_at` for every set asked about
+    /// one position in turn, whether the shared cluster answer is fresh or
+    /// carried over from the set before.
+    #[test]
+    fn admits_at_sharing_agrees_with_admits_at() {
+        let mut skewed = FirstSet::single('a');
+        skewed.set_mark_skewed();
+        let sets = [
+            FirstSet::single('a'),
+            FirstSet::single('\u{561}'),
+            FirstSet::single('\r'),
+            FirstSet::empty(),
+            FirstSet::ascii_none_rest_all(),
+            skewed,
+        ];
+        let texts = ["a\u{561}b", "\u{561}\u{301}x", "\r\nz", "e\u{301}", "\u{561}\u{562}"];
+        for text in texts {
+            let chars: Vec<char> = text.chars().collect();
+            for i in 0..chars.len() {
+                let mut cluster = None;
+                for set in &sets {
+                    assert_eq!(
+                        set.admits_at_sharing(&chars, i, &mut cluster),
+                        set.admits_at(&chars, i),
+                        "{text:?} at {i}"
+                    );
+                }
+            }
+        }
+    }
 }
