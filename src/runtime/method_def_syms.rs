@@ -54,6 +54,23 @@ pub(crate) struct MethodDefSyms {
     /// (`Interpreter::fast_param_env_mask`), with the address of the
     /// `CompiledCode` it was computed for.
     pub(crate) fast_param_env: OnceLock<(usize, Box<[bool]>)>,
+    /// Memo of [`super::MethodDef::param_readonly_marks`].
+    param_readonly_marks: OnceLock<Box<[ParamReadonlyMark]>>,
+}
+
+/// What the fast binder's readonly marking does with one parameter
+/// (`Interpreter::mark_fast_method_params_readonly`): a function of its
+/// declaration alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParamReadonlyMark {
+    /// Not a `$` scalar the marking covers: unnamed, a type or capture
+    /// only, sigilless, the invocant, attributive, `@` or `%`.
+    Skip,
+    /// `is rw` / `is copy` / `is raw`: writable, so a caller's mark of the
+    /// same name is dropped for the frame.
+    Writable,
+    /// Read-only, marked with its bind's kind.
+    Mark,
 }
 
 type RoleBindingSyms = (
@@ -109,6 +126,37 @@ impl super::MethodDef {
     /// `param_defs[i].storage_name()`, interned.
     // Cost: O(1) after the first call; O(p) once, p = number of parameters.
     #[inline]
+    /// Each parameter's [`ParamReadonlyMark`], decided once from its
+    /// declaration (its name's sigil and twigil, its traits).
+    // Cost: O(1) after the first call; O(p * t) once, p = number of
+    // parameters, t = traits per parameter.
+    pub(crate) fn param_readonly_marks(&self) -> &[ParamReadonlyMark] {
+        self.syms.param_readonly_marks.get_or_init(|| {
+            self.param_defs
+                .iter()
+                .map(|pd| {
+                    if pd.name.is_empty()
+                        || pd.is_type_only()
+                        || pd.is_parens()
+                        || pd.sigilless
+                        || pd.is_invocant
+                        || pd.name.starts_with(['!', '.', '@', '%'])
+                    {
+                        ParamReadonlyMark::Skip
+                    } else if pd
+                        .traits
+                        .iter()
+                        .any(|t| t == "rw" || t == "copy" || t == "raw")
+                    {
+                        ParamReadonlyMark::Writable
+                    } else {
+                        ParamReadonlyMark::Mark
+                    }
+                })
+                .collect()
+        })
+    }
+
     pub(crate) fn param_def_name_syms(&self) -> &[Symbol] {
         self.syms.param_def_names.get_or_init(|| {
             self.param_defs

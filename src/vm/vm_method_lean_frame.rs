@@ -374,7 +374,11 @@ impl Interpreter {
         let mut param_values = super::vm_param_values::ParamValues::new();
         let param_syms = method_def.param_syms();
         let param_storage = method_def.param_storage_names();
-        let mut args_iter = args.iter().enumerate();
+        // The positional arguments move into their parameters (the vector
+        // is this frame's own); a moved-out position holds `Nil`, which the
+        // named-parameter lookups below skip as they skip every non-pair.
+        let mut args = args;
+        let mut next_arg = 0usize;
         let mut light_aggregate_binds: Vec<(usize, Option<String>)> = Vec::new();
         for (idx, param_name) in param_storage.iter().enumerate() {
             let pd = method_def.param_defs.get(idx);
@@ -411,23 +415,26 @@ impl Interpreter {
             }
             // Positional parameters take the positional arguments in order;
             // a named argument binds by name.
-            let next_positional = args_iter.by_ref().find(|(_, a)| !a.is_string_pair_value());
-            if let Some((arg_idx, val)) = next_positional {
+            let next_positional = (next_arg..args.len()).find(|&i| !args[i].is_string_pair_value());
+            if let Some(arg_idx) = next_positional {
+                next_arg = arg_idx + 1;
+                let val = std::mem::replace(&mut args[arg_idx], Value::NIL);
                 let val = if pd.is_some_and(|pd| {
                     crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
                 }) {
                     self.dispatch.light_aggregate_param_value(
-                        val.clone(),
+                        val,
                         arg_idx,
                         param_values.len(),
                         &mut light_aggregate_binds,
                     )
                 } else {
-                    self.itemize_method_param(method_def, idx, val.clone())
+                    self.itemize_method_param(method_def, idx, val)
                 };
                 param_values.push((param_name.as_str(), param_syms[idx], val));
             }
         }
+        drop(args);
 
         let class_val = Value::package(owner_sym);
         self.inject_class_body_statics_sym(owner_sym);
@@ -466,12 +473,25 @@ impl Interpreter {
                     })
             };
             let plan = method_def.frame_plan(owner_sym, cc);
-            let params_by_index = param_values.len() == method_def.params.len();
+            // A value bound at its parameter's own index: every value when
+            // they are one per parameter, and those before a skipped slurpy
+            // (a method's implicit `*%_`) otherwise.
+            let at_own_index = |values: &super::vm_param_values::ParamValues<'_>, idx: usize| {
+                idx < values.len() && param_syms.get(idx) == Some(&values[idx].1)
+            };
             for (i, init) in plan.locals.iter().enumerate() {
                 let init = match *init {
                     LocalInit::Param(idx) => {
-                        let bound = if params_by_index {
-                            Some(&param_values[idx as usize].2)
+                        let idx = idx as usize;
+                        let by_index = at_own_index(&param_values, idx);
+                        // The last slot of its parameter takes the bound
+                        // value itself; nothing reads it after the seeding.
+                        if by_index && plan.param_last[i] {
+                            self.locals[i] = param_values.take_value(idx);
+                            continue;
+                        }
+                        let bound = if by_index {
+                            Some(&param_values[idx].2)
                         } else {
                             let name = cc.locals[i].as_str();
                             param_values
