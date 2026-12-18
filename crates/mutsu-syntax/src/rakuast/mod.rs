@@ -195,6 +195,7 @@ mod loop_setup_origins;
 pub mod lower;
 mod match_vars;
 mod meta_infix;
+mod sequence_meta;
 mod method_assign_decl;
 mod modifier_lower;
 mod multidim_splat;
@@ -532,6 +533,7 @@ pub enum RakuAstClass {
     Assignment,
     MetaInfixAssign,
     MetaInfixNegate,
+    MetaInfixSequence,
     BracketedInfix,
     RegexSequentialConjunction,
     RegexConjunction,
@@ -942,6 +944,7 @@ impl RakuAstClass {
             Assignment => "RakuAST::Assignment",
             MetaInfixAssign => "RakuAST::MetaInfix::Assign",
             MetaInfixNegate => "RakuAST::MetaInfix::Negate",
+            MetaInfixSequence => "RakuAST::MetaInfix::Sequence",
             BracketedInfix => "RakuAST::BracketedInfix",
             RegexSequentialConjunction => "RakuAST::Regex::SequentialConjunction",
             RegexConjunction => "RakuAST::Regex::Conjunction",
@@ -1508,6 +1511,7 @@ const RAKUAST_CLASSES: &[RakuAstClass] = &[
     RakuAstClass::Assignment,
     RakuAstClass::MetaInfixAssign,
     RakuAstClass::MetaInfixNegate,
+    RakuAstClass::MetaInfixSequence,
     RakuAstClass::BracketedInfix,
     RakuAstClass::RegexSequentialConjunction,
     RakuAstClass::RegexConjunction,
@@ -4447,6 +4451,7 @@ fn constructor_is_supported(class: RakuAstClass) -> bool {
             | RakuAstClass::Postfix
             | RakuAstClass::MetaInfixAssign
             | RakuAstClass::MetaInfixNegate
+            | RakuAstClass::MetaInfixSequence
             | RakuAstClass::BracketedInfix
             | RakuAstClass::RegexSequentialConjunction
             | RakuAstClass::RegexConjunction

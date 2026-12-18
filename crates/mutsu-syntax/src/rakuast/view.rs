@@ -3369,6 +3369,11 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 ],
             })
         }
+        // `a S+ b`: the operator under rakudo's `S` metaoperator.
+        Expr::Binary {
+            form: crate::ast::BinaryForm::Sequential,
+            ..
+        } if let Some(viewed) = super::sequence_meta::view(names, expr) => viewed,
         // List-associative infixes (`andthen`/`orelse`/`notandthen`) render as a
         // single flat `ApplyListInfix` in raku; mutsu nests them left-associatively,
         // so flatten a same-operator left chain into one operand list.

@@ -96,6 +96,7 @@ pub(super) fn written(infix: &RakuAstNode) -> Option<(String, Option<(usize, usi
                 RakuAstClass::MetaInfixAssign
                     | RakuAstClass::MetaInfixReverse
                     | RakuAstClass::MetaInfixNegate
+                    | RakuAstClass::MetaInfixSequence
                     | RakuAstClass::BracketedInfix
             )
             .then(|| written(op).map(|(text, _)| text))
@@ -125,12 +126,14 @@ pub(super) fn written(infix: &RakuAstNode) -> Option<(String, Option<(usize, usi
             let len = var.len();
             (format!("[{var}]"), Some((1, 1 + len)))
         }
-        RakuAstClass::MetaInfixReverse | RakuAstClass::MetaInfixNegate => {
+        RakuAstClass::MetaInfixReverse
+        | RakuAstClass::MetaInfixNegate
+        | RakuAstClass::MetaInfixSequence => {
             let op = inner()?;
-            let prefix = if infix.class == RakuAstClass::MetaInfixReverse {
-                "R"
-            } else {
-                "!"
+            let prefix = match infix.class {
+                RakuAstClass::MetaInfixReverse => "R",
+                RakuAstClass::MetaInfixSequence => "S",
+                _ => "!",
             };
             let len = op.len();
             (format!("{prefix}{op}"), Some((1, 1 + len)))

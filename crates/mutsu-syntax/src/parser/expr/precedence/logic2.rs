@@ -168,6 +168,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             last_list_assoc_op = Some(op);
         }
         super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
+        let form = crate::parser::expr::operators::sequential_form(r);
         let r = &r[len..];
         let (r, _) = ws(r)?;
         let (r, right) = if mode == ExprMode::Full {
@@ -197,7 +198,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             left: Box::new(left),
             op: op.token_kind(),
             right: Box::new(right),
-            form: Default::default(),
+            form,
         };
         left = if negated {
             Expr::Unary {
@@ -270,6 +271,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             break;
         };
         super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
+        let form = crate::parser::expr::operators::sequential_form(r);
         let r = &r[len..];
         let (r, _) = ws(r)?;
         // `A && not B` / `A && so B`: loose unary `not`/`so` on the RHS of a
@@ -288,7 +290,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             left: Box::new(left),
             op: op.token_kind(),
             right: Box::new(right),
-            form: Default::default(),
+            form,
         };
         left = if negated {
             Expr::Unary {
@@ -393,6 +395,7 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
             }
         }
         if let Some((op, len)) = parse_junctive_op(r) {
+            let form = crate::parser::expr::operators::sequential_form(r);
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = if mode == ExprMode::Full {
@@ -410,7 +413,7 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
                 left: Box::new(left),
                 op: op.token_kind(),
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             rest = r;
             continue;

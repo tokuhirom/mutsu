@@ -5629,6 +5629,12 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 dwim_right,
             })
         }
+        // `a S+ b`: the wrapped operator, marked sequential.
+        RakuAstClass::ApplyInfix | RakuAstClass::ApplyListInfix
+            if let Some(lowered) = super::sequence_meta::lower(names, node) =>
+        {
+            lowered
+        }
         RakuAstClass::ApplyInfix => {
             if let Some(chain) = super::chain::lower_chain(names, node)? {
                 return Ok(chain);
