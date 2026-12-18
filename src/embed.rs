@@ -348,16 +348,37 @@ impl Raku {
     }
 
     /// Call the routine `name` that an earlier [`Raku::run`] declared, with
-    /// positional arguments, and return its result.
-    // Cost: the call, plus O(n) to convert the arguments and the result.
+    /// positional arguments, and return its result. A routine the program
+    /// declared wins over a builtin of the same name, as a call in the
+    /// program does; a name the program never declared calls the builtin.
+    // Cost: the call, plus O(n) to convert the arguments and the result, plus
+    // one declared-routine lookup by name.
     pub fn call(&mut self, name: &str, args: &[RakuValue]) -> Result<RakuValue, Error> {
         self.begin_run();
         let args = args.iter().map(to_value).collect::<Result<Vec<_>, _>>()?;
-        let result = self.interpreter.call_function(name, args);
+        let result = match self.declared_routine(name) {
+            Some(routine) => self.interpreter.call_sub_value(routine, args),
+            None => self.interpreter.call_function(name, args),
+        };
         match result {
             Ok(value) => Ok(self.value_out(&value)),
             Err(err) => Err(self.error_of(&err)),
         }
+    }
+
+    /// The code object of the routine `name` that the program declared, so
+    /// [`Raku::call`] reaches it before a builtin of the same name (#22576).
+    // Cost: one declared-routine lookup by name, plus the `&name` resolution.
+    fn declared_routine(&self, name: &str) -> Option<Value> {
+        if !self.interpreter.has_declared_function(name) {
+            return None;
+        }
+        let routine = self.interpreter.resolve_code_var(name);
+        matches!(
+            routine.view(),
+            ValueView::Sub(_) | ValueView::Routine { .. }
+        )
+        .then_some(routine)
     }
 
     /// Evaluate `source` in the interpreter's mainline scope, as the REPL
