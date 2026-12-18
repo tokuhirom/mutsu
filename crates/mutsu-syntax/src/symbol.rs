@@ -319,7 +319,32 @@ fn text_memo_get(s: &str) -> Option<Symbol> {
     // symbol's text (`TextMemoEntry` is only ever filled by `text_memo_put`
     // from a `&'static str`), which is `entry.len` bytes long and never freed.
     let text = unsafe { std::slice::from_raw_parts(entry.text, entry.len) };
-    (std::ptr::eq(entry.text, bytes.as_ptr()) || text == bytes).then_some(Symbol(entry.sym))
+    (std::ptr::eq(entry.text, bytes.as_ptr()) || same_bytes(text, bytes)).then_some(Symbol(entry.sym))
+}
+
+/// `a == b` for two texts of the same length, without a `memcmp` call for
+/// the short names most symbols are: up to 16 bytes compare as two
+/// overlapping words.
+// Cost: O(1) up to 16 bytes, else O(n).
+#[inline]
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    debug_assert_eq!(a.len(), b.len());
+    let n = a.len();
+    let word = |x: &[u8], at: usize| {
+        let mut w = [0u8; 8];
+        w.copy_from_slice(&x[at..at + 8]);
+        u64::from_le_bytes(w)
+    };
+    let half = |x: &[u8], at: usize| {
+        let mut w = [0u8; 4];
+        w.copy_from_slice(&x[at..at + 4]);
+        u32::from_le_bytes(w)
+    };
+    match n {
+        8..=16 => word(a, 0) == word(b, 0) && word(a, n - 8) == word(b, n - 8),
+        4..=7 => half(a, 0) == half(b, 0) && half(a, n - 4) == half(b, n - 4),
+        _ => a == b,
+    }
 }
 
 /// Record that the text `text` (the interner's own copy) is the symbol `sym`.
@@ -1576,6 +1601,15 @@ impl Symbol {
         if let Some(sym) = text_memo_get(s) {
             return sym;
         }
+        Self::intern_past_memo(s)
+    }
+
+    /// [`Symbol::intern`] past a [`TEXT_MEMO`] miss. Out of line so the memo
+    /// hit, the common case, is a small leaf that saves no registers.
+    // Cost: O(n) to hash `s`, n = `s.len()`, plus the global table on a miss.
+    #[cold]
+    #[inline(never)]
+    fn intern_past_memo(s: &str) -> Symbol {
         if let Some((key, sym)) =
             INTERN_CACHE.with(|c| c.borrow().get_key_value(s).map(|(k, v)| (*k, *v)))
         {
@@ -1618,6 +1652,15 @@ impl Symbol {
         if let Some(sym) = text_memo_get(s) {
             return Some(sym);
         }
+        Self::lookup_past_memo(s)
+    }
+
+    /// [`Symbol::lookup`] past a [`TEXT_MEMO`] miss, out of line as
+    /// [`Symbol::intern_past_memo`] is.
+    // Cost: O(n) to hash `s`, n = `s.len()`, plus the global table on a miss.
+    #[cold]
+    #[inline(never)]
+    fn lookup_past_memo(s: &str) -> Option<Symbol> {
         if let Some((key, sym)) =
             INTERN_CACHE.with(|c| c.borrow().get_key_value(s).map(|(k, v)| (*k, *v)))
         {
@@ -2131,6 +2174,19 @@ pub mod well_known {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_bytes_sees_every_byte() {
+        for n in 0..24usize {
+            let a: Vec<u8> = (0..n as u8).collect();
+            assert!(same_bytes(&a, &a.clone()));
+            for at in 0..n {
+                let mut b = a.clone();
+                b[at] ^= 0x80;
+                assert!(!same_bytes(&a, &b), "len {n}, byte {at}");
+            }
+        }
+    }
 
     #[test]
     fn text_memo_rechecks_reused_heap_text() {
