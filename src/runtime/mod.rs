@@ -2319,25 +2319,31 @@ pub(crate) fn has_container_type_metadata_with(
 ) -> bool {
     // A plain instance reads its id from the header (its arm below),
     // without the general view (ADR-22594).
-    if value.plain_instance_class().is_some()
-        && let Some(instance) = value.as_instance()
-    {
-        return instance_meta.read().unwrap().contains_key(&instance.id);
-    }
-    match value.view() {
-        ValueView::Array(items, ..) => items.has_type_meta(),
-        ValueView::Mix(items, _) => items.has_type_meta(),
-        ValueView::Set(items, _) => items.has_type_meta(),
-        ValueView::Bag(items, _) => items.has_type_meta(),
-        ValueView::Hash(items) => items.has_type_meta(),
-        ValueView::Instance { id, .. } => instance_meta.read().unwrap().contains_key(&id),
-        ValueView::Mixin(inner, _) => has_container_type_metadata_with(inner, instance_meta),
-        ValueView::ContainerRef(cell) => {
-            let inner = cell.load();
-            has_container_type_metadata_with(&inner, instance_meta)
-        }
-        _ => false,
-    }
+    let instance_id = if value.plain_instance_class().is_some() {
+        value.as_instance().map(|instance| instance.id)
+    } else {
+        None
+    };
+    let instance_id = match instance_id {
+        Some(id) => id,
+        None => match value.view() {
+            ValueView::Array(items, ..) => return items.has_type_meta(),
+            ValueView::Mix(items, _) => return items.has_type_meta(),
+            ValueView::Set(items, _) => return items.has_type_meta(),
+            ValueView::Bag(items, _) => return items.has_type_meta(),
+            ValueView::Hash(items) => return items.has_type_meta(),
+            ValueView::Instance { id, .. } => id,
+            ValueView::Mixin(inner, _) => {
+                return has_container_type_metadata_with(inner, instance_meta);
+            }
+            ValueView::ContainerRef(cell) => {
+                let inner = cell.load();
+                return has_container_type_metadata_with(&inner, instance_meta);
+            }
+            _ => return false,
+        },
+    };
+    instance_meta.read().unwrap().contains_key(&instance_id)
 }
 
 /// Read a value's container type metadata. Array/Hash/Set/Bag/Mix carry it
