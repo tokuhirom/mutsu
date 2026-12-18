@@ -149,12 +149,8 @@ fn arith_add_coerced(l: Value, r: Value) -> Value {
         && needs_bigrat_path(&l, &r)
     {
         let has_fat_rat = is_fat_rat_like(&l) || is_fat_rat_like(&r);
-        let result = super::rat::big_rat_op_value(
-            super::rat::RatOp::Add,
-            (an, ad),
-            (bn, bd),
-            has_fat_rat,
-        );
+        let result =
+            super::rat::big_rat_op_value(super::rat::RatOp::Add, (an, ad), (bn, bd), has_fat_rat);
         match result.view() {
             ValueView::Rat(n, d) if has_fat_rat => Value::fat_rat_raw(n, d),
             _ => result,
@@ -316,12 +312,8 @@ pub(crate) fn arith_sub(left: Value, right: Value) -> Value {
         && needs_bigrat_path(&l, &r)
     {
         let has_fat_rat = is_fat_rat_like(&l) || is_fat_rat_like(&r);
-        let result = super::rat::big_rat_op_value(
-            super::rat::RatOp::Sub,
-            (an, ad),
-            (bn, bd),
-            has_fat_rat,
-        );
+        let result =
+            super::rat::big_rat_op_value(super::rat::RatOp::Sub, (an, ad), (bn, bd), has_fat_rat);
         match result.view() {
             ValueView::Rat(n, d) if has_fat_rat => Value::fat_rat_raw(n, d),
             _ => result,

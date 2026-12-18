@@ -50,12 +50,8 @@ pub(crate) fn arith_mul(left: Value, right: Value) -> Value {
         && needs_bigrat_path(&l, &r)
     {
         let has_fat_rat = is_fat_rat_like(&l) || is_fat_rat_like(&r);
-        let result = super::rat::big_rat_op_value(
-            super::rat::RatOp::Mul,
-            (an, ad),
-            (bn, bd),
-            has_fat_rat,
-        );
+        let result =
+            super::rat::big_rat_op_value(super::rat::RatOp::Mul, (an, ad), (bn, bd), has_fat_rat);
         match result.view() {
             ValueView::Rat(n, d) if has_fat_rat => Value::fat_rat_raw(n, d),
             _ => result,
@@ -167,8 +163,12 @@ pub(crate) fn arith_div(left: Value, right: Value) -> Result<Value, RuntimeError
         if (has_fat_rat || has_big_rat || rat_over_bigint)
             && let (Some((an, ad)), Some((bn, bd))) = (to_big_rat_parts(&l), to_big_rat_parts(&r))
         {
-            let result =
-                super::rat::big_rat_op_value(super::rat::RatOp::Div, (an, ad), (bn, bd), has_fat_rat);
+            let result = super::rat::big_rat_op_value(
+                super::rat::RatOp::Div,
+                (an, ad),
+                (bn, bd),
+                has_fat_rat,
+            );
             return Ok(
                 if let ValueView::Rat(n, d) = result.view()
                     && has_fat_rat

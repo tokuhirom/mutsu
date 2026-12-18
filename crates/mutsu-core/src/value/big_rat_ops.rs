@@ -96,8 +96,16 @@ fn mul_reduced(a: &BigInt, b: &BigInt, c: &BigInt, d: &BigInt) -> (BigInt, BigIn
     }
     let g1 = super::big_gcd::big_gcd(a, d);
     let g2 = super::big_gcd::big_gcd(c, b);
-    let (a, d) = if g1.is_one() { (a.clone(), d.clone()) } else { (a / &g1, d / &g1) };
-    let (c, b) = if g2.is_one() { (c.clone(), b.clone()) } else { (c / &g2, b / &g2) };
+    let (a, d) = if g1.is_one() {
+        (a.clone(), d.clone())
+    } else {
+        (a / &g1, d / &g1)
+    };
+    let (c, b) = if g2.is_one() {
+        (c.clone(), b.clone())
+    } else {
+        (c / &g2, b / &g2)
+    };
     (a * c, b * d)
 }
 
@@ -158,7 +166,11 @@ mod tests {
                     assert!(got.is_none());
                     continue;
                 }
-                assert_eq!(got, Some(textbook(op, &a, &b, &c, &d)), "{op:?} {a}/{b} {c}/{d}");
+                assert_eq!(
+                    got,
+                    Some(textbook(op, &a, &b, &c, &d)),
+                    "{op:?} {a}/{b} {c}/{d}"
+                );
             }
         }
     }
