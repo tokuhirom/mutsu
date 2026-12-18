@@ -25,6 +25,12 @@ pub(crate) struct WrapTables {
     /// its cell (`wrapped_sub_for_call`). Only an index; the chain is on the
     /// family's cell.
     pub(crate) wrapped_family_names: HashSet<String>,
+    /// The short names of the routines a `$!do` rebind gave a bound body
+    /// (`code_do_bind`). While no other wrap exists
+    /// ([`crate::value::RoutineCell::any_rewrapped`]), a by-name call of any
+    /// other name has no chain to run, so `wrapped_sub_for_call` answers it
+    /// without resolving the name (#22598).
+    pub(crate) do_bound_names: HashSet<crate::symbol::Symbol>,
     /// The family cell of each multi declaration that anchored a family, by
     /// its compiled body (shared by every registration of the declaration):
     /// a family's proto is one object per declaration, not per scope entry,

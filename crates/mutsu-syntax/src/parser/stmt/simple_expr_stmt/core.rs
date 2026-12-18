@@ -618,11 +618,12 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
     }
 
     add_xor_sink_warnings(&expr, crate::parser::primary::current_line_number(input));
-    if let Expr::DoStmt(stmt) = expr.clone()
-        && let Stmt::VarDecl { .. } = stmt.as_ref()
-    {
-        return parse_statement_modifier(rest, *stmt);
-    }
+    let expr = match expr {
+        Expr::DoStmt(stmt) if matches!(stmt.as_ref(), Stmt::VarDecl { .. }) => {
+            return parse_statement_modifier(rest, *stmt);
+        }
+        expr => expr,
+    };
     // A block-final statement (`$lock.protect: { ... }` NL `if ...`) declines
     // the next line's modifier inside `parse_statement_modifier`, from the
     // position the block's `}` recorded — so `try foo($x)` NL `if COND;` still

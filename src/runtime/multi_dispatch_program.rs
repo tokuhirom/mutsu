@@ -452,6 +452,47 @@ impl Interpreter {
     }
 }
 
+/// A `{*}` proto's own signature gate for one argument type key, when its
+/// value half is only integer comparisons (`UInt:D $k`, a `subset` of one
+/// comparison): its nominal half passed for the key, and these checks run per
+/// call. Pure, so a failing gate can fall back to the generic path, which
+/// checks the proto again (#22600).
+pub(crate) struct ProtoGate {
+    checks: Vec<ValueCheck>,
+}
+
+impl Interpreter {
+    /// The [`ProtoGate`] of `proto` for a call with these arguments, or `None`
+    /// when its signature is not plain positionals of such checks, or its
+    /// nominal half refuses this key.
+    // Cost: O(p) type checks, p = the proto's parameters; once per key.
+    pub(crate) fn proto_gate(
+        &mut self,
+        args: &[Value],
+        proto: &FunctionDef,
+        site: &CallSite,
+    ) -> Option<ProtoGate> {
+        if proto.param_defs.len() != args.len()
+            || !proto.param_defs.iter().all(is_simple_stage_param)
+            || proto.param_defs.iter().any(|pd| pd.where_constraint.is_some())
+        {
+            return None;
+        }
+        let (nominal_ok, checks) = self.with_candidate_package(Some(proto.package), |this| {
+            this.split_candidate_checks(args, &proto.param_defs, site)
+        })?;
+        (nominal_ok && checks.iter().all(|c| matches!(c, ValueCheck::IntCompare { .. })))
+            .then_some(ProtoGate { checks })
+    }
+
+    /// Whether `gate` admits these arguments.
+    // Cost: O(c), c = the gate's comparisons.
+    pub(crate) fn proto_gate_holds(&mut self, gate: &ProtoGate, args: &[Value]) -> bool {
+        self.run_value_checks(args, &[], &gate.checks)
+            .unwrap_or(false)
+    }
+}
+
 /// Whether `tc` names a native array type, `array[T]` with a native
 /// element type `T` (a `:D`/`:U` smiley allowed): an argument matches
 /// it only through its own declared native-array type.

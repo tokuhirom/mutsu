@@ -101,6 +101,10 @@ fn foldable(name: &str) -> Option<&'static str> {
 #[derive(Default)]
 pub struct UnitFold {
     bound: HashSet<&'static str>,
+    /// The caller's type names an `EVAL` seeds its root scope with, which the
+    /// unit binds too (ADR-22586 D2). Kept by reference: the fold asks it
+    /// about the few names it meets instead of copying every match.
+    caller: Option<std::sync::Arc<crate::parser::CallerTypes>>,
     /// Folding is on for the unit being parsed (set by [`begin_unit`]).
     active: bool,
 }
@@ -128,6 +132,7 @@ pub fn begin_unit() -> UnitGuard {
             &mut *u.borrow_mut(),
             UnitFold {
                 bound: HashSet::new(),
+                caller: None,
                 active: true,
             },
         )
@@ -143,16 +148,11 @@ pub fn note_bound(name: &str) {
     }
 }
 
-/// Record every foldable name `names` holds: the caller's type names an
-/// `EVAL` seeds its root scope with (ADR-22586 D2), without walking them.
-// Cost: O(f), f = FOLDABLE.len().
-pub fn note_bound_among(names: &rustc_hash::FxHashSet<String>) {
-    UNIT.with(|u| {
-        let mut u = u.borrow_mut();
-        for n in FOLDABLE.iter().filter(|n| names.contains(**n)) {
-            u.bound.insert(n);
-        }
-    });
+/// Record that the unit binds every name in `names`: the caller's type names
+/// an `EVAL` seeds its root scope with (ADR-22586 D2).
+// Cost: O(1).
+pub fn note_bound_among(names: &std::sync::Arc<crate::parser::CallerTypes>) {
+    UNIT.with(|u| u.borrow_mut().caller = Some(names.clone()));
 }
 
 /// Stop folding for the rest of the unit (a `sub EXPORT` import).
@@ -169,7 +169,7 @@ fn fold(e: &mut Expr) {
     };
     let ok = UNIT.with(|u| {
         let u = u.borrow();
-        u.active && !u.bound.contains(n)
+        u.active && !u.bound.contains(n) && !u.caller.as_ref().is_some_and(|c| c.contains(n))
     });
     if ok {
         *e = Expr::Literal(crate::ast::Literal::package(Symbol::intern(n)));

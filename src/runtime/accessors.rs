@@ -651,8 +651,17 @@ impl Interpreter {
         // exported) is matched under the name it was declared with, which is
         // what the value's mixin records; a smartmatch evaluates the type
         // object and sees that name already.
-        let matched = match memo.flatten() {
-            Some(key) => self.type_matches_keyed(spec, &checked, key)?,
+        let matched = match memo {
+            Some(Some(key)) => self.type_matches_keyed(spec, &checked, key)?,
+            // Resolved in the routine's own scope (ADR-21102): the check
+            // runs once the caller's env is back, where a `my class Node`
+            // must not re-alias the routine's `--> Node` (#22631).
+            Some(None) => {
+                self.types.core_pin_depth += 1;
+                let matched = self.type_matches_value_checked(spec, &checked);
+                self.types.core_pin_depth -= 1;
+                matched?
+            }
             None => self.type_matches_value_checked(spec, &checked)?,
         };
         if !matched {
