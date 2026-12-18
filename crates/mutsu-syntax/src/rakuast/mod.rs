@@ -178,6 +178,7 @@ mod hyper_infix_origins;
 mod hyper_subscript_origins;
 pub mod implicit_signature;
 mod indirect_name_origins;
+mod infix_chain;
 pub mod infix_origins;
 mod infix_spelling;
 mod inherited_fields;

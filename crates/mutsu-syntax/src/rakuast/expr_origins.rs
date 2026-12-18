@@ -11,20 +11,28 @@
 //! the slot itself. The table is dropped with the conversion.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
 
 use rustc_hash::{FxHashMap as HashMap, FxHasher};
 
+use super::RakuAstNode;
 use crate::ast::spelled::Spelling;
 use crate::ast::{Expr, SrcSpan, Stmt};
 use crate::ast_visit::VisitMut;
+use crate::scope::NameScope;
 
 #[derive(Default)]
 pub struct Table {
     /// Slot address → the term's fingerprint and range.
     by_slot: HashMap<usize, (u64, SrcSpan)>,
     /// Fingerprint → the unclaimed ranges of terms with it, in source order.
-    by_print: HashMap<u64, Vec<SrcSpan>>,
+    /// A deque: ranges are claimed mostly from the front, and a unit can hold
+    /// tens of thousands of terms of one shape (`$a + $a + ...`, #22627).
+    by_print: HashMap<u64, VecDeque<SrcSpan>>,
+    /// The size (`term_size_upto`) of the largest term with a range: a larger
+    /// copy has the shape of none of them.
+    max_size: usize,
 }
 
 thread_local! {
@@ -146,8 +154,16 @@ impl VisitMut for Print<'_> {
         let slot = expr as *const Expr as usize;
         if let Some(span) = self.spans.get(&slot) {
             let print = fingerprint(expr);
+            self.table.max_size = self
+                .table
+                .max_size
+                .max(crate::ast::origin_hash::term_size_upto(expr, usize::MAX));
             self.table.by_slot.insert(slot, (print, *span));
-            self.table.by_print.entry(print).or_default().push(*span);
+            self.table
+                .by_print
+                .entry(print)
+                .or_default()
+                .push_back(*span);
         }
         crate::ast_visit::walk_expr_mut(self, expr);
     }
@@ -166,7 +182,7 @@ pub(super) fn strip(stmts: &mut [Stmt]) -> Scope {
     crate::ast_visit::walk_stmts_mut(&mut print, stmts);
     let mut table = print.table;
     for spans in table.by_print.values_mut() {
-        spans.sort_by_key(|s| (s.from, s.to));
+        spans.make_contiguous().sort_by_key(|s| (s.from, s.to));
     }
     let previous = ORIGINS.with(|o| std::mem::replace(&mut *o.borrow_mut(), table));
     Scope { previous }
@@ -206,7 +222,10 @@ pub(super) fn of(expr: &Expr) -> Option<SrcSpan> {
                 // shape in its own statement; with several, which one it
                 // copies cannot be told, and a term written elsewhere in the
                 // unit is never one it copies.
-                if !statement.is_some() {
+                if !statement.is_some()
+                    || crate::ast::origin_hash::term_size_upto(expr, table.max_size)
+                        > table.max_size
+                {
                     return None;
                 }
                 let print = fingerprint(expr);
@@ -236,4 +255,22 @@ pub(super) fn of(expr: &Expr) -> Option<SrcSpan> {
 // Cost: O(1).
 pub(super) fn is_declarator_term(expr: &Expr) -> bool {
     matches!(expr, Expr::DoStmt(s) if matches!(s.as_ref(), crate::ast::Stmt::Expr(_)))
+}
+
+/// What `view::view_expr` adds to the node of `expr` once it is built: the
+/// origin the parser recorded for the term and the infix origins under it.
+// Cost: O(1) besides the origin lookup ([`of`]).
+pub(super) fn place(names: &NameScope, expr: &Expr, node: &mut RakuAstNode) {
+    // A term the parser placed (ADR-10723 Stage 2).
+    if let Some(span) = of(expr) {
+        // `my regex ($x) { }`: the declarator term runs from its `my`.
+        if is_declarator_term(expr) {
+            node.origin.0 = None;
+        }
+        super::origin::set_span(node, span);
+        super::origin::named_term(node, span);
+        super::origin::quoted_text(node, span);
+        super::call_origins::postfix_call(node, span);
+    }
+    super::infix_origins::derive(names, node);
 }

@@ -26,6 +26,19 @@ pub(super) fn apply_infix(
 ) -> Result<RakuAstNode, ParseFailure> {
     // Left first: viewing declares placeholders in source order.
     let left_node = view_expr(names, left)?;
+    apply_infix_to(names, left_node, op, right)
+}
+
+/// [`apply_infix`] over a left operand already viewed: the step
+/// `view::view_expr` repeats up the left spine of a long infix chain without
+/// recursing (#22627).
+// Cost: O(n), n = size of the right operand.
+pub(super) fn apply_infix_to(
+    names: &NameScope,
+    left_node: RakuAstNode,
+    op: &TokenKind,
+    right: &Expr,
+) -> Result<RakuAstNode, ParseFailure> {
     let (right_node, colonpairs) = match view_right(names, right) {
         Some(parts) => parts?,
         None => (view_expr(names, right)?, Vec::new()),
