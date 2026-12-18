@@ -536,3 +536,39 @@ pub(super) fn whitespace_first_set() -> FirstSet {
     }
     set
 }
+
+#[cfg(test)]
+mod admits_at_sharing_tests {
+    use super::FirstSet;
+
+    /// `admits_at_sharing` answers as `admits_at` for every set asked about
+    /// one position in turn, whether the shared cluster answer is fresh or
+    /// carried over from the set before.
+    #[test]
+    fn admits_at_sharing_agrees_with_admits_at() {
+        let mut skewed = FirstSet::single('a');
+        skewed.set_mark_skewed();
+        let sets = [
+            FirstSet::single('a'),
+            FirstSet::single('\u{561}'),
+            FirstSet::single('\r'),
+            FirstSet::empty(),
+            FirstSet::ascii_none_rest_all(),
+            skewed,
+        ];
+        let texts = ["a\u{561}b", "\u{561}\u{301}x", "\r\nz", "e\u{301}", "\u{561}\u{562}"];
+        for text in texts {
+            let chars: Vec<char> = text.chars().collect();
+            for i in 0..chars.len() {
+                let mut cluster = None;
+                for set in &sets {
+                    assert_eq!(
+                        set.admits_at_sharing(&chars, i, &mut cluster),
+                        set.admits_at(&chars, i),
+                        "{text:?} at {i}"
+                    );
+                }
+            }
+        }
+    }
+}
