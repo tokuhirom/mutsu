@@ -227,23 +227,25 @@ decoding.
 
 **Recommendation: do not do B.** About 2% for that size and that kind of risk is not worth it.
 
-### Option C: clone without the kind jump table
+### Option C: clone without the kind jump table (rejected: unsound as first drafted)
 
 `payload_op` is the other indirect branch on every heap value: 1.6% of instructions on its own,
-21.2M indirect branches and 6.2M indirect mispredicts (8.8% of all) on the reduced run.
+21.2M indirect branches and 6.2M indirect mispredicts (8.8% of all) on the reduced run. The first
+draft of this amendment proposed cloning every `Gc` kind by one untyped count increment, with no
+`match kind`.
 
-For a `CloneBump` on a `Gc` kind, the type does not matter: `Gc::clone` bumps the count in the
-node's `GcHeader`. With `GcBox` made `#[repr(C)]` so that the header sits at offset 0, every `Gc`
-kind clones by one range test and one header increment, with no `match kind`.
+That does not hold up. A `Gc<T>` is an `Arc<GcBox<T>>`, and its count is the `Arc` strong count in
+std's private `ArcInner`, not a field of `GcHeader`. Bumping it without `T` means either
+`Arc::<GcBox<U>>::increment_strong_count` on a pointer from `Arc<GcBox<T>>::into_raw`, which
+`Arc::from_raw`'s contract forbids when `U` and `T` differ in size, or writing at a fixed offset
+into `ArcInner`, whose layout std does not promise. Both break the memory-safety boundary in
+AGENTS.md, so C is not taken here.
 
-`Str` is the one hot `Arc` kind (Arc's count offset depends on `T`, so `Arc` kinds keep their typed
-clone). It gets a direct branch ahead of the table. `Release` keeps the typed dispatch, because
-`Gc::drop` buffers cycle candidates and finalizes by type.
-
-- **Gain (estimate).** Clones are about half of `payload_op`'s calls, so roughly 0.6–0.8% of
-  instructions and 3M fewer indirect mispredicts (~4% of all) on the reduced run.
-- **Cost and risk.** Small and local: one attribute on `GcBox`, a const assertion that the header
-  is at offset 0, and a branch in `NanBox::clone`. Each clone stays the same count increment it was.
+The sound version would move the node's count into `GcHeader` and make `Gc` own its allocation
+instead of wrapping an `Arc`. That rewrites `Gc::clone`/`drop`, `WeakGc`, `make_mut` and the
+collector's count seeding (ADR-19599 territory). It is its own ADR if the refcount share is taken up
+later. The other shape, direct branches for the hottest kinds ahead of the table, is the D3
+experiment again, which lost on conditional mispredicts.
 
 ### Option A: a close condition that matches the cost
 
@@ -252,11 +254,10 @@ Replace the close condition "tag decode ≤ 6% on Grid-graph, Find-clusters (see
 
 1. `view_kind` calls at most half of the 12-18 base (34.8M → ≤ 17.4M on the reduced Grid-graph).
    Today: 23.4M.
-2. `payload_op` no longer dispatches a `Gc` kind's clone through its jump table (option C).
-3. No slice regresses instructions or indirect mispredicts on the three runs.
+2. No slice regresses instructions or indirect mispredicts on the three runs.
 
 ### Decision (proposed)
 
-Take **A and C**, and do not take B. Slice 3 (D2) continues only where a caller still asks
-`view_kind` for a kind it could answer from the tag, until condition 1 holds. Option C becomes
-slice 4. D4 (kind-specialised sites) stays open as before.
+Take **A**, and take neither B nor C. Slice 3 (D2) continues only where a caller still asks
+`view_kind` for a kind it could answer from the tag, until condition 1 holds. D4 (kind-specialised
+sites) stays open as before. Moving the `Gc` count into `GcHeader` is left to a future ADR.
