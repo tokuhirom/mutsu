@@ -69,7 +69,8 @@ impl Interpreter {
         if !self.method_call_plan_admits(plan, attrs_cell.as_ref(), &mut args) {
             return PlanReplay::Declined(target, args);
         }
-        if let Some(value) = self.try_planned_method_kernel(plan, &target, &args) {
+        let mut lean_args = None;
+        if let Some(value) = self.try_planned_method_kernel(plan, &target, &args, &mut lean_args) {
             return PlanReplay::Done(Ok(value));
         }
         let def = &*plan.def;
@@ -99,6 +100,7 @@ impl Interpreter {
         // While the caller's frame is still current (`vm_method_named_slurpy`).
         if plan.named_slurpy {
             self.promote_method_named_slurpy_args(def, &mut args);
+            lean_args = None;
         }
         let method_result = self.run_planned_method_frame(
             class_sym,
@@ -107,6 +109,7 @@ impl Interpreter {
             attrs_cell.as_ref(),
             args,
             target,
+            lean_args,
         );
         if pushed_dispatch {
             self.dispatch.pop_method_dispatch();
@@ -175,14 +178,19 @@ impl Interpreter {
         plan: &MethodCallPlan,
         target: &Value,
         args: &[Value],
+        lean_args: &mut Option<bool>,
     ) -> Option<Value> {
         let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
             return None;
         };
-        if !(plan.lean
-            && self.slot_frame_entry_ok(&plan.slot_atomic_names)
-            && self.lean_args_ok(&plan.def, args))
-        {
+        if !(plan.lean && self.slot_frame_entry_ok(&plan.slot_atomic_names)) {
+            return None;
+        }
+        // The frame below asks the same of the same arguments when the
+        // kernel bails: it reads this answer instead (`lean_args`).
+        let args_ok = self.lean_args_ok(&plan.def, args);
+        *lean_args = Some(args_ok);
+        if !args_ok {
             return None;
         }
         let value = self.try_method_kernel(kernel, body, target, args)?;
@@ -193,6 +201,8 @@ impl Interpreter {
 
     /// Enter the frame `plan` decided (slot, lean or fast binder) for one
     /// call whose deferral frame is already in place, and run the body.
+    /// `lean_args` is `lean_args_ok` for these very arguments when the
+    /// kernel attempt already asked it.
     // Cost: O(1) beyond the method body and its binding.
     pub(crate) fn run_planned_method_frame(
         &mut self,
@@ -202,6 +212,7 @@ impl Interpreter {
         attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
         args: Vec<Value>,
         target: Value,
+        lean_args: Option<bool>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         let owner = plan.owner;
         let def = &*plan.def;
@@ -213,7 +224,7 @@ impl Interpreter {
         self.coherence.pending_rw_writeback_sources.clear();
         let empty_fns = CompiledFns::default();
         let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
-        if plan.lean && self.lean_args_ok(def, &args) {
+        if plan.lean && lean_args.unwrap_or_else(|| self.lean_args_ok(def, &args)) {
             // The fast binder's attribute-default registration, for the
             // frames below (`vm_method_attr_defaults`).
             if let Some(cell) = attrs_cell {
