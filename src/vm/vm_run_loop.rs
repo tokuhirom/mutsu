@@ -1425,6 +1425,14 @@ impl Interpreter {
         {
             return val;
         }
+        // An Array/List takes its arm below through the typed peek; an
+        // itemized one passes through (the `_` arm).
+        let array_item = val.as_array().map(|(items, kind)| {
+            (!kind.is_itemized()).then(|| Value::array_with_kind(items.clone(), kind.itemize()))
+        });
+        if let Some(item) = array_item {
+            return item.unwrap_or(val);
+        }
         match val.view() {
             ValueView::Array(items, kind) if !kind.is_itemized() => {
                 Value::array_with_kind(items.clone(), kind.itemize())
@@ -1542,6 +1550,14 @@ impl Interpreter {
                 );
             }
             return val;
+        }
+        // An Array/List takes its arm below through the typed peek; an
+        // itemized one passes through (the `_` arm).
+        let array_item = val.as_array().map(|(items, kind)| {
+            (!kind.is_itemized()).then(|| Value::array_with_kind(items.clone(), kind.itemize()))
+        });
+        if let Some(item) = array_item {
+            return item.unwrap_or(val);
         }
         match val.view() {
             ValueView::Array(items, kind) if !kind.is_itemized() => {

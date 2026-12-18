@@ -2324,6 +2324,13 @@ pub(crate) fn has_container_type_metadata_with(
     } else {
         None
     };
+    // An Array or a Hash reads its node through the typed peek (its arm).
+    if let Some((items, _)) = value.as_array() {
+        return items.has_type_meta();
+    }
+    if let Some(items) = value.as_hash() {
+        return items.has_type_meta();
+    }
     let instance_id = match instance_id {
         Some(id) => id,
         None => match value.view() {

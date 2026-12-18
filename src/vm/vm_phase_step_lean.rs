@@ -148,13 +148,13 @@ impl Interpreter {
     pub(crate) fn phase_step_args_light(&mut self, args: &[Value]) -> bool {
         args.iter().all(|arg| {
             arg.is_string_pair_value()
-                && match arg.view() {
-                    ValueView::Pair(key, value) => {
+                && match arg.as_string_pair() {
+                    Some((key, value)) => {
                         !key.starts_with("__mutsu_")
                             && !value.is_proxy_value()
                             && self.light_arg_is_any(value)
                     }
-                    _ => false,
+                    None => false,
                 }
         })
     }

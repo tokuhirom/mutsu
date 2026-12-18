@@ -51,14 +51,19 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> PlanReplay {
         // An instance, or a planned class's type object (no attribute cell).
-        let (class_sym, attrs_cell, target_id) = match target.view() {
-            ValueView::Instance {
+        // The instance answers through the header peek (ADR-22594).
+        let (class_sym, attrs_cell, target_id) = match target.as_instance() {
+            Some(crate::value::InstancePeek {
                 class_name,
                 attributes,
                 id,
-            } => (class_name, Some(attributes.clone()), Some(id)),
-            ValueView::Package(name) => (name, None, None),
-            _ => unreachable!("a method-call plan is only looked up for a class receiver"),
+            }) => (class_name, Some(attributes.clone()), Some(id)),
+            None => match target.view() {
+                ValueView::Package(name) => (name, None, None),
+                // A plan is only looked up for a class receiver; anything
+                // else declines to the general path rather than panicking.
+                _ => return PlanReplay::Declined(target, args),
+            },
         };
         let mut args = args;
         if !self.method_call_plan_admits(plan, attrs_cell.as_ref(), &mut args) {

@@ -2916,6 +2916,23 @@ pub(crate) fn is_core_scalar_check_name(name: &str) -> bool {
 
 fn core_scalar_satisfies(constraint: &str, value: &Value) -> bool {
     let name = constraint.strip_suffix(":D").unwrap_or(constraint);
+    // A Bool, a Str and a plain aggregate take their arms below from the
+    // tag (ADR-22594).
+    if value.as_bool().is_some() {
+        return matches!(
+            name,
+            "Bool" | "Int" | "UInt" | "Numeric" | "Real" | "Cool" | "Any" | "Mu"
+        );
+    }
+    if value.is_str_value() {
+        return matches!(name, "Str" | "Cool" | "Any" | "Mu");
+    }
+    if (value.is_array_view_value() || value.is_hash_view_value())
+        && !value.is_vm_array()
+        && !value.is_vm_hash()
+    {
+        return matches!(name, "Any" | "Mu");
+    }
     match value.view() {
         // `int` / `num` are the 64-bit native types: every `Int` view is an
         // `i64`, and a `Num` is a double.

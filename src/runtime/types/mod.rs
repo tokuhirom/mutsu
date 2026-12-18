@@ -185,6 +185,10 @@ pub(crate) fn value_is_concrete(value: &Value) -> bool {
     if let Some(class) = value.plain_instance_class() {
         return crate::value::failure_class::is_failure_class(class) || value_is_defined(value);
     }
+    // An aggregate takes the `_` arm, from the tag.
+    if value.is_array_view_value() || value.is_hash_view_value() {
+        return value_is_defined(value);
+    }
     match value.view() {
         ValueView::Slip(items) if items.is_empty() => true,
         ValueView::Instance { class_name, .. } if crate::value::failure_class::is_failure_class(class_name) => true,

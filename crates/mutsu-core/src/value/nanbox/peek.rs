@@ -234,6 +234,28 @@ impl NanBox {
         Some(f(data))
     }
 
+    /// The key and value of a word that views as `ValueView::Pair` (a Pair
+    /// or ValuePair whose key is a string) — what that variant carries.
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn as_string_pair(&self) -> Option<(&String, &Value)> {
+        let bits = self.0.get();
+        if !matches!(
+            classify(bits),
+            Classified::Kind(Kind::Pair | Kind::ValuePair)
+        ) {
+            return None;
+        }
+        // SAFETY: both Pair kinds carry a Gc<PairData>, live for the &self
+        // borrow (the `view_kind` mapping).
+        let p = unsafe { peek_gc::<PairData>(bits) };
+        match &p.key {
+            PairKey::String(key) => Some((key, &p.value)),
+            PairKey::Shared(body) => Some((body.flat_string(), &p.value)),
+            PairKey::Value(_) => None,
+        }
+    }
+
     /// The object identity of a Pair / ValuePair (minted on first use), or
     /// `None` for any other value.
     // Cost: O(1).

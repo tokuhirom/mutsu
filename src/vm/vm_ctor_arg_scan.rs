@@ -51,9 +51,7 @@ pub(super) fn ctor_early_args_scan(args: &[Value], user_new: bool) -> Option<Cto
         if !arg.is_string_pair_value() {
             return None;
         }
-        let ValueView::Pair(key, value) = arg.view() else {
-            return None;
-        };
+        let (key, value) = arg.as_string_pair()?;
         if value.is_junction_value() || crate::runtime::Interpreter::is_gather_seq(value) {
             return None;
         }

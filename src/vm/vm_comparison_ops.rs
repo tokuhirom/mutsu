@@ -95,10 +95,8 @@ pub(super) fn value_to_f64(v: &Value) -> f64 {
 }
 
 pub(super) fn is_rationalish(v: &Value) -> bool {
-    matches!(
-        v.view(),
-        ValueView::Rat(_, _) | ValueView::FatRat(_, _) | ValueView::BigRat(_, _)
-    )
+    // The Rat/FatRat/BigRat kinds, from the tag (ADR-22594).
+    v.is_rational_value()
 }
 
 /// Check if a value is NaN (for numeric comparison semantics).
@@ -123,6 +121,13 @@ pub(super) fn is_nan_value(v: &Value) -> bool {
 /// Check if a value is Inf (positive infinity).
 /// Includes Rat(n,0)/FatRat(n,0) where n > 0.
 pub(super) fn is_pos_inf(v: &Value) -> bool {
+    // A Num, and every non-rational kind, answers from the tag (ADR-22594).
+    if let Some(n) = v.as_num() {
+        return n.is_infinite() && n.is_sign_positive();
+    }
+    if !v.is_rational_value() {
+        return false;
+    }
     match v.view() {
         ValueView::Num(n) => n.is_infinite() && n.is_sign_positive(),
         ValueView::Rat(n, 0) | ValueView::FatRat(n, 0) => n > 0,
@@ -134,6 +139,13 @@ pub(super) fn is_pos_inf(v: &Value) -> bool {
 /// Check if a value is -Inf (negative infinity).
 /// Includes Rat(n,0)/FatRat(n,0) where n < 0.
 pub(super) fn is_neg_inf(v: &Value) -> bool {
+    // As in `is_pos_inf`: from the tag unless a rational.
+    if let Some(n) = v.as_num() {
+        return n.is_infinite() && n.is_sign_negative();
+    }
+    if !v.is_rational_value() {
+        return false;
+    }
     match v.view() {
         ValueView::Num(n) => n.is_infinite() && n.is_sign_negative(),
         ValueView::Rat(n, 0) | ValueView::FatRat(n, 0) => n < 0,

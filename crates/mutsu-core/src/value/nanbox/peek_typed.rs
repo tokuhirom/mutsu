@@ -308,6 +308,20 @@ impl NanBox {
         word_is_kind(self.0.get(), Kind::Promise)
     }
 
+    /// The node of a word that views as `ValueView::Hash` (the
+    /// [`Self::is_hash_view`] kinds) — what that variant carries.
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn as_hash(&self) -> Option<GcRef<'_, crate::value::HashData>> {
+        if self.is_hash_view() {
+            // SAFETY: HashPlain, HashItemized and VmHash words carry a
+            // Gc<HashData>, live for the &self borrow (the `view_kind` mapping).
+            Some(unsafe { gc_guard(self.0.get()) })
+        } else {
+            None
+        }
+    }
+
     /// Whether this word views as `ValueView::Hash`: a plain or itemized
     /// `Hash`, or a raw `VMHash` (ADR-12666).
     // Cost: O(1).
