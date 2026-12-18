@@ -777,7 +777,7 @@ impl Interpreter {
                 None,
             )
             && !loan_env!(self, routine_is_test_assertion_by_name(&name, &args))
-            && !self.routine_is_wrapped(&name);
+            && !self.routine_is_wrapped_mut(&name);
         // #8697: `def` is, by this function's own contract, an ALREADY
         // resolved winner -- every caller obtained it from a value-dependent
         // match (multi/proto candidate resolution, or a redispatch's own

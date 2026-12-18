@@ -6,6 +6,68 @@
 use crate::value::{FunctionDefHostExt};
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
+/// A process-wide filter over the names [`WrapTables::do_bound_names`] and
+/// [`WrapTables::wrapped_family_names`] hold, for every interpreter: two bits
+/// per name, from the text after its last `:`, set when a name is added and
+/// never cleared. A by-name call whose bits are not both set reaches neither
+/// table, so the wrap probe answers it without the tables' lock or interning
+/// the name (#22667).
+static WRAP_PROBE_NAME_FILTER: [std::sync::atomic::AtomicU64; 16] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 16];
+
+/// The last eight bytes of `name` as a word, the last byte highest, with
+/// every byte from the last `:` down cleared. A `::` short name is a suffix
+/// of its qualified name right after a `:`, so the two share this word,
+/// which is what lets the filter take either.
+// Cost: O(1).
+fn colon_tail_word(name: &str) -> u64 {
+    const COLONS: u64 = 0x3A3A_3A3A_3A3A_3A3A;
+    const LOW7: u64 = 0x7F7F_7F7F_7F7F_7F7F;
+    let bytes = name.as_bytes();
+    let word = match bytes.len().checked_sub(8).and_then(|at| bytes.get(at..)) {
+        Some(last8) => last8.try_into().map_or(0, u64::from_le_bytes),
+        None => bytes.iter().fold(0u64, |word, &byte| word >> 8 | (byte as u64) << 56),
+    };
+    // The high bit of each byte that is `:` (exact: no carries cross bytes).
+    let diff = word ^ COLONS;
+    let colons = !((diff & LOW7).wrapping_add(LOW7) | diff | LOW7);
+    if colons == 0 {
+        return word;
+    }
+    let keep_from = 64 - colons.leading_zeros();
+    if keep_from >= 64 { 0 } else { word & (u64::MAX << keep_from) }
+}
+
+/// The two filter bits of `name`: (word, mask) pairs. Names that end in the
+/// same eight bytes only share bits, which a filter allows.
+// Cost: O(1).
+fn wrap_probe_name_bits(name: &str) -> [(usize, u64); 2] {
+    let hash = colon_tail_word(name).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let bit = |h: u64| ((h >> 58) as usize & 15, 1u64 << (h >> 52 & 63));
+    [bit(hash), bit(hash << 12)]
+}
+
+/// Record that the wrap tables now hold `name` (a full or short name).
+// Cost: O(|name|).
+pub(crate) fn note_wrap_probe_name(name: &str) {
+    for (word, mask) in wrap_probe_name_bits(name) {
+        if let Some(cell) = WRAP_PROBE_NAME_FILTER.get(word) {
+            cell.fetch_or(mask, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// Whether `name`, or its `::` short name, may be in the wrap tables.
+/// `false` is exact: neither table holds it.
+// Cost: O(|name|).
+pub(crate) fn wrap_probe_name_may_match(name: &str) -> bool {
+    wrap_probe_name_bits(name).iter().all(|&(word, mask)| {
+        WRAP_PROBE_NAME_FILTER
+            .get(word)
+            .is_some_and(|cell| cell.load(std::sync::atomic::Ordering::Relaxed) & mask != 0)
+    })
+}
+
 /// The routine `.wrap` state of the program (ADR-17216: world, shared by
 /// every thread through [`super::dispatch_state::DispatchState::wraps`]). A routine's chain lives in
 /// its own `RoutineCell` (ADR-20889 W1); these tables only index the cells.
@@ -30,7 +92,7 @@ pub(crate) struct WrapTables {
     /// ([`crate::value::RoutineCell::any_rewrapped`]), a by-name call of any
     /// other name has no chain to run, so `wrapped_sub_for_call` answers it
     /// without resolving the name (#22598).
-    pub(crate) do_bound_names: HashSet<crate::symbol::Symbol>,
+    pub(crate) do_bound_names: rustc_hash::FxHashSet<crate::symbol::Symbol>,
     /// The family cell of each multi declaration that anchored a family, by
     /// its compiled body (shared by every registration of the declaration):
     /// a family's proto is one object per declaration, not per scope entry,
@@ -179,12 +241,16 @@ impl Interpreter {
                     if let Some(ValueView::Str(family)) =
                         data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
                     {
-                        wraps.wrapped_family_names.insert(family.to_string());
+                        let family = family.to_string();
+                        note_wrap_probe_name(&family);
+                        wraps.wrapped_family_names.insert(family);
                     } else if data.env.contains_key("__mutsu_is_multi_candidate") {
                         // A candidate's chain is on its declaration's cell; a
                         // call of the family's name finds it through the
                         // family's dispatcher (#21058).
-                        wraps.wrapped_family_names.insert(data.name.resolve());
+                        let name = data.name.resolve();
+                        note_wrap_probe_name(&name);
+                        wraps.wrapped_family_names.insert(name);
                     }
                     data.routine_cell.clone()
                 }
@@ -266,5 +332,43 @@ impl crate::runtime::dispatch_state::DispatchState {
         let wraps = self.wraps.read();
         fresh.edit_wrappers(|chain| chain.retain(|(h, _)| wraps.static_handles.contains(h)));
         fresh
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{colon_tail_word, note_wrap_probe_name, wrap_probe_name_may_match};
+    use crate::symbol::Symbol;
+
+    #[test]
+    fn the_tail_word_is_the_text_after_the_last_colon() {
+        let word = |text: &[u8]| {
+            let mut bytes = [0u8; 8];
+            bytes[8 - text.len()..].copy_from_slice(text);
+            u64::from_le_bytes(bytes)
+        };
+        assert_eq!(colon_tail_word("f"), word(b"f"));
+        assert_eq!(colon_tail_word("A::f"), word(b"f"));
+        assert_eq!(colon_tail_word("Some::Long::Package::f"), word(b"f"));
+        assert_eq!(colon_tail_word("abc:"), 0);
+        assert_eq!(colon_tail_word("copy-to-carray"), word(b"o-carray"));
+        assert_eq!(colon_tail_word("X::euclidean-distance"), word(b"distance"));
+        assert_eq!(colon_tail_word("infix:<+>"), word(b"<+>"));
+        assert_eq!(colon_tail_word("Q::infix:<+>"), word(b"<+>"));
+        assert_ne!(colon_tail_word("copy-to-carray"), colon_tail_word("EditDistanceArray"));
+    }
+
+    #[test]
+    fn a_noted_short_name_passes_the_filter_for_its_qualified_names() {
+        for (short_of, qualified) in [
+            ("Wrap::Filter::noted-routine-22667", "Other::noted-routine-22667"),
+            ("infix:<+-22667>", "A::B::infix:<+-22667>"),
+            ("A::infix:<::22667>", "C::infix:<::22667>"),
+        ] {
+            let short = crate::qualified::last_segment(Symbol::intern(short_of));
+            note_wrap_probe_name(short.as_str());
+            assert!(wrap_probe_name_may_match(short.as_str()), "{short_of}");
+            assert!(wrap_probe_name_may_match(qualified), "{qualified}");
+        }
     }
 }

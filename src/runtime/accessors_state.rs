@@ -315,19 +315,21 @@ impl Interpreter {
     // Cost: O(1) when nothing was wrapped; one env probe and one function
     // resolution otherwise.
     pub(crate) fn wrapped_sub_for_call(&self, name: &str) -> Option<Value> {
-        if !crate::value::RoutineCell::any_wrapped() {
+        if !self.wrap_probe_reaches_routine(name) {
             return None;
         }
-        // Only `$!do` rebinds so far (NativeCall's `is native` routines): a
-        // name none of them has carries no chain (#22598).
-        if !crate::value::RoutineCell::any_rewrapped() {
-            let short = crate::qualified::last_segment(Symbol::intern(name));
-            let wraps = self.dispatch.wraps.read();
-            if !wraps.do_bound_names.contains(&short) && !wraps.wrapped_family_names.contains(name)
-            {
-                return None;
-            }
-        }
+        self.wrapped_sub_for_call_with(name, |interp| interp.resolve_function(name))
+    }
+
+    /// [`Self::wrapped_sub_for_call`] past its gate, with `resolve` standing
+    /// in for `resolve_function(name)`.
+    // Cost: as [`Self::wrapped_sub_for_call`], with `resolve`'s cost for the
+    // function resolution.
+    fn wrapped_sub_for_call_with(
+        &self,
+        name: &str,
+        resolve: impl FnOnce(&Self) -> Option<Arc<FunctionDef>>,
+    ) -> Option<Value> {
         // The registered routine `name` resolves to is the one the call
         // reaches; a lexical `&name` binding only when nothing is registered
         // (`my &f = ...`, a code parameter). A closure clone of a scope
@@ -338,7 +340,7 @@ impl Interpreter {
         {
             return Some(kept.clone());
         }
-        if let Some(def) = self.resolve_function(name) {
+        if let Some(def) = resolve(self) {
             return def
                 .routine_cell()
                 .has_wrappers()
@@ -376,6 +378,135 @@ impl Interpreter {
     // Cost: as [`Self::wrapped_sub_for_call`].
     pub(crate) fn routine_is_wrapped(&self, name: &str) -> bool {
         self.wrapped_sub_for_call(name).is_some()
+    }
+
+    /// Whether [`Self::wrapped_sub_for_call`] has to find the routine `name`
+    /// reaches: something was wrapped, and either a real wrapper exists
+    /// somewhere or `name` is one a `$!do` rebind or a family wrap named.
+    // Cost: O(1) expected: two relaxed loads, then one intern and two set
+    // probes while only `$!do` rebinds exist.
+    fn wrap_probe_reaches_routine(&self, name: &str) -> bool {
+        if !crate::value::RoutineCell::any_wrapped() {
+            return false;
+        }
+        // Only `$!do` rebinds so far (NativeCall's `is native` routines): a
+        // name none of them has carries no chain (#22598).
+        if crate::value::RoutineCell::any_rewrapped() {
+            return true;
+        }
+        if !super::wrap_tables::wrap_probe_name_may_match(name) {
+            return false;
+        }
+        let wraps = self.dispatch.wraps.read();
+        if !wraps.wrapped_family_names.is_empty() && wraps.wrapped_family_names.contains(name) {
+            return true;
+        }
+        // A name never interned was never `$!do`-bound. A bare name is its
+        // own short name; only a qualified one is split.
+        let short = if name.as_bytes().contains(&b':') {
+            Some(crate::qualified::last_segment(Symbol::intern(name)))
+        } else {
+            Symbol::lookup(name)
+        };
+        short.is_some_and(|short| wraps.do_bound_names.contains(&short))
+    }
+
+    /// [`Self::wrapped_sub_for_call`] for a caller holding `&mut self`: when
+    /// the probe has to resolve `name`, it first fills the multi-candidate
+    /// memo for the name, which the `&self` resolution only reads. Without
+    /// it a call of a `$!do`-bound native routine re-walked the family on
+    /// every call, twice per call through the TRIR door and the general
+    /// path (#22667).
+    // Cost: as [`Self::wrapped_sub_for_call`], with the candidate walk paid
+    // once per functions-map generation instead of once per call.
+    pub(crate) fn wrapped_sub_for_call_mut(&mut self, name: &str) -> Option<Value> {
+        if !self.wrap_probe_reaches_routine(name) {
+            return None;
+        }
+        if crate::qualified::is_qualified_str(name) || self.has_multi_candidates(name) {
+            return self.wrapped_sub_for_call_with(name, |interp| interp.resolve_function(name));
+        }
+        let def = self.wrap_probe_resolve_memoized(name);
+        self.wrapped_sub_for_call_with(name, |_| def)
+    }
+
+    /// `resolve_function(name)` for a bare name with no `multi` candidate in
+    /// scope, memoized under the plain-routine key when that key decides the
+    /// answer (`wrap_probe_answer_is_keyed`). A `$!do`-bound native routine
+    /// reached this resolution on every call, twice (#22667).
+    // Cost: O(1) expected on a memo hit; `resolve_function` otherwise.
+    fn wrap_probe_resolve_memoized(&mut self, name: &str) -> Option<Arc<FunctionDef>> {
+        // A compunit-scoped name's key carries the executing units, so its
+        // answer is keyed as fully as any other's.
+        let frame_package = self.routine_stack().last().map(|frame| frame.package);
+        let executing_units = (
+            self.executing_unit_sym(),
+            self.executing_unit_sym_for_module_load(),
+        );
+        let key = self
+            .plain_fn_resolve_key(name)
+            .map(|key| (key, frame_package, executing_units));
+        if let Some(key) = &key
+            && let Some(def) = self.caches.wrap_probe_def_memo.get(self.caches.fn_resolve_gen, key)
+        {
+            return Some(def.clone());
+        }
+        let def = self.resolve_function(name)?;
+        if let Some(key) = key
+            && self.wrap_probe_answer_is_keyed(name, &key.0, &def)
+        {
+            let generation = self.caches.fn_resolve_gen;
+            self.caches.wrap_probe_def_memo.insert(generation, key, def.clone());
+        }
+        Some(def)
+    }
+
+    /// Whether `def`, the routine `name` resolved to, is decided by `key`
+    /// together with the frame package and executing units the wrap probe
+    /// memo adds to it: a compunit-private routine, or the executing
+    /// package's routine that hides one, when it is the routine resolved; a
+    /// package routine when no loaded module owns an export of `name` and
+    /// its visibility does not rest on the frame env or the name is not
+    /// compunit-scoped.
+    // Cost: O(m) in the modules owning exports, plus the compunit-private
+    // probes and one visibility read. Only a memo miss pays it.
+    fn wrap_probe_answer_is_keyed(
+        &self,
+        name: &str,
+        key: &super::plain_fn_resolve_memo::PlainFnResolveKey,
+        def: &Arc<FunctionDef>,
+    ) -> bool {
+        // The executing package's own routine over a compunit-private one
+        // reads the frame's package too, which the memo's key adds; its
+        // private routine comes from the current unit, or from the frame's
+        // when the key carries the executing units.
+        if let Some(own) = self.own_package_routine_over_unit_private(name, key.0) {
+            return Arc::ptr_eq(&own, def);
+        }
+        if let Some(private) = self.unit_private_routine(name) {
+            return Arc::ptr_eq(&private, def);
+        }
+        // A package routine. When a loaded module owns an export of this
+        // name, the answer may instead have come from the owned-export
+        // probe, which reads the frame's invocant.
+        !self
+            .module
+            .world
+            .module_owned_exports
+            .read()
+            .values()
+            .any(|owned| owned.contains_key(name))
+            && (key.5.is_none()
+                || self.module_routine_visible_statically(crate::qualified::qualified(
+                    def.package,
+                    key.0,
+                )))
+    }
+
+    /// [`Self::routine_is_wrapped`] through [`Self::wrapped_sub_for_call_mut`].
+    // Cost: as [`Self::wrapped_sub_for_call_mut`].
+    pub(crate) fn routine_is_wrapped_mut(&mut self, name: &str) -> bool {
+        self.wrapped_sub_for_call_mut(name).is_some()
     }
 
     /// A package variable by its qualified key. A key of a package not

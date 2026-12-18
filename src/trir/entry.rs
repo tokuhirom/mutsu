@@ -51,7 +51,7 @@ impl Interpreter {
         // wrapper, which a statically linked call site would step straight
         // past; the emptiness test costs nothing in a program that has never
         // wrapped anything.
-        if self.dispatch.any_routine_wrapped() && self.routine_is_wrapped(site.name.as_str()) {
+        if self.dispatch.any_routine_wrapped() && self.routine_is_wrapped_mut(site.name.as_str()) {
             return None;
         }
         if !site.link.current_in(compiled_fns) {

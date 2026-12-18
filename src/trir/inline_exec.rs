@@ -132,7 +132,7 @@ impl Interpreter {
         let Some(r) = chunk.inline_regions.get(region as usize) else {
             return false;
         };
-        if self.dispatch.any_routine_wrapped() && self.routine_is_wrapped(r.name.as_str()) {
+        if self.dispatch.any_routine_wrapped() && self.routine_is_wrapped_mut(r.name.as_str()) {
             return false;
         }
         if !r.link.current_in(compiled_fns) {

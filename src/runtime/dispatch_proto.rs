@@ -100,6 +100,13 @@ impl Interpreter {
                 || self.dispatch.fn_family_gens.of_name(sym),
             )
         });
+        // The package chain and the base-name keys are read only when the
+        // memo has no answer or the name is import-scoped: a memo hit that
+        // says "no candidate" (a plain routine) needs neither.
+        let import_scoped = || self.module.operator_has_import_scope(name);
+        if memo == Some(false) || (memo == Some(true) && !import_scoped()) {
+            return memo == Some(true);
+        }
         let packages = self.bare_name_packages_syms();
         let base_keys = self.peek_fn_keys_for_base(name);
         let base_keys = base_keys.as_deref();
@@ -108,8 +115,7 @@ impl Interpreter {
                 .has_multi_candidates(base_keys, &packages, name)
         });
         in_registry
-            && (!self.module.operator_has_import_scope(name)
-                || self.any_visible_candidate_of(base_keys, &packages, name))
+            && (!import_scoped() || self.any_visible_candidate_of(base_keys, &packages, name))
     }
 
     pub(super) fn resolve_proto_function_with_alias(

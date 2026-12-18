@@ -134,7 +134,7 @@ impl Interpreter {
             None => compiled_fns,
         };
         if loan_env!(self, routine_is_test_assertion_by_name(name, &args))
-            || self.routine_is_wrapped(name)
+            || self.routine_is_wrapped_mut(name)
         {
             return Ok(false);
         }
@@ -379,7 +379,7 @@ impl Interpreter {
                 super::vm_call_eligibility::LightBindTrust::None,
             ) || Self::def_binds_without_arg_sources(def))
             || loan_env!(self, routine_is_test_assertion_by_name(name, args))
-            || self.routine_is_wrapped(name)
+            || self.routine_is_wrapped_mut(name)
         {
             return;
         }

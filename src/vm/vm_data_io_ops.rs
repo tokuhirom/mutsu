@@ -248,7 +248,7 @@ impl Interpreter {
         // reaches the real renderer through `callsame`, which does not come back
         // through this opcode.
         if self.dispatch.any_routine_wrapped()
-            && let Some(wrapped) = self.wrapped_sub_for_call(kind.name())
+            && let Some(wrapped) = self.wrapped_sub_for_call_mut(kind.name())
         {
             self.vm_call_sub_value(wrapped, values)?;
             return Ok(());
