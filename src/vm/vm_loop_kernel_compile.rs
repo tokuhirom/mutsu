@@ -367,6 +367,7 @@ fn build(
     b.def_var(poll_left, left);
     let range_end = b.ins().load(types::I64, mf, ctxp, CTX_END);
     let range_incl = b.ins().load(types::I32, mf, ctxp, CTX_INCLUSIVE);
+    let cmp_memo = super::vm_loop_kernel_strv_cmp::cmp_memo(&mut b, code, shape, &typed.strv);
     let header = b.create_block();
     let bail = b.create_block();
     let exit = b.create_block();
@@ -413,6 +414,7 @@ fn build(
         temps: Default::default(),
         rat_sig,
         strv: typed.strv.clone(),
+        cmp_memo,
     };
     // Each iteration starts from the `Str` value slots' current values
     // (ADR-22513 D4).

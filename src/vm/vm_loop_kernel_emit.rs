@@ -86,6 +86,8 @@ pub(super) struct Em<'f, 'c> {
     pub(super) rat_sig: SigRef,
     /// The `Str` lanes of the region (ADR-22513).
     pub(super) strv: super::vm_loop_kernel_strv::StrvTyped,
+    /// The memo of each loop-invariant `Str` comparison, by its ip.
+    pub(super) cmp_memo: BTreeMap<u32, Variable>,
 }
 
 impl Em<'_, '_> {
