@@ -214,6 +214,18 @@ impl Interpreter {
             if let Some(cell) = attrs_cell {
                 self.register_method_attr_var_defaults(owner, class_sym, plan.attr_defaults, cell);
             }
+            // A body with type words runs as a slot frame once its replay is
+            // recorded and its guard holds (`vm_method_slot_replay`).
+            let slot_body = match &plan.slot_replay {
+                None => plan.slot_body.as_deref(),
+                // A construction kernel answers from the memos the lean
+                // frame fills in the method's own code, which a slot frame
+                // running the replayed copy would leave cold.
+                Some(replay) if plan.slot_frame && plan.kernel.is_none() => self
+                    .slot_replay_body(replay, cc)
+                    .filter(|_| self.slot_replay_guard_ok(replay)),
+                Some(_) => None,
+            };
             let call = super::vm_method_lean_frame::LeanMethodCall {
                 receiver_class: class_sym,
                 owner_sym: owner,
@@ -230,12 +242,13 @@ impl Interpreter {
                     ),
                 },
                 can_skip_merge: plan.can_skip_merge,
-                slot_body: plan.slot_body.as_deref(),
+                slot_body,
                 slot_overlay: plan.slot_overlay,
                 slot_marks_params: plan.slot_marks_params,
                 attr_slots: None,
             };
             if plan.slot_frame
+                && call.slot_body.is_some()
                 && self.slot_frame_entry_ok(&plan.slot_atomic_names)
                 && plan
                     .slot_return_guard
