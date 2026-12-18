@@ -2928,16 +2928,25 @@ impl Interpreter {
                     // this key once and will again, so the winner is recorded
                     // for the type-keyed multi light call, which then skips
                     // the proto's signature match as well (#22600).
+                    // A proto whose parameters read a value keeps a gate of
+                    // integer comparisons run per call; any other value-reading
+                    // proto stays on this path.
                     if !call_has_named
                         && let Some(proto) = self.resolve_proto_function_memoized(name)
-                        && !self.def_has_value_dependent_param(&proto)
+                        && let Some(gate) = if self.def_has_value_dependent_param(&proto) {
+                            self.proto_gate(&args, &proto, site).map(Some)
+                        } else {
+                            Some(None)
+                        }
                     {
+                        let guard =
+                            Arc::new(crate::runtime::resolution_caches::ProtoGuard { proto, gate });
                         self.note_multi_light_def_call(
                             code,
                             (name, name_sym),
                             &args,
                             &def,
-                            Some(proto),
+                            Some(guard),
                             site,
                         );
                     }

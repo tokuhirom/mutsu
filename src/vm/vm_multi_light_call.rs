@@ -98,10 +98,8 @@ impl Interpreter {
         };
         // A winner resolved through a `{*}` proto stands only while that proto
         // is the visible one: an inner scope's proto shadows it.
-        if let Some(proto) = &hit.proto
-            && !self
-                .resolve_proto_function_memoized(name)
-                .is_some_and(|current| Arc::ptr_eq(&current, proto))
+        if let Some(guard) = &hit.proto
+            && !self.proto_guard_holds(name, guard, &args)
         {
             return Ok(false);
         }
@@ -257,7 +255,7 @@ impl Interpreter {
         (name, name_sym): (&str, Symbol),
         args: &[Value],
         def: &Arc<crate::ast::FunctionDef>,
-        proto: Option<Arc<crate::ast::FunctionDef>>,
+        proto: Option<Arc<crate::runtime::resolution_caches::ProtoGuard>>,
         site: &crate::runtime::CallSite,
     ) {
         if self.in_lvalue_assignment || self.module.operator_has_import_scope_sym(name_sym) {
@@ -267,11 +265,7 @@ impl Interpreter {
         if !self.func_multi_dispatch_type_cacheable(pkg_sym, name_sym, name) {
             // A value-dependent family: its keyed plan picks the winner per
             // call (ADR-18580), once the light bind admits every candidate.
-            // The plan entry carries no proto to re-check, so a winner reached
-            // through a proto stays on the generic path.
-            if proto.is_none() {
-                self.note_multi_plan_light_def_call((name, name_sym), args, def, site);
-            }
+            self.note_multi_plan_light_def_call((name, name_sym), args, def, proto, site);
             return;
         }
         let Some(keys) = self.multi_arg_type_keys_at(args, site) else {
@@ -324,6 +318,25 @@ impl Interpreter {
             key,
             Some(entry),
         );
+    }
+
+    /// Whether a cached winner's `{*}` proto still stands for this call: it is
+    /// the visible proto of `name` (an inner scope's proto shadows it without
+    /// moving the family's generation), and its value gate, if any, admits
+    /// the arguments.
+    // Cost: O(1) expected (the proto memo) plus the gate's comparisons.
+    pub(super) fn proto_guard_holds(
+        &mut self,
+        name: &str,
+        guard: &crate::runtime::resolution_caches::ProtoGuard,
+        args: &[Value],
+    ) -> bool {
+        self.resolve_proto_function_memoized(name)
+            .is_some_and(|current| Arc::ptr_eq(&current, &guard.proto))
+            && guard
+                .gate
+                .as_ref()
+                .is_none_or(|gate| self.proto_gate_holds(gate, args))
     }
 
     /// Whether the closure's captured `&name` binding (upvalue `index`) is a

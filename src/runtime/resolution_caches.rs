@@ -28,8 +28,17 @@ pub(crate) struct MultiLightWinner {
     pub(crate) body: Option<Arc<CompiledFunction>>,
     /// The `{*}` proto the winner was resolved through, which a lexical scope
     /// can shadow without moving the family's generation: a hit is served
-    /// only while the same proto is the visible one (#22600).
-    pub(crate) proto: Option<Arc<FunctionDef>>,
+    /// only while the same proto is the visible one, and its value gate
+    /// holds (#22600).
+    pub(crate) proto: Option<Arc<ProtoGuard>>,
+}
+
+/// A `{*}` proto a cached multi winner was resolved through: the proto that
+/// must still be the visible one, and, when the proto's own parameters read a
+/// value (`UInt:D $k`), the checks its signature gate runs per call.
+pub(crate) struct ProtoGuard {
+    pub(crate) proto: Arc<FunctionDef>,
+    pub(crate) gate: Option<crate::runtime::multi_dispatch_program::ProtoGate>,
 }
 
 /// `multi_plan_light_cache`'s entry: a value-dependent multi family's keyed
@@ -41,6 +50,8 @@ pub(crate) struct MultiPlanLight {
     /// One per candidate the stage program can pick, so a winner it picks
     /// always has its body here.
     pub(crate) winners: Vec<MultiLightWinner>,
+    /// The proto the family's calls go through, as on [`MultiLightWinner`].
+    pub(crate) proto: Option<Arc<ProtoGuard>>,
 }
 
 /// A candidate's shared parameter list (`MethodDef::param_defs`).
