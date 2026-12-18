@@ -166,6 +166,16 @@ impl Interpreter {
             .into_iter()
             .map(|n| n.split('\u{0}').next().unwrap_or(&n).to_string())
             .collect();
+        names.extend(self.eval_caller_scope_type_names());
+        names
+    }
+
+    /// The part of [`Self::eval_caller_type_names`] that is not the
+    /// registry's (which `eval_world_names` shares between `EVAL`s): lexical
+    /// packages in the environment, loaded modules and export namespaces.
+    // Cost: O(e + m + x*d), as above.
+    pub(crate) fn eval_caller_scope_type_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
         names.extend(self.env.iter().filter_map(|(key, value)| {
             let name = key.resolve();
             matches!(value.view(), ValueView::Package(_))

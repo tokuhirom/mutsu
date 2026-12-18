@@ -97,7 +97,7 @@ impl Interpreter {
             .collect();
         if eval_role_names.is_empty()
             && failed_classes.is_empty()
-            && !full_restore_forced()
+            && !crate::runtime::eval_caller_world::fast_paths_off()
             && self.eval_type_tables_unchanged(&snap)
         {
             self.restore_unwritten_eval_types(snap, current_env, env_snapshot);
@@ -287,8 +287,9 @@ impl Interpreter {
     /// deleted. The full restore re-sets every type name's entry; for a name
     /// the unit did not delete that writes back the value it already reads.
     // Cost: O(r + w), r = the caller's user-declared roles, w = environment
-    // entries the unit's own tier wrote or deleted (O(T) for an env read
-    // through a capture fallback, T = registry types).
+    // entries the unit's own tier wrote or deleted. A deletion of a name some
+    // lower tier (parent chain, base, capture fallback) still holds leaves a
+    // tombstone, so the overlay and the tombstones see every deletion.
     fn restore_unwritten_eval_types(
         &mut self,
         snap: EvalTypeSnapshot,
@@ -302,14 +303,6 @@ impl Interpreter {
             && current_env.tombstoned_keys().next().is_none()
         {
             Vec::new()
-        } else if current_env.has_capture_fallback() {
-            let reg = self.types.registry();
-            reg.classes
-                .keys()
-                .chain(reg.roles.keys())
-                .map(|name| Symbol::intern(name))
-                .filter(|key| current_env.get_sym(*key).is_none())
-                .collect()
         } else {
             let reg = self.types.registry();
             let is_type = |key: &Symbol| {
@@ -340,12 +333,4 @@ impl Interpreter {
             }
         }
     }
-}
-
-/// `MUTSU_EVAL_FULL_RESTORE=1` turns the ADR-22586 fast paths off: every
-/// `EVAL` unit takes the full rollback, as before them.
-// Cost: O(1) after the first call.
-fn full_restore_forced() -> bool {
-    static FORCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FORCED.get_or_init(|| std::env::var_os("MUTSU_EVAL_FULL_RESTORE").is_some_and(|v| v == "1"))
 }

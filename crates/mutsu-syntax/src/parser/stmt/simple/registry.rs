@@ -307,13 +307,10 @@ pub fn reset_user_subs() {
         }
     });
     EVAL_USER_TYPE_PRESEED.with(|preseed| {
-        let names = preseed.borrow();
+        let names = preseed.borrow().clone();
         SCOPES.with(|s| {
-            let mut scopes = s.borrow_mut();
-            if let Some(scope) = scopes.last_mut() {
-                for name in names.iter() {
-                    scope.user_types.insert(name.clone());
-                }
+            if let Some(scope) = s.borrow_mut().last_mut() {
+                scope.caller_types = names;
             }
         });
     });

@@ -346,23 +346,25 @@ impl Interpreter {
         op_assoc: &HashMap<String, String>,
     ) -> Result<Value, RuntimeError> {
         let user_sub_names = self.collect_eval_user_sub_names();
-        let mut user_type_names = self.types.collect_eval_user_type_names();
         let user_value_term_names = self.collect_eval_user_value_term_names();
         // Parsing and static module probes can reset parser import tables.
-        // Capture the calling unit's names before either step.
-        let mut caller_names = (self.eval_caller_type_names(), self.eval_caller_enum_value_names());
+        // Capture the calling unit's names before either step. The
+        // registry's share one value between EVALs (ADR-22586 D2).
+        let mut scope_type_names = self.eval_caller_scope_type_names();
         // A REPL session's unit does not know the main program's types
         // (`runtime::repl_session_scope`): `Out(...)` is a call there.
         // Nor a module's it has not merged (ADR-11136), which the parse of an
         // ordinary EVAL keeps knowing.
         let session_hidden = self.session_hidden_type_names();
-        if let Some(hidden) = &session_hidden {
+        let (user_type_names, world_names) = if let Some(hidden) = &session_hidden {
             let visible = |name: &String| {
                 !hidden.contains(name.as_str()) && !self.module_name_hidden_here(name)
             };
-            user_type_names.retain(&visible);
-            caller_names.0.retain(&visible);
-        }
+            scope_type_names.retain(&visible);
+            self.eval_world_names_where(visible)
+        } else {
+            self.eval_world_names()
+        };
         // Make module search paths visible to the parser so that `use Foo`
         // inside the EVAL'd code can resolve and register Foo's exported sub
         // names (needed for parenless calls like `use Foo; bar`).
@@ -410,10 +412,14 @@ impl Interpreter {
                 // A refused conversion must not hide the source unit's typed
                 // CHECK-time diagnostic. Valid converted units are checked
                 // after lowering, when imported names have been resolved.
-                let (types, terms) = caller_names;
                 let stmts = match crate::rakuast::frontend::finish_eval_unit(
                     &stmts,
-                    crate::rakuast::frontend::eval_scope(types, terms, op_names),
+                    crate::rakuast::frontend::eval_scope(
+                        world_names,
+                        scope_type_names,
+                        user_value_term_names.clone(),
+                        op_names,
+                    ),
                 ) {
                     Ok(lowered) => lowered,
                     Err(refusal) => {

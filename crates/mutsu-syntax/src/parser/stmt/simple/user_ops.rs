@@ -432,7 +432,7 @@ pub fn is_declared_symbol_name(name: &str) -> bool {
     SCOPES.with(|s| {
         s.borrow().iter().rev().any(|scope| {
             scope.user_subs.contains(name)
-                || scope.user_types.contains(name)
+                || scope.has_user_type(name)
                 || scope.user_enum_values.contains(name)
                 || scope.term_symbols.contains_key(name)
                 || scope.imported_value_terms.contains(name)
@@ -447,7 +447,7 @@ pub fn is_declared_symbol_name(name: &str) -> bool {
 pub fn binds_term_name(name: &str) -> bool {
     SCOPES.with(|s| {
         s.borrow().iter().any(|scope| {
-            scope.user_types.contains(name)
+            scope.has_user_type(name)
                 || scope.user_enum_values.contains(name)
                 || scope.term_symbols.contains_key(name)
                 || scope.imported_value_terms.contains(name)
@@ -501,7 +501,7 @@ pub fn declared_name_kind(name: &str) -> Option<DeclaredNameKind> {
     SCOPES.with(|s| {
         let scopes = s.borrow();
         for scope in scopes.iter().rev() {
-            if scope.user_types.contains(name) {
+            if scope.has_user_type(name) {
                 return Some(DeclaredNameKind::Type);
             }
             if scope.user_enum_values.contains(name)

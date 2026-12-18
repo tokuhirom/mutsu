@@ -481,6 +481,7 @@ pub fn name_colonpair_exprs(source: &str) -> Option<Vec<crate::ast::Expr>> {
 /// `$*LANG.define_slang` maps overridden grammar-rule names onto these
 /// parser modes.
 #[doc(hidden)]
+pub use stmt::simple::CallerTypes;
 pub use stmt::simple::RECOGNIZED_PRODUCTION_OVERRIDES;
 pub use stmt::simple::{COMP_LANG_CLASS, LANG_ACTIVATIONS_ATTR, SlangUseSpec, set_slang_preseed};
 pub use stmt::simple::{apply_slang_overrides, set_l10n_preseed, slang_modes};
@@ -1770,7 +1771,7 @@ pub fn parse_program_with_operators_and_user_subs(
     operator_names: &[String],
     operator_assoc: &std::collections::HashMap<String, String>,
     user_sub_names: &[String],
-    user_type_names: &[String],
+    user_type_names: &std::sync::Arc<stmt::simple::CallerTypes>,
     user_value_term_names: &[String],
 ) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     // Set pre-seed operators before calling parse_program.
@@ -1778,7 +1779,7 @@ pub fn parse_program_with_operators_and_user_subs(
     stmt::set_eval_operator_preseed(operator_names.to_vec());
     stmt::set_eval_operator_assoc_preseed(operator_assoc.clone());
     stmt::set_eval_user_sub_preseed(user_sub_names.to_vec());
-    stmt::set_eval_user_type_preseed(user_type_names.to_vec());
+    stmt::set_eval_user_type_preseed(Some(std::sync::Arc::clone(user_type_names)));
     stmt::set_eval_user_value_term_preseed(user_value_term_names.to_vec());
     // EVAL'd code is compiled under the *calling* unit's language revision, not
     // the 6.d default a fresh compilation unit gets (rakudo: `use v6.e.PREVIEW;
@@ -1795,7 +1796,7 @@ pub fn parse_program_with_operators_and_user_subs(
     stmt::set_eval_operator_preseed(Vec::new());
     stmt::set_eval_operator_assoc_preseed(std::collections::HashMap::new());
     stmt::set_eval_user_sub_preseed(Vec::new());
-    stmt::set_eval_user_type_preseed(Vec::new());
+    stmt::set_eval_user_type_preseed(None);
     stmt::set_eval_user_value_term_preseed(Vec::new());
     stmt::set_eval_language_version_preseed(None);
     stmt::simple::set_current_language_version(&saved_language_version);
