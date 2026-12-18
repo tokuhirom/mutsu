@@ -268,13 +268,20 @@ sequences are equal. This applies to every pure-expression `EVAL`, including the
 ### D7. The parser's per-position cost goes down for every program
 
 The parse is the largest single part (~113k Ir), and it is the same parser every program and
-module load runs. The remaining work here is:
+module load runs. Its profile, after #22670, splits as:
 
-- **ADR-19807 stage 2**: the precedence-climbing loop that replaces the 17-level descent for
-  every operand. #22670 already removed the second descent that a ternary-free expression paid.
-- **Per-unit parser setup**: memo table resets, unit passes, the statement memo and the sink
-  walk. These are paid once per parse, so a short `EVAL` and a small module both pay them
-  in full.
+- **Term parsing**, about half of the expression's ~52k: number literals, the postfix loop with
+  its user-operator probes, and the parse memo's store of each term.
+- **Per-unit parser setup** (~25k): memo table resets, the statement memo, the unit passes and
+  the sink walk. These are paid once per parse, so a short `EVAL` and a small module both pay
+  them in full.
+- **The level descent** itself, from the ternary down to `prefix_expr`: only about 3-5k. Stage 1
+  of ADR-19807 made each level's miss cheap.
+
+So D7 works on the first two. ADR-19807 stage 2 (the precedence-climbing loop) is **not** part
+of this plan: it would save about 1% of an `EVAL` for a large rewrite of the expression levels
+that must keep every error message byte-identical. The first D7 step drops the sink walk of an
+`EVAL`'s value statement, whose "Useless use" worry was built and then thrown away (−8k).
 
 Each step is measured on Brute-force and on the parse-heavy rows of the bench set
 (`bench-threads-serial` Ir/byte, module load times), and lands as its own PR.
@@ -286,11 +293,11 @@ Each step is measured on Brute-force and on the parse-heavy rows of the bench se
 1. Brute-force on mutsu is faster than on rakudo (it already is, by about 40x), and
 2. an arithmetic `EVAL` such as `"3!+45e0/6!-7e0**89"` costs at most **330k Ir** (from 3.53M),
    measured as the callgrind slope on a profiling build, and
-3. D6 and ADR-19807 stage 2 have landed.
+3. D6 has landed.
 
 The Raku++ gap that remains then, about 3x on Brute-force's `EVAL`, spread over general parse,
 compile and call costs, is tracked as general call-path and parser work (#18267,
-#22600, #19807), not as a goal of this issue.
+#22600), not as a goal of this issue.
 
 ### Expected effect
 
@@ -301,7 +308,7 @@ From a first prototype of D6 and the profile above:
   of what a pure unit can skip, so D6 is about −20k in total. The compile's remaining ~75k is
   general expression and call compilation (a user operator call costs ~7k to compile), and it
   is shared with every program.
-- D7: ADR-19807 stage 2 and the per-parse setup, an estimated −30-50k.
+- D7: term parsing and the per-parse setup, an estimated −20-40k (the sink walk alone measured −8k).
 
 Together they bring an `EVAL` from ~385k to roughly 315-335k Ir. Below that, the work is the
 general per-call compile and run cost.
@@ -311,8 +318,8 @@ general per-call compile and run cost.
 - D6 adds a second compile entry for a subset of units. The debug equivalence assertion checks
   every pure-expression `EVAL` the test suites run, and the gate runs those suites in debug
   builds.
-- ADR-19807 stage 2 carries the risks that ADR already lists, chiefly byte-identical error
-  messages, and the differential test it prescribes.
+- D7's steps are ordinary parser changes, each behind the gate's parse and error-message
+  suites; none changes what a program parses to.
 
 ### Alternatives considered
 
