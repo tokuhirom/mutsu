@@ -63,7 +63,7 @@ pub(crate) fn note_token_def_qq_thunks(body: &[Stmt]) {
 impl Interpreter {
     fn subrule_qq_thunks(&self, name: &str, pkg: Symbol) -> QqThunks {
         let tok_gen =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         let key = (pkg, name.to_string());
         if let Some(hit) = TOKEN_QQ_THUNKS.with(|c| {
             c.borrow()

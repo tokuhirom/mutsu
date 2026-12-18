@@ -33,7 +33,7 @@ impl Interpreter {
     // Cost: O(1) expected after the first call per (grammar, rule).
     pub(crate) fn rule_def_file_cached(&mut self, pkg: Symbol, rule: Symbol) -> Option<Symbol> {
         let generation =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         if let Some((cached_gen, file)) = self.caches.rule_def_file_cache.get(&(pkg, rule))
             && *cached_gen == generation
         {

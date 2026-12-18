@@ -20,6 +20,7 @@ pub mod regex_parse_split_atom;
 pub mod regex_parse_textual;
 pub mod regex_parser;
 pub mod regex_plan_replay;
+pub mod token_generation;
 
 /// The names the parser modules reach through `use super::*`.
 pub use crate::regex_syntax::types::*;

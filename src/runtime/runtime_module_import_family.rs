@@ -469,8 +469,7 @@ impl Interpreter {
             // A `use` in a block imports the token for that block only
             // (#21409): its scope's pop restores what this replaced.
             self.log_import_write(crate::runtime::ImportWrite::TokenDefs(key, prior));
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::bump_token_generation();
         }
 
         // If this exported sub carried a trait-modified value (e.g. a role

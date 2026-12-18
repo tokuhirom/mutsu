@@ -368,7 +368,7 @@ impl Interpreter {
             return self.resolve_call_target(name, pkg);
         }
         let generation =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         let (memo_sym, _) = crate::runtime::regex::regex_token_resolve::spec_resolution_key(spec);
         let key = (memo_sym, pkg);
         if let Some(hit) = TARGETS.with(|c| {

@@ -43,7 +43,7 @@ impl Interpreter {
         pkg: Symbol,
     ) -> Option<(Arc<RegexPattern>, Symbol)> {
         let generation =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         let key = (pkg, name_sym);
         if let Some(hit) = LTM_PARAM_BODY.with(|c| {
             c.borrow()

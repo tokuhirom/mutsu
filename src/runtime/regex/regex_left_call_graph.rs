@@ -72,7 +72,7 @@ thread_local! {
 type NullableOracle<'a> = dyn FnMut(Symbol, Symbol, bool) -> bool + 'a;
 
 fn token_defs_gen() -> u64 {
-    crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed)
+    crate::regex_syntax::parse::token_generation::token_generation_any()
 }
 
 impl Interpreter {

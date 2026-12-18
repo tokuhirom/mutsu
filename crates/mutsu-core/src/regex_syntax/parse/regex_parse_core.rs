@@ -944,8 +944,7 @@ impl RegexParser<'_> {
         {
             return self.parse_regex_structural(interpolated, mode);
         }
-        let tok_gen = crate::regex_syntax::parse::regex_parse::TOKEN_DEFS_GEN
-            .load(std::sync::atomic::Ordering::Relaxed);
+        let tok_gen = crate::regex_syntax::parse::token_generation::token_generation_any();
         let bucket = (self.package_sym(), mode);
         if let Some(hit) = crate::regex_syntax::parse::regex_parse::REGEX_SUBPATTERN_PARSE_CACHE
             .with(|c| {

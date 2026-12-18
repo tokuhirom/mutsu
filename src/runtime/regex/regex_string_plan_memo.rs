@@ -107,7 +107,7 @@ impl Interpreter {
         }
         let package = self.current_package_sym();
         let tok_gen =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         let known = STRING_PLAN_MEMO.with(|m| {
             m.borrow().get(pattern).map(|entry| {
                 (

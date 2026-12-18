@@ -141,7 +141,7 @@ impl Interpreter {
         pkg: Symbol,
     ) -> Option<std::sync::Arc<TokenCandidates>> {
         let tok_gen =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         let cache_key = (pkg, name_sym);
         if let Some(hit) = PARSED_TOKEN_CANDIDATES.with(|c| {
             c.borrow()
@@ -329,7 +329,7 @@ impl Interpreter {
             Some(fp)
         };
         let tok_gen =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         if let Some(fp) = &args_fp
             && let Some(hit) = PARSED_TOKEN_ARG_CANDIDATES.with(|c| {
                 c.borrow()
@@ -749,7 +749,7 @@ pub(super) fn spec_resolution_key(spec: &NamedRegexLookupSpec) -> (Symbol, bool)
 // Cost: O(1) expected (one hash probe).
 pub(super) fn parsed_candidates_are_memoized(name_sym: Symbol, pkg: Symbol) -> bool {
     let tok_gen =
-        crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+        crate::regex_syntax::parse::token_generation::token_generation_any();
     PARSED_TOKEN_CANDIDATES.with(|c| {
         c.borrow()
             .get(&(pkg, name_sym))

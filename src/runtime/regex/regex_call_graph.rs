@@ -90,7 +90,7 @@ thread_local! {
 }
 
 fn token_defs_gen() -> u64 {
-    crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed)
+    crate::regex_syntax::parse::token_generation::token_generation_any()
 }
 
 impl Interpreter {
@@ -300,7 +300,7 @@ impl Interpreter {
         pkg: Symbol,
     ) -> bool {
         let generation =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         let key = (pkg, Symbol::intern(name));
         if let Some(hit) = STABLE_EDGES.with(|c| {
             let c = c.borrow();

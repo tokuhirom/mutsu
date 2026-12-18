@@ -238,8 +238,7 @@ impl Interpreter {
         self.publish_world_token(package, key, def, multi);
         // Regex parses may fold token bodies in (parse_combined_class); a new /
         // redefined token must invalidate those cached parses.
-        crate::runtime::regex_parse::TOKEN_DEFS_GEN
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::regex_syntax::parse::token_generation::bump_token_generation();
     }
 
 

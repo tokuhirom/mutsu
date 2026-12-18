@@ -109,7 +109,7 @@ impl Interpreter {
         }
         let package = self.current_package_sym();
         let tok_gen =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         if regex_pattern_is_static(pattern) {
             // Parsing resolves grammar tokens against the current package (and
             // may fold their bodies in), so the cache key includes the package;
@@ -363,7 +363,7 @@ impl Interpreter {
         }
         let pkg = self.current_package_sym();
         let tok_gen =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         // The plan this tree was lowered to for this package and token
         // generation: the same answer the plan cache below gives, without
         // hashing the tree and the pattern to find it.

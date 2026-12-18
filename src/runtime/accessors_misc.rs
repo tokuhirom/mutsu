@@ -280,8 +280,7 @@ impl Interpreter {
         // have folded token content in. Putting back the table that is still
         // installed rewrites nothing.
         if !tokens_unchanged {
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::bump_token_generation();
         }
         // token_defs holds grammar token/rule bodies, which are methods (ADR-0019
         // Phase E). Bump the canonical method generation unconditionally, exactly

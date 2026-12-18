@@ -339,7 +339,7 @@ impl Interpreter {
 
     fn subrule_dynamic_params(&mut self, name: &str, pkg: Symbol) -> Arc<Vec<DynParam>> {
         let tok_gen =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         let key = (pkg.to_string(), name.to_string());
         if let Some(hit) = TOKEN_DYNAMIC_PARAMS.with(|c| {
             c.borrow()

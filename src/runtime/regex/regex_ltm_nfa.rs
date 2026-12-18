@@ -328,7 +328,7 @@ impl Interpreter {
 /// The token-definition generation an NFA is built under.
 // Cost: O(1).
 pub(super) fn token_generation() -> u64 {
-    crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed)
+    crate::regex_syntax::parse::token_generation::token_generation_any()
 }
 
 /// The NFA in `slots` for (`pkg`, `ignore_case`) built under `generation`. A

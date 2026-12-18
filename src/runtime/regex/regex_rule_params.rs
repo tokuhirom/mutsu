@@ -250,7 +250,7 @@ impl Interpreter {
             return None;
         }
         let generation =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         let key = (pkg, name_sym);
         if let Some(hit) = RUNTIME_RULE_PARAMS.with(|c| {
             c.borrow()

@@ -158,7 +158,7 @@ impl crate::runtime::type_state::TypeState {
     // hash probes plus the filing of the keys that changed.
     fn proto_variant_index(&self) -> Arc<VariantIndex> {
         let generation =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         PROTO_VARIANT_INDEX.with(|cell| {
             let mut state = cell.borrow_mut();
             if let Some(state) = state.as_ref().filter(|st| st.generation == generation) {

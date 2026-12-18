@@ -173,7 +173,7 @@ impl Interpreter {
             }
         }
         drop(routines);
-        crate::runtime::regex_parse::TOKEN_DEFS_GEN.fetch_add(1, Ordering::Relaxed);
+        crate::regex_syntax::parse::token_generation::bump_token_generation();
     }
 }
 

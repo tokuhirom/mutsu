@@ -64,7 +64,7 @@ pub(super) fn pattern_prefilter_in_pkg(
     pkg: Symbol,
 ) -> Arc<Prefilter> {
     let generation =
-        crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+        crate::regex_syntax::parse::token_generation::token_generation_any();
     if let Ok(slots) = pattern.engine().prefilter_in_pkg.lock()
         && let Some(hit) = slots
             .iter()

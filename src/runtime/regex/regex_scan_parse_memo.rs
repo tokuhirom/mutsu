@@ -48,7 +48,7 @@ impl Interpreter {
         }
         let package = self.current_package_sym();
         let generation =
-            crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            crate::regex_syntax::parse::token_generation::token_generation_any();
         if let Some((parsed, p, g)) = &memo.parsed
             && *p == package
             && *g == generation

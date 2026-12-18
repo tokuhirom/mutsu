@@ -141,8 +141,7 @@ impl Interpreter {
             let mut tables = self.types.routines_mut();
             if tables.token_lexical_types.get(&key) != Some(&identity) {
                 tables.token_lexical_types.insert(key, identity);
-                crate::runtime::regex_parse::TOKEN_DEFS_GEN
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                crate::regex_syntax::parse::token_generation::bump_token_generation();
             }
         }
     }
