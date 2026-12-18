@@ -185,14 +185,7 @@ impl Value {
     }
 
     pub fn is_range(&self) -> bool {
-        matches!(
-            self.view(),
-            ValueView::Range(_, _)
-                | ValueView::RangeExcl(_, _)
-                | ValueView::RangeExclStart(_, _)
-                | ValueView::RangeExclBoth(_, _)
-                | ValueView::GenericRange { .. }
-        )
+        self.0.is_range_view()
     }
 
     /// Check if this value is a numeric type (Int, Num, Rat, FatRat, BigInt).
