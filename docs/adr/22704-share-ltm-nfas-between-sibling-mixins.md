@@ -1,6 +1,6 @@
 # ADR-22704: Share LTM NFAs between mixins of the same grammar
 
-- **Status**: Accepted (2026-12-19)
+- **Status**: Accepted (2026-12-19); stopped after slice 2, close condition not met (see §6)
 - **Date**: 2026-12-19
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22704](https://github.com/tokuhirom/mutsu/issues/22704)
@@ -102,3 +102,21 @@ far less than a build.
 
 Close condition (#22704): `det.raku` at least 10% below main before this ADR, identical output, and
 the full Armenian bench median of 3 runs not above main's.
+
+## 6. Outcome (2026-12-19)
+
+Slices 1 and 2 landed: D1, then D2/D3 for site NFAs with the D4 debug check and the D5 switch.
+Measured with callgrind on `det.raku`, same machine, main before this ADR against the branch:
+2.108G -> 2.028G Ir (-3.8%), identical output, no D4 mismatch.
+
+- Only 12 of the 36 site NFA builds were shared. The other 24 reach rules that each language's role
+  overrides, so their NFAs really differ; sharing whole NFAs cannot remove them.
+- Slice 3 was tried for the left-call verdicts (entries kept across a generation change while the
+  resolutions they read return the same list). It made `det.raku` worse, 2.028G -> 2.052G: most
+  queries are for new `(mixin, rule)` keys, which no kept entry answers, and collecting the deps
+  costs more than the restamps save. The attempt is on branch `perf/22704-left-call-memo-tried`.
+  Proto NFAs were not shared: their builds cost about 1.5% of `det.raku`.
+
+The close condition (10%) is not met, and this ADR stops here. The remaining per-mixin cost is
+resolving rules again for each new package (static token resolution inside NFA builds about 7%,
+candidate resolution about 5%, the left-call graph about 8%); that needs a different design.
