@@ -27,6 +27,15 @@
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
 use crate::runtime::resolution_caches::{MultiLightWinner, MultiPlanLight};
+
+/// [`Interpreter::plan_light_prelude`]'s answer: the call's key, the family's
+/// keyed plan and the candidates its program can pick.
+type PlanLightPrelude = (
+    crate::runtime::FuncMultiResolveKey,
+    crate::runtime::multi_dispatch_plan::BareMultiPlanKey,
+    Arc<crate::runtime::multi_dispatch_plan::BareMultiPlan>,
+    Vec<Arc<crate::ast::FunctionDef>>,
+);
 use crate::value::FunctionDefHostExt;
 
 impl Interpreter {
@@ -169,19 +178,13 @@ impl Interpreter {
     /// recorded or the family is refused, and the family's keyed plan with the
     /// candidates its program can pick, which must include `winner`.
     // Cost: O(a + c), a = arguments, c = candidates; once per family the plan.
-    #[allow(clippy::type_complexity)]
     fn plan_light_prelude(
         &mut self,
         (name, name_sym): (&str, Symbol),
         args: &[Value],
         winner: &Arc<crate::ast::FunctionDef>,
         site: &crate::runtime::CallSite,
-    ) -> Option<(
-        crate::runtime::FuncMultiResolveKey,
-        crate::runtime::multi_dispatch_plan::BareMultiPlanKey,
-        Arc<crate::runtime::multi_dispatch_plan::BareMultiPlan>,
-        Vec<Arc<crate::ast::FunctionDef>>,
-    )> {
+    ) -> Option<PlanLightPrelude> {
         let pkg_sym = self.current_package_sym();
         let generation = self.caches.fn_resolve_gen;
         // A family refused once is refused for every key: its calls skip the
