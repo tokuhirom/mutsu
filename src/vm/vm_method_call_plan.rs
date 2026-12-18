@@ -84,6 +84,10 @@ pub(crate) struct MethodCallPlan {
     /// The slot body declares a `my`, so its slot frame keeps a full
     /// call-frame record and an overlay (`vm_method_slot_frame::slot_body_declares`).
     pub(crate) slot_overlay: bool,
+    /// The slot body passes a parameter on, so its slot frame keeps a full
+    /// call-frame record and marks the parameters readonly
+    /// (`vm_method_slot_frame::slot_body_passes_params`).
+    pub(crate) slot_marks_params: bool,
     /// `attr_default_classes` for the owner and receiver class: whether the
     /// lean and slot frames register attribute defaults on entry
     /// (`vm_method_attr_defaults`).
@@ -109,6 +113,9 @@ pub(crate) struct MethodCallPlan {
     /// (`vm_method_slot_frame::slot_frame_body_code`): built once with the
     /// plan, so the per-call path makes no decision about it.
     pub(crate) slot_body: Option<std::sync::Arc<CompiledCode>>,
+    /// The type words a slot body reads, replayed once recorded
+    /// (`vm_method_slot_replay`); `slot_body` is `None` when this is set.
+    pub(crate) slot_replay: Option<super::vm_method_slot_replay::SlotReplay>,
     /// The method's local slot names as one atomic-name mask, for the slot
     /// frame's per-call entry check (`slot_frame_entry_ok`): built once, so a
     /// process with an atomic variable somewhere asks only about these names.
@@ -466,7 +473,10 @@ impl Interpreter {
                 role_context: MethodFrameFacts::role_context_of(owner_is_role, owner, def),
             }
         });
-        let slot_body = slot_frame
+        let slot_replay = slot_frame
+            .then(|| super::vm_method_slot_replay::slot_replay_of(cc))
+            .flatten();
+        let slot_body = (slot_frame && slot_replay.is_none())
             .then(|| std::sync::Arc::new(super::vm_method_slot_frame::slot_frame_body_code(cc)));
         // A kernel reads the receiver's attribute cell.
         // A kernel finalizes without a return spec.
@@ -507,6 +517,9 @@ impl Interpreter {
             slot_frame,
             slot_return_guard: slot_return.flatten().filter(|_| slot_frame),
             slot_overlay: slot_frame && super::vm_method_slot_frame::slot_body_declares(cc),
+            slot_marks_params: slot_frame
+                && super::vm_method_slot_frame::slot_body_passes_params(def, cc, owner)
+                    == Some(true),
             attr_defaults: self
                 .types
                 .attr_default_classes(owner.as_str(), receiver.as_str()),
@@ -516,6 +529,7 @@ impl Interpreter {
             kernel,
             kernel_body,
             slot_body,
+            slot_replay,
             slot_atomic_names,
             facts,
             where_guard: where_guard

@@ -378,7 +378,28 @@ impl Interpreter {
         }
         let block = args[0].clone();
         let obj = args[1].clone();
-        self.nodemap_iterate(&block, &obj)
+        self.nodemap_checked(&block, &obj)
+    }
+
+    /// `nodemap` with Rakudo's check that the callable takes one argument: a
+    /// `count` above 1 (`-> $a, $b? {}`, `&postcircumfix:<{ }>`) dies before
+    /// any element is visited. A slurpy callable (count `Inf`) is fine.
+    // Cost: O(p) for the count, p = the callable's parameters, then
+    // [`Self::nodemap_iterate`].
+    pub(crate) fn nodemap_checked(
+        &mut self,
+        block: &Value,
+        target: &Value,
+    ) -> Result<Value, RuntimeError> {
+        if let Some(Ok(count)) = self.code_arity_count(block, crate::runtime::ArityCount::Count)
+            && let Some(count) = count.as_int()
+            && count > 1
+        {
+            return Err(RuntimeError::new(format!(
+                ".nodemap only supports Callables with a single parameter, got {count}"
+            )));
+        }
+        self.nodemap_iterate(block, target)
     }
 
     /// A gather / lazy pipeline (`gather {..}.grep(..)`) is an iterable

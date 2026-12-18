@@ -318,16 +318,24 @@ impl RoutineTables {
         // synthetic bridge must not turn the lookup into multi dispatch.  In
         // an importing package there is no exact key, so the bridge remains a
         // real candidate and is still visible through `has_multi_candidates`.
-        let has_plain_declaration = packages.iter().any(|package| {
-            dispatch_key::qualified_lookup(package.as_str(), name)
-                .is_some_and(|key| self.functions.contains_key_or_pending(key))
-        });
+        // Asked only once some key is a candidate of `name`: most probes find
+        // none, and each package's qualified probe is a string build and a
+        // symbol lookup.
+        let has_plain_declaration = std::cell::OnceCell::new();
+        let has_plain_declaration = || {
+            *has_plain_declaration.get_or_init(|| {
+                packages.iter().any(|package| {
+                    dispatch_key::qualified_lookup(package.as_str(), name)
+                        .is_some_and(|key| self.functions.contains_key_or_pending(key))
+                })
+            })
+        };
         let matches = |ks: &str| {
             packages.iter().any(|p| {
                 if !dispatch_key::key_is_candidate_of(ks, p.as_str(), name) {
                     return false;
                 }
-                if !has_plain_declaration {
+                if !has_plain_declaration() {
                     return true;
                 }
                 Symbol::lookup(ks)

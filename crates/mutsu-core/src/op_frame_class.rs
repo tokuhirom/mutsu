@@ -49,6 +49,8 @@ impl OpCode {
     pub fn frame_class(&self) -> FrameOpClass {
         match self {
             OpCode::LoadConst(..)
+            | OpCode::ReadonlyParamCell
+            | OpCode::ReadonlyParamCellTyped(..)
             | OpCode::LoadNil
             | OpCode::LoadTrue
             | OpCode::LoadFalse
@@ -79,7 +81,7 @@ impl OpCode {
             | OpCode::Dup
             | OpCode::Pop
             | OpCode::Return => FrameOpClass::Pure,
-            OpCode::GetLocal(..) => FrameOpClass::LocalRead,
+            OpCode::GetLocal(..) | OpCode::ReadonlyParamLocal(..) => FrameOpClass::LocalRead,
             OpCode::GetLocalMetaAssign { .. }
             | OpCode::ConcatAssignLocal(..)
             | OpCode::SetLocalRaw(..)
@@ -243,9 +245,6 @@ impl OpCode {
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
             | OpCode::DeSlip
-            | OpCode::ReadonlyParamCell
-            | OpCode::ReadonlyParamLocal(..)
-            | OpCode::ReadonlyParamCellTyped(..)
             | OpCode::Decont
             | OpCode::DecontListElems
             | OpCode::DeitemizeForBind

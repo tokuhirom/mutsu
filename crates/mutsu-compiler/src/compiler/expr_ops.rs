@@ -1037,9 +1037,11 @@ impl Compiler {
             self.emit_lex_import_infix(name);
         }
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        // Unshared, so the routine-state scan can tell a `!` modifier from a
+        // `$!` name (`CompiledCode::scan_routine_state`).
         let modifier_idx = modifier
             .as_ref()
-            .map(|m| self.code.add_constant(Value::str(m.clone())));
+            .map(|m| self.code.add_unshared_constant(Value::str(m.clone())));
         self.code.emit(OpCode::InfixFunc {
             name_idx,
             right_arity: right.len() as u32,

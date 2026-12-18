@@ -50,6 +50,14 @@ pub fn unwrap_mixin(val: Value) -> Value {
 }
 
 pub fn to_rat_parts(val: &Value) -> Option<(i64, i64)> {
+    // An Int answers, and a Str, Num or Bool refuses, from the tag (their
+    // arms below, ADR-22594).
+    if let Some(i) = val.as_int() {
+        return Some((i, 1));
+    }
+    if val.is_str_value() || val.as_num().is_some() || val.as_bool().is_some() {
+        return None;
+    }
     match val.view() {
         ValueView::Mixin(inner, _) => to_rat_parts(inner),
         ValueView::Int(i) => Some((i, 1)),
@@ -60,6 +68,13 @@ pub fn to_rat_parts(val: &Value) -> Option<(i64, i64)> {
 }
 
 pub fn to_big_rat_parts(val: &Value) -> Option<(BigInt, BigInt)> {
+    // As in `to_rat_parts`: the common scalars answer from the tag.
+    if let Some(i) = val.as_int() {
+        return Some((BigInt::from(i), BigInt::from(1)));
+    }
+    if val.is_str_value() || val.as_num().is_some() || val.as_bool().is_some() {
+        return None;
+    }
     match val.view() {
         ValueView::Mixin(inner, _) => to_big_rat_parts(inner),
         ValueView::Int(i) => Some((BigInt::from(i), BigInt::from(1))),

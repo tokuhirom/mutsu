@@ -14,6 +14,7 @@ pub fn or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         if let Some((op @ (LogicalOp::Or | LogicalOp::XorXor | LogicalOp::OrElse), len)) =
             parse_word_logical_op(r)
         {
+            let form = crate::parser::expr::operators::sequential_form(r);
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -36,7 +37,7 @@ pub fn or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: op.token_kind(),
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             rest = r;
             continue;
@@ -63,6 +64,7 @@ pub fn or_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> 
         if let Some((op @ (LogicalOp::Or | LogicalOp::XorXor | LogicalOp::OrElse), len)) =
             parse_word_logical_op(r)
         {
+            let form = crate::parser::expr::operators::sequential_form(r);
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -71,7 +73,7 @@ pub fn or_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> 
                 left: Box::new(left),
                 op: op.token_kind(),
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             rest = r;
             continue;
@@ -124,6 +126,7 @@ fn and_chain_seeded(input: &str, seed: Expr) -> PResult<'_, Expr> {
         if let Some((op @ (LogicalOp::And | LogicalOp::AndThen | LogicalOp::NotAndThen), len)) =
             parse_word_logical_op(r)
         {
+            let form = crate::parser::expr::operators::sequential_form(r);
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -132,7 +135,7 @@ fn and_chain_seeded(input: &str, seed: Expr) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: op.token_kind(),
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             rest = r;
             continue;
@@ -156,6 +159,7 @@ fn or_chain_continue(input: &str, left0: Expr) -> PResult<'_, Expr> {
         if let Some((op @ (LogicalOp::Or | LogicalOp::XorXor | LogicalOp::OrElse), len)) =
             parse_word_logical_op(r)
         {
+            let form = crate::parser::expr::operators::sequential_form(r);
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -165,7 +169,7 @@ fn or_chain_continue(input: &str, left0: Expr) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: op.token_kind(),
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             rest = r;
             continue;
@@ -193,6 +197,7 @@ pub fn and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         if let Some((op @ (LogicalOp::And | LogicalOp::AndThen | LogicalOp::NotAndThen), len)) =
             parse_word_logical_op(r)
         {
+            let form = crate::parser::expr::operators::sequential_form(r);
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -215,7 +220,7 @@ pub fn and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: op.token_kind(),
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             rest = r;
             continue;
@@ -239,6 +244,7 @@ pub fn and_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr>
         if let Some((op @ (LogicalOp::And | LogicalOp::AndThen | LogicalOp::NotAndThen), len)) =
             parse_word_logical_op(r)
         {
+            let form = crate::parser::expr::operators::sequential_form(r);
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -247,7 +253,7 @@ pub fn and_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr>
                 left: Box::new(left),
                 op: op.token_kind(),
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             rest = r;
             continue;
@@ -509,11 +515,16 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         };
     }
 
-    if !(r.starts_with('=') && !r.starts_with("==") && !r.starts_with("=>")) {
+    // `[=]` is the bracketed spelling of `=` (`@a[0] [=] 8`).
+    let eq_len = if r.starts_with("[=]") {
+        3
+    } else if r.starts_with('=') && !r.starts_with("==") && !r.starts_with("=>") {
+        1
+    } else {
         return Ok((rest, expr));
-    }
+    };
 
-    let r = &r[1..];
+    let r = &r[eq_len..];
     let (r, _) = ws(r)?;
     // Item assignment (`=`) to a bare scalar variable binds TIGHTER than the
     // comma operator, so an embedded `$x = 1, 2` parses as `($x = 1), 2`. List

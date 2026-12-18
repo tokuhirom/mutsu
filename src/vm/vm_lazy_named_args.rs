@@ -286,7 +286,7 @@ impl Interpreter {
 /// still the `VarRef` naming the caller's variable.
 // Cost: O(1), tag probes.
 fn is_lazy_named_pair(arg: &Value) -> bool {
-    arg.is_string_pair_value() && matches!(arg.view(), ValueView::Pair(_, v) if v.is_varref())
+    arg.as_string_pair().is_some_and(|(_, v)| v.is_varref())
 }
 
 /// Whether constructing from `plan` runs no user code: the lazy route's

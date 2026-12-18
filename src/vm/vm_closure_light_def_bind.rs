@@ -95,10 +95,15 @@ impl Interpreter {
                 crate::vm::vm_scalar_param_bind::apply_scalar_param_bind(param.bind(), arg.clone());
             // `bind_param_value_sym`'s only branch a plain `$` name can reach
             // besides the store itself.
-            if matches!(
-                val.view(),
-                ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-            ) {
+            // Scalars and aggregates are refused from the tag (ADR-22594).
+            if !val.is_scalar_leaf()
+                && !val.is_array_view_value()
+                && !val.is_hash_view_value()
+                && matches!(
+                    val.view(),
+                    ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
+                )
+            {
                 self.env_mut().insert(format!("&{}", pd.name), val.clone());
             }
             self.env_mut().insert_sym_noting(param.sym(), val);
@@ -143,6 +148,17 @@ pub(super) fn light_def_arg_is_object(arg: &Value) -> bool {
 /// [`Interpreter::closure_light_def_bind`] for each refused kind.
 // Cost: O(1).
 pub(super) fn light_def_arg_is_plain_value(arg: &Value) -> bool {
+    // The common kinds answer from the tag (their arms below, ADR-22594).
+    if arg.as_int().is_some()
+        || arg.as_num().is_some()
+        || arg.is_str_value()
+        || arg.as_bool().is_some()
+        || arg.is_array_view_value()
+        || arg.is_hash_view_value()
+        || arg.is_sub_value()
+    {
+        return true;
+    }
     !arg.is_varref()
         && matches!(
             arg.view(),

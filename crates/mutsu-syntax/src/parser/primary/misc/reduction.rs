@@ -85,6 +85,11 @@ const REDUCTION_OPS: &[&str] = &[
     "div",
     "mod",
     "minmax",
+    // The sequence operator reduces too: `[...] 1, 3` is `1 ... 3`.
+    "...",
+    "...^",
+    "…",
+    "…^",
     // Unicode operator aliases (each an alias of a listed ASCII op that mutsu
     // folds identically in reduction form): × (*), ÷ (/), − (U+2212, -),
     // ≤ (<=), ≥ (>=), ≠ (!=), ∪ (set union), ∩ (set intersection).

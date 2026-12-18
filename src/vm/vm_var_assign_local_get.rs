@@ -617,10 +617,11 @@ impl Interpreter {
         // writes the instance at once, so the instance's word is the current
         // binding, and the slot's cell is a stale one when the two differ.
         if !attr_slot_is_container
-            && let ValueView::ContainerRef(slot_cell) = self.locals[idx].view()
+            && let Some(slot_cell) = self.locals[idx].as_container_ref()
             && let Some(raw) = self.read_self_attr_raw_slot(code, idx)
-            && !matches!(raw.view(), ValueView::ContainerRef(cell)
-                if crate::gc::Gc::ptr_eq(&cell, &slot_cell))
+            && !raw
+                .as_container_ref()
+                .is_some_and(|cell| crate::gc::Gc::ptr_eq(&cell, &slot_cell))
         {
             self.locals[idx] = raw;
         }

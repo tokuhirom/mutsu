@@ -226,11 +226,11 @@ pub fn samewith_context_possible() -> bool {
 // Cost: O(n), n = bytes of `s` (only while the latch is still unset).
 #[inline]
 pub fn note_dispatcher_mention(s: &str) {
-    if !SAMEWITH_SEEN.load(Ordering::Relaxed) && s.contains("samewith") {
+    if !SAMEWITH_SEEN.load(Ordering::Relaxed) && crate::ascii_scan::has_ascii(s, "samewith") {
         SAMEWITH_SEEN.store(true, Ordering::Relaxed);
     }
     if !dispatcher_possible()
-        && (s.contains("call") || s.contains("next"))
+        && (crate::ascii_scan::has_ascii(s, "call") || crate::ascii_scan::has_ascii(s, "next"))
         && [
             "callsame",
             "callwith",
@@ -240,7 +240,7 @@ pub fn note_dispatcher_mention(s: &str) {
             "lastcall",
         ]
         .iter()
-        .any(|name| s.contains(name))
+        .any(|name| crate::ascii_scan::has_ascii(s, name))
     {
         DISPATCHER_SEEN.store(true, Ordering::Relaxed);
     }
@@ -15461,7 +15461,7 @@ impl CompiledCode {
         // false positive.
         if !self.may_observe_named_slurpy
             && let ValueView::Str(s) = value.view()
-            && s.contains("%_")
+            && crate::ascii_scan::has_ascii(&s, "%_")
         {
             self.may_observe_named_slurpy = true;
         }

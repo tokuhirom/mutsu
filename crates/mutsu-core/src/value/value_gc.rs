@@ -172,6 +172,20 @@ impl Value {
             }
             return;
         }
+        // The common node kinds yield their node through the typed peeks
+        // (their arms below, ADR-22594).
+        if let Some((data, _)) = self.as_array() {
+            visit(&data.erased());
+            return;
+        }
+        if let Some(data) = self.as_hash() {
+            visit(&data.erased());
+            return;
+        }
+        if let Some(cell) = self.as_container_ref() {
+            visit(&cell.erased());
+            return;
+        }
         match self.view() {
             // Migrated `Gc<T>` node variants: yield the node itself. The
             // collector traces the node's own children via its `Trace` impl, so

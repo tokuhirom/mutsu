@@ -363,6 +363,9 @@ pub(super) fn integer_no_warn(input: &str) -> PResult<'_, Expr> {
 }
 
 fn integer_impl(input: &str, warn: bool) -> PResult<'_, Expr> {
+    if let Some(plain) = super::plain_number::plain_literal(input) {
+        return Ok(plain);
+    }
     check_multi_underscore(input)?;
     // Hex: 0x...
     if let Some(result) = parse_prefixed_radix(input, "0x", "0X", 16, |c| {

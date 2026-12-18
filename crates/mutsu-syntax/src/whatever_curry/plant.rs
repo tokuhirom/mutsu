@@ -76,6 +76,12 @@ use crate::token_kind::TokenKind;
 pub fn is_thunk_barrier(expr: &Expr) -> bool {
     match expr {
         Expr::Ternary { .. } => true,
+        // Under the `S` metaoperator the infix is no longer thunky: rakudo
+        // primes `Any Sorelse *.succ` as one `WhateverCode`.
+        Expr::Binary {
+            form: crate::ast::BinaryForm::Sequential,
+            ..
+        } => false,
         Expr::Binary { op, .. } => matches!(
             op,
             TokenKind::AndAnd

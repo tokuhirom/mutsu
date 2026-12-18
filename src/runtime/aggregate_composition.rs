@@ -92,6 +92,22 @@ impl Interpreter {
         if !(value.is_array_view_value() || value.is_hash_view_value() || value.is_mixin_value()) {
             return None;
         }
+        // The plain node reads its composition through the typed peeks (the
+        // arms below).
+        if let Some((node, _)) = value.as_array() {
+            return node
+                .composition
+                .is_composed()
+                .then(|| node.composition.view(value.clone()))
+                .flatten();
+        }
+        if let Some(node) = value.as_hash() {
+            return node
+                .composition
+                .is_composed()
+                .then(|| node.composition.view(value.clone()))
+                .flatten();
+        }
         match value.view() {
             // The plain node, by far the common case, answers before the
             // receiver is cloned: the clone and its drop were most of what

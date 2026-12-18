@@ -209,17 +209,19 @@ fn aggregate_args_admitted_masked(cf: &CompiledFunction, args: &[Value]) -> bool
 /// One argument of [`positional_light_aggregate_args_admitted`].
 // Cost: O(1).
 pub(super) fn light_aggregate_arg_admitted(sigil: char, arg: &Value) -> bool {
-    match (sigil, arg.unwrap_varref().view()) {
-        ('@', ValueView::Array(_, kind)) => {
+    // The node is read through the typed peeks (ADR-22594).
+    let arg = arg.unwrap_varref();
+    match sigil {
+        '@' => arg.as_array().is_some_and(|(_, kind)| {
             matches!(
                 kind,
                 ArrayKind::Array | ArrayKind::List | ArrayKind::ItemArray | ArrayKind::ItemList
             )
-        }
+        }),
         // An object hash (`my %h{Mu}`) keeps the binder: its keyed
         // stores are not in place, so the caller only sees them through
         // the binder's writeback (Cro's `%connection-state{$type}`).
-        ('%', ValueView::Hash(map)) => map.key_type.is_none(),
+        '%' => arg.as_hash().is_some_and(|map| map.key_type.is_none()),
         _ => false,
     }
 }

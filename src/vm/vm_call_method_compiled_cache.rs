@@ -320,8 +320,8 @@ impl Interpreter {
             // a different type (`array` is not a `List`), so it keys by its own
             // declared type: `(List:D $a)` and `(array:D $a)` must not share a
             // cached winner (PDF::Grammar::Test's `json-eqv`).
-            let native_array_key = match a.is_array_view_value().then(|| a.view()) {
-                Some(ValueView::Array(data, _)) => data
+            let native_array_key = match a.as_array() {
+                Some((data, _)) => data
                     .declared_type
                     .as_deref()
                     .filter(|d| *d == "array" || d.starts_with("array["))
@@ -333,8 +333,7 @@ impl Interpreter {
             // key does not carry: `(Pair @kv)` and `(Array[Pair] @m)` must
             // not share a cached winner (Text::LTSV's `stringify`).
             if native_array_key.is_none()
-                && a.is_array_view_value()
-                && let ValueView::Array(data, _) = a.view()
+                && let Some((data, _)) = a.as_array()
                 && let Some(of) = data.value_type.as_deref()
             {
                 keys.push(key_syms::typed_array());
@@ -361,7 +360,26 @@ impl Interpreter {
                 keys.push(class_name);
                 continue;
             }
-            let key = match a.view() {
+            // A plain Array/List keys by its type name (the `_` arm below),
+            // read from the tag (ADR-22594).
+            let array_key = if native_array_key.is_none()
+                && !a.is_iteration_buffer_view()
+                && !crate::vm::vm_stats::enabled()
+            {
+                a.as_array().map(|(_, kind)| {
+                    if kind.is_real_array() {
+                        crate::sym!("Array")
+                    } else {
+                        crate::sym!("List")
+                    }
+                })
+            } else {
+                None
+            };
+            let key = if let Some(key) = array_key {
+                key
+            } else {
+                match a.view() {
                 _ if let Some(native) = native_array_key => native,
                 ValueView::Instance { class_name, .. } => class_name,
                 // A bare type object (`Int`, `Foo`, ...) must key on its OWN
@@ -489,6 +507,7 @@ impl Interpreter {
                             scalar.unwrap_or_else(|| crate::symbol::Symbol::intern_static(name))
                         }
                     }
+                }
                 }
             };
             keys.push(key);

@@ -71,7 +71,11 @@ impl Interpreter {
         {
             return InstanceFront::NotTried;
         }
-        let ValueView::Instance { class_name, .. } = self.stack[target_idx].view() else {
+        // The header peek answers as the `Instance` view would (ADR-22594).
+        let Some(class_name) = self.stack[target_idx]
+            .as_instance()
+            .map(|instance| instance.class_name)
+        else {
             return InstanceFront::NotTried;
         };
         if class_name == crate::sym!("Attribute")

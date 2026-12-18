@@ -51,14 +51,19 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> PlanReplay {
         // An instance, or a planned class's type object (no attribute cell).
-        let (class_sym, attrs_cell, target_id) = match target.view() {
-            ValueView::Instance {
+        // The instance answers through the header peek (ADR-22594).
+        let (class_sym, attrs_cell, target_id) = match target.as_instance() {
+            Some(crate::value::InstancePeek {
                 class_name,
                 attributes,
                 id,
-            } => (class_name, Some(attributes.clone()), Some(id)),
-            ValueView::Package(name) => (name, None, None),
-            _ => unreachable!("a method-call plan is only looked up for a class receiver"),
+            }) => (class_name, Some(attributes.clone()), Some(id)),
+            None => match target.view() {
+                ValueView::Package(name) => (name, None, None),
+                // A plan is only looked up for a class receiver; anything
+                // else declines to the general path rather than panicking.
+                _ => return PlanReplay::Declined(target, args),
+            },
         };
         let mut args = args;
         if !self.method_call_plan_admits(plan, attrs_cell.as_ref(), &mut args) {
@@ -214,6 +219,18 @@ impl Interpreter {
             if let Some(cell) = attrs_cell {
                 self.register_method_attr_var_defaults(owner, class_sym, plan.attr_defaults, cell);
             }
+            // A body with type words runs as a slot frame once its replay is
+            // recorded and its guard holds (`vm_method_slot_replay`).
+            let slot_body = match &plan.slot_replay {
+                None => plan.slot_body.as_deref(),
+                // A construction kernel answers from the memos the lean
+                // frame fills in the method's own code, which a slot frame
+                // running the replayed copy would leave cold.
+                Some(replay) if plan.slot_frame && plan.kernel.is_none() => self
+                    .slot_replay_body(replay, cc)
+                    .filter(|_| self.slot_replay_guard_ok(replay)),
+                Some(_) => None,
+            };
             let call = super::vm_method_lean_frame::LeanMethodCall {
                 receiver_class: class_sym,
                 owner_sym: owner,
@@ -230,11 +247,13 @@ impl Interpreter {
                     ),
                 },
                 can_skip_merge: plan.can_skip_merge,
-                slot_body: plan.slot_body.as_deref(),
+                slot_body,
                 slot_overlay: plan.slot_overlay,
+                slot_marks_params: plan.slot_marks_params,
                 attr_slots: None,
             };
             if plan.slot_frame
+                && call.slot_body.is_some()
                 && self.slot_frame_entry_ok(&plan.slot_atomic_names)
                 && plan
                     .slot_return_guard

@@ -24,7 +24,7 @@ pub use fingerprint::tree_fingerprint;
 pub use parse_time_cu::{UnitParseGuard, fill_pending_cu, parse_time_cu, refresh_cu_resolution};
 pub use parsed::{
     capturing_unit_syntax, encoded_parsed_unit, publish_encoded_unit, publish_parsed_unit,
-    source_may_read_compunit,
+    source_may_read_compunit, source_names_nothing,
 };
 
 pub struct Unit {

@@ -611,7 +611,22 @@ pub fn ternary_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         }
         return Ok((input, ternary_expr));
     }
-    // No ternary operator: fall back to regular OR-level parsing, which includes
-    // assignment expressions.
+    // No ternary operator. When the operand ends the expression, the
+    // OR-level parse below (assignment, list infix, feeds, word logicals)
+    // would read the same text to the same tree a second time (#22586).
+    // Otherwise fall back to it: it includes assignment expressions.
+    if no_looser_operator_at(rest_ws) {
+        return Ok((rest, cond));
+    }
     or_expr_mode(input, mode)
+}
+
+/// Whether the text after a ternary-free operand ends the expression, so the
+/// OR-level re-parse (assignment, list infix, feeds) can add nothing.
+// Cost: O(1).
+fn no_looser_operator_at(rest: &str) -> bool {
+    matches!(
+        rest.as_bytes().first(),
+        None | Some(b';' | b'}' | b')' | b']')
+    )
 }

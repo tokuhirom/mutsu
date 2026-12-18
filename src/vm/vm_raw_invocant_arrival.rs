@@ -213,6 +213,10 @@ fn is_aggregate_target_name(name: &str) -> bool {
 }
 
 fn is_role_mixed_array(value: &Value) -> bool {
+    // Only a `Mixin` can answer yes: a tag probe first (ADR-22594).
+    if !value.is_mixin_value() {
+        return false;
+    }
     match value.view() {
         ValueView::Mixin(inner, _) => matches!(inner.view(), ValueView::Array(..)),
         _ => false,

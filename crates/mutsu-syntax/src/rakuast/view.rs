@@ -5492,7 +5492,7 @@ pub fn view_literal(
     }
     match super::model_hooks::hooks() {
         Some(hooks) => (hooks.view_value_literal)(names, lit),
-        None => Err(unsupported("literal value")),
+        None => super::regex_declaration::anon_term(names, lit),
     }
 }
 
@@ -5859,7 +5859,7 @@ pub(super) fn colonpair_spelling(
         BinaryForm::ColonPairBracketed => colonpair_value_node(names, expr, false),
         BinaryForm::ColonPairNumber => colonpair_number_expr(names, expr),
         BinaryForm::Infix | BinaryForm::QuotedKey | BinaryForm::CaretPrefix => return None,
-        BinaryForm::DoesDeclInit | BinaryForm::MixinValue => return None,
+        BinaryForm::DoesDeclInit | BinaryForm::MixinValue | BinaryForm::Sequential => return None,
     }
     .ok()
 }

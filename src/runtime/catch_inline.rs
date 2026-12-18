@@ -50,10 +50,10 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
     ) -> bool {
-        matches!(
-            code.constants.get(name_idx as usize).map(|c| c.view()),
-            Some(ValueView::Str(s)) if s.as_str() == "throw"
-        )
+        code.constants
+            .get(name_idx as usize)
+            .and_then(Value::as_str)
+            .is_some_and(|s| s == "throw")
     }
 
     /// ADR-0072 throw-site hook. Runs the active regions' `CATCH` handlers

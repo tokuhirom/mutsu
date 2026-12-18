@@ -200,3 +200,36 @@ fn kind_set_probes_agree_with_view() {
         );
     }
 }
+
+#[test]
+fn hash_and_pair_peeks_agree_with_view() {
+    let mut values = samples();
+    values.push(Value::pair("k".to_string(), Value::int(1)));
+    values.push(Value::value_pair(
+        Value::str("s".to_string()),
+        Value::int(2),
+    ));
+    values.push(Value::value_pair(Value::int(3), Value::int(4)));
+    for v in values {
+        let what = format!("{v:?}");
+        let view = v.view();
+        assert_eq!(
+            matches!(view, ValueView::Hash(_)),
+            v.as_hash().is_some(),
+            "as_hash: {what}"
+        );
+        if let (ValueView::Hash(a), Some(b)) = (&view, v.as_hash()) {
+            assert!(Gc::ptr_eq(a, &b), "{what}");
+        }
+        match (&view, v.as_string_pair()) {
+            (ValueView::Pair(k, val), Some((pk, pv))) => {
+                assert_eq!(*k, pk, "{what}");
+                assert!(std::ptr::eq(*val, pv), "{what}");
+            }
+            (ValueView::Pair(..), None) | (_, Some(_)) => {
+                panic!("as_string_pair disagrees with view: {what}")
+            }
+            _ => {}
+        }
+    }
+}

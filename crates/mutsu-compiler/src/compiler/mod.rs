@@ -5886,7 +5886,7 @@ impl Compiler {
     /// the unit is recompiled here, folding disabled, if one turned up after
     /// something had already been folded. Only files that declare operators pay
     /// the second pass.
-    pub fn compile(mut self, stmts: &[Stmt]) -> (CompiledCode, CompiledFns) {
+    pub fn compile(&mut self, stmts: &[Stmt]) -> (CompiledCode, CompiledFns) {
         let _session = compile_session::enter();
         // A unit's own descriptor is minted inside its session, so a cached
         // module's `<unit>` keeps the id a fresh compile gives it
@@ -5956,6 +5956,16 @@ impl Compiler {
         retry.compile_unit(stmts)
     }
 
+    /// Hand out the compiled chunk and routines, leaving empty ones behind:
+    /// the compiler is driven by reference, so its ~10 KB state is never
+    /// moved per compile (#22586).
+    fn take_compiled(&mut self) -> (CompiledCode, CompiledFns) {
+        (
+            std::mem::replace(&mut self.code, CompiledCode::new()),
+            std::mem::take(&mut self.compiled_functions),
+        )
+    }
+
     /// Record every sigilless `constant Name = Type` alias in the unit, at any
     /// depth (`body_scans::type_aliases`).
     // Cost: O(n), n = size of `stmts`.
@@ -5982,7 +5992,7 @@ impl Compiler {
         })
     }
 
-    fn compile_unit(mut self, stmts: &[Stmt]) -> (CompiledCode, CompiledFns) {
+    fn compile_unit(&mut self, stmts: &[Stmt]) -> (CompiledCode, CompiledFns) {
         // Hoist top-level `use Test` declarations to the front (Raku `use` is
         // BEGIN-time, so test functions are available throughout the file even
         // when `plan`/`ok` appear textually before `use Test;`).
@@ -6010,7 +6020,7 @@ impl Compiler {
                 || self.emit_stray_block_placeholder_die(stmts))
         {
             self.code.compute_needs_env_sync();
-            return (self.code, self.compiled_functions);
+            return self.take_compiled();
         }
         if self.is_mainline
             && let Some(ph) = crate::ast::collect_unattached_placeholders(stmts)
@@ -6025,7 +6035,7 @@ impl Compiler {
                 list_arg: false,
             });
             self.code.compute_needs_env_sync();
-            return (self.code, self.compiled_functions);
+            return self.take_compiled();
         }
         // A `unit module Foo;` puts the whole rest of the compilation unit in
         // package Foo. Switch the *runtime* package before the hoist pass, not
@@ -6362,7 +6372,7 @@ impl Compiler {
         // routines.
         self.trir_forward_finish();
         self.code.compute_needs_env_sync();
-        (self.code, self.compiled_functions)
+        self.take_compiled()
     }
 
     /// Dispose of a compilation unit's tail value: into `$_` (the

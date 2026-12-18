@@ -7,7 +7,7 @@ use Test::Util;
 # `sink` method runs. An EVAL's final statement is its value instead, and is
 # not sunk. Measured against rakudo.
 
-plan 9;
+plan 12;
 
 is_run 'sub foo { fail "boom" }; foo()',
     { out => '', err => /boom/, status => 1 },
@@ -44,3 +44,17 @@ is_run 'sub f { 42 }; f()',
 is_run 'my $x = 0; sub f { (1..3).map({ $x += $_ }) }; f(); END say $x',
     { out => "6\n", err => '', status => 0 },
     'a sunk lazy map as the last statement runs its callback';
+
+# An EVAL's value statement draws no "Useless use" worry; the statements
+# before it still do (#22586).
+is_run 'use MONKEY-SEE-NO-EVAL; say EVAL q[6 * 7]',
+    { out => "42\n", err => '', status => 0 },
+    'a pure expression as an EVAL\'s only statement draws no worry';
+
+is_run "use MONKEY-SEE-NO-EVAL; say EVAL qq[1;\n2 + 3]",
+    { out => "5\n", err => /'Useless use of constant integer 1'/, status => 0 },
+    'a pure expression before an EVAL\'s value statement is still sunk';
+
+is_run "use MONKEY-SEE-NO-EVAL; say EVAL qq[1 + 1;\n]",
+    { out => "2\n", err => '', status => 0 },
+    'an EVAL\'s value statement followed by a semicolon draws no worry';

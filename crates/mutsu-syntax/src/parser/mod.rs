@@ -1620,9 +1620,7 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
             // statement (`unit_passes`, ADR-15760 slice 2d).
             stmt::simple::settle_core_type_fold();
             let mut passes = unit_passes::UnitPasses::new(eval_value_tail, suppress_sink);
-            for stmt in &mut stmts {
-                passes.commit(stmt);
-            }
+            passes.commit_all(&mut stmts);
             // The unit's statement attempts are no longer needed.
             primary::take_statement_numbering();
             let rest_trimmed = rest.trim();

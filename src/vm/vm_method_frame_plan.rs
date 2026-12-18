@@ -74,6 +74,11 @@ pub(crate) enum LocalInit {
     /// Anything else: the outer environment's value of the slot's symbol, or
     /// `Nil`.
     Outer,
+    /// A `my` of this body that its own declaration seeds before any op
+    /// reads the slot ([`declared_before_slot_use`]): `Nil`, which nothing
+    /// observes. Seeding it from the outer environment, as [`Self::Outer`],
+    /// would walk the env chain for a name the caller usually lacks.
+    Declared,
 }
 
 /// The call-independent part of a compiled method call's frame set-up.
@@ -90,6 +95,10 @@ pub(crate) struct MethodFramePlan {
     /// parameter (the implicit `*%_`, which the fast binder leaves in the
     /// env). Never itself a `Param`.
     pub(crate) unbound_param: Box<[LocalInit]>,
+    /// Per slot, whether it is the last slot planned as its parameter
+    /// (`LocalInit::Param`): the frame may move the bound value into it
+    /// rather than clone it, as no later slot reads that value.
+    pub(crate) param_last: Box<[bool]>,
 }
 
 impl MethodFramePlan {
@@ -105,23 +114,39 @@ impl MethodFramePlan {
     /// `binding_names` are the bound parameters' names in parameter order --
     /// exactly the names the fast binder pushes, so `LocalInit::Param(i)`
     /// indexes the binder's output when it bound one value per parameter.
-    // Cost: O(l * p), l = local slots, p = parameters; run once per def.
+    // Cost: O(l * (p + l) + l * n), l = local slots, p = parameters, n = ops;
+    // run once per def.
     pub(crate) fn build(owner: Symbol, cc: &CompiledCode, binding_names: &[&str]) -> Self {
-        let locals = cc
+        let locals: Box<[LocalInit]> = cc
             .locals
             .iter()
-            .map(|local_name| Self::plan_local(owner, local_name, binding_names))
+            .enumerate()
+            .map(
+                |(slot, local_name)| match Self::plan_local(owner, local_name, binding_names) {
+                    LocalInit::Outer if declared_before_slot_use(cc, slot) => LocalInit::Declared,
+                    init => init,
+                },
+            )
             .collect();
         let unbound_param = cc
             .locals
             .iter()
             .map(|local_name| Self::plan_local(owner, local_name, &[]))
             .collect();
+        let param_last = (0..locals.len())
+            .map(|slot| match locals[slot] {
+                LocalInit::Param(idx) => !locals[slot + 1..]
+                    .iter()
+                    .any(|later| matches!(later, LocalInit::Param(i) if *i == idx)),
+                _ => false,
+            })
+            .collect();
         Self {
             owner,
             code_addr: cc as *const CompiledCode as usize,
             locals,
             unbound_param,
+            param_last,
         }
     }
 
@@ -203,4 +228,41 @@ impl crate::runtime::MethodDef {
         }
         std::borrow::Cow::Owned(build())
     }
+}
+
+/// Whether local `slot` of `cc` is declared by the body (a `SetVarDynamic`
+/// of the slot that resets it) before any op that may read the slot: every
+/// op before the declaration is a `Pure` op, a jump that lands at or before
+/// it, a read or declaration of another slot, or a method call whose
+/// receiver is another slot. The slot's value before the declaration is
+/// then unobservable, so the frame seeds it with `Nil`
+/// ([`LocalInit::Declared`]).
+// Cost: O(n), n = ops, once per frame plan.
+pub(crate) fn declared_before_slot_use(cc: &CompiledCode, slot: usize) -> bool {
+    use crate::opcode::{DeclReset, OpCode};
+    use mutsu_core::op_frame_class::FrameOpClass;
+    let Some(at) = cc.ops.iter().position(|op| {
+        matches!(op, OpCode::SetVarDynamic { local_slot: Some(s), reset, .. }
+            if *s as usize == slot && *reset != DeclReset::Keep)
+    }) else {
+        return false;
+    };
+    let other = |s: u32| s as usize != slot;
+    cc.ops[..at].iter().enumerate().all(|(i, op)| match op {
+        OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::Jump(t) => {
+            usize::try_from(*t).is_ok_and(|t| t > i && t <= at)
+        }
+        OpCode::GetLocal(s) | OpCode::ReadonlyParamLocal(s) => other(*s),
+        OpCode::SetVarDynamic {
+            local_slot: Some(s),
+            ..
+        } => other(*s),
+        OpCode::SetLocalDecl { slot: s, .. } => other(*s),
+        OpCode::CallMethod { .. } => true,
+        OpCode::CallMethodMut {
+            target_slot: Some(s),
+            ..
+        } => other(*s),
+        op => op.frame_class() == FrameOpClass::Pure,
+    })
 }

@@ -48,11 +48,33 @@ impl CompiledCode {
             }
             _ => false,
         });
+        // A call's modifier (the `!` of `self!m`) is a constant of its own
+        // (the compiler adds it unshared), never a variable name.
+        let modifiers: Vec<u32> = self
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                OpCode::CallMethod { modifier_idx, .. }
+                | OpCode::CallMethodMut { modifier_idx, .. }
+                | OpCode::CallMethodDynamic { modifier_idx, .. }
+                | OpCode::CallMethodDynamicMut { modifier_idx, .. }
+                | OpCode::HyperMethodCall { modifier_idx, .. }
+                | OpCode::HyperMethodCallDynamic { modifier_idx, .. }
+                | OpCode::InfixFunc { modifier_idx, .. } => *modifier_idx,
+                _ => None,
+            })
+            .collect();
         let reads = !self.reads_no_names()
-            && self.constants.iter().any(|c| match c.view() {
-                ValueView::Str(s) => names_routine_state(s.as_str()),
-                _ => false,
-            });
+            && self
+                .constants
+                .iter()
+                .enumerate()
+                .any(|(i, c)| match c.view() {
+                    ValueView::Str(s) => {
+                        names_routine_state(s.as_str()) && !modifiers.contains(&(i as u32))
+                    }
+                    _ => false,
+                });
         // A block nested in this one shares this one's `$/` and `$!`, so its
         // use is this chunk's too (a nested routine owns its own).
         let nested = self

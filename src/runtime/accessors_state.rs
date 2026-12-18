@@ -19,6 +19,19 @@ impl Interpreter {
                 if let Some(def) = self.resolve_proto_function(name.as_str()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
+                // Rakudo's proto is `(Mu, Mu $?, Mu $?, *%)`: arity 1, count 3,
+                // which `nodemap` refuses (`»{}` dies there).
+                if name.as_str() == "postcircumfix:<{ }>" {
+                    let defs: Vec<ParamDef> = (0..3)
+                        .map(|i| ParamDef {
+                            required: i == 0,
+                            optional_marker: i > 0,
+                            ..ParamDef::blank(format!("arg{i}"))
+                        })
+                        .collect();
+                    let params = defs.iter().map(|pd| pd.name.clone()).collect();
+                    return (params, defs);
+                }
                 if let Some(arity) = crate::runtime::accessors::inferred_operator_arity(name.as_str()) {
                     let params = (0..arity).map(|i| format!("arg{}", i)).collect();
                     return (params, Vec::new());

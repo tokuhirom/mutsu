@@ -44,9 +44,25 @@ impl UnitPasses {
         }
     }
 
-    /// Run the passes on the unit's next top-level statement.
+    /// Run the passes on each of the unit's top-level statements, in order.
+    // Cost: O(n·d), n = size of the unit, d = its lexical scope depth.
+    pub(super) fn commit_all(&mut self, stmts: &mut [Stmt]) {
+        // An `EVAL` unit's value statement is known up front: its mainline
+        // sink walk would only build warnings to drop (#22586).
+        let tail = self
+            .sink
+            .as_ref()
+            .filter(|sink| sink.value_tail)
+            .and_then(|_| crate::ast::last_value_stmt_index(stmts, crate::ast::TailSkip::Markers));
+        for (i, stmt) in stmts.iter_mut().enumerate() {
+            self.commit(stmt, tail == Some(i));
+        }
+    }
+
+    /// Run the passes on the unit's next top-level statement; `value_tail`
+    /// marks an `EVAL` unit's value statement.
     // Cost: O(s·d), s = size of the statement, d = its lexical scope depth.
-    pub(super) fn commit(&mut self, stmt: &mut Stmt) {
+    fn commit(&mut self, stmt: &mut Stmt, value_tail: bool) {
         // ADR-0033 Phase 2: classify every `*` leaf as a value or a priming
         // argument; the CORE type fold (ADR-0115) rides the same walk.
         crate::whatever_curry::mark::mark_program(std::slice::from_mut(stmt));
@@ -63,7 +79,7 @@ impl UnitPasses {
         self.whenever.visit_stmt(stmt);
         self.redecl.scan(stmt);
         if let Some(sink) = &mut self.sink {
-            sink.statement(stmt);
+            sink.statement(stmt, value_tail);
         }
     }
 
@@ -141,9 +157,13 @@ impl UnitSink {
 
     // Cost: O(s), s = size of the statement (plus the sink walk of each gather
     // and do-block body in it).
-    fn statement(&mut self, stmt: &Stmt) {
+    fn statement(&mut self, stmt: &Stmt, value_tail: bool) {
         let mainline = super::capture_parse_warnings(|| {
-            if self.value_tail {
+            if value_tail {
+                // The value statement is not sunk: whatever its walk found
+                // would be dropped below as the last pending list.
+                sink_warn::skip_statement();
+            } else if self.value_tail {
                 sink_warn::walk_stmt(stmt, false, &self.line);
             } else {
                 self.walk_listed(stmt);

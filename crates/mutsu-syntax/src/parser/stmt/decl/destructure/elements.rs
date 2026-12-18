@@ -73,7 +73,7 @@ pub(super) fn collect_nested_group_vars<'a>(
             let (rest, group) = collect_nested_group_vars(r, vars, depth + 1)?;
             members.push(group);
             r = rest;
-        } else if let Some(after_backslash) = r.strip_prefix('\\') {
+        } else if let Some(after_backslash) = sigilless_or_type_capture(r) {
             let (r2, name) = ident(after_backslash)?;
             register_term_symbol_from_decl_name(&name);
             vars.push(DestructureVar {
@@ -130,4 +130,16 @@ pub(super) fn collect_nested_group_vars<'a>(
     }
     let (r, _) = parse_char(r, ')')?;
     Ok((r, SignatureGroup::Group(members)))
+}
+
+/// The name after a sigilless `\name` or a type capture `::Name` element of a
+/// declaration list. A type capture binds the type object it receives under
+/// that name, which is what binding a sigilless term to it does
+/// (`my (::T, $x) := (Int, 1); say T.^name`).
+// Cost: O(1).
+pub(super) fn sigilless_or_type_capture(r: &str) -> Option<&str> {
+    r.strip_prefix('\\').or_else(|| {
+        r.strip_prefix("::")
+            .filter(|after| after.starts_with(crate::parser::helpers::is_raku_identifier_start))
+    })
 }
