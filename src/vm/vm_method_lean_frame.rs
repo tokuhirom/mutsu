@@ -427,7 +427,7 @@ impl Interpreter {
         }
 
         let class_val = Value::package(owner_sym);
-        self.inject_class_body_statics(owner_class);
+        self.inject_class_body_statics_sym(owner_sym);
         self.insert_fast_param_values_by_name(
             &param_values,
             method_def,
@@ -664,7 +664,9 @@ impl Interpreter {
                     )
                 });
             }
-            let return_fast = spec.and_then(|spec| self.method_return_fast(owner_sym, spec));
+            let return_fast = method_def
+                .return_type_sym()
+                .and_then(|spec| self.method_return_fast(owner_sym, spec));
             let effective = spec.filter(|_| return_fast.is_none());
             self.finalize_method_result_fast(cc, final_result, spec, effective, return_fast)
         };

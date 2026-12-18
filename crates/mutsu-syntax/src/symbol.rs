@@ -1621,6 +1621,14 @@ impl Symbol {
         if let Some(s) = str_slot(idx) {
             return s;
         }
+        Self::as_str_from_table(idx)
+    }
+
+    /// [`Symbol::as_str`]'s fallback for an id past the slot table's reach:
+    /// out of line, so the slot read inlines into callers on its own.
+    #[cold]
+    #[inline(never)]
+    fn as_str_from_table(idx: usize) -> &'static str {
         global_table().read().unwrap().id_to_str[idx]
     }
 

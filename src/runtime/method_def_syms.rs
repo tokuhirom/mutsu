@@ -24,6 +24,8 @@ pub(crate) struct MethodDefSyms {
     param_def_names: OnceLock<Box<[Symbol]>>,
     /// Memo of [`super::MethodDef::param_binds`].
     param_binds: OnceLock<Box<[crate::vm::ScalarParamBind]>>,
+    /// Memo of [`super::MethodDef::return_type_sym`].
+    return_type: OnceLock<Option<Symbol>>,
     /// Memo of [`super::MethodDef::param_nominal_syms`].
     param_nominals: OnceLock<Box<[Option<Symbol>]>>,
     source_file: OnceLock<Option<Symbol>>,
@@ -128,6 +130,15 @@ impl super::MethodDef {
                 .map(crate::vm::vm_scalar_param_bind::scalar_param_bind)
                 .collect()
         })
+    }
+
+    /// The method's `--> T` return spec, interned once (#22593).
+    // Cost: O(1) after the first call.
+    pub(crate) fn return_type_sym(&self) -> Option<Symbol> {
+        *self
+            .syms
+            .return_type
+            .get_or_init(|| self.return_type.as_deref().map(Symbol::intern))
     }
 
     /// For each parameter whose [`Self::param_binds`] mode is
