@@ -30,17 +30,17 @@ pub fn big_gcd(a: &BigInt, b: &BigInt) -> BigInt {
     BigInt::from(lehmer_gcd(a.magnitude().clone(), b.magnitude().clone()))
 }
 
-/// `a · x − b · y` style combination `p·a + q·b` with the cosequence
+/// The combination `p·a + q·b` with the cosequence
 /// coefficients of one Lehmer pass, whose result is known non-negative.
 // Cost: O(n), n = words of `a`.
 fn combine(a: &BigUint, b: &BigUint, p: i128, q: i128) -> BigUint {
     let term = |v: &BigUint, c: i128| v * BigUint::from(c.unsigned_abs());
     match (p >= 0, q >= 0) {
-        (true, true) => term(a, p) + term(b, q),
+        // A cosequence never has two negative coefficients; that arm is the
+        // magnitude of the (negative) combination.
+        (true, true) | (false, false) => term(a, p) + term(b, q),
         (true, false) => term(a, p) - term(b, q),
         (false, true) => term(b, q) - term(a, p),
-        // A cosequence never has two negative coefficients.
-        (false, false) => unreachable!("Lehmer cosequence with two negative coefficients"),
     }
 }
 
