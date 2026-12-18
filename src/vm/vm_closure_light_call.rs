@@ -26,6 +26,12 @@
 //! single `*` is the topic parameter `_`) and of placeholder blocks
 //! (`{ $^a + $^b }`) (#13286).
 //!
+//! A bare word (`Less`, `Int`) is read through its site memo once a full
+//! call has filled it, while that memo also holds on the caller's env
+//! (`bare_word_memo_env_free`); a `&name(...)` call reaches a captured
+//! `my &name` by upvalue; and a core type return spec (`--> Bool:D`) is
+//! checked after the body as the full entry checks it.
+//!
 //! The call itself is checked too ([`Interpreter::try_call_closure_light`]):
 //! the arguments must bind as the light binds (`closure_light_bind`,
 //! `closure_light_def_bind`) would bind them, and each bound value must be one
@@ -272,7 +278,33 @@ impl Interpreter {
                 return None;
             }
         }
+        // A `&name(...)` callee is called by index only when it is a plain
+        // code value: a `multi` family's dispatcher is re-resolved by name.
+        for &(index, name_idx) in shape.code_var_upvalues.iter() {
+            let Some(Some(callee)) = data.upvalues.get(index as usize) else {
+                return None;
+            };
+            let callee = callee.clone().into_deref();
+            if !matches!(callee.view(), ValueView::Sub(_))
+                || Self::is_family_dispatcher_of(
+                    &callee,
+                    crate::vm::vm_value_helpers::const_str(cc, name_idx),
+                )
+            {
+                return None;
+            }
+        }
         if !(shape.lexical_calls.is_empty() || self.light_lexical_calls_resolve(shape)) {
+            return None;
+        }
+        // A bare word reads its site memo, which must answer the same on the
+        // caller's env as on the closure's own (`bare_word_memo_env_free`);
+        // until the full entry has filled it, the call takes that entry.
+        if !shape
+            .bare_words
+            .iter()
+            .all(|&idx| self.bare_word_memo_env_free(cc, idx))
+        {
             return None;
         }
         // A `GetLocalDeferred` of a slot holding `Any` boxes the slot by name
@@ -284,12 +316,14 @@ impl Interpreter {
         {
             return None;
         }
-        // A return spec captured from the enclosing routine applies to the
-        // block's value on the untyped entry.
+        // A return spec (the block's own `--> Bool:D`, or one captured from
+        // the enclosing routine) applies to the block's value: a core type
+        // spec is checked after the light body as the untyped entry checks
+        // it (`light_return_spec`); any other spec takes that entry.
         if data
             .env
             .get_sym(crate::symbol::well_known::return_type())
-            .is_some()
+            .is_some_and(|spec| self.light_return_spec(&spec).is_none())
         {
             return None;
         }
@@ -522,7 +556,28 @@ impl Interpreter {
             saved_line,
             entry_given_depth,
         );
-        result
+        // The return spec `closure_light_admits` let through, checked as the
+        // untyped entry's finalizer checks it, once the caller's state is back.
+        match data.env.get_sym(crate::symbol::well_known::return_type()) {
+            Some(spec) => match self.light_return_spec(&spec) {
+                Some(spec) => self.finalize_return_with_known_spec(result, spec, false, None),
+                None => result,
+            },
+            None => result,
+        }
+    }
+
+    /// The return spec `spec` (the closure's `return_type` entry) when the
+    /// light call can check it: a core type, optionally with a `:D`/`:U`
+    /// smiley, which `resolve_return_spec_in` keeps as written. `None` for a
+    /// definite return value, a user type, a capture or a coercion.
+    // Cost: O(|spec|).
+    fn light_return_spec<'v>(&self, spec: &'v Value) -> Option<&'v str> {
+        let spec_str = spec.as_str()?;
+        (crate::runtime::utils::is_known_type_constraint(crate::type_smiley::strip_type_smiley(
+            spec_str,
+        )) && !self.is_definite_return_spec(spec_str))
+        .then_some(spec_str)
     }
 
     fn finish_closure_light(

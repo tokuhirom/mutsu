@@ -1775,7 +1775,11 @@ impl Interpreter {
                     // the binding, and every in-place write reaches it.
                     || (from_own_slot
                         && code.fixed_container_locals.contains(sym)
-                        && is_frozen_container(&resolved))
+                        && (is_frozen_container(&resolved)
+                            // A `my &name` holding a code value: the value is
+                            // the binding, as for a readonly `&`-parameter.
+                            || (sym.with_str(|s| s.starts_with('&'))
+                                && matches!(resolved.view(), ValueView::Sub(_)))))
                     // A lifted `BEGIN <expr>`'s unit-level value slot: the
                     // prologue assigns it once, before any routine of the unit
                     // runs, and nothing writes it after.
