@@ -327,7 +327,7 @@ impl Walk<'_> {
                     }
                     stack.push(K::Sunk);
                 }
-                OpCode::SinkPop(..) => {
+                OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..) => {
                     let k = stack.pop()?;
                     if k != K::Sunk && !k.numeric() {
                         return None;
