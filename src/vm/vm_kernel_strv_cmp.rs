@@ -3,9 +3,9 @@
 //! the count are the leaf helpers below, through the one `str_prim`
 //! implementation the generic ops use.
 
-use super::vm_operator_values::StrCmp;
 use super::vm_kernel_strv::{Operand, StrOperand, operand};
 use super::vm_loop_kernel_compile::LoopCtx;
+use super::vm_operator_values::StrCmp;
 use super::*;
 
 /// `kernel_strv_eq`'s descriptor: the two operands' kinds, and whether the
