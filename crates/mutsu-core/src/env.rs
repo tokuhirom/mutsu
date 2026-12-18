@@ -1459,12 +1459,6 @@ impl Env {
         self.tombstones.iter().flat_map(|t| t.iter().copied())
     }
 
-    /// Whether this env reads through a capture fallback below its chain.
-    // Cost: O(1).
-    pub fn has_capture_fallback(&self) -> bool {
-        self.fallback.is_some()
-    }
-
     /// True if this env has a parent tier (i.e. it is a scoped child).
     #[inline(always)]
     pub fn is_scoped(&self) -> bool {
