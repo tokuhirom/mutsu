@@ -163,7 +163,7 @@ pub(crate) fn late_answer(
                 name == crate::sym!("Match")
                     || interp
                         .types
-                        .class_mro(&name.resolve())
+                        .class_mro(name.as_str())
                         .contains(&crate::sym!("Match"))
             }
             _ => false,
@@ -174,7 +174,7 @@ pub(crate) fn late_answer(
     crate::builtins::method_table::invoke_mro_late(
         interp,
         &["Match"],
-        &method.resolve(),
+        method.as_str(),
         args,
         target,
     )

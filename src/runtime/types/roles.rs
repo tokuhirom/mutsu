@@ -356,7 +356,7 @@ impl Interpreter {
             ValueView::ParametricRole {
                 base_name,
                 type_args,
-            } if is_role(&base_name.resolve()) => {
+            } if is_role(base_name.as_str()) => {
                 Some((base_name.resolve(), type_args.clone(), true))
             }
             ValueView::Pair(name, boxed) if is_role(name) => {
@@ -366,7 +366,7 @@ impl Interpreter {
                     None
                 }
             }
-            ValueView::Package(name) if is_role(&name.resolve()) => {
+            ValueView::Package(name) if is_role(name.as_str()) => {
                 Some((name.resolve(), Vec::new(), false))
             }
             // A parameterised role that arrives as a bracketed *type object*
@@ -374,10 +374,10 @@ impl Interpreter {
             // built-in parametric roles are represented
             // (`Associative[Int,Int]`, `Positional[Dog]`).
             ValueView::Package(name)
-                if Self::parse_parametric_type_name(&name.resolve())
+                if Self::parse_parametric_type_name(name.as_str())
                     .is_some_and(|(base, _)| is_role(&base)) =>
             {
-                let (base, args) = Self::parse_parametric_type_name(&name.resolve())?;
+                let (base, args) = Self::parse_parametric_type_name(name.as_str())?;
                 Some((
                     base,
                     args.iter()
@@ -389,8 +389,8 @@ impl Interpreter {
             // An INDIVIDUAL parametric role (what a `role` declaration
             // expression evaluates to) applies as its group: composition is
             // group-keyed throughout. See `types/role_candidate.rs`.
-            ValueView::Package(name) if self.types.role_candidate_group(&name.resolve()).is_some() => {
-                Some((self.types.role_group_name(&name.resolve()), Vec::new(), false))
+            ValueView::Package(name) if self.types.role_candidate_group(name.as_str()).is_some() => {
+                Some((self.types.role_group_name(name.as_str()), Vec::new(), false))
             }
             ValueView::Str(name) if is_role(name.as_str()) => {
                 Some((name.to_string(), Vec::new(), false))
@@ -401,7 +401,7 @@ impl Interpreter {
             // `NameTrait::NamedAttribute`). Without this, `does` silently
             // degrades to the boolean conformance check and REBINDS the
             // variable to True/False — how JSON::Name's trait corrupted `$a`.
-            ValueView::Package(name) => self.resolve_short_role_name(&name.resolve()),
+            ValueView::Package(name) => self.resolve_short_role_name(name.as_str()),
             ValueView::Str(name) => self.resolve_short_role_name(name.as_str()),
             _ => None,
         }

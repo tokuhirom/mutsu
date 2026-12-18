@@ -669,7 +669,7 @@ impl Interpreter {
         };
         match inner.view() {
             ValueView::Instance { class_name, .. } => {
-                self.has_user_method_including_role(&class_name.resolve(), "AT-POS")
+                self.has_user_method_including_role(class_name.as_str(), "AT-POS")
             }
             _ => false,
         }
@@ -680,7 +680,7 @@ impl Interpreter {
     fn is_user_at_pos_instance(&mut self, target: &Value) -> bool {
         match target.view() {
             ValueView::Instance { class_name, .. } => {
-                self.has_user_method_including_role(&class_name.resolve(), "AT-POS")
+                self.has_user_method_including_role(class_name.as_str(), "AT-POS")
             }
             _ => false,
         }
@@ -1034,7 +1034,7 @@ impl Interpreter {
                 attributes,
                 ..
             } = target.view()
-            && class_name.resolve() == "IO::Path::Parts"
+            && class_name.as_str() == "IO::Path::Parts"
         {
             let attrs = attributes.as_map();
             let values = crate::runtime::utils::io_path_parts_keys()
@@ -1093,7 +1093,7 @@ impl Interpreter {
             && index.is_junction_value()
             && match target.view() {
                 ValueView::Package(name)
-                    if !self.types.is_role(&name.resolve())
+                    if !self.types.is_role(name.as_str())
                         && self.has_user_method(name.as_str(), "^parameterize") =>
                 {
                     // The metamethod takes (type, args...): thread only when
@@ -1462,7 +1462,7 @@ impl Interpreter {
         // than treated as slices. A role's `[...]` is parameterisation, not
         // subscripting: `R[$v]` passes the array itself as one argument.
         let parameterises_role = matches!(target.view(), ValueView::Package(name)
-            if self.types.is_role(&name.resolve()));
+            if self.types.is_role(name.as_str()));
         let index = if let ValueView::Array(items, kind) = index.view()
             && kind.is_itemized()
             && !parameterises_role
@@ -1522,7 +1522,7 @@ impl Interpreter {
                     // An instance of an `is Array` subclass is a positional
                     // container: its `AT-POS` takes an `Int`.
                     ValueView::Instance { class_name, .. } => {
-                        self.class_inherits_array(&class_name.resolve())
+                        self.class_inherits_array(class_name.as_str())
                     }
                     _ => true,
                 })
@@ -1660,7 +1660,7 @@ impl Interpreter {
         // metaclass method.
         if is_positional
             && let ValueView::Package(name) = target.view()
-            && !self.types.is_role(&name.resolve())
+            && !self.types.is_role(name.as_str())
             && self.has_user_method(name.as_str(), "^parameterize")
         {
             // Only a comma list spreads into several type arguments
@@ -1718,7 +1718,7 @@ impl Interpreter {
                     | ValueView::Regex(_)
                     | ValueView::RegexWithAdverbs(_)
             ) || index.is_regex_code_payload())
-            && self.has_user_method_including_role(&class_name.resolve(), "AT-KEY")
+            && self.has_user_method_including_role(class_name.as_str(), "AT-KEY")
         {
             let result = self.try_compiled_method_or_interpret(target, "AT-KEY", vec![index])?;
             self.stack.push(result);
@@ -2283,7 +2283,7 @@ impl Interpreter {
                 },
                 _,
             ) if attributes.contains_key(crate::symbol::wk::baggy_data())
-                && !self.has_user_method_including_role(&class_name.resolve(), "AT-KEY") =>
+                && !self.has_user_method_including_role(class_name.as_str(), "AT-KEY") =>
             {
                 let inner = attributes
                     .as_map()
@@ -2647,7 +2647,7 @@ impl Interpreter {
             ) if is_positional
                 && (attributes.contains_key(crate::symbol::wk::array_storage())
                     || (self.type_matches_value("Positional", &target)
-                        && self.has_user_method_including_role(&class_name.resolve(), "keys"))) =>
+                        && self.has_user_method_including_role(class_name.as_str(), "keys"))) =>
             {
                 let elems = self
                     .try_compiled_method_or_interpret(target.clone(), "elems", vec![])
@@ -2680,10 +2680,9 @@ impl Interpreter {
             (ValueView::Instance { class_name, .. }, ValueView::Sub(_))
                 if is_positional
                     && ((self.type_matches_value("Positional", &target)
-                        && (self
-                            .has_user_method_including_role(&class_name.resolve(), "keys")
+                        && (self.has_user_method_including_role(class_name.as_str(), "keys")
                             || self.has_user_method_including_role(
-                                &class_name.resolve(),
+                                class_name.as_str(),
                                 "AT-POS",
                             )))
                         || self.is_iterator_sequence_instance(&target)) =>
@@ -2709,13 +2708,13 @@ impl Interpreter {
             // Cost: O(1) dispatch plus the user `list` method.
             (ValueView::Instance { class_name, .. }, ValueView::Whatever)
                 if is_positional
-                    && class_name.resolve() != "IO::Path::Parts"
-                    && self.has_user_method_including_role(&class_name.resolve(), "AT-POS") =>
+                    && class_name.as_str() != "IO::Path::Parts"
+                    && self.has_user_method_including_role(class_name.as_str(), "AT-POS") =>
             {
                 self.try_compiled_method_or_interpret(target.clone(), "list", vec![])?
             }
             (ValueView::Instance { class_name, .. }, ValueView::Whatever)
-                if self.has_user_method(&class_name.resolve(), "keys") =>
+                if self.has_user_method(class_name.as_str(), "keys") =>
             {
                 let keys = self
                     .try_compiled_method_or_interpret(target.clone(), "keys", vec![])
@@ -2744,7 +2743,7 @@ impl Interpreter {
                 | ValueView::RangeExcl(..)
                 | ValueView::RangeExclStart(..)
                 | ValueView::RangeExclBoth(..),
-            ) if crate::runtime::utils::is_native_elems_class(&class_name.resolve()) => {
+            ) if crate::runtime::utils::is_native_elems_class(class_name.as_str()) => {
                 if let Some(bytes) = buf_elems(&attributes) {
                     let len = bytes.len() as i64;
                     let (start, end_incl) = match index.view() {
@@ -3545,7 +3544,7 @@ impl Interpreter {
                 // bytes; a Match (and other positional instances) count their
                 // `list` of positional captures so `$/[*-1]` resolves `*-1` to
                 // the last capture (`m/ (\d) <?{ $/[*-1] < 5 }> /`).
-                let len = if crate::runtime::utils::is_native_elems_class(&class_name.resolve()) {
+                let len = if crate::runtime::utils::is_native_elems_class(class_name.as_str()) {
                     buf_len_or_zero(&attributes) as i64
                 } else if let Some(ValueView::Array(list, ..)) =
                     attributes.as_map().get("list").map(Value::view)
@@ -3758,7 +3757,7 @@ impl Interpreter {
                 }
             }
             // Mu type object does not support postcircumfix { }
-            (ValueView::Package(name), _) if name.resolve() == "Mu" => {
+            (ValueView::Package(name), _) if name.as_str() == "Mu" => {
                 return Err(RuntimeError::typed(
                     "X::Multi::NoMatch",
                     [(
@@ -3770,7 +3769,7 @@ impl Interpreter {
                 ));
             }
             // Role parameterization: e.g. R1[C1] → ParametricRole
-            (ValueView::Package(name), _) if self.types.is_role(&name.resolve()) => {
+            (ValueView::Package(name), _) if self.types.is_role(name.as_str()) => {
                 // Only a comma list spreads into several type arguments
                 // (`R[Int, Str]`). An itemized array is ONE argument —
                 // `R[[1, 2]]` parameterises `role R[@l]` with `[1, 2]`, and
@@ -3803,7 +3802,7 @@ impl Interpreter {
                     // type is parameterized: arguments no candidate's
                     // signature accepts (`R[Any:D]` given `Int`) throw
                     // X::Role::Parametric::NoSuchCandidate right here.
-                    self.resolve_role_candidate_with_args(&name.resolve(), Some(&type_args))?;
+                    self.resolve_role_candidate_with_args(name.as_str(), Some(&type_args))?;
                     Value::parametric_role(name, type_args)
                 }
             }
@@ -3845,7 +3844,7 @@ impl Interpreter {
             // A slice (`$any[0, 1]`) yields a matching-length list of Any.
             (ValueView::Package(name), idx)
                 if is_positional
-                    && name.resolve() == "Any"
+                    && name.as_str() == "Any"
                     && !index_is_type_parameterization(&idx) =>
             {
                 // A finite Range (`$any[1..3]`) is a slice too.
@@ -3868,7 +3867,7 @@ impl Interpreter {
             // Parameterizing a user-declared class / package / module that is NOT
             // parametric throws X::NotParametric. Roles (handled above), built-in
             // container types, and subclasses of them DO accept `[T]`.
-            (ValueView::Package(name), _) if self.is_non_parametric_type(&name.resolve()) => {
+            (ValueView::Package(name), _) if self.is_non_parametric_type(name.as_str()) => {
                 let nm = name.resolve();
                 return Err(RuntimeError::typed(
                     "X::NotParametric",
@@ -3895,7 +3894,7 @@ impl Interpreter {
                         // A package-scoped enum is named by its declared name here, as
                         // its own `.^name` and `Array[E]` of a declared container are.
                         ValueView::Package(name) => {
-                            crate::value::type_arg_display_name(&name.resolve()).into_owned()
+                            crate::value::type_arg_display_name(name.as_str()).into_owned()
                         }
                         _ => {
                             let s = v.to_string_value();

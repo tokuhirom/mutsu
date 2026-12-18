@@ -11,7 +11,7 @@ impl Interpreter {
         match value.view() {
             ValueView::Nil => return Value::int(0),
             ValueView::Package(name) => {
-                return match name.resolve().as_str() {
+                return match name.as_str() {
                     "Num" | "num" => Value::num(0.0),
                     "Rat" => crate::value::make_rat(0, 1),
                     "Complex" => Value::complex(0.0, 0.0),

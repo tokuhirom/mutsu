@@ -645,7 +645,7 @@ impl RuntimeError {
         if let Some(ref ex) = self.exception
             && let ValueView::Instance { class_name, .. } = ex.view()
         {
-            return class_name.resolve() == "X::CompUnit::UnsatisfiedDependency";
+            return class_name.as_str() == "X::CompUnit::UnsatisfiedDependency";
         }
         false
     }
@@ -655,7 +655,7 @@ impl RuntimeError {
         if let Some(ref ex) = self.exception
             && let ValueView::Instance { class_name, .. } = ex.view()
         {
-            return class_name.resolve() == "X::Method::NotFound";
+            return class_name.as_str() == "X::Method::NotFound";
         }
         self.message.contains("X::Method::NotFound")
             || self.message.contains("No such method '")
@@ -749,7 +749,7 @@ impl RuntimeError {
         if let Some(ref ex) = self.exception
             && let ValueView::Instance { class_name, .. } = ex.view()
         {
-            return class_name.resolve() == "X::Multi::NoMatch";
+            return class_name.as_str() == "X::Multi::NoMatch";
         }
         let msg = self.message.to_lowercase();
         msg.contains("no matching candidates") || msg.contains("none of these signatures match")

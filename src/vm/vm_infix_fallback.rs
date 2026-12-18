@@ -420,7 +420,7 @@ impl Interpreter {
             };
             if !this
                 .types
-                .class_mro(&class_name.resolve())
+                .class_mro(class_name.as_str())
                 .iter()
                 .any(|name| *name == crate::sym!("Range"))
             {

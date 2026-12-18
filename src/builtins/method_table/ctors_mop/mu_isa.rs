@@ -55,7 +55,7 @@ fn isa(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
         // A parameterized built-in class instance (`Buf[uint8]`) is its own type.
         let is_own_class = matches!(
             target.view(),
-            ValueView::Instance { class_name, .. } if class_name.resolve() == type_name
+            ValueView::Instance { class_name, .. } if class_name.as_str() == type_name
         );
         return Some(Ok(Value::truth(
             is_own_class

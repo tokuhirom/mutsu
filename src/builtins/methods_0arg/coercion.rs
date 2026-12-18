@@ -163,7 +163,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
             class_name,
             attributes,
             ..
-        } if crate::runtime::utils::is_native_elems_class(&class_name.resolve()) => {
+        } if crate::runtime::utils::is_native_elems_class(class_name.as_str()) => {
             let positional = crate::value::value_buf::buf_elems_or_empty(&attributes);
             Ok(Value::capture(positional, ValueMap::default()))
         }
@@ -201,11 +201,11 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
         // its `.gist` (a handled Failure's `.mess`), which a pure render
         // cannot always build.
         ValueView::Instance { class_name, .. }
-            if matches!(class_name.resolve().as_str(), "Signature" | "Failure") =>
+            if matches!(class_name.as_str(), "Signature" | "Failure") =>
         {
             Err(cannot_capture_value(target))
         }
-        ValueView::Package(name) if matches!(name.resolve().as_str(), "Signature" | "Failure") => {
+        ValueView::Package(name) if matches!(name.as_str(), "Signature" | "Failure") => {
             Err(cannot_capture_value(target))
         }
         // Pair.Capture → \(:key($pair.key), :value($pair.value))
@@ -369,7 +369,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
             class_name,
             attributes,
             ..
-        } if matches!(class_name.resolve().as_str(), "Duration" | "Instant") => {
+        } if matches!(class_name.as_str(), "Duration" | "Instant") => {
             let tai = attributes
                 .as_map()
                 .get("value")
@@ -386,7 +386,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
             class_name,
             attributes,
             ..
-        } if matches!(class_name.resolve().as_str(), "IO::Path" | "Path") => {
+        } if matches!(class_name.as_str(), "IO::Path" | "Path") => {
             let mut named = ValueMap::default();
             for (k, v) in attributes.as_map().iter() {
                 let key = if *k == crate::sym!("cwd") {

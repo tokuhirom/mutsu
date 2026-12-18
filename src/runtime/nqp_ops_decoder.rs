@@ -171,7 +171,7 @@ impl crate::runtime::type_state::TypeState {
             attributes,
             ..
         } = target.view()
-            && self.is_stream_decoder_class(&class_name.resolve())
+            && self.is_stream_decoder_class(class_name.as_str())
         {
             return Ok(attributes);
         }

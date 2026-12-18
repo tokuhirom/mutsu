@@ -262,7 +262,7 @@ fn identity_bucket(value: &Value) -> Option<u64> {
         // keeps the scan, so the `&CORE::` arm still meets it.)
         ValueView::Sub(sub) => {
             22u8.hash(&mut hasher);
-            if sub.name.resolve().is_empty() {
+            if sub.name.as_str().is_empty() {
                 (crate::gc::Gc::as_ptr(&sub) as usize).hash(&mut hasher);
             } else {
                 sub.package.hash(&mut hasher);

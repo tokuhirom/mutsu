@@ -110,7 +110,7 @@ impl Value {
                 // or stringy one its marker role too.
                 return type_name == "Enumeration"
                     || value.marker_role() == Some(type_name)
-                    || enum_type.resolve() == type_name;
+                    || enum_type.as_str() == type_name;
             }
             ValueView::Sub(data) => match data.env.get("__mutsu_callable_type").map(Value::view) {
                 Some(ValueView::Str(kind)) if kind.as_str() == "Method" => "Method",
@@ -172,13 +172,13 @@ impl Value {
             }
             ValueView::Proxy { .. } => "Proxy",
             ValueView::ParametricRole { base_name, .. } => {
-                return base_name.resolve() == type_name;
+                return base_name.as_str() == type_name;
             }
             ValueView::CustomType(c) => {
-                return c.name.resolve() == type_name;
+                return c.name.as_str() == type_name;
             }
             ValueView::CustomTypeInstance(d) => {
-                return d.type_name.resolve() == type_name;
+                return d.type_name.as_str() == type_name;
             }
             ValueView::Scalar(inner) => return inner.isa_or_does_check(type_name, allow_roles),
             ValueView::ContainerRef(_) => {
@@ -322,7 +322,7 @@ impl Value {
                     || matches!(
                         self.view(),
                         ValueView::Package(name)
-                            if matches!(name.resolve().as_str(), "Hash" | "Map")
+                            if matches!(name.as_str(), "Hash" | "Map")
                     )
             }
             "ObjAt" => {
@@ -409,7 +409,7 @@ impl Value {
                 ) || matches!(
                     self.view(),
                     ValueView::Package(name)
-                        if matches!(name.resolve().as_str(), "Sub" | "Routine" | "Method" | "Block" | "Code")
+                        if matches!(name.as_str(), "Sub" | "Routine" | "Method" | "Block" | "Code")
                 )
             }
             "Positional" => {
@@ -430,7 +430,7 @@ impl Value {
                     self.view(),
                     ValueView::Package(name)
                         if matches!(
-                            name.resolve().as_str(),
+                            name.as_str(),
                             "Array" | "List" | "Range" | "Buf" | "Blob"
                         )
                 ) || matches!(
@@ -460,7 +460,7 @@ impl Value {
                     self.view(),
                     ValueView::Package(name)
                         if matches!(
-                            name.resolve().as_str(),
+                            name.as_str(),
                             "Hash" | "Map" | "Pair" | "Set" | "Bag" | "Mix" | "QuantHash"
                         )
                 )
@@ -491,7 +491,7 @@ impl Value {
                     self.view(),
                     ValueView::Package(name)
                         if matches!(
-                            name.resolve().as_str(),
+                            name.as_str(),
                             "Array" | "List" | "Range" | "Seq" | "Slip" | "Hash" | "Map"
                         )
                 )
@@ -513,7 +513,7 @@ impl Value {
                 ) || matches!(
                     self.view(),
                     ValueView::Package(name)
-                        if matches!(name.resolve().as_str(), "Seq" | "HyperSeq" | "RaceSeq")
+                        if matches!(name.as_str(), "Seq" | "HyperSeq" | "RaceSeq")
                 )
             }
             _ => false,

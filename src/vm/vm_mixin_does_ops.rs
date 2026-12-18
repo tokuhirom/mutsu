@@ -57,7 +57,7 @@ impl Interpreter {
         {
             if let ValueView::Package(base) = left.view()
                 && !self.types.registry().classes.contains_key(base.as_str())
-                && !self.types.is_role_type_name(&base.resolve())
+                && !self.types.is_role_type_name(base.as_str())
             {
                 // A native type (`Metamodel::ClassHOW`) has no registered
                 // class to specialize the role onto: the role HOW's
@@ -106,7 +106,7 @@ impl Interpreter {
         if let ValueView::Array(items, _) = right.view()
             && !items.is_empty()
             && items.iter().all(|e| match e.view() {
-                ValueView::Package(name) => self.types.has_role(&name.resolve()),
+                ValueView::Package(name) => self.types.has_role(name.as_str()),
                 ValueView::Str(name) => self.types.has_role(&name),
                 _ => false,
             })
@@ -179,7 +179,7 @@ impl Interpreter {
         // element pops the previous element's result as `left`, so composing
         // role-by-role accumulates the mixed-in roles onto the same value.
         let is_role = match right.view() {
-            ValueView::Package(name) => self.types.has_role(&name.resolve()),
+            ValueView::Package(name) => self.types.has_role(name.as_str()),
             ValueView::Str(name) => self.types.has_role(&name),
             _ => false,
         };

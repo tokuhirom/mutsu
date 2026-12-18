@@ -1200,7 +1200,7 @@ impl Interpreter {
                 .keys()
                 .filter(|k| {
                     !env_snapshot.contains(k)
-                        && (crate::qualified::is_qualified_str(k.as_str()) || k.resolve() == module)
+                        && (crate::qualified::is_qualified_str(k.as_str()) || k.as_str() == module)
                 })
                 .filter_map(|k| self.env.get_sym(*k).map(|v| (*k, v.clone())))
                 .collect();
@@ -1232,7 +1232,7 @@ impl Interpreter {
                     .keys()
                     .filter(|k| {
                         !env_snapshot.contains(k)
-                            && crate::runtime::term_names::term_spelling(&k.resolve()).is_some()
+                            && crate::runtime::term_names::term_spelling(k.as_str()).is_some()
                     })
                     .copied()
                     .collect();

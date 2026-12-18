@@ -45,7 +45,7 @@ pub(super) fn with_attrs_class(
             attributes,
             class_name,
             ..
-        } => Some(Ok(f(&attributes.as_map(), &class_name.resolve()))),
+        } => Some(Ok(f(&attributes.as_map(), class_name.as_str()))),
         _ => None,
     }
 }
@@ -57,7 +57,7 @@ pub(super) fn reclass(result: Value, class: &str) -> Value {
             attributes,
             class_name,
             ..
-        } if class_name.resolve() != class => Value::make_instance(
+        } if class_name.as_str() != class => Value::make_instance(
             crate::symbol::Symbol::intern(class),
             (*attributes.as_map()).clone(),
         ),

@@ -165,7 +165,7 @@ impl Interpreter {
         if let ValueView::Package(name) = right.view()
             && name == crate::sym!("Int")
         {
-            self.warn_uninitialized_repeat_count(&name.resolve())?;
+            self.warn_uninitialized_repeat_count(name.as_str())?;
         }
         let count = Self::parse_repeat_count(right)?;
         match count {
@@ -302,7 +302,7 @@ impl Interpreter {
                     if let ValueView::Package(name) = rhs.view()
                         && name == crate::sym!("Int")
                     {
-                        self.warn_uninitialized_repeat_count(&name.resolve())?;
+                        self.warn_uninitialized_repeat_count(name.as_str())?;
                     }
                     if matches!(rhs.view(), ValueView::Whatever) {
                         acc = self.make_x_whatevercode(acc);

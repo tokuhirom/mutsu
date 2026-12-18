@@ -358,7 +358,7 @@ impl Interpreter {
             return None;
         }
         let owner = self.attribute_accessor_owner(&class_name, method)?;
-        let chain = self.types.get_method_wrap_chain(owner.resolve().as_str(), method, 0)?;
+        let chain = self.types.get_method_wrap_chain(owner.as_str(), method, 0)?;
         let saved_sources = self.dispatch.take_pending_call_arg_sources();
         let result = self.dispatch_wrapped_attribute_accessor(
             target.clone(),

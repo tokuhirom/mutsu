@@ -809,9 +809,9 @@ impl Interpreter {
             && let ValueView::Package(bound) = bound_val.view()
             && bound.as_str() != constraint
             && crate::qualified::unqualified_part(bound).as_str() == constraint
-            && self.has_type(&bound.resolve())
+            && self.has_type(bound.as_str())
         {
-            return self.type_matches_value_why_core(&bound.resolve(), value, why);
+            return self.type_matches_value_why_core(bound.as_str(), value, why);
         }
         false
     }
@@ -1071,10 +1071,10 @@ impl Interpreter {
         // A type object spelled the same way (an attribute's `NT[Int,
         // :coerce(&cf)]` default) is named without them too.
         if let ValueView::Package(name) = value.view() {
-            let spelled = name.resolve();
-            if !self.types.registry().classes.contains_key(&spelled)
+            let spelled = name.as_str();
+            if !self.types.registry().classes.contains_key(spelled)
                 && let std::borrow::Cow::Owned(plain) =
-                    crate::value::constraint_without_named_args(&spelled)
+                    crate::value::constraint_without_named_args(spelled)
             {
                 let plain = Value::package(crate::symbol::Symbol::intern(&plain));
                 return self.type_matches_value_unviewed_why(constraint, &plain, why);
@@ -1139,7 +1139,7 @@ impl Interpreter {
         // (or untyped) parameter alike (#18804).
         if constraint == "Any"
             && let ValueView::Package(name) = value.view()
-            && self.types.class_type_object_outside_any(name.resolve().as_str())
+            && self.types.class_type_object_outside_any(name.as_str())
         {
             return false;
         }
@@ -1528,7 +1528,7 @@ impl Interpreter {
             match value.view() {
                 ValueView::Enum { .. } => return true,
                 ValueView::Package(name)
-                    if self.types.registry().enum_types.contains_key(&*name.resolve()) =>
+                    if self.types.registry().enum_types.contains_key(name.as_str()) =>
                 {
                     return true;
                 }
@@ -1671,10 +1671,10 @@ impl Interpreter {
         // The type object of a package-scoped enum (`Foo::E`) against the
         // short spelling the constraint wrote (`E`).
         if let ValueView::Package(package_name) = value.view()
-            && self.types.registry().enum_types.contains_key(package_name.resolve().as_str())
+            && self.types.registry().enum_types.contains_key(package_name.as_str())
             && self
                 .resolve_enum_type_key(constraint)
-                .is_some_and(|key| key.as_str() == package_name.resolve().as_str())
+                .is_some_and(|key| key.as_str() == package_name.as_str())
         {
             return true;
         }
@@ -1695,7 +1695,7 @@ impl Interpreter {
         };
         if let ValueView::Package(package_name) = value.view()
             && let Some((lhs_base, lhs_inner)) =
-                crate::runtime::types::parse_generic_constraint(&package_name.resolve())
+                crate::runtime::types::parse_generic_constraint(package_name.as_str())
             && let Some((rhs_base, rhs_inner)) = crate::runtime::types::parse_generic_constraint(constraint)
             && Self::type_matches(rhs_base, lhs_base)
         {
@@ -1725,7 +1725,7 @@ impl Interpreter {
                 .all(|(lhs, rhs)| lhs == rhs);
         }
         if let ValueView::Package(package_name) = value.view()
-            && let Some((pkg_target, pkg_source)) = parse_coercion_type(&package_name.resolve())
+            && let Some((pkg_target, pkg_source)) = parse_coercion_type(package_name.as_str())
             && (Self::type_matches(constraint, pkg_target)
                 || pkg_source.is_some_and(|src| Self::type_matches(constraint, src)))
         {
@@ -1765,7 +1765,7 @@ impl Interpreter {
             }
         }
         if let ValueView::Package(package_name) = value.view()
-            && package_matches_type(&package_name.resolve(), constraint)
+            && package_matches_type(package_name.as_str(), constraint)
         {
             return true;
         }
@@ -2044,7 +2044,7 @@ impl Interpreter {
             && let ValueView::Package(bound) = bound_val.view()
             && bound.as_str() != constraint
         {
-            return self.type_matches_value_why(&bound.resolve(), value, why);
+            return self.type_matches_value_why(bound.as_str(), value, why);
         }
         // Handle type smileys (:U, :D, :_)
         let (base_constraint, smiley) = strip_type_smiley(constraint);
@@ -2118,10 +2118,10 @@ impl Interpreter {
             if let Some((constraint_base, constraint_args)) =
                 Self::parse_parametric_type_name(constraint)
             {
-                let actual_args = if base_name.resolve() == constraint_base {
+                let actual_args = if base_name.as_str() == constraint_base {
                     Some(type_args.clone())
                 } else {
-                    self.role_parent_args_for(&base_name.resolve(), type_args, &constraint_base)
+                    self.role_parent_args_for(base_name.as_str(), type_args, &constraint_base)
                 };
                 if let Some(actual_args) = actual_args {
                     let expected_args = constraint_args
@@ -2143,10 +2143,10 @@ impl Interpreter {
             let constraint_base = Self::parse_parametric_type_name(constraint)
                 .map(|(base, _)| base)
                 .unwrap_or_else(|| crate::runtime::types::optional_type_object_name(constraint));
-            if base_name.resolve() == constraint_base
-                || self.types.role_is_subtype(&base_name.resolve(), &constraint_base)
+            if base_name.as_str() == constraint_base
+                || self.types.role_is_subtype(base_name.as_str(), &constraint_base)
                 || self
-                    .role_parent_args_for(&base_name.resolve(), type_args, &constraint_base)
+                    .role_parent_args_for(base_name.as_str(), type_args, &constraint_base)
                     .is_some()
             {
                 return true;
@@ -2168,14 +2168,14 @@ impl Interpreter {
         }
         // Type-object checks: Package values should respect declared class/role ancestry.
         if let ValueView::Package(package_name) = value.view() {
-            if Self::type_matches(constraint, &package_name.resolve()) {
+            if Self::type_matches(constraint, package_name.as_str()) {
                 return true;
             }
             // An INDIVIDUAL parametric role (the value of a `role` declaration
             // expression) type-checks exactly like the group it belongs to:
             // `my $r = (role R { }); $r ~~ R` is True. See
             // `types/role_candidate.rs`.
-            if let Some((group, _)) = self.types.role_candidate_group(&package_name.resolve())
+            if let Some((group, _)) = self.types.role_candidate_group(package_name.as_str())
                 && (Self::type_matches(constraint, &group)
                     || self.types.role_is_subtype(&group, constraint))
             {
@@ -2205,7 +2205,7 @@ impl Interpreter {
                     .unwrap_or_else(|| package_str.to_string())
             };
             if let Some((actual_base, actual_args)) =
-                Self::parse_parametric_type_name(&package_name.resolve())
+                Self::parse_parametric_type_name(package_name.as_str())
                 && let Some((constraint_base, constraint_args)) =
                     Self::parse_parametric_type_name(constraint)
             {
@@ -2656,8 +2656,8 @@ impl Interpreter {
                 ValueView::RakuAst(node) => {
                     return crate::rakuast::type_object_does(node.class.printed_name(), constraint);
                 }
-                ValueView::Package(name) if name.resolve().starts_with("RakuAST::") => {
-                    return crate::rakuast::type_object_does(&name.resolve(), constraint);
+                ValueView::Package(name) if name.as_str().starts_with("RakuAST::") => {
+                    return crate::rakuast::type_object_does(name.as_str(), constraint);
                 }
                 _ => {}
             }

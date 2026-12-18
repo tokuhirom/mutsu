@@ -995,7 +995,7 @@ impl crate::runtime::Interpreter {
         // A buffer with real element storage. A `Buf`-shaped instance that has
         // none — a type object reached through this path — falls through and
         // keeps `P6opaque`, so nothing ever gets an honest name without a body.
-        if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+        if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
             && let Some(body) = crate::value::value_buf::buf_repr_body_address(&attributes)
         {
             return Some(match method {
@@ -1009,7 +1009,7 @@ impl crate::runtime::Interpreter {
         // `$bb.realstart` off an `MVMArrayB`. An array whose element type is a
         // reference (`CArray[Str]`) has no storage node and so keeps
         // `P6opaque`, which is the safe direction (§2.1).
-        if (crate::value::value_carray::is_native_carray_class(&class_name.resolve())
+        if (crate::value::value_carray::is_native_carray_class(class_name.as_str())
             || self.types.is_carray_repr_class(class_name.as_str()))
             && let Some(body) = crate::value::value_carray::carray_repr_body_address(&attributes)
         {

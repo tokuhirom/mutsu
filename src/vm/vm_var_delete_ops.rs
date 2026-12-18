@@ -460,7 +460,7 @@ impl Interpreter {
             // and its methods live on the composed roles rather than on a class.
             let declares = |vm: &mut Self, name: &str| match target.view() {
                 ValueView::Instance { class_name, .. } => {
-                    vm.has_user_method(&class_name.resolve(), name)
+                    vm.has_user_method(class_name.as_str(), name)
                 }
                 _ => vm.types.mixin_role_has_method(&target, name),
             };

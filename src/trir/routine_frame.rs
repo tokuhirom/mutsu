@@ -99,7 +99,7 @@ impl Interpreter {
             Err(e) if e.is_fail() => {
                 let callable_id = self.registration_clone_id(
                     &self.current_package_sym().resolve(),
-                    &chunk.name.resolve(),
+                    chunk.name.as_str(),
                 );
                 if e.fail_passes_frame(callable_id) {
                     Err(e)

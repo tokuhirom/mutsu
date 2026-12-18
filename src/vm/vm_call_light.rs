@@ -1905,7 +1905,7 @@ pub(super) fn fast_type_check(val: &Value, type_name: &str) -> bool {
     if let ValueView::Package(sym) = val.view()
         && !matches!(type_name, "Any" | "Mu")
     {
-        return sym.resolve() == type_name || (type_name == "Int" && sym.with_str(|n| n == "Bool"));
+        return sym.as_str() == type_name || (type_name == "Int" && sym.with_str(|n| n == "Bool"));
     }
     // An enum value satisfies the base type its values carry (`our Str enum
     // S «:A<a>»` — `S::A` is a `Str`), which neither the by-name arms below

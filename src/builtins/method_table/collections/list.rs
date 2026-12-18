@@ -559,7 +559,7 @@ pub(crate) fn reverse(target: &Value, _args: &[Value]) -> Option<Result<Value, R
             class_name,
             attributes,
             ..
-        } if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()) => {
+        } if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) => {
             let mut bytes = crate::value::value_buf::buf_elems_or_empty(&attributes);
             bytes.reverse();
             Some(Ok(crate::value::value_buf::make_buf(class_name, bytes)))

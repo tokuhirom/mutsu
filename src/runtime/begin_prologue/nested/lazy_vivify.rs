@@ -564,7 +564,7 @@ impl<'ast> Visit<'ast> for Count<'_> {
             Expr::ArrayVar(var) => self.names("@", var),
             Expr::HashVar(var) => self.names("%", var),
             Expr::PseudoStash(_) => true,
-            Expr::Call { name, .. } => name.resolve() == "EVAL",
+            Expr::Call { name, .. } => name.as_str() == "EVAL",
             _ => false,
         };
         if mentions {

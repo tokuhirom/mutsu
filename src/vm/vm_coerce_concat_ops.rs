@@ -312,7 +312,7 @@ impl Interpreter {
                 class_name,
                 attributes,
                 ..
-            } if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+            } if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
                 && crate::value::value_buf::has_buf_elems(&attributes) =>
             {
                 crate::value::value_buf::buf_elems_or_empty(&attributes)
@@ -880,7 +880,7 @@ impl Interpreter {
     pub(crate) fn buf_class_name(val: &Value) -> Option<String> {
         match val.view() {
             ValueView::Instance { class_name, .. }
-                if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()) =>
+                if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) =>
             {
                 Some(class_name.resolve())
             }

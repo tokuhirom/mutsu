@@ -537,7 +537,7 @@ impl super::SubData {
     /// compiled block standing in for one.
     // Cost: O(1).
     pub fn is_named_routine(&self) -> bool {
-        !self.name.resolve().is_empty()
+        !self.name.as_str().is_empty()
             && !(self.compiled_routine.is_none() && self.compiled_code.is_some())
     }
 }

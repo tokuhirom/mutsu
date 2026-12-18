@@ -128,7 +128,7 @@ impl Interpreter {
             }
             let prefix = || attrs.get("prefix").map(Value::to_string_value);
             if !attrs.contains_key(DEFAULT_REPO_HEAD_ATTR) {
-                match (class_name.resolve().as_str(), prefix()) {
+                match (class_name.as_str(), prefix()) {
                     ("CompUnit::Repository::FileSystem", Some(prefix)) => {
                         links.push(RepoLink::FileSystem(prefix))
                     }
@@ -301,7 +301,7 @@ impl Interpreter {
         let Some(prefix) = attrs.get("prefix").map(Value::to_string_value) else {
             return false;
         };
-        match (class_name.resolve().as_str(), spec.strip_prefix("inst#")) {
+        match (class_name.as_str(), spec.strip_prefix("inst#")) {
             ("CompUnit::Repository::Installation", Some(inst)) => prefix == inst,
             ("CompUnit::Repository::FileSystem", None) => {
                 prefix == canonical_repo_spec(spec)

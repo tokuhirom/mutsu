@@ -72,7 +72,7 @@ pub fn fast_type_check_tagged(
         // A bare type object satisfies a smiley-less nominal constraint of
         // its own name (`Int` for `Int $a`), and `Any`/`Mu`.
         // Interning is injective, so the `Symbol` compare is exactly the
-        // by-name form's `sym.resolve() == type_name`. A native `int`/
+        // by-name form's `sym.as_str() == type_name`. A native `int`/
         // `str`/`num` constraint is deliberately NOT admitted by this
         // arm even when it happens to equal `name_sym`: native types
         // cannot hold a type object at all (`f(int)` dies "Cannot unbox

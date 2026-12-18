@@ -77,7 +77,7 @@ impl Interpreter {
         // first refusal so validation roles such as Accountable can reject a
         // negative weight before the native backing store is changed.
         if method == "__mutsu_container_assign_key"
-            && self.has_user_method_including_role(&class_name.resolve(), "ASSIGN-KEY")
+            && self.has_user_method_including_role(class_name.as_str(), "ASSIGN-KEY")
         {
             return Some(self.try_compiled_method_or_interpret(
                 target.clone(),

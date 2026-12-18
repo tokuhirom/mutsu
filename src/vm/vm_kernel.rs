@@ -181,7 +181,7 @@ impl Interpreter {
                 || crate::parser::static_outer_latch::static_outer_observed()
                 || self
                     .env()
-                    .frame_activation_binds_routine(&self_name.resolve()))
+                    .frame_activation_binds_routine(self_name.as_str()))
         {
             return None;
         }

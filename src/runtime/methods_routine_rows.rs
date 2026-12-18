@@ -27,8 +27,8 @@ impl Interpreter {
         match target.view() {
             // A built-in routine is a proto of its candidates in Rakudo.
             ValueView::Routine { name, package, .. } => Some(Value::truth(
-                self.routine_name_is_multi(&package.resolve(), &name.resolve())
-                    || is_core_routine_handle(&name.resolve()),
+                self.routine_name_is_multi(package.as_str(), name.as_str())
+                    || is_core_routine_handle(name.as_str()),
             )),
             ValueView::Sub(data) => Some(Value::truth(
                 Self::sub_multi_method_dispatcher_name(&data).is_some()
@@ -156,7 +156,7 @@ impl Interpreter {
     pub(crate) fn routine_dispatcher(&mut self, target: &Value) -> Option<Value> {
         match target.view() {
             ValueView::Routine { name, package, .. } => {
-                if self.routine_name_is_multi(&package.resolve(), &name.resolve()) {
+                if self.routine_name_is_multi(package.as_str(), name.as_str()) {
                     Some(Value::routine_parts(package, name, false))
                 } else {
                     Some(target.clone())

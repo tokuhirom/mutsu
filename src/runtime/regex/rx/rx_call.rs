@@ -149,7 +149,7 @@ impl Interpreter {
                 .arg_exprs
                 .iter()
                 .any(|e| crate::runtime::regex::regex_code_atom::code_needs_self(e))
-                && self.class_is_grammar(&pkg.resolve()))
+                && self.class_is_grammar(pkg.as_str()))
             .then(|| {
                 let cursor = self.new_grammar_cursor(chars, pos, pkg);
                 self.begin_scoped_invocant(cursor)

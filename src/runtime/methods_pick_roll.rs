@@ -24,7 +24,7 @@ impl Interpreter {
                     if self
                         .types.registry()
                         .enum_types
-                        .contains_key(&enum_type.resolve()) =>
+                        .contains_key(enum_type.as_str()) =>
                 {
                     Some(enum_type.resolve())
                 }

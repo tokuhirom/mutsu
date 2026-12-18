@@ -33,7 +33,7 @@ fn odd_element_repr(v: &Value) -> String {
         ValueView::Nil => "Nil".to_string(),
         ValueView::Package(name) => format!(
             "type object '{}'",
-            crate::value::user_facing_type_name(&name.resolve())
+            crate::value::user_facing_type_name(name.as_str())
         ),
         _ => match crate::builtins::methods_0arg::native_method_0arg(v, crate::sym!("raku")) {
             Some(Ok(r)) => r.to_string_value(),
@@ -173,7 +173,7 @@ pub(crate) fn stash_symbols(v: &Value) -> Option<Value> {
             class_name,
             attributes,
             ..
-        } if crate::value::types::is_stash_class_name(&class_name.resolve()) => {
+        } if crate::value::types::is_stash_class_name(class_name.as_str()) => {
             attributes.as_map().get("symbols").cloned()
         }
         _ => None,

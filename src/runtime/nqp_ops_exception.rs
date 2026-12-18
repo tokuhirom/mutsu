@@ -62,7 +62,7 @@ fn category_of_raku_exception(ex: &Value) -> i64 {
     let ValueView::Instance { class_name, .. } = ex.view() else {
         return CAT_CATCH;
     };
-    match class_name.resolve().as_str() {
+    match class_name.as_str() {
         "CX::Next" => CONTROL_NEXT,
         "CX::Redo" => CONTROL_REDO,
         "CX::Last" => CONTROL_LAST,

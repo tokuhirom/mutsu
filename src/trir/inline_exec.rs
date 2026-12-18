@@ -66,7 +66,7 @@ impl Interpreter {
                         .unwrap_or(chunk.name);
                     let callable_id = self.registration_clone_id(
                         &self.current_package_sym().resolve(),
-                        &callee.resolve(),
+                        callee.as_str(),
                     );
                     self.trir_inline_restore_pkg(&a);
                     if e.fail_passes_frame(callable_id) {
@@ -132,7 +132,7 @@ impl Interpreter {
         let Some(r) = chunk.inline_regions.get(region as usize) else {
             return false;
         };
-        if self.dispatch.any_routine_wrapped() && self.routine_is_wrapped(&r.name.resolve()) {
+        if self.dispatch.any_routine_wrapped() && self.routine_is_wrapped(r.name.as_str()) {
             return false;
         }
         if !r.link.current_in(compiled_fns) {

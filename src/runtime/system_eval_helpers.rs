@@ -288,7 +288,7 @@ impl Interpreter {
             if matches!(value.view(), ValueView::Package(_)) {
                 return None;
             }
-            term_name(&spelling.resolve())
+            term_name(spelling.as_str())
         }));
         names.sort_unstable();
         names.dedup();

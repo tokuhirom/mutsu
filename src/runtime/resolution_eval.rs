@@ -1144,7 +1144,7 @@ fn block_declares_code_name(code: &crate::opcode::CompiledCode, sym: Symbol) -> 
         .unwrap_or(&name);
     code.sub_decl_plans
         .iter()
-        .any(|plan| plan.name.resolve() == bare)
+        .any(|plan| plan.name.as_str() == bare)
 }
 
 /// See [`ProtectBlockOps`].

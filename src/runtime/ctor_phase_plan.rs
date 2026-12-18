@@ -250,7 +250,7 @@ impl Interpreter {
             .keys()
             .any(|k| k.starts_with("__mutsu_attr_alias::"));
         let mut probe_owned: Option<AttrMap> = None;
-        let cn = class_name.resolve();
+        let cn = class_name.as_str();
         // Every step receives the same arguments: their half of the lean
         // frame's per-call check is answered once (`vm_phase_step_lean`).
         let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args, live_has_alias);
@@ -274,14 +274,14 @@ impl Interpreter {
                     // this class (`my %lookup = ::?CLASS.^attributes` in the
                     // body), whose `my` statics are recorded under the class,
                     // as for the role's methods composed into it.
-                    let role_sym = if self.lexicals.class_has_package_lexicals(&cn) {
+                    let role_sym = if self.lexicals.class_has_package_lexicals(cn) {
                         class_name
                     } else {
                         Symbol::intern(role_name)
                     };
                     let outcome = match &defs[..] {
                         [def] => self.run_resolved_method_celled(
-                            &cn,
+                            cn,
                             role_sym,
                             method_sym,
                             def,
@@ -290,10 +290,10 @@ impl Interpreter {
                             Some(inv.clone()),
                         ),
                         _ => self
-                            .pick_role_phase_candidate(&cn, role_sym, method_name, defs, args, inv)
+                            .pick_role_phase_candidate(cn, role_sym, method_name, defs, args, inv)
                             .and_then(|def| {
                                 self.run_resolved_method_celled(
-                                    &cn,
+                                    cn,
                                     role_sym,
                                     method_sym,
                                     &def,

@@ -634,7 +634,7 @@ impl Interpreter {
             // e.g. from a custom grammar HOW's `find_method` wrapper) runs
             // the token at the cursor position and returns a Match.
             if is_regex
-                && let Some(res) = self.try_call_token_method_value(package, &name.resolve(), &args)
+                && let Some(res) = self.try_call_token_method_value(package, name.as_str(), &args)
             {
                 return res;
             }
@@ -650,7 +650,7 @@ impl Interpreter {
             {
                 let mut args = args;
                 let invocant = args.remove(0);
-                return self.call_method_with_values(invocant, &name.resolve(), args);
+                return self.call_method_with_values(invocant, name.as_str(), args);
             }
             if !crate::qualified::is_global_package(package) {
                 let fq = crate::qualified::qualified_text(package, name)
@@ -671,8 +671,8 @@ impl Interpreter {
             // type's ancestors, so it only runs for a package that is a core
             // type at all.
             if !args.is_empty()
-                && !self.types.has_class(&package.resolve())
-                && crate::builtin_types::catalog::builtin_type_info(&package.resolve()).is_some()
+                && !self.types.has_class(package.as_str())
+                && crate::builtin_types::catalog::builtin_type_info(package.as_str()).is_some()
             {
                 let pkg = package.resolve();
                 let method = name.resolve();

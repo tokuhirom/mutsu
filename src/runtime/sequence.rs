@@ -743,7 +743,7 @@ impl Interpreter {
             && let ValueView::Package(type_name) = ep_val.view()
         {
             for (i, s) in seeds.iter().enumerate() {
-                if Self::seq_type_matches(s, &type_name.resolve()) {
+                if Self::seq_type_matches(s, type_name.as_str()) {
                     let end = if exclusive { i } else { i + 1 };
                     let mut result: Vec<Value> = seeds[..end].to_vec();
                     result.extend(extra_rhs);

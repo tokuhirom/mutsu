@@ -118,7 +118,7 @@ pub(super) fn predicate_requires_defined(predicate: &Expr) -> bool {
             target, name, args, ..
         } => {
             args.is_empty()
-                && name.resolve() == "defined"
+                && name.as_str() == "defined"
                 && matches!(target.as_ref(), Expr::Var(v) if v == "_")
         }
         Expr::AnonSub { body, .. } => {
@@ -333,7 +333,7 @@ impl Interpreter {
         // A type object names its type, not a gist ("Cannot modify an
         // immutable 'Mu' type object").
         if let ValueView::Package(name) = value.view() {
-            return RuntimeError::assignment_ro_type_object(&name.resolve());
+            return RuntimeError::assignment_ro_type_object(name.as_str());
         }
         match self.call_method_with_values(value.clone(), "gist", Vec::new()) {
             Ok(gist) => {
@@ -1390,7 +1390,7 @@ impl Interpreter {
         // used as a type-parameter default is exactly this shape); its
         // candidates are recorded under the group's name. See
         // `types/role_candidate.rs`.
-        let role_name = self.types.role_group_name(&role_name.resolve());
+        let role_name = self.types.role_group_name(role_name.as_str());
         let Some(candidates) = self.types.registry().role_candidates.get(&role_name).cloned() else {
             return Ok(value);
         };
@@ -1473,7 +1473,7 @@ impl Interpreter {
             type_args,
         } = materialized.view()
             && let Some(punned) =
-                self.ensure_parametric_role_pun_class_for(&base_name.resolve(), type_args, true)?
+                self.ensure_parametric_role_pun_class_for(base_name.as_str(), type_args, true)?
         {
             return Ok(Some(Value::package(Symbol::intern(&punned))));
         }

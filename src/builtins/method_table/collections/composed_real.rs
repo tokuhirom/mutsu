@@ -193,7 +193,7 @@ fn composes(interp: &mut Interpreter, target: &Value, role: &str) -> bool {
     let ValueView::Instance { class_name, .. } = target.view() else {
         return false;
     };
-    class_composes(interp, &class_name.resolve(), role)
+    class_composes(interp, class_name.as_str(), role)
 }
 
 /// [`composes`] for a class, an instance's or a type object's.

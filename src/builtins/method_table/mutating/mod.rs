@@ -108,16 +108,16 @@ pub(crate) fn owners_of(value: &Value) -> Option<&'static [&'static str]> {
             Some(DispatchShape::Buf) => Some(&["Buf"]),
             Some(DispatchShape::Blob) => Some(&["Blob"]),
             _ if crate::value::value_buf::any_buffer_class() => {
-                match crate::value::value_buf::buffer_class_type(&class_name.resolve()) {
+                match crate::value::value_buf::buffer_class_type(class_name.as_str()) {
                     Some(kind) if kind.starts_with("Buf") => Some(&["Buf"]),
                     Some(_) => Some(&["Blob"]),
-                    None => cool_instance(&class_name.resolve()),
+                    None => cool_instance(class_name.as_str()),
                 }
             }
-            _ => cool_instance(&class_name.resolve()),
+            _ => cool_instance(class_name.as_str()),
         },
         // A `Buf` type object: its `write-*` rows answer a fresh buffer.
-        ValueView::Package(name) if crate::runtime::utils::is_buf_like_class(&name.resolve()) => {
+        ValueView::Package(name) if crate::runtime::utils::is_buf_like_class(name.as_str()) => {
             Some(&["Buf"])
         }
         _ => None,
@@ -129,7 +129,7 @@ pub(crate) fn owners_of(value: &Value) -> Option<&'static [&'static str]> {
 // Cost: O(m), m = the class's built-in MRO length.
 fn cool_instance(class_name: &str) -> Option<&'static [&'static str]> {
     crate::builtin_types::catalog::builtin_type_mro_syms(class_name)
-        .filter(|mro| mro.iter().any(|ancestor| ancestor.resolve() == "Cool"))
+        .filter(|mro| mro.iter().any(|ancestor| ancestor.as_str() == "Cool"))
         .map(|_| &["Cool"][..])
 }
 
@@ -146,7 +146,7 @@ pub(crate) fn type_object_owners(value: &Value) -> Option<&'static [&'static str
     let ValueView::Package(name) = value.descalarize().view() else {
         return None;
     };
-    Some(match name.resolve().as_str() {
+    Some(match name.as_str() {
         "Array" => &["Array", "List"],
         "List" => &["List"],
         "Hash" => &["Hash", "Map"],

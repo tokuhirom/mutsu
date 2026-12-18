@@ -53,7 +53,7 @@ pub(crate) fn set_level(val: &Value) -> SetLevel {
 /// `Bag`/`BagHash` -> Bag), if `val` is one.
 pub(crate) fn type_object_set_level(val: &Value) -> Option<SetLevel> {
     match set_operand(val).view() {
-        ValueView::Package(sym) => match sym.resolve().as_str() {
+        ValueView::Package(sym) => match sym.as_str() {
             "Mix" | "MixHash" => Some(SetLevel::Mix),
             "Bag" | "BagHash" => Some(SetLevel::Bag),
             _ => None,

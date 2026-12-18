@@ -442,7 +442,7 @@ pub fn bytes_to_elems(bytes: &[u8]) -> Vec<Value> {
 /// Store `elems` into a map being built or updated, then handed to
 /// `make_instance` / `commit_attrs`.
 pub fn set_buf_elems(map: &mut AttrMap, class_name: Symbol, elems: Vec<Value>) {
-    let (width, kind) = elem_type(&class_name.resolve());
+    let (width, kind) = elem_type(class_name.as_str());
     map.insert(
         elems_key(),
         storage_value(encode_elems(&elems, width, kind), width, kind),
@@ -520,7 +520,7 @@ pub fn replace_buf_elems(attrs: &InstanceAttrs, class_name: Symbol, elems: Vec<V
     .is_none()
         && let Some(new) = elems.take()
     {
-        let (width, kind) = elem_type(&class_name.resolve());
+        let (width, kind) = elem_type(class_name.as_str());
         attrs.insert(
             elems_key(),
             storage_value(encode_elems(&new, width, kind), width, kind),
@@ -568,7 +568,7 @@ pub fn extend_buf_elems(
         let map = attrs.as_map();
         node_in(&map).map(|node| (node.width, node.kind))
     };
-    let (width, kind) = existing.unwrap_or_else(|| elem_type(&class_name.resolve()));
+    let (width, kind) = existing.unwrap_or_else(|| elem_type(class_name.as_str()));
     let added = encode_elems(new_elems, width, kind);
 
     if existing.is_none() {
@@ -625,7 +625,7 @@ pub fn buf_attrs_extended(
         node_in(&map).map(|node| (node.bytes.clone(), node.width, node.kind))
     };
     let (mut bytes, width, kind) = existing.unwrap_or_else(|| {
-        let (w, k) = elem_type(&class_name.resolve());
+        let (w, k) = elem_type(class_name.as_str());
         (BufBytes::new(), w, k)
     });
     splice_in(&mut bytes, encode_elems(new_elems, width, kind), end);
@@ -817,7 +817,7 @@ pub fn buf_raw_bytes_or_empty(attrs: &InstanceAttrs) -> Vec<u8> {
 /// that grew the storage by a byte count that is not a multiple of the width
 /// still leaves a well-formed buffer behind.
 pub fn set_buf_raw_bytes(map: &mut AttrMap, class_name: Symbol, bytes: Vec<u8>) {
-    let (width, kind) = elem_type(&class_name.resolve());
+    let (width, kind) = elem_type(class_name.as_str());
     map.insert(
         elems_key(),
         storage_value(pad_to_width(bytes, width), width, kind),

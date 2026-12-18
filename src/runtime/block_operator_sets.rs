@@ -34,7 +34,7 @@ impl Interpreter {
     // Cost: O(e), e = the running frame's env (the dispatcher captures it).
     pub(crate) fn bind_block_operator(&mut self, id: Symbol, def: std::sync::Arc<FunctionDef>) {
         let name = def.name;
-        let dispatcher = self.sub_value_from_multi_candidates(&name.resolve(), vec![def]);
+        let dispatcher = self.sub_value_from_multi_candidates(name.as_str(), vec![def]);
         let dispatcher = crate::runtime::accessors_resolve::with_proto_shadowing_core(Self::with_builtin_operator_fallback(
             dispatcher,
         ));
@@ -84,7 +84,7 @@ impl Interpreter {
                     .and_then(|families| families.get(&name).cloned())
             });
         let mut defs = enclosing.unwrap_or_else(|| {
-            self.operator_family_defs(&self.current_package(), &name.resolve())
+            self.operator_family_defs(&self.current_package(), name.as_str())
         });
         for d in &own {
             if !defs.iter().any(|e| std::sync::Arc::ptr_eq(e, d)) {
@@ -92,7 +92,7 @@ impl Interpreter {
             }
         }
         defs.sort_by_key(|d| d.decl_order);
-        let dispatcher = self.sub_value_from_multi_candidates(&name.resolve(), defs.clone());
+        let dispatcher = self.sub_value_from_multi_candidates(name.as_str(), defs.clone());
         self.module.note_lexical_operator_candidate_defs(&dispatcher, &defs);
         let dispatcher = Self::with_builtin_operator_fallback(dispatcher);
         self.module.lexical_imports.write(|tables| {
@@ -140,7 +140,7 @@ impl Interpreter {
         let region = block_operator_set_region(&text);
         if let Some(top) = self.module.import_scope_stack.last_mut()
             && top.unit == importer
-            && region.is_some_and(|region| top.region.is_some_and(|r| r.resolve() == region))
+            && region.is_some_and(|region| top.region.is_some_and(|r| r.as_str() == region))
             && !top.lexical_sets.contains(&id)
         {
             top.lexical_sets.push(id);

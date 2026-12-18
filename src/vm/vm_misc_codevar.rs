@@ -60,7 +60,7 @@ impl Interpreter {
         } else {
             match topic.view() {
                 ValueView::Instance { class_name, .. } => {
-                    self.has_user_method_including_role(&class_name.resolve(), "AT-KEY")
+                    self.has_user_method_including_role(class_name.as_str(), "AT-KEY")
                 }
                 _ => true,
             }
@@ -215,9 +215,10 @@ impl Interpreter {
         // A routine's free `&name` is the binding visible at its declaration,
         // not a same-named `my &name` in the CALLER's env -- the value-read
         // twin of `CallOnCodeVar`'s lookup.
-        let mut val = match self.declared_scope_amp_var_for(code, name) {
+        let name_sym = code.const_sym(name_idx);
+        let mut val = match self.declared_scope_amp_var_for(code, name, name_sym) {
             Some(v) => v,
-            None => self.resolve_amp_var_for(code, name),
+            None => self.resolve_amp_var_for(code, name, name_sym),
         };
         // The same module-scope lexical the bare-call path consults (see
         // `lexical_amp_var_callable`): an imported CODE variable outlives its
@@ -476,7 +477,7 @@ impl Interpreter {
                         // A package member (`::('OUR')::('A')::('$x')`) is
                         // looked up in that package's stash.
                         ValueView::Package(package) => Self::stash_lookup_symbol(
-                            &self.package_stash_value(&package.resolve()),
+                            &self.package_stash_value(package.as_str()),
                             part,
                         ),
                         _ => Self::stash_lookup_symbol(&current, part),

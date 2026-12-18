@@ -140,7 +140,7 @@ impl Interpreter {
         for attr in &cx.class_def.attributes {
             if own_attribute_names
                 .iter()
-                .any(|own| own.resolve() == attr.name)
+                .any(|own| own.as_str() == attr.name)
             {
                 continue;
             }

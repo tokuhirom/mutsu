@@ -309,7 +309,7 @@ impl Interpreter {
             if op == "~" {
                 // Buf/Blob: arity-1 infix:<~> is identity (returns the same Buf/Blob)
                 if let ValueView::Instance { class_name, .. } = args[0].view()
-                    && crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve())
+                    && crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
                 {
                     return Ok(args[0].clone());
                 }

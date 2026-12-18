@@ -632,7 +632,7 @@ fn gist_value_node(value: &Value) -> String {
                 .unwrap_or_else(|| crate::value::Value::hash(ValueMap::default()));
             // An `is Map` subclass names itself (`V3.new((a => 1))`).
             crate::value::raku_repr::rename_map_subclass_repr(
-                &class_name.resolve(),
+                class_name.as_str(),
                 &storage,
                 gist_value(&storage),
             )

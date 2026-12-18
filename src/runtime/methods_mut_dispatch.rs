@@ -481,7 +481,7 @@ impl Interpreter {
             // consult that metadata before the generic variable constraint.
             if let ValueView::Instance { class_name, .. } = target.view()
                 && let Some(value_type) =
-                    self.composed_container_role_value_type(&class_name.resolve())
+                    self.composed_container_role_value_type(class_name.as_str())
             {
                 return Ok(Value::package(Symbol::intern(&value_type)));
             }
@@ -543,7 +543,7 @@ impl Interpreter {
         let user_map_receiver = method == "map"
             && match target.view() {
                 ValueView::Instance { class_name, .. } => {
-                    self.has_user_method_including_role(&class_name.resolve(), "map")
+                    self.has_user_method_including_role(class_name.as_str(), "map")
                 }
                 ValueView::Mixin(..) => self.types.mixin_composes_method(&target, "map"),
                 _ => false,
@@ -597,7 +597,7 @@ impl Interpreter {
             // non-mut `dispatch_instance_and_fallback` classhow path).
             if crate::runtime::methods_native_bypass::is_classhow_method(method)
                 && (Self::is_metamodel_how(&class_name)
-                    || self.is_metamodel_how_class(&class_name.resolve()))
+                    || self.is_metamodel_how_class(class_name.as_str()))
             {
                 crate::vm::vm_stats::record_dispatch_entry_intercept(
                     "callmethodmutwithvalues",
@@ -621,7 +621,7 @@ impl Interpreter {
 
             // Handle delegation methods: forward the call to the delegate
             if let Some(method_def) =
-                self.resolve_method(&class_name.resolve(), method, &args, &target)?
+                self.resolve_method(class_name.as_str(), method, &args, &target)?
                 && method_def.delegation.is_some()
             {
                 crate::vm::vm_stats::record_dispatch_entry_intercept(
@@ -739,7 +739,7 @@ impl Interpreter {
             // wins over the row, as in the immutable entry
             // (`methods_instance_ops.rs`).
             if let Some(owners) = self.carried_state_owners_of(&target)
-                && !self.has_user_method(&class_name.resolve(), method)
+                && !self.has_user_method(class_name.as_str(), method)
                 && let Some(result) = crate::builtins::method_table::invoke_owner(
                     self,
                     owners,
@@ -750,7 +750,7 @@ impl Interpreter {
             {
                 return result;
             }
-            if self.is_native_method(&class_name.resolve(), method) {
+            if self.is_native_method(class_name.as_str(), method) {
                 crate::vm::vm_stats::record_dispatch_entry_outcome(
                     "callmethodmutwithvalues",
                     "native",
@@ -758,7 +758,7 @@ impl Interpreter {
                 // Try mutable dispatch first; if no mutable handler, fall back to immutable
                 match self.call_native_instance_method_mut_in_place(
                     &attributes,
-                    &class_name.resolve(),
+                    class_name.as_str(),
                     method,
                     args.clone(),
                 ) {
@@ -800,13 +800,13 @@ impl Interpreter {
             // object method.
             if args.is_empty()
                 && matches!(
-                    self.resolve_user_method_or_accessor(&class_name.resolve(), method),
+                    self.resolve_user_method_or_accessor(class_name.as_str(), method),
                     Some(crate::runtime::UserMethodOrAccessor::Accessor)
                 )
             {
                 return self.call_method_with_values(target, method, args);
             }
-            if self.has_user_method(&class_name.resolve(), method) {
+            if self.has_user_method(class_name.as_str(), method) {
                 crate::vm::vm_stats::record_dispatch_entry_outcome(
                     "callmethodmutwithvalues",
                     "user",
@@ -830,13 +830,13 @@ impl Interpreter {
                         Value::instance_sharing_cell(&attributes, class_name, target_id),
                     );
                     if result.is_proxy_value()
-                        && self.should_fetch_returned_proxy(&class_name.resolve(), method)
+                        && self.should_fetch_returned_proxy(class_name.as_str(), method)
                         && matches!(result.view(), ValueView::Proxy { .. })
                     {
                         return self.proxy_fetch(
                             &result,
                             Some(target_var),
-                            &class_name.resolve(),
+                            class_name.as_str(),
                             &updated_clone,
                             target_id,
                         );
@@ -845,7 +845,7 @@ impl Interpreter {
                 }
                 let (result, updated) = self.run_instance_method_at(
                     "mutdispatch",
-                    &class_name.resolve(),
+                    class_name.as_str(),
                     attributes.to_map(),
                     method,
                     args,
@@ -859,13 +859,13 @@ impl Interpreter {
                 }
                 // Auto-FETCH if the method returned a Proxy
                 if result.is_proxy_value()
-                    && self.should_fetch_returned_proxy(&class_name.resolve(), method)
+                    && self.should_fetch_returned_proxy(class_name.as_str(), method)
                     && matches!(result.view(), ValueView::Proxy { .. })
                 {
                     return self.proxy_fetch(
                         &result,
                         Some(target_var),
-                        &class_name.resolve(),
+                        class_name.as_str(),
                         &updated_clone,
                         target_id,
                     );

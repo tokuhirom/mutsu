@@ -29,7 +29,7 @@ impl Interpreter {
         let mut remaining: Vec<super::DeferralEntry> = ranked
             .into_iter()
             .filter(|(owner, def)| {
-                !mixin_composes_role(mixins, &owner.resolve())
+                !mixin_composes_role(mixins, owner.as_str())
                     && !def
                         .role_origin
                         .as_deref()
