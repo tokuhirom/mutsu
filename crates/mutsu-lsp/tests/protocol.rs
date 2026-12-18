@@ -720,3 +720,44 @@ fn hover_on_nothing_answers_null() {
 
     client.shutdown();
 }
+
+#[test]
+fn references_finds_the_uses_of_the_variable_under_the_caret() {
+    let mut client = Client::start();
+    let path = "file:///tmp/references.raku";
+    client.open(
+        path,
+        "my $total = 0;\n$total += $_ for 1..3; # $total\nsay $total;\n",
+        1,
+    );
+
+    // The caret sits on `$total` of the last line.
+    let id = client.request(
+        "textDocument/references",
+        serde_json::json!({
+            "textDocument": { "uri": path },
+            "position": { "line": 2, "character": 6 },
+            "context": { "includeDeclaration": true },
+        }),
+    );
+    let result = client
+        .recv_response(id)
+        .response_result
+        .expect("references must succeed");
+    let found: Vec<(u64, u64)> = result
+        .as_array()
+        .expect("a list of locations")
+        .iter()
+        .map(|l| {
+            assert_eq!(l["uri"], path, "{l:#}");
+            (
+                l["range"]["start"]["line"].as_u64().unwrap(),
+                l["range"]["start"]["character"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    // The declaration, the two uses; not the mention in the comment.
+    assert_eq!(found, [(0, 3), (1, 0), (2, 4)], "{result:#}");
+
+    client.shutdown();
+}

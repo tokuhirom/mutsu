@@ -34,3 +34,6 @@ serde_json = "1"
 # release) for a binary that is merely smaller. Sharing the artifact is worth
 # more than dropping a code generator the server never reaches.
 mutsu = { path = "../..", features = ["native", "jit"] }
+# The parser crate itself, for the RakuAST tree `references` reads (origins and
+# name resolution); the same artifact `mutsu` already links.
+mutsu-syntax = { path = "../mutsu-syntax", version = "=1.0.0" }
