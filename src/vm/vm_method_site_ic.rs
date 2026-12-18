@@ -434,10 +434,6 @@ impl Interpreter {
             {
                 return None;
             }
-            decoded = self.decode_arg_sources_shared(code, arg_sources_idx);
-            if decoded.as_ref().is_some_and(|(_, spread)| *spread) {
-                return None;
-            }
             args = self.stack.split_off(target_idx + 1);
             // A plain instance argument keys as exactly its class, and an
             // `Int`/`Num`/`Str`/`Bool` as exactly its type
@@ -472,6 +468,21 @@ impl Interpreter {
             return None;
         };
         let plan = &plan;
+        if arity > 0 {
+            // A frame that reads no argument source (`arg_sources_unread`)
+            // needs only the site's spread fact, not the per-call source list.
+            let spread = if plan.arg_sources_unread {
+                self.dispatch.call_arg_source_slots.clear();
+                self.arg_sources_spread(code, arg_sources_idx)
+            } else {
+                decoded = self.decode_arg_sources_shared(code, arg_sources_idx);
+                decoded.as_ref().is_some_and(|(_, spread)| *spread)
+            };
+            if spread {
+                self.stack.extend(args);
+                return None;
+            }
+        }
         self.sync_source_line(code, ip);
         let Some(target) = self.stack.pop() else {
             self.stack.extend(args);

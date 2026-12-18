@@ -727,3 +727,15 @@ impl crate::runtime::type_state::TypeState {
             && !registry.enum_types.contains_key(name)
     }
 }
+
+/// Whether the lean frame binds every parameter of `def` without the call's
+/// argument sources: an aggregate reads its source
+/// (`light_aggregate_param_value`); the invocant, a scalar, a named parameter
+/// (`bind_named_param_fast`) and the skipped `*%_` never do.
+// Cost: O(p), p = parameters; once per plan.
+pub(super) fn lean_reads_no_arg_sources(def: &crate::runtime::MethodDef) -> bool {
+    def.param_defs.iter().all(|pd| {
+        !(pd.name.starts_with('@') || pd.name.starts_with('%'))
+            || (pd.slurpy && pd.name.starts_with('%'))
+    })
+}

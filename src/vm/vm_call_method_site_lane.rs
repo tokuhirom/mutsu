@@ -32,6 +32,9 @@
 //!   plain `Hash`, `Array` or `List` is admitted (`inline_receiver_admitted`).
 //!   A deferred `Seq`, a lazy list and a shaped array have no such shape, so
 //!   the plain path still streams or reifies them before its native probe.
+//!   A type object or a class instance (`$!p.defined` on an unset attribute)
+//!   is admitted for the shapeless lane's zero-argument `Mu` methods only
+//!   (`shapeless_receiver_admitted`, `vm_shapeless_site_lane`).
 //!
 //! In debug builds the full path still runs for a pure row and must agree
 //! (`check_method_site_lane`), so CI's `debug-tap` job checks every hit over
@@ -68,7 +71,9 @@ impl Interpreter {
             return None;
         }
         let base = self.stack.len().checked_sub(arity as usize + 1)?;
-        if !inline_receiver_admitted(&self.stack[base]) {
+        if !inline_receiver_admitted(&self.stack[base])
+            && !(arity == 0 && shapeless_receiver_admitted(code, name_idx, &self.stack[base]))
+        {
             return None;
         }
         self.site_lane_answer(code, ip, name_idx, arity, None)
@@ -151,4 +156,17 @@ fn inline_receiver_admitted(receiver: &Value) -> bool {
                     | S::List
             )
         )
+}
+
+/// Whether the zero-argument call of the method at `name_idx` on `receiver`
+/// may ask the shapeless lane (`vm_shapeless_site_lane`): a type object, a
+/// class instance or a code object, and one of the `Mu` methods that lane answers. The lane
+/// itself applies the rest of its guard.
+// Cost: O(1), a tag probe and a short name scan.
+fn shapeless_receiver_admitted(code: &CompiledCode, name_idx: u32, receiver: &Value) -> bool {
+    matches!(
+        receiver.view(),
+        ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Sub(_)
+    ) && super::vm_shapeless_site_lane::SHAPELESS_LANE_METHODS
+        .contains(&crate::vm::vm_value_helpers::const_str(code, name_idx))
 }

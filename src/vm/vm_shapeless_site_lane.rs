@@ -15,9 +15,9 @@
 //!
 //! - the call has no arguments and names one of [`SHAPELESS_LANE_METHODS`],
 //!   the identity and definedness methods every object inherits from `Mu`;
-//! - the receiver is a plain type object (no `but` mixin) or a plain instance
+//! - the receiver is a plain type object (no `but` mixin), a plain instance
 //!   of a class (not a `Failure`, whose definedness handles it, nor a lazy
-//!   `Match`);
+//!   `Match`) or a code object (`$!test.defined` on a stored closure);
 //! - the receiver's type does not declare or inherit a user method of that
 //!   name (`user_shadows_builtin`, the probe the full path asks), nor has
 //!   user code `augment`ed it;
@@ -38,19 +38,21 @@ use super::*;
 use crate::builtins::method_table;
 
 /// The `Mu` methods the lane answers for a receiver with no shape.
-const SHAPELESS_LANE_METHODS: [&str; 3] = ["WHICH", "defined", "DEFINITE"];
+pub(super) const SHAPELESS_LANE_METHODS: [&str; 3] = ["WHICH", "defined", "DEFINITE"];
 
 impl Interpreter {
-    /// The row that answers the zero-argument `CallMethodMut` whose receiver
-    /// sits at `self.stack[base]` and has no dispatch shape, or `None` to run
-    /// the full path. The caller has applied the shaped lane's guards.
+    /// The row that answers the zero-argument `CallMethodMut` (on the
+    /// variable `target_name_idx` names) or `CallMethod` (on an inline
+    /// expression, `None`) whose receiver sits at `self.stack[base]` and has
+    /// no dispatch shape, or `None` to run the full path. The caller has
+    /// applied the shaped lane's guards.
     // Cost: O(1) on a memo hit (one hash probe); a miss adds the memoized
     // user-method probe and one table lookup.
     pub(super) fn shapeless_site_lane_row(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
-        target_name_idx: u32,
+        target_name_idx: Option<u32>,
         base: usize,
     ) -> Option<method_table::RowId> {
         let method = code.const_sym(name_idx);
@@ -72,11 +74,19 @@ impl Interpreter {
                 }
                 (class_name, false)
             }
+            // A code object's `defined`/`WHICH` is `Mu`'s unless its type
+            // declares one (`augment`), which the probe below asks.
+            ValueView::Sub(_) => {
+                let name = crate::value::type_name::value_type_name(&self.stack[base]);
+                (code_type_sym(name)?, false)
+            }
             _ => return None,
         };
-        if crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(
-            crate::vm::vm_value_helpers::const_str(code, target_name_idx),
-        ) {
+        if target_name_idx.is_some_and(|idx| {
+            crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(
+                crate::vm::vm_value_helpers::const_str(code, idx),
+            )
+        }) {
             return None;
         }
         let generation = self.types.registry_write_generation();
@@ -106,4 +116,18 @@ impl Interpreter {
         }
         row
     }
+}
+
+/// The symbol of a code object's type as `value_type_name` spells it, from
+/// the well-known names alone (no intern per call); `None` for anything else.
+// Cost: O(1).
+fn code_type_sym(name: &str) -> Option<crate::symbol::Symbol> {
+    Some(match name {
+        "Sub" => crate::sym!("Sub"),
+        "Block" => crate::sym!("Block"),
+        "Method" => crate::sym!("Method"),
+        "Submethod" => crate::sym!("Submethod"),
+        "WhateverCode" => crate::sym!("WhateverCode"),
+        _ => return None,
+    })
 }
