@@ -15,10 +15,13 @@ impl Interpreter {
     /// (`try_accessor_hash_elem_store_lane`) on the call's arguments, still on
     /// the stack; `None` leaves them there for the general call.
     // Cost: O(a), a = arity (the argument copies), plus the lane's O(1).
-    pub(super) fn try_index_assign_method_site(&mut self, arity: u32) -> Option<Result<(), RuntimeError>> {
+    pub(super) fn try_index_assign_method_site(
+        &mut self,
+        arity: u32,
+    ) -> Option<Result<(), RuntimeError>> {
         let arity = arity as usize;
         let start = self.stack.len().checked_sub(arity)?;
-        let args: Vec<Value> = self.stack[start..].iter().cloned().collect();
+        let args: Vec<Value> = self.stack[start..].to_vec();
         match self.try_accessor_hash_elem_store_lane(&args)? {
             Ok(value) => {
                 self.stack.truncate(start);

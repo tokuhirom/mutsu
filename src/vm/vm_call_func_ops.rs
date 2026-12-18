@@ -742,7 +742,8 @@ impl Interpreter {
         // internal, so nothing can shadow it).
         if !call_has_named
             && !call_has_slip
-            && code.const_sym(name_idx) == super::vm_index_assign_method_site::index_assign_method_sym()
+            && code.const_sym(name_idx)
+                == super::vm_index_assign_method_site::index_assign_method_sym()
             && let Some(done) = self.try_index_assign_method_site(arity)
         {
             return done;
@@ -4214,4 +4215,3 @@ impl Interpreter {
         crate::routine_scans::declares_state(body)
     }
 }
-
