@@ -391,7 +391,7 @@ impl Interpreter {
     /// (`Dup; SetLocalDecl(slot); SetGlobal("@Pkg::a")`), all sharing one `Gc`.
     /// A plain replace here would orphan the module mainline's own slot and the
     /// `env["@Pkg::a"]` entry on the first `:delete`. Same reasoning as
-    /// [`Interpreter::cell_store_preserving_container_identity`], one
+    /// [`crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity`], one
     /// indirection shallower — the mirror is a plain `Value`, not a cell.
     pub(crate) fn our_mirror_store_preserving_identity(&mut self, key: &str, val: &Value) {
         let Some(real) = self.our_var_mut_key(key) else {

@@ -113,7 +113,7 @@ impl Interpreter {
     /// CompUnit::DependencySpecification` subclass answers, which may be a
     /// user override (Pakku::Spec's `:ver(* > 0.2)` selectors): a code object,
     /// regex, range or junction the string matching of
-    /// [`Self::matches_depspec`] cannot express. `None` for a plain
+    /// [`crate::runtime::methods_distribution_cur_resolve::matches_depspec`] cannot express. `None` for a plain
     /// specification.
     // Cost: O(1) plus the three user method calls.
     pub(crate) fn depspec_user_matchers(

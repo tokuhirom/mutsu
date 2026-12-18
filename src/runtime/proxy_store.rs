@@ -52,7 +52,7 @@ impl Interpreter {
 
     /// [`Self::fetch_proxy_for_store`] for a container-mutator argument,
     /// reaching through a `Pair` to its value half — see
-    /// [`Self::arg_carries_store_proxy`].
+    /// [`crate::runtime::proxy_store::arg_carries_store_proxy`].
     pub(crate) fn fetch_proxy_in_store_arg(&mut self, arg: Value) -> Result<Value, RuntimeError> {
         match arg.view() {
             ValueView::Pair(k, v) if v.is_proxy_value() => {

@@ -19,7 +19,7 @@
 //!
 //! The *shape of the returned value* is the discriminator, not a declaration
 //! probe: an accessor that is not rw-capable is compiled without an rw tail and
-//! returns a plain value, so [`Interpreter::lvalue_object_step_container`]
+//! returns a plain value, so [`crate::vm::vm_lvalue_object_subscript::lvalue_object_step_container`]
 //! answers `None` and every caller keeps its previous behaviour.
 
 use super::*;

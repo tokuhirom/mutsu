@@ -650,7 +650,7 @@ impl Interpreter {
                 .is_none_or(|(_, _, fp)| *fp != crate::vm::vm_run_loop::resume_code_fp(code))
     }
 
-    /// The source half of [`Self::for_iterates_array_in_place`]: a plain,
+    /// The source half of [`crate::vm::vm_for_loop_dispatch::for_iterates_array_in_place`]: a plain,
     /// non-itemized `List` / `Array` with ordinary storage and no Blob to
     /// decode. Shared with TRIR's `ForInit`, which binds one element per
     /// iteration and so needs only this half. (A lazy-tailed Array never gets

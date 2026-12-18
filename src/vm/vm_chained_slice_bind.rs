@@ -29,7 +29,7 @@ fn is_slice(index: &Value) -> bool {
 impl Interpreter {
     /// Classify a chained `:=` whose indices are `indices` (innermost first),
     /// rooted at `root`, binding the marker `bind` (see
-    /// [`Self::bind_index_marker`]).
+    /// [`crate::vm::vm_var_assign_ops::bind_index_marker`]).
     // Cost: O(d + k), d = subscript levels, k = keys of the last-level slice.
     pub(super) fn classify_chained_slice_bind(
         &mut self,

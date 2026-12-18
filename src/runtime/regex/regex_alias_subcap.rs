@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 /// The node a subrule call under `token`'s alias filed for the span
 /// `from..to`, and the hidden action marker it was taken from, if any
-/// (which [`Interpreter::drop_reused_silent_marker`] then removes).
+/// (which [`crate::runtime::regex::regex_alias_subcap::drop_reused_silent_marker`] then removes).
 /// `(None, None)` when `token`'s atom is not a call, or filed no such node.
 // Cost: O(1) hash lookups; O(n) for a symbolic `<::(EXPR)>` call, n = the
 // names the level has filed.
@@ -71,7 +71,7 @@ pub(super) fn aliased_subrule_subcap(
 }
 
 /// Remove the hidden action-marker entry `marker_sym` whose node
-/// [`Interpreter::aliased_subrule_subcap`] handed to the alias, so the
+/// [`crate::runtime::regex::regex_alias_subcap::aliased_subrule_subcap`] handed to the alias, so the
 /// silent call does not also surface under the marker.
 // Cost: O(1).
 pub(super) fn drop_reused_silent_marker(store: &mut CapStore, marker_sym: Symbol) {

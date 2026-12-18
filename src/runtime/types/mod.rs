@@ -1553,7 +1553,7 @@ pub(crate) fn subset_inline_predicate_shape(
 
 /// Whether a role parameter's bound value is also its `&name` code variable:
 /// a code object, or the `Callable` type object an unsupplied `&cb?` binds
-/// ([`Interpreter::missing_optional_param_value`]), so the role body reads
+/// ([`crate::runtime::types::missing_optional_param_value`]), so the role body reads
 /// `&cb` as a parameterisation of itself passes it on (Red's
 /// `Red::Attr::Relationship[&rel1, &rel2, ...]` after `does R[&ref]`).
 // Cost: O(1).

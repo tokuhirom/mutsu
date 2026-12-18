@@ -175,7 +175,7 @@ impl Interpreter {
     ///
     /// `NativeInt`/`NativeStr`/`NativeNum` answer the wrap without touching
     /// `env` at all: a `str`/`num` constraint is never a native *int* type, so
-    /// [`Self::wrap_native_int_arithmetic_for_constraint`] is the identity for
+    /// [`crate::vm::vm_value_helpers::wrap_native_int_arithmetic_for_constraint`] is the identity for
     /// it regardless of the value's shape, and `int`/`int64`/`atomicint` all
     /// wrap at the same 64-bit signed boundary (`native_types::native_type_bits`),
     /// so the exact declared spelling does not matter to the wrap itself —

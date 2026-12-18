@@ -11,7 +11,7 @@ impl Interpreter {
     /// `:= 1..3` / `:= set(1)`): `@a = $bound` then flattens (`ItemizeVar`)
     /// and `$bound.VAR.^name` reflects the container type rather than
     /// `Scalar`. The binding records it on its own holder word
-    /// ([`Self::bound_decont_holder`], ADR-0097 §18).
+    /// ([`crate::vm::vm_bound_decont::bound_decont_holder`], ADR-0097 §18).
     // Cost: O(1), plus one method-table probe for an instance.
     pub(super) fn binds_without_scalar(&mut self, val: &Value) -> bool {
         match val.view() {
@@ -53,7 +53,7 @@ impl Interpreter {
 
     /// After a `:=` store into local slot `idx` that bound a `$` name to a
     /// non-Scalar container ([`Self::binds_without_scalar`] of the bound
-    /// value), seat the slot's [`Self::bound_decont_holder`] and mirror it
+    /// value), seat the slot's [`crate::vm::vm_bound_decont::bound_decont_holder`] and mirror it
     /// wherever the store mirrored the slot. The store may already have
     /// seated the value in a binding cell; the holder keeps that cell.
     // Cost: O(1), plus the slot's env mirror.
@@ -81,7 +81,7 @@ impl Interpreter {
     /// flattens on `@`-assignment instead of staying one item.
     ///
     /// The binding's own word answers (ADR-0097 §19): a
-    /// [`Self::bound_decont_holder`] seated by the bind, or an unitemized
+    /// [`crate::vm::vm_bound_decont::bound_decont_holder`] seated by the bind, or an unitemized
     /// aggregate's own itemization tag (`=` itemizes an Array/Hash, `:=` does
     /// not). A variable with a slot in this frame is read there -- an env
     /// entry under the same name may be an enclosing scope's binding the slot
@@ -106,7 +106,7 @@ impl Interpreter {
     }
 
     /// Whether the binding `holder` (a slot word or an env entry) is a
-    /// [`Self::bound_decont_holder`], looking through the binding cells a
+    /// [`crate::vm::vm_bound_decont::bound_decont_holder`], looking through the binding cells a
     /// captured lexical that is rebound later sits behind
     /// ([`Self::binding_cell_of`]): a rebind re-seats the binding cell's
     /// content, so that content is the binding.

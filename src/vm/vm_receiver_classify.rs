@@ -277,7 +277,7 @@ impl Interpreter {
     }
 
     /// The value an `is Array`/`is List` subclass instance presents to
-    /// [`Self::consumes_receiver_iterator`] methods: the elements its own
+    /// [`crate::vm::vm_receiver_classify::consumes_receiver_iterator`] methods: the elements its own
     /// `iterator` override yields, or `None` when it has no override (then the
     /// plain backing-storage delegation is right).
     pub(crate) fn positional_subclass_iteration_source(

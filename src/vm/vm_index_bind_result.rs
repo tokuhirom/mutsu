@@ -21,7 +21,7 @@ pub(crate) enum BindAnswer {
 }
 
 impl Interpreter {
-    /// [`Self::bind_expression_answer`] for a store whose value sits under
+    /// [`crate::vm::vm_index_bind_result::bind_expression_answer`] for a store whose value sits under
     /// `indices` subscripts on the stack (`%h<a><b> := v`).
     /// Only a single element answers it: a slice bind (`@a[0, 1] := ...`,
     /// `%h<a b> := ...`, a Range or `*` subscript) answers the bound slice.
@@ -35,7 +35,7 @@ impl Interpreter {
     }
 
     /// Replace a finished store's result with what the bind answers (see
-    /// [`Self::bind_expression_answer`]). A source variable's container is
+    /// [`crate::vm::vm_index_bind_result::bind_expression_answer`]). A source variable's container is
     /// the cell the store rebound it to; a source the store did not rebind to
     /// a cell leaves the result alone.
     // Cost: O(1) plus one by-name env read for a source.

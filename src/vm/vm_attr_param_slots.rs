@@ -30,7 +30,7 @@
 //! ([`AttrStoreKind::PlainArray`] / [`AttrStoreKind::PlainHash`]) and the
 //! slot holds a plain container, [`Interpreter::bind_attr_aggregate_in_place`]
 //! does that store, with the same in-place routine the `@!a = ...` store uses
-//! ([`Interpreter::array_inplace_reassign`]). Anything else -- a typed or
+//! ([`crate::vm::vm_var_assign_ops::array_inplace_reassign`]). Anything else -- a typed or
 //! traited attribute, a non-container argument, an itemized Hash, a Slip --
 //! takes the general bind, which replaces the slot's value.
 //!

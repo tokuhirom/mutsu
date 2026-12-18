@@ -14,7 +14,7 @@ use super::*;
 impl Interpreter {
     /// Whether the parametric-role pun `cn` may be built natively: it is a
     /// registered class whose role bindings qualify
-    /// ([`Self::role_bindings_native_ok`]).
+    /// ([`crate::runtime::methods_object_role_pun_ctor::role_bindings_native_ok`]).
     // Cost: O(b + a), b = role bindings, a = the class's attributes.
     pub(crate) fn role_pun_native_constructible(&self, cn: &str) -> bool {
         let registry = self.types.registry();

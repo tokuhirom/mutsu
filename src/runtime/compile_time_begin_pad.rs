@@ -522,7 +522,7 @@ pub(super) fn begin_declaration_as_assignment(
 
 /// Rewrites a read of a declared code element (`&b`) into a read of the
 /// scalar alias it is assigned under while the `BEGIN` runs
-/// ([`Interpreter::declared_run_name`]).
+/// ([`crate::runtime::compile_time_begin_pad::declared_run_name`]).
 struct CodeElementAliases<'a>(&'a [String]);
 
 impl crate::ast_visit::VisitMut for CodeElementAliases<'_> {

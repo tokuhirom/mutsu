@@ -2,7 +2,7 @@ use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
-/// The tag of the `Pair` [`Interpreter::bind_index_marker`] builds. Only the
+/// The tag of the `Pair` [`crate::vm::vm_var_assign_ops::bind_index_marker`] builds. Only the
 /// marker helpers below may name it.
 pub(super) const BIND_INDEX_MARKER: &str = "__mutsu_bind_index_value";
 
@@ -410,7 +410,7 @@ impl Interpreter {
     }
 
     /// Whether `val` is the marker a `:=` to an index carries (see
-    /// [`Self::bind_index_marker`]).
+    /// [`crate::vm::vm_var_assign_ops::bind_index_marker`]).
     // Cost: O(1).
     pub(crate) fn is_bind_index_value(val: &Value) -> bool {
         match val.view() {
@@ -420,7 +420,7 @@ impl Interpreter {
         }
     }
 
-    /// Unwrap a [`Self::bind_index_marker`] to `(value, first_source)`.
+    /// Unwrap a [`crate::vm::vm_var_assign_ops::bind_index_marker`] to `(value, first_source)`.
     /// `value` is the RHS value being bound; `first_source` is the name of the
     /// single source variable when the bind is the common `LHS := $scalar`
     /// shape. Returns `(val, None)` for a plain (non-bind) value, so callers can
@@ -657,7 +657,7 @@ impl Interpreter {
         }
     }
 
-    /// [`Interpreter::array_inplace_reassign`] for a caller whose `new_gc` is an
+    /// [`crate::vm::vm_var_assign_ops::array_inplace_reassign`] for a caller whose `new_gc` is an
     /// ELEMENT-level rebuild rather than a whole rebuilt container: the
     /// declared container metadata (`my CSV::Field @f`'s element type, an `is
     /// default(...)`, a shape) lives on `old_gc` and the rebuild does not carry

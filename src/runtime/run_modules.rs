@@ -2784,7 +2784,7 @@ pub(super) fn collect_module_own_dynamic_names(stmts: &[crate::ast::Stmt]) -> Ve
 }
 
 /// The file-scope `constant` and `enum`-value names a `unit` compunit
-/// declares. Like [`Interpreter::collect_unit_lexical_names`] these must not
+/// declares. Like [`crate::runtime::run_modules::collect_unit_lexical_names`] these must not
 /// stay visible under a plain `env` key once the load finishes — the module
 /// body runs in the CALLER's env, so `constant FOO = 42` inside
 /// `unit module M` otherwise leaves a bare `FOO` resolvable in whatever

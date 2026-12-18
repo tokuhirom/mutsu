@@ -702,7 +702,7 @@ impl Interpreter {
 
 
     /// The invocant of the frame just pushed for a call of a method run as a
-    /// function, once its parameters are bound: [`Self::function_invocant_arg`],
+    /// function, once its parameters are bound: [`crate::runtime::accessors_stack::function_invocant_arg`],
     /// or the default of a defaulted implicit invocant (`method ($c = 42:)`),
     /// which the binder alone could evaluate and left under the `self` key for
     /// this to take. Installed in the frame's record.
@@ -728,7 +728,7 @@ impl Interpreter {
     }
 
     /// Make `invocant` the `self` of the frame just pushed for a call of a
-    /// method run as a function ([`Self::function_invocant_arg`]): the frame's
+    /// method run as a function ([`crate::runtime::accessors_stack::function_invocant_arg`]): the frame's
     /// record, continued from the creator when the callee is a closure, takes
     /// it. The binder wrote no env key for it (ADR-14843).
     // Cost: O(1) amortized.

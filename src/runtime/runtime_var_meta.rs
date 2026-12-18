@@ -10,12 +10,12 @@ static ATOMIC_VAR_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 
 /// Process-global, monotonic: set the first time any variable type constraint
 /// is registered on ANY interpreter (see
-/// [`Interpreter::env_type_constraint_seen`]). It gates a `format!` + `env.get`
+/// [`crate::runtime::runtime_var_meta::env_type_constraint_seen`]). It gates a `format!` + `env.get`
 /// that would otherwise run on every variable write-back, and the overwhelming
 /// majority of programs declare no typed lexical at all.
 ///
 /// Process-global rather than per-interpreter for the same reason
-/// [`Interpreter::atomic_var_seen_anywhere`] is: an interpreter that *adopts*
+/// [`crate::runtime::runtime_var_meta::atomic_var_seen_anywhere`] is: an interpreter that *adopts*
 /// another one's env (the `throws-like` nested EVAL, the regex-scratch
 /// interpreters, `spawn_clone`) inherits its `__mutsu_type::*` keys but is
 /// constructed fresh, so a per-interpreter flag starts `false` and silently
@@ -194,7 +194,7 @@ impl Interpreter {
     /// write is skipped (`Env::insert_sym_unless_same`).
     ///
     /// `type_key` is `name_sym`'s `__mutsu_type::` key
-    /// ([`Self::type_meta_key_for_sym`]), which the caller already derived.
+    /// ([`crate::runtime::runtime_var_meta::type_meta_key_for_sym`]), which the caller already derived.
     pub(crate) fn set_var_type_constraint_routine_scoped(
         &mut self,
         name: &str,
@@ -505,7 +505,7 @@ impl Interpreter {
     }
 
 
-    /// [`Self::type_meta_key_for_sym`] through a one-entry memo.
+    /// [`crate::runtime::runtime_var_meta::type_meta_key_for_sym`] through a one-entry memo.
     ///
     /// The mapping from a name symbol to its `__mutsu_type::<name>` key is a
     /// pure function, fixed for the life of the process, so caching it is
@@ -1133,7 +1133,7 @@ impl crate::runtime::lexical_state::LexicalState {
     /// Whether any `atomicint`/atomic-storage variable has ever been registered
     /// *on this interpreter, or was inherited from the parent it was cloned
     /// from* (monotonic). One half of every READ gate, with
-    /// [`crate::runtime::Interpreter::atomic_name_possible`] as the other: a thread cloned before an
+    /// [`crate::runtime::atomic_names::atomic_name_possible`] as the other: a thread cloned before an
     /// atomic was registered keeps reading its own same-spelled variables
     /// directly. The lane is keyed by bare name, so it cannot tell an unrelated
     /// `my $x` in such a worker from the atomic `$x` it shares a spelling with

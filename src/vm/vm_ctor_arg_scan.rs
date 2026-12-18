@@ -6,7 +6,7 @@
 //! asked the per-argument questions in five separate scans (the shape key,
 //! the `VarRef`/hllize probe, the gather/consumed-`Seq` probe, the user-`new`
 //! gate's `Any` reading and the deferred-`Seq` probe), each viewing every
-//! argument again. [`Interpreter::ctor_early_args_scan`] answers all of them
+//! argument again. [`crate::vm::vm_ctor_arg_scan::ctor_early_args_scan`] answers all of them
 //! from one view per argument.
 //!
 //! Every answer is the one the separate scans gave:
@@ -24,12 +24,12 @@
 //! - the user-`new` gate's two per-argument readings (no internal
 //!   `__mutsu_` key, and every value an `Any`) are asked only when
 //!   `user_new` is set; the `Any` reading needs a type lookup only for the
-//!   shapes [`Interpreter::light_arg_any_needs_lookup`] names, which the scan
+//!   shapes [`crate::vm::vm_call_light::light_arg_any_needs_lookup`] names, which the scan
 //!   reports instead of answering (the lookup needs `&mut self`).
 
 use super::*;
 
-/// What [`Interpreter::ctor_early_args_scan`] found besides "admissible".
+/// What [`crate::vm::vm_ctor_arg_scan::ctor_early_args_scan`] found besides "admissible".
 pub(super) struct CtorEarlyArgs {
     /// Some argument may carry a `Seq` or a lazy list
     /// (`ctor_arg_may_hold_lazy`): the lane reifies before constructing.

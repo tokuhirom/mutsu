@@ -11,7 +11,7 @@
 //! out of the exit merge -- ~3.4k instructions of a ~15k role method call
 //! (#17331).
 //!
-//! [`Interpreter::role_bindings_unobservable`] answers, per call, whether the
+//! [`crate::vm::vm_role_binding_observers::role_bindings_unobservable`] answers, per call, whether the
 //! install can be skipped: every binding name is absent from the method body's
 //! name tokens (its string and package constants, split into identifier runs)
 //! and from its signature's type names, and nothing can reach the bindings by

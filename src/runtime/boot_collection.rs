@@ -208,7 +208,7 @@ pub(crate) fn vm_collection_method(
 }
 
 /// Whether a method call on `target` must go through
-/// [`Interpreter::vm_collection_method`]: a raw collection, an
+/// [`crate::runtime::boot_collection::vm_collection_method`]: a raw collection, an
 /// `IterationBuffer` view, a BOOT scalar box or a `BOOT*` type object. Tag
 /// probes on the common path; an object pays one class-name match.
 // Cost: O(1).

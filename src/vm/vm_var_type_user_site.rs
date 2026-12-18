@@ -238,7 +238,7 @@ impl Interpreter {
         self.typed_scalar_nil_seed_value_with_base(constraint, base.as_deref())
     }
 
-    /// [`Self::native_nil_seed_value`] unless a user subset spelled like the
+    /// [`crate::vm::vm_var_type_user_site::native_nil_seed_value`] unless a user subset spelled like the
     /// native type shadows it (#12359).
     // Cost: O(1).
     pub(super) fn unshadowed_native_nil_seed(&self, constraint: &str) -> Option<Value> {

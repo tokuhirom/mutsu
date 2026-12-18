@@ -112,7 +112,7 @@ impl Interpreter {
     /// name (so `MixHash[Int]` arrives as `MixHash`); `class_name` is the full
     /// resolved `Symbol` (used for the `declared_type` metadata of a parameterized
     /// variant). Must only be called for a QuantHash type (see
-    /// [`is_quanthash_ctor_type`](Self::is_quanthash_ctor_type)).
+    /// [`is_quanthash_ctor_type`]).
     pub(crate) fn try_native_quanthash_construct(
         &mut self,
         class_name: Symbol,

@@ -570,7 +570,7 @@ thread_local! {
     static DEBUG_TYPE_DECL_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// The guard [`Interpreter::debug_type_decl_scope`] returns.
+/// The guard [`crate::vm::vm_slot_type_constraint::debug_type_decl_scope`] returns.
 #[cfg(debug_assertions)]
 pub(super) struct DebugTypeDeclScope;
 

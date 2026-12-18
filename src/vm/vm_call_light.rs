@@ -11,7 +11,7 @@ use super::*;
 /// stashes the caller's argument list and hands it to the winning candidate
 /// untouched, so a container argument reached the check below as itself and
 /// failed its own constraint ("expected Str, got Str" — `value_type_name`
-/// looks through the container and [`Interpreter::fast_type_check`] did not).
+/// looks through the container and [`crate::vm::vm_call_light::fast_type_check`] did not).
 /// A TRIR generic call passes every by-variable argument as a container,
 /// because it cannot see whether the callee wants to write it, which is what
 /// made the shape reachable.

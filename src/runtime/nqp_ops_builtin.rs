@@ -579,7 +579,7 @@ impl Interpreter {
 /// A container target is the interesting case: rakudo's List and Map keep
 /// their elements in a separate storage object that nqp code installs
 /// through `'$!reified'` / `'$!storage'`, and mutsu has no such wrapper —
-/// see [`Interpreter::nqp_bind_container_storage`], which unifies the two
+/// see [`crate::runtime::nqp_ops_list::nqp_bind_container_storage`], which unifies the two
 /// stores instead.
 pub(crate) fn nqp_bindattr_value(
     op: &str,

@@ -14,7 +14,7 @@
 //! so nothing else has to be written.
 //!
 //! The contents are copied into the attribute's own node by
-//! [`Interpreter::array_inplace_reassign`], the same routine the general path
+//! [`crate::vm::vm_var_assign_ops::array_inplace_reassign`], the same routine the general path
 //! uses for an `@` reassignment, so both keep the container's identity: a
 //! holder of the attribute's Array (`my $y = @!x`, an accessor's result)
 //! observes the store.

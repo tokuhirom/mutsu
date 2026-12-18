@@ -76,7 +76,7 @@ impl Interpreter {
 
 }
 
-/// [`coerce_attr_value_by_sigil`](coerce_attr_value_by_sigil) for a
+/// [`coerce_attr_value_by_sigil`] for a
 /// value **supplied by the caller** (`C.new(x => @src)`, `self.bless(|%args)`).
 ///
 /// An `@`/`%` attribute IS a container and the object owns it: Raku assigns

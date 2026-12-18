@@ -322,7 +322,7 @@ thread_local! {
 
 impl Interpreter {
     /// Evaluate a `"..."` atom's compiled qq thunk for a scope install and
-    /// mark it active until the matching [`Self::end_regex_qq_thunk`].
+    /// mark it active until the matching [`crate::runtime::regex_qq_array_interp::end_regex_qq_thunk`].
     /// Returns the string result, or `None` (nothing marked) when the thunk
     /// throws — the pre-pass then falls back to its own reading of the atom.
     // Cost: O(a) plus the thunk's own run, a = active thunks (nesting depth).

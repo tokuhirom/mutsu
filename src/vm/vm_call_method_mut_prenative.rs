@@ -149,7 +149,7 @@ impl Interpreter {
     /// autothreading deferral, the same `native_lever_a_user_override` gate (an
     /// augmented `Str.uc` still wins), and the methods that own a dedicated
     /// branch on either path are left to it
-    /// ([`Self::dispatch_branches_before_native_probe`]). Both paths' remaining
+    /// ([`crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe`]). Both paths' remaining
     /// pre-probe branches are receiver-typed on values this arm never accepts
     /// (`Junction`, `LazyList`, `Failure`, `Package`, `Instance`, `Array`,
     /// `Regex`, `Proxy`), so none of them is stolen.

@@ -11,7 +11,7 @@ pub(crate) fn fudge_enabled() -> bool {
 }
 
 /// Apply roast fudge preprocessing when enabled, otherwise return the source
-/// unchanged. See [`fudge_enabled`](fudge_enabled).
+/// unchanged. See [`fudge_enabled`].
 pub(crate) fn maybe_preprocess_roast_directives(input: &str) -> std::borrow::Cow<'_, str> {
     if fudge_enabled() {
         std::borrow::Cow::Owned(preprocess_roast_directives(input))

@@ -30,7 +30,7 @@ impl Interpreter {
         }
     }
 
-    /// [`Self::fast_type_check_tagged`] for a bind site that has the
+    /// [`crate::vm::vm_call_light::fast_type_check_tagged`] for a bind site that has the
     /// interpreter at hand, so a `UInt`/`Numeric`/`Real` shape the tagged form
     /// cannot decide inline is decided by the type matcher instead of being
     /// refused.
@@ -59,7 +59,7 @@ impl Interpreter {
         matches!(val.view(), ValueView::Instance { .. }) && self.type_matches_value(type_name, val)
     }
 
-    /// [`Self::light_return_type_check_tagged`] for the light return check:
+    /// [`crate::vm::vm_call_light::light_return_type_check_tagged`] for the light return check:
     /// `Nil` and a `Failure` pass any return type, and a `UInt` return is
     /// checked like a `UInt` parameter (and a `Numeric`/`Real` one likewise).
     // Cost: O(1), or `light_assisted_check`'s for an assisted return type.
@@ -84,7 +84,7 @@ impl Interpreter {
         self.light_assisted_check(val, kind, name_sym)
     }
 
-    /// [`Self::fast_type_check`] for a by-name bind site with the interpreter
+    /// [`crate::vm::vm_call_light::fast_type_check`] for a by-name bind site with the interpreter
     /// at hand; see [`Self::light_param_type_check`].
     // Cost: O(1), or `light_assisted_check`'s for an assisted constraint.
     pub(super) fn light_type_check_by_name(&mut self, val: &Value, type_name: &str) -> bool {

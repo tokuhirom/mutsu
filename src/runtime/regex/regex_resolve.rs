@@ -47,7 +47,7 @@ impl Interpreter {
 
 
     /// Proto-candidate identity of a token key for dedup: the adverb value of
-    /// both the `:sym<int>` form (via [`Self::extract_sym_adverb`]) and its
+    /// both the `:sym<int>` form (via [`crate::runtime::regex::regex_resolve::extract_sym_adverb`]) and its
     /// `:<int>` / `:«int»` shorthand. The shorthand differs only in that it does
     /// NOT bind a `<sym>` literal (so `instantiate_token_pattern` — which stays
     /// on `extract_sym_adverb` — leaves the shorthand body untouched), but its

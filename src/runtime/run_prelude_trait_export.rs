@@ -27,7 +27,7 @@ multi sub trait_mod:<is>(Routine:D \r, :$export!, :$SYMBOL) is export {
 /// Prepend [`TRAIT_MOD_IS_EXPORT_PRELUDE`] to a compunit that calls
 /// `trait_mod:<is>` with an `:export(...)` argument itself.
 ///
-/// Gated like [`Interpreter::inject_trait_mod_is_default_prelude`], and for
+/// Gated like [`crate::runtime::run_prelude::inject_trait_mod_is_default_prelude`], and for
 /// the same reason: adding a candidate at all turns `trait_mod:<is>` into
 /// a multi-candidate routine, which changes how a file that merely
 /// declares or re-exports its own handler resolves `&trait_mod:<is>`. The

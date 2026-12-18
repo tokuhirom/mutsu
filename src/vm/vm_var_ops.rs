@@ -490,7 +490,7 @@ impl Interpreter {
         anon_state_per_call(name).then(|| self.anon_state_value(name).unwrap_or(default))
     }
 
-    /// [`Self::failure_subscript`] for the key on top of the stack of a hash
+    /// [`crate::vm::vm_var_ops::failure_subscript`] for the key on top of the stack of a hash
     /// element store (`%h{$f} = v`, `%h{$f} := v`, `%h{$f}++`):
     /// `postcircumfix:<{ }>` coerces the key with `.Str`, which throws an
     /// unhandled `Failure` before anything is stored (#21295).

@@ -51,7 +51,7 @@ fn undeclared_attr_symbol_error(ctx: &AttrValidationCtx<'_>, symbol: String) -> 
     err
 }
 
-/// The walk of [`Interpreter::validate_attr_declared_in_class`] (ADR-0137).
+/// The walk of [`crate::runtime::registration_class_attr::validate_attr_declared_in_class`] (ADR-0137).
 struct AttrScan<'a, 'c> {
     ctx: &'a AttrValidationCtx<'c>,
     err: Option<RuntimeError>,

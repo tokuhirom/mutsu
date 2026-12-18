@@ -86,7 +86,7 @@ impl AtomicNameMask {
     }
 
     /// Whether any of the names could be an atomic variable: the
-    /// [`Interpreter::atomic_name_possible`] of each, answered at once.
+    /// [`crate::runtime::atomic_names::atomic_name_possible`] of each, answered at once.
     // Cost: O(w), w ≤ 16 words; O(1) when no atomic exists anywhere.
     #[inline]
     pub(crate) fn any_possible(&self) -> bool {

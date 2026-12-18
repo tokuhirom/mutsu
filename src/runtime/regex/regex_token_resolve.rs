@@ -122,7 +122,7 @@ impl Interpreter {
 
     /// [`Self::resolve_parsed_token_candidates_in_pkg`] for a written
     /// `<subrule>` call: a dotted `<.name>` resolves without the body-lexical
-    /// rules, under its own memo key (see [`Self::spec_resolution_key`]).
+    /// rules, under its own memo key (see [`crate::runtime::regex::regex_token_resolve::spec_resolution_key`]).
     pub(super) fn resolve_parsed_spec_candidates_in_pkg(
         &mut self,
         spec: &NamedRegexLookupSpec,

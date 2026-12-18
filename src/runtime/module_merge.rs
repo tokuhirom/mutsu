@@ -32,7 +32,7 @@ use crate::symbol::Symbol;
 /// Every table is copy-on-write (`cow_table_mut`), so a thread clone shares
 /// them until one side writes.
 /// A bare name a module's top level declares into its GLOBAL merge
-/// ([`Interpreter::module_scope_name_candidates`]).
+/// ([`crate::runtime::module_merge::module_scope_name_candidates`]).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ScopeNameCandidate {
     pub(crate) name: Symbol,
@@ -206,7 +206,7 @@ impl Interpreter {
 
 
 
-    /// The live half of [`Self::module_scope_name_candidates`]: the
+    /// The live half of [`crate::runtime::module_merge::module_scope_name_candidates`]: the
     /// candidates nothing in scope already answers to.
     // Cost: O(k), k = candidates (one `env` probe and one type lookup each).
     pub(crate) fn unknown_scope_names(&self, candidates: &[ScopeNameCandidate]) -> Vec<Symbol> {

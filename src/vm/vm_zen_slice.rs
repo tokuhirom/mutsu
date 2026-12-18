@@ -6,7 +6,7 @@ use super::*;
 impl Interpreter {
     /// The `DeitemizeZen` opcode's whole transform, shared with TRIR's
     /// (ADR-20992 B.6): a lazy match is itself (`$/<>`; its `view()` would
-    /// build it), anything else is [`Self::deitemize_zen`].
+    /// build it), anything else is [`crate::vm::vm_zen_slice::deitemize_zen`].
     // Cost: O(1).
     pub(crate) fn zen_slice_value(val: Value) -> Value {
         if val.is_lazy_match_value() {

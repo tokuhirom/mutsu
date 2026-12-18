@@ -17,7 +17,7 @@ use super::*;
 impl Interpreter {
     /// Load `code`'s persisted `state` values into the frame. A slot whose
     /// keys all miss the store (the variable is not initialized yet) gets the
-    /// by-name env seed its frame entry skipped (see [`Self::is_state_slot`]),
+    /// by-name env seed its frame entry skipped (see [`crate::vm::vm_call_state_seed::is_state_slot`]),
     /// so the frame holds exactly what seeding every slot and then loading the
     /// store produced. `seeded` says whether the caller already seeded every
     /// slot by name (a hand-built chunk with no `locals_sym`).

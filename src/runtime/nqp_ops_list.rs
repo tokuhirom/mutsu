@@ -422,7 +422,7 @@ pub(crate) fn nqp_shift_int(target: &Value) -> Result<i64, RuntimeError> {
 /// How many elements a list-ish nqp value has, without materializing them.
 ///
 /// `nqp::elems` is a loop *condition* in nqp code (`while $i < elems($a)`),
-/// so answering it via [`Interpreter::nqp_elems_of`]'s whole-vector copy
+/// so answering it via [`crate::runtime::nqp_ops_list::nqp_elems_of`]'s whole-vector copy
 /// made every such loop quadratic in its own length.
 pub(crate) fn nqp_elems_len_of(target: &Value) -> Option<usize> {
     if let Some(len) = with_nqp_backing_array(target, |array| match array.as_array() {
@@ -444,7 +444,7 @@ pub(crate) fn nqp_elems_len_of(target: &Value) -> Option<usize> {
 
 /// One element of a list-ish nqp value, without materializing the rest —
 /// the O(1) read behind `nqp::atpos_i`, for the same reason as
-/// [`Interpreter::nqp_elems_len_of`].
+/// [`crate::runtime::nqp_ops_list::nqp_elems_len_of`].
 pub(crate) fn nqp_elem_at(target: &Value, idx: usize) -> Option<Value> {
     // A slot of an Array's `$!reified` storage that was never assigned is
     // null there (#12786).

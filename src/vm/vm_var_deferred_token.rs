@@ -3,7 +3,7 @@
 //! A `:=` bind (or a `return-rw` operand) that reaches a not-yet-existent hash
 //! key hands out a deferred `HashEntryRef` token instead of creating anything.
 //! This module holds the two halves that turn a subscript into a step on that
-//! token's path: [`Interpreter::deferred_path_step`], which classifies one
+//! token's path: [`crate::vm::vm_var_deferred_token::deferred_path_step`], which classifies one
 //! subscript, and [`Interpreter::try_deferred_token_index_assign`], which
 //! materializes a whole element assignment made through a variable that still
 //! holds a token.

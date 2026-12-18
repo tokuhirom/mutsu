@@ -32,7 +32,7 @@ impl Interpreter {
 
     /// [`Self::ensure_mixin_class`] where some roles are parameterized:
     /// `role_args[i]`, when present, holds the evaluated arguments of
-    /// `new_roles[i]` (a key from [`Self::parameterized_mixin_role_key`]),
+    /// `new_roles[i]` (a key from [`crate::runtime::types::role_mixin_class::parameterized_mixin_role_key`]),
     /// and the role is composed with them.
     // Cost: O(r) for r roles once the type exists; composing it the first
     // time is a class declaration.

@@ -128,7 +128,7 @@ impl Interpreter {
 
     /// The import layer an import running now binds into: the innermost open
     /// import scope's, when it belongs to the importing compunit. Only that
-    /// compunit's own scope owns an import (see [`Self::importing_scope_mut`]).
+    /// compunit's own scope owns an import (see [`crate::runtime::runtime_module::importing_scope_mut`]).
     // Cost: O(1).
     fn importing_layer(&self) -> Option<u32> {
         let unit = self.executing_unit_sym_for_module_load();

@@ -12,7 +12,7 @@
 use super::*;
 
 impl Interpreter {
-    /// [`Self::enhance_binding_error`] for a binding failure of the call at
+    /// [`crate::runtime::calls::enhance_binding_error`] for a binding failure of the call at
     /// `site` (ADR-21711 E1).
     pub(crate) fn enhance_binding_error_at_site(
         &mut self,

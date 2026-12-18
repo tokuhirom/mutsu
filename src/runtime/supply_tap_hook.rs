@@ -79,7 +79,7 @@ fn take_pending_tap_close(id: u64) -> bool {
 
 impl Interpreter {
 
-    /// `.tap` / `.act` routed here by [`Self::has_tap_hook`]: a `:tap`
+    /// `.tap` / `.act` routed here by [`crate::runtime::supply_tap_hook::has_tap_hook`]: a `:tap`
     /// callback runs on a provisional handle, then the supply is tapped
     /// without it.
     // Cost: O(a) plus the callback and the tap, a = the real handle's attributes.

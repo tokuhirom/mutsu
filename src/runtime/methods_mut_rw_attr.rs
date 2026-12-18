@@ -183,7 +183,7 @@ impl Interpreter {
     /// `$obj.method = value`) is a `$`-sigil attribute accessor -- either the
     /// generated public accessor for `has $.method`, or a hand-written
     /// `is rw` method whose body is a bare `$!method`-shaped attribute
-    /// (see [`Self::rw_method_attribute_target`]).
+    /// (see [`crate::runtime::methods_mut_rw_attr::rw_method_attribute_target`]).
     ///
     /// `false` on anything this can't positively identify as a `$` target
     /// (a non-instance target, an unresolvable method, a container-sigil

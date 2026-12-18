@@ -15,7 +15,7 @@
 //! ```
 //!
 //! The binder applies the mode to the value; the compiler reads the same mode
-//! (via [`Interpreter::scalar_param_bind`]) to know that `@a = $x` must not
+//! (via [`crate::vm::vm_scalar_param_bind::scalar_param_bind`]) to know that `@a = $x` must not
 //! re-itemize a Keep/Decont parameter by its `$` sigil alone.
 
 use super::*;
@@ -108,7 +108,7 @@ impl Interpreter {
     }
 
     /// The readonly kind of parameter `param_idx` of a compiled routine, from
-    /// its precomputed bind mode (see [`Self::readonly_kind_for_bind`]).
+    /// its precomputed bind mode (see [`crate::vm::vm_scalar_param_bind::readonly_kind_for_bind`]).
     // Cost: O(1) (the per-declaration derivation for a chunk without the
     // precompute).
     #[inline]

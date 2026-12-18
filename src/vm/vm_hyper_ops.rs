@@ -544,7 +544,7 @@ impl Interpreter {
     ///   `>>op<<` (neither dwims) -> union; `<<op>>` (both) -> intersection;
     ///   `>>op>>` (right dwims) -> left's keys; `<<op<<` (left) -> right's keys.
     /// A key one side lacks reads that side's `missing` value (a plain Hash's
-    /// [`Self::hash_absent_value`]; a QuantHash's own absent weight, see
+    /// [`crate::vm::vm_hyper_ops::hash_absent_value`]; a QuantHash's own absent weight, see
     /// `hyper_quanthash_pair`). Like rakudo's hash hyper, the combination is
     /// quiet: an `Any` operand does not warn "Use of uninitialized value".
     // Cost: O(k_l + k_r) operator applications, k = keys of each hash.

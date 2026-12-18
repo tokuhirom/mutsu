@@ -1393,9 +1393,9 @@ impl Interpreter {
     ///
     /// When the binder bound one value per parameter, in parameter order (the
     /// common case), the decision is the memoized
-    /// [`Self::fast_param_env_mask`] plus the per-call `names_by_string` and
+    /// [`crate::vm::vm_method_dispatch::fast_param_env_mask`] plus the per-call `names_by_string` and
     /// env-shadow checks; otherwise each name is looked up
-    /// ([`Self::fast_param_in_env`]).
+    /// ([`crate::vm::vm_method_dispatch::fast_param_in_env`]).
     ///
     /// Symbol-keyed so a call does not allocate a `String` per parameter just
     /// to hand it to `Symbol::intern`. A parameter name IS name-derived, so

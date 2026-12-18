@@ -53,7 +53,7 @@ enum DispatchFrameKind {
 
 impl Interpreter {
 
-    /// The prefix counterpart of [`Self::native_infix_next_candidate`]: the
+    /// The prefix counterpart of [`crate::runtime::builtins_dispatch_next::native_infix_next_candidate`]: the
     /// core `prefix:<op>` is the implicit final candidate after a user one.
     fn native_prefix_next_candidate(
         &mut self,

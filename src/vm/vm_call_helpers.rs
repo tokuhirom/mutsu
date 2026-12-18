@@ -113,7 +113,7 @@ impl Interpreter {
     /// `add_arg_sources_constant`. A `|EXPR` position (ADR-0054) is encoded
     /// there as `Value::TRUE` rather than a name -- it falls through the
     /// match below to `None` here, same as `NIL`; use
-    /// [`Self::decode_arg_slip_positions`] to recover which positions those
+    /// [`crate::vm::vm_call_helpers::decode_arg_slip_positions`] to recover which positions those
     /// are.
     pub(super) fn decode_arg_sources(
         &mut self,

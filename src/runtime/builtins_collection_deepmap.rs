@@ -331,7 +331,7 @@ impl Interpreter {
         Ok(Value::seq(rounds))
     }
 
-    /// [`Self::single_item_as_list`] for the method forms, which also see a
+    /// [`crate::runtime::builtins_collection_deepmap::single_item_as_list`] for the method forms, which also see a
     /// type object: it is one item too, wrapped in an `Array` when the type is
     /// `Array` or a subclass of it and in a `List` otherwise, as Rakudo's
     /// `Array.deepmap(&op)` is `[op(Array)]` and `Int.deepmap(&op)` is

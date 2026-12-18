@@ -1228,7 +1228,7 @@ impl Interpreter {
     /// end.
     ///
     /// ADR-0039 slice 1: a whole-container (`@`/`%`) reassignment must go
-    /// through [`Self::cell_store_preserving_container_identity`], which copies
+    /// through [`crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity`], which copies
     /// the new contents INTO the cell's existing backing `Gc` node rather than
     /// swapping the cell to point at a fresh one. A plain `clone_from` here
     /// orphans every by-value holder of the old `Gc` (e.g. a raw-captured

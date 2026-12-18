@@ -25,7 +25,7 @@
 //! which [`Interpreter::hide_toplevel_global_routines`] makes exact: it empties
 //! the package-less single-routine namespace before the body runs, so whatever
 //! is in it afterwards came from that body. On top of that, the same predicate
-//! the hide uses ([`Interpreter::is_toplevel_global_routine_key`]) excludes:
+//! the hide uses ([`crate::runtime::builtins_system_require::is_toplevel_global_routine_key`]) excludes:
 //!
 //! - **`sub EXPORT`** (`GLOBAL::EXPORT`), a per-load magic name that
 //!   `apply_module_export` calls and deletes *after* the load

@@ -239,7 +239,7 @@ impl Interpreter {
             && self.positional_light_sigilless_args_admitted(cf, args, caller_code)
     }
 
-    /// Method analogue of [`Self::call_shares_container_into_named_scalar_param`]:
+    /// Method analogue of [`crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param`]:
     /// true when an `@`/`%` *variable* is passed by name into a plain readonly
     /// scalar `$` named param of a method (`method m(:$n) { $n.push }` called as
     /// `$o.m(n => @a)`). Raku binds the same mutable container; the slot-only

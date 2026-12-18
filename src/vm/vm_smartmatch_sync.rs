@@ -27,7 +27,7 @@
 use super::*;
 use crate::regex_source_scan::{pattern_has_code, scan_source_names};
 
-/// How deep [`Interpreter::smartmatch_value_sync`] follows nested containers
+/// How deep [`crate::vm::vm_smartmatch_sync::smartmatch_value_sync`] follows nested containers
 /// before it starts remembering the mutable ones it has visited, so a
 /// self-referential structure (`@a[0] = @a`) cannot recurse forever.
 const VALUE_SYNC_TRACK_DEPTH: usize = 64;
@@ -81,7 +81,7 @@ impl Interpreter {
         }
     }
 
-    /// Publish the set slots [`Self::smartmatch_rhs_adverb_names`] named.
+    /// Publish the set slots [`crate::vm::vm_smartmatch_sync::smartmatch_rhs_adverb_names`] named.
     // Cost: O(n), n = names.
     pub(super) fn apply_smartmatch_adverb_sync(&mut self, code: &CompiledCode, names: &[String]) {
         if !names.is_empty() {

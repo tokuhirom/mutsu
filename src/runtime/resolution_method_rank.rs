@@ -57,7 +57,7 @@ impl Interpreter {
     /// `method_candidate_type_distance_profile` — both the walks multi-SUB
     /// dispatch ranks by —, the refinement tier of
     /// [`Self::method_candidate_narrowness`] at `shared_positions`, and
-    /// `decl_order` (see [`Self::method_decl_order`]).
+    /// `decl_order` (see [`crate::runtime::resolution_method_rank::method_decl_order`]).
     // Cost: O(p) plus one hierarchy walk per positional parameter, p = parameters.
     pub(super) fn method_rank_key(
         &self,
@@ -222,7 +222,7 @@ impl Interpreter {
     /// `resolve_method_with_owner_impl` (ADR-0019 E4a) so a candidate list
     /// collected a different way — e.g. `resolution_sequence::resolve_sequence`'s
     /// TypeId-chain walk — is ranked with the exact same rules. `mro` is
-    /// consulted only for [`Self::method_owner_tiebreak`].
+    /// consulted only for [`crate::runtime::resolution_method_rank::method_owner_tiebreak`].
     ///
     /// The candidates are ranked by [`MultiRank`], the relation multi-sub
     /// dispatch uses: rakudo's `is_narrower` partial order

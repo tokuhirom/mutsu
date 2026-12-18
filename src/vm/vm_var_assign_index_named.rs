@@ -75,7 +75,7 @@ impl Interpreter {
     /// and so does a type object, so this asks about a defined value only.
     ///
     /// This is section E of #7556, and it is deliberately NOT
-    /// [`Interpreter::subscript_descent_refusal_at`]: that one answers "may a
+    /// [`crate::vm::vm_var_assign_index_named::subscript_descent_refusal_at`]: that one answers "may a
     /// chained store DESCEND through this slot", where an `Array` of any kind
     /// is a legitimate target. Here the subscript is the LAST one, so the
     /// question is whether the value does `Positional`/`Associative` at all --
@@ -5091,7 +5091,7 @@ impl Interpreter {
     ///
     /// The returned place is the variable's own slot, or an edit of the value
     /// of the `:=`-bound cell the variable holds (see
-    /// [`Self::place_mut_from_root`] and `value::cell_edit`).
+    /// [`crate::vm::vm_var_assign_index_named::place_mut_from_root`] and `value::cell_edit`).
     pub(crate) fn env_root_descended_mut(
         &mut self,
         var_name: &str,
@@ -5101,7 +5101,7 @@ impl Interpreter {
 
     /// [`env_root_descended_mut`](Self::env_root_descended_mut), additionally
     /// reporting the outermost `ContainerRef` cell the descent stepped through.
-    /// See [`descend_container_cells`](Self::descend_container_cells)
+    /// See [`descend_container_cells`]
     /// for why a caller that is about to mutate the container wants it.
     pub(crate) fn env_root_descended_mut_tracked(
         &mut self,
@@ -7244,7 +7244,7 @@ pub(crate) fn is_bare_scalar(value: &Value) -> bool {
     )
 }
 
-/// [`Interpreter::subscript_descent_refusal_at`] with the key the next
+/// [`crate::vm::vm_var_assign_index_named::subscript_descent_refusal_at`] with the key the next
 /// subscript addresses known, so a `Pair` slot can name the value the store
 /// would have had to modify (see the `Pair` arm below).
 pub(crate) fn subscript_descent_refusal_at(

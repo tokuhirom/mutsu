@@ -11,7 +11,7 @@ use super::*;
 /// Whether the return spec `spec` of a lean method names a user class:
 /// spelled as a plain class name, registered as a class that is no role,
 /// subset or enum. Such a spec's check passes an instance of exactly that
-/// class, which [`Interpreter::lean_return_passes_user_class`] answers per
+/// class, which [`crate::vm::vm_method_lean_return::lean_return_passes_user_class`] answers per
 /// call.
 // Cost: O(k) in the length of `spec`, plus four registry probes.
 pub(super) fn lean_user_class_return(interp: &Interpreter, spec: &str) -> bool {

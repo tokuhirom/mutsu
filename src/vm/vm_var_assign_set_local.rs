@@ -379,7 +379,7 @@ impl Interpreter {
     }
 
     /// [`Self::set_local_scalar_fast_metadata_clear`] minus the typed-lexical
-    /// term. See [`Self::slot_type_constraint_possible`].
+    /// term. See [`crate::vm::vm_var_assign_set_local::slot_type_constraint_possible`].
     pub(super) fn set_local_scalar_fast_metadata_clear_except_type(
         &self,
         code: &CompiledCode,
@@ -1093,7 +1093,7 @@ impl Interpreter {
     /// sibling closure share (#9307).
     ///
     /// `source_kind` is the readonly kind of the binding a container rebind
-    /// aliases (see [`Self::seat_in_binding_cell`]).
+    /// aliases (see [`crate::vm::vm_var_assign_set_local::seat_in_binding_cell`]).
     pub(super) fn reseat_env_binding_cell(
         &mut self,
         name: crate::symbol::Symbol,

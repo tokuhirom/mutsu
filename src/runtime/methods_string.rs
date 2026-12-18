@@ -22,7 +22,7 @@ impl Interpreter {
 
 
     /// The largest `:nth` Range endpoint still expanded eagerly by
-    /// [`Self::subst_nth_indices`]. A substitution can never have more matches
+    /// [`crate::runtime::methods_string::subst_nth_indices`]. A substitution can never have more matches
     /// than the subject has characters, so anything past this is only ever
     /// clamped away — and expanding it costs 8 bytes per index.
     const NTH_EAGER_RANGE_LIMIT: i64 = 100_000;

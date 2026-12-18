@@ -82,7 +82,7 @@ impl Interpreter {
     /// The binding's own kind for consumers that do not need an error value.
     /// `Some(None)` means the binding was explicitly decided writable.
     ///
-    /// The walk of [`Self::binding_chain_decision`] without its values: a
+    /// The walk of [`crate::vm::vm_check_read_only_binding::binding_chain_decision`] without its values: a
     /// cell's decision is an atomic of the cell itself, so the walk reads it
     /// in place and copies a cell's content only when it is the next cell of
     /// the chain. A cell holding a plain value -- the whole chain, for the

@@ -15,7 +15,7 @@ impl Interpreter {
     }
 
     /// Build `$=pod` from just the Pod `ranges` of a source (see
-    /// [`Interpreter::pod_ranges_of`]); the rest of the source holds no Pod.
+    /// [`crate::runtime::io_pod_blocks::pod_ranges_of`]); the rest of the source holds no Pod.
     // Cost: O(r), r = total size of the ranges.
     pub(super) fn collect_pod_blocks_in_ranges(
         &mut self,

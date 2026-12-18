@@ -24,7 +24,7 @@
 //!   re-points the raw handle *variable* at it (ADR-12666 §9). The handle here
 //!   is held by the capture instead, so the capture whose `%!hash` was read
 //!   last is re-pointed at the map's node too
-//!   ([`Interpreter::capture_hash_follow_bind`]). One slot suffices: nqp code
+//!   ([`crate::runtime::capture_storage::capture_hash_follow_bind`]). One slot suffices: nqp code
 //!   reads the storage and installs it in consecutive statements.
 //!
 //! The capture's `.hash`, `<key>` and `.elems` read the live node

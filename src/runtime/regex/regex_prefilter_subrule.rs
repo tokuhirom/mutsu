@@ -32,7 +32,7 @@
 //!   `token part { \w+ { $n++ } }` shape stays analyzable;
 //! - a reference that names a *lexical* `Regex` (`<&$re>`, `<&re>`) resolves
 //!   against the caller's scope, which the key does not carry at all
-//!   ([`Interpreter::may_name_lexical_regex`]).
+//!   ([`crate::runtime::regex::regex_lexical_ref::may_name_lexical_regex`]).
 //!
 //! # Declines, and why each is unsound rather than merely imprecise
 //!
