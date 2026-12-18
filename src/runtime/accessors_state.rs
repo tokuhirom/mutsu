@@ -369,9 +369,18 @@ impl Interpreter {
         if crate::value::RoutineCell::any_rewrapped() {
             return true;
         }
-        let short = crate::qualified::last_segment(Symbol::intern(name));
         let wraps = self.dispatch.wraps.read();
-        wraps.do_bound_names.contains(&short) || wraps.wrapped_family_names.contains(name)
+        if !wraps.wrapped_family_names.is_empty() && wraps.wrapped_family_names.contains(name) {
+            return true;
+        }
+        // A name never interned was never `$!do`-bound. A bare name is its
+        // own short name; only a qualified one is split.
+        let short = if name.as_bytes().contains(&b':') {
+            Some(crate::qualified::last_segment(Symbol::intern(name)))
+        } else {
+            Symbol::lookup(name)
+        };
+        short.is_some_and(|short| wraps.do_bound_names.contains(&short))
     }
 
     /// [`Self::wrapped_sub_for_call`] for a caller holding `&mut self`: when

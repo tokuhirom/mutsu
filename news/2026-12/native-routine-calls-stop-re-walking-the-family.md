@@ -1,0 +1,15 @@
+# Calls of an `is native` routine stop re-walking its multi family
+
+NativeCall binds each `is native` routine's `$!do`, which puts the routine on
+the wrap probe: every by-name call asks whether the routine it reaches is
+wrapped, and to answer, it resolves the name. That resolution starts by asking
+whether the name has `multi` candidates in scope. The `&self` form of that
+question only reads a memo the `&mut` call paths fill, and nothing filled it
+for a native routine's name. So each call of the routine walked the candidate
+keys and built a qualified probe for every package in scope. It did this
+twice per call: once at the TRIR door and once in the general call path.
+
+The `&mut` callers now fill the memo before they resolve. The `&self` probe
+also stops building the package chain and base-name keys when the memo
+already has the answer. #22667 has the numbers for Anton's Find-clusters
+benchmark.

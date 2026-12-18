@@ -30,7 +30,7 @@ pub(crate) struct WrapTables {
     /// ([`crate::value::RoutineCell::any_rewrapped`]), a by-name call of any
     /// other name has no chain to run, so `wrapped_sub_for_call` answers it
     /// without resolving the name (#22598).
-    pub(crate) do_bound_names: HashSet<crate::symbol::Symbol>,
+    pub(crate) do_bound_names: rustc_hash::FxHashSet<crate::symbol::Symbol>,
     /// The family cell of each multi declaration that anchored a family, by
     /// its compiled body (shared by every registration of the declaration):
     /// a family's proto is one object per declaration, not per scope entry,
