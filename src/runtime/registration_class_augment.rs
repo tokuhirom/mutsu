@@ -1515,6 +1515,12 @@ impl Interpreter {
         if ops.is_empty() {
             return Ok(());
         }
+        // The first composition of a role into a fresh mixin changes tokens
+        // only that mixin can see (ADR-22695 D2).
+        let _fresh_tokens = crate::regex_syntax::parse::token_generation::FreshPackageScope::enter_role(
+            crate::symbol::Symbol::intern(type_owner),
+            crate::symbol::Symbol::intern(regex_owner),
+        );
         // `$?ROLE` in the body's own statements is the role (#19926).
         self.with_role_body_role_var(type_owner, |this| {
             this.run_role_body_ops_for_composition(
