@@ -103,6 +103,12 @@ impl Interpreter {
         self.caches.clear_private_zeroarg_method_cache();
         self.types.clear_class_site_stamp(name);
         self.publish_same_named_outer_package(name);
+        // A type derived from one still being composed can see its tokens:
+        // that type's token changes are global from here on (ADR-22695 D2).
+        crate::regex_syntax::parse::token_generation::note_derived_type(
+            crate::symbol::Symbol::intern(name),
+            parents.iter().map(|parent| crate::symbol::Symbol::intern(parent)),
+        );
         // Mark this as a user-declared class so its collected attribute list is
         // authoritative for accessor resolution (undeclared `.name` -> NotFound).
         crate::runtime::cow_table_mut(&mut self.types.user_declared_classes)

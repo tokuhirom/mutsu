@@ -237,8 +237,11 @@ impl Interpreter {
         // A package's rule is world state: every thread can call it (ADR-17216).
         self.publish_world_token(package, key, def, multi);
         // Regex parses may fold token bodies in (parse_combined_class); a new /
-        // redefined token must invalidate those cached parses.
-        crate::regex_syntax::parse::token_generation::bump_token_generation();
+        // redefined token must invalidate those cached parses. Only lookups
+        // that can see `package` see the new key (ADR-22695).
+        crate::regex_syntax::parse::token_generation::bump_token_generation_in(
+            crate::symbol::Symbol::intern(package),
+        );
     }
 
 

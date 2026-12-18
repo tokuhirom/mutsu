@@ -140,6 +140,14 @@ impl Interpreter {
             is_hoisted_shell: crate::runtime::HoistedShell::No,
             traits_ran_in_shell: false,
         };
+        // A type that did not exist before is reachable by no lookup but its
+        // own until it is returned: its token changes move only its own token
+        // generation (ADR-22695 D2).
+        let _fresh_tokens = (!recomposed).then(|| {
+            crate::regex_syntax::parse::token_generation::FreshPackageScope::enter(
+                crate::symbol::Symbol::intern(&name),
+            )
+        });
         self.register_class_decl(&name, &parents, modifiers)?;
         // A mixin keeps its base's representation (rakudo: `CArray[Str].REPR`
         // is `CArray`), while a plain subclass does not, so the CArray REPR
@@ -149,6 +157,7 @@ impl Interpreter {
         }
         self.compose_mixin_role_submethods(&name, &fresh);
         self.compose_mixin_class_how(&name)?;
+        drop(_fresh_tokens);
         // A mixin type is synthesized, not written by the user: it must inherit
         // the base's accessor authority rather than claim its own. Marked
         // user-declared (which `register_class_decl` does for everything), a
