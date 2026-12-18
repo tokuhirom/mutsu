@@ -106,6 +106,8 @@ const ASSOCIATIVE_VIEW_KINDS: u128 = kind_mask(&[
 
 const INSTANCE_VIEW_KINDS: u128 = kind_mask(&[Kind::Instance, Kind::Match]);
 
+const RATIONAL_VIEW_KINDS: u128 = kind_mask(&[Kind::Rat, Kind::FatRat, Kind::BigRat]);
+
 const IS_NEVER_ARRAY_SHARE_SOURCE_KINDS: u128 = kind_mask(&[
     Kind::Str,
     Kind::BigInt,
@@ -811,6 +813,12 @@ impl NanBox {
     pub(in crate::value) fn is_mix_kind(&self, mutable: bool) -> bool {
         matches!(classify(self.0.get()), Classified::Kind(k)
             if k == if mutable { Kind::MixMut } else { Kind::MixImm })
+    }
+
+    /// Whether this word views as `ValueView::Rat`, `FatRat` or `BigRat`.
+    #[inline]
+    pub(in crate::value) fn is_rational_view(&self) -> bool {
+        word_kind_in_mask(self.0.get(), RATIONAL_VIEW_KINDS)
     }
 
     /// Whether this word is a `Capture` — a tag probe.
