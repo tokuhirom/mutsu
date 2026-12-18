@@ -190,8 +190,9 @@ impl Interpreter {
         Some(native_result)
     }
 
-    /// `.elems` / `.end` on an `Array` value (the stack top), answered by the
-    /// native method the general `CallMethodMut` path would reach for it.
+    /// `.elems` / `.end` on an `Array` or `Hash` value (the stack top),
+    /// answered by the native method the general `CallMethodMut` /
+    /// `CallMethod` path would reach for it.
     ///
     /// Every branch between that opcode's top and its native probe is keyed on
     /// an argument, a modifier, a method name other than these two, or a
@@ -213,7 +214,11 @@ impl Interpreter {
             return None;
         }
         let target = self.stack.last()?;
-        if !matches!(target.view(), ValueView::Array(_, kind) if !kind.is_lazy()) {
+        if !matches!(
+            target.view(),
+            ValueView::Array(_, kind) if !kind.is_lazy()
+        ) && !matches!(target.view(), ValueView::Hash(_))
+        {
             return None;
         }
         // A wrapped built-in `elems` runs its wrapper on the full path (#22385).
