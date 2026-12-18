@@ -10,9 +10,11 @@ use super::*;
 pub(crate) struct DeclaratorDocs {
     /// Declarator docs keyed the way `.WHY` looks them up (see
     /// `install_doc_comments`).
-    pub(crate) doc_comments: HashMap<String, DocComment>,
+    /// Shared: a string `EVAL` saves the table it replaces and puts it back,
+    /// which costs an `Arc` copy, not the table's (#22586).
+    pub(crate) doc_comments: std::sync::Arc<HashMap<String, DocComment>>,
     /// Ordered list of doc comments for $=pod
-    pub(crate) doc_comment_list: Vec<DocComment>,
+    pub(crate) doc_comment_list: std::sync::Arc<Vec<DocComment>>,
     /// Cache for .WHY results so identity checks (=:=) work
     pub(crate) why_cache: ValueMap,
     /// Pod declarators keyed by the concrete WHEREFORE object's stable id.
@@ -44,7 +46,7 @@ impl DeclaratorDocs {
             self.set_loaded_unit(nested_unit, docs);
         }
         if !module.doc_comments.is_empty() {
-            self.set_loaded_unit(unit, std::sync::Arc::new(module.doc_comments));
+            self.set_loaded_unit(unit, module.doc_comments);
         }
     }
 

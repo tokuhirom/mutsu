@@ -416,7 +416,17 @@ impl Interpreter {
         // writes land in the env handle the slot frame shares with its caller,
         // which is where the lean frame's carry would have put them. The body
         // itself writes no name (`slot_frame_body_ok`).
+        if lean && super::vm_method_slot_frame::direct_frame_why() {
+            super::vm_method_slot_frame::report_slot_frame_refusal(
+                def,
+                cc,
+                owner,
+                method_sym,
+                gate.can_skip_merge || gate.merge_is_name_carry_only,
+            );
+        }
         let slot_frame = lean
+            && super::vm_method_slot_frame::direct_frame_enabled()
             && (gate.can_skip_merge || gate.merge_is_name_carry_only)
             && super::vm_method_slot_frame::slot_frame_body_ok(def, cc, owner)
             // A CStruct keeps its fields in native memory, which the slot
