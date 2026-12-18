@@ -1086,6 +1086,20 @@ impl Interpreter {
             return Err(RuntimeError::new("require expects a module name"));
         }
 
+        // `require ::($name)` of a name nothing had declared yet: rakudo's
+        // value is the symbol looked up AFTER the load, so a module that does
+        // not declare it leaves `No such symbol` (X::NoSuchSymbol), and no
+        // package of that name appears. DB::Xoos's `(try require ::($n)) ===
+        // Nil` probe depends on it (#22572).
+        if let Some(module) = module_name.as_ref()
+            && imports.is_empty()
+            && Self::missing_symbol_name_from_failure(&module_value).is_some()
+            && Self::missing_symbol_name_from_failure(&self.resolve_indirect_type_name(module))
+                .is_some()
+        {
+            return Ok(module_value);
+        }
+
         let in_method_context = !self.types.method_class_stack.is_empty();
         let should_install_stub = !return_is_str || !in_method_context;
         if let Some(module) = module_name.as_ref()
