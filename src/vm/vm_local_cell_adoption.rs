@@ -117,6 +117,10 @@ impl Interpreter {
                 None => self.env().overlay_get(name),
             }
         }?;
+        // Most hits are plain values: answer them from the tag (ADR-22594).
+        if !(hit.is_container_ref() || hit.is_proxy_value()) {
+            return None;
+        }
         match hit.view() {
             ValueView::ContainerRef(arc) => Some(Value::container_ref(arc.clone())),
             ValueView::Proxy { .. } => Some(hit.clone()),
