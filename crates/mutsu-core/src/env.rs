@@ -1452,6 +1452,19 @@ impl Env {
         self.tombstones.as_ref().is_some_and(|t| t.contains(&key))
     }
 
+    /// The keys this scoped overlay deleted (its tombstones): with
+    /// [`Self::overlay_iter`], everything this tier changed.
+    // Cost: O(1) to build; O(t) to walk, t = tombstones.
+    pub fn tombstoned_keys(&self) -> impl Iterator<Item = Symbol> + '_ {
+        self.tombstones.iter().flat_map(|t| t.iter().copied())
+    }
+
+    /// Whether this env reads through a capture fallback below its chain.
+    // Cost: O(1).
+    pub fn has_capture_fallback(&self) -> bool {
+        self.fallback.is_some()
+    }
+
     /// True if this env has a parent tier (i.e. it is a scoped child).
     #[inline(always)]
     pub fn is_scoped(&self) -> bool {
