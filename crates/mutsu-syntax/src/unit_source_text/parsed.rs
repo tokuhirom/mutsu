@@ -144,9 +144,52 @@ pub fn capturing_unit_syntax(source: &str) -> bool {
     })
 }
 
+/// Whether code that runs while `source`'s unit compiles could read the
+/// unit's `$*CU`, so its parse has to retain the source syntax `$*CU` is
+/// built from. Only compile-time code reads it: a `BEGIN` or `CHECK` phaser,
+/// a `use`/`need`/`require`/`import` (a module's `EXPORT`, a slang), a
+/// `constant` initializer, a trait, a macro, or a name looked up
+/// indirectly through `::`. A source that spells none of them (an
+/// arithmetic `EVAL`) skips the retention, which costs about as much as its
+/// parse (#22586). A `$*CU` read regardless falls back to a re-parse of the
+/// source.
+// Cost: O(n), n = source length.
+pub fn source_may_read_compunit(source: &str) -> bool {
+    const COMPILE_TIME_WORDS: &[&str] = &[
+        "BEGIN",
+        "CHECK",
+        "CU",
+        "EXPORT",
+        "constant",
+        "import",
+        "is",
+        "macro",
+        "need",
+        "require",
+        "slang",
+        "trait_mod",
+        "use",
+    ];
+    source.contains("::")
+        || source
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|word| COMPILE_TIME_WORDS.contains(&word))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::syntax_unchanged_by_parse_time_effects;
+    use super::{source_may_read_compunit, syntax_unchanged_by_parse_time_effects};
+
+    #[test]
+    fn only_compile_time_code_can_read_the_compunit() {
+        assert!(!source_may_read_compunit("3e0-4e0/5e0**6e0+7!"));
+        assert!(!source_may_read_compunit("my $x = abs(-3); $x + 1"));
+        assert!(source_may_read_compunit("CHECK { say $*CU }; 1"));
+        assert!(source_may_read_compunit("use Test; 1"));
+        assert!(source_may_read_compunit("constant c = 1; c"));
+        assert!(source_may_read_compunit("sub f is export { }"));
+        assert!(source_may_read_compunit("::('$*CU')"));
+    }
 
     #[test]
     fn imported_unit_uses_its_retained_tree_for_cu() {

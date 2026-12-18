@@ -38,7 +38,7 @@ impl Interpreter {
             // A tag is a package type object (`Mod::EXPORT::DEFAULT`); its
             // stash holds the symbols.
             let package = match package.view() {
-                ValueView::Package(name) => self.package_stash_value(&name.resolve()),
+                ValueView::Package(name) => self.package_stash_value(name.as_str()),
                 _ => package,
             };
             let entries: Vec<(String, Value)> = match package.view() {

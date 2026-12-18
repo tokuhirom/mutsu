@@ -39,7 +39,7 @@ pub(crate) fn default_new_accepts_positionals(class_mro: &[Symbol]) -> bool {
             // A RakuAST node class takes its children positionally
             // (`Term::Declaration.new($declaration)`); its native constructor,
             // which builds the subclass's node (ADR-9761), checks them.
-            || n.resolve().starts_with("RakuAST::")
+            || n.as_str().starts_with("RakuAST::")
     })
 }
 
@@ -321,7 +321,7 @@ impl Interpreter {
                 .types
                 .role_pun_construction
                 .iter()
-                .any(|n| n == &name.resolve())
+                .any(|n| n == name.as_str())
             && let Some(punned) = self.default_parametric_role_pun(&target)?
         {
             return self.dispatch_new(punned, args);
@@ -362,7 +362,7 @@ impl Interpreter {
         // Rakudo, `Compiler`/`VM` constructor arguments do not override them.
         // Cost: O(a), a = attribute count of the process instance.
         if let ValueView::Package(name) = target.view()
-            && let Some(base) = match name.resolve().as_str() {
+            && let Some(base) = match name.as_str() {
                 "Compiler" => Some(Self::compiler_instance()),
                 "VM" => Some(crate::runtime::io_env::cached_vm_instance()),
                 "Distro" => Some(crate::runtime::io_env::cached_distro_instance()),
@@ -435,7 +435,7 @@ impl Interpreter {
             // `===` against the renamed type object) the class route does not.
             let base_takes_positionals = match inner.as_ref().view() {
                 ValueView::Package(base) => {
-                    default_new_accepts_positionals(&self.types.class_mro(&base.resolve()))
+                    default_new_accepts_positionals(&self.types.class_mro(base.as_str()))
                 }
                 _ => false,
             };
@@ -1196,7 +1196,7 @@ impl Interpreter {
                     } else {
                         self.run_instance_method_at(
                             "newdispatch",
-                            &class_name.resolve(),
+                            class_name.as_str(),
                             AttrMap::new(),
                             "new",
                             args.clone(),
@@ -1211,7 +1211,7 @@ impl Interpreter {
                                 attributes,
                                 ..
                             } = result.view()
-                                && result_class.resolve() == role_name
+                                && result_class.as_str() == role_name
                             {
                                 let mut mixins = ValueMap::default();
                                 mixins.insert(
@@ -1357,7 +1357,7 @@ impl Interpreter {
                 if !skip_user_new
                     && !self.has_user_method(class_key, "new")
                     && let Some((owner, proto)) =
-                        self.lookup_proto_method(&class_name.resolve(), "new")
+                        self.lookup_proto_method(class_name.as_str(), "new")
                 {
                     // A pure `{*}` forwarder proto with no multi candidates can
                     // never dispatch, so running it would recurse forever via
@@ -1445,7 +1445,7 @@ impl Interpreter {
                             if self.lookup_proto_method(&cn, "new").is_some() {
                                 if e.exception.as_deref().is_some_and(|ex| {
                                     matches!(ex.view(), ValueView::Instance { class_name, .. }
-                                        if class_name.resolve() == "X::Multi::NoMatch")
+                                        if class_name.as_str() == "X::Multi::NoMatch")
                                 }) {
                                     return Err(e);
                                 }
@@ -1474,7 +1474,7 @@ impl Interpreter {
                                 {
                                     return built;
                                 }
-                                return Err(constructor_positional_error(&class_name.resolve()));
+                                return Err(constructor_positional_error(class_name.as_str()));
                             }
                             // Fall through to the default constructor below:
                             // a built-in one, which reads a named
@@ -1531,7 +1531,7 @@ impl Interpreter {
                         .or_else(|| {
                             registry
                                 .class_role_param_bindings
-                                .get(&class_name.resolve())
+                                .get(class_name.as_str())
                         })
                         .cloned()
                 };
@@ -1701,7 +1701,7 @@ impl Interpreter {
                         return self.construct_baggy_instance(&cn, &args);
                     }
                     if !default_new_accepts_positionals(&class_mro) {
-                        return Err(constructor_positional_error(&class_name.resolve()));
+                        return Err(constructor_positional_error(class_name.as_str()));
                     }
                 }
                 // A `|@x` slip (or a `Seq`) passed to an `@`-sigiled attribute
@@ -1799,7 +1799,7 @@ impl Interpreter {
                         .or_else(|| {
                             registry
                                 .class_role_param_bindings
-                                .get(&class_name.resolve())
+                                .get(class_name.as_str())
                         })
                         .cloned()
                 };
@@ -2484,7 +2484,7 @@ impl Interpreter {
                         // A pun another thread composed (`Conc::Maybe[Any]`
                         // reached through a type cached in a shared Map) is
                         // composed here from its published recipe first.
-                        if self.adopt_published_mixin(&name.resolve()) {
+                        if self.adopt_published_mixin(name.as_str()) {
                             return self.dispatch_new(target.clone(), args);
                         }
                         if let Some(pkg_prefix) = crate::qualified::package_parent(name)
@@ -2602,7 +2602,7 @@ impl crate::runtime::type_state::TypeState {
                 class_name,
                 attributes,
                 ..
-            } if class_name.resolve() == role_name => attributes
+            } if class_name.as_str() == role_name => attributes
                 .as_map()
                 .iter()
                 .map(|(name, attr)| (name.resolve(), attr.clone()))

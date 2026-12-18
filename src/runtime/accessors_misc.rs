@@ -146,7 +146,7 @@ impl Interpreter {
             let routines = self.types.routines();
             let token_owned_by_package = |defs: &[std::sync::Arc<FunctionDef>]| {
                 defs.iter()
-                    .any(|d| registry.classes.contains_key(&d.package.resolve()))
+                    .any(|d| registry.classes.contains_key(d.package.as_str()))
             };
             for (key, defs) in routines.token_defs.iter() {
                 if token_defs.contains_key(key) {
@@ -253,7 +253,7 @@ impl Interpreter {
                     .filter_map(|key| {
                         registry.functions.get_materialized(*key).map(|def| (*key, def.clone()))
                     })
-                    .filter(|(_, def)| owned.contains_key(&def.name.resolve()))
+                    .filter(|(_, def)| owned.contains_key(def.name.as_str()))
                     .collect()
             }
         };

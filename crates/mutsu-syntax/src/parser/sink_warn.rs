@@ -345,20 +345,21 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
         warn_expr_sink(expr, nil_hint, line);
         return;
     }
-    // A pure operator whose operand the fallback rendering cannot spell
-    // (`f() + 1`) is still named by the statement's own text (#18973).
-    let pure_operator = is_pure_operator_expr(expr);
-    let Some(desc) = describe_useless(expr).or_else(|| {
-        pure_operator
-            .then(|| super::primary::span_text::span_text(span))
-            .flatten()
-    }) else {
-        return;
-    };
+    // An operator is named by the statement's own text, also when the
+    // fallback rendering cannot spell an operand (`f() + 1`, #18973). Only a
+    // pure one is useless, and the rendering is built only when the text is
+    // not at hand: most statements are not sunk at all (an `EVAL`'s value
+    // tail), and rendering a number costs more than parsing it (#22586).
     let desc = if is_operator_expr(expr) {
-        super::primary::span_text::span_text(span).unwrap_or(desc)
+        if !is_pure_operator_expr(expr) {
+            return;
+        }
+        super::primary::span_text::span_text(span).or_else(|| describe_useless(expr))
     } else {
-        desc
+        describe_useless(expr)
+    };
+    let Some(desc) = desc else {
+        return;
     };
     emit_at(desc, nil_hint, line, Some(span.from));
 }

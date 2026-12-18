@@ -349,7 +349,7 @@ impl Interpreter {
 
 /// True if `value` is a `Format` instance.
 pub(super) fn is_format_instance(value: &Value) -> bool {
-    matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.resolve() == "Format")
+    matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.as_str() == "Format")
 }
 
 /// Throw `X::Str::Sprintf::Directives::Count` for an arity mismatch during `.fmt`.

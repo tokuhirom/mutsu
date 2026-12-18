@@ -83,7 +83,7 @@ impl Interpreter {
                     class_name,
                     attributes,
                     ..
-                } if crate::runtime::utils::is_buf_or_blob_class(&class_name.resolve()) => {
+                } if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) => {
                     with_buf_bytes(&attributes, |bytes| {
                         String::from_utf8_lossy(bytes).to_string()
                     })
@@ -134,7 +134,7 @@ impl Interpreter {
                     class_name,
                     attributes,
                     ..
-                } if class_name.resolve() == "IO::Path"
+                } if class_name.as_str() == "IO::Path"
                     || class_name.as_str().starts_with("IO::Path::") =>
                 {
                     let attributes = attributes.as_map();

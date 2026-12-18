@@ -34,14 +34,14 @@ impl Interpreter {
         let package = self.current_package();
         let snapshot = self.snapshot_routine_registry();
         let before: Vec<std::sync::Arc<crate::ast::FunctionDef>> = if multi {
-            self.operator_family_defs(&package, &name.resolve())
+            self.operator_family_defs(&package, name.as_str())
         } else {
             Vec::new()
         };
         let registered = self.exec_register_sub_op_in_registry(code, plan_idx, compiled_fns);
         let def = registered.map(|()| {
             if multi {
-                self.operator_family_defs(&package, &name.resolve())
+                self.operator_family_defs(&package, name.as_str())
                     .into_iter()
                     .find(|def| !before.iter().any(|b| std::sync::Arc::ptr_eq(b, def)))
             } else {

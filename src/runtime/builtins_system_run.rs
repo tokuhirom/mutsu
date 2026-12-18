@@ -60,7 +60,7 @@ impl Interpreter {
                     class_name,
                     attributes,
                     ..
-                } if idx == 0 && class_name.resolve() == "IO::Path" => {
+                } if idx == 0 && class_name.as_str() == "IO::Path" => {
                     first_arg_io_path = true;
                     if let Some(path) = attributes.as_map().get("path").map(Value::to_string_value)
                     {

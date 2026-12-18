@@ -22,10 +22,10 @@ impl Interpreter {
             _ if value.is_proxy_value() => true,
             ValueView::Mixin(..) => self.types.mixin_composes_method(value, "STORE"),
             ValueView::Instance { class_name, .. } => {
-                self.has_user_method_including_role(&class_name.resolve(), "STORE")
+                self.has_user_method_including_role(class_name.as_str(), "STORE")
             }
             ValueView::Package(name) => {
-                self.has_user_method_including_role(&name.resolve(), "STORE")
+                self.has_user_method_including_role(name.as_str(), "STORE")
             }
             _ => false,
         };

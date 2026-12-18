@@ -55,7 +55,7 @@ impl Interpreter {
         // Shared with the VM's native fast path
         // (`try_native_builtin_construct`).
         let mut attrs = AttrMap::new();
-        Self::seed_supplier_state(&mut attrs, class_name.resolve() == "Supplier::Preserving");
+        Self::seed_supplier_state(&mut attrs, class_name.as_str() == "Supplier::Preserving");
         Ok(Value::make_instance(*class_name, attrs))
     }
 
@@ -177,7 +177,7 @@ impl Interpreter {
             let mut attrs = HashMap::new();
             let lock_id = super::native_methods::next_lock_id() as i64;
             attrs.insert("lock-id".to_string(), Value::int(lock_id));
-            if class_name.resolve() == "Lock::Async" {
+            if class_name.as_str() == "Lock::Async" {
                 attrs.insert("async".to_string(), Value::TRUE);
             }
             Ok(Value::make_instance(*class_name, attrs))

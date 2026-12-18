@@ -16,7 +16,7 @@ impl Interpreter {
     pub(super) fn instance_has_user_at_pos(&mut self, target: &Value) -> bool {
         match target.view() {
             ValueView::Instance { class_name, .. } => {
-                self.has_user_method(&class_name.resolve(), "AT-POS")
+                self.has_user_method(class_name.as_str(), "AT-POS")
             }
             _ => false,
         }

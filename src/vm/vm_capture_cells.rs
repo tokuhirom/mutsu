@@ -17,7 +17,7 @@ impl Interpreter {
         captures: &std::collections::HashMap<usize, std::cell::RefCell<Vec<Env>>>,
     ) -> bool {
         let registry = self.types.registry();
-        let names = registry.owner_method_names(&owner.resolve());
+        let names = registry.owner_method_names(owner.as_str());
         let takes_capture = |def: &crate::runtime::MethodDef| {
             def.compiled_code
                 .as_ref()

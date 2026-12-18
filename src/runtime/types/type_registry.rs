@@ -120,7 +120,7 @@ impl Interpreter {
             // distribution.
             ValueView::Nil => Value::version(Vec::new(), false, false),
             ValueView::Package(name)
-                if matches!(name.resolve().as_str(), "Any" | "Mu" | "Nil" | "Version") =>
+                if matches!(name.as_str(), "Any" | "Mu" | "Nil" | "Version") =>
             {
                 Value::version(Vec::new(), false, false)
             }

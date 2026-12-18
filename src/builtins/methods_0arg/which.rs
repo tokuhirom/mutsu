@@ -129,7 +129,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
         ValueView::CustomType(c) => {
             format!(
                 "{}|U{}",
-                crate::value::user_facing_type_name(&c.name.resolve()),
+                crate::value::user_facing_type_name(c.name.as_str()),
                 crate::value::which_id::shown(c.id)
             )
         }
@@ -269,7 +269,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
             // keeps the identity unique).
             format!(
                 "{}|{}",
-                crate::value::user_facing_type_name(&class_name.resolve()),
+                crate::value::user_facing_type_name(class_name.as_str()),
                 crate::value::which_id::shown(id)
             )
         }

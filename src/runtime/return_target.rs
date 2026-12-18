@@ -77,7 +77,7 @@ impl crate::runtime::Interpreter {
             let id = if frame.callable_id != 0 {
                 Some(frame.callable_id)
             } else {
-                self.registration_clone_id(&frame.package.resolve(), &frame.name.resolve())
+                self.registration_clone_id(frame.package.as_str(), frame.name.as_str())
             };
             if id.is_some() {
                 return id;

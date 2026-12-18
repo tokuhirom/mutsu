@@ -87,7 +87,7 @@ impl<'ast> Visit<'ast> for Mentions {
                 [crate::ast::CallArg::Positional(arg)] => literal_str(arg),
                 _ => None,
             };
-            self.note_call(name.resolve().as_str(), source);
+            self.note_call(name.as_str(), source);
         }
         walk_stmt(self, stmt);
     }
@@ -139,7 +139,7 @@ impl<'ast> Visit<'ast> for Mentions {
                 [arg] => literal_str(arg),
                 _ => None,
             };
-            self.note_call(name.resolve().as_str(), source);
+            self.note_call(name.as_str(), source);
         }
         // `&::('helper')` of a literal plain name is `&helper` found at run
         // time: the same routine, as no declaration can come between.

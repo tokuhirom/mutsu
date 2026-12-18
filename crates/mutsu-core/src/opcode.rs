@@ -7135,11 +7135,11 @@ pub fn is_swallowable_class_body_stmt(stmt: &Stmt) -> bool {
     ) || matches!(
         stmt,
         Stmt::Call { name: fn_name, .. }
-            if fn_name.resolve() == "EVAL"
+            if fn_name.as_str() == "EVAL"
     ) || matches!(
         stmt,
         Stmt::Expr(Expr::Call { name: fn_name, .. })
-            if fn_name.resolve() == "EVAL"
+            if fn_name.as_str() == "EVAL"
     )
 }
 

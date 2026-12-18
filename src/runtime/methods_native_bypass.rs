@@ -135,7 +135,7 @@ impl Interpreter {
             None => how_args.insert(0, target_package()),
             Some(ValueView::Instance { class_name, .. })
                 if Self::is_metamodel_how(&class_name)
-                    || self.is_metamodel_how_class(&class_name.resolve()) =>
+                    || self.is_metamodel_how_class(class_name.as_str()) =>
             {
                 how_args[0] = target_package();
             }
@@ -230,7 +230,7 @@ impl Interpreter {
             // `vm_native_dispatch::try_native_method`.
             || (matches!(method, "gist" | "Str" | "Stringy")
                 && matches!(target.view(), ValueView::Instance { class_name, .. }
-                    if self.exception_render_needs_interpreter(target, &class_name.resolve())))
+                    if self.exception_render_needs_interpreter(target, class_name.as_str())))
             || (matches!(target.view(), ValueView::Instance { .. })
                 && (target.does_check("Real") || target.does_check("Numeric")))
             // Only `Proc::Async.Supply` needs an explicit gate: the coercion
@@ -388,7 +388,7 @@ impl Interpreter {
         }
         match inner.view() {
             ValueView::Instance { class_name, .. } => {
-                self.has_user_method(&class_name.resolve(), method)
+                self.has_user_method(class_name.as_str(), method)
             }
             _ => false,
         }

@@ -25,7 +25,7 @@ impl Interpreter {
         self.types.routines()
             .functions
             .iter_materialized()
-            .filter(|(k, _)| is_export_routine_key(&k.resolve()))
+            .filter(|(k, _)| is_export_routine_key(k.as_str()))
             .map(|(k, def)| (*k, def.clone()))
             .collect()
     }
@@ -63,7 +63,7 @@ impl Interpreter {
             .types.routines()
             .functions
             .keys_materialized()
-            .filter(|k| is_export_routine_key(&k.resolve()))
+            .filter(|k| is_export_routine_key(k.as_str()))
             .copied()
             .collect();
         if keys.is_empty() {
@@ -103,7 +103,7 @@ impl Interpreter {
     pub(super) fn remove_export_routine(&mut self) {
         self.types.routines_mut()
             .functions_mut()
-            .retain(|key, _| !is_export_routine_key(&key.resolve()));
+            .retain(|key, _| !is_export_routine_key(key.as_str()));
         // Invalidate name-keyed resolution caches.
         self.invalidate_fn_resolution();
     }

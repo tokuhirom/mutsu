@@ -301,7 +301,7 @@ impl Interpreter {
         mro.into_iter()
             .filter(|v| {
                 if let ValueView::Package(name) = v.view() {
-                    !to_hide.contains(&name.resolve())
+                    !to_hide.contains(name.as_str())
                 } else {
                     true
                 }

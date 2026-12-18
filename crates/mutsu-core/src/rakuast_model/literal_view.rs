@@ -51,7 +51,7 @@ fn view_value(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseFailure>
         // A type the parser resolved to its type object (`Any`) is the same
         // `Type::Simple` an unresolved bareword type (`Int`) renders as.
         ValueView::Package(name) => {
-            crate::rakuast::type_call::package_literal(names, &name.resolve())
+            crate::rakuast::type_call::package_literal(names, name.as_str())
         }
         // The parser folds the term `Empty` to the empty Slip it denotes;
         // raku keeps the name.

@@ -429,7 +429,7 @@ impl Interpreter {
         if !list_is_noop && let Err(e) = self.reify_map_grep_seq_args(args) {
             return Some(Err(e));
         }
-        if let Some(result) = self.try_native_attribute_trait(name_sym.resolve().as_str(), args) {
+        if let Some(result) = self.try_native_attribute_trait(name_sym.as_str(), args) {
             return Some(result);
         }
         // `sum(\SELF)` is `SELF.sum`, and `Any.sum` folds over the invocant's
@@ -464,10 +464,7 @@ impl Interpreter {
         // results are materialized once and callers need not spell the
         // constructor differently.
         if name_sym.with_str(|name| name == "Map")
-            && !self
-                .types
-                .user_declared_classes
-                .contains(&name_sym.resolve())
+            && !self.types.user_declared_classes.contains(name_sym.as_str())
         {
             return Some(self.builtin_map_coerce(args));
         }

@@ -482,7 +482,7 @@ impl Interpreter {
                     .as_str()
                     .to_string();
                 self.extract_token_regex_pattern(&qualified)
-                    .or_else(|| self.extract_token_regex_pattern(&name.resolve()))
+                    .or_else(|| self.extract_token_regex_pattern(name.as_str()))
             })
     }
 }

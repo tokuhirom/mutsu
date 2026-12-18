@@ -72,7 +72,7 @@ impl Interpreter {
             (crate::qualified::type_capture_name(&role_name_str).unwrap_or(&role_name_str) == name)
                 .then(|| name.to_string())
         } else {
-            (op.name.resolve() == self_short
+            (op.name.as_str() == self_short
                 && (role_name_str == name || role_name_str == self_short))
                 .then(|| self_short.to_string())
         };

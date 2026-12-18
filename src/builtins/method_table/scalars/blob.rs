@@ -177,12 +177,12 @@ pub(crate) fn bytes(target: &Value, _args: &[Value]) -> Option<Result<Value, Run
             attributes,
             ..
         } => {
-            let width = buf_elem_width(&class_name.resolve()) as i64;
+            let width = buf_elem_width(class_name.as_str()) as i64;
             Some(Ok(Value::int(buf_len_or_zero(&attributes) as i64 * width)))
         }
         ValueView::Package(name) => Some(Err(RuntimeError::parameter_invalid_concreteness(
             "Blob",
-            &name.resolve(),
+            name.as_str(),
             "bytes",
             "self",
             true,
@@ -223,7 +223,7 @@ pub(crate) fn of(target: &Value, _args: &[Value]) -> Option<Result<Value, Runtim
         _ => class_of(target)?,
     };
     Some(Ok(Value::package(Symbol::intern(&buf_elem_type_name(
-        &class.resolve(),
+        class.as_str(),
     )))))
 }
 
@@ -364,7 +364,7 @@ fn type_object_refusal(target: &Value, method: &str) -> Option<RuntimeError> {
     };
     Some(RuntimeError::parameter_invalid_concreteness(
         "Blob",
-        &name.resolve(),
+        name.as_str(),
         method,
         "self",
         true,
@@ -403,7 +403,7 @@ pub(crate) fn reinterpret(target: &Value, class: &str) -> Option<Result<Value, R
         return None;
     };
     // The element type is kept: `buf16.new(1).Blob` is a `Blob[uint16]`.
-    let elem = buf_elem_type_name(&class_name.resolve());
+    let elem = buf_elem_type_name(class_name.as_str());
     let class = if elem == "uint8" {
         class.to_string()
     } else {

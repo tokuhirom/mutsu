@@ -289,7 +289,7 @@ impl Interpreter {
         // derived dispatcher (#20908): the dispatchees a parse-time `BEGIN`
         // added through it join the family the scope sees.
         if plan.multi {
-            self.adopt_scope_proto_prototype(plan.site.0, &plan.name.resolve())?;
+            self.adopt_scope_proto_prototype(plan.site.0, plan.name.as_str())?;
             // A dispatchee a `BEGIN` following this candidate added ranks
             // right after it (#20934).
             let parse_stamped =
@@ -300,7 +300,7 @@ impl Interpreter {
         let routine = if frame_lexical {
             self.frame_lexical_code_object(code, plan.name)
         } else {
-            Some(self.resolve_code_var(&plan.name.resolve()))
+            Some(self.resolve_code_var(plan.name.as_str()))
         };
         if let Some(routine) = routine.filter(|routine| !routine.is_nil()) {
             self.adopt_scope_routine_prototype(plan.site.0, &routine);
@@ -326,11 +326,11 @@ impl Interpreter {
         };
         if !plan.pass.hoisted
             || plan.name_chunk.is_some()
-            || !Self::is_monkey_see_no_eval_routine(&plan.name.resolve())
+            || !Self::is_monkey_see_no_eval_routine(plan.name.as_str())
         {
             return Ok(());
         }
-        let routine = self.resolve_code_var(&plan.name.resolve());
+        let routine = self.resolve_code_var(plan.name.as_str());
         if routine.is_nil() {
             return Ok(());
         }
@@ -857,12 +857,12 @@ impl Interpreter {
                                 .code
                                 .free_var_rebinds
                                 .iter()
-                                .any(|s| s.resolve() == name)
+                                .any(|s| s.as_str() == name)
                         });
                     let cell = if rebinds && Self::binding_cell_of(&cell).is_none() {
                         let slot = free_var_decl_slots
                             .iter()
-                            .find(|(s, _)| s.resolve() == name)
+                            .find(|(s, _)| s.as_str() == name)
                             .map(|(_, slot)| *slot as usize)
                             .filter(|slot| code.locals.get(*slot).is_some_and(|n| *n == name));
                         match slot {

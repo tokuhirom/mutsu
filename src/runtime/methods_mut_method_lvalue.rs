@@ -200,7 +200,7 @@ impl Interpreter {
                 ValueView::Scalar(inner) => inner.view(),
                 _ => target.view(),
             }
-            && matches!(n.resolve().as_str(), "Any" | "Mu")
+            && matches!(n.as_str(), "Any" | "Mu")
             && let Some(idx) = method_args[0].as_int().and_then(|i| usize::try_from(i).ok())
         {
             let mut arr = Self::fresh_autoviv_container(true);
@@ -223,7 +223,7 @@ impl Interpreter {
                 _ => &target,
             };
             if matches!(inner.view(), ValueView::Hash(_) | ValueView::Nil)
-                || matches!(inner.view(), ValueView::Package(n) if matches!(n.resolve().as_str(), "Any" | "Mu"))
+                || matches!(inner.view(), ValueView::Package(n) if matches!(n.as_str(), "Any" | "Mu"))
             {
                 let old_meta = self.types.container_type_metadata(inner);
                 // Enforce the declared element type, so
@@ -490,7 +490,7 @@ impl Interpreter {
                     let cn = class_name;
                     self.types.store_qualified_attr(
                         &mut updated,
-                        &cn.resolve(),
+                        cn.as_str(),
                         qualifier,
                         &attr_name,
                         assigned_value.clone(),
@@ -572,7 +572,7 @@ impl Interpreter {
                     let cn = class_name;
                     self.types.store_qualified_attr(
                         &mut updated,
-                        &cn.resolve(),
+                        cn.as_str(),
                         qualifier,
                         actual_method,
                         assigned_value.clone(),
@@ -761,7 +761,7 @@ impl Interpreter {
             && (target.is_iteration_buffer_view()
                 || match target.view() {
                     ValueView::Instance { class_name, .. } => self
-                        .resolve_method(&class_name.resolve(), method, &method_args, &target)?
+                        .resolve_method(class_name.as_str(), method, &method_args, &target)?
                         .is_none(),
                     _ => false,
                 })
@@ -904,7 +904,7 @@ impl Interpreter {
         // "not rw" when the parent method lacks `is rw`).
         let accessor_wins = method_args.is_empty()
             && matches!(
-                self.resolve_user_method_or_accessor(&class_name.resolve(), method),
+                self.resolve_user_method_or_accessor(class_name.as_str(), method),
                 Some(UserMethodOrAccessor::Accessor)
             );
         // `$obj.name = v` on a class with `has $.d handles *` where only the
@@ -912,14 +912,14 @@ impl Interpreter {
         if method_args.is_empty()
             && !accessor_wins
             && self
-                .resolve_method(&class_name.resolve(), method, &method_args, &target)?
+                .resolve_method(class_name.as_str(), method, &method_args, &target)?
                 .is_none()
             && !self
-                .types.collect_class_attributes(&class_name.resolve())
+                .types.collect_class_attributes(class_name.as_str())
                 .iter()
                 .any(|attr| attr.name == method && attr.is_public)
             && let Some((attr_key, delegate)) =
-                self.wildcard_delegate_for_assign(&class_name.resolve(), &target, method)
+                self.wildcard_delegate_for_assign(class_name.as_str(), &target, method)
         {
             let sigil = match delegate.view() {
                 ValueView::Array(..) => "@",
@@ -954,14 +954,14 @@ impl Interpreter {
         if method_args.is_empty()
             && !accessor_wins
             && self
-                .resolve_method(&class_name.resolve(), method, &method_args, &target)?
+                .resolve_method(class_name.as_str(), method, &method_args, &target)?
                 .is_none()
             && !self
-                .types.collect_class_attributes(&class_name.resolve())
+                .types.collect_class_attributes(class_name.as_str())
                 .iter()
                 .any(|attr| attr.name == method && attr.is_public)
             && let Some(fallback) = self.resolve_method(
-                &class_name.resolve(),
+                class_name.as_str(),
                 "FALLBACK",
                 &[Value::str(method.to_string())],
                 &target,
@@ -982,7 +982,7 @@ impl Interpreter {
             return self.assign_through_rw_result(result?, value);
         }
         let method_def = if let Some(def) = (!accessor_wins)
-            .then(|| self.resolve_method(&class_name.resolve(), method, &method_args, &target))
+            .then(|| self.resolve_method(class_name.as_str(), method, &method_args, &target))
             .transpose()?
             .flatten()
         {
@@ -992,7 +992,7 @@ impl Interpreter {
             // attribute definition of the MRO: `$obj.attr = v` on an `is rw`
             // accessor paid ~15k instructions for that clone and its drop
             // (Timezones::ZoneInfo's `$tmp.year = ...`, #15079).
-            let public_attr = self.types.find_public_class_attribute(&class_name.resolve(), method);
+            let public_attr = self.types.find_public_class_attribute(class_name.as_str(), method);
             let mut found_public_rw = false;
             let mut attr_sigil = '$';
             if let Some(attr) = public_attr {
@@ -1034,7 +1034,7 @@ impl Interpreter {
                                 let type_name = match held.view() {
                                     ValueView::Package(sym) => sym.resolve(),
                                     _ => self
-                                        .types.collect_class_attributes(&class_name.resolve())
+                                        .types.collect_class_attributes(class_name.as_str())
                                         .into_iter()
                                         .find(|a| a.name == method && a.is_public)
                                         .and_then(|a| a.type_constraint)
@@ -1083,7 +1083,7 @@ impl Interpreter {
                 // `Nil` is exempt: the store below replaces it with the
                 // declaration's default or its type object.
                 let value =
-                    self.check_attr_store_type(&class_name.resolve(), method, attr_sigil, value)?;
+                    self.check_attr_store_type(class_name.as_str(), method, attr_sigil, value)?;
                 // A gather is represented by a lazy list until it reaches a
                 // strict aggregate assignment.  An `@` attribute owns a real
                 // mutable Array, so finish a finite gather here before the
@@ -1101,7 +1101,7 @@ impl Interpreter {
                 // Element-level type check for @ attributes (e.g. `has @.a of int`)
                 if attr_sigil == '@'
                     && let Some(type_constraint) =
-                        self.get_attr_type_constraint(&class_name.resolve(), method)
+                        self.get_attr_type_constraint(class_name.as_str(), method)
                     && let ValueView::Array(items, ..) = value.view()
                 {
                     for item in items.iter() {
@@ -1132,7 +1132,7 @@ impl Interpreter {
                 // Value-level type check for % hash attributes (e.g. `has Int %.h is rw`)
                 if attr_sigil == '%'
                     && let Some(type_constraint) =
-                        self.get_attr_type_constraint(&class_name.resolve(), method)
+                        self.get_attr_type_constraint(class_name.as_str(), method)
                     && !matches!(type_constraint.as_str(), "Mu" | "Any")
                 {
                     // An object hash (`%.h{Str:D}`) declares `ValueType{KeyType}`;
@@ -1186,7 +1186,7 @@ impl Interpreter {
                 if attr_sigil == '%'
                     && self.container_default(&assigned_value).is_none()
                     && let Some(def) = self
-                        .class_attribute_default_with_role_fallback(&class_name.resolve(), method)
+                        .class_attribute_default_with_role_fallback(class_name.as_str(), method)
                 {
                     assigned_value = self.tag_container_default(assigned_value, def);
                 }
@@ -1198,7 +1198,7 @@ impl Interpreter {
                 // the declared type object, else `Any` (the shared rule the
                 // `is rw` method store below applies too).
                 assigned_value = self.attr_store_nil_default(
-                    &class_name.resolve(),
+                    class_name.as_str(),
                     method,
                     attr_sigil,
                     assigned_value,
@@ -1216,7 +1216,7 @@ impl Interpreter {
                         assigned_value.view(),
                         ValueView::Hash(_) | ValueView::Array(..)
                     )
-                    && let Some(tc) = self.get_attr_type_constraint(&class_name.resolve(), method)
+                    && let Some(tc) = self.get_attr_type_constraint(class_name.as_str(), method)
                     && !matches!(tc.as_str(), "Mu" | "Any")
                 {
                     // Split an object-hash `ValueType{KeyType}` so the container
@@ -1254,7 +1254,7 @@ impl Interpreter {
                     // still plain (`has CSV::Field @.fields` is one example).
                     let existing = if !self.types.has_container_type_metadata(&existing)
                         && let Some(tc) =
-                            self.get_attr_type_constraint(&class_name.resolve(), method)
+                            self.get_attr_type_constraint(class_name.as_str(), method)
                         && !matches!(tc.as_str(), "Mu" | "Any")
                     {
                         let tagged =
@@ -1313,12 +1313,12 @@ impl Interpreter {
                 return Ok(assigned_value);
             }
             // Try native mutable method dispatch for native classes (e.g. Scheduler.uncaught_handler)
-            if self.is_native_method(&class_name.resolve(), method) {
+            if self.is_native_method(class_name.as_str(), method) {
                 let mut all_args = method_args.clone();
                 all_args.push(value.clone());
                 match self.call_native_instance_method_mut_in_place(
                     &attributes,
-                    &class_name.resolve(),
+                    class_name.as_str(),
                     method,
                     all_args,
                 ) {
@@ -1340,14 +1340,14 @@ impl Interpreter {
             }
             return Err(self.rw_method_lvalue_missing_error(
                 &target,
-                &class_name.resolve(),
+                class_name.as_str(),
                 method,
                 &method_args,
             ));
         } else {
             return Err(self.rw_method_lvalue_missing_error(
                 &target,
-                &class_name.resolve(),
+                class_name.as_str(),
                 method,
                 &method_args,
             ));
@@ -1432,7 +1432,7 @@ impl Interpreter {
         // its `$!x` tail hands back, below.
         let owner_key = match &rw_attr_target {
             Some((attr_name, '$')) if method_args.is_empty() => {
-                self.rw_method_owner_attr_key(&target, &class_name.resolve(), method, attr_name)?
+                self.rw_method_owner_attr_key(&target, class_name.as_str(), method, attr_name)?
             }
             _ => None,
         };
@@ -1480,7 +1480,7 @@ impl Interpreter {
             // reads it through a differently-sigiled alias.
             let resolved_sigil = if attr_sigil == '%'
                 || self
-                    .types.collect_class_attributes(&class_name.resolve())
+                    .types.collect_class_attributes(class_name.as_str())
                     .iter()
                     .any(|attr| attr.name == attr_name && attr.sigil == '%')
             {

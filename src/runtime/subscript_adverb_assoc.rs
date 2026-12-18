@@ -41,7 +41,7 @@ impl Interpreter {
         };
         let has_exists = match inst.view() {
             ValueView::Instance { class_name, .. } => {
-                self.has_user_method_including_role(&class_name.resolve(), "EXISTS-KEY")
+                self.has_user_method_including_role(class_name.as_str(), "EXISTS-KEY")
             }
             ValueView::Mixin(..) => self.types.mixin_composes_method(inst, "EXISTS-KEY"),
             _ => false,

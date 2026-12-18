@@ -130,7 +130,7 @@ pub(super) fn keeps_scope_routine(
             match expr {
                 Expr::CodeVar(_) if callee => {}
                 Expr::CodeVar(name) if self.named(name) => self.found = true,
-                Expr::Call { name, .. } if self.closures > 0 && self.named(&name.resolve()) => {
+                Expr::Call { name, .. } if self.closures > 0 && self.named(name.as_str()) => {
                     self.found = true;
                 }
                 // `&name(...)` outside a closure: the call's result, as

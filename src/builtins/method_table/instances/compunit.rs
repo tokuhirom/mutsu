@@ -174,7 +174,7 @@ fn handle(target: &Value, _args: &[Value]) -> Answer {
 fn stash_unit(target: &Value) -> Option<Value> {
     let unit = attr(target, "unit")??;
     match unit.view() {
-        ValueView::Instance { class_name, .. } if class_name.resolve() == "Stash" => Some(unit),
+        ValueView::Instance { class_name, .. } if class_name.as_str() == "Stash" => Some(unit),
         _ => None,
     }
 }
@@ -188,7 +188,7 @@ fn stash_unit_package_who(interp: &mut Interpreter, unit: &Value, key: &str) -> 
         .find_map(|(k, v)| (k == key).then(|| v.deref_container()));
     match entry {
         Some(package) => match package.view() {
-            ValueView::Package(name) => interp.package_stash_value(&name.resolve()),
+            ValueView::Package(name) => interp.package_stash_value(name.as_str()),
             _ => Value::NIL,
         },
         None => Value::NIL,

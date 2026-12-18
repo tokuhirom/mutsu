@@ -61,7 +61,7 @@ pub(crate) fn collect_exporthow_declares(stmts: &[Stmt]) -> Vec<(String, String)
         let Stmt::Package { name, body, .. } = stmt else {
             continue;
         };
-        if name.resolve() != "EXPORTHOW" {
+        if name.as_str() != "EXPORTHOW" {
             continue;
         }
         for member in body {
@@ -171,7 +171,7 @@ impl crate::runtime::type_state::TypeState {
                 && self
                     .class_mro(&name)
                     .iter()
-                    .any(|class| is_role_how(&class.resolve())))
+                    .any(|class| is_role_how(class.as_str())))
     }
 }
 

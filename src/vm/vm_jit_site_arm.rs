@@ -198,7 +198,7 @@ impl Interpreter {
             && !crate::runtime::runtime_var_meta::atomic_var_seen_anywhere()
             && !self.lexicals.atomic_var_seen()
             && !self.threads.shared_vars_dirty_any()
-            && !self.dispatch.any_routine_wrapped()
+            && !self.dispatch.any_routine_rewrapped()
             && self.dispatch.lexical_operator_scopes.is_empty()
     }
 

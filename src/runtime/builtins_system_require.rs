@@ -408,7 +408,7 @@ impl Interpreter {
             .functions
             .keys_materialized()
             .filter(|k| {
-                is_toplevel_global_routine_key(&k.resolve())
+                is_toplevel_global_routine_key(k.as_str())
                     // A nested module must continue to see the package-less
                     // aliases installed by a dependency that is already
                     // loaded. They are module-owned registrations, not the
@@ -555,7 +555,7 @@ impl Interpreter {
                 .types.routines()
                 .functions
                 .keys_materialized()
-                .any(|k| k.resolve().starts_with(&candidate_prefix))
+                .any(|k| k.as_str().starts_with(&candidate_prefix))
             {
                 // The listed name denotes the whole family: bind a dispatcher
                 // over its candidates, not the (absent) single routine.
@@ -563,7 +563,7 @@ impl Interpreter {
                     .types.routines()
                     .functions
                     .iter_materialized()
-                    .filter(|(k, _)| k.resolve().starts_with(&candidate_prefix))
+                    .filter(|(k, _)| k.as_str().starts_with(&candidate_prefix))
                     .map(|(_, def)| def.clone())
                     .collect();
                 let value = if candidates.is_empty() {

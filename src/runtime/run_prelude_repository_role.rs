@@ -104,6 +104,10 @@ pub(super) fn inject_repository_role_prelude(source: &CodeText<'_>, stmts: &mut 
     static REPOSITORY_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
     static LOCALLY_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
     static INSTALLABLE_ROLE_STMTS: OnceLock<Vec<Stmt>> = OnceLock::new();
+    // Every spelling below names a `CompUnit::Repository` role.
+    if !source.contains("CompUnit::Repository") {
+        return;
+    }
     let wants = |role: &str| {
         source.contains_name(&format!("does {role}"))
             && !source.contains_name(&format!("role {role}"))

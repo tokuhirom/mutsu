@@ -56,7 +56,7 @@ impl Interpreter {
     pub(crate) fn role_type_object_display_name(&self, value: &Value) -> String {
         match value.view() {
             ValueView::Package(name) => {
-                crate::value::user_facing_type_name(&name.resolve()).into_owned()
+                crate::value::user_facing_type_name(name.as_str()).into_owned()
             }
             ValueView::Instance {
                 class_name,
@@ -112,7 +112,7 @@ impl crate::runtime::type_state::TypeState {
     /// `R\0<id>`. Every other value passes through untouched.
     pub(crate) fn normalize_role_type_object(&self, value: &Value) -> Value {
         if let ValueView::Package(name) = value.view()
-            && let Some((group, _)) = self.role_candidate_group(&name.resolve())
+            && let Some((group, _)) = self.role_candidate_group(name.as_str())
         {
             return Value::package(Symbol::intern(&group));
         }
@@ -125,7 +125,7 @@ impl crate::runtime::type_state::TypeState {
     /// evaluates to, and the candidate objects `.^candidates` returns.
     pub(crate) fn is_individual_role_type_object(&self, value: &Value) -> bool {
         match value.view() {
-            ValueView::Package(name) => self.role_candidate_group(&name.resolve()).is_some(),
+            ValueView::Package(name) => self.role_candidate_group(name.as_str()).is_some(),
             ValueView::Instance { attributes, .. } => {
                 let attrs = attributes.as_map();
                 attrs.contains_key("__mutsu_role_candidate_idx")

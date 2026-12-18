@@ -398,7 +398,7 @@ impl Interpreter {
             // A user subclass of Array/Hash (`class A is Array {}`) defaults
             // its missing elements to `Any` like its base container does
             // (S12-introspection/WHAT.t: `A.new[0].WHAT === Any`).
-            if self.class_inherits_array_or_hash(&class_name.resolve()) {
+            if self.class_inherits_array_or_hash(class_name.as_str()) {
                 Value::package(crate::symbol::wk::any())
             } else {
                 Value::NIL

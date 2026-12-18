@@ -52,7 +52,7 @@ impl super::Interpreter {
             && matches!(method, "gist" | "Stringy")
             && let ValueView::Instance { class_name, .. } = target.view()
             && !crate::sym_in!(class_name, "Date" | "DateTime")
-            && self.has_user_method(&class_name.resolve(), "Str")
+            && self.has_user_method(class_name.as_str(), "Str")
         {
             return Some(self.try_compiled_method_or_interpret(target.clone(), "Str", Vec::new()));
         }
@@ -79,9 +79,9 @@ impl super::Interpreter {
         self.temporal_instance_owners(target)?;
         if let ValueView::Instance { class_name, .. } = target.view()
             && !crate::sym_in!(class_name, "Date" | "DateTime")
-            && self.has_user_method(&class_name.resolve(), method)
+            && self.has_user_method(class_name.as_str(), method)
         {
-            match self.user_method_applies(&class_name.resolve(), method, target, args) {
+            match self.user_method_applies(class_name.as_str(), method, target, args) {
                 Ok(true) => return None,
                 Ok(false) => {}
                 Err(e) => return Some(Err(e)),

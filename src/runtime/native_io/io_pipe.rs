@@ -88,7 +88,7 @@ impl Interpreter {
                                     attributes,
                                     ..
                                 } if crate::runtime::utils::is_buf_or_blob_class(
-                                    &class_name.resolve(),
+                                    class_name.as_str(),
                                 ) =>
                                 {
                                     // Buf element storage first, then a `data`

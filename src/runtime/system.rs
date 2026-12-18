@@ -396,14 +396,21 @@ impl Interpreter {
         // Make module search paths visible to the parser so that `use Foo`
         // inside the EVAL'd code can resolve and register Foo's exported sub
         // names (needed for parenless calls like `use Foo; bar`).
-        self.set_parser_lib_paths_for_parse();
+        // A source that spells no compile-time code loads no module while it
+        // parses, so it never reads the search paths (#22586).
+        let may_read_compunit = crate::unit_source_text::source_may_read_compunit(src);
+        if may_read_compunit {
+            self.set_parser_lib_paths_for_parse();
+        }
         crate::parser::set_parser_program_path(self.io.program_path.clone());
         // An EVAL'd `use` loads as the EVAL's parse reaches it (ADR-17558).
         // While the parse runs, a `BEGIN` it runs reads the EVAL unit's
         // pending `$*CU` (#20242). The EVAL's own parse retains its source
         // syntax for `$*CU` (ADR-17558 §7.24): a re-parse of the source would
         // not know the caller's operators and routines.
-        let unit_parse = crate::unit_source_text::UnitParseGuard::enter(true);
+        // A unit whose source spells no compile-time code cannot read its
+        // `$*CU` while it compiles: it skips the retention.
+        let unit_parse = crate::unit_source_text::UnitParseGuard::enter(may_read_compunit);
         let (parse_result, already_run_begins) = self.parse_with_loader(|| {
             crate::parse_dispatch::parse_retaining_unit_syntax(src, || {
                 crate::parser::parse_program_with_operators_and_user_subs(
@@ -654,7 +661,7 @@ impl Interpreter {
         let eval_pre_lexicals: Option<HashSet<crate::symbol::Symbol>> =
             (!pure || cfg!(debug_assertions)).then(|| {
                 self.env
-                    .visible_keys_where(|s| {
+                    .visible_user_keys_where(|s| {
                         crate::env::is_plain_user_lexical(s) && !s.starts_with('&')
                     })
                     .iter()

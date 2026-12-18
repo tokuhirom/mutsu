@@ -462,7 +462,7 @@ impl Interpreter {
                     // lookup (#10344).
                     if let Some(owner) = self.attribute_accessor_owner(qualifier, actual_method)
                         && let Some(chain) =
-                            self.types.get_method_wrap_chain(owner.resolve().as_str(), actual_method, 0)
+                            self.types.get_method_wrap_chain(owner.as_str(), actual_method, 0)
                     {
                         return Some(self.dispatch_wrapped_attribute_accessor(
                             target.clone(),
@@ -753,7 +753,7 @@ impl Interpreter {
             // above which already avoids the same double-resolve).
             let run = self.run_resolved_method_compiled_or_treewalk(
                 qualifier,
-                &owner.resolve(),
+                owner.as_str(),
                 actual_method,
                 method_def,
                 attrs_map,

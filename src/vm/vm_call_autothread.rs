@@ -448,7 +448,7 @@ impl Interpreter {
             match class_name_sym {
                 Some(name) => {
                     let resolved_args: Vec<Value> = args.iter().map(unwrap_junction_deep).collect();
-                    match self.resolve_method_with_owner(&name.resolve(), method, &resolved_args)? {
+                    match self.resolve_method_with_owner(name.as_str(), method, &resolved_args)? {
                         Some((_, def)) => self.autothread_indices_for_params(
                             args,
                             &junction_indices,
@@ -459,7 +459,7 @@ impl Interpreter {
                         // like any such method; the default constructor does
                         // not (the junction is a stored value).
                         std::option::Option::None
-                            if method == "new" && native_new_threads_junctions(&name.resolve()) =>
+                            if method == "new" && native_new_threads_junctions(name.as_str()) =>
                         {
                             junction_indices
                         }
@@ -491,7 +491,7 @@ impl Interpreter {
                 match target.view() {
                     ValueView::Instance { class_name, .. } | ValueView::Package(class_name)
                         if let Some(pds) =
-                            self.proto_method_with_body_params(&class_name.resolve(), method) =>
+                            self.proto_method_with_body_params(class_name.as_str(), method) =>
                     {
                         // A `proto method` with a body binds its own signature
                         // first: a `|capture` proto takes the junction whole,
@@ -516,7 +516,7 @@ impl Interpreter {
                             .map(|(owner, def)| (owner, (*def).clone()))
                         } else {
                             self.resolve_method_with_owner(
-                                &class_name.resolve(),
+                                class_name.as_str(),
                                 method,
                                 &resolved_args,
                             )?
@@ -527,7 +527,7 @@ impl Interpreter {
                         let wrapper = match &resolved {
                             Some((owner, def)) if !method.starts_with('!') => self
                                 .method_call_outermost_wrapper(
-                                    &class_name.resolve(),
+                                    class_name.as_str(),
                                     method,
                                     owner.as_str(),
                                     def,
@@ -559,7 +559,7 @@ impl Interpreter {
                                 );
                                 if def.is_multi {
                                     self.retain_indices_no_candidate_takes_whole(
-                                        &class_name.resolve(),
+                                        class_name.as_str(),
                                         method,
                                         args,
                                         &mut indices,
@@ -827,7 +827,7 @@ impl Interpreter {
                 id: vid,
                 ..
             } = v.view()
-                && cn.resolve() == class_name
+                && cn.as_str() == class_name
                 && vid == id
             {
                 return Some(v.clone());

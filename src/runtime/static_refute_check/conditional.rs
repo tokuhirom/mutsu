@@ -78,7 +78,7 @@ fn declared_in(stmts: &[Stmt], name: &str, declared: &[ParamDef]) -> bool {
     let wanted = params_hash(declared);
     crate::ast::scope_members(stmts).any(|stmt| {
         matches!(stmt, Stmt::SubDecl { name: decl, param_defs, .. }
-            if decl.resolve() == name && params_hash(param_defs) == wanted)
+            if decl.as_str() == name && params_hash(param_defs) == wanted)
     })
 }
 

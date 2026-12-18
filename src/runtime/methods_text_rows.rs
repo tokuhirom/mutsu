@@ -69,7 +69,7 @@ impl Interpreter {
         // IO handle objects have their own `.IO` (returning the path of
         // the open file); never coerce them via stringification.
         if matches!(target.view(), ValueView::Instance { class_name, .. }
-            if matches!(class_name.resolve().as_str(),
+            if matches!(class_name.as_str(),
                 "IO::Handle" | "IO::Pipe" | "IO::CatHandle"))
         {
             return None;

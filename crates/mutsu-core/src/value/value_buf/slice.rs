@@ -21,7 +21,7 @@ pub fn buf_slice(
     let (bytes, width, kind) = {
         let map = attrs.as_map();
         let node = node_in(&map)?;
-        if elem_type(&class_name.resolve()) != (node.width, node.kind) {
+        if elem_type(class_name.as_str()) != (node.width, node.kind) {
             return None;
         }
         let w = node.width as usize;

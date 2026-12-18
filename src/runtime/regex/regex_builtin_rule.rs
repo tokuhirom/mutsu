@@ -95,7 +95,7 @@ impl Interpreter {
         else {
             return None;
         };
-        if !self.class_is_grammar(&class_name.resolve()) {
+        if !self.class_is_grammar(class_name.as_str()) {
             return None;
         }
         let (orig, pos) = {

@@ -37,7 +37,7 @@ pub fn buf_hyper_operand(v: &Value) -> Option<(Symbol, Vec<Value>)> {
     else {
         return None;
     };
-    if !crate::value::buf_class_names::is_buf_or_blob_class(&class_name.resolve()) {
+    if !crate::value::buf_class_names::is_buf_or_blob_class(class_name.as_str()) {
         return None;
     }
     Some((class_name, super::buf_elems_or_empty(&attributes)))

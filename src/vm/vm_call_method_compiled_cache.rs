@@ -476,7 +476,7 @@ impl Interpreter {
                         _ => {
                             let name = crate::runtime::utils::value_type_name(a);
                             self.shadow_check_owner("multi_arg_type_keys", a, name);
-                            scalar.unwrap_or_else(|| crate::symbol::Symbol::intern(name))
+                            scalar.unwrap_or_else(|| crate::symbol::Symbol::intern_static(name))
                         }
                     }
                 }

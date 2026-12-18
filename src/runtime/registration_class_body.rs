@@ -361,7 +361,7 @@ impl Interpreter {
                         };
                         register(
                             self,
-                            &plan.name.resolve(),
+                            plan.name.as_str(),
                             &plan.params,
                             &plan.param_defs,
                             body,
@@ -372,12 +372,12 @@ impl Interpreter {
                         // stays reachable after the body's scope (#21471).
                         self.note_token_lexical_types(&plan.raw_body);
                         if plan.is_our {
-                            self.note_our_token(&plan.name.resolve());
+                            self.note_our_token(plan.name.as_str());
                         }
                         // `my token ALPHA is export(:UC)` in a grammar body
                         // exports like a top-level one (#21393, US-ASCII).
                         if plan.is_export {
-                            self.export_token_decl(&plan.name.resolve(), &plan.export_tags, plan.is_my);
+                            self.export_token_decl(plan.name.as_str(), &plan.export_tags, plan.is_my);
                         }
                     }
                     crate::opcode::ClassBodyOp::ClassSub {

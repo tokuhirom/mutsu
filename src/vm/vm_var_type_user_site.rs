@@ -105,11 +105,15 @@ impl Interpreter {
     // Cost: one env probe, two for an unqualified name.
     pub(super) fn decl_type_name_rebound_in_env(&self, sym: Symbol) -> bool {
         if !crate::qualified::is_qualified(sym)
-            && self.bound_lexical_type_storage(sym.as_str()).is_some()
+            && self.bound_lexical_type_storage_sym(sym).is_some()
         {
             return true;
         }
+        // A clear foreign-binding latch proves every env lookup of `sym`
+        // answers nothing or its own type object (ADR-19638), which is not
+        // a rebind.
         crate::symbol::maybe_env_key(sym)
+            && crate::symbol::may_bind_foreign(sym)
             && matches!(
                 self.env().get_sym(sym).map(Value::view),
                 Some(ValueView::Package(bound)) if bound != sym

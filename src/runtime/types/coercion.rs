@@ -268,7 +268,7 @@ impl Interpreter {
             return Ok(value);
         }
         if let ValueView::Instance { class_name, .. } = value.view()
-            && let Some(method) = self.user_coercion_method(&class_name.resolve(), base_target)
+            && let Some(method) = self.user_coercion_method(class_name.as_str(), base_target)
         {
             let coerced = self.call_coercion_method(value.clone(), &method)?;
             if self.type_matches_value(base_target, &coerced) {
@@ -301,7 +301,7 @@ impl Interpreter {
         // type object falls through to the ordinary coercion below (`Str(Int)`
         // stays ""), which is what rakudo does.
         if let ValueView::Package(class_name) = value.view()
-            && let Some(method) = self.user_coercion_method(&class_name.resolve(), base_target)
+            && let Some(method) = self.user_coercion_method(class_name.as_str(), base_target)
         {
             let coerced = self.call_coercion_method(value.clone(), &method)?;
             if self.type_matches_value(base_target, &coerced) {
@@ -333,7 +333,7 @@ impl Interpreter {
             ..
         } = value.view()
             && self
-                .types.class_mro(&class_name.resolve())
+                .types.class_mro(class_name.as_str())
                 .iter()
                 .any(|c| *c == crate::sym!("Str"))
             && let Some(inner) = attributes.as_map().get("value").cloned()
@@ -631,7 +631,7 @@ impl Interpreter {
         // stores a native `str`), so the container holds a plain Str.
         if constraint == "str"
             && let ValueView::Instance { class_name, .. } = value.view()
-            && matches!(class_name.resolve().as_str(), "ObjAt" | "ValueObjAt")
+            && matches!(class_name.as_str(), "ObjAt" | "ValueObjAt")
         {
             return Ok(Value::str(value.to_string_value()));
         }
@@ -684,7 +684,7 @@ fn coerce_method_absent(err: &RuntimeError) -> bool {
         // A binding failure is the COERCE call's own signature rejecting the
         // value (a submethod `COERCE(Numeric:D $v)` given an Array): no
         // acceptable candidate, not an exception the body threw.
-        return class_name.resolve() == "X::TypeCheck::Binding::Parameter";
+        return class_name.as_str() == "X::TypeCheck::Binding::Parameter";
     }
     false
 }

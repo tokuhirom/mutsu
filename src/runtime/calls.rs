@@ -22,7 +22,7 @@ impl Interpreter {
             let pkg = def.package.resolve();
             super::deprecation::record_deprecation(
                 kind,
-                &def.name.resolve(),
+                def.name.as_str(),
                 &pkg,
                 msg,
                 &file,
@@ -238,7 +238,7 @@ pub(crate) fn enhance_binding_error(
         || err.exception.as_ref().is_some_and(|ex| {
             matches!(ex.as_ref().view(),
                 ValueView::Instance { class_name, .. }
-                    if class_name.resolve() == "X::Parameter::RW")
+                    if class_name.as_str() == "X::Parameter::RW")
         })
     {
         return err;
@@ -257,7 +257,7 @@ pub(crate) fn enhance_binding_error(
         else {
             return None;
         };
-        if class_name.resolve() != "X::Parameter::InvalidConcreteness" {
+        if class_name.as_str() != "X::Parameter::InvalidConcreteness" {
             return None;
         }
         let attrs = attributes.as_map();
@@ -395,7 +395,7 @@ pub(crate) fn enhance_binding_error(
         .any(|pd| pd.sub_signature.is_some() || pd.outer_sub_signature.is_some());
     let is_binding_param_exception = err.exception.as_ref().is_some_and(|ex| {
         if let ValueView::Instance { class_name, .. } = ex.as_ref().view() {
-            class_name.resolve() == "X::TypeCheck::Binding::Parameter"
+            class_name.as_str() == "X::TypeCheck::Binding::Parameter"
         } else {
             false
         }

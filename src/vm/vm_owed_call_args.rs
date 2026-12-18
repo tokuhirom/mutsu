@@ -80,7 +80,7 @@ impl Interpreter {
         owed: u32,
         compiled_fns: &CompiledFns,
     ) -> bool {
-        if self.dispatch.any_routine_wrapped() {
+        if self.dispatch.any_routine_rewrapped() {
             return false;
         }
         let Some((cf, _, _)) =

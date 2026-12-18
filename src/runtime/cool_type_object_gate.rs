@@ -226,11 +226,11 @@ impl Interpreter {
         }
         if let ValueView::Package(name) = target.view()
             && matches!(
-                name.resolve().as_str(),
+                name.as_str(),
                 "IntStr" | "NumStr" | "RatStr" | "ComplexStr"
             )
         {
-            return Some(Err(allomorph_refusal(&name.resolve(), method)));
+            return Some(Err(allomorph_refusal(name.as_str(), method)));
         }
         let type_name = cool_type_object(target)?;
         if type_name == "Str" && STR_UNDEFINED_STRINGIFIES.contains(&method) {

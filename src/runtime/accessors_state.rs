@@ -13,13 +13,13 @@ impl Interpreter {
             // this accessor hands back an owned, caller-mutable pair.
             ValueView::Sub(data) => (data.params.to_vec(), data.param_defs.to_vec()),
             ValueView::Routine { name, .. } => {
-                if let Some(def) = self.resolve_function(&name.resolve()) {
+                if let Some(def) = self.resolve_function(name.as_str()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
-                if let Some(def) = self.resolve_proto_function(&name.resolve()) {
+                if let Some(def) = self.resolve_proto_function(name.as_str()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
-                if let Some(arity) = crate::runtime::accessors::inferred_operator_arity(&name.resolve()) {
+                if let Some(arity) = crate::runtime::accessors::inferred_operator_arity(name.as_str()) {
                     let params = (0..arity).map(|i| format!("arg{}", i)).collect();
                     return (params, Vec::new());
                 }
@@ -304,6 +304,16 @@ impl Interpreter {
     pub(crate) fn wrapped_sub_for_call(&self, name: &str) -> Option<Value> {
         if !crate::value::RoutineCell::any_wrapped() {
             return None;
+        }
+        // Only `$!do` rebinds so far (NativeCall's `is native` routines): a
+        // name none of them has carries no chain (#22598).
+        if !crate::value::RoutineCell::any_rewrapped() {
+            let short = crate::qualified::last_segment(Symbol::intern(name));
+            let wraps = self.dispatch.wraps.read();
+            if !wraps.do_bound_names.contains(&short) && !wraps.wrapped_family_names.contains(name)
+            {
+                return None;
+            }
         }
         // The registered routine `name` resolves to is the one the call
         // reaches; a lexical `&name` binding only when nothing is registered
@@ -1943,6 +1953,18 @@ impl crate::runtime::dispatch_state::DispatchState {
         // would skip the registration (a TRIR chunk inlining the routine)
         // steps aside too.
         crate::value::RoutineCell::any_wrapped() || self.any_scope_routine_prototype()
+    }
+
+    /// [`Self::any_routine_wrapped`] without the `$!do` rebinds: whether a
+    /// `.wrap` (or a scope routine's prototype) may change what some call
+    /// runs. A `$!do` rebind changes only the calls of its own routine, which
+    /// the name-keyed call caches never hold (their fill skips a routine with
+    /// a chain, and a chain edit retires them), so a fast path that runs a
+    /// cached callee or one that no user code declares asks this one (#22598).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn any_routine_rewrapped(&self) -> bool {
+        crate::value::RoutineCell::any_rewrapped() || self.any_scope_routine_prototype()
     }
 
     /// Push the callsame frame for a wrapped auto-generated attribute

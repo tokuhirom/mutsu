@@ -41,7 +41,7 @@ impl Interpreter {
         c: &CtorCall<'_>,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        crate::runtime::methods_object_native_ctors_misc::build_native_allomorph_value(&c.class_name.resolve(), &args)
+        crate::runtime::methods_object_native_ctors_misc::build_native_allomorph_value(c.class_name.as_str(), &args)
     }
 
     /// `ObjAt`, `ValueObjAt`: stores the stringified first positional as `WHICH`.

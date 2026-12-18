@@ -70,7 +70,7 @@ impl Interpreter {
         let missing = elem.is_nil()
             || matches!(elem.view(), ValueView::Package(p) if {
                 !matches!(
-                    p.resolve().split('[').next().unwrap_or(""),
+                    p.as_str().split('[').next().unwrap_or(""),
                     "List" | "Seq" | "Slip" | "Range" | "Hash" | "Map" | "Buf" | "Blob"
                 )
             });

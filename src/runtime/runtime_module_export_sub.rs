@@ -623,7 +623,7 @@ impl Interpreter {
                 class_name,
                 attributes,
                 ..
-            } if crate::value::types::is_stash_class_name(&class_name.resolve()) => {
+            } if crate::value::types::is_stash_class_name(class_name.as_str()) => {
                 let symbols = attributes.as_map().get("symbols").cloned();
                 if let Some(symbols) = symbols {
                     self.install_export_map(&symbols, inner_export_importer);
@@ -935,7 +935,7 @@ fn export_map_binds(val: &Value, name: &str) -> bool {
             class_name,
             attributes,
             ..
-        } if crate::value::types::is_stash_class_name(&class_name.resolve()) => attributes
+        } if crate::value::types::is_stash_class_name(class_name.as_str()) => attributes
             .as_map()
             .get("symbols")
             .is_some_and(|symbols| export_map_binds(symbols, name)),

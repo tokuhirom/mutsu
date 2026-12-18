@@ -126,7 +126,7 @@ fn in_routine_called_by_eval(routine_stack: &[RoutineFrame], name: &str) -> bool
             .is_some_and(|start| routine_stack.len() > *start)
     }) && routine_stack
         .last()
-        .is_some_and(|frame| !frame.is_block && frame.name.resolve() == name)
+        .is_some_and(|frame| !frame.is_block && frame.name.as_str() == name)
 }
 
 /// Push the set of registry routine keys that exist as an `EVAL` begins.
@@ -2571,7 +2571,7 @@ impl Interpreter {
         };
         register(
             self,
-            &name.resolve(),
+            name.as_str(),
             params,
             param_defs,
             captured_body.as_deref().unwrap_or(body),

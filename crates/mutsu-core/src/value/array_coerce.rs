@@ -316,7 +316,7 @@ fn coerce_to_array_inner(value: Value) -> Value {
         // materializes its symbol table as key/value pairs rather than
         // retaining the Stash as one opaque instance.
         ValueView::Instance { class_name, .. }
-            if crate::value::types::is_stash_class_name(&class_name.resolve()) =>
+            if crate::value::types::is_stash_class_name(class_name.as_str()) =>
         {
             Value::real_array(value_to_list(&value))
         }
@@ -326,7 +326,7 @@ fn coerce_to_array_inner(value: Value) -> Value {
             class_name,
             attributes,
             ..
-        } if class_name.resolve() == "WalkList" => match walk_list_candidates(&attributes) {
+        } if class_name.as_str() == "WalkList" => match walk_list_candidates(&attributes) {
             Some(cands) => Value::real_array(cands),
             None => Value::real_array(vec![value.clone()]),
         },
