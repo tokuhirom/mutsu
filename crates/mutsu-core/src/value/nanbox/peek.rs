@@ -1471,9 +1471,59 @@ const VARIANT_JUNCTION: u8 = 7;
 /// Every kind not collapsed above maps 1:1; offset past the collapsed tags.
 const VARIANT_KIND_BASE: u8 = 8;
 
+const _: () = assert!(Kind::ArrayArray as u8 == Kind::ArrayList as u8 + 1);
+const _: () = assert!(Kind::ArrayItemList as u8 == Kind::ArrayList as u8 + 2);
+const _: () = assert!(Kind::ArrayItemArray as u8 == Kind::ArrayList as u8 + 3);
+
+/// `ArrayKind` of the four contiguous plain array kinds, indexed from
+/// [`Kind::ArrayList`].
+const PLAIN_ARRAY_KINDS: [ArrayKind; 4] = [
+    ArrayKind::List,
+    ArrayKind::Array,
+    ArrayKind::ItemList,
+    ArrayKind::ItemArray,
+];
+
+/// ADR-22594 D3: the kinds most views are asked of (instances, plain arrays,
+/// strings, subs: ~85% of the `view_kind` calls in Anton's Grid-graph run)
+/// are tested with direct compare-and-branches before the general `match`.
+/// A skewed run of direct branches predicts well; the general `match` is a
+/// jump table whose single indirect branch the CPU mispredicts whenever the
+/// kind changes between calls. The general `match` lives in its own
+/// non-inlined function so LLVM cannot fold these tests back into its switch.
+///
 /// # Safety
 /// `bits` must be a live kind word of kind `kind`, borrowed for `'a`.
 unsafe fn view_kind<'a>(kind: Kind, bits: u64) -> ValueView<'a> {
+    // SAFETY: each branch reads the payload type its kind was packed with,
+    // the same mapping as `view_kind_general`'s arms.
+    unsafe {
+        if kind == Kind::Instance {
+            let attrs = peek_gc::<InstanceAttrs>(bits);
+            return ValueView::Instance {
+                class_name: attrs.class_name(),
+                attributes: gc_guard(bits),
+                id: attrs.id,
+            };
+        }
+        let array_index = (kind as u8).wrapping_sub(Kind::ArrayList as u8);
+        if array_index < 4 {
+            return ValueView::Array(gc_guard(bits), PLAIN_ARRAY_KINDS[array_index as usize]);
+        }
+        if kind == Kind::Str {
+            return ValueView::Str(arc_guard(bits));
+        }
+        if kind == Kind::Sub {
+            return ValueView::Sub(gc_guard(bits));
+        }
+        view_kind_general(kind, bits)
+    }
+}
+
+/// # Safety
+/// `bits` must be a live kind word of kind `kind`, borrowed for `'a`.
+#[inline(never)]
+unsafe fn view_kind_general<'a>(kind: Kind, bits: u64) -> ValueView<'a> {
     // SAFETY (all arms): kind-checked payload types, same mapping as
     // `payload_op` / `decode_kind`.
     unsafe {
