@@ -14,11 +14,11 @@
       "cmp": "no_baseline",
       "path": "t/01-basic.t",
       "raku": {
-        "first_failure": "touch: cannot touch '/tmp/9991347304357421.txt': Read-only file system",
+        "first_failure": "touch: cannot touch '/tmp/4611657903281172.txt': Read-only file system",
         "nok": 3,
         "ok": 3,
         "plan": null,
-        "secs": 1.74,
+        "secs": 1.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -34,7 +34,7 @@
     "date": "2026-12-17",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "1c8e7077",
+    "mutsu_commit": "273ab79f",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
