@@ -30,7 +30,7 @@
 //! general binder untouched.
 
 pub(crate) use super::vm_method_lean_shapes::lean_attributive_named_ok;
-use super::vm_method_lean_shapes::lean_param_ok;
+use super::vm_method_lean_shapes::{lean_param_ok, lean_plain_named_ok};
 pub(super) use super::vm_method_lean_shapes::{lean_type_ok, plain_class_name};
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
@@ -143,8 +143,10 @@ pub(crate) fn lean_frame_eligible_with(
         // (`vm_method_attr_defaults`); a phase step's entry does not.
         && (shapes == LeanShapes::Method
             || interp.attr_default_classes(owner_name, receiver.as_str()) == (false, false))
-        && def.param_defs.iter().all(|pd| {
-            (lean_param_ok(pd) || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(pd)))
+        && def.param_defs.iter().enumerate().all(|(idx, pd)| {
+            (lean_param_ok(pd)
+                || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(pd))
+                || (shapes == LeanShapes::Method && lean_plain_named_ok(def, idx, pd)))
                 && pd.type_constraint.as_deref().is_none_or(|tc| {
                     // A builtin type, or a user class (not a role, subset or
                     // enum, whose checks read more than the instance's class),
@@ -209,6 +211,17 @@ impl Interpreter {
     /// to the general binder, which raises the error.
     // Cost: O(a), a = arguments.
     pub(super) fn lean_args_ok(&mut self, def: &crate::runtime::MethodDef, args: &[Value]) -> bool {
+        // A plain named parameter (`lean_plain_named_ok`) is checked as the
+        // fast binder's gate checks it: a supplied value against its
+        // precomputed plan, an omitted one by its constant default.
+        let named_ok = def.param_defs.iter().enumerate().all(|(idx, pd)| {
+            !pd.named
+                || crate::value::attr_twigil_base(&pd.name).is_some()
+                || Self::named_param_fast_eligible(pd, args, true, def.named_fast(idx))
+        });
+        if !named_ok {
+            return false;
+        }
         let mut params = def
             .param_defs
             .iter()
