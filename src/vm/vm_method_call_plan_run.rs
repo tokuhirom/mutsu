@@ -115,8 +115,7 @@ impl Interpreter {
             attrs_cell.as_ref(),
             args,
             target,
-            lean_args,
-            resume,
+            (lean_args, resume),
         );
         if pushed_dispatch {
             self.dispatch.pop_method_dispatch();
@@ -228,8 +227,7 @@ impl Interpreter {
         attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
         args: Vec<Value>,
         target: Value,
-        lean_args: Option<bool>,
-        resume: Option<super::vm_spec_run::SpecResume>,
+        (lean_args, resume): (Option<bool>, Option<super::vm_spec_run::SpecResume>),
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         let owner = plan.owner;
         let def = &*plan.def;

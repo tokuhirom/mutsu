@@ -117,8 +117,7 @@ impl Interpreter {
             Some(&attributes),
             args,
             invocant.clone(),
-            lean_args,
-            resume,
+            (lean_args, resume),
         );
         // `call_compiled_method`'s report of a binder error: inside the
         // method, as rakudo gives it.
