@@ -29,7 +29,8 @@ use super::vm_method_kernel_value::NumCmp;
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
 pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
 use super::vm_spec_body_shape::{
-    call_op, is_builtin_answer, local_index, nominal_return_spec, plain_scalar_name, stack_effect,
+    call_op, is_builtin_answer, local_index, nominal_return_spec, ops_are_leaf, plain_scalar_name,
+    stack_effect,
 };
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
@@ -522,34 +523,4 @@ impl SpecBody {
             .count() as u64
             + u64::from(self.stores)
     }
-}
-/// No op runs user code or makes a call: a pure leaf, which a call site may
-/// run off its operand stack without preparing a call
-/// (`try_method_site_ic_kernel`). Every op is listed, so an op that a later
-/// slice adds must decide here.
-// Cost: O(n), n = ops.
-fn ops_are_leaf(ops: &[SOp]) -> bool {
-    ops.iter().all(|op| match op {
-        SOp::Const(_)
-        | SOp::Nil
-        | SOp::Param(_)
-        | SOp::SelfValue
-        | SOp::Attr(_)
-        | SOp::Accessor(..)
-        | SOp::NoArrayShare
-        | SOp::AttrStore(_)
-        | SOp::LocalGet(_)
-        | SOp::LocalSet(_)
-        | SOp::Decont
-        | SOp::Arith(_)
-        | SOp::NumCmp(_)
-        | SOp::StrEq(_)
-        | SOp::Not
-        | SOp::Dup
-        | SOp::Pop
-        | SOp::JumpIfFalse(_)
-        | SOp::JumpIfTrue(_)
-        | SOp::Jump(_)
-        | SOp::Ret => true,
-    })
 }

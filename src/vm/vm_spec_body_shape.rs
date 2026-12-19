@@ -113,3 +113,37 @@ pub(super) fn call_op(
         method,
     })
 }
+
+/// No op runs user code or makes a call: a pure leaf, which a call site may
+/// run off its operand stack without preparing a call
+/// (`try_method_site_ic_kernel`). Every op is listed, so an op that a later
+/// slice adds must decide here.
+// Cost: O(n), n = ops.
+pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
+    ops.iter().all(|op| match op {
+        SOp::Const(_)
+        | SOp::Nil
+        | SOp::Param(_)
+        | SOp::SelfValue
+        | SOp::Attr(_)
+        | SOp::Accessor(..)
+        | SOp::NoArrayShare
+        | SOp::AttrStore(_)
+        | SOp::LocalGet(_)
+        | SOp::LocalSet(_)
+        | SOp::Decont
+        | SOp::Arith(_)
+        | SOp::NumCmp(_)
+        | SOp::StrEq(_)
+        | SOp::Not
+        | SOp::Dup
+        | SOp::Pop
+        | SOp::JumpIfFalse(_)
+        | SOp::JumpIfTrue(_)
+        | SOp::Jump(_)
+        | SOp::Ret
+        | SOp::PosArg
+        | SOp::Sink => true,
+        SOp::Call { .. } => false,
+    })
+}
