@@ -159,22 +159,17 @@ impl Interpreter {
     ) -> SpecResume {
         let stop_ip = ip;
         let mut items = stack.take_all();
-        let active: &[u8] = match &lr.active {
-            Some(l) => std::slice::from_ref(l),
-            None => &[],
-        };
-        let (ip, for_resume) =
-            match Self::spec_loop_resume(run.body, &run.spec.loops, &lr.counters, active, ip) {
-                Some((mut state, loop_ip, depth)) if depth <= items.len() => {
-                    if let crate::value::ForLoopResumeState::IntRange { body_stack, .. } =
-                        &mut state
-                    {
-                        *body_stack = items.split_off(depth);
-                    }
-                    (loop_ip, Some(state))
+        let (ip, for_resume) = match Self::spec_loop_resume(run.body, &run.spec.loops, lr, ip) {
+            Some((mut state, loop_ip, depth)) if depth <= items.len() => {
+                if let crate::value::ForLoopResumeState::IntRange { body_stack, .. }
+                | crate::value::ForLoopResumeState::List { body_stack, .. } = &mut state
+                {
+                    *body_stack = items.split_off(depth);
                 }
-                _ => (ip, None),
-            };
+                (loop_ip, Some(state))
+            }
+            _ => (ip, None),
+        };
         SpecResume {
             ip,
             for_resume,
@@ -389,13 +384,21 @@ impl Interpreter {
                 let v = self.spec_capture(run, idx)?;
                 stack.push(v)?;
             }
-            SOp::Index => {
+            SOp::Index | SOp::IndexKey => {
                 let [target, index] = stack.top(2)? else {
                     return None;
                 };
-                let v = self.spec_index(target, index)?;
+                let v = self.spec_index(target, index, matches!(op, SOp::Index))?;
                 stack.pop()?;
                 stack.set_top(v)?;
+            }
+            SOp::ExistsKey(negated) => {
+                let [target, index] = stack.top(2)? else {
+                    return None;
+                };
+                let exists = self.spec_exists_key(target, index)?;
+                stack.pop()?;
+                stack.set_top(Value::truth(exists != negated))?;
             }
             // Run by `run_spec_body` itself (they step its loop state).
             SOp::ForStart { .. } | SOp::ForNext { .. } => return None,

@@ -9,12 +9,24 @@ use super::*;
 impl Interpreter {
     /// `target[index]` when the frame's `Index` would take its plain-array
     /// fast path (`index_fast_path_element`): an `Int` into a plain
-    /// `List`/`Array`, with no user `postcircumfix:<[ ]>` that may answer.
-    /// `None` otherwise.
+    /// `List`/`Array`, or (`!is_positional`) a key the plain Hash holds,
+    /// with no user `postcircumfix:<[ ]>`/`<{ }>` that may answer. `None`
+    /// otherwise.
     // Cost: O(1).
-    pub(super) fn spec_index(&self, target: &Value, index: &Value) -> Option<Value> {
+    pub(super) fn spec_index(
+        &self,
+        target: &Value,
+        index: &Value,
+        is_positional: bool,
+    ) -> Option<Value> {
         if self.dispatch.skip_postcircumfix_overload {
             return None;
+        }
+        if !is_positional {
+            // `%h{$k}`: the frame's fast read (`index_fast_path_element`),
+            // which no user `postcircumfix:<{ }>` may outrank.
+            let elem = super::vm_var_index_ops::hash_fast_path_element(target, index)?;
+            return (!self.user_subscript_routine_may_answer(false)).then_some(elem);
         }
         let elem = Self::plain_positional_element(target, index)?;
         if self.user_subscript_routine_may_answer(true)
@@ -23,6 +35,34 @@ impl Interpreter {
             return None;
         }
         Some(elem)
+    }
+
+    /// `target{index}:exists` for a plain Hash (no composed role, no
+    /// shape, no key type) and a `Str` (or decimal `Int`) key, with no user
+    /// `postcircumfix:<{ }>` that may answer: the key is absent, or present
+    /// with an ordinary value (`plain_key_read`). `None` otherwise (a bound
+    /// entry cell, a proxy, any other target or key): the frame answers.
+    // Cost: O(1) expected (one hash probe).
+    pub(super) fn spec_exists_key(&self, target: &Value, index: &Value) -> Option<bool> {
+        if self.dispatch.skip_postcircumfix_overload
+            || self.user_subscript_routine_may_answer(false)
+        {
+            return None;
+        }
+        let ValueView::Hash(map) = target.view() else {
+            return None;
+        };
+        if map.composition.is_composed()
+            || map.key_type.is_some()
+            || map.has_typed_keys()
+            || crate::value::shaped_hash::shaped_hash_dims(target).is_some()
+        {
+            return None;
+        }
+        super::vm_decimal_key::with_plain_key_text(index, |key| match map.get(key) {
+            None => Some(false),
+            Some(_) => map.plain_key_read(key).map(|_| true),
+        })
     }
 
     /// The value a plain `@x` parameter (`light_aggregate_sigil`) binds for

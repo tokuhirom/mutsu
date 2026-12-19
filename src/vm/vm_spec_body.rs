@@ -47,14 +47,16 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 impl SpecBody {
     /// The compiled body of the slot-frame method `def` (declared by `owner`,
     /// compiled as `cc`) whose slot body is `body`, specialized for the
-    /// arguments `args`; `None` when an op is outside what S2 compiles.
+    /// arguments `args`; `None` when an op is outside what S2 compiles. The
+    /// loops starting at the body ops in `skip` are left to the frame;
+    /// `in_loop` is the loop being compiled when the compile fails.
     // Cost: O(n), n = body ops, once per plan.
-    pub(super) fn compile(
+    pub(super) fn compile_once(
         def: &crate::runtime::MethodDef,
-        cc: &CompiledCode,
-        body: &CompiledCode,
+        (cc, body): (&CompiledCode, &CompiledCode),
         owner: Symbol,
         args: &[Value],
+        (skip, in_loop): (&[usize], &mut Option<usize>),
     ) -> Option<Self> {
         let n = body.ops.len();
         let ret = spec_return_of(def)?;
@@ -151,12 +153,14 @@ impl SpecBody {
                     width = w;
                     s
                 }
-                // `for ^$n -> $i {`: one loop at a time, entered only here.
-                OpCode::UptoRange
+                // `for ^$n -> $i {` and `for %h.keys -> $k {`: one loop at
+                // a time, entered only here.
+                OpCode::UptoRange | OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. }
                     if open_loop.is_none()
+                        && !skip.contains(&i)
                         && loops.len() < MAX_SPEC_LOOPS
                         && declared.len() < MAX_SPEC_LOCALS
-                        && let Some((param, end)) = for_loop_shape(body, i)
+                        && let Some((param, end, keys)) = for_loop_shape(body, i)
                         && loop_param_local_ok(&plan.locals, param)
                         && !declared.contains(&param)
                         && !at_target.iter().any(|(t, _)| *t > i && *t <= end) =>
@@ -170,8 +174,10 @@ impl SpecBody {
                         depth: u8::try_from(depth.checked_sub(1)?).ok()?,
                         first: u16::try_from(ops.len() + 1).ok()?,
                         next: 0,
+                        keys,
                     });
                     open_loop = Some((l, end));
+                    *in_loop = Some(i);
                     jumps.push((ops.len(), end + 1));
                     SOp::ForStart {
                         l: u8::try_from(l).ok()?,
@@ -185,6 +191,7 @@ impl SpecBody {
                         return None;
                     }
                     lp.next = u16::try_from(ops.len()).ok()?;
+                    *in_loop = None;
                     SOp::ForNext {
                         l: u8::try_from(l).ok()?,
                         body: lp.first,
@@ -206,9 +213,9 @@ impl SpecBody {
                     _ if super::vm_method_slot_frame::slot_attr_read(cc, *idx as usize) => {
                         SOp::Attr(*idx)
                     }
-                    // `@!a`: the attribute's Array itself, as the frame
-                    // seeds it.
-                    _ if matches!(cc.local_attr_key(*idx as usize), Some((_, _, '@'))) => {
+                    // `@!a` / `%!h`: the attribute's Array or Hash itself,
+                    // as the frame seeds it.
+                    _ if matches!(cc.local_attr_key(*idx as usize), Some((_, _, '@' | '%'))) => {
                         SOp::Attr(*idx)
                     }
                     _ => return None,

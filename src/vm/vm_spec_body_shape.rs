@@ -54,7 +54,12 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Sink
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),
-        SOp::Arith(_) | SOp::NumCmp(_) | SOp::StrEq(_) | SOp::Index => (2, 1),
+        SOp::Arith(_)
+        | SOp::NumCmp(_)
+        | SOp::StrEq(_)
+        | SOp::Index
+        | SOp::IndexKey
+        | SOp::ExistsKey(_) => (2, 1),
         SOp::Call { arity, .. } | SOp::CallValue { arity, .. } | SOp::New { arity, .. } => {
             (usize::from(arity) + 1, 1)
         }
@@ -200,6 +205,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Made
         | SOp::MatchValue(_)
         | SOp::Index
+        | SOp::IndexKey
+        | SOp::ExistsKey(_)
         | SOp::TypeCheck { .. }
         | SOp::TypeMatch { .. }
         | SOp::AttrElems(_)
@@ -251,6 +258,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Made
             | SOp::MatchValue(_)
             | SOp::Index
+            | SOp::IndexKey
+            | SOp::ExistsKey(_)
             | SOp::Make { .. }
             | SOp::TypeCheck { .. }
             | SOp::TypeMatch { .. }
@@ -322,6 +331,16 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
         OpCode::Index {
             is_positional: true,
         } => SOp::Index,
+        OpCode::Index {
+            is_positional: false,
+        } => SOp::IndexKey,
+        // `{$k}:exists` / `{$k}:!exists`: no argument, no zen, no secondary
+        // adverb, an associative subscript.
+        OpCode::ExistsIndexAdv(flags)
+            if flags & !1 == crate::opcode::SubscriptKind::Associative.to_flag_bits() =>
+        {
+            SOp::ExistsKey(flags & 1 != 0)
+        }
         OpCode::CallOnCodeVar {
             name_idx,
             arity,
