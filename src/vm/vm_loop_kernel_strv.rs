@@ -48,7 +48,7 @@ impl StrvTyped {
     pub(super) fn new(carried: &[(u32, SlotKind)]) -> Self {
         let slot_lanes = carried
             .iter()
-            .filter(|c| c.1 == SlotKind::Str)
+            .filter(|c| matches!(c.1, SlotKind::Str | SlotKind::Val))
             .enumerate()
             .map(|(lane, c)| (c.0, lane as u8))
             .collect();

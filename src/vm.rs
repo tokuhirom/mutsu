@@ -539,6 +539,8 @@ mod vm_loop_kernel_types;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_typing;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_val;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_virt;
 mod vm_loop_writeback;
 mod vm_loop_writeback_quant;

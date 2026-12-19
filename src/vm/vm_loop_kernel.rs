@@ -95,7 +95,7 @@ impl Interpreter {
             return Ok(LoopOutcome::Declined);
         }
         // The site: its carried slots, decided once.
-        let (carried_slots_list, elems, obj_sites, str_appended, str_assigned) = {
+        let (carried_slots_list, elems, obj_sites, str_appended, str_assigned, val_slots) = {
             let Ok(mut sites) = code.jit.loop_kernels.sites.lock() else {
                 return Ok(LoopOutcome::Declined);
             };
@@ -103,10 +103,15 @@ impl Interpreter {
                 Some(k) => k,
                 None => {
                     let region = carried_slots(code, &shape)
-                        .filter(|(c, e, _)| c.len() <= MAX_CARRIED && e.len() <= MAX_ELEMS);
-                    let (carried, elems, obj_sites) = match region {
-                        Some((c, e, o)) => (Some(c.into()), e.into(), o.into()),
-                        None => (None, Vec::new().into(), Vec::new().into()),
+                        .filter(|(c, e, _, _)| c.len() <= MAX_CARRIED && e.len() <= MAX_ELEMS);
+                    let (carried, elems, obj_sites, vals) = match region {
+                        Some((c, e, o, v)) => (Some(c.into()), e.into(), o.into(), v.into()),
+                        None => (
+                            None,
+                            Vec::new().into(),
+                            Vec::new().into(),
+                            Vec::new().into(),
+                        ),
                     };
                     let (appended, assigned) = super::vm_loop_kernel_strv::str_roles(code, &shape);
                     sites.push(LoopSite {
@@ -117,6 +122,7 @@ impl Interpreter {
                         obj_sites,
                         str_appended: appended.into(),
                         str_assigned: assigned.into(),
+                        val_slots: vals,
                         variants: Vec::new(),
                     });
                     sites.len() - 1
@@ -136,6 +142,7 @@ impl Interpreter {
                 site.obj_sites.clone(),
                 site.str_appended.clone(),
                 site.str_assigned.clone(),
+                site.val_slots.clone(),
             )
         };
         // The carried slots' current values, each a plain Int or Num. Fixed
@@ -152,6 +159,14 @@ impl Interpreter {
             let Some(v) = self.stack.pop() else {
                 return Ok(LoopOutcome::Declined);
             };
+            // A value slot (ADR-9291 D9): its lane takes whatever it holds.
+            if val_slots.contains(&slot) && self.val_slot_ok(code, slot, &v) {
+                if strv.push_slot(v.clone()).is_none() {
+                    return Ok(LoopOutcome::Declined);
+                }
+                (carried[i], words[i]) = ((slot, SlotKind::Val), (0, 0));
+                continue;
+            }
             (carried[i], words[i]) = match v.view() {
                 ValueView::Int(x) => ((slot, SlotKind::Int), (x as u64, 0)),
                 ValueView::Num(f) => ((slot, SlotKind::Num), (f.to_bits(), 0)),
@@ -465,7 +480,7 @@ impl Interpreter {
                 0
             };
             at += super::vm_loop_kernel_compile::words(kind);
-            if kind == SlotKind::Str {
+            if matches!(kind, SlotKind::Str | SlotKind::Val) {
                 self.strv_writeback(code, slot, &mut ctx.strv, str_lane, status != 0)?;
                 str_lane += 1;
                 continue;
@@ -654,7 +669,7 @@ impl Interpreter {
                 return matches!(answer.map(|a| a.result),
                     Some(Ok(v)) if matches!(v.view(), ValueView::Int(x) if x == want));
             }
-            SlotKind::StrLen | SlotKind::Obj | SlotKind::Str => return false,
+            SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Val => return false,
         };
         self.stack.push(sample);
         let answer = self.site_lane_answer(code, ip, name_idx, 0, target);
