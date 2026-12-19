@@ -101,3 +101,41 @@ sub accessor(int $n) {
     "$w {$c.n} $t"
 }
 say accessor(1000);
+
+# `nqp::bindattr` of an `Int` / `Num` into an attribute that holds that kind
+# (the attribute's kind is the one at entry). `nqp::add_i($i, 0)` binds a
+# value: rakudo binds a native lexical itself.
+class Box { has $.a; has $.b }
+sub obj-int(int $n) {
+    my int $i = 0;
+    my $c := Box.new(a => 0, b => 1e0);
+    nqp::while(nqp::islt_i($i, $n), nqp::stmts(
+        nqp::bindattr($c, Box, '$!a', nqp::add_i($i, 0)),
+        nqp::bindattr($c, Box, '$!b', nqp::getattr($c, Box, '$!b') + 0.5e0),
+        ($i = nqp::add_i($i, 1))));
+    "$w {$c.a} {$c.b}"
+}
+say obj-int(1000);
+
+# An attribute that starts as a type object: the first iterations run on the
+# generic path, the kernel takes the rest.
+sub obj-from-any(int $n) {
+    my int $i = 0;
+    my $c := Box.new;
+    nqp::while(nqp::islt_i($i, $n), nqp::stmts(
+        nqp::bindattr($c, Box, '$!a', nqp::add_i($i, 1)),
+        ($i = nqp::add_i($i, 1))));
+    "$w {$c.a}"
+}
+say obj-from-any(1000);
+
+# A value of another kind keeps the generic path.
+sub obj-str(int $n) {
+    my int $i = 0;
+    my $c := Box.new(a => 0);
+    nqp::while(nqp::islt_i($i, $n), nqp::stmts(
+        nqp::bindattr($c, Box, '$!a', 'x'),
+        ($i = nqp::add_i($i, 1))));
+    "$w {$c.a}"
+}
+say obj-str(1000);

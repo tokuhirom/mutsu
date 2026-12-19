@@ -36,6 +36,9 @@ is $on-out.lines.join("\n"), q:to/END/.chomp, 'the expected answers (rakudo\'s)'
     outer 499500
     outer 499500
     outer 3000 5000
+    outer 999 501
+    outer 1000
+    outer x
     END
 
 # Not vacuous: the writing loops ran in kernels, and the overflow bailed.
