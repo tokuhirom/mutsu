@@ -108,6 +108,12 @@ pub(crate) fn push_eval_routine_depth(depth: usize) {
     EVAL_ROUTINE_DEPTHS.with(|stack| stack.borrow_mut().push(depth));
 }
 
+/// Whether any `EVAL` is running on this thread.
+// Cost: O(1), one thread-local read.
+pub(crate) fn eval_is_active() -> bool {
+    EVAL_ROUTINE_DEPTHS.with(|stack| !stack.borrow().is_empty())
+}
+
 /// Pop the routine-depth marker when an EVAL finishes.
 pub(crate) fn pop_eval_routine_depth() {
     EVAL_ROUTINE_DEPTHS.with(|stack| {
