@@ -26,9 +26,10 @@
 //! runs the frame (a tuple miss, not a deopt).
 
 use super::vm_method_kernel_value::NumCmp;
+pub(crate) use super::vm_spec_body_shape::SpecReturn;
 pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
 use super::vm_spec_body_shape::{
-    is_builtin_answer, local_index, nominal_return_spec, plain_scalar_name, stack_effect,
+    call_op, is_builtin_answer, local_index, nominal_return_spec, plain_scalar_name, stack_effect,
 };
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
@@ -146,19 +147,6 @@ pub(crate) struct SpecBody {
     pub(super) args_proved: AtomicBool,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
-}
-
-/// What a method's return spec (`--> T`) asks of a compiled body's result.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SpecReturn {
-    /// No return spec.
-    Plain,
-    /// `--> Nil`: the result is `Nil`, whatever the body's value.
-    Nil,
-    /// A nominal type, maybe with a smiley (`--> Node:D`): the frame's
-    /// check (`finalize_planned_return`) passes the value unchanged or
-    /// refuses it.
-    Checked,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -506,22 +494,4 @@ impl SpecBody {
             .count() as u64
             + u64::from(self.stores)
     }
-}
-
-/// The `Call` op of the method call at body op `at`: its method name as the
-/// call site keys it (`site_method_sym`, a private call's `!` included).
-// Cost: O(1).
-fn call_op(
-    body: &CompiledCode,
-    at: usize,
-    name_idx: u32,
-    modifier_idx: Option<u32>,
-    arity: u32,
-) -> Option<SOp> {
-    let method = super::vm_method_site_ic_late::site_method_sym(body, name_idx, modifier_idx)?;
-    Some(SOp::Call {
-        at: u16::try_from(at).ok()?,
-        arity: u8::try_from(arity).ok()?,
-        method,
-    })
 }
