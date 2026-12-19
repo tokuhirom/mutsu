@@ -42,7 +42,10 @@ impl TrirCompiler<'_> {
         } else {
             TrOp::JumpIfTrueI(0)
         });
-        self.compile_expr_sink(body)?;
+        self.nqp_loop_depth += 1;
+        let body = self.compile_expr_sink(body);
+        self.nqp_loop_depth -= 1;
+        body?;
         self.ops.push(TrOp::Jump(start));
         let end = self.ops.len() as u32;
         // Declining rather than asserting: this is a compile-time pass with a
@@ -65,7 +68,10 @@ impl TrirCompiler<'_> {
         body: &Expr,
     ) -> Option<()> {
         let start = self.ops.len() as u32;
-        self.compile_expr_sink(body)?;
+        self.nqp_loop_depth += 1;
+        let body = self.compile_expr_sink(body);
+        self.nqp_loop_depth -= 1;
+        body?;
         let ck = self.compile_expr(cond)?;
         self.truthy(ck)?;
         self.ops.push(if while_form {
@@ -183,6 +189,9 @@ impl TrirCompiler<'_> {
     /// The `nqp::` VALUE ops TRIR lowers to typed instructions.
     pub(super) fn compile_nqp_value_op(&mut self, name: &str, args: &[Expr]) -> Option<TrKind> {
         let op = name.strip_prefix("nqp::")?;
+        if self.leaves_hash_loop_to_kernel(op, args) {
+            return None;
+        }
         // The fused, operand-direct string/list reads: their first operand is
         // a boxed value read straight out of a slot or an outer cell, so the
         // generic form's `Value::clone` (an atomic refcount pair per

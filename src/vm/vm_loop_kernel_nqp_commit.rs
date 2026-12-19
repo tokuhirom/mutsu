@@ -128,33 +128,20 @@ impl super::vm_loop_kernel_emit::Em<'_, '_> {
     /// check, each able to bail, then every flagged write.
     // Cost: O(w) instructions, two helper calls per write.
     pub(super) fn nqp_commit(&mut self) {
-        if self.nqp_writes.is_empty() {
+        let (attrs, hashes) = (self.nqp_writes.len(), self.nqp_hash_bufs.len());
+        if attrs + hashes == 0 {
             return;
         }
         // One write: check and store in one call. More: check them all,
         // then store them all.
-        let single = self.nqp_writes.len() == 1;
+        let single = attrs + hashes == 1;
         let passes: &[bool] = if single { &[false] } else { &[true, false] };
         for &pass in passes {
-            for k in 0..self.nqp_writes.len() {
+            for k in 0..attrs {
                 let w = self.objs.writes[k];
                 let (var, flag) = self.nqp_writes[k];
-                let out = self.b.create_sized_stack_slot(StackSlotData::new(
-                    StackSlotKind::ExplicitSlot,
-                    8,
-                    3,
-                ));
-                let word = self.b.use_var(var);
-                self.b.ins().stack_store(self.ptr, word, out, 0);
-                let out_addr = self.b.ins().stack_addr(self.ptr, out, 0);
-                let (interp, _) = self.elem_ptrs();
-                let slot_v = self.b.ins().iconst(types::I32, i64::from(w.slot));
                 let a = (u64::from(w.layout) << 32 | u64::from(w.attr)) as i64;
                 let a = self.b.ins().iconst(types::I64, a);
-                // `b`: bit 0 the kind, bit 1 the flag.
-                let f = self.b.use_var(flag);
-                let f2 = self.b.ins().ishl_imm_u(f, 1);
-                let b = self.b.ins().iadd_imm_s(f2, i64::from(w.num));
                 let helper = if pass {
                     loop_obj_write_check as *const () as usize
                 } else if single {
@@ -162,24 +149,68 @@ impl super::vm_loop_kernel_emit::Em<'_, '_> {
                 } else {
                     loop_obj_write as *const () as usize
                 };
-                let fp = self.b.ins().iconst(self.ptr, helper as i64);
-                let call = self.b.ins().call_indirect(
-                    self.elem.read2,
-                    fp,
-                    &[interp, self.ctxp, slot_v, a, b, out_addr],
-                );
-                if pass || single {
-                    let status = self.b.inst_results(call)[0];
-                    let ok = self
-                        .b
-                        .ins()
-                        .icmp_imm_s(IntCC::Equal, status, i64::from(OBJ_READ_OK));
-                    self.guard(ok);
-                }
+                self.commit_call(helper, w.slot, a, (var, flag), w.num, pass || single);
+            }
+            for k in 0..hashes {
+                let (_, slot, kind) = self.t_hash.writes[k];
+                let (kvar, vvar, flag) = self.nqp_hash_bufs[k];
+                let key = self.b.use_var(kvar);
+                // `nqp_hash_write` re-checks the hash itself, so it is also
+                // the whole commit of a single write.
+                let helper = if pass {
+                    super::vm_loop_kernel_nqp_hash::nqp_hash_write_check as *const () as usize
+                } else {
+                    super::vm_loop_kernel_nqp_hash::nqp_hash_write as *const () as usize
+                };
+                let num = kind == crate::opcode::kernel_slot::SlotKind::Num;
+                self.commit_call(helper, slot, key, (vvar, flag), num, pass || single);
             }
         }
         // The next iteration starts with an empty buffer.
         self.nqp_writes_reset();
+        self.nqp_hash_reset();
+    }
+
+    /// One commit helper call for a buffered write: `a` its target operand,
+    /// the value word in `var`, `b` = the kind bit plus the flag in bit 1.
+    /// `checked` bails on a declining status.
+    // Cost: O(1) instructions.
+    fn commit_call(
+        &mut self,
+        helper: usize,
+        slot: u32,
+        a: cranelift_codegen::ir::Value,
+        (var, flag): (Variable, Variable),
+        num: bool,
+        checked: bool,
+    ) {
+        let out = self.b.create_sized_stack_slot(StackSlotData::new(
+            StackSlotKind::ExplicitSlot,
+            8,
+            3,
+        ));
+        let word = self.b.use_var(var);
+        self.b.ins().stack_store(self.ptr, word, out, 0);
+        let out_addr = self.b.ins().stack_addr(self.ptr, out, 0);
+        let (interp, _) = self.elem_ptrs();
+        let slot_v = self.b.ins().iconst(types::I32, i64::from(slot));
+        let f = self.b.use_var(flag);
+        let f2 = self.b.ins().ishl_imm_u(f, 1);
+        let b = self.b.ins().iadd_imm_s(f2, i64::from(num));
+        let fp = self.b.ins().iconst(self.ptr, helper as i64);
+        let call = self.b.ins().call_indirect(
+            self.elem.read2,
+            fp,
+            &[interp, self.ctxp, slot_v, a, b, out_addr],
+        );
+        if checked {
+            let status = self.b.inst_results(call)[0];
+            let ok = self
+                .b
+                .ins()
+                .icmp_imm_s(IntCC::Equal, status, i64::from(OBJ_READ_OK));
+            self.guard(ok);
+        }
     }
 }
 
