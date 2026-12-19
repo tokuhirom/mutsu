@@ -126,7 +126,7 @@ fn plain(h: &HashData) -> bool {
 /// the immutable binding cell of `$h := nqp::hash()`), when it is still the
 /// shape the entry admitted.
 // Cost: O(1) plus `f`; one lock for a binding cell.
-fn with_hash<R>(
+pub(super) fn with_hash<R>(
     interp: &Interpreter,
     slot: u32,
     f: impl FnOnce(&crate::gc::Gc<HashData>) -> Option<R>,

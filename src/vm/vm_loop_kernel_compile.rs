@@ -168,7 +168,9 @@ fn store_word(
 
 fn ty(k: SlotKind) -> types::Type {
     match k {
-        SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str => types::I64,
+        SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Val => {
+            types::I64
+        }
         SlotKind::Num => types::F64,
         SlotKind::Rat => types::I128,
     }

@@ -59,6 +59,12 @@ pub enum SlotKind {
     /// the run's `Str` lanes, and the exit stores the final one through the
     /// ordinary store. Never an element or declaration kind.
     Str,
+    /// A plain untyped scalar the region only stores the result of an
+    /// object-valued nqp op into (ADR-9291 D9, a *value slot*), whatever it
+    /// holds. Like `Str`, the value lives in the run's lanes and the exit
+    /// (or a bail) stores it through the ordinary store; nothing in the
+    /// region reads it. Never an element or declaration kind.
+    Val,
 }
 
 /// One op of an inlined method call or accessor read (ADR-22416 D4), over
@@ -371,6 +377,9 @@ pub struct LoopSite {
     /// (ADR-22513).
     pub str_appended: std::sync::Arc<[u32]>,
     pub str_assigned: std::sync::Arc<[u32]>,
+    /// The locals the region only stores an object-valued nqp op's result
+    /// into (ADR-9291 D9): value slots when the entry admits them.
+    pub val_slots: std::sync::Arc<[u32]>,
     /// Compiled (or declined) variants, keyed by the carried slots' kinds.
     pub variants: Vec<LoopVariant>,
 }
