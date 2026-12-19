@@ -217,7 +217,21 @@ impl super::MethodDef {
     pub(crate) fn named_fast(&self, i: usize) -> Option<&NamedFast> {
         self.syms
             .named_fast
-            .get_or_init(|| self.param_defs.iter().map(NamedFast::of_param).collect())
+            .get_or_init(|| {
+                self.param_defs
+                    .iter()
+                    .map(|pd| match crate::vm::named_alias_inner(pd) {
+                        // An alias's plan is its outer parameter's, as if it
+                        // had no inner one (`named_arg_value` reads both names).
+                        Some(_) => NamedFast::of_param(&crate::ast::ParamDef {
+                            sub_signature: None,
+                            named_alias: false,
+                            ..pd.clone()
+                        }),
+                        None => NamedFast::of_param(pd),
+                    })
+                    .collect()
+            })
             .get(i)
             .and_then(Option::as_ref)
     }
