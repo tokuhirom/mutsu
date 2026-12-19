@@ -50,7 +50,7 @@ impl super::Compiler {
         let [
             OpCode::MarkScalarBindContext,
             OpCode::MarkRebindContext,
-            OpCode::GetLocal(source),
+            read,
             OpCode::ContainerizePair,
             OpCode::WrapVarRef { name_idx, slot },
             OpCode::SetLocal(target_slot),
@@ -58,7 +58,39 @@ impl super::Compiler {
         else {
             return;
         };
-        let (source, name_idx, target_slot) = (*source, *name_idx, *target_slot);
+        let (name_idx, target_slot) = (*name_idx, *target_slot);
+        // `$t := $w` of a variable this chunk does not own (ADR-9291 D11):
+        // read by name and wrapped by name. The fused op keeps reading it by
+        // name until the routine's finalize gives the name a `GetLexFree`
+        // slot (`apply_lexsub_free_slot_plan` fills `source`). The source's
+        // own checks (its type, its readonly verdict) are the op's, at run
+        // time.
+        if let OpCode::GetGlobal(read_name) = read
+            && *read_name == name_idx
+            && *slot == u32::MAX
+        {
+            let name = self.code.const_sym(name_idx);
+            if name.with_str(|name| {
+                plain_scalar_name(name)
+                    && !self.sigilless_locals.contains(name)
+                    && !self.code.locals.iter().any(|l| l == name)
+            }) && self.fusable_target(target, target_slot)
+            {
+                self.code.ops[n - 6] = OpCode::BindLocalScalar {
+                    target: target_slot,
+                    source: u32::MAX,
+                    name_idx,
+                    lex_free: true,
+                };
+                self.code.ops.truncate(n - 5);
+                self.code.op_lines.truncate(n - 5);
+            }
+            return;
+        }
+        let OpCode::GetLocal(source) = read else {
+            return;
+        };
+        let source = *source;
         if *slot != source || source == target_slot {
             return;
         }
@@ -87,13 +119,28 @@ impl super::Compiler {
         }
         // Overwrite the first op and drop the rest (`op_lines` stays in step);
         // nothing jumps into the middle of a statement's own bind sequence.
+        debug_assert!(self.fusable_target(target, target_slot));
         self.code.ops[n - 6] = OpCode::BindLocalScalar {
             target: target_slot,
             source,
             name_idx,
+            lex_free: false,
         };
         self.code.ops.truncate(n - 5);
         self.code.op_lines.truncate(n - 5);
+    }
+
+    /// Whether `target`, compiled to `target_slot`, is a bind target the
+    /// fused ops take: a plain, untyped, non-sigilless scalar local.
+    // Cost: O(1) plus the name's length.
+    fn fusable_target(&self, target: &str, target_slot: u32) -> bool {
+        self.code.locals.get(target_slot as usize).map(String::as_str) == Some(target)
+            && plain_scalar_name(target)
+            && self
+                .local_types
+                .get(target)
+                .is_none_or(|t| matches!(t.as_str(), "Any" | "Mu"))
+            && !self.sigilless_locals.contains(target)
     }
 
     /// A bind to an aggregate variable (`$t := @a`, `$t := %h`): the general

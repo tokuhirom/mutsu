@@ -147,6 +147,12 @@ impl Walk<'_> {
                 i += 1;
                 continue;
             }
+            // A `my $x := $u` statement, run once per run with no stack
+            // effect (ADR-9291 D11).
+            if super::vm_loop_kernel_bind::decl_bind_at(self.code, i).is_some() {
+                i += super::vm_loop_kernel_bind::DECL_BIND_LEN;
+                continue;
+            }
             // A store into a value slot (ADR-9291 D9).
             if let Some(next) = self.val_step(i, &mut stack)? {
                 i = next;

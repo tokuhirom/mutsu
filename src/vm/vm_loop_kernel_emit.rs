@@ -300,6 +300,11 @@ impl Em<'_, '_> {
                 i += 1;
                 continue;
             }
+            if super::vm_loop_kernel_bind::decl_bind_at(self.code, i).is_some() {
+                self.bind_once_emit(i)?;
+                i += super::vm_loop_kernel_bind::DECL_BIND_LEN;
+                continue;
+            }
             if let Some(next) = self.val_emit(i, &mut stack)? {
                 i = next;
                 continue;
