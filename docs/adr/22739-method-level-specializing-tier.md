@@ -1,6 +1,6 @@
 # ADR-22739: Hot routine bodies compile to type-specialized native code, with guards and deoptimization
 
-- **Status**: Proposed
+- **Status**: Accepted (tokuhirom, 2026-12-19)
 - Date: 2026-12-19
 - Issue: [#22739](https://github.com/tokuhirom/mutsu/issues/22739), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's application benchmarks)
