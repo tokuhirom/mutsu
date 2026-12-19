@@ -98,7 +98,10 @@ impl Walk<'_> {
     fn readable(&self, s: u32) -> Option<SlotKind> {
         let k = *self.t.slot_kind.get(&s)?;
         // A carried object is read only by an inlined call (ADR-22416 D3).
-        if matches!(k, SlotKind::StrLen | SlotKind::Obj | SlotKind::Str)
+        if matches!(
+            k,
+            SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Val
+        )
             || (self.declared.contains(&s) && !self.live.contains(&s))
         {
             return None;
@@ -143,6 +146,11 @@ impl Walk<'_> {
             }
             if !open {
                 i += 1;
+                continue;
+            }
+            // A store into a value slot (ADR-9291 D9).
+            if let Some(next) = self.val_step(i, &mut stack)? {
+                i = next;
                 continue;
             }
             // A call on a virtual receiver (ADR-22539).

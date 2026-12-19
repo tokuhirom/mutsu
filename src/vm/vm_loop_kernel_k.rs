@@ -90,6 +90,8 @@ impl K {
             SlotKind::Obj => K::Sunk,
             // Read through its lane (`K::StrVal`), never as a machine word.
             SlotKind::Str => K::Sunk,
+            // Never read at all (ADR-9291 D9).
+            SlotKind::Val => K::Sunk,
         }
     }
 

@@ -20,7 +20,14 @@ pub(crate) fn atkey_in_hash(hash: &Value, key: &str) -> Option<Value> {
     if !map.bare_values && !map.storage_cells && map.contains_key(key) {
         hash.promote_storage_cells();
     }
-    Some(map.get(key).cloned().unwrap_or(Value::NIL))
+    Some(atkey_in_bare_map(&map, key))
+}
+
+/// `nqp::atkey` on a storage that holds bare values (a raw `VMHash`, or one
+/// whose cells were already promoted): the value, or null for a missing key.
+// Cost: O(m) expected, m = chars of the key (one probe).
+pub(crate) fn atkey_in_bare_map(map: &crate::value::HashData, key: &str) -> Value {
+    map.get(key).cloned().unwrap_or(Value::NIL)
 }
 
 /// `nqp::existskey` on `target`: `false` for anything but a `Hash` storage.

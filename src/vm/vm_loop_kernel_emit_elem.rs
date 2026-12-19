@@ -117,7 +117,12 @@ impl Em<'_, '_> {
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
         let ty = match kind {
-            SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Rat => {
+            SlotKind::Int
+            | SlotKind::StrLen
+            | SlotKind::Obj
+            | SlotKind::Str
+            | SlotKind::Val
+            | SlotKind::Rat => {
                 types::I64
             }
             SlotKind::Num => types::F64,
@@ -163,7 +168,12 @@ impl Em<'_, '_> {
         let word = self.b.ins().load(types::I64, mf, addr, 0);
         let page = self.b.ins().ushr_imm_u(word, w::PAGE_SHIFT as i64);
         match kind {
-            SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Rat => {
+            SlotKind::Int
+            | SlotKind::StrLen
+            | SlotKind::Obj
+            | SlotKind::Str
+            | SlotKind::Val
+            | SlotKind::Rat => {
                 let ok = self
                     .b
                     .ins()
@@ -209,7 +219,12 @@ impl Em<'_, '_> {
     /// position (never the case for an array read the entry resolved).
     fn elem_read_call(&mut self, slot: u32, index: ClValue, kind: SlotKind) -> ClValue {
         let f = match kind {
-            SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Rat => {
+            SlotKind::Int
+            | SlotKind::StrLen
+            | SlotKind::Obj
+            | SlotKind::Str
+            | SlotKind::Val
+            | SlotKind::Rat => {
                 kernel_elem_read_int_view as *const () as usize
             }
             SlotKind::Num => kernel_elem_read_num_view as *const () as usize,
@@ -231,7 +246,12 @@ impl Em<'_, '_> {
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
         let ty = match kind {
-            SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Rat => {
+            SlotKind::Int
+            | SlotKind::StrLen
+            | SlotKind::Obj
+            | SlotKind::Str
+            | SlotKind::Val
+            | SlotKind::Rat => {
                 types::I64
             }
             SlotKind::Num => types::F64,
@@ -284,7 +304,12 @@ impl Em<'_, '_> {
     /// `%h{key}` for the read hash in `slot`, whose values are `kind`.
     pub(super) fn hash_read(&mut self, slot: u32, key: ClValue, kind: SlotKind) -> ClValue {
         let f = match kind {
-            SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Rat => {
+            SlotKind::Int
+            | SlotKind::StrLen
+            | SlotKind::Obj
+            | SlotKind::Str
+            | SlotKind::Val
+            | SlotKind::Rat => {
                 kernel_hash_read_int as *const () as usize
             }
             SlotKind::Num => kernel_hash_read_num as *const () as usize,
@@ -302,7 +327,12 @@ impl Em<'_, '_> {
         kind: SlotKind,
     ) -> ClValue {
         let f = match kind {
-            SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Rat => {
+            SlotKind::Int
+            | SlotKind::StrLen
+            | SlotKind::Obj
+            | SlotKind::Str
+            | SlotKind::Val
+            | SlotKind::Rat => {
                 kernel_hash_read_prefixed_int as *const () as usize
             }
             SlotKind::Num => kernel_hash_read_prefixed_num as *const () as usize,
@@ -348,7 +378,12 @@ impl Em<'_, '_> {
         kind: SlotKind,
     ) -> ClValue {
         let f = match kind {
-            SlotKind::Int | SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Rat => {
+            SlotKind::Int
+            | SlotKind::StrLen
+            | SlotKind::Obj
+            | SlotKind::Str
+            | SlotKind::Val
+            | SlotKind::Rat => {
                 kernel_elem2_read_int as *const () as usize
             }
             SlotKind::Num => kernel_elem2_read_num as *const () as usize,
