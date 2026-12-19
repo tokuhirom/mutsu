@@ -21,7 +21,7 @@ use super::*;
 /// Slots past `len` hold `Nil`, which owns nothing: only the live prefix is
 /// dropped (`Drop`), not the whole array.
 pub(super) struct SpecStack {
-    len: usize,
+    pub(super) len: usize,
     items: std::mem::ManuallyDrop<[Value; MAX_SPEC_STACK]>,
 }
 
