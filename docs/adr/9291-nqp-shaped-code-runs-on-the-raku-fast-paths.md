@@ -475,6 +475,20 @@ carried hash slot:
   iteration. On a match, `existskey` answers 1 and `atkey` the buffered value. Otherwise
   they read the hash through the `vm_kernel_hash` helpers, as D7 says. A read before the
   write site needs no check, so `if !existskey(...) { bindkey(...) }` costs nothing extra.
+- **The buffer belongs to one hash, and only one name reaches it.** The buffer is per
+  carried hash slot, so a read compares keys only for the slot it reads. At entry the
+  kernel takes the identity of the storage each carried hash slot holds, and declines when
+  two carried slots (or a hash slot and any other carried slot) hold the same storage, as
+  K2 does for objects by instance id. Inside the loop, a `:=` or store into a hash slot
+  declines at typing time, and the per-op guard re-checks that the slot still holds the
+  storage seen at entry (a miss bails). So the slot a read names is the only way the
+  region reaches that hash, and comparing key ids for that slot is enough.
+- **Every other read of a written hash after its write declines.** Only `existskey` and
+  `atkey` with a constant key look in the buffer. A read the buffer cannot answer (a
+  non-constant key, `elems`, iteration, `deletekey`, passing the hash to a call, reading
+  the slot as a value) declines the region at typing time when it can come after the
+  write site in the iteration, as §A1.3 says. Before the write site, the D7 reads that
+  the kernel takes are allowed as they are.
 - **The commit is unchanged.** It re-checks the hash's guard (storage identity, a plain
   `nqp::hash()` storage with bare values, no type meta, no `is default`) and the value's
   kind, then inserts the key, as `nqp::bindkey` does on the generic path.
