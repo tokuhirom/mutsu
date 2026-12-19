@@ -120,8 +120,23 @@ Per call, the guards are the ones the plan already checks plus:
 - the profiler is not sampling and no debugger hook is armed (they attribute time and lines to
   frames).
 
-A failed guard takes the ordinary path for that call; repeated failures uninstall the inline body
-from the plan, as a bail streak does for kernels.
+A failed guard takes the ordinary path for that call.
+
+**Invalidation.** Every event that can change what a call resolves to, or what the body does,
+fails one of these guards on the next call:
+
+| event | guard that fails |
+| --- | --- |
+| a method redefined, added or removed (`augment`, `^add_method`, a role composed later) | method-table epoch |
+| `wrap` / `unwrap` of the method | method-table epoch (the wrap bump the plans already rely on) |
+| a mixin (`$o does R`, `but`) on the receiver | class identity (the receiver's class changes) |
+| a receiver of another class at the same site | class identity |
+| the profiler starts sampling, or a debugger hook is armed | the per-call check of D3 |
+
+**Give-up limit.** A site whose inline body bails or fails its class guard 8 times in a row
+(the kernels' `MAX_BAIL_STREAK`) uninstalls the inline body from its plan and keeps the ordinary
+call for the rest of the run. A successful inline run resets the streak. This keeps a
+polymorphic or always-bailing site from paying the guard and the bail on every call.
 
 ### D4. Execution: effects last, bail before any effect
 
@@ -157,13 +172,40 @@ Nothing can observe the missing frame:
 - `callframe` and `CALLER::` are refused by D1;
 - the profiler and the debugger disable inlining (D3).
 
-A debug build asserts this: under `MUTSU_INLINE=check` every inline call is also run the
-ordinary way on a clone of the receiver, and the results and the receiver's attributes must
-agree.
+A debug build checks this: under `MUTSU_INLINE=check` (debug builds only) every inline call is
+also run the ordinary way on a clone of the receiver, and the two results and the two receivers'
+attributes must agree; a difference panics with the method and site. Stage 4 runs `t/` and the
+roast whitelist in this mode once in CI.
+
+### D7. Scope split with #18267 (ADR-22636, ADR-22710)
+
+The three mechanisms cover different bodies and stack in this order at a planned site:
+
+| body | mechanism | owner |
+| --- | --- | --- |
+| D1-eligible leaf (no call, no loop, ≤ 32 ops, checks-before-effects) | inline, no frame (this ADR) | the thread that implements this ADR |
+| everything else a plan admits | direct frame (ADR-22636), then lean frame | #18267 |
+| `new` / `BUILD` / `TWEAK` construction | phase-step kernels (ADR-22710) | #18267 |
+
+- **#18267 keeps widening the direct frame**, including the setter refusals found for this ADR
+  (`SetLocal` of an attribute's bound local, `MarkArrayShareSource`, `CheckReadOnly` on the
+  parameter). Those fixes also benefit every setter-like body this ADR refuses (named
+  parameters, a body with a call). This ADR does not change direct-frame admission.
+- **This ADR adds only** the inline-eligibility classification (D1, D2), the inline body in the
+  plan (D3) and the executor (D4). It reuses ADR-22636's direct body and `frame_needs_v2`
+  classification as input and does not modify them; if it needs a new class there, it asks the
+  #18267 owner.
+- **Order of trial at a site**: the existing frameless tiers first (generated accessors and the
+  kernels already answer reads at 0.3-1.9k), then the inline body, then the direct frame, then
+  the lean frame.
+  An inline-eligible method that bails falls through to whatever #18267 gives it.
+- **Measurement**: a setter that #18267 moves onto the direct frame is the baseline this ADR's
+  §3 targets are measured against at the time of each stage.
 
 ### D6. Switch
 
-`MUTSU_INLINE=off` disables D3. It is part of `compile_inputs::environment_fingerprint` only if
+`MUTSU_INLINE=off` disables D3: every call takes the ordinary path, as before this ADR. It is
+the rollback if an inline-related bug is found in a release. It is part of `compile_inputs::environment_fingerprint` only if
 the inline body is ever stored in precompiled output; the intended design builds it at plan
 install, at run time, so it is not.
 
