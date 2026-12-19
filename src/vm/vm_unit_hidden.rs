@@ -170,15 +170,25 @@ impl crate::runtime::module_state::ModuleState {
     // Cost: O(1).
     #[inline]
     pub(crate) fn code_is_loaded_module_code(&self, code: &CompiledCode) -> bool {
+        code.source_file
+            .is_some_and(|file| self.unit_is_settled_loaded_module(file))
+    }
+
+    /// Whether `unit` is a loaded module's file while no module's code runs
+    /// in its own scope: the callee units a light call may enter from
+    /// another unit (#22850). An `EVAL` unit is not one: its routines read
+    /// the enclosing code's lexicals through the general binder's links.
+    // Cost: O(1), one read lock.
+    #[inline]
+    pub(crate) fn unit_is_settled_loaded_module(&self, unit: Symbol) -> bool {
         self.module_load_stack.is_empty()
             && self.module_scope_runs == 0
-            && code.source_file.is_some_and(|file| {
-                self.world
-                    .module_visibility
-                    .read()
-                    .loaded_unit_set
-                    .contains(&file)
-            })
+            && self
+                .world
+                .module_visibility
+                .read()
+                .loaded_unit_set
+                .contains(&unit)
     }
 }
 

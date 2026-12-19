@@ -26,3 +26,6 @@ sub imported-pos($a, $b) is export { $a + $b }
 our proto sub kind(|) {*}
 our multi sub kind(Int $) { 'Int' }
 our multi sub kind(Str $) { 'Str' }
+
+# A native integer type object is an `Int` (NativeCall's `nativecast`).
+our sub int-type(Int $t, $x) { $t.^name ~ ':' ~ $x }

@@ -705,9 +705,19 @@ impl Interpreter {
         // generation holds. Either is refused for a multi.
         let name_sym = def.name;
         let cache_sym = cache_name.unwrap_or(name_sym);
+        // A qualified name is cached only for a settled loaded module's
+        // routine called from outside any `EVAL`: under `EVAL(... .AST)` a
+        // hit read the importer's same-named constant instead of the
+        // module's own (t/modules/module-toplevel-markers-off-frame-env.t
+        // in the AST-eval run), see #22852.
         let cache_by_name = cache_name.is_some()
             && !self.has_multi_candidates_cached_sym(cache_sym)
-            && (cache_sym == name_sym || !self.def_package_has_multi_candidates(def));
+            && (cache_sym == name_sym
+                || (!crate::runtime::registration_sub::eval_is_active()
+                    && self.module.unit_is_settled_loaded_module(
+                        self.io.unit_of_source_sym(cf.source_file_sym()),
+                    )
+                    && !self.def_package_has_multi_candidates(def)));
         if cache_by_name && let Ok(unit) = self.otf_entry_unit_for(def) {
             // Keyed to the *callsite* package, not `def.package`: the cache
             // answers "what does this bare name mean here", and a module's
@@ -787,8 +797,14 @@ impl Interpreter {
         // its unit a frame of its own, marked foreign when the unit is
         // (`code_is_foreign_unit`), so a module's file-scope `my` stays off
         // the loading script's same-named lexical
-        // (`t/modules/module-file-scope-lexical.t`).
-        let light_eligible = self.is_positional_light_call_eligible(
+        // (`t/modules/module-file-scope-lexical.t`). Only a settled loaded
+        // module's unit, though: an `EVAL` unit's routines keep the general
+        // binder, which links them to the code around the `EVAL`.
+        let callee_unit = self.io.unit_of_source_sym(cf.source_file_sym());
+        let unit_admits_light = callee_unit == self.current_unit
+            || self.module.unit_is_settled_loaded_module(callee_unit);
+        let light_eligible = unit_admits_light
+            && self.is_positional_light_call_eligible(
             &cf,
             &name,
             Self::positional_light_argc(&args),
@@ -829,7 +845,8 @@ impl Interpreter {
         };
         // The named light entry, under the guards `dispatch_func_call_inner`
         // gives it; its name-keyed cache is not populated here.
-        let named_light = !light_eligible
+        let named_light = unit_admits_light
+            && !light_eligible
             && crate::vm::vm_call_eligibility::is_light_call_eligible(&cf, &name)
             && !crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param(
                 &cf,

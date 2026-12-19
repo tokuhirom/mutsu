@@ -2,7 +2,7 @@ use Test;
 use lib 't/lib';
 use CrossUnitLight;
 
-plan 17;
+plan 19;
 
 # Calls into another compilation unit (#22850), repeated so the call sites
 # settle on their cached, light dispatch.
@@ -43,3 +43,7 @@ is (^3).map({ Other::run() }).join(','), '25,35,45', 'repeated from that package
 # A failing call reports the callee's own error.
 throws-like { CrossUnitLight::bump() }, Exception, 'arity error from a qualified call';
 throws-like { CrossUnitLight::length-calc(42, @b) }, X::TypeCheck::Binding::Parameter, 'a scalar for @a';
+
+# A native integer type object binds to an `Int` parameter.
+is CrossUnitLight::int-type(uint16, 1), 'uint16:1', 'uint16 type object for Int $t';
+is CrossUnitLight::int-type(Int, 2), 'Int:2', 'Int type object for Int $t';
