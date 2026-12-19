@@ -39,12 +39,23 @@ impl Interpreter {
     /// bound through, as the general store does).
     // Cost: O(s + o), s = the chunk's `state` locals, o = its `our` locals
     // (both almost always empty).
-    fn slot_bindable_cell(&self, code: &CompiledCode, target: usize, source: usize) -> Option<Value> {
+    fn slot_bindable_cell(
+        &self,
+        code: &CompiledCode,
+        target: usize,
+        source: usize,
+    ) -> Option<Value> {
         let synced = |i: usize| code.needs_env_sync.get(i).copied().unwrap_or(true);
         if synced(target)
             || synced(source)
-            || code.state_locals.iter().any(|(s, _)| *s == target || *s == source)
-            || code.our_locals.iter().any(|(s, _)| *s == target || *s == source)
+            || code
+                .state_locals
+                .iter()
+                .any(|(s, _)| *s == target || *s == source)
+            || code
+                .our_locals
+                .iter()
+                .any(|(s, _)| *s == target || *s == source)
         {
             return None;
         }
@@ -103,7 +114,9 @@ impl Interpreter {
         self.run_general_local_bind(code, target, source, name_idx)?;
         let general = self.locals[target as usize].clone();
         let same = match (general.view(), cell.view()) {
-            (ValueView::ContainerRef(a), ValueView::ContainerRef(b)) => crate::gc::Gc::ptr_eq(&a, &b),
+            (ValueView::ContainerRef(a), ValueView::ContainerRef(b)) => {
+                crate::gc::Gc::ptr_eq(&a, &b)
+            }
             _ => false,
         };
         debug_assert!(

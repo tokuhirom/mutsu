@@ -67,7 +67,12 @@ impl super::Compiler {
                 .get(name)
                 .is_none_or(|t| matches!(t.as_str(), "Any" | "Mu"))
         };
-        if self.code.locals.get(target_slot as usize).map(String::as_str) != Some(target)
+        if self
+            .code
+            .locals
+            .get(target_slot as usize)
+            .map(String::as_str)
+            != Some(target)
             || !plain_scalar_name(target)
             || !plain_scalar_name(&source_name)
             || !untyped(self, target)
