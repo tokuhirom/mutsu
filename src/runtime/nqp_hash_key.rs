@@ -6,6 +6,23 @@
 
 use crate::value::{Value, ValueView};
 
+/// NQP's VM null (`nqp::null`, `nqp::atkey` of a missing key): the
+/// `VMNull` type object. Unlike `Nil` it survives a scalar assignment, so
+/// `my $t = nqp::atkey(%h, "x"); nqp::isnull(nqp::decont($t))` is true, as on
+/// rakudo (#22809). It is undefined, so `nqp::ifnull` and `//` take their
+/// fallback.
+// Cost: O(1).
+pub(crate) fn vm_null() -> Value {
+    Value::package(crate::sym!("VMNull"))
+}
+
+/// Whether `value` is NQP's null: [`vm_null`], or `Nil`, which the other
+/// absent answers (`getlexdyn` of a missing name, ...) still use.
+// Cost: O(1).
+pub(crate) fn is_nqp_null(value: &Value) -> bool {
+    value.is_nil() || matches!(value.view(), ValueView::Package(name) if name == crate::sym!("VMNull"))
+}
+
 /// `nqp::atkey` on `hash` when it is a `Hash` storage, else `None` (the op
 /// table dispatches `AT-KEY` then). A Raku Hash's `$!storage` holds Scalar
 /// containers in Rakudo, so a present key reads as the value's shared cell
@@ -27,7 +44,7 @@ pub(crate) fn atkey_in_hash(hash: &Value, key: &str) -> Option<Value> {
 /// whose cells were already promoted): the value, or null for a missing key.
 // Cost: O(m) expected, m = chars of the key (one probe).
 pub(crate) fn atkey_in_bare_map(map: &crate::value::HashData, key: &str) -> Value {
-    map.get(key).cloned().unwrap_or(Value::NIL)
+    map.get(key).cloned().unwrap_or_else(vm_null)
 }
 
 /// `nqp::existskey` on `target`: `false` for anything but a `Hash` storage.

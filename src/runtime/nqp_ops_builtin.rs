@@ -376,7 +376,7 @@ impl Interpreter {
             // Cost: O(1).
             "ifnull" => Ok({
                 let a = args.first().cloned().unwrap_or(Value::NIL);
-                if a.is_nil() {
+                if crate::runtime::nqp_hash_key::is_nqp_null(&a) {
                     args.get(1).cloned().unwrap_or(Value::NIL)
                 } else {
                     a
