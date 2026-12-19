@@ -1063,10 +1063,10 @@ mod declaration_plan_tests {
     }
 }
 mod adverb_interp;
-mod code_var_direct_call;
 mod amp_scope;
 mod attr_aggregate_slot;
 mod class_body_inline;
+mod code_var_direct_call;
 mod deferred_slip;
 mod expr_incdec_method;
 mod fatalize;

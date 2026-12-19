@@ -28,6 +28,11 @@ impl Compiler {
             return false;
         }
         let sym = Symbol::intern(name);
+        // A routine of an enclosing block is read through its binding
+        // (`block_lexsubs.rs`): the by-name call compiles back to `&name(...)`.
+        if self.reads_enclosing_lexsub(sym) {
+            return false;
+        }
         self.inherited_scope_routine_decls
             .iter()
             .chain(self.scope_routine_decls.iter())
