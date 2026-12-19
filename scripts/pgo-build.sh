@@ -10,7 +10,8 @@
 #  1. build an instrumented `mutsu` (-Cprofile-generate) into
 #     $CARGO_TARGET_DIR/pgo-gen, a separate target dir so the instrumented
 #     artifacts never mix with the shipped ones;
-#  2. run the TRAINING CORPUS under it (below) and merge the raw profiles with
+#  2. run the TRAINING CORPUS under it (below), then the module-workload
+#     corpus (ADR-22730 D1, step 2b), and merge the raw profiles with
 #     the llvm-profdata of the active toolchain's own LLVM (the `llvm-tools`
 #     rustup component: a profile is only readable by the LLVM that wrote it,
 #     so a system llvm-profdata is never used);
@@ -143,6 +144,34 @@ note "training done: $fails of $count files did not pass (irrelevant to the prof
 if [ "$count" -gt 0 ] && [ $((fails * 2)) -gt "$count" ]; then
     note "more than half of the training corpus failed; refusing to build with this profile"
     exit 1
+fi
+
+# 2b. The module-workload corpus (ADR-22730 D1): the test suites of the pinned
+# distributions in scripts/pgo-workloads.txt, run from each distribution's root
+# with its dependency closure on -I. The `t/` sample above weights startup,
+# parsing and compilation; these run module code long enough for steady-state
+# dispatch to count. None of them is loaded by a benchmark (the held-out check
+# in `make checks`), and the tarballs are pinned by sha256 in
+# scripts/pgo-workloads.lock.json. They are third-party code, so they run in
+# the ecosystem sweep's bwrap sandbox (no network, read-only filesystem except
+# their own tree and the profile directory); where bwrap does not work the
+# corpus is skipped with a warning (exit 3), since the build job must not run
+# unaudited code with write access to the tree it is about to ship.
+# PGO_WORKLOADS=0 skips this corpus.
+if [ "${PGO_WORKLOADS:-1}" != 0 ]; then
+    t_w=$(date +%s)
+    note "2b/3 training on the module-workload corpus with $jobs jobs"
+    set +e
+    LLVM_PROFILE_FILE="$PROF_DIR/mutsu-%4m.profraw" MUTSU_BUNDLE_DIR="$PWD/modules" \
+        python3 scripts/pgo-workloads.py run --bin "$GEN_BIN" \
+        --dir "$TARGET_DIR/pgo-workloads" --profile-dir "$PROF_DIR" --jobs "$jobs"
+    rc=$?
+    set -e
+    case $rc in
+        0) note "module workloads took $(( $(date +%s) - t_w ))s" ;;
+        3) warn "no working bwrap sandbox: PGO trained on t/ only, without the module-workload corpus" ;;
+        *) note "the module-workload corpus failed; refusing to build with this profile"; exit 1 ;;
+    esac
 fi
 "$PROFDATA" merge -o "$PROFDATA_FILE" "$PROF_DIR"/*.profraw
 rm -rf "$PROF_DIR"

@@ -1,0 +1,30 @@
+# Modules the benchmarks load, besides the `use` lines scripts/pgo-workloads.py
+# scans in benchmarks/ itself (ADR-22730 D1). Their dependency closure is kept
+# out of the PGO training corpus. One module or distribution name per line.
+
+# Anton's application benchmarks (#21074, antononcube/Raku-Application-Benchmarks:
+# scripts/mutsu-package-installation.sh and the scripts' `use` lines).
+Chemistry::Stoichiometry
+DSL::Entity::Geographics
+Data::Generators
+Data::Importers
+Data::Reshapers
+Data::Summarizers
+Graph
+Lingua::NumericWordForms
+ML::AssociationRuleLearning
+ML::Clustering
+ML::SparseMatrixRecommender
+ML::TriesWithFrequencies
+ML::TriesWithFrequencies::Native
+Math::DistanceFunctions::Native
+Math::NIntegrate
+Math::Polynomial::Chebyshev
+Math::Regressionizer
+Statistics::Distributions
+Text::CSV
+JSON::Fast
+
+# The rakupp suite (ash/rakupp tools/bench/*.raku).
+JSON::Native
+Math::NumberTheory

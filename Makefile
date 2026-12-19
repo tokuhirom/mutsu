@@ -206,6 +206,10 @@ check-bench-det:
 
 check-pgo-corpus:
 	python3 scripts/pgo-corpus.py --self-test
+	python3 scripts/pgo-workloads.py check
+	# The hot-code footprint ratchet's callgrind parser (ADR-22730 D2), self-tested
+	# against a synthetic profile with relative addresses and a call cost line.
+	python3 scripts/footprint.py --self-test
 
 # The job runner every agent session uses for long jobs and the pre-publication
 # gate (ADR-0126). Its self-test covers what a silent bug would cost most:
