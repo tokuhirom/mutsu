@@ -41,14 +41,34 @@ const MAX_NQP_LANES: usize = 8;
 /// The local that `$x := nqp::create(C)` starting at `i` binds.
 // Cost: O(1).
 pub(super) fn nqp_create_site(code: &CompiledCode, i: usize) -> Option<u32> {
-    match code.ops.get(i..i + 5)? {
+    nqp_create_site_len(code, i).map(|(slot, _)| slot)
+}
+
+/// The local that `$x := nqp::create(C)` starting at `i` binds, and the
+/// site's op count: the general store (`ContainerizePair; SetLocal`), or the
+/// value bind ADR-9291 K0 fuses it into (`BindLocalValue`, marks kept).
+// Cost: O(1).
+pub(super) fn nqp_create_site_len(code: &CompiledCode, i: usize) -> Option<(u32, usize)> {
+    let head = code.ops.get(i..i + 3)?;
+    if !matches!(
+        head,
         [
             OpCode::MarkScalarBindContext,
             OpCode::MarkRebindContext,
             OpCode::NqpCreateC(_),
-            OpCode::ContainerizePair,
-            OpCode::SetLocal(slot),
-        ] => Some(*slot),
+        ]
+    ) {
+        return None;
+    }
+    match code.ops.get(i + 3..)? {
+        [OpCode::ContainerizePair, OpCode::SetLocal(slot), ..] => Some((*slot, 5)),
+        [
+            OpCode::BindLocalValue {
+                target,
+                marks_folded: false,
+            },
+            ..,
+        ] => Some((*target, 4)),
         _ => None,
     }
 }
@@ -222,7 +242,7 @@ impl Walk<'_> {
                 .entry(slot)
                 .or_insert_with(|| vec![SlotKind::Obj; lanes]);
             self.t.virt_decls.push((i as u32, slot));
-            return Some(Some(i + 5));
+            return Some(Some(i + nqp_create_site_len(self.code, i)?.1));
         }
         match self.code.ops.get(i)? {
             // A bind's receiver; a read or `istype` starts an inlined read
@@ -316,7 +336,7 @@ impl Em<'_, '_> {
         stack: &mut Vec<(ClValue, K)>,
     ) -> Option<Option<usize>> {
         if self.objs.nqp_virts.iter().any(|v| v.mark_ip as usize == i) {
-            return Some(Some(i + 5));
+            return Some(Some(i + nqp_create_site_len(self.code, i)?.1));
         }
         match self.code.ops.get(i)? {
             OpCode::GetLocal(s)

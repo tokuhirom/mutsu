@@ -454,14 +454,14 @@ pub(super) fn carried_slots(
                 continue;
             }
             // `$x := nqp::create(C)` (ADR-9291 K3): resolved at entry.
-            if let Some(s) = super::vm_loop_kernel_nqp_virt::nqp_create_site(code, i)
-                && i + 5 <= end
+            if let Some((s, len)) = super::vm_loop_kernel_nqp_virt::nqp_create_site_len(code, i)
+                && i + len <= end
                 && !array_slot(s)
                 && !hash_slot(s)
             {
                 used.push(s);
                 obj_sites.push(i as u32);
-                k = i + 5 - start;
+                k = i + len - start;
                 continue;
             }
             // `nqp::getattr_i` / `_n` on a carried object (ADR-9291 K1).
