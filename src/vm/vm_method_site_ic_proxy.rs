@@ -55,6 +55,26 @@ pub(super) fn site_ic_receiver_class(receiver: &Value) -> Option<(Symbol, bool)>
     }
 }
 
+/// The instance an itemized or element container `receiver` holds, when a
+/// call of `method` on it runs on that instance: not `.VAR` (which asks for
+/// the container) and not a method a raw-invocant routine may bind through
+/// the container (ADR-0067).
+// Cost: O(1): a tag probe and, for an element container, one cell read.
+pub(super) fn site_ic_contained_instance(receiver: &Value, method: Symbol) -> Option<Value> {
+    let inner = match receiver.view() {
+        ValueView::Scalar(inner) => inner.clone(),
+        ValueView::ContainerRef(_) => receiver.deref_container(),
+        _ => return None,
+    };
+    if !inner.is_instance_value()
+        || super::vm_receiver_classify::reflects_container(method.as_str())
+        || crate::runtime::raw_invocant::raw_invocant_method_possible_for(method)
+    {
+        return None;
+    }
+    Some(inner)
+}
+
 impl Interpreter {
     /// `try_proxy_subclass_var_method` is about to answer a call of `method`
     /// with `arity` arguments on the `.VAR` object of a `class` Proxy:
