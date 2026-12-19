@@ -279,7 +279,10 @@ impl Interpreter {
                 crate::vm::vm_value_helpers::const_str(code, target_name_idx),
                 "self" | "\\self"
             )
+            // A Proxy invocant (a Proxy subclass's method on `$p.VAR`) is
+            // its own `.VAR`, which the full path answers.
             && let Some(top) = self.stack.last_mut()
+            && !top.is_proxy_value()
         {
             let invocant = top.clone().deref_container();
             *top = match invocant.view() {
