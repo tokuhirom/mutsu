@@ -32,13 +32,34 @@
 use super::*;
 
 impl Interpreter {
+    /// The collection lanes in front of the plain `CallMethod`'s probe chain:
+    /// this module's for the append family, `vm_collection_view_lane`'s for
+    /// the element views.
+    // Cost: O(1) to pick the lane; the lane's own cost.
+    pub(super) fn try_collection_call_lane(
+        &mut self,
+        name: super::vm_call_method_ops::MethodName<'_>,
+        arity: u32,
+        modifier_idx: Option<u32>,
+        quoted: bool,
+        arg_sources_idx: Option<u32>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if arity == 0 {
+            if modifier_idx.is_some() || quoted || arg_sources_idx.is_some() {
+                return None;
+            }
+            return self.try_collection_view_lane(name);
+        }
+        self.try_collection_append_lane(name, arity, modifier_idx, quoted, arg_sources_idx)
+    }
+
     /// The answer to the `CallMethod` of `name` with `arity` arguments on
     /// the stack (receiver below them), or `None` to run the full path: a
     /// modified, quoted or named/spread call, or one under an accessor-ref
     /// request, keeps it.
     /// Takes the receiver and arguments off the stack only when it answers.
     // Cost: O(a) to decide, a = arguments; then the row's own cost.
-    pub(super) fn try_collection_append_lane(
+    fn try_collection_append_lane(
         &mut self,
         name: super::vm_call_method_ops::MethodName<'_>,
         arity: u32,

@@ -441,10 +441,11 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
-        // `.push` and kin on an array or hash the previous expression
-        // produced: see `vm_collection_append_lane`.
+        // `.push` and kin, or an element view (`.kv`, `.values`), on an
+        // array or hash the previous expression produced: see
+        // `vm_collection_append_lane` and `vm_collection_view_lane`.
         if let Some(result) =
-            self.try_collection_append_lane(name, arity, modifier_idx, quoted, arg_sources_idx)
+            self.try_collection_call_lane(name, arity, modifier_idx, quoted, arg_sources_idx)
         {
             self.stack.push(result?);
             return Ok(());
@@ -1319,15 +1320,16 @@ impl Interpreter {
                     if super::vm_element_producers::views_elements(method)
                         && args.is_empty()
                         && !target.is_lazy_match_value()
-                        && matches!(target.view(), ValueView::Array(..))
+                        && matches!(target.view(), ValueView::Array(..) | ValueView::Hash(..))
                         && !self.native_lever_a_user_override_sym(&target, method_sym)
                         && let Some(produced) =
                             self.try_element_container_producer(&target, method, &args)?
                     {
-                        // A positional view of an Array that is not a named
-                        // variable (`$a.list.kv`, `@$a.values`): the receiver
-                        // is the very Array, so the view hands out its element
-                        // containers exactly as `@a.kv` does (ADR-0045).
+                        // A view of an Array or Hash that is not a named
+                        // variable (`$a.list.kv`, `$o.h.values`): the receiver
+                        // is the very container, so the view hands out its
+                        // element containers exactly as `@a.kv` / `%h.values`
+                        // do (ADR-0045, #22596).
                         self.dispatch.method_dispatch_pure = true;
                         crate::vm::vm_stats::record_dispatch_entry_outcome(
                             "callmethod",
