@@ -1432,11 +1432,14 @@ impl Interpreter {
                 .get(&ancestor)
                 .map(|r| (r.deferred_body.clone(), r.decl_file.clone()))
                 .unwrap_or_default();
-            let saved_constants = self.save_role_body_constant_bindings(&ops);
+            // A nearer role's rule of the same name stays (#22773).
+            let kept = self.ancestor_ops_without_held_rules(regex_owner, &ops);
+            let ops: &[_] = kept.as_deref().unwrap_or(&ops);
+            let saved_constants = self.save_role_body_constant_bindings(ops);
             if let Err(error) = self.run_role_body_for_composition(
                 &ancestor,
                 regex_owner,
-                &ops,
+                ops,
                 decl_file.as_deref(),
             ) {
                 // A failed role composition must remain retryable. The direct
@@ -1450,7 +1453,7 @@ impl Interpreter {
             // the composing type's statics like the direct role's do; the
             // next role body run must not overwrite them in the env.
             let mut declared: HashSet<String> = HashSet::new();
-            collect_role_body_declared_names(&ops, &mut declared);
+            collect_role_body_declared_names(ops, &mut declared);
             self.persist_role_body_lexicals(regex_owner, &declared);
             self.restore_role_body_constant_bindings(saved_constants);
         }
