@@ -35,10 +35,18 @@ impl Interpreter {
         name_idx: u32,
     ) -> Option<Value> {
         let generation = self.types.registry_write_generation();
-        let sites = code.constants.len();
-        let (value, context) = code
+        // A type object that holds under any running package, the common
+        // answer, is one atomic load (#22816).
+        let (value, context) = match code
             .bareword_sites
-            .cached(sites, name_idx as usize, generation)?;
+            .cached_package(name_idx as usize, generation)
+        {
+            Some(sym) => (Value::package(sym), None),
+            None => {
+                code.bareword_sites
+                    .cached(code.constants.len(), name_idx as usize, generation)?
+            }
+        };
         if context.is_some_and(|context| context != self.running_package_context()) {
             return None;
         }

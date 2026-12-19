@@ -578,8 +578,11 @@ pub(super) fn is_light_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bo
                         .type_constraint
                         .as_deref()
                         .is_none_or(crate::vm::vm_call_light::is_fast_type_name)
-                    && !pd.name.starts_with('@')
-                    && !pd.name.starts_with('%')
+                    // A plain `@x`/`%x` binds the caller's container when
+                    // the call's argument admits it
+                    // (`named_light_aggregate_args_admitted`).
+                    && (!pd.name.starts_with(['@', '%'])
+                        || crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some())
                     // A plain `&c` binds its Callable into the sigiled
                     // slot, checked as `ImplicitCallable`; a typed one
                     // (`Int &x`) constrains the routine's return type,

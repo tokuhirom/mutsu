@@ -68,7 +68,16 @@ impl Interpreter {
         // Eligibility (`is_light_call_eligible`) guarantees at least one named
         // param, which is exactly when the plan is precomputed. A hand-built
         // chunk without one takes the full named dispatch instead.
-        let Some(plan) = cf.named_call_plan.as_deref() else {
+        // A plain `@x`/`%x` positional is bound as the container it is only
+        // for an argument the light bind can take as it is
+        // (`vm_light_aggregate_params`); any other call keeps the binder.
+        let plan = cf.named_call_plan.as_deref().filter(|_| {
+            cf.aggregate_positional_params == 0
+                || super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
+                    cf, args, named_spec,
+                )
+        });
+        let Some(plan) = plan else {
             let pkg_sym = self.current_package_sym();
             // call_compiled_function_named tracks the unit itself.
             return self.call_compiled_function_named(
@@ -259,7 +268,29 @@ impl Interpreter {
                     {
                         positional_idx += 1;
                     }
-                    if positional_idx < args.len() {
+                    if positional_idx < args.len()
+                        && i < 64
+                        && cf.aggregate_positional_params & (1u64 << i) != 0
+                    {
+                        // A plain `@x`/`%x`, admitted above for this argument:
+                        // the caller's container itself, de-itemized, as on
+                        // the positional-light path.
+                        let raw = &args[positional_idx];
+                        positional_idx += 1;
+                        let source = raw
+                            .as_varref()
+                            .filter(|(_, _, index)| index.is_none())
+                            .map(|(name, _, _)| name);
+                        let mut val = deref_arg(raw).clone().deitemize_for_sigil_bind();
+                        let name = &cf.param_defs[i].name;
+                        let sym = match cf.param_name_syms.get(i) {
+                            Some(&sym) => sym,
+                            None => Symbol::intern(name),
+                        };
+                        self.bind_light_aggregate_constraint(name, sym, &val);
+                        val.name_attribute_container(source.map(|s| s.as_str()));
+                        bind_value!(ppb.slot, ppb.needs_env, val);
+                    } else if positional_idx < args.len() {
                         // Decont as the positional-light binder does: an
                         // `is rw` routine's result arrives as its
                         // `ContainerRef` cell (#22826).

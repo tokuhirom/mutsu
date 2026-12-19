@@ -297,6 +297,11 @@ impl Interpreter {
         if values.len() != slots.len() || !values.iter().all(Value::is_builtin_scalar) {
             return None;
         }
+        // Nothing to store or seed (a bare `Class.new`): the template is the
+        // object, cloned straight into its node.
+        if values.is_empty() && kernel.fresh.is_empty() {
+            return Some(Value::make_instance_from_template(class_name, &kernel.template));
+        }
         let mut attrs = kernel.template.clone();
         for (&slot, value) in slots.iter().zip(values) {
             attrs.insert_at_slot(slot as usize, value.clone());

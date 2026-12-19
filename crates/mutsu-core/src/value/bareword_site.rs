@@ -41,6 +41,11 @@ pub struct BarewordSiteCaches(
     OnceLock<bool>,
     OnceLock<Box<[Mutex<Option<u64>>]>>,
     OnceLock<Box<[AtomicU64]>>,
+    /// Per constant, a remembered answer that is a type object needing no
+    /// running-package context, packed as [`package_word_key`]: the common
+    /// memo (`P` in `P.new`) read with one atomic load instead of the
+    /// word's lock and a `Value` clone (#22816).
+    OnceLock<Box<[AtomicU64]>>,
 );
 
 impl Clone for BarewordSiteCaches {
@@ -128,11 +133,34 @@ impl BarewordSiteCaches {
         value: Value,
         context: Option<SiteContext>,
     ) {
+        let package_key = match value.view() {
+            crate::value::ValueView::Package(sym) if context.is_none() => {
+                package_word_key(sym, generation)
+            }
+            _ => None,
+        };
         if let Some(word) = self.words(sites).get(idx)
             && let Ok(mut w) = word.lock()
         {
             *w = Some((generation, value, context));
         }
+        let packages = self
+            .4
+            .get_or_init(|| (0..sites).map(|_| AtomicU64::new(0)).collect());
+        if let Some(word) = packages.get(idx) {
+            word.store(package_key.unwrap_or(0), Ordering::Relaxed);
+        }
+    }
+
+    /// The type object constant `idx` resolved to under `generation` when
+    /// the site remembered one that holds under any running package
+    /// ([`Self::cached`]'s answer for that common case).
+    // Cost: O(1), one atomic load.
+    #[inline]
+    pub fn cached_package(&self, idx: usize, generation: u64) -> Option<Symbol> {
+        let word = self.4.get()?.get(idx)?.load(Ordering::Relaxed);
+        (word != 0 && generation < u64::from(u32::MAX) && word >> 32 == generation + 1)
+            .then(|| Symbol::from_raw(word as u32))
     }
 
     /// Whether constant `idx`, read under the import-set chain `chain`, was
@@ -172,6 +200,15 @@ impl BarewordSiteCaches {
             word.store(key, Ordering::Relaxed);
         }
     }
+}
+
+/// The packed word of a type-object memo: the generation plus one in the
+/// high 32 bits and the symbol id in the low 32, so no key is 0 (an empty
+/// word). `None` when the generation does not fit: such an answer is only
+/// kept in the locked word.
+// Cost: O(1).
+fn package_word_key(sym: Symbol, generation: u64) -> Option<u64> {
+    (generation < u64::from(u32::MAX)).then(|| ((generation + 1) << 32) | u64::from(sym.raw()))
 }
 
 /// The packed word of a lexical-import miss: the generation in the high 40

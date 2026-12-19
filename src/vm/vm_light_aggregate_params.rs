@@ -206,6 +206,40 @@ fn aggregate_args_admitted_masked(cf: &CompiledFunction, args: &[Value]) -> bool
     true
 }
 
+/// [`positional_light_aggregate_args_admitted`] for a call of the named
+/// light path (`call_compiled_function_light_spec`), whose arguments
+/// interleave the positionals with named ones: in-band `Pair`s, the
+/// out-of-band `named_spec` positions and the callsite-line marker are
+/// skipped as its bind loop skips them.
+// Cost: O(a), a = arguments, times the spec's entries for each.
+pub(super) fn named_light_aggregate_args_admitted(
+    cf: &CompiledFunction,
+    args: &[Value],
+    named_spec: Option<&crate::opcode::NamedArgsSpec>,
+) -> bool {
+    let in_spec =
+        |pos: usize| named_spec.is_some_and(|s| s.entries.iter().any(|e| e.pos as usize == pos));
+    let mut positionals = args.iter().enumerate().filter(|(pos, arg)| {
+        !in_spec(*pos)
+            && !matches!(arg.unwrap_varref().view(), ValueView::Pair(..))
+            && !Interpreter::is_callsite_line_marker(arg)
+    });
+    for (i, pd) in cf.param_defs.iter().enumerate() {
+        if pd.named {
+            continue;
+        }
+        let arg = positionals.next();
+        if i >= 64 || cf.aggregate_positional_params & (1u64 << i) == 0 {
+            continue;
+        }
+        let sigil = if pd.name.starts_with('@') { '@' } else { '%' };
+        if !arg.is_some_and(|(_, arg)| light_aggregate_arg_admitted(sigil, arg)) {
+            return false;
+        }
+    }
+    true
+}
+
 /// One argument of [`positional_light_aggregate_args_admitted`].
 // Cost: O(1).
 pub(super) fn light_aggregate_arg_admitted(sigil: char, arg: &Value) -> bool {
