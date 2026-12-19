@@ -50,6 +50,9 @@ is $on-out.lines.join("\n"), q:to/END/.chomp, 'the expected answers';
     outer Int died
     outer 2
     outer 299 100 299 died
+    outer 305 305 died
+    outer z z
+    outer 301
     END
 
 # Not vacuous: the fixture's binds compiled to the fused op.

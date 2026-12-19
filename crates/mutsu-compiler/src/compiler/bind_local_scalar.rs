@@ -31,10 +31,27 @@ fn plain_scalar_name(name: &str) -> bool {
         && !name.contains("::")
 }
 
+/// Whether `name` is declared `int` / `int64` / `num` / `num64` / `str`: a
+/// native source of `$t := $i` (#22399). Its first bind, while the slot
+/// still holds a bare value, runs the general store, which gives the slot a
+/// cell carrying the native constraint; later binds take that cell, as for
+/// an untyped source.
+// Cost: O(1) plus the name's length.
+fn native_source(c: &super::Compiler, name: &str) -> bool {
+    use crate::binding_desc::DeclaredConstraint as Dc;
+    c.local_types.get(name).is_some_and(|t| {
+        matches!(
+            Dc::classify(t),
+            Dc::NativeInt | Dc::NativeNum | Dc::NativeStr
+        )
+    })
+}
+
 impl super::Compiler {
     /// Replace the general bind just emitted for `target` (the six ops in the
     /// module docs) with `BindLocalScalar`, when both names are plain,
-    /// untyped scalar locals that are not sigilless.
+    /// untyped scalar locals that are not sigilless (the source may also be
+    /// a native `int` / `num` / `str`, [`native_source`]).
     // Cost: O(1) plus the names' length.
     pub(super) fn fuse_bind_local_scalar(&mut self, target: &str) {
         if !enabled() {
@@ -79,7 +96,7 @@ impl super::Compiler {
             || !plain_scalar_name(target)
             || !plain_scalar_name(&source_name)
             || !untyped(self, target)
-            || !untyped(self, &source_name)
+            || !(untyped(self, &source_name) || native_source(self, &source_name))
             || self.sigilless_locals.contains(target)
             || self.sigilless_locals.contains(source_name.as_str())
         {
