@@ -8,11 +8,12 @@
 //! slots are the variables' only homes. A rebound target's slot holds a
 //! binding cell (`Interpreter::binding_cell_of`), and the general store
 //! rebinds by seating the source's container inside that cell
-//! (`reseat_binding_cell`). When the source holds a writable cell, the slot
-//! path does exactly that seat and nothing else. Anything else -- a first
-//! bind whose target holds no binding cell yet, a source holding a plain
-//! value or a readonly binding -- runs the six ops the compiler fused, so
-//! that store keeps deciding everything it decides.
+//! (`reseat_binding_cell`); any other target's slot just takes the source's
+//! container. When the source holds a writable cell, the slot path does
+//! exactly that and nothing else. Anything else -- a source holding a plain
+//! value or a readonly binding, a readonly binding cell in the target --
+//! runs the six ops the compiler fused, so that store keeps deciding
+//! everything it decides.
 
 use super::*;
 
@@ -34,7 +35,10 @@ impl Interpreter {
         };
         #[cfg(debug_assertions)]
         let expected = self.debug_general_bind_outcome(code, target, source, name_idx)?;
-        seat_writable(&binding, container);
+        match binding {
+            Some(binding) => seat_writable(&binding, container),
+            None => self.locals[target as usize] = container,
+        }
         #[cfg(debug_assertions)]
         debug_assert!(
             expected == bind_outcome(&self.locals[target as usize]),
@@ -43,11 +47,16 @@ impl Interpreter {
         Ok(())
     }
 
-    /// The target's binding cell and the source's container, when the slot
-    /// path applies: neither slot has a name-based reader, neither is
-    /// `state` or `our`, the target holds a binding cell and the source holds
-    /// a writable container (its binding cell, if any, is bound through, as
-    /// the general store does).
+    /// The target's binding cell, if it holds one, and the source's
+    /// container, when the slot path applies: neither slot has a name-based
+    /// reader, neither is `state` or `our`, a binding cell the target holds
+    /// is writable, and the source holds a writable container (its binding
+    /// cell, if any, is bound through, as the general store does).
+    ///
+    /// A target with no binding cell has not been captured by a closure: a
+    /// capture of a rebound slot (`CompiledCode::rebound_slots`) always gives
+    /// it one (`box_captured_lexicals`). The general store then leaves the
+    /// source's container itself in the slot.
     // Cost: O(s + o), s = the chunk's `state` locals, o = its `our` locals
     // (both almost always empty).
     fn slot_bind_parts(
@@ -55,7 +64,7 @@ impl Interpreter {
         code: &CompiledCode,
         target: usize,
         source: usize,
-    ) -> Option<(crate::gc::Gc<crate::value::ContainerCell>, Value)> {
+    ) -> Option<(Option<crate::gc::Gc<crate::value::ContainerCell>>, Value)> {
         let synced = |i: usize| code.needs_env_sync.get(i).copied().unwrap_or(true);
         let hit = |s: usize| s == target || s == source;
         if synced(target)
@@ -65,8 +74,11 @@ impl Interpreter {
         {
             return None;
         }
-        let binding = Self::binding_cell_of(self.locals.get(target)?)?;
-        if binding.readonly_kind().is_some() {
+        let binding = Self::binding_cell_of(self.locals.get(target)?);
+        if binding
+            .as_ref()
+            .is_some_and(|b| b.readonly_kind().is_some())
+        {
             return None;
         }
         let held = self.locals.get(source)?;
@@ -76,7 +88,10 @@ impl Interpreter {
         let container = super::vm_var_assign_set_local::innermost_container(held.clone());
         let writable = match container.view() {
             ValueView::ContainerRef(c) => {
-                c.readonly_kind().is_none() && !crate::gc::Gc::ptr_eq(&c, &binding)
+                c.readonly_kind().is_none()
+                    && !binding
+                        .as_ref()
+                        .is_some_and(|b| crate::gc::Gc::ptr_eq(&c, b))
             }
             _ => false,
         };
