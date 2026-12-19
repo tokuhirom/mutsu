@@ -60,7 +60,7 @@ impl crate::runtime::Interpreter {
     /// ([`Self::env_leaves_type_name`]). An attribute op's operand
     /// is owed only for its effect, which such a binding does not change.
     // Cost: O(1), one `env` probe for a term.
-    fn class_operand_unbound(&self, site: &ClassOperandSite) -> bool {
+    pub(crate) fn class_operand_unbound(&self, site: &ClassOperandSite) -> bool {
         site.effect_only || self.env_leaves_type_name(site.name)
     }
 }

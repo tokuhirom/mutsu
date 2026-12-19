@@ -204,6 +204,23 @@ pub struct ObjPrograms {
     /// The native attribute writes on carried objects (ADR-9291 K2), one per
     /// (bind site, receiver slot) the entry could resolve.
     pub writes: Box<[ObjWrite]>,
+    /// The `$x := nqp::create(C)` objects the region scalar-replaces
+    /// (ADR-9291 K3); each also has its lanes in `virts`.
+    pub nqp_virts: Box<[NqpVirt]>,
+}
+
+/// `$x := nqp::create(C)` at `mark_ip` (its `MarkScalarBindContext`;
+/// ADR-9291 K3): an object the loop creates each iteration and only reaches
+/// through nqp attribute ops, scalar-replaced. Its lanes are the `virts`
+/// entry for `slot`. Lane `k` holds the value the bind at `binds[k]` stores;
+/// the exit builds the object with `nqp::create` of `class` and runs those
+/// binds on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NqpVirt {
+    pub mark_ip: u32,
+    pub slot: u32,
+    pub class: Symbol,
+    pub binds: Box<[u32]>,
 }
 
 /// An `nqp::bindattr_i` / `_n` at `call_ip` on the carried object in local
@@ -226,6 +243,12 @@ impl ObjPrograms {
             && self.virts.is_empty()
             && self.calls.is_empty()
             && self.writes.is_empty()
+            && self.nqp_virts.is_empty()
+    }
+
+    /// The `nqp::create` object scalar-replacing local `slot`, if any.
+    pub fn nqp_virt_of(&self, slot: u32) -> Option<&NqpVirt> {
+        self.nqp_virts.iter().find(|v| v.slot == slot)
     }
 
     /// The construction scalar-replacing local `slot`, if any.

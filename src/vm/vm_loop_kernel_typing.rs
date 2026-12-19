@@ -62,6 +62,9 @@ pub(super) struct Typed {
     /// The `ObjPrograms::writes` the region's binds use, in walk order
     /// (ADR-9291 K2).
     pub(super) nqp_written: Vec<u32>,
+    /// The lanes of `nqp::create` objects bound so far in the iteration, as
+    /// (slot, lane) (ADR-9291 K3).
+    pub(super) nqp_virt_bound: Vec<(u32, usize)>,
 }
 
 pub(super) struct Walk<'c> {
@@ -661,6 +664,7 @@ pub(super) fn type_region(
             strv: super::vm_loop_kernel_strv::StrvTyped::new(carried),
             temp_lanes: BTreeMap::new(),
             nqp_written: Vec::new(),
+            nqp_virt_bound: Vec::new(),
         },
         loop_vars: Vec::new(),
         declared: Vec::new(),

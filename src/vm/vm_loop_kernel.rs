@@ -482,6 +482,16 @@ impl Interpreter {
         }
         if status != 0 {
             LOOP_KERNEL_BAILS.fetch_add(1, Relaxed);
+            // An `nqp::create` object is the bailed iteration's starting
+            // state too: the last completed iteration's (ADR-9291 K3).
+            if iterations > 0 && !info.objs.nqp_virts.is_empty() {
+                let decl_words: usize = info
+                    .decls
+                    .iter()
+                    .map(|d| super::vm_loop_kernel_compile::words(d.2))
+                    .sum();
+                self.nqp_virt_writeback(code, &info, &buf[at + decl_words..])?;
+            }
             return Ok(LoopOutcome::Bailed(buf[0] as i64));
         }
         if iterations > 0 {
@@ -511,6 +521,7 @@ impl Interpreter {
             }
             // Each scalar-replaced object, built once from its lanes.
             self.loop_virt_writeback(code, &info, &ctor_memos, &buf[at..])?;
+            self.nqp_virt_writeback(code, &info, &buf[at..])?;
             loan_env!(self, run_pending_instance_destroys())?;
         }
         Ok(LoopOutcome::Done)
