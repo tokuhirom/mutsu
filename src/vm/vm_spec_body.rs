@@ -26,6 +26,7 @@
 //! runs the frame (a tuple miss, not a deopt).
 
 use super::vm_method_kernel_value::NumCmp;
+use super::vm_spec_body_loop::{MAX_SPEC_LOOPS, SpecLoop, for_loop_shape, loop_param_local_ok};
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
 pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
 use super::vm_spec_body_shape::{
@@ -143,6 +144,11 @@ pub(super) enum SOp {
     /// `&!f(args)`: the private code attribute of `self`, called with the
     /// `arity` arguments on top of the stack (the `CallOnCodeVar` at `at`).
     CallAttrCode { at: u16, arity: u8 },
+    /// `for ^$n -> $i {`: loop `l` takes the range's end; an empty range
+    /// jumps to `end` (`vm_spec_body_loop`).
+    ForStart { l: u8, end: u16 },
+    /// The end of loop `l`'s body: the next iteration from op `body`, or on.
+    ForNext { l: u8, body: u16 },
 }
 
 /// A compiled body and its bookkeeping.
@@ -189,6 +195,8 @@ pub(crate) struct SpecBody {
     /// chain, under which a `Make` op found `make` to be the built-in
     /// (`spec_make_is_builtin`).
     pub(super) make_gate: [AtomicU64; 3],
+    /// The body's `for` loops (`vm_spec_body_loop`).
+    pub(super) loops: Box<[SpecLoop]>,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -296,6 +304,9 @@ impl SpecBody {
         let mut at_target: Vec<(usize, usize)> = Vec::new();
         let mut live = true;
         let mut src_ip: Vec<u16> = Vec::with_capacity(n + 1);
+        let mut loops: Vec<SpecLoop> = Vec::new();
+        // The loop whose body is being compiled, and its end.
+        let mut open_loop: Option<(usize, usize)> = None;
         let mut i = 0usize;
         while i < n {
             start_of[i] = Some(u16::try_from(ops.len()).ok()?);
@@ -309,6 +320,45 @@ impl SpecBody {
             let fused = match_value_at(body, i, match_param);
             let s = match op {
                 _ if let Some(k) = fused => SOp::MatchValue(k),
+                // `for ^$n -> $i {`: one loop at a time, entered only here.
+                OpCode::UptoRange
+                    if open_loop.is_none()
+                        && loops.len() < MAX_SPEC_LOOPS
+                        && declared.len() < MAX_SPEC_LOCALS
+                        && let Some((param, end)) = for_loop_shape(body, i)
+                        && loop_param_local_ok(&plan.locals, param)
+                        && !declared.contains(&param)
+                        && !at_target.iter().any(|(t, _)| *t > i && *t <= end) =>
+                {
+                    declared.push(param);
+                    let l = loops.len();
+                    loops.push(SpecLoop {
+                        loop_ip: u32::try_from(i + 1).ok()?,
+                        body_end: u32::try_from(end).ok()?,
+                        param: u8::try_from(declared.len() - 1).ok()?,
+                        depth: u8::try_from(depth.checked_sub(1)?).ok()?,
+                        first: u16::try_from(ops.len() + 1).ok()?,
+                        next: 0,
+                    });
+                    open_loop = Some((l, end));
+                    jumps.push((ops.len(), end + 1));
+                    SOp::ForStart {
+                        l: u8::try_from(l).ok()?,
+                        end: 0,
+                    }
+                }
+                OpCode::RestoreForParam if open_loop.is_some_and(|(_, end)| end == i) => {
+                    let (l, _) = open_loop.take()?;
+                    let lp = loops.get_mut(l)?;
+                    if depth != usize::from(lp.depth) {
+                        return None;
+                    }
+                    lp.next = u16::try_from(ops.len()).ok()?;
+                    SOp::ForNext {
+                        l: u8::try_from(l).ok()?,
+                        body: lp.first,
+                    }
+                }
                 OpCode::LoadConst(idx) => {
                     body.constants.get(*idx as usize)?;
                     SOp::Const(*idx)
@@ -457,6 +507,10 @@ impl SpecBody {
                 OpCode::Pop => SOp::Pop,
                 OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::Jump(t) => {
                     let t = super::vm_method_slot_frame::forward_target(*t, i, n)?;
+                    // A jump out of a loop's body (`last`) is not compiled.
+                    if open_loop.is_some_and(|(_, end)| t > end) {
+                        return None;
+                    }
                     jumps.push((ops.len(), t));
                     match op {
                         OpCode::JumpIfFalse(_) => SOp::JumpIfFalse(0),
@@ -489,7 +543,7 @@ impl SpecBody {
             depth = depth.checked_sub(takes)? + gives;
             max_depth = max_depth.max(depth);
             match s {
-                SOp::JumpIfFalse(_) | SOp::JumpIfTrue(_) | SOp::Jump(_) => {
+                SOp::JumpIfFalse(_) | SOp::JumpIfTrue(_) | SOp::Jump(_) | SOp::ForStart { .. } => {
                     let (_, t) = *jumps.last()?;
                     match at_target.iter().find(|(at, _)| *at == t) {
                         Some(&(_, d)) if d != depth => return None,
@@ -505,7 +559,15 @@ impl SpecBody {
             }
             ops.push(s);
             src_ip.push(at);
-            i += if fused.is_some() { 3 } else { 1 };
+            i += match s {
+                _ if fused.is_some() => 3,
+                // The `ForLoop` op is part of `ForStart`.
+                SOp::ForStart { .. } => 2,
+                _ => 1,
+            };
+        }
+        if open_loop.is_some() {
+            return None;
         }
         src_ip.push(u16::try_from(n).ok()?);
         start_of[n] = Some(u16::try_from(ops.len()).ok()?);
@@ -522,6 +584,7 @@ impl SpecBody {
         for &(at, t) in &jumps {
             let to = start_of[t]?;
             ops[at] = match ops[at] {
+                SOp::ForStart { l, .. } => SOp::ForStart { l, end: to },
                 SOp::JumpIfFalse(_) => SOp::JumpIfFalse(to),
                 SOp::JumpIfTrue(_) => SOp::JumpIfTrue(to),
                 _ => SOp::Jump(to),
@@ -564,6 +627,7 @@ impl SpecBody {
             bail_streak: AtomicU32::new(0),
             disabled: AtomicBool::new(false),
             make_gate: std::array::from_fn(|_| AtomicU64::new(u64::MAX)),
+            loops: loops.into_boxed_slice(),
         })
     }
 

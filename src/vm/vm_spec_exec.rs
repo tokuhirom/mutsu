@@ -12,6 +12,7 @@
 use super::vm_method_kernel_run::AccessorRead;
 use super::vm_method_kernel_value::{self as kv, KV};
 use super::vm_spec_body::{MAX_SPEC_LOCALS, MAX_SPEC_STACK, SOp, SpecBody};
+use super::vm_spec_body_loop::LoopRun;
 use super::vm_spec_run::{SpecResume, SpecStores};
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
@@ -90,6 +91,15 @@ impl SpecStack {
 
     /// The live values, bottom first, for a frame that continues the body.
     // Cost: O(len).
+    /// Drop the values above depth `n`.
+    // Cost: O(k), k = values dropped.
+    pub(super) fn truncate(&mut self, n: usize) {
+        while self.len > n {
+            self.len -= 1;
+            self.items[self.len] = Value::NIL;
+        }
+    }
+
     fn take_all(&mut self) -> Vec<Value> {
         self.pop_n(self.len).unwrap_or_default()
     }
@@ -146,6 +156,7 @@ impl Interpreter {
             }
         });
         let mut effected = false;
+        let mut lr = LoopRun::new();
         let mut pc = 0usize;
         loop {
             let Some(op) = spec.ops.get(pc) else {
@@ -162,7 +173,15 @@ impl Interpreter {
             if effected && super::vm_spec_tier::spec_stress() {
                 break;
             }
-            let step = self.spec_step(run, *op, (&mut stack, &mut locals), stores, &mut effected);
+            let step = match *op {
+                SOp::ForStart { l, end } => self
+                    .spec_for_start(spec, &mut lr, (l, end, pc), &mut stack, &mut locals)
+                    .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
+                SOp::ForNext { l, body } => lr
+                    .next(spec, (l, body, pc), &mut locals)
+                    .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
+                _ => self.spec_step(run, *op, (&mut stack, &mut locals), stores, &mut effected),
+            };
             match step {
                 Some(Step::Next) => pc += 1,
                 Some(Step::Jump(t)) => pc = usize::from(t),
@@ -176,10 +195,23 @@ impl Interpreter {
                         }
                     }
                 }
-                Some(Step::Err(e)) => return RunEnd::Err(e),
+                Some(Step::Err(e)) => match lr.control(spec, &e) {
+                    // A `next`/`last` a call raised, for the running loop.
+                    Some((to, depth)) => {
+                        stack.truncate(depth);
+                        pc = to;
+                    }
+                    None => return RunEnd::Err(e),
+                },
                 Some(Step::Drain) => {
                     let ip = spec.src_ip.get(pc).map_or(0, |at| usize::from(*at) + 1);
-                    return RunEnd::Stop(self.spec_resume(run, ip, &mut stack, &locals, true));
+                    return RunEnd::Stop(self.spec_resume(
+                        run,
+                        ip,
+                        &mut stack,
+                        (&locals, &lr),
+                        true,
+                    ));
                 }
                 None => {
                     if super::vm_spec_tier::spec_tier_why() {
@@ -196,22 +228,42 @@ impl Interpreter {
             .src_ip
             .get(pc)
             .map_or(run.body.ops.len(), |at| usize::from(*at));
-        RunEnd::Stop(self.spec_resume(run, ip, &mut stack, &locals, false))
+        RunEnd::Stop(self.spec_resume(run, ip, &mut stack, (&locals, &lr), false))
     }
 
     /// The state a slot frame continues the body from at body op `ip`.
     // Cost: O(s + k), s = stack depth, k = `my` scalars.
+    /// Inside a running loop's body, the frame continues from the loop's
+    /// `ForLoop` op with the loop's resume state (`spec_loop_resume`).
     fn spec_resume(
         &self,
         run: &SpecRun<'_>,
         ip: usize,
         stack: &mut SpecStack,
-        locals: &[Value; MAX_SPEC_LOCALS],
+        (locals, lr): (&[Value; MAX_SPEC_LOCALS], &LoopRun),
         drain: bool,
     ) -> SpecResume {
+        let mut items = stack.take_all();
+        let active: &[u8] = match &lr.active {
+            Some(l) => std::slice::from_ref(l),
+            None => &[],
+        };
+        let (ip, for_resume) =
+            match Self::spec_loop_resume(run.body, &run.spec.loops, &lr.counters, active, ip) {
+                Some((mut state, loop_ip, depth)) if depth <= items.len() => {
+                    if let crate::value::ForLoopResumeState::IntRange { body_stack, .. } =
+                        &mut state
+                    {
+                        *body_stack = items.split_off(depth);
+                    }
+                    (loop_ip, Some(state))
+                }
+                _ => (ip, None),
+            };
         SpecResume {
             ip,
-            stack: stack.take_all(),
+            for_resume,
+            stack: items,
             locals: run
                 .spec
                 .local_slots
@@ -294,6 +346,12 @@ impl Interpreter {
                         return None;
                     }
                     stack.pop()?;
+                } else if let Some(at) = stores.items[..stores.len]
+                    .iter()
+                    .position(|(s, _)| *s == idx)
+                {
+                    // A store a loop repeats replaces its buffered value.
+                    stores.items[at].1 = stack.pop()?;
                 } else {
                     let item = stores.items.get_mut(stores.len)?;
                     *item = (idx, stack.pop()?);
@@ -389,6 +447,8 @@ impl Interpreter {
                 stack.pop()?;
                 stack.set_top(v)?;
             }
+            // Run by `run_spec_body` itself (they step its loop state).
+            SOp::ForStart { .. } | SOp::ForNext { .. } => return None,
             SOp::CallAttrCode { at, arity } => {
                 return self.spec_call_attr_code(run, (at, arity), stack, stores, effected);
             }

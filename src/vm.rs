@@ -765,6 +765,7 @@ pub(crate) mod vm_smartmatch_sync;
 mod vm_smartmatch_type_lane;
 mod vm_smartmatch_value_ops;
 mod vm_spec_body;
+mod vm_spec_body_loop;
 mod vm_spec_body_shape;
 mod vm_spec_exec;
 mod vm_spec_exec_action;

@@ -31,6 +31,9 @@ pub(crate) struct SpecResume {
     /// The body stopped right after a call whose callee left writebacks
     /// for the caller's frame: the frame applies them first.
     pub(super) drain: bool,
+    /// The body stopped inside a loop: the frame continues from the loop's
+    /// `ForLoop` op (`ip`), which resumes the iteration from this state.
+    pub(super) for_resume: Option<crate::value::ForLoopResumeState>,
 }
 
 /// The attribute stores a body has buffered, in body order.
@@ -467,6 +470,9 @@ pub(super) fn apply_spec_resume(
         }
     }
     vm.stack.extend(resume.stack);
+    if let Some(state) = resume.for_resume {
+        vm.async_state.gather_for_loop_resume = Some(state);
+    }
     if resume.drain {
         vm.apply_pending_rw_writeback(code);
         vm.drain_pending_local_updates_after_call(code);
