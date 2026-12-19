@@ -304,6 +304,18 @@ fn leaf_stmt(e: &Expr) -> Stmt {
             op: AssignOp::Assign,
             target_is_sigilless: false,
         },
+        // A sunk `($t := e)` on a scalar is the statement `$t := e;`, whose
+        // compiled form a local rebind fuses into one op (ADR-9291 D3).
+        Expr::AssignExpr {
+            name,
+            expr,
+            is_bind: true,
+        } if name.starts_with('$') => Stmt::Assign {
+            name: name.clone(),
+            expr: expr.as_ref().clone(),
+            op: AssignOp::Bind,
+            target_is_sigilless: false,
+        },
         _ => Stmt::Expr(e.clone()),
     }
 }
