@@ -42,7 +42,9 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let parts = if lex_free {
             self.lex_free_source_served(code, source, name_idx)
-                .then(|| self.slot_bind_parts(code, target as usize, source as usize, Some(name_idx)))
+                .then(|| {
+                    self.slot_bind_parts(code, target as usize, source as usize, Some(name_idx))
+                })
                 .flatten()
         } else {
             self.slot_bind_parts(code, target as usize, source as usize, None)
@@ -132,7 +134,8 @@ impl Interpreter {
         let writable = match container.view() {
             ValueView::ContainerRef(c) => {
                 c.readonly_kind().is_none()
-                    && (lex_free_name.is_none() || crate::value::lookup_container_constraint(&c).is_none())
+                    && (lex_free_name.is_none()
+                        || crate::value::lookup_container_constraint(&c).is_none())
                     && !binding
                         .as_ref()
                         .is_some_and(|b| crate::gc::Gc::ptr_eq(&c, b))

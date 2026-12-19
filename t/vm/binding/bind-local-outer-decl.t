@@ -7,12 +7,12 @@
 # loop and a native source.
 #
 # The fixture runs three ways: as is, `MUTSU_BIND_LOCAL_SLOT=off` and
-# `MUTSU_KERNEL=off`. The shapes live in t/fixtures/loop-bind-d11-shapes.raku.
+# `MUTSU_KERNEL=off`. The shapes live in t/fixtures/bind-local-outer-decl-shapes.raku.
 use Test;
 
 plan 7;
 
-my $fixture = $?FILE.IO.parent(3).add('fixtures/loop-bind-d11-shapes.raku').Str;
+my $fixture = $?FILE.IO.parent(3).add('fixtures/bind-local-outer-decl-shapes.raku').Str;
 ok $fixture.IO.e, "fixture is where this test expects it ($fixture)";
 
 sub transcript(%extra-env, *@flags) {

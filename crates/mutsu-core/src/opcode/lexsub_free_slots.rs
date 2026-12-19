@@ -101,7 +101,9 @@ impl CompiledCode {
             let slot = chosen[i].1 - 1;
             self.ops[pos] = match self.ops[pos] {
                 OpCode::BindLocalScalar {
-                    target, lex_free: true, ..
+                    target,
+                    lex_free: true,
+                    ..
                 } => OpCode::BindLocalScalar {
                     target,
                     source: slot,

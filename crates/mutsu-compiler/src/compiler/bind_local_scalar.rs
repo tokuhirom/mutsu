@@ -134,7 +134,11 @@ impl super::Compiler {
     /// fused ops take: a plain, untyped, non-sigilless scalar local.
     // Cost: O(1) plus the name's length.
     fn fusable_target(&self, target: &str, target_slot: u32) -> bool {
-        self.code.locals.get(target_slot as usize).map(String::as_str) == Some(target)
+        self.code
+            .locals
+            .get(target_slot as usize)
+            .map(String::as_str)
+            == Some(target)
             && plain_scalar_name(target)
             && self
                 .local_types

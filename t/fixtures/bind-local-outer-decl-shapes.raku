@@ -1,5 +1,5 @@
 # ADR-9291 D11 binds in loops: `$t := $w` of a variable the routine does
-# not own, and `my $x := $u` in the body. t/vm/binding/loop-bind-d11.t runs
+# not own, and `my $x := $u` in the body. t/vm/binding/bind-local-outer-decl.t runs
 # this file with the fused bind on and off and with loop kernels off, and
 # compares the answers with rakudo's.
 my $tag = 'outer';
