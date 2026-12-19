@@ -220,8 +220,7 @@ impl Interpreter {
         if let Some(plan) = self.method_call_plan_lookup(&key) {
             return plan;
         }
-        let plan =
-            self.method_call_plan_for(memo.actual_sym, memo.owner, &memo.def, target, args);
+        let plan = self.method_call_plan_for(memo.actual_sym, memo.owner, &memo.def, target, args);
         self.store_method_call_plan(key, plan.clone());
         plan
     }
