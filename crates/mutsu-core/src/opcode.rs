@@ -25,6 +25,8 @@ mod proto_decl;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
+#[cfg(feature = "jit")]
+pub mod spec_profile;
 mod state_slot_flags;
 use crate::value::HostValueExt;
 use crate::value::LiteralValueExt;
@@ -9408,6 +9410,8 @@ pub struct JitCodeState {
     pub kernel: kernel_slot::KernelSlot,
     /// The chunk's loop kernels, per loop op (ADR-19288 D5).
     pub loop_kernels: kernel_slot::LoopKernelTable,
+    /// The chunk's type feedback for the specializing tier (ADR-22739 D2).
+    pub spec: spec_profile::SpecProfile,
 }
 
 /// The per-chunk range table: `(start, end)` keys to shared range states.
