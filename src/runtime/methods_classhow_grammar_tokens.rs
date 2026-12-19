@@ -24,6 +24,19 @@ impl Interpreter {
     // Cost: O(t), t = registered tokens across all grammars (one prefix test
     // each); `.^methods` is not on a hot path.
     pub(super) fn collect_grammar_token_methods(&self, owner: &str, result: &mut Vec<Value>) {
+        self.collect_grammar_token_methods_of(owner, result);
+        // The shared rules of the roles `owner` composed are its methods too;
+        // they report the role as their package (ADR-22738 D6).
+        let roles = crate::runtime::role_rule_share::composed_rule_roles(Symbol::intern(owner));
+        for role in roles.iter().flat_map(|roles| roles.iter()) {
+            self.collect_grammar_token_methods_of(role.as_str(), result);
+        }
+    }
+
+    /// [`Self::collect_grammar_token_methods`] for the rules `owner` itself
+    /// holds.
+    // Cost: O(t), t = registered tokens across all grammars.
+    fn collect_grammar_token_methods_of(&self, owner: &str, result: &mut Vec<Value>) {
         let owner_sym = Symbol::intern(owner);
         let registry = self.types.routines();
         let mut entries: Vec<TokenEntry> = Vec::new();

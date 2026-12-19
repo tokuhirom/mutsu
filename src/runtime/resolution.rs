@@ -280,7 +280,7 @@ impl Interpreter {
                     .iter()
                     .map(|d| token_def_identity(d.name.as_str(), token_name))
                     .collect();
-                for ancestor in self.types.mro_readonly(pkg) {
+                for ancestor in self.types.rule_scopes(pkg) {
                     if ancestor == pkg {
                         continue; // already checked
                     }
@@ -294,7 +294,7 @@ impl Interpreter {
         let mut defs = Vec::new();
         // Check current package and its MRO, merging proto candidates.
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let scopes_to_check = self.types.mro_readonly(&self.current_package());
+        let scopes_to_check = self.types.rule_scopes(&self.current_package());
         for scope in &scopes_to_check {
             self.types.collect_token_defs_for_scope_dedup(scope, name, &mut defs, &mut seen);
         }

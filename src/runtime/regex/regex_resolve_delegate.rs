@@ -84,7 +84,17 @@ impl Interpreter {
             .iter()
             .take_while(|scope| registry.roles.contains_key(scope.as_str()))
             .count();
-        (base < scopes.len()).then(|| (Arc::from(scopes), base))
+        // Each part also walks the roles whose shared rules its scopes reach
+        // (ADR-22738 D3), the own part's first.
+        let mut expanded =
+            crate::runtime::role_rule_share::expand_rule_scopes(&scopes[..base]);
+        let own = expanded.len();
+        for scope in crate::runtime::role_rule_share::expand_rule_scopes(&scopes[base..]) {
+            if !expanded.contains(&scope) {
+                expanded.push(scope);
+            }
+        }
+        (own < expanded.len()).then(|| (Arc::from(expanded), own))
     }
 
     /// The entries the scopes `mro[base..]` contribute to a walk from a
@@ -199,7 +209,7 @@ impl Interpreter {
         let mut out = Vec::new();
         let mut seen: std::collections::HashSet<Option<String>> = std::collections::HashSet::new();
         let mut own = None;
-        for scope in self.types.mro_readonly(pkg.as_str()) {
+        for scope in self.types.rule_scopes(pkg.as_str()) {
             if scope.as_str() != pkg.as_str() && own.is_none() {
                 own = Some(out.len());
             }

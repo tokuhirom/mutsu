@@ -1432,6 +1432,9 @@ impl Interpreter {
                 .get(&ancestor)
                 .map(|r| (r.deferred_body.clone(), r.decl_file.clone()))
                 .unwrap_or_default();
+            // Shared rules are registered under the ancestor once (ADR-22738).
+            let rest = self.share_ancestor_role_rules(&ancestor, regex_owner, &ops, decl_file.as_deref(), &compose_key)?;
+            let ops: &[_] = rest.as_deref().unwrap_or(&ops);
             let saved_constants = self.save_role_body_constant_bindings(&ops);
             if let Err(error) = self.run_role_body_for_composition(
                 &ancestor,

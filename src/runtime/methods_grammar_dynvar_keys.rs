@@ -24,7 +24,7 @@ impl Interpreter {
     ) -> crate::runtime::regex_grammar_state::RuleDynvarDecls {
         let mut packages = vec![package.to_string()];
         packages.extend(
-            self.types.mro_readonly(package)
+            self.types.rule_scopes(package)
                 .into_iter()
                 .filter(|p| p != package),
         );

@@ -323,7 +323,7 @@ impl Interpreter {
             let mut seen: std::collections::HashSet<Option<String>> =
                 out.iter().map(|e| e.3.clone()).collect();
             let own = out.len();
-            for ancestor in self.types.mro_readonly(qual_pkg) {
+            for ancestor in self.types.rule_scopes(qual_pkg) {
                 if ancestor == qual_pkg {
                     continue;
                 }

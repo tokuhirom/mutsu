@@ -193,24 +193,30 @@ impl Interpreter {
         // dispatchers) are methods too; a composed role's are re-registered
         // under the composing class (`registration_class_compose_body`).
         // Cost: O(t), t = all registered token/rule keys (scans the tables).
+        // The shared rules of the roles the class composed are its methods
+        // too, with the role as their package (ADR-22738 D6).
         let class_sym = Symbol::intern(class_name);
-        for key in routines
-            .token_defs
-            .keys()
-            .copied()
-            .chain(routines.proto_tokens.iter().map(|k| Symbol::intern(k)))
-        {
-            if crate::qualified::package_parent(key) != Some(class_sym) {
-                continue;
+        let roles = crate::runtime::role_rule_share::composed_rule_roles(class_sym);
+        let owners = std::iter::once(class_sym).chain(roles.iter().flat_map(|r| r.iter().copied()));
+        for owner in owners {
+            for key in routines
+                .token_defs
+                .keys()
+                .copied()
+                .chain(routines.proto_tokens.iter().map(|k| Symbol::intern(k)))
+            {
+                if crate::qualified::package_parent(key) != Some(owner) {
+                    continue;
+                }
+                let rest = &key.as_str()[owner.as_str().len() + 2..];
+                if table.contains_key(rest) {
+                    continue;
+                }
+                table.insert(
+                    rest.to_string(),
+                    self.make_native_method_object_ex(rest, owner.as_str(), true),
+                );
             }
-            let rest = &key.as_str()[class_name.len() + 2..];
-            if table.contains_key(rest) {
-                continue;
-            }
-            table.insert(
-                rest.to_string(),
-                self.make_native_method_object_ex(rest, class_name, true),
-            );
         }
         table
     }

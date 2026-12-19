@@ -486,7 +486,7 @@ impl Interpreter {
                 .iter()
                 .map(|d| crate::runtime::resolution::token_def_identity(d.name.as_str(), token_name))
                 .collect();
-            for ancestor in self.types.mro_readonly(qual_pkg) {
+            for ancestor in self.types.rule_scopes(qual_pkg) {
                 if ancestor == qual_pkg {
                     continue;
                 }
@@ -601,7 +601,7 @@ impl Interpreter {
                     for entry in candidates.iter_mut() {
                         if entry.1 != pkg
                             && self
-                                .types.mro_readonly(pkg.as_str())
+                                .types.rule_scopes(pkg.as_str())
                                 .iter()
                                 .any(|scope| scope.as_str() == entry.1.as_str())
                         {
@@ -870,7 +870,7 @@ impl crate::runtime::type_state::TypeState {
             let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
             // Only the package's own lexical is in scope here; see
             // `resolve_unqualified_token_patterns_in_pkg`.
-            for scope in self.mro_readonly(pkg.as_str()) {
+            for scope in self.rule_scopes(pkg.as_str()) {
                 if scope.as_str() == pkg.as_str()
                     && crate::runtime::lexical_tokens::lexical_is_packages_own(&scope, name)
                 {

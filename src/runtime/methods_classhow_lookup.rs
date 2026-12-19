@@ -413,7 +413,8 @@ impl Interpreter {
         // even though `Child.parse(..., :rule<inherited-tok>)` dispatches to
         // it correctly -- a pre-existing MRO gap in `.^lookup` alone, not in
         // token dispatch.
-        for owner_sym in mro.iter() {
+        // A composed role's shared rules are the class's too (ADR-22738 D6).
+        for owner_sym in crate::runtime::role_rule_share::expand_rule_scopes(&mro).iter() {
             let owner_str = owner_sym.as_str();
             let token_key = crate::qualified::qualified_text(owner_str, method_name)
                 .as_str()
