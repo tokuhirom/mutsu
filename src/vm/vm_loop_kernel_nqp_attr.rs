@@ -142,7 +142,11 @@ impl Interpreter {
     /// (`InlineOp::Checked`). The answer is the op's own
     /// (`nqp_istype_answer`, on the decontainerized operands).
     // Cost: O(1) plus one type check.
-    pub(super) fn nqp_istype_inline(&mut self, code: &CompiledCode, ip: usize) -> Option<ObjInline> {
+    pub(super) fn nqp_istype_inline(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+    ) -> Option<ObjInline> {
         let (slot, call_ip) = nqp_istype_site(code, ip)?;
         // The type operand: the folded type object, or the bareword's memo
         // answer (what its `GetBareWord` pushes now).
