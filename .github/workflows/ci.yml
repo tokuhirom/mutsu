@@ -649,6 +649,15 @@ jobs:
         env:
           CARGO_PROFILE_RELEASE_DEBUG: "false"
 
+      # The hot-footprint ratchet (`footprint` job below, ADR-22730 D2)
+      # measures this exact binary: same flags, same linker, no rebuild.
+      - name: Keep the release binary for the footprint ratchet
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: footprint-mutsu
+          path: target/release/mutsu
+          retention-days: 1
+
       # A guard, not an install: this is expected to be a no-op, and exists so
       # that a future runner image dropping perl degrades to the old apt cost
       # rather than failing every TAP step in the workflow at once. The mirror
@@ -1002,8 +1011,83 @@ jobs:
   # status; a half that was skipped because an EARLIER job failed reports
   # `skipped`, so only `success` is accepted, and the documentation-only case
   # is recognised explicitly rather than inferred from a skip.
+  # ── Hot-code footprint ratchet (ADR-22730 D2) ──
+  #
+  # Counts the 64-byte lines holding 90% of executed instructions on the two
+  # workloads in benchmarks/footprint/ (callgrind --dump-instr=yes) and fails
+  # when one grows past benchmarks/footprint/baseline.json by the threshold
+  # there. Instruction counts cannot see this and wall time is too noisy to:
+  # it is what made new dispatch tiers spread mutsu's hot code over 3x Raku++'s
+  # cache lines unnoticed. It reuses test-suites' release binary and runs
+  # after it, off the test suites' critical path, and only when the change
+  # touches code (src/, crates/, Cargo.*) or the ratchet itself.
+  footprint:
+    needs: [changes, test-suites]
+    if: needs.changes.outputs.docs-only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Does the change touch code?
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"   # main (hourly) or a release: always measure
+          elif git diff --name-only "$BASE"...HEAD \
+              | grep -qE -e '^(src/|crates/|Cargo\.|benchmarks/footprint/)' -e '^scripts/footprint.py$'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No code change: the footprint cannot have moved."
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.scope.outputs.run == 'true'
+        with:
+          name: footprint-mutsu
+          path: tmp/footprint-bin
+
+      - name: Install valgrind
+        if: steps.scope.outputs.run == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind
+
+      # The latest measurement of main: a PR is compared with it (and with the
+      # committed baseline, whichever is larger), so unrelated layout drift
+      # does not pile up against a fixed number. Saved by main runs below.
+      - name: Restore main's footprint
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tmp/footprint-main.json
+          key: footprint-main-${{ github.sha }}
+          restore-keys: footprint-main-
+
+      - name: Measure and compare with the baseline
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          chmod +x tmp/footprint-bin/mutsu
+          python3 scripts/footprint.py check tmp/footprint-bin/mutsu \
+            --main-result=tmp/footprint-main.json --out=tmp/footprint.json
+
+      - name: Record main's footprint
+        if: steps.scope.outputs.run == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: cp tmp/footprint.json tmp/footprint-main.json
+
+      - name: Save main's footprint
+        if: steps.scope.outputs.run == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tmp/footprint-main.json
+          key: footprint-main-${{ github.sha }}
+
   test:
-    needs: [changes, test-check, test-suites, debug-tap]
+    needs: [changes, test-check, test-suites, debug-tap, footprint]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1019,7 +1103,8 @@ jobs:
           for half in \
             "test-check=${{ needs.test-check.result }}" \
             "test-suites=${{ needs.test-suites.result }}" \
-            "debug-tap=${{ needs.debug-tap.result }}"; do
+            "debug-tap=${{ needs.debug-tap.result }}" \
+            "footprint=${{ needs.footprint.result }}"; do
             name="${half%%=*}"
             result="${half#*=}"
             echo "$name: $result"
