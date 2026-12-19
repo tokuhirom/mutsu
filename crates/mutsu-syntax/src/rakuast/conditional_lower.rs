@@ -212,14 +212,14 @@ fn lower_with(node: Conditional) -> Result<Stmt, ParseFailure> {
     let is_without = node.kind == ConditionalKind::Without;
     let tmp_name = crate::with_desugar::next_tmp_name();
     let tmp_var = Expr::Var(tmp_name.clone());
-    let (name, def, body) = topic_parts(node.then)?;
+    let ((name, def), body) = topic_parts(node.then);
     let with_body = with_then_branch(&node.condition, &tmp_var, &name, &def, body)?;
     let cond = crate::with_desugar::defined_condition(is_without, &tmp_name, node.condition);
     let else_branch = if !node.clauses.is_empty() {
         let (clauses, else_clause) = lower_chain(node.clauses, node.else_block)?;
         vec![lower_if_chain(clauses, else_clause)?]
     } else if let Some(block) = node.else_block {
-        let (name, def, body) = topic_parts(block)?;
+        let ((name, def), body) = topic_parts(block);
         with_then_branch(&tmp_var, &tmp_var, &name, &def, body)?
     } else {
         Vec::new()
@@ -268,7 +268,7 @@ fn lower_chain(
             ClauseKind::Orwith => {
                 let tmp = crate::with_desugar::next_tmp_name();
                 let tmp_var = Expr::Var(tmp.clone());
-                let (name, def, body) = topic_parts(clause.then)?;
+                let ((name, def), body) = topic_parts(clause.then);
                 let then_branch = with_then_branch(&clause.condition, &tmp_var, &name, &def, body)?;
                 last_orwith = Some(tmp_var);
                 lowered.push(IfChainClause {
@@ -321,29 +321,29 @@ fn block_parts(block: ParsedBlock) -> Result<(Option<Vec<ParamDef>>, Vec<Stmt>),
     Ok((params, block.body))
 }
 
+/// A `with`-family block's topic parameter: its name and declaration.
+type TopicParam = (Option<String>, Option<ParamDef>);
+
 /// The topic parameter of a `with`-family block and its body: the
 /// parameter's name and declaration (both `None` for a plain block or
 /// `-> { }`). A block with several parameters (`-> $v, $w? { }`) runs as a
 /// call of the pointy block on the topic, so its signature binds the tested
 /// value as rakudo's does.
 // Cost: O(p), p = size of the parameters (the body is moved).
-fn topic_parts(
-    block: ParsedBlock,
-) -> Result<(Option<String>, Option<ParamDef>, Vec<Stmt>), ParseFailure> {
+fn topic_parts(block: ParsedBlock) -> (TopicParam, Vec<Stmt>) {
     match block.params {
-        BlockParams::None => Ok((None, None, block.body)),
-        BlockParams::Topic { name, def } => Ok((name, def.map(|def| *def), block.body)),
+        BlockParams::None => ((None, None), block.body),
+        BlockParams::Topic { name, def } => ((name, def.map(|def| *def)), block.body),
         BlockParams::List(mut defs) => match defs.len() {
-            0 => Ok((None, None, block.body)),
+            0 => ((None, None), block.body),
             1 => {
                 let def = defs.pop();
-                Ok((def.as_ref().map(|def| def.name.clone()), def, block.body))
+                ((def.as_ref().map(|def| def.name.clone()), def), block.body)
             }
-            _ => Ok((
-                None,
-                None,
+            _ => (
+                (None, None),
                 super::loop_bind::call_pointy(defs, block.body, Expr::Var("_".to_string())),
-            )),
+            ),
         },
     }
 }
