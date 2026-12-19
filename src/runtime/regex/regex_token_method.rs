@@ -643,6 +643,11 @@ impl Interpreter {
         rule: &str,
         sym_key: &str,
     ) -> bool {
+        // No wrap anywhere answers every spelling (see `token_method_wrap_chain`)
+        // without building the three names.
+        if !self.types.has_any_wrap_chains() {
+            return false;
+        }
         Self::proto_candidate_spellings(rule, sym_key)
             .iter()
             .any(|name| self.token_method_has_wrap_chain(pkg.as_str(), name))
