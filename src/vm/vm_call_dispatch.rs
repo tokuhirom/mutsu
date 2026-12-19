@@ -709,7 +709,7 @@ impl Interpreter {
         // routine called from outside any `EVAL`: under `EVAL(... .AST)` a
         // hit read the importer's same-named constant instead of the
         // module's own (t/modules/module-toplevel-markers-off-frame-env.t
-        // in the AST-eval run), see #22852.
+        // in the AST-eval run), see #22856.
         let cache_by_name = cache_name.is_some()
             && !self.has_multi_candidates_cached_sym(cache_sym)
             && (cache_sym == name_sym
@@ -805,17 +805,18 @@ impl Interpreter {
             || self.module.unit_is_settled_loaded_module(callee_unit);
         let light_eligible = unit_admits_light
             && self.is_positional_light_call_eligible(
-            &cf,
-            &name,
-            Self::positional_light_argc(&args),
-            &args,
-            // This entry has no caller `CompiledCode` in scope (it is
-            // reached with already-evaluated `Vec<Value>` args, not from
-            // the bytecode-native call opcode), so an `is rw` positional
-            // parameter always declines here -- see
-            // `is_positional_light_call_eligible`'s own doc comment.
-            None,
-        ) && !loan_env!(self, routine_is_test_assertion_by_name(&name, &args))
+                &cf,
+                &name,
+                Self::positional_light_argc(&args),
+                &args,
+                // This entry has no caller `CompiledCode` in scope (it is
+                // reached with already-evaluated `Vec<Value>` args, not from
+                // the bytecode-native call opcode), so an `is rw` positional
+                // parameter always declines here -- see
+                // `is_positional_light_call_eligible`'s own doc comment.
+                None,
+            )
+            && !loan_env!(self, routine_is_test_assertion_by_name(&name, &args))
             && !self.routine_is_wrapped_mut(&name);
         // #8697: `def` is, by this function's own contract, an ALREADY
         // resolved winner -- every caller obtained it from a value-dependent

@@ -90,9 +90,9 @@ pub fn fast_type_check_tagged(
             kind == T::Wild
                 || sym == name_sym
                 || match kind {
-                    T::Int => sym.with_str(|n| {
-                        n == "Bool" || crate::native_types::is_native_int_type(n)
-                    }),
+                    T::Int => {
+                        sym.with_str(|n| n == "Bool" || crate::native_types::is_native_int_type(n))
+                    }
                     T::Num => sym.with_str(|n| matches!(n, "num" | "num32" | "num64")),
                     T::Str => sym.with_str(|n| n == "str"),
                     _ => false,
