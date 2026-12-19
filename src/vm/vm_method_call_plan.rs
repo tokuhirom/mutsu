@@ -494,13 +494,21 @@ impl Interpreter {
             // A lean body the slot frame refuses only for its construction
             // (`C.new(k => e, ...)` reads the class by name): its kernel runs
             // the construction as the site's memo builds it.
+            // Or one whose leading `return if ...` the kernel answers, the
+            // frame running the rest (`MethodKernel::compile_guard`).
             (None, true)
                 if lean
                     && (gate.can_skip_merge || gate.merge_is_name_carry_only)
-                    && super::vm_method_slot_frame::slot_frame_flags_ok(def, cc) =>
+                    && super::vm_method_slot_frame::slot_frame_flags_ok_but_return(def, cc) =>
             {
-                let kernel = super::vm_method_kernel::MethodKernel::compile(def, cc, cc, owner)
-                    .filter(|k| !k.ctors.is_empty());
+                use super::vm_method_kernel::MethodKernel;
+                let kernel = match def.return_type.as_deref() {
+                    None => MethodKernel::compile(def, cc, cc, owner)
+                        .filter(|k| !k.ctors.is_empty())
+                        .or_else(|| MethodKernel::compile_guard(def, cc, owner, false)),
+                    Some("Nil") => MethodKernel::compile_guard(def, cc, owner, true),
+                    Some(_) => None,
+                };
                 let body = kernel
                     .as_ref()
                     .and_then(|_| def.compiled_code.as_ref().map(std::sync::Arc::clone));

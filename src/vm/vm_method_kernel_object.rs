@@ -55,6 +55,11 @@ impl Interpreter {
     // Cost: O(1) on the probe memo's hit.
     pub(super) fn kernel_object_answer(&mut self, object: &Value, method: Symbol) -> Option<bool> {
         let Some(class) = object.plain_instance_class() else {
+            // A code object (no mixin: that is another value) answers as
+            // `Mu`: defined and true.
+            if matches!(object.view(), ValueView::Sub(_)) {
+                return Some(true);
+            }
             return self.kernel_type_object_answer(object, method);
         };
         if crate::value::failure_class::is_failure_class(class) {

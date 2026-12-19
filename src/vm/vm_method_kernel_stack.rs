@@ -36,6 +36,7 @@ pub(super) fn fuse_concats(ops: &[KOp]) -> Vec<KOp> {
             | KOp::ParamAccessor(..)
             | KOp::SelfMethod(..)
             | KOp::AttrAccessor(..)
+            | KOp::Nil
             | KOp::SelfValue => {
                 producers.push(out.len());
                 out.push(op);
@@ -60,6 +61,8 @@ pub(super) fn fuse_concats(ops: &[KOp]) -> Vec<KOp> {
             | KOp::JumpIfFalse(_)
             | KOp::JumpIfTrue(_)
             | KOp::Jump(_)
+            | KOp::Ret
+            | KOp::Bail
             | KOp::AttrStore(_) => {
                 return ops.to_vec();
             }
@@ -117,15 +120,16 @@ pub(super) fn stack_effect(op: KOp) -> (usize, usize) {
         | KOp::ParamAccessor(..)
         | KOp::SelfMethod(..)
         | KOp::AttrAccessor(..)
+        | KOp::Nil
         | KOp::SelfValue => (0, 1),
         KOp::Add | KOp::Sub | KOp::Mul | KOp::NumCmp(_) | KOp::StrEq(_) | KOp::MaxMin(_) => (2, 1),
         KOp::ConcatN(n) => (usize::from(n), 1),
         KOp::New(_, n) => (usize::from(n), 1),
         KOp::PowConst(_) | KOp::Sqrt | KOp::Negate | KOp::Not | KOp::Defined => (1, 1),
         KOp::Dup => (1, 2),
-        KOp::Pop | KOp::JumpIfFalse(_) | KOp::AttrStore(_) => (1, 0),
+        KOp::Pop | KOp::JumpIfFalse(_) | KOp::AttrStore(_) | KOp::Ret => (1, 0),
         KOp::JumpIfTrue(_) => (1, 1),
-        KOp::Jump(_) => (0, 0),
+        KOp::Jump(_) | KOp::Bail => (0, 0),
     }
 }
 
