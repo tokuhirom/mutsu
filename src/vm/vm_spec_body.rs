@@ -34,10 +34,7 @@ use super::vm_spec_body_shape::{
     action_op, call_op, folds_into_make, guard_op, is_builtin_answer, is_guard, local_index,
     match_value_at, ops_are_leaf, plain_scalar_name, stack_effect,
 };
-use super::vm_spec_body_typed::{
-    transparent_block,
-    TypedScope, deopt_join, local_decl, typed_op,
-};
+use super::vm_spec_body_typed::{TypedScope, deopt_join, local_decl, transparent_block, typed_op};
 use super::vm_spec_ops::MAX_SPEC_OPS;
 pub(super) use super::vm_spec_ops::{
     MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp,
