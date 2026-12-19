@@ -1038,7 +1038,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ -z "$BASE" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"   # a push to main: always measure
+            echo "run=true" >> "$GITHUB_OUTPUT"   # main (hourly) or a release: always measure
           elif git diff --name-only "$BASE"...HEAD \
               | grep -qE '^(src/|crates/|Cargo\.|benchmarks/footprint/|scripts/footprint\.py$)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -1057,11 +1057,34 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind
 
+      # The latest measurement of main: a PR is compared with it (and with the
+      # committed baseline, whichever is larger), so unrelated layout drift
+      # does not pile up against a fixed number. Saved by main runs below.
+      - name: Restore main's footprint
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tmp/footprint-main.json
+          key: footprint-main-${{ github.sha }}
+          restore-keys: footprint-main-
+
       - name: Measure and compare with the baseline
         if: steps.scope.outputs.run == 'true'
         run: |
           chmod +x tmp/footprint-bin/mutsu
-          python3 scripts/footprint.py check tmp/footprint-bin/mutsu
+          python3 scripts/footprint.py check tmp/footprint-bin/mutsu \
+            --main-result=tmp/footprint-main.json --out=tmp/footprint.json
+
+      - name: Record main's footprint
+        if: steps.scope.outputs.run == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: cp tmp/footprint.json tmp/footprint-main.json
+
+      - name: Save main's footprint
+        if: steps.scope.outputs.run == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tmp/footprint-main.json
+          key: footprint-main-${{ github.sha }}
 
   test:
     needs: [changes, test-check, test-suites, debug-tap, footprint]
