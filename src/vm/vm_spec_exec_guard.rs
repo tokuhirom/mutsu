@@ -145,6 +145,39 @@ impl Interpreter {
         Self::pick_method_call_plan(&plan?, args)
     }
 
+    /// The positional argument `arg` (parameter `i`, the invocant not
+    /// counted) as the lean frame binds it (`itemize_method_param`): a list
+    /// or array in its read-only Scalar. `None` for an aggregate or
+    /// sigilless parameter, or a value the frame binds otherwise.
+    // Cost: O(p), p = parameters; one Scalar allocation for a list.
+    pub(super) fn spec_param_bound(
+        &self,
+        def: &crate::runtime::MethodDef,
+        i: u16,
+        arg: &Value,
+    ) -> Option<Value> {
+        if !matches!(
+            arg.view(),
+            ValueView::Array(
+                _,
+                crate::value::ArrayKind::List | crate::value::ArrayKind::Array
+            )
+        ) {
+            return None;
+        }
+        let inv = usize::from(def.param_defs.iter().any(|pd| pd.is_invocant));
+        let idx = usize::from(i) + inv;
+        let pd = def.param_defs.get(idx)?;
+        if pd.sigilless
+            || pd.slurpy
+            || pd.named
+            || crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
+        {
+            return None;
+        }
+        Some(self.itemize_method_param(def, idx, arg.clone()))
+    }
+
     /// The `CallOnValue` at body op `at` with `arity` bare arguments, as the
     /// op itself makes it (`exec_call_on_value_op`) on the interpreter's
     /// stack. `None` before the callee ran.
