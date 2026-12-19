@@ -286,6 +286,12 @@ pub(crate) struct TypeState {
     /// bare type name names the registered (outer) type and no `my` type, module
     /// alias or package-relative type of the same spelling may replace it.
     pub(crate) core_pin_depth: u32,
+    /// Depth of the return-type checks in flight whose spec was resolved in
+    /// the routine's own scope (ADR-21102): while non-zero, a bare type name
+    /// is not re-aliased through a type capture or `my` type of the caller's
+    /// env (#22631). Unlike [`Self::core_pin_depth`], a lexical type the
+    /// routine's own scope declared (a module's `my class`) still matches.
+    pub(crate) return_scope_pin_depth: u32,
     /// `role name -> (registry write generation, materialized value)` for
     /// [`Interpreter::materialize_default_parametric_role`]: a role whose type
     /// parameters all have defaults is bound to those defaults once per
@@ -401,6 +407,7 @@ impl TypeState {
             lexical_class_pending_scopes: Vec::new(),
             lexical_class_awaiting: HashSet::new(),
             core_pin_depth: 0,
+            return_scope_pin_depth: 0,
             default_role_parametrizations: HashMap::new(),
             squish_iterator_meta: HashMap::new(),
             custom_type_data: HashMap::new(),
@@ -505,6 +512,7 @@ impl TypeState {
             lexical_class_pending_scopes: self.lexical_class_pending_scopes.clone(),
             lexical_class_awaiting: self.lexical_class_awaiting.clone(),
             core_pin_depth: 0,
+            return_scope_pin_depth: 0,
             default_role_parametrizations: HashMap::new(),
             squish_iterator_meta: HashMap::new(),
             custom_type_data: self.custom_type_data.clone(),
