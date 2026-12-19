@@ -436,3 +436,65 @@ N4 (D4 for `istype` and hash ops outside loops) follows K4. The close condition 
 - More kernel op kinds mean more entry checks. A loop with no nqp op pays nothing new,
   because the typing pass only looks for these ops when the region holds an `NqpAttrC`,
   `NqpCreateC` or nqp hash op.
+
+## Amendment 2 (Proposed, 2026-12-19): a hash read after a write in the same iteration reads the buffer
+
+### A2.1 Context
+
+K4 (hash ops on carried hashes) starts from the bench's `hashes` part:
+
+```raku
+nqp::while(nqp::islt_i($i, $n), nqp::stmts(
+    nqp::bindkey($h, nqp::if(nqp::iseq_i(nqp::bitand_i($i, 1), 1), 'odd', 'even'), nqp::add_i($i, 0)),
+    nqp::if(nqp::existskey($h, 'odd'), ($hits = nqp::add_i($hits, 1))),
+    ($i = nqp::add_i($i, 1))));
+```
+
+§A1.3's "no read after a write" rule declines it: the `existskey($h, 'odd')` reads a key
+that the `bindkey` before it may have written in the same iteration. The same holds for
+the common nqp idiom of writing a key and reading it back later in the loop body. The
+rule was there so that a read never needs to look in the buffer. For attributes (K2) the
+buffer is keyed by a layout slot fixed at compile time, so the rule costs little. For
+hashes the key is a value, so the rule would turn away most loops that write a hash.
+
+### A2.2 Decision
+
+**D8. A hash read after a write in the same iteration reads through the buffer.** For a
+carried hash slot:
+
+- **One buffered write per hash per iteration.** The region may hold one `bindkey` site
+  per carried hash, at the loop body's top level (not inside an inner loop). Its key is a
+  `Str` constant or a two-way select between `Str` constants (`nqp::if(c, 'a', 'b')`). Its
+  value is an `Int` or a `Num`. A second `bindkey` site on the same hash declines, as a
+  second write to one attribute does under §A1.3.
+- **Keys are compared as ids.** At typing time every `Str` constant used as a key of that
+  hash gets a small id, equal ids for equal strings. The buffer holds the written key's id,
+  its value and a "written" flag that is cleared at the start of each iteration.
+- **A read checks the buffer first.** `existskey` and `atkey` with a constant key compare
+  their id with the buffered one when the write site may have run before them in the
+  iteration. On a match, `existskey` answers 1 and `atkey` the buffered value. Otherwise
+  they read the hash through the `vm_kernel_hash` helpers, as D7 says. A read before the
+  write site needs no check, so `if !existskey(...) { bindkey(...) }` costs nothing extra.
+- **The commit is unchanged.** It re-checks the hash's guard (storage identity, a plain
+  `nqp::hash()` storage with bare values, no type meta, no `is default`) and the value's
+  kind, then inserts the key, as `nqp::bindkey` does on the generic path.
+
+§A1.3's "Hence" still holds: the buffer is still the only place a write goes before the
+commit, so any bail in an iteration happens before the iteration wrote anything, and the
+generic rerun starts from the state the kernel saw. A read through the buffer answers what
+the generic path answers at that point, because the generic path wrote the same key and
+value just before it. Attributes keep §A1.3's rule unchanged.
+
+K4 covers `nqp::hash()` storage only (bare values). A plain Raku `Hash` (whose `atkey`
+hands out the value's container) declines; it can follow later under D7 if a measured
+loop needs it.
+
+Kill switch: `MUTSU_KERNEL_NQP_OBJ=off` covers D8 as it covers D7.
+
+### A2.3 Tests
+
+The K4 fixture compares kernel on and off with rakudo's answers on: a write then a read
+of the same key; a write then a read of another key; a read before the write
+(`unless existskey { bindkey }`); a bail after the write (an `Int` overflow in a later op);
+a guard miss (the hash slot rebound to another hash during the loop); and the hash read
+after the loop.
