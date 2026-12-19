@@ -10,7 +10,9 @@
 - Revisits: [ADR-0006](0006-baseline-interpreter-optimizations.md) §3.2 (quickening rejected).
   This ADR does not rewrite shared bytecode; see §5.
 - Related: [#18267](https://github.com/tokuhirom/mutsu/issues/18267) (the frame floor, ≤ 3k Ir
-  per call), [ADR-22710](22710-phase-step-kernel.md) (construction kernels).
+  per call), [ADR-22710](22710-phase-step-kernel.md) (construction kernels),
+  [ADR-19537](19537-jit-specialized-method-calls-and-construction.md) stage S4 (leaf inlining in
+  JIT code; see D7), [ADR-22739](22739-method-level-specializing-tier.md) (Proposed).
 
 ## Decision question
 
@@ -201,6 +203,15 @@ The three mechanisms cover different bodies and stack in this order at a planned
   An inline-eligible method that bails falls through to whatever #18267 gives it.
 - **Measurement**: a setter that #18267 moves onto the direct frame is the baseline this ADR's
   §3 targets are measured against at the time of each stage.
+- **ADR-19537 stage S4** (leaf inlining in JIT code, Accepted, not started per the 2026-12-12
+  plan on #19537) is the same idea for JIT-compiled callers. This ADR does it at the call plan,
+  which every caller reaches, including the interpreter that runs the Anton bodies (§1.2). S4,
+  if started, reuses D1's eligibility list as its admission instead of defining a second one,
+  so that ADR-19537 D3's "one admission shared with method kernels" stays one list.
+- **ADR-22739** (Proposed: type-specialized compiled bodies with deopt) would inline leaves in
+  its own compiled code. Until it lands, this ADR is the inliner for every caller; after it,
+  this tier still serves callers that ADR-22739 does not compile, and its retirement is
+  decided by ADR-22739 §2 D8.
 
 ### D6. Switch
 
