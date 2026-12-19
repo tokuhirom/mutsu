@@ -21,7 +21,7 @@ impl Interpreter {
     pub(super) fn compute_grammar_rule_dynvar_decls(
         &self,
         package: &str,
-    ) -> HashMap<String, Vec<String>> {
+    ) -> crate::runtime::regex_grammar_state::RuleDynvarDecls {
         let mut packages = vec![package.to_string()];
         packages.extend(
             self.types.mro_readonly(package)
@@ -51,7 +51,7 @@ impl Interpreter {
                 v.iter().map(move |d| (key.clone(), d.clone()))
             })
             .collect();
-        let mut per_rule: HashMap<String, Vec<String>> = HashMap::new();
+        let mut per_rule = crate::runtime::regex_grammar_state::RuleDynvarDecls::default();
         for (rule, def) in &defs {
             let Some(pat) = Self::token_pattern_from_def(def) else {
                 continue;
