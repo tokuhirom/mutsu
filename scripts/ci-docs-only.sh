@@ -140,7 +140,7 @@ is_doc_path() {
     scripts/pgo-corpus.py) return 1 ;;
     # `make check-pgo-corpus` and the PGO build run it (ADR-22730 D1).
     scripts/pgo-workloads.py) return 1 ;;
-    # `make check-footprint` and ci.yml's footprint job run it (ADR-22730 D2).
+    # `make check-pgo-corpus` (its self-test) and ci.yml's footprint job run it (ADR-22730 D2).
     scripts/footprint.py) return 1 ;;
     scripts/*.py) return 0 ;;
     LICENSE) return 0 ;;
