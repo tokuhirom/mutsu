@@ -434,7 +434,8 @@ impl Interpreter {
             return Ok(());
         }
         // `.elems` / `.end` on an array or hash the previous expression
-        // produced (`$node.children.elems`): see `try_array_count_lane`.
+        // produced (`$node.children.elems`), or its `.head` / `.tail`: see
+        // `try_array_count_lane`.
         if arity == 0
             && modifier_idx.is_none()
             && !quoted

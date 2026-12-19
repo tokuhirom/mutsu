@@ -19,6 +19,33 @@ pub(super) fn lean_type_ok(tc: &str) -> bool {
         )
 }
 
+/// A return spec a lean frame's finalize checks on the type's own name
+/// (`finalize_planned_return`, which hands what `method_return_fast` does
+/// not answer to the general return check): a [`lean_type_ok`] value type,
+/// or a builtin aggregate or code type, which the general check also reads
+/// from nothing but the name.
+// Cost: O(k), k = length of `spec`.
+pub(super) fn lean_return_type_ok(spec: &str) -> bool {
+    let (base, smiley) = crate::runtime::types::strip_type_smiley(spec);
+    lean_type_ok(spec)
+        || (matches!(smiley, None | Some(":D") | Some(":U"))
+            && matches!(
+                base,
+                "Map"
+                    | "Hash"
+                    | "List"
+                    | "Array"
+                    | "Seq"
+                    | "Pair"
+                    | "Positional"
+                    | "Associative"
+                    | "Callable"
+                    | "Code"
+                    | "Range"
+                    | "Capture"
+            ))
+}
+
 /// Whether `tc` is spelled like a plain nominal class name: no smiley, no
 /// parameterization, no coercion, no definiteness or native lower-case form.
 /// `lean_frame_eligible` then requires it to name a registered user class.

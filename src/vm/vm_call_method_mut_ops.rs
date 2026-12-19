@@ -544,7 +544,8 @@ impl Interpreter {
             }
         }
         // `.elems` / `.end` on an array (`$i < @ch.elems` in a C-style loop
-        // condition): the same native answer the general path's probe gives,
+        // condition), or `.head` / `.tail` (`@!stack.tail`): the same native
+        // answer the general path's probe gives,
         // without the receiver probes in between. See `try_array_count_lane`.
         if arity == 0
             && modifier_idx.is_none()

@@ -129,13 +129,14 @@ pub(crate) fn lean_frame_eligible_with(
         // finalize reads no capture or owner scope (#18267). Nor does a
         // builtin value type nothing in the owner's scope renames (`--> Str`):
         // its check is `type_matches_value` on the type's own name, as for a
-        // lean parameter. Nor does a user class nothing renames
+        // lean parameter; a builtin aggregate or code type (`--> Map:D`)
+        // likewise (`lean_return_type_ok`). Nor does a user class nothing renames
         // (`--> Node`), admitted as a lean parameter's type is: the finalize
         // passes an instance of exactly that class and hands anything else
         // to the full return check (`lean_user_class_return`).
         && def.return_type.as_deref().is_none_or(|spec| {
             matches!(spec, "Nil" | "True" | "False" | "Empty")
-                || ((lean_type_ok(spec)
+                || ((super::vm_method_lean_shapes::lean_return_type_ok(spec)
                     || super::vm_method_lean_return::lean_user_class_return(interp, spec))
                     && interp.resolve_method_type_name(owner_name, spec) == spec)
         })
