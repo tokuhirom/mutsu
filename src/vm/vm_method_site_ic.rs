@@ -264,7 +264,10 @@ impl Interpreter {
             if mutating {
                 return None;
             }
-            let inner = super::vm_method_site_ic_proxy::site_ic_contained_instance(&self.stack[target_idx], method)?;
+            let inner = super::vm_method_site_ic_proxy::site_ic_contained_instance(
+                &self.stack[target_idx],
+                method,
+            )?;
             held = Some(std::mem::replace(&mut self.stack[target_idx], inner));
         }
         // An optional call (`.?name`) keeps its miss rule on a hit: a
