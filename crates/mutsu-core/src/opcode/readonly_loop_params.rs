@@ -54,7 +54,9 @@ impl CompiledCode {
     // Cost: O(O), O = ops of this chunk and its nested closures.
     pub(super) fn wraps_var_named(&self, sym: Symbol) -> bool {
         self.ops.iter().any(|op| {
-            matches!(op, OpCode::WrapVarRef { name_idx, .. }
+            // A fused `:=` (ADR-9291 D3/D11) holds the `WrapVarRef` of its
+            // source.
+            matches!(op, OpCode::WrapVarRef { name_idx, .. } | OpCode::BindLocalScalar { name_idx, .. }
                 if self.constants.get(*name_idx as usize).is_some()
                     && self.const_sym(*name_idx) == sym)
         }) || self

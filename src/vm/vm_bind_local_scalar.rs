@@ -14,27 +14,47 @@
 //! value or a readonly binding, a readonly binding cell in the target --
 //! runs the six ops the compiler fused, so that store keeps deciding
 //! everything it decides.
+//!
+//! A `lex_free` bind (`$t := $w`, `$w` a variable the chunk does not own,
+//! ADR-9291 D11) takes its source container from the variable's `GetLexFree`
+//! slot, when finalize gave it one: the binding of the declaring activation
+//! that slot holds for the call, served only while the op's guards hold
+//! (`lex_free_slot_served`), and only for a cell with no type constraint of
+//! its own. No slot (`source == u32::MAX`), an empty slot or a failed guard
+//! runs the fused ops: the read (`GetGlobal`, or `GetLexFree` with a slot)
+//! and a by-name `WrapVarRef`.
 
 use super::*;
 
 impl Interpreter {
-    /// Run `BindLocalScalar { target, source, name_idx }`.
-    // Cost: O(1) on the slot path (two slot reads, one cell write); otherwise
-    // the general bind store's cost.
+    /// Run `BindLocalScalar { target, source, name_idx, lex_free }`.
+    // Cost: O(1) on the slot path (two slot reads, one cell write; a
+    // `lex_free` source adds the `GetLexFree` guards, O(l), l = running
+    // `for` parameter names); otherwise the general bind store's cost.
     pub(super) fn exec_bind_local_scalar_op(
         &mut self,
         code: &CompiledCode,
         target: u32,
         source: u32,
         name_idx: u32,
+        lex_free: bool,
+        ip: usize,
     ) -> Result<(), RuntimeError> {
-        let Some((binding, container)) =
-            self.slot_bind_parts(code, target as usize, source as usize)
-        else {
-            return self.run_general_local_bind(code, target, source, name_idx);
+        let parts = if lex_free {
+            self.lex_free_source_served(code, source, name_idx)
+                .then(|| {
+                    self.slot_bind_parts(code, target as usize, source as usize, Some(name_idx))
+                })
+                .flatten()
+        } else {
+            self.slot_bind_parts(code, target as usize, source as usize, None)
+        };
+        let Some((binding, container)) = parts else {
+            return self.run_general_local_bind(code, target, source, name_idx, lex_free, ip);
         };
         #[cfg(debug_assertions)]
-        let expected = self.debug_general_bind_outcome(code, target, source, name_idx)?;
+        let expected =
+            self.debug_general_bind_outcome(code, target, source, name_idx, lex_free, ip)?;
         match binding {
             Some(binding) => seat_writable(&binding, container),
             None => self.locals[target as usize] = container,
@@ -59,16 +79,22 @@ impl Interpreter {
     /// source's container itself in the slot.
     // Cost: O(s + o), s = the chunk's `state` locals, o = its `our` locals
     // (both almost always empty).
+    ///
+    /// For a `lex_free` source (`lex_free_name` its name constant), the
+    /// source slot is the `GetLexFree` slot: no env mirror, its readonly
+    /// verdict is under the variable's own name, and its cell must carry no
+    /// type constraint.
     fn slot_bind_parts(
         &self,
         code: &CompiledCode,
         target: usize,
         source: usize,
+        lex_free_name: Option<u32>,
     ) -> Option<(Option<crate::gc::Gc<crate::value::ContainerCell>>, Value)> {
         let synced = |i: usize| code.needs_env_sync.get(i).copied().unwrap_or(true);
         let hit = |s: usize| s == target || s == source;
         if synced(target)
-            || synced(source)
+            || (lex_free_name.is_none() && synced(source))
             || code.state_locals.iter().any(|(s, _)| hit(*s))
             || code.our_locals.iter().any(|(s, _)| hit(*s))
         {
@@ -85,7 +111,11 @@ impl Interpreter {
                     .get(i)
                     .is_none_or(|&sym| self.lexicals.is_readonly_sym(sym))
             };
-            if registered(target) || registered(source) {
+            let source_registered = match lex_free_name {
+                Some(n) => self.lexicals.is_readonly_sym(code.const_sym(n)),
+                None => registered(source),
+            };
+            if registered(target) || source_registered {
                 return None;
             }
         }
@@ -104,6 +134,8 @@ impl Interpreter {
         let writable = match container.view() {
             ValueView::ContainerRef(c) => {
                 c.readonly_kind().is_none()
+                    && (lex_free_name.is_none()
+                        || crate::value::lookup_container_constraint(&c).is_none())
                     && !binding
                         .as_ref()
                         .is_some_and(|b| crate::gc::Gc::ptr_eq(&c, b))
@@ -111,6 +143,12 @@ impl Interpreter {
             _ => false,
         };
         writable.then_some((binding, container))
+    }
+
+    /// Whether a `lex_free` bind's `GetLexFree` slot serves its binding now.
+    // Cost: as `lex_free_slot_served`.
+    fn lex_free_source_served(&self, code: &CompiledCode, source: u32, name_idx: u32) -> bool {
+        self.lex_free_slot_served(code, source, name_idx, crate::opcode::LexFreeKind::Scalar)
     }
 
     /// The six ops `BindLocalScalar` fused, run in order.
@@ -121,10 +159,30 @@ impl Interpreter {
         target: u32,
         source: u32,
         name_idx: u32,
+        lex_free: bool,
+        ip: usize,
     ) -> Result<(), RuntimeError> {
         self.scalar_bind_context().set(true);
         self.rebind_context().set(true);
-        self.exec_get_local_op(code, source)?;
+        if lex_free {
+            // The read looks at the op at its `ip` (this bind, neither
+            // `GetGlobal` form) and steps it; the caller steps the bind.
+            let mut scratch = ip;
+            if source == u32::MAX {
+                // No `GetLexFree` slot: the `GetGlobal` the compiler fused.
+                self.exec_get_global_op(code, name_idx, &mut scratch)?;
+            } else {
+                self.exec_get_lex_free_op(
+                    code,
+                    source,
+                    name_idx,
+                    crate::opcode::LexFreeKind::Scalar,
+                    &mut scratch,
+                )?;
+            }
+        } else {
+            self.exec_get_local_op(code, source)?;
+        }
         // `ContainerizePair`: a Pair source binds a Pair with a container
         // value, as the unfused sequence does.
         if let Some(val) = self.stack.pop() {
@@ -137,7 +195,8 @@ impl Interpreter {
             };
             self.stack.push(val);
         }
-        self.exec_wrap_var_ref_op_fetching(code, name_idx, source, false, false, false)?;
+        let wrap_slot = if lex_free { u32::MAX } else { source };
+        self.exec_wrap_var_ref_op_fetching(code, name_idx, wrap_slot, false, false, false)?;
         self.exec_set_local_op(code, target)?;
         self.publish_state_local(code, target);
         Ok(())
@@ -155,6 +214,8 @@ impl Interpreter {
         target: u32,
         source: u32,
         name_idx: u32,
+        lex_free: bool,
+        ip: usize,
     ) -> Result<BindOutcome, RuntimeError> {
         let saved_target = self.locals[target as usize].clone();
         let saved_source = self.locals[source as usize].clone();
@@ -166,7 +227,7 @@ impl Interpreter {
                 .clone();
             (b.clone(), content, b.binding_decision())
         });
-        self.run_general_local_bind(code, target, source, name_idx)?;
+        self.run_general_local_bind(code, target, source, name_idx, lex_free, ip)?;
         let outcome = bind_outcome(&self.locals[target as usize]);
         // The slot path writes no readonly registry entry, so the general
         // store must not have written one either.

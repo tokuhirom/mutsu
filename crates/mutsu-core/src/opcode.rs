@@ -4459,10 +4459,19 @@ pub enum OpCode {
     /// name_idx, slot: source }; SetLocal(target)`. Binds slot to slot when
     /// neither slot has a name-based reader and the source already holds its
     /// cell; otherwise runs those six ops. Stack: `[] -> []`.
+    ///
+    /// With `lex_free` (ADR-9291 D11), `$target := $outer` of a variable the
+    /// chunk does not own: the fused ops read it by name (`GetGlobal(name_idx)`)
+    /// and wrap it by name (`WrapVarRef { name_idx, slot: u32::MAX }`).
+    /// `source` is `u32::MAX` until the routine's finalize gives the name a
+    /// `GetLexFree` slot (`apply_lexsub_free_slot_plan`), then that slot, read
+    /// as `GetLexFree { slot: source, name_idx, kind: Scalar }`. Analyses
+    /// count it as a by-name read of `name_idx`.
     BindLocalScalar {
         target: u32,
         source: u32,
         name_idx: u32,
+        lex_free: bool,
     },
     /// `$target := @source` / `$target := %source` between a plain, untyped
     /// scalar local and a plain `@`/`%` local of the routine (ADR-9291 K0):
@@ -9734,6 +9743,11 @@ impl CompiledCode {
             let name_idx = match op {
                 OpCode::GetGlobal(idx)
                 | OpCode::GetLexFree { name_idx: idx, .. }
+                | OpCode::BindLocalScalar {
+                    lex_free: true,
+                    name_idx: idx,
+                    ..
+                }
                 | OpCode::GetGlobalDeferred(idx)
                 | OpCode::SetGlobal(idx)
                 | OpCode::SetUpvalue { name_idx: idx, .. }
@@ -10828,6 +10842,11 @@ impl CompiledCode {
             let name_idx = match op {
                 OpCode::GetGlobal(idx)
                 | OpCode::GetLexFree { name_idx: idx, .. }
+                | OpCode::BindLocalScalar {
+                    lex_free: true,
+                    name_idx: idx,
+                    ..
+                }
                 | OpCode::GetGlobalDeferred(idx)
                 | OpCode::SetGlobal(idx)
                 | OpCode::SetUpvalue { name_idx: idx, .. }
@@ -11839,6 +11858,11 @@ impl CompiledCode {
             let name_idx = match op {
                 OpCode::GetGlobal(idx)
                 | OpCode::GetLexFree { name_idx: idx, .. }
+                | OpCode::BindLocalScalar {
+                    lex_free: true,
+                    name_idx: idx,
+                    ..
+                }
                 | OpCode::GetGlobalDeferred(idx)
                 | OpCode::SetGlobal(idx)
                 | OpCode::SetUpvalue { name_idx: idx, .. }
@@ -12785,6 +12809,11 @@ impl CompiledCode {
             | OpCode::KeyUpvalueAt { name_idx: idx, .. }
             | OpCode::GetGlobal(idx)
             | OpCode::GetLexFree { name_idx: idx, .. }
+            | OpCode::BindLocalScalar {
+                lex_free: true,
+                name_idx: idx,
+                ..
+            }
             | OpCode::GetGlobalDeferred(idx)
             | OpCode::GetScalarContainer { name_idx: idx, .. }
             | OpCode::SetGlobal(idx)

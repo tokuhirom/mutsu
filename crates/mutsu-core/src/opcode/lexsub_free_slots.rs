@@ -63,7 +63,15 @@ impl CompiledCode {
         let mut rewrites: Vec<(usize, usize, u32, LexFreeKind)> = Vec::new();
         for (pos, op) in self.ops.iter().enumerate() {
             let (idx, kind) = match op {
-                OpCode::GetGlobal(idx) => (*idx, LexFreeKind::Scalar),
+                // A fused `$t := $w` (ADR-9291 D11) reads `$w` like the
+                // `GetGlobal` it replaced: it takes the slot too.
+                OpCode::GetGlobal(idx)
+                | OpCode::BindLocalScalar {
+                    lex_free: true,
+                    source: u32::MAX,
+                    name_idx: idx,
+                    ..
+                } => (*idx, LexFreeKind::Scalar),
                 OpCode::GetArrayVar(idx) => (*idx, LexFreeKind::Array),
                 OpCode::GetHashVar(idx) => (*idx, LexFreeKind::Hash),
                 _ => continue,
@@ -90,10 +98,23 @@ impl CompiledCode {
             if chosen[i].1 == 0 {
                 chosen[i].1 = self.push_hidden_local(chosen[i].0) + 1;
             }
-            self.ops[pos] = OpCode::GetLexFree {
-                slot: chosen[i].1 - 1,
-                name_idx,
-                kind,
+            let slot = chosen[i].1 - 1;
+            self.ops[pos] = match self.ops[pos] {
+                OpCode::BindLocalScalar {
+                    target,
+                    lex_free: true,
+                    ..
+                } => OpCode::BindLocalScalar {
+                    target,
+                    source: slot,
+                    name_idx,
+                    lex_free: true,
+                },
+                _ => OpCode::GetLexFree {
+                    slot,
+                    name_idx,
+                    kind,
+                },
             };
         }
     }
