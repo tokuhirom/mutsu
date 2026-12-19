@@ -224,6 +224,7 @@ mod vm_call_method_site_lane;
 mod vm_call_nqp_list;
 mod vm_collection_append_lane;
 mod vm_collection_view_lane;
+mod vm_seq_map_lane;
 mod vm_cursor_match_lane;
 mod vm_grammar_parse_site;
 mod vm_iterator_site_lane;
