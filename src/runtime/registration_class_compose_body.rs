@@ -744,7 +744,7 @@ impl Interpreter {
         } else {
             Vec::new()
         };
-        for op in &role.deferred_body {
+        for op in role.deferred_body.iter() {
             // A body `BEGIN` ran once, when the role was declared
             // (`run_role_body_begins`, #21001).
             if op.kind == crate::opcode::DeferredBodyOpKind::Begin {

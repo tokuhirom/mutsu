@@ -292,3 +292,147 @@ Each stage is one PR with a t/ test, a news entry and `// Cost:` notes. Numbers 
   are much rarer in the count (under 10 uses each).
 - Whether `nqp::atpos` / `bindpos` on a native array (`IterationBuffer`, `list_s`) also
   get a D4-style direct path. Measure after N4.
+
+## Amendment 1 (Accepted, 2026-12-19, tokuhirom): object, hash and bind ops inside loop kernels
+
+### A1.1 Why
+
+N1 and N2 are merged or in review: an empty `nqp::while` costs 14 Ir per iteration
+(PR 22731), and a scalar rebind costs about 300 over the loop (PR 22747). N3 then ran
+into a floor that D4 as written cannot pass. Every op below forces its loop out of the
+loop kernel. The loop then runs op by op through the JIT's step shims, and that alone
+costs about 820 Ir per iteration (the empty loop with `MUTSU_KERNEL=off`). Measured on
+main plus PR 22747 (release, callgrind slope, TRIR-declined sub, `/tmp` probe in the
+style of §1.2):
+
+| op in the loop | Ir per iteration | op's own cost (`exec_nqp_*_op`) |
+|---|---:|---:|
+| none (kernel) | 19 | |
+| none, `MUTSU_KERNEL=off` | 824 | |
+| `$s = nqp::add_i($s, nqp::getattr_i($c, Cell, '$!count'))` | 2,604 | 949 |
+| `nqp::bindattr_i($c, Cell, '$!count', $i)` | 2,177 | 942 |
+| `nqp::bindattr($c, Cell, '$!value', $s)` | 2,153 | |
+| `nqp::create(Cell)` | 3,600 | 1,340 |
+| `nqp::istype($c, Cell)` as a condition | 3,476 | |
+| `nqp::atkey($h, 'k')` / `existskey` / `bindkey` | 3,568 / 2,951 / 6,868 | |
+
+A guarded direct path (D4) removes most of an op's own cost: the class operand memo,
+the attribute map probe and the per-op bookkeeping. One step of it (create's container
+keys precomputed) took `create` from 3,600 to 3,470. Even an op cost of zero leaves a
+row at about 1,000. The N3 gate is 300 over the loop, so D4 alone misses it by more
+than 3x, and the stop rule in D6 applies.
+
+Wall time says the same. `benchmarks/bench-nqp-hot-paths.raku`, 20,000 iterations per
+part: `objects` takes 46 ms against rakudo's 0.42 ms, `hashes` 9.9 ms against 0.56 ms,
+and `rebind` 34 ms against 0.34 ms. The close condition (within 2x of rakudo) needs
+these loops to run as native loops, as `count-odd` already does (0.67 ms against
+2.4 ms).
+
+### A1.2 Decision
+
+D4 stays, as the per-op path outside loops: module code calls these ops in method
+bodies at least as often as in loops, and there the op's own cost is what counts. Add
+D7:
+
+**D7. Loop kernels take the object, hash and bind ops of nqp-shaped loops.** Each kind
+reuses kernel machinery that already exists, with the same entry checks and per-read
+guards, and bails to the generic path (ADR-19288 D5) on any miss:
+
+- **Attribute reads on a carried object.** `getattr` / `getattr_i` / `_n` / `_s` with a
+  literal class and name, on an `SlotKind::Obj` slot, become an `InlineOp::Read` of the
+  attribute's layout slot (ADR-0121), as an accessor call does under ADR-22416. The
+  read re-checks the layout, both registry generations and the spec epoch
+  (`loop_obj_read`), and the value kind fixed at entry.
+- **`istype` on a carried object** with a bareword type: answered once at entry, since
+  the layout guard fixes the class. It is a constant inside the kernel, re-checked by the
+  same guard.
+- **Native attribute writes.** `bindattr_i` / `_n` (and `bindattr` of an `Int` / `Num`
+  lane value into an attribute whose slot holds that kind) go to the iteration's store
+  buffer and are written by its commit through a new `loop_obj_write` helper (§A1.3).
+  The commit checks the same guards as a read, plus the slot's kind. ADR-22416's
+  soundness argument ("the region writes no object") becomes: the region writes an
+  object only in an iteration's commit, after that iteration's last read of it and its
+  last bail point; every inlined read goes through `loop_obj_read` on the live slot; and
+  a write never changes a slot's kind. So an inlined accessor still answers what the
+  call would.
+- **`create` of a bareword class** whose result is stored into a slot and used only by
+  the attribute ops above in the same iteration becomes a virtual object (ADR-22539
+  `K::Virt`). It is materialized by the existing virtual-object exit path when the slot
+  is live after the loop. Anything else (the object escapes into a call, a hash, an
+  array) declines, as ADR-22539 does today.
+- **Hash ops with a literal key** on a carried hash slot (`nqp::hash()` storage or a
+  plain `Hash`): `atkey` and `existskey` use the `vm_kernel_hash` helpers that `%h<k>`
+  reads already use. `bindkey` goes to the store buffer like an attribute write and is
+  committed the same way (§A1.3), storing the value as NQP does, without itemizing. Typed, object or `Proxy` hashes decline.
+- **Binds.** `BindLocalScalar` (D3) and a bind to an `Int` / `Num` / `Str` value join
+  the kernel op list as lane copies when both slots are lanes of the same kind. The
+  value and array binds that D3 leaves on the general store (`$t := 5`, `$t := @a`) get
+  a slot path first (stage K0), the same way D3 did, with the same debug cross-check.
+
+Kill switch: `MUTSU_KERNEL_NQP_OBJ=off` turns D7 off; `MUTSU_KERNEL=off` still turns all
+kernels off.
+
+### A1.3 Why a bail after a write is safe (K2, K4)
+
+A loop kernel's bail reruns the whole iteration on the generic path from the state
+the iteration began with (ADR-19288 D5): the carried slots are written back as they
+were at the iteration's start, and nothing resumes mid-iteration. A slot write fits
+that, because the kernel only writes slots back at exit or bail. A write into an
+object or a hash does not: it is visible at once, so a rerun after it would see the
+written value, and an `add_i(getattr_i(...), 1)` would be applied twice.
+
+So D7's writes do not write when they run. They use the scheme ADR-22710 D3 uses for
+phase steps, per iteration instead of per call:
+
+- **Buffer.** `bindattr*` in the kernel appends `(object, layout slot, value)` to the
+  kernel's per-iteration store buffer; `bindkey` appends `(hash, key, value)`. Nothing is
+  written yet.
+- **No read after a write.** The typing pass refuses a region that reads an attribute
+  (or a key) of an object (or a hash) after it writes it in the same iteration, and a
+  second write to the same attribute or key. With that rule a read never needs to look
+  in the buffer, and the buffer holds at most one entry per target.
+- **Commit at the end of the iteration, all or nothing.** After the iteration's last op,
+  the commit first re-checks every entry's guard (layout id and registry generations
+  for an attribute, storage identity and kind for a hash, the value's kind against the
+  slot's), and bails if any fails. Only then does it write every entry. The commit
+  holds no other bail point, and a write that passed its guard cannot fail, so the
+  commit is the iteration's last place to bail and it bails before its first write.
+- **Hence.** Any bail in an iteration, the commit's own included, happens before that
+  iteration wrote anything. The generic rerun starts from exactly the state the kernel
+  saw, and each write happens once: in the kernel's commit or in the rerun, never both.
+  A virtual object (K3) is kernel-local until the exit path materializes it, so its
+  field writes are lane writes and fall under the slot rule above.
+- **Other threads.** They see an iteration's writes together, at its commit. That is
+  one of the interleavings the generic path can produce, since nothing orders another
+  thread's reads against the middle of an iteration.
+
+K2 and K4 test this with a fixture that forces a bail after the last write of an
+iteration (an `Int` overflow in a later op) and before it (a guard miss), on reads that
+depend on the written value (`bindattr_i($c, C, '$!n', getattr_i($c, C, '$!n') + 1)`),
+and compares kernel on and off with rakudo's answers.
+
+### A1.4 Stages
+
+| stage | content | gate (Ir per iteration, over the empty kernel loop) |
+|---|---|---|
+| N3a | D4 for attribute ops and `create` (per-op path) | each op's own cost ≤ 300 |
+| K0 | slot path for value and array binds | `$t := 5` and `$t := @a` ≤ 300 over the step loop |
+| K1 | attribute reads and `istype` on carried objects | each row ≤ 50 |
+| K2 | native attribute writes | each row ≤ 50 |
+| K3 | `create` as a virtual object | `objects` bench part within 2x of rakudo |
+| K4 | hash ops on carried hashes | `hashes` bench part within 2x of rakudo |
+
+N4 (D4 for `istype` and hash ops outside loops) follows K4. The close condition for
+#9291 is unchanged.
+
+### A1.5 Consequences and risks
+
+- The writes in K2 change a soundness argument in ADR-22416. §A1.3 is what keeps it:
+  writes are committed only at the end of an iteration, after its last bail point.
+  K2 also carries a differential fixture with writes interleaved with inlined accessor
+  reads.
+- `vm_loop_kernel_obj*.rs` and `vm_loop_kernel_virt.rs` are shared with the ADR-22416 /
+  ADR-22539 work. Each stage checks with the owning thread before it touches them.
+- More kernel op kinds mean more entry checks. A loop with no nqp op pays nothing new,
+  because the typing pass only looks for these ops when the region holds an `NqpAttrC`,
+  `NqpCreateC` or nqp hash op.

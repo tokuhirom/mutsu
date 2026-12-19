@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""footprint.py — the hot-code footprint ratchet (ADR-22730 D2).
+
+mutsu's time per instruction is high because its hot code is spread over many
+cache lines (ADR-22730 §1.2): every dispatch tier is its own code. Instruction
+counts do not show that, and wall time is too noisy to, so this measures it
+directly: run a workload under `callgrind --dump-instr=yes`, attribute each
+instruction's self cost to its 64-byte line, and count the lines that hold
+50%, 90% and 99% of all executed instructions.
+
+    scripts/footprint.py measure BIN [WORKLOAD...]   # print the numbers as JSON
+    scripts/footprint.py check BIN                   # compare with the baseline
+    scripts/footprint.py parse CALLGRIND.OUT         # numbers for an existing profile
+    scripts/footprint.py --self-test                 # parser self-test (make checks)
+
+The ratchet is the 90% line count of each workload in benchmarks/footprint/,
+against `benchmarks/footprint/baseline.json`. `check` fails when a workload
+grows past baseline * (1 + threshold). A change that grows it on purpose raises
+that workload's baseline in the same PR and says why; nothing has to lower it.
+The binary is a plain `cargo build --release` (not PGO): the ratchet measures
+the layout the source gives, which is what new tiers and fallbacks change.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WORKLOAD_DIR = os.path.join(REPO, "benchmarks", "footprint")
+BASELINE = os.path.join(WORKLOAD_DIR, "baseline.json")
+LINE = 64
+SHARES = (50, 90, 99)
+
+
+def parse(lines) -> dict:
+    """Self cost per 64-byte line from a callgrind profile written with
+    `--dump-instr=yes`.
+
+    Each cost line starts with the instruction address as an absolute hex
+    number, `+n`/`-n` relative to the previous one, or `*` for the same one.
+    The cost line after a `calls=` line is the inclusive cost of that call,
+    charged to the call instruction: it moves the address but is not self cost.
+    Only the first event (Ir) is read.
+    """
+    positions = ["line"]
+    addr = 0
+    costs: dict[int, int] = {}
+    skip_next = False
+    total = 0
+    for raw in lines:
+        if not raw or raw[0] not in "0123456789+-*":
+            if raw.startswith("positions:"):
+                positions = raw.split(":", 1)[1].split()
+            elif raw.startswith("calls="):
+                skip_next = True
+            continue
+        if "instr" not in positions:
+            raise ValueError("the profile was not written with --dump-instr=yes")
+        fields = raw.split()
+        sub = fields[positions.index("instr")]
+        if sub.startswith("0x"):
+            addr = int(sub, 16)
+        elif sub[0] in "+-":
+            addr += number(sub)
+        elif sub == "*":
+            pass
+        else:
+            addr = int(sub, 16)
+        if skip_next:
+            skip_next = False
+            continue
+        cost_fields = fields[len(positions):]
+        if not cost_fields:
+            continue
+        ir = int(cost_fields[0])
+        costs[addr // LINE] = costs.get(addr // LINE, 0) + ir
+        total += ir
+    return summarize(costs, total)
+
+
+def number(text: str) -> int:
+    """A callgrind number: decimal, or hex with a 0x prefix, optionally signed."""
+    sign = -1 if text[0] == "-" else 1
+    body = text.lstrip("+-")
+    return sign * (int(body, 16) if body.startswith("0x") else int(body))
+
+
+def summarize(costs: dict[int, int], total: int) -> dict:
+    out = {"ir": total, "lines_touched": len(costs)}
+    ordered = sorted(costs.values(), reverse=True)
+    acc = 0
+    want = [(share, total * share / 100) for share in SHARES]
+    i = 0
+    for n, cost in enumerate(ordered, 1):
+        acc += cost
+        while i < len(want) and acc >= want[i][1]:
+            out[f"lines{want[i][0]}"] = n
+            i += 1
+    for share, _ in want[i:]:
+        out[f"lines{share}"] = len(ordered)
+    return out
+
+
+def measure_one(binary: str, workload: str) -> dict:
+    with tempfile.TemporaryDirectory(prefix="footprint-") as tmp:
+        out = os.path.join(tmp, "callgrind.out")
+        env = dict(os.environ)
+        env.setdefault("MUTSU_BUNDLE_DIR", os.path.join(REPO, "modules"))
+        # A warm precompilation cache: the first run compiles, the measured
+        # second run executes, so the ratchet sees steady-state dispatch.
+        subprocess.run([binary, workload], check=True, stdout=subprocess.DEVNULL, env=env)
+        subprocess.run(["valgrind", "--tool=callgrind", "--dump-instr=yes",
+                        f"--callgrind-out-file={out}", binary, workload],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+        with open(out, encoding="utf-8", errors="replace") as fh:
+            return parse(line.rstrip("\n") for line in fh)
+
+
+def workloads(names) -> list[str]:
+    if names:
+        return names
+    return sorted(os.path.join(WORKLOAD_DIR, f) for f in os.listdir(WORKLOAD_DIR)
+                  if f.endswith(".raku"))
+
+
+def measure(binary: str, names) -> dict:
+    return {os.path.basename(w): measure_one(binary, w) for w in workloads(names)}
+
+
+def check(binary: str) -> int:
+    with open(BASELINE, encoding="utf-8") as fh:
+        baseline = json.load(fh)
+    threshold = baseline["threshold"]
+    result = measure(binary, [])
+    failed = False
+    for name, got in sorted(result.items()):
+        base = baseline["lines90"].get(name)
+        line = (f"{name}: lines90 {got['lines90']} (50%: {got['lines50']}, 99%: {got['lines99']}, "
+                f"{got['lines_touched']} touched, {got['ir'] / 1e9:.3f}G Ir)")
+        if base is None:
+            print(f"{line}; no baseline -- add it to {os.path.relpath(BASELINE, REPO)}")
+            failed = True
+            continue
+        limit = base * (1 + threshold)
+        verdict = "ok" if got["lines90"] <= limit else "GREW"
+        print(f"{line}; baseline {base}, limit {limit:.0f}: {verdict}")
+        if verdict != "ok":
+            failed = True
+    if failed:
+        print("The hot code footprint grew past the ratchet (ADR-22730 D2). Move the cold part "
+              "of the change out of line (#[cold], a separate function), or raise this "
+              "workload's lines90 in benchmarks/footprint/baseline.json and say why in the PR.")
+    return 1 if failed else 0
+
+
+SELF_TEST = """\
+version: 1
+positions: instr line
+events: Ir
+ob=(1) /bin/x
+fl=(1) a.c
+fn=(1) f
+0x1000 1 10
++4 2 30
+* * 5
++60 3 50
+cfn=(2) g
+calls=1 0x2000 9
++2 3 9999
++2 4 5
+fn=(2) g
+0x2000 9 100
+"""
+
+
+def self_test() -> int:
+    got = parse(SELF_TEST.splitlines())
+    # Lines: 0x1000/64=64 -> 10+30+5=45; 0x1040..: +60 from 0x1004 = 0x1040 -> 50,
+    # the call line (0x1042, 9999) is skipped, 0x1044 -> 5 => line 65 = 55;
+    # 0x2000/64=128 -> 100. Total 200.
+    want = {"ir": 200, "lines_touched": 3, "lines50": 1, "lines90": 3, "lines99": 3}
+    if got != want:
+        print(f"footprint.py self-test: got {got}, want {want}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def main(argv) -> int:
+    if argv[1:] == ["--self-test"]:
+        return self_test()
+    if len(argv) >= 3 and argv[1] == "measure":
+        print(json.dumps(measure(argv[2], argv[3:]), indent=1, sort_keys=True))
+        return 0
+    if len(argv) == 3 and argv[1] == "check":
+        return check(argv[2])
+    if len(argv) == 3 and argv[1] == "parse":
+        with open(argv[2], encoding="utf-8", errors="replace") as fh:
+            print(json.dumps(parse(line.rstrip("\n") for line in fh), sort_keys=True))
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

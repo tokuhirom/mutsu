@@ -342,6 +342,20 @@ impl Interpreter {
         // Each sub call must reach a sub kernel, as the generic call would.
         let mut callees = [0usize; super::vm_loop_kernel_compile::MAX_CALLS];
         for (k, &(call_ip, arity)) in info.calls.iter().enumerate() {
+            if let OpCode::CallOnCodeVar {
+                local_slot: Some(slot),
+                arg_sources_idx,
+                ..
+            } = code.ops[call_ip as usize]
+            {
+                let Some(entry) =
+                    self.code_var_site_kernel(code, slot, arg_sources_idx, arity as usize)
+                else {
+                    return Ok(LoopOutcome::Declined);
+                };
+                callees[k] = entry;
+                continue;
+            }
             let OpCode::CallFunc {
                 name_idx,
                 arg_sources_idx,

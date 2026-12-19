@@ -19,7 +19,7 @@ pub(super) fn plan_arg_kind_ok(arg: &Value) -> bool {
     if arg.is_string_pair_value()
         && let ValueView::Pair(key, value) = arg.view()
     {
-        return !key.starts_with("__mutsu_") && plan_scalar_kind_ok(value);
+        return !key.starts_with("__mutsu_") && plan_named_value_kind_ok(value);
     }
     // A shared cell (a caller variable an `is raw` / sigilless parameter
     // promoted, relayed onward: AttrX::Mooish's `Mu $instance is raw`). The
@@ -39,6 +39,17 @@ pub(super) fn plan_arg_kind_ok(arg: &Value) -> bool {
     if arg.is_proxy_value() {
         return true;
     }
+    plan_named_value_kind_ok(arg)
+}
+
+/// A positional argument, or a named argument's value, whose gate reading
+/// is fixed by its lane key: a scalar-like value, a plain cell holding one
+/// (a variable passed as `:$x` or `k => $v` relays its container), or an
+/// `Array`/`Hash` a plain `@`/`%` parameter shares (`:@point`). The lane key
+/// marks a cell's and a typed container's position
+/// ([`Interpreter::plain_lane_arg_keys_into`]), a named argument's included.
+// Cost: O(1).
+fn plan_named_value_kind_ok(arg: &Value) -> bool {
     if arg.is_container_ref() {
         return !arg.container_ref_is_itemized()
             && arg.native_container_type().is_none()
@@ -167,6 +178,12 @@ impl Interpreter {
             return false;
         }
         for (position, arg) in args.iter().enumerate() {
+            // A named argument's value is keyed as a positional one is: its
+            // cell and typed-container markers sit at the argument's position.
+            let arg = match arg.view() {
+                ValueView::Pair(_, value) if arg.is_string_pair_value() => value,
+                _ => arg,
+            };
             // An `Array`/`Hash` is keyed by its type alone, so one whose gate
             // reading differs from a plain one's has no key: a typed
             // container (its element type binds with it), an object hash, a
