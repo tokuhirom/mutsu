@@ -10847,19 +10847,38 @@ impl CompiledCode {
     /// [`Self::may_capture_outer_vars`].
     // Cost: O(n), n = ops.
     /// Whether this chunk builds a closure (a nested sub, pointy block or
-    /// block closure) or has a constant naming `name` (bare or as `&name`):
-    /// either could reach a routine by a name the running frame's env
-    /// answers rather than this chunk's own slots.
+    /// block closure), reaches a routine by name (a call, `&name`, a bare
+    /// word, a lexical-import site) other than the dispatch keywords that
+    /// work on the running dispatch frame, or has a constant naming `name`
+    /// (bare or as `&name`): any of these could reach a routine through a
+    /// name its declaring scope answers rather than the running frame.
     // Cost: O(ops + constants).
     pub fn makes_closure_or_names(&self, name: &str) -> bool {
-        self.ops.iter().any(|op| {
-            matches!(
-                op,
-                OpCode::MakeAnonSub(..)
-                    | OpCode::MakeAnonSubParams(..)
-                    | OpCode::MakeLambda(..)
-                    | OpCode::MakeBlockClosure(..)
-            )
+        const DISPATCH_KEYWORDS: [&str; 6] = [
+            "callsame", "nextsame", "callwith", "nextwith", "samewith", "lastcall",
+        ];
+        let by_name = |idx: u32| {
+            !matches!(self.constants.get(idx as usize).map(Value::view),
+                Some(ValueView::Str(s)) if DISPATCH_KEYWORDS.contains(&s.as_str()))
+        };
+        self.ops.iter().any(|op| match op {
+            OpCode::MakeAnonSub(..)
+            | OpCode::MakeAnonSubParams(..)
+            | OpCode::MakeLambda(..)
+            | OpCode::MakeBlockClosure(..)
+            | OpCode::LexImportCall { .. }
+            | OpCode::LexImportInfix { .. }
+            | OpCode::LexImportMeta { .. }
+            | OpCode::LexImportBuiltinOp { .. }
+            | OpCode::CallFuncNamed { .. }
+            | OpCode::InfixFunc { .. }
+            | OpCode::GetCodeVar(_)
+            | OpCode::GetBareWord(_)
+            | OpCode::GetBareWordOverScalar(_) => true,
+            OpCode::CallFunc { name_idx, .. } | OpCode::CallOnCodeVar { name_idx, .. } => {
+                by_name(*name_idx)
+            }
+            _ => false,
         }) || self.constants.iter().any(|c| {
             matches!(c.view(), ValueView::Str(s)
                 if s.as_str() == name || s.as_str().strip_prefix('&') == Some(name))

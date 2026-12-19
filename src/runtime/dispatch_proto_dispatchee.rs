@@ -356,8 +356,8 @@ impl Interpreter {
         // general call's captured env would answer and the light bind's
         // caller env might not.
         // A plain family (#22860) qualifies too when its body can reach the
-        // family by no name at all: it builds no closure and names no
-        // routine called like the family, so the `&<family>` the general
+        // family by no name at all: it builds no closure and reaches no
+        // routine by name (bar the dispatch keywords), so the `&<family>` the general
         // call binds into the candidate's env is never read. Its unit must
         // be one the light paths already run (this unit or a settled loaded
         // module), as for a by-name call.
@@ -396,8 +396,9 @@ impl Interpreter {
     }
 
     /// Whether a non-operator family's winner `data` (compiled body `cf`)
-    /// may take the light bind: its body neither builds a closure nor names
-    /// the family, and its unit is this one or a settled loaded module.
+    /// may take the light bind: it is declared at a unit's top level, its
+    /// body builds no closure and reaches no routine by name, and its unit is
+    /// this one or a settled loaded module.
     // Cost: O(1) after the body scan is memoized on `cf`.
     fn captured_plain_winner_light_ok(
         &self,
@@ -405,7 +406,13 @@ impl Interpreter {
         cf: &crate::opcode::CompiledFunction,
     ) -> bool {
         let name = data.name;
+        // A candidate declared inside a routine closes over that routine's
+        // frame (`self` of a method, its lexicals), and a CORE routine over
+        // the setting's lexical helpers: only the general call's captured
+        // env answers those.
         if name.with_str(str::is_empty)
+            || cf.package_is_routine_scoped()
+            || data.env.get(crate::meta_ns::CORE_ROUTINE_KEY).is_some()
             || *cf
                 .names_self_or_closes_cache
                 .get_or_init(|| name.with_str(|n| cf.code.makes_closure_or_names(n)))
