@@ -151,8 +151,10 @@ pub(super) enum SOp {
     /// value through the body's attribute-site cache.
     Attr(u32),
     /// The generated accessor `name` of the top value, through the accessor
-    /// lane; the last field indexes the body's accessor memo. A pure read.
-    Accessor(Symbol, u16),
+    /// lane; the second field indexes the body's accessor memo. A pure read.
+    /// In a body that makes calls, a value whose `name` is no generated
+    /// accessor takes the method call of body op `at` (the third field).
+    Accessor(Symbol, u16, u16),
     /// Bail unless the top value can never be an array's share source (the
     /// body's `MarkArrayShareSource`, a no-op for such a value).
     NoArrayShare,
@@ -173,6 +175,8 @@ pub(super) enum SOp {
     StrEq(bool),
     /// Prefix `!` / `not`.
     Not,
+    /// `?v` / `so v`: the top value's truth.
+    Truthy,
     /// Push a copy of the top value.
     Dup,
     /// Drop the top value.

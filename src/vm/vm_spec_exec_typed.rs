@@ -56,7 +56,9 @@ impl Interpreter {
                     Some(ok) => ok,
                     None => {
                         let text = body.constants.get(tc as usize)?.as_str()?;
-                        if !self.spec_plain_builtin_constraint(text) {
+                        if !self.spec_plain_builtin_constraint(text)
+                            && !self.spec_plain_class_constraint(text)
+                        {
                             return None;
                         }
                         let ok = self.type_matches_value(text, &v);
@@ -165,6 +167,32 @@ impl Interpreter {
                 .bytes()
                 .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '))
             && self.unshadowed_builtin_type_name(root)
+    }
+
+    /// Whether `constraint` names a class the program declared at package
+    /// scope (`Trie`, `Trie:D`), which no env binding, alias, type capture
+    /// or subset of that name stands in for: its answer for an object is
+    /// the class's, fixed until the registry is written.
+    // Cost: O(1) hash probes and the env probe of the name.
+    fn spec_plain_class_constraint(&self, constraint: &str) -> bool {
+        let root = match constraint.split_once(':') {
+            Some((root, "D" | "U" | "_")) => root,
+            Some(_) => return false,
+            None => constraint,
+        };
+        if root.is_empty()
+            || root
+                .bytes()
+                .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '))
+            || self.has_type_capture_binding(root)
+            || self.types.package_type_aliases.contains_name(root)
+            || self.types.registry().subsets.contains_key(root)
+            || !self.types.has_class(root)
+        {
+            return false;
+        }
+        let sym = Symbol::intern(root);
+        self.env_leaves_type_name_as(sym, sym)
     }
 
     /// `left ~~ T` for the `SmartMatchExpr` at body op `at`, whose right

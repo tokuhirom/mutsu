@@ -28,14 +28,18 @@ impl Interpreter {
     ) -> Option<Step> {
         let n = usize::from(arity);
         let body = run.body;
-        let OpCode::CallMethodMut {
-            named_spec_idx: Some(spec_idx),
-            ..
-        } = *body.ops.get(usize::from(at))?
-        else {
+        let OpCode::CallMethodMut { named_spec_idx, .. } = *body.ops.get(usize::from(at))? else {
             return None;
         };
-        let spec = body.named_arg_specs.get(spec_idx as usize)?;
+        // `Class.new` has no named-argument spec: no keys, no entries.
+        let (keys, entries): (&[Symbol], &[_]) = match named_spec_idx {
+            Some(spec_idx) => {
+                let spec = body.named_arg_specs.get(spec_idx as usize)?;
+                (&spec.keys, &spec.entries)
+            }
+            None if n == 0 => (&[], &[]),
+            None => return None,
+        };
         let ValueView::Package(class) = stack.peek(n)?.view() else {
             return None;
         };
@@ -58,13 +62,12 @@ impl Interpreter {
         let mut answer = self.try_ctor_lane_kv_at_site(
             super::vm_method_site_ic::site_key(body, usize::from(at)),
             class,
-            &spec.keys,
+            keys,
             values,
             false,
         );
         if answer.is_none() {
-            let pairs: Vec<Value> = spec
-                .entries
+            let pairs: Vec<Value> = entries
                 .iter()
                 .zip(values)
                 .map(|(e, v)| Value::pair_str_key(&body.constants[e.key_idx as usize], v.clone()))

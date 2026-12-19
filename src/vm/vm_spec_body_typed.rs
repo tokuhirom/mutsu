@@ -80,6 +80,34 @@ pub(super) fn typed_decl_slot(body: &CompiledCode, at: usize) -> Option<u32> {
     .then_some(*slot)
 }
 
+/// The slot a `my T $x` (`typed_decl_slot`, `false`) or `my @x`
+/// (`array_decl_slot`, `true`) declaration at `at` declares, when the frame
+/// plan starts that slot empty.
+// Cost: O(1).
+pub(super) fn local_decl(
+    body: &CompiledCode,
+    at: usize,
+    locals: &[crate::vm::vm_method_frame_plan::LocalInit],
+) -> Option<(u32, bool)> {
+    use crate::vm::vm_method_frame_plan::LocalInit;
+    let typed = matches!(
+        body.ops.get(at)?,
+        OpCode::SetVarDynamic {
+            type_follows: true,
+            ..
+        }
+    );
+    let decl = match typed.then(|| typed_decl_slot(body, at)).flatten() {
+        Some(slot) => (slot, false),
+        None => (array_decl_slot(body, at)?, true),
+    };
+    matches!(
+        locals.get(decl.0 as usize),
+        Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
+    )
+    .then_some(decl)
+}
+
 /// The local slot `my @x` declares at body op `at` (its `SetVarDynamic`)
 /// when its `my @x = e` store can be the tier's own (`SOp::ArrayDecl`): an
 /// untyped plain `@` lexical the static half of the declaration lane admits
@@ -317,4 +345,27 @@ pub(super) fn deopt_join(
         return None;
     }
     Some(t)
+}
+
+/// Whether the block scope at body op `at` ending at `end` can run as its
+/// ops alone: it declares no routine or `state` (a topic it binds is the
+/// binding op's to restore, not the scope's), and has no `when`/`default`/`succeed`/`proceed` whose signal it stops.
+// Cost: O(b), b = ops of the block (its facts are indexed per chunk).
+pub(super) fn transparent_block(body: &CompiledCode, at: usize, end: usize) -> bool {
+    let facts = body.block_range_facts(at, end);
+    !facts.declares_routines
+        && facts.state_slots.is_empty()
+        && body.ops.get(at + 1..end).is_some_and(|ops| {
+            !ops.iter().any(|op| {
+                matches!(
+                    op,
+                    OpCode::When { .. }
+                        | OpCode::WhenTest { .. }
+                        | OpCode::Default { .. }
+                        | OpCode::Succeed
+                        | OpCode::Proceed
+                        | OpCode::SucceedBarrier { .. }
+                )
+            })
+        })
 }

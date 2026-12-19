@@ -18,6 +18,7 @@ pub use env_free_decl_slots::{
 mod fixed_container_locals;
 #[cfg(feature = "jit")]
 pub mod kernel_slot;
+pub mod leaf_closure;
 mod lexsub_free_slots;
 #[cfg(test)]
 #[path = "opcode/nested_decl_names_tests.rs"]
@@ -9449,6 +9450,9 @@ pub struct JitCodeState {
     pub loop_kernels: kernel_slot::LoopKernelTable,
     /// The chunk's type feedback for the specializing tier (ADR-22739 D2).
     pub spec: spec_profile::SpecProfile,
+    /// The chunk's frameless form when it is a small pure closure
+    /// (ADR-22739 S4).
+    pub leaf: leaf_closure::LeafSlot,
 }
 
 /// The per-chunk range table: `(start, end)` keys to shared range states.
