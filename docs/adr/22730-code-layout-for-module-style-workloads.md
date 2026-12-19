@@ -135,6 +135,19 @@ module-style method-call workload and one grammar workload. Like the panic-surfa
 the job stores a baseline and fails when a PR grows the count by more than 5%. A PR that
 legitimately grows it raises the baseline and says why.
 
+**Cost to CI.**
+
+- **Where it runs.** On the release binary the `test` job already builds, so it adds no build.
+  It runs as its own job alongside the test suites, so it is not on their critical path. It runs
+  only on PRs that change `src/`, `crates/` or `Cargo.*`; docs-only PRs skip it, as they skip
+  the builds.
+- **Time.** Each workload file is sized at about 0.3G Ir, which is 1-2 minutes under callgrind
+  with `--dump-instr=yes` on one runner core. That makes 2-4 minutes per PR on one runner,
+  against the 20-runner budget measured in the CI-throughput work.
+- **Noise.** Callgrind is deterministic, but an unrelated change can shift layout and move the
+  line count a little. The 5% threshold is set above that drift; the implementing PR measures
+  the drift over ten recent `main` commits and sets the threshold from it, never below 3%.
+
 This is what was missing when #19644's source-level work stopped: the footprint is invisible
 in instruction counts and noisy in wall time, so new tiers and fallbacks grew it without
 anyone seeing it. The ratchet makes it visible on every PR. The source-level splitting work
@@ -154,6 +167,11 @@ BOLT is decided by measurement, not adopted here:
    protections (the hard rule from #11104 / #11158).
 3. If adopted, the BOLT step is pinned to a distribution `llvm-bolt` version and runs only on
    x86_64 Linux. The other targets keep the plain PGO build.
+4. If not adopted (under 5%, a protection lost, or the step cannot run in the release
+   pipeline's limits), the measurement is recorded on #22730 with its numbers, this D3 is
+   closed as "measured, not adopted", and nothing in the build changes. D1 and D2 do not depend
+   on D3 and stand either way. D4's huge-page idea is then judged on its own measurement, since
+   the hot code was not compacted first.
 
 ### D4. Out of scope here
 
