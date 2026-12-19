@@ -209,9 +209,19 @@ impl Interpreter {
         // access anywhere / closure capture via needs_env_sync) or when the
         // value is `Nil` (the GetLocal handler treats a `Nil` slot as
         // possibly-undeclared and verifies via env.contains_key).
-        let write_all_params = cf.code.mirrors_all_params();
+        // A deferred default runs as code of the callee's scope and reads the
+        // parameters bound before it by name, so a plan with one mirrors
+        // every parameter into the env, as the general binder binds them.
+        let write_all_params = cf.code.mirrors_all_params()
+            || plan
+                .params
+                .iter()
+                .any(|pb| matches!(pb, crate::opcode::LightParamBind::Named(npb) if npb.deferred));
         let mut positional_idx = 0usize;
         let mut bind_err: Option<RuntimeError> = None;
+        // Unsupplied named parameters whose defaults the prologue evaluates
+        // (`NamedParamBind::deferred`), in parameter order.
+        let mut deferred_defaults: Vec<usize> = Vec::new();
         'bind: for (i, pb) in plan.params.iter().enumerate() {
             // Bind this param's value into slot + (gated) env under its name.
             macro_rules! bind_value {
@@ -450,10 +460,27 @@ impl Interpreter {
                 // the overlay env so the param SHADOWS a same-named caller
                 // lexical (the locals seed below reads through to the caller
                 // otherwise).
-                // A constant default (`:$flag = True`) is bound as is.
+                // A constant default (`:$flag = True`) is bound as is; a
+                // rename's (`:tol(:$t) = 1e-15`) binds its leaf.
                 if let Some(fill) = &npb.fill {
-                    bind_value!(npb.slot, npb.needs_env, fill.clone());
+                    if npb.rename {
+                        for (_, alias_slot, alias_sym, leaf_needs_env) in &npb.alias_binds {
+                            if let Some(slot) = alias_slot {
+                                self.locals[*slot] = fill.clone();
+                            }
+                            if alias_slot.is_none() || write_all_params || *leaf_needs_env {
+                                self.env_mut().insert_sym(*alias_sym, fill.clone());
+                            }
+                        }
+                    } else {
+                        bind_value!(npb.slot, npb.needs_env, fill.clone());
+                    }
                     continue;
+                }
+                // A default the prologue runs once the frame is up: the
+                // parameter is seeded below like an unsupplied one meanwhile.
+                if npb.deferred {
+                    deferred_defaults.push(i);
                 }
                 let seed = crate::runtime::types::missing_optional_param_value(&cf.param_defs[i]);
                 // A `:color(:$colour)` alias chain also declares its inner
@@ -830,8 +857,18 @@ impl Interpreter {
             // it parked.
             let task_claim = self.claim_routine_frame(cf, saved_stack_depth, false);
             let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
+            let resumed = matches!(task_claim, super::vm_task_park::TaskRootClaim::Resume(_));
             let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
             let mut result = Ok(());
+            // The deferred named defaults run in the finished frame, before
+            // the body (a resumed frame restored their values with its locals).
+            if !deferred_defaults.is_empty()
+                && !resumed
+                && let Err(e) = self.run_light_named_default_prologue(cf, plan, &deferred_defaults)
+            {
+                result = Err(e);
+                ip = cf.code.ops.len();
+            }
             let mut explicit_return: Option<Value> = None;
             let mut fail_bypass = false;
             let mut explicit_origin = crate::value::ReturnOrigin::Routine;
