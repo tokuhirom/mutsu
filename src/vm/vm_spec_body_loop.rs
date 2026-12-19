@@ -224,7 +224,9 @@ impl LoopRun {
         *cur += 1;
         if *cur < *end {
             let v = if lp.keys {
-                self.items[usize::from(l)].get(usize::try_from(*cur).ok()?)?.clone()
+                self.items[usize::from(l)]
+                    .get(usize::try_from(*cur).ok()?)?
+                    .clone()
             } else {
                 Value::int(*cur)
             };

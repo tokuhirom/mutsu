@@ -44,7 +44,8 @@ impl Interpreter {
     /// entry cell, a proxy, any other target or key): the frame answers.
     // Cost: O(1) expected (one hash probe).
     pub(super) fn spec_exists_key(&self, target: &Value, index: &Value) -> Option<bool> {
-        if self.dispatch.skip_postcircumfix_overload || self.user_subscript_routine_may_answer(false)
+        if self.dispatch.skip_postcircumfix_overload
+            || self.user_subscript_routine_may_answer(false)
         {
             return None;
         }

@@ -54,7 +54,12 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Sink
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),
-        SOp::Arith(_) | SOp::NumCmp(_) | SOp::StrEq(_) | SOp::Index | SOp::IndexKey | SOp::ExistsKey(_) => (2, 1),
+        SOp::Arith(_)
+        | SOp::NumCmp(_)
+        | SOp::StrEq(_)
+        | SOp::Index
+        | SOp::IndexKey
+        | SOp::ExistsKey(_) => (2, 1),
         SOp::Call { arity, .. } | SOp::CallValue { arity, .. } | SOp::New { arity, .. } => {
             (usize::from(arity) + 1, 1)
         }

@@ -159,18 +159,17 @@ impl Interpreter {
     ) -> SpecResume {
         let stop_ip = ip;
         let mut items = stack.take_all();
-        let (ip, for_resume) =
-            match Self::spec_loop_resume(run.body, &run.spec.loops, lr, ip) {
-                Some((mut state, loop_ip, depth)) if depth <= items.len() => {
-                    if let crate::value::ForLoopResumeState::IntRange { body_stack, .. }
-                    | crate::value::ForLoopResumeState::List { body_stack, .. } = &mut state
-                    {
-                        *body_stack = items.split_off(depth);
-                    }
-                    (loop_ip, Some(state))
+        let (ip, for_resume) = match Self::spec_loop_resume(run.body, &run.spec.loops, lr, ip) {
+            Some((mut state, loop_ip, depth)) if depth <= items.len() => {
+                if let crate::value::ForLoopResumeState::IntRange { body_stack, .. }
+                | crate::value::ForLoopResumeState::List { body_stack, .. } = &mut state
+                {
+                    *body_stack = items.split_off(depth);
                 }
-                _ => (ip, None),
-            };
+                (loop_ip, Some(state))
+            }
+            _ => (ip, None),
+        };
         SpecResume {
             ip,
             for_resume,
