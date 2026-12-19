@@ -470,6 +470,19 @@ unsafe fn release_gc<T: Trace + 'static>(bits: u64) {
     drop(unsafe { take_gc::<T>(bits) });
 }
 
+/// [`release_gc`] for an object: a dying plain object's node goes to this
+/// thread's spare list instead of the allocator (ADR-22816,
+/// `instance_recycle`).
+///
+/// # Safety
+/// `bits` must be a live `Kind::Instance` word, and its ownership is consumed.
+// Cost: O(1) plus the object's own release.
+#[inline(never)]
+unsafe fn release_instance(bits: u64) {
+    let g = unsafe { take_gc::<InstanceAttrs>(bits) };
+    crate::value::instance_recycle::release(g);
+}
+
 /// # Safety
 /// `bits` must be a live word whose payload matches `T` under `pack_weak`.
 unsafe fn weak_op<T: Trace + 'static>(bits: u64, op: PayloadOp) {
@@ -542,7 +555,12 @@ unsafe fn payload_op(kind: Kind, bits: u64, op: PayloadOp) {
             | Kind::ContainerView => gc_op::<crate::value::ContainerCell>(bits, op),
             Kind::Promise => gc_op::<(Mutex<PromiseState>, Condvar)>(bits, op),
             Kind::Channel => gc_op::<(Mutex<ChannelState>, Condvar)>(bits, op),
-            Kind::Instance => gc_op::<InstanceAttrs>(bits, op),
+            Kind::Instance => match op {
+                // A dying plain object may be kept for the next `.new`
+                // (ADR-22816).
+                PayloadOp::Release => release_instance(bits),
+                PayloadOp::CloneBump => gc_op::<InstanceAttrs>(bits, op),
+            },
             Kind::ArrayList
             | Kind::ArrayArray
             | Kind::ArrayItemList

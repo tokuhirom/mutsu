@@ -580,6 +580,7 @@ mod aliased_mut;
 pub mod big_gcd;
 pub mod big_rat_ops;
 mod gather_origin;
+pub(crate) mod instance_recycle;
 pub use gather_origin::GatherOrigin;
 pub mod ancestor_stack;
 pub mod array_coerce;

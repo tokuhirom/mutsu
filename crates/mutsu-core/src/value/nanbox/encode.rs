@@ -31,7 +31,9 @@ impl NanBox {
     /// arm without the dispatch over every variant (#22816).
     // Cost: O(1).
     #[inline]
-    pub(in crate::value) fn from_instance(attributes: crate::gc::Gc<crate::value::InstanceAttrs>) -> NanBox {
+    pub(in crate::value) fn from_instance(
+        attributes: crate::gc::Gc<crate::value::InstanceAttrs>,
+    ) -> NanBox {
         NanBox(pack_gc(Kind::Instance, attributes))
     }
 

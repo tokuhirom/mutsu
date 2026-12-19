@@ -886,9 +886,9 @@ impl Value {
     pub fn make_instance(class_name: Symbol, attributes: impl Into<AttrMap>) -> Self {
         let id = next_instance_id();
         let attributes = attributes.into();
-        Value(nanbox::NanBox::from_instance(crate::gc::Gc::new_with(|| {
-            InstanceAttrs::new_fresh(class_name, attributes, id)
-        })))
+        Value(nanbox::NanBox::from_instance(crate::gc::Gc::new_with(
+            || InstanceAttrs::new_fresh(class_name, attributes, id),
+        )))
     }
 
     /// [`Self::make_instance`] with a copy of `template` as the attributes,
@@ -898,9 +898,13 @@ impl Value {
     #[inline]
     pub fn make_instance_from_template(class_name: Symbol, template: &AttrMap) -> Self {
         let id = next_instance_id();
-        Value(nanbox::NanBox::from_instance(crate::gc::Gc::new_with(|| {
-            InstanceAttrs::new_fresh(class_name, template.clone(), id)
-        })))
+        if let Some(node) = super::instance_recycle::revive_from_template(class_name, template, id)
+        {
+            return Value(nanbox::NanBox::from_instance(node));
+        }
+        Value(nanbox::NanBox::from_instance(crate::gc::Gc::new_with(
+            || InstanceAttrs::new_fresh(class_name, template.clone(), id),
+        )))
     }
 
     /// [`Self::make_instance`] for an object whose `source` attributes are
