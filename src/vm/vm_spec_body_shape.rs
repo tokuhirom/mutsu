@@ -44,10 +44,12 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Sink
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),
-        SOp::Arith(_) | SOp::NumCmp(_) | SOp::StrEq(_) => (2, 1),
+        SOp::Arith(_) | SOp::NumCmp(_) | SOp::StrEq(_) | SOp::Index => (2, 1),
         SOp::Call { arity, .. } | SOp::CallValue { arity, .. } | SOp::New { arity, .. } => {
             (usize::from(arity) + 1, 1)
         }
+        // The callee is the receiver's attribute, not a stack value.
+        SOp::CallAttrCode { arity, .. } => (usize::from(arity), 1),
         SOp::Dup => (1, 2),
         SOp::JumpIfTrue(_) => (1, 1),
         SOp::Jump(_) => (0, 0),
@@ -164,8 +166,13 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Defined
         | SOp::Capture(_)
         | SOp::Made
-        | SOp::MatchValue(_) => true,
-        SOp::Call { .. } | SOp::CallValue { .. } | SOp::New { .. } | SOp::Make { .. } => false,
+        | SOp::MatchValue(_)
+        | SOp::Index => true,
+        SOp::Call { .. }
+        | SOp::CallValue { .. }
+        | SOp::CallAttrCode { .. }
+        | SOp::New { .. }
+        | SOp::Make { .. } => false,
     })
 }
 
@@ -185,6 +192,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::JumpIfTrue(_)
             | SOp::Call { .. }
             | SOp::CallValue { .. }
+            | SOp::CallAttrCode { .. }
             | SOp::New { .. }
             | SOp::PosArg
             | SOp::Sink
@@ -195,6 +203,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Capture(_)
             | SOp::Made
             | SOp::MatchValue(_)
+            | SOp::Index
             | SOp::Make { .. }
     )
 }
@@ -249,6 +258,24 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
             && arg_sources_idx.is_none_or(|idx| arg_sources_inert(body, idx)) =>
         {
             SOp::New {
+                at: u16::try_from(at).ok()?,
+                arity: u8::try_from(*arity).ok()?,
+            }
+        }
+        OpCode::Index {
+            is_positional: true,
+        } => SOp::Index,
+        OpCode::CallOnCodeVar {
+            name_idx,
+            arity,
+            upvalue: None,
+            local_slot: None,
+            ..
+        } if crate::vm::vm_value_helpers::const_str(body, *name_idx)
+            .strip_prefix('!')
+            .is_some_and(|attr| !attr.is_empty() && !crate::qualified::is_qualified_str(attr)) =>
+        {
+            SOp::CallAttrCode {
                 at: u16::try_from(at).ok()?,
                 arity: u8::try_from(*arity).ok()?,
             }

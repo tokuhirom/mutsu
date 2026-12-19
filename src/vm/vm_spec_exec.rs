@@ -240,7 +240,9 @@ impl Interpreter {
             SOp::Param(i) => {
                 let arg = run.args.get(usize::from(i))?;
                 // A Match (an action's `$/`) binds as itself.
-                if arg.is_inert_scalar_store_payload()
+                if let Some(v) = self.spec_aggregate_param(run.plan.def.as_ref(), i, arg) {
+                    stack.push(v)?;
+                } else if arg.is_inert_scalar_store_payload()
                     || arg.plain_instance_class().is_some()
                     || arg.is_match_instance()
                 {
@@ -378,6 +380,17 @@ impl Interpreter {
             SOp::Capture(idx) => {
                 let v = self.spec_capture(run, idx)?;
                 stack.push(v)?;
+            }
+            SOp::Index => {
+                let [target, index] = stack.top(2)? else {
+                    return None;
+                };
+                let v = self.spec_index(target, index)?;
+                stack.pop()?;
+                stack.set_top(v)?;
+            }
+            SOp::CallAttrCode { at, arity } => {
+                return self.spec_call_attr_code(run, (at, arity), stack, stores, effected);
             }
             SOp::MatchValue(k) => {
                 let v = self.spec_match_value(stack.peek(0)?, k)?;

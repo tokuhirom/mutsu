@@ -138,6 +138,11 @@ pub(super) enum SOp {
     Make { at: u16, chain: u32 },
     /// `$/.values[k]` of the Match on top of the stack.
     MatchValue(u16),
+    /// `@a[$i]`: an `Int` element read of a plain `List`/`Array`.
+    Index,
+    /// `&!f(args)`: the private code attribute of `self`, called with the
+    /// `arity` arguments on top of the stack (the `CallOnCodeVar` at `at`).
+    CallAttrCode { at: u16, arity: u8 },
 }
 
 /// A compiled body and its bookkeeping.
@@ -509,6 +514,9 @@ impl SpecBody {
             || (live && depth != 1)
             || max_depth > MAX_SPEC_STACK
         {
+            if super::vm_spec_tier::spec_tier_why() {
+                eprintln!("[mutsu spec-tier] declined at the end: depth {depth}, max {max_depth}");
+            }
             return None;
         }
         for &(at, t) in &jumps {
@@ -522,7 +530,10 @@ impl SpecBody {
         let has_calls = ops.iter().any(|s| {
             matches!(
                 s,
-                SOp::Call { .. } | SOp::CallValue { .. } | SOp::New { .. }
+                SOp::Call { .. }
+                    | SOp::CallValue { .. }
+                    | SOp::CallAttrCode { .. }
+                    | SOp::New { .. }
             )
         });
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
