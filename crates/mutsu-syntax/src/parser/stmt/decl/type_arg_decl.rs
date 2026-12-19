@@ -25,6 +25,10 @@ fn declares_package(arg: &str) -> bool {
         .any(|kw| keyword(kw, arg).is_some())
 }
 
+/// Package declarations hoisted out of a type, each with its argument index,
+/// and the type spelled with their names.
+pub(super) type Hoisted = (Vec<(usize, Stmt)>, String);
+
 /// The name a package declaration statement declares.
 // Cost: O(1).
 fn declared_name(stmt: &Stmt) -> Option<String> {
@@ -44,7 +48,7 @@ fn declared_name(stmt: &Stmt) -> Option<String> {
 pub(super) fn hoist(
     source: &str,
     type_name: &str,
-) -> Result<Option<(Vec<(usize, Stmt)>, String)>, PError> {
+) -> Result<Option<Hoisted>, PError> {
     let Some(open) = type_name.find('[') else {
         return Ok(None);
     };
