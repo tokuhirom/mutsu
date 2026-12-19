@@ -24,7 +24,7 @@
 //!   step's touches (gather and iterator streams, `IO::Handle.lines` pipes,
 //!   regex `comb`) applies, and its consuming read settles the cursor, takes
 //!   the elements and leaves the body consumed, which the lane does with the
-//!   same call ([`SeqBody::take`]);
+//!   same call ([`SeqBody::take`](crate::value::seq_body::SeqBody::take));
 //! * nothing that can replace the builtin: no user override of `map`
 //!   (`native_lever_a_user_override_sym`), no wrap chain reaching the
 //!   receiver, no user `^find_method`, no pending accessor-ref request;
