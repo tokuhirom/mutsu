@@ -9,6 +9,8 @@
 //! Absent slots are `None` (ADR-0121 D2). `Option<Value>` uses the NaN-box
 //! word's niche, so a slot is one word either way.
 
+use std::mem::ManuallyDrop;
+
 use super::Value;
 
 /// Declared slots held inline before the buffer moves to the heap.
@@ -18,9 +20,11 @@ pub const INLINE_SLOTS: usize = 8;
 #[derive(Debug)]
 pub enum SlotBuf {
     /// `len` slots in the first `len` entries of `slots`; the rest stay `None`.
+    /// The array is dropped by hand ([`Drop`] below), so freeing an object
+    /// visits its `len` slots instead of all [`INLINE_SLOTS`] (#22816).
     Inline {
         len: u8,
-        slots: [Option<Value>; INLINE_SLOTS],
+        slots: ManuallyDrop<[Option<Value>; INLINE_SLOTS]>,
     },
     /// More than [`INLINE_SLOTS`] slots.
     Heap(Box<[Option<Value>]>),
@@ -40,7 +44,7 @@ impl Clone for SlotBuf {
                 }
                 SlotBuf::Inline {
                     len: *len,
-                    slots: out,
+                    slots: ManuallyDrop::new(out),
                 }
             }
             SlotBuf::Heap(slots) => SlotBuf::Heap(slots.clone()),
@@ -52,7 +56,22 @@ impl Default for SlotBuf {
     fn default() -> Self {
         SlotBuf::Inline {
             len: 0,
-            slots: Default::default(),
+            slots: ManuallyDrop::new(Default::default()),
+        }
+    }
+}
+
+impl Drop for SlotBuf {
+    /// Drops the used inline entries only: the rest are `None` by the
+    /// invariant on [`SlotBuf::Inline`].
+    // Cost: O(len).
+    #[inline]
+    fn drop(&mut self) {
+        if let SlotBuf::Inline { len, slots } = self {
+            // SAFETY: entries past `len` are always `None`, so dropping the
+            // first `len` in place releases everything the array owns; the
+            // array itself is never touched again (this is its drop).
+            unsafe { std::ptr::drop_in_place(&mut slots[..*len as usize]) };
         }
     }
 }
@@ -64,7 +83,7 @@ impl SlotBuf {
         if len <= INLINE_SLOTS {
             SlotBuf::Inline {
                 len: len as u8,
-                slots: Default::default(),
+                slots: ManuallyDrop::new(Default::default()),
             }
         } else {
             SlotBuf::Heap(vec![None; len].into_boxed_slice())
@@ -74,9 +93,13 @@ impl SlotBuf {
     /// The slots, by value, in order.
     // Cost: O(len).
     pub fn into_vec(self) -> Vec<Option<Value>> {
-        match self {
-            SlotBuf::Inline { len, slots } => slots.into_iter().take(len as usize).collect(),
-            SlotBuf::Heap(slots) => slots.into_vec(),
+        let mut this = self;
+        match &mut this {
+            SlotBuf::Inline { len, slots } => slots[..*len as usize]
+                .iter_mut()
+                .map(Option::take)
+                .collect(),
+            SlotBuf::Heap(slots) => std::mem::take(slots).into_vec(),
         }
     }
 }

@@ -1011,10 +1011,18 @@ impl InstanceAttrs {
     /// drop or at cycle reclaim, while the attributes are still intact) —
     /// whichever runs first wins via the `finalized` once-flag, which also
     /// guards the `live_instance_refcounts` bookkeeping from double-decrement.
+    // Cost: O(1) for an instance born with no DESTROY to run (inline test);
+    // otherwise O(1) plus queueing a copy of the attributes.
+    #[inline]
     pub fn finalize_destroy(&self) {
-        if !self.queue_destroy {
-            return;
+        if self.queue_destroy {
+            self.finalize_destroy_queued();
         }
+    }
+
+    /// [`Self::finalize_destroy`] for an instance born with DESTROY applying.
+    #[inline(never)]
+    fn finalize_destroy_queued(&self) {
         if self
             .finalized
             .swap(true, std::sync::atomic::Ordering::SeqCst)

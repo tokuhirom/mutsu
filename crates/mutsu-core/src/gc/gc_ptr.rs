@@ -379,12 +379,37 @@ unsafe impl<T: Trace + 'static> Sync for WeakGc<T> {}
 
 impl<T: Trace + 'static> Gc<T> {
     /// Allocate a new managed node holding `value`, with one live handle.
+    #[inline]
     pub fn new(value: T) -> Gc<T> {
         Gc {
             inner: ManuallyDrop::new(Arc::new(GcBox {
                 header: GcHeader::fresh(),
                 value: UnsafeCell::new(value),
             })),
+        }
+    }
+
+    /// [`Self::new`] for a value that `init` builds: the node is allocated
+    /// first and `init`'s result is written into it, so a large value (an
+    /// object with its slots inline) is built where it will live instead of
+    /// on the stack and then copied in (#22816).
+    // Cost: one allocation plus `init`.
+    #[inline]
+    pub fn new_with(init: impl FnOnce() -> T) -> Gc<T> {
+        let node = Arc::<GcBox<T>>::new_uninit();
+        let value = init();
+        // SAFETY: `new_uninit` just made `node` the only handle, so nothing
+        // else can observe the box while it is written; it is fully written
+        // before `assume_init`.
+        let node = unsafe {
+            (Arc::as_ptr(&node) as *mut GcBox<T>).write(GcBox {
+                header: GcHeader::fresh(),
+                value: UnsafeCell::new(value),
+            });
+            node.assume_init()
+        };
+        Gc {
+            inner: ManuallyDrop::new(node),
         }
     }
 

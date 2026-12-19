@@ -101,12 +101,27 @@ pub(crate) struct CreateShape {
     containers: Arc<[Symbol]>,
 }
 
+impl CreateShape {
+    /// Whether an instance is the template's clone and nothing else: no
+    /// `@`/`%` slot to give its own container, no reserved backing storage.
+    // Cost: O(1).
+    #[inline]
+    fn is_plain(&self) -> bool {
+        self.containers.is_empty() && !self.associative && !self.positional && !self.iteration_buffer
+    }
+}
+
 /// Per-type `nqp::create` answers, valid for one registry write generation.
 #[derive(Default)]
 pub(crate) struct CreateMemo {
     generation: u64,
     kinds: rustc_hash::FxHashMap<Symbol, CreateKind>,
     shapes: rustc_hash::FxHashMap<Symbol, CreateShape>,
+    /// The last type object whose `nqp::create` was found to be its slot
+    /// template and nothing else (kind `Create`, instantiable, a plain shape,
+    /// no native struct body), with that template: one comparison answers
+    /// the next create of it (#22816).
+    last_plain: Option<(Symbol, Arc<AttrMap>)>,
 }
 
 impl CreateMemo {
@@ -117,6 +132,18 @@ impl CreateMemo {
             self.generation = generation;
             self.kinds.clear();
             self.shapes.clear();
+            self.last_plain = None;
+        }
+    }
+
+    /// The template of `class` when [`Self::last_plain`] holds it for the
+    /// current `generation`.
+    // Cost: O(1).
+    #[inline]
+    fn plain_template(&self, class: Symbol, generation: u64) -> Option<&AttrMap> {
+        match &self.last_plain {
+            Some((sym, template)) if *sym == class && self.generation == generation => Some(template),
+            _ => None,
         }
     }
 }
@@ -137,6 +164,10 @@ impl Interpreter {
         // instance) and would answer the same for a type object, in the same
         // order: uninstantiable first, then BOOT, then the kind.
         if let ValueView::Package(sym) = ty.view() {
+            let generation = self.types.registry_write_generation();
+            if let Some(template) = self.caches.create_memo.plain_template(sym, generation) {
+                return Ok(Value::make_instance_from_template(sym, template));
+            }
             if let Some(err) = self.types.uninstantiable_error_sym(sym) {
                 return Err(err);
             }
@@ -265,9 +296,38 @@ impl Interpreter {
     /// kernel that checked the kind at entry calls it directly (ADR-9291 K7).
     // Cost: as `create_instance`.
     pub(crate) fn create_plain_instance(&mut self, class: Symbol) -> Value {
+        let generation = self.types.registry_write_generation();
+        if let Some(template) = self.caches.create_memo.plain_template(class, generation) {
+            return Value::make_instance_from_template(class, template);
+        }
         let instance = self.create_instance(class);
         self.install_cstruct_storage(&instance);
+        self.note_plain_create(class, generation);
         instance
+    }
+
+    /// Record `class` as [`CreateMemo::last_plain`] when its create is the
+    /// template alone: instantiable, a plain shape, and no native struct
+    /// body to install. Nothing is recorded across a registry write.
+    // Cost: O(1) plus two set probes, O(n), n = chars of the name.
+    fn note_plain_create(&mut self, class: Symbol, generation: u64) {
+        if self.types.registry_write_generation() != generation
+            || self.types.uninstantiable_error_sym(class).is_some()
+        {
+            return;
+        }
+        {
+            let reg = self.types.registry();
+            if reg.cstruct_classes.contains(class.as_str()) || reg.cunion_classes.contains(class.as_str()) {
+                return;
+            }
+        }
+        let memo = &mut self.caches.create_memo;
+        if let Some(shape) = memo.shapes.get(&class)
+            && shape.is_plain()
+        {
+            memo.last_plain = Some((class, shape.template.clone()));
+        }
     }
 
     /// The `CREATE` of registered-or-not class `class`: a bare instance with
@@ -283,6 +343,14 @@ impl Interpreter {
     pub(crate) fn create_instance(&mut self, class: Symbol) -> Value {
         let generation = self.types.registry_write_generation();
         self.caches.create_memo.sync(generation);
+        // A class with no `@`/`%` slot and no reserved storage is its template
+        // as it stands: the clone goes straight into the instance, read in
+        // place from the memo (#22816).
+        if let Some(shape) = self.caches.create_memo.shapes.get(&class)
+            && shape.is_plain()
+        {
+            return Value::make_instance_from_template(class, &shape.template);
+        }
         let shape = match self.caches.create_memo.shapes.get(&class) {
             Some(shape) => shape.clone(),
             None => {
@@ -327,6 +395,9 @@ impl Interpreter {
                 shape
             }
         };
+        if shape.is_plain() {
+            return Value::make_instance_from_template(class, &shape.template);
+        }
         let mut attributes = (*shape.template).clone();
         // The template's `@`/`%` slots hold shared empty containers; every
         // instance needs its own.

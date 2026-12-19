@@ -10,6 +10,9 @@
 
 use super::*;
 
+/// The spec a bare `Class.new` reads (no named arguments).
+static NO_NAMED_ARGS: crate::opcode::NamedArgsSpec = crate::opcode::NamedArgsSpec::EMPTY;
+
 impl Interpreter {
     /// Replace each out-of-band named value of `spec` among the top `arity`
     /// stack values with its Pair. The key is the spec's `Str` constant,
@@ -128,14 +131,21 @@ impl Interpreter {
             target_slot,
             modifier_idx: None,
             quoted: false,
-            named_spec_idx: Some(spec_idx),
+            named_spec_idx,
+            arg_sources_idx,
             ..
         } = code.ops[ip]
         else {
             return None;
         };
         let arity = arity as usize;
-        let spec = &code.named_arg_specs[spec_idx as usize];
+        // `Class.new` with no arguments at all is the same construction with
+        // an empty key set (#22816).
+        let spec = match named_spec_idx {
+            Some(spec_idx) => &code.named_arg_specs[spec_idx as usize],
+            None if arity == 0 && arg_sources_idx.is_none() => &NO_NAMED_ARGS,
+            None => return None,
+        };
         if spec.keys.len() != arity
             || code.const_sym(name_idx) != crate::symbol::wk::new_method()
             || target_slot.is_some_and(|slot| code.local_attr_key(slot as usize).is_some())

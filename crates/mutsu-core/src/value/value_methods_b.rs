@@ -882,15 +882,31 @@ impl Value {
     /// `ValueMap`, which the many cold construction sites (typed
     /// exceptions, native-type constructors) still build; those keys are interned
     /// here, once, at construction.
+    #[inline]
     pub fn make_instance(class_name: Symbol, attributes: impl Into<AttrMap>) -> Self {
+        let id = next_instance_id();
+        let attributes = attributes.into();
+        Value::from_repr(ValueRepr::Instance {
+            class_name,
+            attributes: crate::gc::Gc::new_with(|| {
+                InstanceAttrs::new_fresh(class_name, attributes, id)
+            }),
+            id,
+        })
+    }
+
+    /// [`Self::make_instance`] with a copy of `template` as the attributes,
+    /// cloned straight into the new object's node: the constructor paths
+    /// that stamp out objects from a class's slot template (#22816).
+    // Cost: one allocation plus the template's clone, O(slots).
+    #[inline]
+    pub fn make_instance_from_template(class_name: Symbol, template: &AttrMap) -> Self {
         let id = next_instance_id();
         Value::from_repr(ValueRepr::Instance {
             class_name,
-            attributes: crate::gc::Gc::new(InstanceAttrs::new_fresh(
-                class_name,
-                attributes.into(),
-                id,
-            )),
+            attributes: crate::gc::Gc::new_with(|| {
+                InstanceAttrs::new_fresh(class_name, template.clone(), id)
+            }),
             id,
         })
     }

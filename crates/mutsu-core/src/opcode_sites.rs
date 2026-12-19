@@ -79,10 +79,19 @@ pub struct NqpAttrCSite {
 #[derive(Debug)]
 pub struct ClassOperandSite {
     pub name: Symbol,
+    /// `name`'s term-namespace storage key, which a term's memo check probes
+    /// every execution (computed once here, #22816).
+    pub term_key: Symbol,
     /// Only the operand's effect is owed (an attribute op's class operand),
     /// so any type object it resolved to may be remembered.
     pub effect_only: bool,
-    cache: std::sync::Mutex<Option<(u64, Symbol)>>,
+    /// The registry write generation the memo was taken under (0: none) and
+    /// the type object it answered, read and written as a sequence lock:
+    /// `remember` clears the generation, stores the symbol, then publishes
+    /// the generation; `cached` trusts the symbol only when it reads the
+    /// same generation before and after it.
+    cache_generation: std::sync::atomic::AtomicU64,
+    cache_sym: std::sync::atomic::AtomicU32,
 }
 
 /// The key `nqp::getattr` probes first for `name`: the name without its
@@ -202,8 +211,10 @@ impl ClassOperandSite {
     fn with(name: Symbol, effect_only: bool) -> Self {
         Self {
             name,
+            term_key: crate::term_names::term_key_sym(name),
             effect_only,
-            cache: std::sync::Mutex::new(None),
+            cache_generation: std::sync::atomic::AtomicU64::new(0),
+            cache_sym: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -216,11 +227,14 @@ impl ClassOperandSite {
 
     /// The type object this site resolved to under generation `generation`.
     // Cost: O(1).
+    #[inline]
     pub fn cached(&self, generation: u64) -> Option<Symbol> {
-        match *self.cache.lock().ok()? {
-            Some((g, sym)) if g == generation => Some(sym),
-            _ => None,
+        use std::sync::atomic::Ordering;
+        if generation == 0 || self.cache_generation.load(Ordering::Acquire) != generation {
+            return None;
         }
+        let raw = self.cache_sym.load(Ordering::Acquire);
+        (self.cache_generation.load(Ordering::Acquire) == generation).then(|| Symbol::from_raw(raw))
     }
 
     /// Remember that the name resolved to type object `sym` under
@@ -228,9 +242,10 @@ impl ClassOperandSite {
     /// itself declared something is not remembered past it).
     // Cost: O(1).
     pub fn remember(&self, generation: u64, sym: Symbol) {
-        if let Ok(mut c) = self.cache.lock() {
-            *c = Some((generation, sym));
-        }
+        use std::sync::atomic::Ordering;
+        self.cache_generation.store(0, Ordering::Release);
+        self.cache_sym.store(sym.raw(), Ordering::Release);
+        self.cache_generation.store(generation, Ordering::Release);
     }
 }
 

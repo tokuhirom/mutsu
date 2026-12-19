@@ -328,7 +328,7 @@ impl ClassLayout {
 /// Every operation stays key-based, so callers are unaffected by where a key
 /// lives. What changes observably is iteration order: slots in declaration
 /// order first, then `extra`. (The hash order it replaces was arbitrary.)
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub struct AttrMap {
     layout: Option<Arc<ClassLayout>>,
     slots: super::attr_slots::SlotBuf,
@@ -364,7 +364,28 @@ struct PristineSlots {
     hi: Option<Box<[AtomicU64]>>,
 }
 
+impl Clone for AttrMap {
+    /// Field by field, skipping the empty `extra` table's clone: a class's
+    /// slot template is cloned once per object it constructs (#22816).
+    // Cost: O(slots + extra).
+    #[inline]
+    fn clone(&self) -> Self {
+        Self {
+            layout: self.layout.clone(),
+            slots: self.slots.clone(),
+            extra: if self.extra.is_empty() {
+                FxHashMap::default()
+            } else {
+                self.extra.clone()
+            },
+            pristine: self.pristine.clone(),
+            detach: self.detach.clone(),
+        }
+    }
+}
+
 impl Clone for PristineSlots {
+    #[inline]
     fn clone(&self) -> Self {
         Self {
             lo: AtomicU64::new(self.lo.load(Ordering::Relaxed)),
