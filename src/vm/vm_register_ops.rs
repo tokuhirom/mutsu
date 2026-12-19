@@ -1107,7 +1107,9 @@ impl Interpreter {
             // binding is that container, so a later store into the element
             // reaches the closure (#22828). A cell some other local also holds
             // (`my $x := $i` of a loop parameter) still freezes.
-            if code.scalar_bind_locals.contains(sym) && self.capture_binds_unowned_cell(code, *sym, env) {
+            if code.scalar_bind_locals.contains(sym)
+                && self.capture_binds_unowned_cell(code, *sym, env)
+            {
                 continue;
             }
             // Deep-deref: the per-iteration binding can nest (`$in`'s own cell
