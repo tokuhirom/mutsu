@@ -418,10 +418,15 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
             rest = r;
             continue;
         }
-        // Junction infix operators: |, &, ^
-        if let Some((op, len)) = parse_junction_infix_op_after(r, glued_left)
-            && (op == JunctionInfixOp::All) == and_level
+        // Junction infix operators: |, &, ^, and their `S` forms (`S&`, `S|`,
+        // `S^`), where the `&` after the `S` cannot be a sigil.
+        if let Some((op, len)) = parse_junction_infix_op_after(r, glued_left).or_else(|| {
+            crate::parser::expr::operators::sequential_meta(r, |s| {
+                parse_junction_infix_op_after(s, true)
+            })
+        }) && (op == JunctionInfixOp::All) == and_level
         {
+            let form = crate::parser::expr::operators::sequential_form(r);
             if let Some(prev) = last_junction
                 && matches!(
                     (prev, op),
@@ -459,7 +464,7 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
                 left: Box::new(left),
                 op: op.token_kind(),
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             last_junction = Some(op);
             rest = r;
