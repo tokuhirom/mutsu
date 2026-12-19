@@ -1494,6 +1494,8 @@ impl Interpreter {
             ) && let Some(val) = self.locals.get(slot)
             {
                 env.insert_sym(*sym, val.clone());
+            } else {
+                self.capture_activation_binding(*sym, env);
             }
         }
         // An enum key the closure reads is lexical to its declaring scope: carry
