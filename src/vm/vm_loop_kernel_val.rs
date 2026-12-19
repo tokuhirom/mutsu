@@ -407,7 +407,8 @@ impl Em<'_, '_> {
                 (i64::from(h), u64::from(c))
             }
         };
-        // A loop-invariant `getattr` (see [`val_memo_ok`]) runs once per run.
+        // A loop-invariant `getattr` / `atkey` (see [`val_memo_ok`]) runs
+        // once per run.
         let memo = self.val_memo.get(&unit.op_ip).copied();
         let after = memo.map(|done| {
             let (call_blk, after) = (self.b.create_block(), self.b.create_block());
@@ -447,10 +448,12 @@ impl Em<'_, '_> {
     }
 }
 
-/// The `getattr` value-slot stores of the region whose answer cannot change
+/// The `getattr` and `atkey` value-slot stores of the region whose answer
+/// cannot change
 /// while the kernel runs, by producer ip, each with a "computed this run"
 /// variable (0 at the start). The receiver is a local the region names
-/// nowhere else (`val_unit`), so it holds one object for the whole run; the
+/// nowhere else (`val_unit`), so it holds one object for the whole run (an
+/// `atkey`'s hash local is stored into nowhere in the region); the
 /// region is call-free (a value slot needs that), and here also makes no
 /// store an attribute, array, hash or binding could see: no call op, no
 /// attribute bind, no element store, no nqp op but `hash` / `atkey`, no
@@ -473,15 +476,32 @@ pub(super) fn val_memo_ok(
     {
         return out;
     }
-    let mut units = Vec::new();
+    // Each candidate's producer ip and, for an `atkey`, its hash's local.
+    let mut units: Vec<(usize, Option<u32>)> = Vec::new();
+    let mut stored: Vec<u32> = Vec::new();
     for (start, end, _) in shape.segments() {
         let mut i = start;
         while i < end {
+            if let Some(u) = val_unit(code, i) {
+                stored.push(u.slot);
+            }
             if let Some(u) = val_unit(code, i).filter(|u| {
                 u.producer == ValProducer::GetAttr && typed.strv.slot_lanes.contains_key(&u.slot)
             }) {
-                units.push(u.op_ip);
+                units.push((u.op_ip, None));
                 i += u.len;
+                continue;
+            }
+            // `GetLocal(h); LoadConst(key); atkey; CheckReadOnly; SetLocal`:
+            // the hash `h` must hold one storage for the run (checked below).
+            if let (Some(OpCode::GetLocal(h)), Some(OpCode::LoadConst(_)), Some(u)) =
+                (code.ops.get(i), code.ops.get(i + 1), val_unit(code, i + 2))
+                && u.producer == ValProducer::AtKey
+                && typed.strv.slot_lanes.contains_key(&u.slot)
+            {
+                stored.push(u.slot);
+                units.push((u.op_ip, Some(*h)));
+                i += 2 + u.len;
                 continue;
             }
             if super::vm_loop_kernel_bind::bind_site(code, i).is_some() {
@@ -493,8 +513,14 @@ pub(super) fn val_memo_ok(
                 }
                 OpCode::NqpOp { id, .. } => matches!(
                     crate::runtime::nqp_op_ids::nqp_op_name(*id),
-                    "hash" | "atkey"
+                    "hash" | "atkey" | "existskey"
                 ),
+                OpCode::SetLocal(s)
+                | OpCode::SetLocalRaw(s)
+                | OpCode::SetLocalDecl { slot: s, .. } => {
+                    stored.push(*s);
+                    true
+                }
                 OpCode::CallTrir { .. }
                 | OpCode::CallDefined
                 | OpCode::CallFunc { .. }
@@ -520,7 +546,10 @@ pub(super) fn val_memo_ok(
             i += 1;
         }
     }
-    for ip in units {
+    for (ip, hash) in units {
+        if hash.is_some_and(|h| stored.contains(&h)) {
+            continue;
+        }
         let v = b.declare_var(types::I64);
         let zero = b.ins().iconst(types::I64, 0);
         b.def_var(v, zero);
