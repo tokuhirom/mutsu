@@ -522,7 +522,7 @@ impl Interpreter {
 /// alone; `None` for anything else, which the full keying decides.
 // Cost: O(1).
 #[inline]
-fn site_ic_simple_arg_key(arg: &Value) -> Option<Symbol> {
+pub(super) fn site_ic_simple_arg_key(arg: &Value) -> Option<Symbol> {
     if let Some(class) = arg.plain_instance_class() {
         return Some(class);
     }

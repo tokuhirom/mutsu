@@ -15,20 +15,30 @@
 //! cannot throw, and no frame is missed by a backtrace, `callframe` or
 //! `CALLER::`.
 
-use super::vm_method_kernel_run::AccessorRead;
-use super::vm_method_kernel_value::{self as kv, KV};
-use super::vm_spec_body::{
-    MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp, SpecBody,
-};
+use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_STORES, SpecBody};
+use super::vm_spec_exec::{RunEnd, SpecRun};
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
+
+/// Where a compiled body stopped after an effect (ADR-22739 D4): the slot
+/// frame that continues it seeds these `my` values into their local slots,
+/// pushes the value stack, and runs the body from op `ip`.
+#[derive(Debug)]
+pub(crate) struct SpecResume {
+    pub(super) ip: usize,
+    pub(super) stack: Vec<Value>,
+    pub(super) locals: Vec<(u32, Value)>,
+    /// The body stopped right after a call whose callee left writebacks
+    /// for the caller's frame: the frame applies them first.
+    pub(super) drain: bool,
+}
 
 /// The attribute stores a body has buffered, in body order.
 /// Entries past `len` hold `Nil` (see `SpecStack`); a commit takes the live
 /// ones, so only an uncommitted buffer drops any.
-struct SpecStores {
-    len: usize,
-    items: std::mem::ManuallyDrop<[(u32, Value); MAX_SPEC_STORES]>,
+pub(super) struct SpecStores {
+    pub(super) len: usize,
+    pub(super) items: std::mem::ManuallyDrop<[(u32, Value); MAX_SPEC_STORES]>,
 }
 
 impl Drop for SpecStores {
@@ -59,59 +69,12 @@ impl SpecStores {
 
     /// The value buffered for local slot `idx`, if the body stored it.
     // Cost: O(s), s = stores so far.
-    fn get(&self, idx: u32) -> Option<&Value> {
+    pub(super) fn get(&self, idx: u32) -> Option<&Value> {
         self.items[..self.len]
             .iter()
             .rev()
             .find(|(slot, _)| *slot == idx)
             .map(|(_, v)| v)
-    }
-}
-
-/// The operand stack of one run: a fixed array, as a body's depth is
-/// bounded at compile time (`MAX_SPEC_STACK`), so a run allocates nothing.
-/// Slots past `len` hold `Nil`, which owns nothing: only the live prefix is
-/// dropped (`Drop`), not the whole array.
-struct SpecStack {
-    len: usize,
-    items: std::mem::ManuallyDrop<[Value; MAX_SPEC_STACK]>,
-}
-
-impl Drop for SpecStack {
-    // Cost: O(len).
-    fn drop(&mut self) {
-        let len = self.len;
-        for v in self.items.iter_mut().take(len) {
-            *v = Value::NIL;
-        }
-    }
-}
-
-impl SpecStack {
-    // Cost: O(1).
-    fn new() -> Self {
-        Self {
-            len: 0,
-            items: std::mem::ManuallyDrop::new(std::array::from_fn(|_| Value::NIL)),
-        }
-    }
-
-    // Cost: O(1).
-    fn push(&mut self, v: Value) -> Option<()> {
-        *self.items.get_mut(self.len)? = v;
-        self.len += 1;
-        Some(())
-    }
-
-    // Cost: O(1).
-    fn pop(&mut self) -> Option<Value> {
-        self.len = self.len.checked_sub(1)?;
-        Some(std::mem::replace(&mut self.items[self.len], Value::NIL))
-    }
-
-    // Cost: O(1).
-    fn last(&self) -> Option<&Value> {
-        self.items.get(self.len.checked_sub(1)?)
     }
 }
 
@@ -125,14 +88,14 @@ impl Interpreter {
     // probe); the first run after the feedback settles adds the O(n) compile.
     pub(crate) fn try_planned_method_spec(
         &mut self,
-        plan: &super::vm_method_call_plan::MethodCallPlan,
+        (plan, method_sym): (&super::vm_method_call_plan::MethodCallPlan, Symbol),
         target: &Value,
         args: &[Value],
         lean_args: &mut Option<bool>,
-    ) -> Option<Value> {
+        resume: &mut Option<SpecResume>,
+    ) -> Option<Result<Value, RuntimeError>> {
         if !super::vm_spec_tier::spec_tier_enabled()
             || !plan.lean
-            || plan.private
             || plan.container_params
             || plan.named_slurpy
             || plan.where_guard.is_some()
@@ -144,7 +107,10 @@ impl Interpreter {
         let cc = def.compiled_code.as_deref()?;
         // The slot frame's copy when the plan has one (its attribute sites
         // are the ones the slot frame warms), else the method's own code.
-        let body_code = plan.slot_body.as_deref().unwrap_or(cc);
+        let body_code = match plan.slot_body.as_deref() {
+            Some(slot_body) if plan.slot_replay.is_none() => slot_body,
+            _ => cc,
+        };
         #[cfg(feature = "jit")]
         let settled = cc.jit.spec.settled();
         #[cfg(not(feature = "jit"))]
@@ -156,7 +122,12 @@ impl Interpreter {
                     super::vm_spec_body::SpecBody::compile(def, cc, body_code, plan.owner, args);
                 match &compiled {
                     Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
-                    None => super::vm_spec_tier::record_declined(),
+                    None => {
+                        super::vm_spec_tier::record_declined();
+                        if super::vm_spec_tier::spec_tier_why() {
+                            eprintln!("[mutsu spec-tier] declined {}.{method_sym}", plan.owner);
+                        }
+                    }
                 }
                 compiled
             })?,
@@ -195,28 +166,100 @@ impl Interpreter {
                 spec.args_proved.store(true, Relaxed);
             }
         }
-        let mut stores = SpecStores::new();
-        let value = self
-            .run_spec_body(spec, body_code, target, args, &mut stores)
-            .and_then(|v| self.spec_return_value(spec, plan, cc, v))
-            .filter(|_| self.commit_spec_stores(body_code, target, &mut stores));
-        let Some(value) = value else {
-            if spec.bail_streak.fetch_add(1, Relaxed) + 1 >= MAX_SPEC_BAIL_STREAK {
-                spec.disabled.store(true, Relaxed);
-            }
-            super::vm_spec_tier::record_deopt(super::vm_spec_tier::DeoptReason::Unhandled);
+        if spec.has_calls && !spec_resume_frame_ok(plan, body_code, cc) {
             return None;
+        }
+        let mut stores = SpecStores::new();
+        let run = SpecRun {
+            spec,
+            plan,
+            cc,
+            body: body_code,
+            receiver: target,
+            args,
+        };
+        // A body that calls is a frame its callees' backtraces and
+        // `callframe` see, as the slot frame pushes one.
+        let routine = spec
+            .has_calls
+            .then(|| self.push_spec_routine((plan, method_sym), target));
+        let end = self.run_spec_body(&run, &mut stores);
+        let end = match end {
+            RunEnd::Value(v) if !spec.has_calls && !self.commit_spec_stores(body_code, target, &mut stores) => {
+                drop(v);
+                RunEnd::Bail
+            }
+            end => end,
+        };
+        if routine.is_some() {
+            self.pop_routine();
+        }
+        let value = match end {
+            RunEnd::Value(v) => v,
+            RunEnd::Err(e) => {
+                spec.bail_streak.store(0, Relaxed);
+                return Some(Err(e));
+            }
+            RunEnd::Bail | RunEnd::Stop(_) => {
+                // The stress mode stops every run on purpose: it never gives up.
+                if !super::vm_spec_tier::spec_stress()
+                    && spec.bail_streak.fetch_add(1, Relaxed) + 1 >= MAX_SPEC_BAIL_STREAK
+                {
+                    spec.disabled.store(true, Relaxed);
+                }
+                super::vm_spec_tier::record_deopt(super::vm_spec_tier::DeoptReason::Unhandled);
+                if let RunEnd::Stop(r) = end {
+                    *resume = Some(r);
+                }
+                return None;
+            }
         };
         spec.bail_streak.store(0, Relaxed);
         super::vm_spec_tier::record_entry();
         self.dispatch.discard_pending_call_arg_sources();
         self.coherence.pending_rw_writeback_sources.clear();
         if spec.returns_self {
-            return Some(value);
+            return Some(Ok(value));
         }
-        Some(super::vm_method_body_run::method_frame_result_sharing(
+        Some(Ok(super::vm_method_body_run::method_frame_result_sharing(
             target, value,
-        ))
+        )))
+    }
+
+    /// Push the routine-stack entry of a spec body that calls, as the slot
+    /// frame pushes its own (`call_compiled_method_slot_in_unit`).
+    // Cost: O(1).
+    fn push_spec_routine(
+        &mut self,
+        (plan, method_sym): (&super::vm_method_call_plan::MethodCallPlan, Symbol),
+        target: &Value,
+    ) -> u64 {
+        let def = &*plan.def;
+        let callable_id = crate::value::next_instance_id();
+        let role = match plan.facts {
+            Some(facts) => facts.role_context,
+            None => super::vm_method_call_plan::MethodFrameFacts::role_context_of(
+                false, plan.owner, def,
+            ),
+        };
+        self.push_method_routine_with_location(
+            plan.owner,
+            def.lexical_package,
+            method_sym,
+            self.current_source_line(),
+            self.executing_source_file_sym(),
+            def.source_file_sym(),
+            def.is_submethod,
+            def.is_hidden_from_backtrace,
+            callable_id,
+            crate::runtime::routine_stack::FrameFixtures {
+                invocant: Some(target.clone()),
+                class: Some(Value::package(plan.owner)),
+                role,
+            },
+            true,
+        );
+        callable_id
     }
 
     /// No positional parameter's type looks at more than the argument's kind
@@ -241,7 +284,7 @@ impl Interpreter {
     /// `None` (a bail, so the frame reports the failure) when the check
     /// fails or the kind does not decide it.
     // Cost: O(1) for a remembered kind; the frame's return check otherwise.
-    fn spec_return_value(
+    pub(super) fn spec_return_value(
         &mut self,
         spec: &SpecBody,
         plan: &super::vm_method_call_plan::MethodCallPlan,
@@ -275,151 +318,51 @@ impl Interpreter {
         Some(checked)
     }
 
-    /// The evaluation of `spec` over a stack of values. `None`: a bail.
-    // Cost: O(n), n = ops (every jump goes forward).
-    fn run_spec_body(
-        &mut self,
-        spec: &SpecBody,
-        body: &CompiledCode,
-        receiver: &Value,
-        args: &[Value],
-        stores: &mut SpecStores,
-    ) -> Option<Value> {
-        let mut stack = SpecStack::new();
-        // The body's `my` scalars: `Any` until stored, as a fresh `my $x`.
-        let mut locals: [Value; MAX_SPEC_LOCALS] = std::array::from_fn(|i| {
-            if i < usize::from(spec.locals) {
-                Value::package(crate::symbol::wk::any())
-            } else {
-                Value::NIL
-            }
-        });
-        let mut pc = 0usize;
-        while let Some(op) = spec.ops.get(pc) {
-            pc += 1;
-            match *op {
-                SOp::Const(idx) => stack.push(body.constants.get(idx as usize)?.clone())?,
-                SOp::Nil => stack.push(Value::NIL)?,
-                SOp::Param(i) => {
-                    let arg = args.get(usize::from(i))?;
-                    if !(arg.is_inert_scalar_store_payload()
-                        || arg.plain_instance_class().is_some())
-                    {
-                        return None;
-                    }
-                    stack.push(arg.clone())?;
-                }
-                SOp::SelfValue => stack.push(receiver.clone())?,
-                SOp::Attr(idx) => {
-                    let v = match stores.get(idx) {
-                        Some(v) => v.clone(),
-                        None => Self::spec_attr_read(body, idx as usize, receiver)?,
-                    };
-                    stack.push(v)?;
-                }
-                SOp::Accessor(name, memo) => {
-                    let target = stack.pop()?;
-                    match self.kernel_accessor_read(&spec.accessor_slots, memo, &target, name) {
-                        AccessorRead::Value(v) => stack.push(v.into_value())?,
-                        AccessorRead::NotHeld | AccessorRead::Bail => return None,
-                    }
-                }
-                SOp::NoArrayShare => {
-                    if !stack.last()?.is_never_array_share_source() {
-                        return None;
-                    }
-                }
-                SOp::AttrStore(idx) => {
-                    let v = stack.pop()?;
-                    if !v.is_inert_scalar_store_payload() {
-                        return None;
-                    }
-                    let item = stores.items.get_mut(stores.len)?;
-                    *item = (idx, v);
-                    stores.len += 1;
-                }
-                SOp::LocalGet(k) => stack.push(locals.get(usize::from(k))?.clone())?,
-                SOp::LocalSet(k) => {
-                    // An item-ish value (an aggregate held in a scalar)
-                    // reads back itemized from a real `my`: refuse it.
-                    let v = stack.pop()?;
-                    if !(v.is_inert_scalar_store_payload() || v.plain_instance_class().is_some()) {
-                        return None;
-                    }
-                    *locals.get_mut(usize::from(k))? = v;
-                }
-                SOp::Decont => {
-                    let v = stack.pop()?;
-                    stack.push(v.deref_container())?;
-                }
-                SOp::Arith(sym) => {
-                    let b = KV::of(&stack.pop()?)?;
-                    let a = KV::of(&stack.pop()?)?;
-                    stack.push(kv::arith(sym, &a, &b)?.into_value())?;
-                }
-                SOp::NumCmp(cmp) => {
-                    let b = KV::of(&stack.pop()?)?;
-                    let a = KV::of(&stack.pop()?)?;
-                    stack.push(kv::num_cmp(cmp, &a, &b)?.into_value())?;
-                }
-                SOp::StrEq(negate) => {
-                    let b = KV::of(&stack.pop()?)?;
-                    let a = KV::of(&stack.pop()?)?;
-                    stack.push(kv::str_eq(&a, &b, negate)?.into_value())?;
-                }
-                SOp::Not => {
-                    let v = KV::of(&stack.pop()?)?;
-                    stack.push(Value::truth(!self.kernel_truthy(&v)?))?;
-                }
-                SOp::Dup => {
-                    let top = stack.last()?.clone();
-                    stack.push(top)?;
-                }
-                SOp::Pop => {
-                    stack.pop()?;
-                }
-                SOp::JumpIfFalse(t) => {
-                    let v = KV::of(&stack.pop()?)?;
-                    if !self.kernel_truthy(&v)? {
-                        pc = usize::from(t);
-                    }
-                }
-                SOp::JumpIfTrue(t) => {
-                    let v = KV::of(stack.last()?)?;
-                    if self.kernel_truthy(&v)? {
-                        pc = usize::from(t);
-                    }
-                }
-                SOp::Jump(t) => pc = usize::from(t),
-                SOp::Ret => return stack.pop(),
-            }
-        }
-        stack.pop()
-    }
-
-    /// The receiver's scalar attribute behind local slot `idx` of `body`, as
-    /// the slot frame reads it (`slot_frame_attr_read`): through the body's
-    /// attribute-site cache, looking through the attribute's container.
-    /// `None` when the site is cold or holds another layout.
-    // Cost: O(1).
-    fn spec_attr_read(body: &CompiledCode, idx: usize, receiver: &Value) -> Option<Value> {
-        let (layout_id, slot) = body.attr_sites.cached(body.attr_site_words(), idx)?;
-        let ValueView::Instance { attributes, .. } = receiver.view() else {
-            return None;
-        };
-        attributes.peek(|map| {
-            if map.layout()?.id() != layout_id || map.has_undeclared() {
-                return None;
-            }
-            Some(map.slot_vivify(slot)?.deref_container())
-        })
-    }
-
     /// Store every buffered value into `receiver`'s attributes as one step,
     /// or none, as a phase-step kernel commits its stores
     /// (`commit_phase_stores`, ADR-22710 D3). `false`: nothing was stored.
     // Cost: O(s), s = stores.
-    fn commit_spec_stores(
+    pub(super) fn commit_spec_stores(
+        &mut self,
+        body: &CompiledCode,
+        receiver: &Value,
+        stores: &mut SpecStores,
+    ) -> bool {
+        let done = self.commit_spec_stores_taking(body, receiver, stores);
+        // Every buffered value was taken: later reads go to the receiver.
+        stores.len = 0;
+        done
+    }
+
+    /// One attribute store made at once, past a body's first effect, as
+    /// `commit_spec_stores` makes a single one. `false`: nothing stored.
+    // Cost: O(1).
+    pub(super) fn spec_store_now(
+        &mut self,
+        body: &CompiledCode,
+        receiver: &Value,
+        idx: u32,
+        value: Value,
+    ) -> bool {
+        let Some(attributes) = Self::self_instance_attrs(receiver) else {
+            return false;
+        };
+        let Some((layout_id, slot)) = body.attr_sites.cached(body.attr_site_words(), idx as usize)
+        else {
+            return false;
+        };
+        let allow_typed = self.types.registry().subsets.is_empty();
+        match attributes.store_slot_checked(layout_id, slot, value, allow_typed) {
+            Ok(key) => {
+                self.types.record_build_attr_write(&attributes, key);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    // Cost: O(s), s = stores.
+    fn commit_spec_stores_taking(
         &mut self,
         body: &CompiledCode,
         receiver: &Value,
@@ -474,4 +417,53 @@ impl Interpreter {
             Err(_) => false,
         }
     }
+}
+
+/// Whether the frame `run_planned_method_frame` gives this call runs the
+/// very code `body` the spec body was compiled from: the slot frame its slot
+/// body, the lean frame the method's own code `cc`. Only that frame can
+/// continue a body part-way (`SpecResume`); a slot frame on a replayed body
+/// runs another copy.
+// Cost: O(1).
+fn spec_resume_frame_ok(
+    plan: &super::vm_method_call_plan::MethodCallPlan,
+    body: &CompiledCode,
+    cc: &CompiledCode,
+) -> bool {
+    let slot = plan.slot_frame
+        && plan.slot_body.is_some()
+        && plan
+            .slot_return_guard
+            .is_none_or(super::vm_method_slot_frame::slot_return_guard_ok);
+    if slot {
+        plan.slot_replay.is_none() && plan.slot_body.as_deref().is_some_and(|b| std::ptr::eq(b, body))
+    } else {
+        std::ptr::eq(body, cc)
+    }
+}
+
+/// Seed a frame that continues a stopped spec body (`SpecResume`): its `my`
+/// values into their slots and its value stack, then the writebacks its
+/// last call left (as the call site applies them). The op to start at: 0
+/// without a resume.
+// Cost: O(s + k), s = stack values, k = `my` scalars.
+pub(super) fn apply_spec_resume(
+    vm: &mut Interpreter,
+    code: &CompiledCode,
+    resume: Option<SpecResume>,
+) -> usize {
+    let Some(resume) = resume else {
+        return 0;
+    };
+    for (slot, value) in resume.locals {
+        if let Some(local) = vm.locals.get_mut(slot as usize) {
+            *local = value;
+        }
+    }
+    vm.stack.extend(resume.stack);
+    if resume.drain {
+        vm.apply_pending_rw_writeback(code);
+        vm.drain_pending_local_updates_after_call(code);
+    }
+    resume.ip
 }

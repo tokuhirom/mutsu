@@ -24,9 +24,15 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::SelfValue
         | SOp::Attr(_)
         | SOp::LocalGet(_) => (0, 1),
-        SOp::Accessor(..) | SOp::NoArrayShare | SOp::Decont | SOp::Not => (1, 1),
-        SOp::AttrStore(_) | SOp::LocalSet(_) | SOp::Pop | SOp::JumpIfFalse(_) | SOp::Ret => (1, 0),
+        SOp::Accessor(..) | SOp::NoArrayShare | SOp::Decont | SOp::Not | SOp::PosArg => (1, 1),
+        SOp::AttrStore(_)
+        | SOp::LocalSet(_)
+        | SOp::Pop
+        | SOp::Sink
+        | SOp::JumpIfFalse(_)
+        | SOp::Ret => (1, 0),
         SOp::Arith(_) | SOp::NumCmp(_) | SOp::StrEq(_) => (2, 1),
+        SOp::Call { arity, .. } => (usize::from(arity) + 1, 1),
         SOp::Dup => (1, 2),
         SOp::JumpIfTrue(_) => (1, 1),
         SOp::Jump(_) => (0, 0),

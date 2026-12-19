@@ -96,6 +96,16 @@ pub(super) enum SOp {
     Jump(u16),
     /// Return the top value.
     Ret,
+    /// The method call of body op `at` (a `CallMethod`/`CallMethodMut`
+    /// with `arity` positional arguments under the receiver) through its
+    /// site's call plan: an effect (ADR-22739 S3).
+    Call { at: u16, arity: u8, method: Symbol },
+    /// `ContainerizePair` before a positional argument: a no-op for any
+    /// value but a `Pair`, which stops the run.
+    PosArg,
+    /// A statement's value is sunk (`SinkPop*`): a plain value or an object
+    /// whose class declares no `sink` and that is not a `Failure`.
+    Sink,
 }
 
 /// A compiled body and its bookkeeping.
@@ -112,6 +122,15 @@ pub(crate) struct SpecBody {
     pub(super) stores: bool,
     /// The number of `my` scalars the body declares.
     pub(super) locals: u8,
+    /// Per `my` scalar, its local slot in the method's code: where a frame
+    /// that continues the body (D4) finds it.
+    pub(super) local_slots: Box<[u32]>,
+    /// Per op, the body op it starts at, then the body's length: where a
+    /// frame continues the body when the op cannot run (D4).
+    pub(super) src_ip: Box<[u16]>,
+    /// The body calls methods: it runs only where a slot frame can continue
+    /// it (`spec_resume_frame_ok`).
+    pub(super) has_calls: bool,
     /// What the method's return spec asks of the result.
     pub(super) ret: SpecReturn,
     /// The result kinds (`observed_kind`) the return spec's check passed
@@ -214,9 +233,11 @@ impl SpecBody {
         let mut max_depth: usize = 0;
         let mut at_target: Vec<(usize, usize)> = Vec::new();
         let mut live = true;
+        let mut src_ip: Vec<u16> = Vec::with_capacity(n + 1);
         let mut i = 0usize;
         while i < n {
             start_of[i] = Some(u16::try_from(ops.len()).ok()?);
+            let at = u16::try_from(i).ok()?;
             if !super::vm_method_kernel_stack::join_depths(&mut at_target, i, &mut depth, &mut live)
             {
                 return None;
@@ -278,7 +299,10 @@ impl SpecBody {
                     bind_declaration: false,
                     shadows_by_name: false,
                     ..
-                } if matches!(plan.locals.get(*slot as usize), Some(LocalInit::Declared))
+                } if matches!(
+                    plan.locals.get(*slot as usize),
+                    Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
+                )
                     && body
                         .locals
                         .get(*slot as usize)
@@ -295,6 +319,32 @@ impl SpecBody {
                     typechecked: false,
                     ..
                 } if declared.contains(slot) => SOp::LocalSet(local_index(&declared, *slot)?),
+                // A method call with positional arguments, or a private
+                // method call (`self!m(...)`), through its site's plan.
+                OpCode::CallMethodMut {
+                    name_idx,
+                    arity,
+                    target_slot,
+                    modifier_idx,
+                    quoted: false,
+                    named_spec_idx: None,
+                    ..
+                } if (*arity > 0 || modifier_idx.is_some())
+                    && target_slot.is_none_or(|t| body.local_attr_key(t as usize).is_none()) =>
+                {
+                    call_op(body, i, *name_idx, *modifier_idx, *arity)?
+                }
+                OpCode::CallMethod {
+                    name_idx,
+                    arity,
+                    modifier_idx,
+                    quoted: false,
+                    ..
+                } if *arity > 0 || modifier_idx.is_some() => {
+                    call_op(body, i, *name_idx, *modifier_idx, *arity)?
+                }
+                OpCode::ContainerizePair => SOp::PosArg,
+                OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..) => SOp::Sink,
                 OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,
                 // `$!a = e`: the readonly check of a private scalar attribute,
                 // which a method's own attributes never fail (`$!a` is
@@ -356,7 +406,12 @@ impl SpecBody {
                     continue;
                 }
                 OpCode::Return if depth == 1 => SOp::Ret,
-                _ => return None,
+                _ => {
+                    if super::vm_spec_tier::spec_tier_why() {
+                        eprintln!("[mutsu spec-tier] declined at op {i}: {op:?}");
+                    }
+                    return None;
+                }
             };
             let (takes, gives) = stack_effect(s);
             depth = depth.checked_sub(takes)? + gives;
@@ -377,8 +432,10 @@ impl SpecBody {
                 _ => {}
             }
             ops.push(s);
+            src_ip.push(at);
             i += 1;
         }
+        src_ip.push(u16::try_from(n).ok()?);
         start_of[n] = Some(u16::try_from(ops.len()).ok()?);
         if !super::vm_method_kernel_stack::join_depths(&mut at_target, n, &mut depth, &mut live)
             || !at_target.is_empty()
@@ -395,6 +452,7 @@ impl SpecBody {
                 _ => SOp::Jump(to),
             };
         }
+        let has_calls = ops.iter().any(|s| matches!(s, SOp::Call { .. }));
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
         let returns_self = jumps.is_empty()
             && match ops.as_slice() {
@@ -412,6 +470,9 @@ impl SpecBody {
             accessor_slots: (0..accessors).map(|_| AtomicU64::new(0)).collect(),
             stores: !stored.is_empty(),
             locals: u8::try_from(declared.len()).ok()?,
+            local_slots: declared.clone().into_boxed_slice(),
+            src_ip: src_ip.into_boxed_slice(),
+            has_calls,
             ret,
             ret_kinds: [AtomicU32::new(0), AtomicU32::new(0)],
             args_proved: AtomicBool::new(false),
@@ -437,9 +498,30 @@ impl SpecBody {
                         | SOp::Not
                         | SOp::JumpIfFalse(_)
                         | SOp::JumpIfTrue(_)
+                        | SOp::Call { .. }
+                        | SOp::PosArg
+                        | SOp::Sink
                 )
             })
             .count() as u64
             + u64::from(self.stores)
     }
+}
+
+/// The `Call` op of the method call at body op `at`: its method name as the
+/// call site keys it (`site_method_sym`, a private call's `!` included).
+// Cost: O(1).
+fn call_op(
+    body: &CompiledCode,
+    at: usize,
+    name_idx: u32,
+    modifier_idx: Option<u32>,
+    arity: u32,
+) -> Option<SOp> {
+    let method = super::vm_method_site_ic_late::site_method_sym(body, name_idx, modifier_idx)?;
+    Some(SOp::Call {
+        at: u16::try_from(at).ok()?,
+        arity: u8::try_from(arity).ok()?,
+        method,
+    })
 }

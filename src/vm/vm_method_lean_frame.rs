@@ -289,10 +289,11 @@ impl Interpreter {
         call: &LeanMethodCall<'_>,
         args: Vec<Value>,
         base: Value,
+        resume: Option<super::vm_spec_run::SpecResume>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         let unit = self.io.unit_of_source_sym(call.cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
-        let result = self.call_compiled_method_lean_in_unit(call, args, base);
+        let result = self.call_compiled_method_lean_in_unit(call, args, base, resume);
         self.current_unit = saved_unit;
         result
     }
@@ -302,11 +303,12 @@ impl Interpreter {
         call: &LeanMethodCall<'_>,
         args: Vec<Value>,
         base: Value,
+        resume: Option<super::vm_spec_run::SpecResume>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         // ADR-0100, as in the general binder.
         crate::guard_native_stack!(
             self,
-            self.call_compiled_method_lean_in_unit(call, args, base)
+            self.call_compiled_method_lean_in_unit(call, args, base, resume)
         );
         let &LeanMethodCall {
             receiver_class,
@@ -535,6 +537,12 @@ impl Interpreter {
             }
         }
 
+        // A compiled body that stopped part-way (ADR-22739 D4) hands over
+        // its `my` values and value stack; the body continues at its op. The
+        // attribute slots above were seeded after the body's stores reached
+        // the receiver.
+        let start_ip = super::vm_spec_run::apply_spec_resume(self, cc, resume);
+
         // A method's `state` is keyed by its type; the body has none
         // (`lean_frame_eligible`), but a block nested in it may ask.
         let saved_state_scope = self.lexicals.state_scope_id.take();
@@ -583,6 +591,7 @@ impl Interpreter {
                 method_callable_id,
                 saved_stack_depth,
                 let_mark,
+                start_ip,
             },
         );
         if marked_frame {
