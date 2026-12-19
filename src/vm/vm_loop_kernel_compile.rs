@@ -369,7 +369,7 @@ fn build(
     let range_incl = b.ins().load(types::I32, mf, ctxp, CTX_INCLUSIVE);
     let cmp_memo = super::vm_loop_kernel_strv_cmp::cmp_memo(&mut b, code, shape, &typed.strv);
     let nqp_writes =
-        super::vm_loop_kernel_nqp_write::declare_write_vars(&mut b, &typed.objs.writes);
+        super::vm_loop_kernel_nqp_commit::declare_write_vars(&mut b, &typed.objs.writes);
     let header = b.create_block();
     let bail = b.create_block();
     let exit = b.create_block();
@@ -383,6 +383,9 @@ fn build(
         let v = b.use_var(vars.get(slot)?.0);
         b.def_var(*snap, v);
     }
+    // An `nqp::create` object's lanes at the iteration start: what a bail
+    // stores, the last completed iteration's object (ADR-9291 K3).
+    let nqp_snaps = super::vm_loop_kernel_nqp_virt::snapshot_lanes(&mut b, typed, &virt_vars)?;
     let mut em = Em {
         b,
         code,
@@ -531,6 +534,9 @@ fn build(
         let v = em.b.use_var(*snap);
         store_word(&mut em.b, *k, v, buf, at);
     }
+    // The `nqp::create` objects' snapshots, where the exit stores lanes.
+    let lanes_base = decls_base + decl_kinds.iter().map(|k| words(*k)).sum::<usize>();
+    super::vm_loop_kernel_nqp_virt::store_snapshots(&mut em.b, typed, &nqp_snaps, buf, lanes_base);
     let one = em.b.ins().iconst(types::I32, 1);
     em.b.ins().return_(&[one]);
 

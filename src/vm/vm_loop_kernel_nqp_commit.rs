@@ -1,0 +1,207 @@
+//! Loop kernels: the end-of-iteration commit of buffered native attribute
+//! writes (ADR-9291 Amendment 1, §A1.3, stage K2): the helpers the commit
+//! calls and its emission. The writes themselves are typed and buffered in
+//! `vm_loop_kernel_nqp_write`.
+
+use super::vm_loop_kernel_nqp_write::{with_object, write_target_ok};
+use super::vm_loop_kernel_obj::{OBJ_READ_DECLINE, OBJ_READ_OK, obj_guard_holds};
+use super::*;
+use crate::opcode::kernel_slot::ObjWrite;
+
+/// The commit's check of one buffered write: `b` is 1 for a `Num`, 0 for an
+/// `Int`, plus 2 when the write's flag is set (an unflagged write checks
+/// nothing). Declines when a guard moved or the target is no longer the
+/// shape the write was resolved for (`write_target_ok`).
+///
+/// # Safety
+/// `interp` is the live interpreter and `ctx` the loop context the kernel
+/// entry passed in.
+pub(super) unsafe extern "C" fn loop_obj_write_check(
+    interp: *mut Interpreter,
+    ctx: *const super::vm_loop_kernel_compile::LoopCtx,
+    slot: u32,
+    a: i64,
+    b: i64,
+    _out: *mut u64,
+) -> u32 {
+    if b & 2 == 0 {
+        return OBJ_READ_OK;
+    }
+    // SAFETY: see the function's safety contract; the interpreter is only
+    // read here.
+    let (interp, guard) = unsafe { (&*interp, (*ctx).obj_guard) };
+    if !obj_guard_holds(interp, guard) {
+        return OBJ_READ_DECLINE;
+    }
+    let Some(held) = interp.locals.get(slot as usize) else {
+        return OBJ_READ_DECLINE;
+    };
+    let (layout, attr) = ((a as u64 >> 32) as u32, a as u32 as usize);
+    match with_object(held, |obj| write_target_ok(obj, layout, attr, b & 1 != 0)) {
+        Some(()) => OBJ_READ_OK,
+        None => OBJ_READ_DECLINE,
+    }
+}
+
+/// The commit's write of one buffered value (`*out`, an `i64` or `f64`
+/// word), after every flagged write passed [`loop_obj_write_check`]: the
+/// op's own store into the slot (`InstanceAttrs::store_native_slot`, which
+/// cannot refuse a target that just passed the check, as no code ran since).
+/// Writes nothing for an unflagged write.
+///
+/// # Safety
+/// As [`loop_obj_write_check`]; `out` points at the buffered word.
+pub(super) unsafe extern "C" fn loop_obj_write(
+    interp: *mut Interpreter,
+    _ctx: *const super::vm_loop_kernel_compile::LoopCtx,
+    slot: u32,
+    a: i64,
+    b: i64,
+    out: *mut u64,
+) -> u32 {
+    if b & 2 == 0 {
+        return OBJ_READ_OK;
+    }
+    // SAFETY: see the function's safety contract.
+    let (interp, word) = unsafe { (&*interp, *out) };
+    match store_word(interp, slot, a, b, word) {
+        Some(()) => OBJ_READ_OK,
+        None => OBJ_READ_DECLINE,
+    }
+}
+
+/// The commit of a region's only write: [`loop_obj_write_check`]'s guard
+/// check and the store in one call. The store re-checks the target under its
+/// write lock and writes nothing when it declines, so the iteration still
+/// bails before its first write.
+///
+/// # Safety
+/// As [`loop_obj_write`].
+pub(super) unsafe extern "C" fn loop_obj_write_one(
+    interp: *mut Interpreter,
+    ctx: *const super::vm_loop_kernel_compile::LoopCtx,
+    slot: u32,
+    a: i64,
+    b: i64,
+    out: *mut u64,
+) -> u32 {
+    if b & 2 == 0 {
+        return OBJ_READ_OK;
+    }
+    // SAFETY: see the function's safety contract.
+    let (interp, guard, word) = unsafe { (&*interp, (*ctx).obj_guard, *out) };
+    if !obj_guard_holds(interp, guard) {
+        return OBJ_READ_DECLINE;
+    }
+    match store_word(interp, slot, a, b, word) {
+        Some(()) => OBJ_READ_OK,
+        None => OBJ_READ_DECLINE,
+    }
+}
+
+/// Store the buffered `word` into the attribute `a` names of the object the
+/// local `slot` holds; `None` when the target is not in the resolved shape
+/// (nothing stored).
+// Cost: O(1), one write lock.
+fn store_word(interp: &Interpreter, slot: u32, a: i64, b: i64, word: u64) -> Option<()> {
+    let num = b & 1 != 0;
+    let value = if num {
+        Value::num(f64::from_bits(word))
+    } else {
+        Value::int(word as i64)
+    };
+    let (layout, attr) = ((a as u64 >> 32) as u32, a as u32 as usize);
+    let held = interp.locals.get(slot as usize)?;
+    with_object(held, |obj| {
+        if obj.plain_instance_class()? == crate::sym!("Match") || obj.is_lazy_match_value() {
+            return None;
+        }
+        let ValueView::Instance { attributes, .. } = obj.view() else {
+            return None;
+        };
+        attributes.store_native_slot(layout, attr, value, num).ok()
+    })
+}
+
+impl super::vm_loop_kernel_emit::Em<'_, '_> {
+    /// The iteration's commit (see the module docs): every flagged write's
+    /// check, each able to bail, then every flagged write.
+    // Cost: O(w) instructions, two helper calls per write.
+    pub(super) fn nqp_commit(&mut self) {
+        if self.nqp_writes.is_empty() {
+            return;
+        }
+        // One write: check and store in one call. More: check them all,
+        // then store them all.
+        let single = self.nqp_writes.len() == 1;
+        let passes: &[bool] = if single { &[false] } else { &[true, false] };
+        for &pass in passes {
+            for k in 0..self.nqp_writes.len() {
+                let w = self.objs.writes[k];
+                let (var, flag) = self.nqp_writes[k];
+                let out = self.b.create_sized_stack_slot(StackSlotData::new(
+                    StackSlotKind::ExplicitSlot,
+                    8,
+                    3,
+                ));
+                let word = self.b.use_var(var);
+                self.b.ins().stack_store(self.ptr, word, out, 0);
+                let out_addr = self.b.ins().stack_addr(self.ptr, out, 0);
+                let (interp, _) = self.elem_ptrs();
+                let slot_v = self.b.ins().iconst(types::I32, i64::from(w.slot));
+                let a = (u64::from(w.layout) << 32 | u64::from(w.attr)) as i64;
+                let a = self.b.ins().iconst(types::I64, a);
+                // `b`: bit 0 the kind, bit 1 the flag.
+                let f = self.b.use_var(flag);
+                let f2 = self.b.ins().ishl_imm_u(f, 1);
+                let b = self.b.ins().iadd_imm_s(f2, i64::from(w.num));
+                let helper = if pass {
+                    loop_obj_write_check as *const () as usize
+                } else if single {
+                    loop_obj_write_one as *const () as usize
+                } else {
+                    loop_obj_write as *const () as usize
+                };
+                let fp = self.b.ins().iconst(self.ptr, helper as i64);
+                let call = self.b.ins().call_indirect(
+                    self.elem.read2,
+                    fp,
+                    &[interp, self.ctxp, slot_v, a, b, out_addr],
+                );
+                if pass || single {
+                    let status = self.b.inst_results(call)[0];
+                    let ok = self
+                        .b
+                        .ins()
+                        .icmp_imm_s(IntCC::Equal, status, i64::from(OBJ_READ_OK));
+                    self.guard(ok);
+                }
+            }
+        }
+        // The next iteration starts with an empty buffer.
+        self.nqp_writes_reset();
+    }
+}
+
+use cranelift_codegen::ir::condcodes::IntCC;
+use cranelift_codegen::ir::{InstBuilder, StackSlotData, StackSlotKind, types};
+use cranelift_frontend::Variable;
+
+/// The buffer variables of `writes`: each write's value word and flag.
+// Cost: O(w).
+pub(super) fn declare_write_vars(
+    b: &mut cranelift_frontend::FunctionBuilder<'_>,
+    writes: &[ObjWrite],
+) -> Vec<(Variable, Variable)> {
+    writes
+        .iter()
+        .map(|_| {
+            let v = b.declare_var(types::I64);
+            let f = b.declare_var(types::I64);
+            let zero = b.ins().iconst(types::I64, 0);
+            b.def_var(v, zero);
+            b.def_var(f, zero);
+            (v, f)
+        })
+        .collect()
+}

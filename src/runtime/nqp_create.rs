@@ -280,6 +280,14 @@ impl Interpreter {
     }
 
 
+    /// Whether `nqp::create` of the type object `sym` is the REPR-level
+    /// `CREATE` (a plain instance, no `.new` and no special storage): what a
+    /// loop kernel may scalar-replace (ADR-9291 K3).
+    // Cost: O(1), one memo probe.
+    pub(crate) fn nqp_creates_plain_instance(&mut self, sym: Symbol) -> bool {
+        self.create_kind_memo(sym) == CreateKind::Create
+    }
+
     /// [`crate::runtime::type_state::TypeState::create_kind`] of type object `sym`, memoized per type.
     // Cost: O(1) on a hit; a miss is O(n), n = chars of the name.
     fn create_kind_memo(&mut self, sym: Symbol) -> CreateKind {

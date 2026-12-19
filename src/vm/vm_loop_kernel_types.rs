@@ -449,8 +449,19 @@ pub(super) fn carried_slots(
             }
             // `nqp::bindattr_i` / `_n` (ADR-9291 K2): resolved at entry; its
             // receiver `GetLocal` is an ordinary read here.
-            if super::vm_loop_kernel_nqp_write::nqp_attr_bind_site(code, i).is_some() {
+            if super::vm_loop_kernel_nqp_write::nqp_bind_site_conv(code, i).is_some() {
                 obj_sites.push(i as u32);
+                continue;
+            }
+            // `$x := nqp::create(C)` (ADR-9291 K3): resolved at entry.
+            if let Some(s) = super::vm_loop_kernel_nqp_virt::nqp_create_site(code, i)
+                && i + 5 <= end
+                && !array_slot(s)
+                && !hash_slot(s)
+            {
+                used.push(s);
+                obj_sites.push(i as u32);
+                k = i + 5 - start;
                 continue;
             }
             // `nqp::getattr_i` / `_n` on a carried object (ADR-9291 K1).

@@ -507,6 +507,10 @@ mod vm_loop_kernel_k;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_nqp_attr;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_nqp_commit;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_nqp_virt;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_nqp_write;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_obj;

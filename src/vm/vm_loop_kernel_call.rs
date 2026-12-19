@@ -100,7 +100,8 @@ impl Interpreter {
             if code.borrow_call_sites().starts_at(ip)
                 || super::vm_loop_kernel_virt::ctor_site(code, ip).is_some()
                 || super::vm_loop_kernel_nqp_attr::nqp_obj_site(code, ip).is_some()
-                || super::vm_loop_kernel_nqp_write::nqp_attr_bind_site(code, ip).is_some()
+                || super::vm_loop_kernel_nqp_write::nqp_bind_site_conv(code, ip).is_some()
+                || super::vm_loop_kernel_nqp_virt::nqp_create_site(code, ip).is_some()
             {
                 continue;
             }
