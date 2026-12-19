@@ -813,6 +813,19 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 return operator_term_call(r, input, full_name);
             }
         }
+        // `(react { })` / `my $r = react { ... }`: the statement prefix in
+        // term position, its value the statement's (Nil).
+        "react"
+            if ws(rest).is_ok_and(|(r, _)| r.starts_with('{'))
+                && !crate::parser::stmt::simple::is_user_declared_sub("react") =>
+        {
+            if let Ok((r, stmt)) = crate::parser::stmt::control::react_stmt(input) {
+                return Ok((
+                    r,
+                    Expr::spelled(Expr::DoStmt(Box::new(stmt)), || Spelling::BareStatement),
+                ));
+            }
+        }
         "try" => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
@@ -961,6 +974,21 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             // do STMT — wrap an assignment or other statement
             if let Ok((r_after, stmt)) = crate::parser::stmt::statement_pub(r) {
                 let r_after = restore_statement_terminator(r, r_after);
+                // A modifier the statement parser left unparsed because a
+                // block follows its list: `given do 1 for 1 { .say }`, where
+                // the `{` is the `given` block (as for `gather` below).
+                if ws(r_after).is_ok_and(|(after, _)| {
+                    crate::parser::stmt::modifier::leading_modifier_keyword(after).is_some()
+                }) && let Ok((r_expr, expr)) =
+                    crate::parser::stmt::assign::parse_comma_or_expr(r)
+                    && let Ok((r_mod, Ok(stmt))) =
+                        crate::parser::stmt::modifier::prefix_operand_statement(r_expr, expr)
+                {
+                    return Ok((
+                        r_mod,
+                        Expr::spelled(Expr::DoStmt(Box::new(stmt)), || Spelling::BareStatement),
+                    ));
+                }
                 return Ok((
                     r_after,
                     Expr::spelled(Expr::DoStmt(Box::new(stmt)), || Spelling::BareStatement),

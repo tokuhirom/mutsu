@@ -91,7 +91,7 @@ pub(super) fn parse_for_modifier<'a>(
         // A statement prefix's operand (`gather take 1 for @r { .say }` as a
         // `given` topic) ends before a block that belongs to the enclosing
         // construct; see `prefix_operand_statement`.
-        if r.starts_with("->") || (r.starts_with('{') && !super::block_may_follow_modifier()) {
+        if (r.starts_with("->") || r.starts_with('{')) && !super::block_may_follow_modifier() {
             return Ok(None);
         }
         return Ok(Some((

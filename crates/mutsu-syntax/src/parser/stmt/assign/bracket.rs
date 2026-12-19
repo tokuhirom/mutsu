@@ -65,6 +65,8 @@ pub fn parse_bracket_meta_assign_op(input: &str) -> Option<(&str, String, String
             Some(c) if c.is_ascii_digit() => true,
             // `[&&]=` is a reduction over `&&`, not a `&`-sigiled subscript.
             Some(b'&') if t.starts_with("&&") => false,
+            // `[%%]=` is the divisibility infix, not a `%`-sigiled subscript.
+            Some(b'%') if t.starts_with("%%") => false,
             Some(b'$' | b'@' | b'%' | b'&' | b'"' | b'\'') => true,
             // A `^N` upto-range subscript (`@a[^2]=…`, `@a[^$n]=…`); `^^`, `^ff`
             // and `^fff` stay reduction operators.

@@ -33,6 +33,9 @@ pub fn lower_parsed(
                 BlockParams::Topic { def: Some(def), .. } => {
                     super::pointy_bind::given_pointy_body(*def, block.body)
                 }
+                BlockParams::List(defs) if defs.len() > 1 => {
+                    super::loop_bind::call_pointy(defs, block.body, Expr::Var("_".to_string()))
+                }
                 _ => block.body,
             };
             Ok(Stmt::Given {

@@ -203,6 +203,27 @@ impl Interpreter {
             "/" | "\u{00F7}" => crate::builtins::arith_div(left.clone(), right.clone()),
             "div" => Ok(crate::builtins::int_div(left, right)),
             "%" => crate::builtins::arith_mod(left.clone(), right.clone()),
+            // `[%%] 12, 4, 1` / `$a %%= 2`: left-associative divisibility,
+            // as the `%%` opcode computes it (a zero divisor is a Failure).
+            "%%" => {
+                if let (ValueView::Int(a), ValueView::Int(b)) = (left.view(), right.view())
+                    && b != 0
+                {
+                    return Ok(Value::truth(crate::builtins::arith::int_mod_i64(a, b) == 0));
+                }
+                let (l, r) = super::coerce_numeric(left.clone(), right.clone());
+                if !r.truthy() {
+                    return Ok(RuntimeError::divide_by_zero_failure(
+                        Some(left.clone()),
+                        Some("infix:<%%>"),
+                    ));
+                }
+                let remainder = crate::builtins::arith_mod(l, r)?;
+                if crate::value::failure_class::is_failure_value(&remainder) {
+                    return Ok(remainder);
+                }
+                Ok(Value::truth(!remainder.truthy()))
+            }
             "mod" => crate::builtins::arith_mod_op(left.clone(), right.clone()),
             "**" => Ok(crate::builtins::arith_pow(left.clone(), right.clone())),
             "~" => crate::runtime::Interpreter::concat_values(left.clone(), right.clone()),

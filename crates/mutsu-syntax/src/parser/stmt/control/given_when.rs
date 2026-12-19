@@ -30,6 +30,17 @@ fn pointy_topic_params(rest: &str) -> PResult<'_, crate::ast::parsed::BlockParam
     let (r, pd) = parse_pointy_param(r)?;
     let pd = super::conditionals::rw_block_param(pd, rw_block);
     let (r, _) = ws(r)?;
+    // `given 1 -> $x, $y? { }`: the block is called with the topic alone, so
+    // the later parameters are optional ones (rakudo binds them at run time).
+    if r.starts_with(',') {
+        let (r, (_, _, _, defs, _, _)) = super::parse_for_params(rest)?;
+        let defs = defs
+            .into_iter()
+            .map(|pd| super::conditionals::rw_block_param(pd, rw_block))
+            .collect();
+        let (r, _) = ws(r)?;
+        return Ok((r, crate::ast::parsed::BlockParams::List(defs)));
+    }
     let params = crate::ast::parsed::BlockParams::Topic {
         name: Some(pd.name.clone()),
         def: Some(Box::new(pd)),
