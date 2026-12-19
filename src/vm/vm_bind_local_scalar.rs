@@ -5,17 +5,20 @@
 //! through the env, the unit-lexical world and the alias tables, and mirrors
 //! the result into every by-name home the two variables could have. When
 //! neither slot has a name-based reader (`CompiledCode::needs_env_sync`), the
-//! slots are the variables' only homes. If the source slot already holds its
-//! cell, the bind is then: put that cell into the target slot, which is what
-//! the general store leaves there. Anything else, the first bind of a source
-//! that still holds a plain value included, runs the six ops the compiler
-//! fused, so that store keeps deciding everything it decides.
+//! slots are the variables' only homes. A rebound target's slot holds a
+//! binding cell (`Interpreter::binding_cell_of`), and the general store
+//! rebinds by seating the source's container inside that cell
+//! (`reseat_binding_cell`). When the source holds a writable cell, the slot
+//! path does exactly that seat and nothing else. Anything else -- a first
+//! bind whose target holds no binding cell yet, a source holding a plain
+//! value or a readonly binding -- runs the six ops the compiler fused, so
+//! that store keeps deciding everything it decides.
 
 use super::*;
 
 impl Interpreter {
     /// Run `BindLocalScalar { target, source, name_idx }`.
-    // Cost: O(1) on the slot path (two slot reads, one cell clone); otherwise
+    // Cost: O(1) on the slot path (two slot reads, one cell write); otherwise
     // the general bind store's cost.
     pub(super) fn exec_bind_local_scalar_op(
         &mut self,
@@ -24,47 +27,60 @@ impl Interpreter {
         source: u32,
         name_idx: u32,
     ) -> Result<(), RuntimeError> {
-        if let Some(cell) = self.slot_bindable_cell(code, target as usize, source as usize) {
-            #[cfg(debug_assertions)]
-            self.debug_check_slot_bind(code, target, source, name_idx, &cell)?;
-            self.locals[target as usize] = cell;
-            return Ok(());
-        }
-        self.run_general_local_bind(code, target, source, name_idx)
+        let Some((binding, container)) =
+            self.slot_bind_parts(code, target as usize, source as usize)
+        else {
+            return self.run_general_local_bind(code, target, source, name_idx);
+        };
+        #[cfg(debug_assertions)]
+        let expected = self.debug_general_bind_outcome(code, target, source, name_idx)?;
+        seat_writable(&binding, container);
+        #[cfg(debug_assertions)]
+        debug_assert!(
+            expected == bind_outcome(&self.locals[target as usize]),
+            "BindLocalScalar: the slot path left a different binding than the general store"
+        );
+        Ok(())
     }
 
-    /// The container the source slot binds through to, when the slot path
-    /// applies: neither slot has a name-based reader, neither is `state` or
-    /// `our`, and the source holds a cell (its binding cell, if any, is
-    /// bound through, as the general store does).
+    /// The target's binding cell and the source's container, when the slot
+    /// path applies: neither slot has a name-based reader, neither is
+    /// `state` or `our`, the target holds a binding cell and the source holds
+    /// a writable container (its binding cell, if any, is bound through, as
+    /// the general store does).
     // Cost: O(s + o), s = the chunk's `state` locals, o = its `our` locals
     // (both almost always empty).
-    fn slot_bindable_cell(
+    fn slot_bind_parts(
         &self,
         code: &CompiledCode,
         target: usize,
         source: usize,
-    ) -> Option<Value> {
+    ) -> Option<(crate::gc::Gc<crate::value::ContainerCell>, Value)> {
         let synced = |i: usize| code.needs_env_sync.get(i).copied().unwrap_or(true);
+        let hit = |s: usize| s == target || s == source;
         if synced(target)
             || synced(source)
-            || code
-                .state_locals
-                .iter()
-                .any(|(s, _)| *s == target || *s == source)
-            || code
-                .our_locals
-                .iter()
-                .any(|(s, _)| *s == target || *s == source)
+            || code.state_locals.iter().any(|(s, _)| hit(*s))
+            || code.our_locals.iter().any(|(s, _)| hit(*s))
         {
+            return None;
+        }
+        let binding = Self::binding_cell_of(self.locals.get(target)?)?;
+        if binding.readonly_kind().is_some() {
             return None;
         }
         let held = self.locals.get(source)?;
         if !held.is_container_ref() {
             return None;
         }
-        let cell = super::vm_var_assign_set_local::innermost_container(held.clone());
-        cell.is_container_ref().then_some(cell)
+        let container = super::vm_var_assign_set_local::innermost_container(held.clone());
+        let writable = match container.view() {
+            ValueView::ContainerRef(c) => {
+                c.readonly_kind().is_none() && !crate::gc::Gc::ptr_eq(&c, &binding)
+            }
+            _ => false,
+        };
+        writable.then_some((binding, container))
     }
 
     /// The six ops `BindLocalScalar` fused, run in order.
@@ -97,34 +113,82 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Debug builds: the general store, run on a scratch copy of the two
-    /// slots, must leave the same cell in the target slot as the slot path.
+    /// Debug builds: what the general store leaves in the target slot, run
+    /// on the live slots and then undone (the slots, and the content and
+    /// decision of the target's binding cell, which the store reseats in
+    /// place).
     // Cost: the general bind store's (debug builds only).
     #[cfg(debug_assertions)]
-    fn debug_check_slot_bind(
+    fn debug_general_bind_outcome(
         &mut self,
         code: &CompiledCode,
         target: u32,
         source: u32,
         name_idx: u32,
-        cell: &Value,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<BindOutcome, RuntimeError> {
         let saved_target = self.locals[target as usize].clone();
         let saved_source = self.locals[source as usize].clone();
+        let binding = Self::binding_cell_of(&saved_target);
+        let saved_cell = binding.as_ref().map(|b| {
+            let content = b
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            (b.clone(), content, b.binding_decision())
+        });
         self.run_general_local_bind(code, target, source, name_idx)?;
-        let general = self.locals[target as usize].clone();
-        let same = match (general.view(), cell.view()) {
-            (ValueView::ContainerRef(a), ValueView::ContainerRef(b)) => {
-                crate::gc::Gc::ptr_eq(&a, &b)
+        let outcome = bind_outcome(&self.locals[target as usize]);
+        if let Some((b, content, decision)) = saved_cell {
+            *b.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = content;
+            match decision {
+                Some(kind) => b.set_binding_decision(kind),
+                None => b.set_binding_decision(None),
             }
-            _ => false,
-        };
-        debug_assert!(
-            same,
-            "BindLocalScalar: the slot path bound a different cell than the general store"
-        );
+        }
         self.locals[target as usize] = saved_target;
         self.locals[source as usize] = saved_source;
-        Ok(())
+        Ok(outcome)
+    }
+}
+
+/// Seat `container` inside the binding cell `binding` as a writable binding,
+/// as `seat_in_binding_cell` does for a container source with no readonly
+/// verdict.
+// Cost: O(1).
+fn seat_writable(binding: &crate::gc::Gc<crate::value::ContainerCell>, container: Value) {
+    binding.set_binding_decision(None);
+    *binding
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = container;
+}
+
+/// What a scalar bind left in a slot, compared by identity: the slot's cell,
+/// the container at the end of its chain and the cell's readonly verdict.
+#[cfg(debug_assertions)]
+#[derive(PartialEq, Eq, Debug)]
+struct BindOutcome {
+    slot_cell: usize,
+    innermost: usize,
+    readonly: Option<crate::ast::ReadonlyKind>,
+}
+
+/// [`BindOutcome`] of a slot value.
+// Cost: O(c), c = binding cells chained in the slot.
+#[cfg(debug_assertions)]
+fn bind_outcome(v: &Value) -> BindOutcome {
+    let addr = |v: &Value| match v.view() {
+        ValueView::ContainerRef(c) => crate::gc::Gc::as_ptr(&c) as usize,
+        _ => 0,
+    };
+    let readonly = match v.view() {
+        ValueView::ContainerRef(c) => c.readonly_kind(),
+        _ => None,
+    };
+    BindOutcome {
+        slot_cell: addr(v),
+        innermost: addr(&super::vm_var_assign_set_local::innermost_container(
+            v.clone(),
+        )),
+        readonly,
     }
 }
