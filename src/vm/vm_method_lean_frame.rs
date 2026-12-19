@@ -492,10 +492,15 @@ impl Interpreter {
                         let bound = if by_index {
                             Some(&param_values[idx].2)
                         } else {
+                            // A named alias's inner local is found under
+                            // its parameter's name (`MethodFramePlan::build`).
                             let name = cc.locals[i].as_str();
+                            let storage = method_def.param_storage_names();
+                            let param = storage.get(idx).map(String::as_str);
                             param_values
                                 .iter()
                                 .find(|(n, _, _)| *n == name)
+                                .or_else(|| param_values.iter().find(|(n, _, _)| Some(*n) == param))
                                 .map(|(_, _, val)| val)
                         };
                         match bound {

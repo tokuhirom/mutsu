@@ -148,6 +148,12 @@ precompilation-cache state on push-triggered CI runs that skip the wall-clock be
   steps every series once, wall time down and instruction counts possibly *up*, so never read
   across it as a change in mutsu. Training tests are selected by a stable
   hash of each path, so adding a test does not reshuffle the existing corpus.
+  Since [ADR-22730](adr/22730-code-layout-for-module-style-workloads.md) D1 the profile also
+  trains on the test suites of the pinned distributions in `scripts/pgo-workloads.txt`
+  (`scripts/pgo-workloads.py`), run in the bwrap sandbox; none of them is loaded by a
+  benchmark, which `make checks` verifies against `benchmarks/` and `scripts/pgo-heldout.txt`.
+  A new benchmark that `use`s an ecosystem module fails that check until
+  `scripts/pgo-workloads.py lock` records the module as held out.
   A local `cargo build --release` is the plain build: compare a
   local number against CI only after `scripts/pgo-build.sh`.
 

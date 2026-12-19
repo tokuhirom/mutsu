@@ -489,6 +489,12 @@ pub(super) fn carried_slots(
                 | OpCode::ContainerizePair
                 | OpCode::WrapVarRef { .. }
                 | OpCode::CallFunc { .. }
+                // `h(...)` through a frame `&h` slot (`vm_loop_kernel_code_var`).
+                | OpCode::CallOnCodeVar {
+                    local_slot: Some(_),
+                    upvalue: None,
+                    ..
+                }
                 // A captured variable's read: a helper call per iteration
                 // (`vm_kernel_upvalue`), no slot carried.
                 | OpCode::GetUpvalue { .. }
