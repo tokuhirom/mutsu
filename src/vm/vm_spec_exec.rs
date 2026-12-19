@@ -15,7 +15,6 @@ use super::vm_spec_body::{MAX_SPEC_LOCALS, MAX_SPEC_STACK, SOp, SpecBody};
 use super::vm_spec_body_loop::LoopRun;
 use super::vm_spec_run::{SpecResume, SpecStores};
 use super::*;
-use crate::vm::vm_method_frame_plan::LocalInit;
 
 /// The operand stack of one run: a fixed array, as a body's depth is
 /// bounded at compile time (`MAX_SPEC_STACK`), so a run allocates nothing.
@@ -149,7 +148,9 @@ impl Interpreter {
         let mut stack = SpecStack::new();
         // The body's `my` scalars: `Any` until stored, as a fresh `my $x`.
         let mut locals: [Value; MAX_SPEC_LOCALS] = std::array::from_fn(|i| {
-            if i < usize::from(spec.locals) {
+            if spec.array_locals & (1 << i) != 0 {
+                Value::real_array(Vec::new())
+            } else if i < usize::from(spec.locals) {
                 Value::package(crate::symbol::wk::any())
             } else {
                 Value::NIL
@@ -243,6 +244,7 @@ impl Interpreter {
         (locals, lr): (&[Value; MAX_SPEC_LOCALS], &LoopRun),
         drain: bool,
     ) -> SpecResume {
+        let stop_ip = ip;
         let mut items = stack.take_all();
         let active: &[u8] = match &lr.active {
             Some(l) => std::slice::from_ref(l),
@@ -272,6 +274,13 @@ impl Interpreter {
                 .map(|(slot, v)| (*slot, v.clone()))
                 .collect(),
             drain,
+            typed_decls: run
+                .spec
+                .typed_decls
+                .iter()
+                .copied()
+                .filter(|d| usize::from(*d) < stop_ip)
+                .collect(),
         }
     }
 
@@ -469,132 +478,32 @@ impl Interpreter {
             SOp::CallValue { at, arity } => {
                 return self.spec_call_value(run, (at, arity), stack, stores, effected);
             }
+            SOp::TypeCheck { .. }
+            | SOp::TypeMatch { .. }
+            | SOp::MatchNums { .. }
+            | SOp::AttrElems(_)
+            | SOp::NumMethod(_)
+            | SOp::LocalMeta(..) => self.spec_typed_step(run, op, stack, locals)?,
+            SOp::Unscalar => {
+                if let ValueView::Scalar(inner) = stack.peek(0)?.view() {
+                    let inner = inner.clone();
+                    stack.set_top(inner)?;
+                }
+            }
+            SOp::ArrayDecl(k) => {
+                let v = self.spec_array_decl(run, k, stack.peek(0)?)?;
+                stack.pop()?;
+                *locals.get_mut(usize::from(k))? = v;
+            }
+            // The frame runs the op.
+            SOp::Deopt => return None,
+            SOp::AttrPush(_) | SOp::AttrClear(_) => {
+                self.spec_attr_array_op(run, op, stack, stores, effected)?;
+            }
             SOp::RoCell(_) | SOp::NoRwBind | SOp::BareWord(_) | SOp::Defined => {
                 self.spec_guard(run.body, op, stack)?;
             }
         }
         Some(Step::Next)
-    }
-
-    /// The method call at body op `at` through its site's call plan, as the
-    /// site's plan replay makes it (`run_method_site_ic_plan`). `None` before
-    /// the callee ran: the site has no plan for these values.
-    // Cost: O(a) beyond the callee, a = arguments.
-    fn spec_call(
-        &mut self,
-        run: &SpecRun<'_>,
-        (at, arity, method): (u16, u8, Symbol),
-        stack: &mut SpecStack,
-        stores: &mut SpecStores,
-        effected: &mut bool,
-    ) -> Option<Step> {
-        let n = usize::from(arity);
-        let class_name = match stack.peek(n)?.as_instance() {
-            Some(peek) => peek.class_name,
-            None => match stack.peek(n)?.view() {
-                ValueView::Package(name) => name,
-                _ => return None,
-            },
-        };
-        let key = (run.body as *const CompiledCode as usize, u32::from(at));
-        let args = stack.top(n)?;
-        let site_plan = match self.method_site_ic_entry(key, class_name, method) {
-            Some((super::vm_method_site_ic::MethodSiteIcAction::Plan { arg_keys, plan }, wg))
-                if self.types.method_site_ic_plan_current(method, wg)
-                    && arg_keys.len() == n
-                    && self.spec_call_args_keyed(args, &arg_keys) =>
-            {
-                Some(plan)
-            }
-            _ => None,
-        };
-        // The site holds one argument tuple; another one (a recursive call
-        // seeing a type object where it saw an instance) asks the plain
-        // lane's table, as the call's own full path would.
-        let plan = match site_plan {
-            Some(plan) => Self::pick_method_call_plan(&plan, args)?,
-            // (A type object keys apart from its instances: not here.)
-            None if stack.peek(n)?.as_instance().is_some() => {
-                self.spec_call_plan_by_keys(class_name, method, args)?
-            }
-            None => return None,
-        };
-        // A callee that reads its arguments' sources binds to the caller's
-        // variables by name: only a frame has them.
-        if n > 0 && !plan.arg_sources_unread {
-            return None;
-        }
-        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
-            return None;
-        }
-        *effected = true;
-        let args = stack.pop_n(n)?;
-        let target = stack.pop()?;
-        self.sync_source_line(run.body, usize::from(at));
-        self.caches.ctor_lane_candidate = None;
-        self.caches.plain_method_lane_candidate = None;
-        self.dispatch.call_arg_source_slots.clear();
-        self.dispatch.set_pending_call_arg_sources(None);
-        let replay =
-            self.in_method_call(|vm| vm.replay_method_call_plan(None, target, method, &plan, args));
-        self.dispatch.set_pending_call_arg_sources(None);
-        self.dispatch.call_arg_source_slots.clear();
-        match replay {
-            super::vm_method_call_plan_run::PlanReplay::Done(Ok(v)) => {
-                stack.push(Self::hllize_value(v))?;
-                if !self.coherence.pending_rw_writeback_sources.is_empty()
-                    || !self.coherence.pending_local_updates.is_empty()
-                {
-                    return Some(Step::Drain);
-                }
-                Some(Step::Next)
-            }
-            super::vm_method_call_plan_run::PlanReplay::Done(Err(e)) => Some(Step::Err(e)),
-            super::vm_method_call_plan_run::PlanReplay::Declined(target, args) => {
-                stack.push(target)?;
-                for a in args {
-                    stack.push(a)?;
-                }
-                None
-            }
-        }
-    }
-
-    /// The receiver's scalar attribute behind local slot `idx` of `body`, as
-    /// the slot frame reads it (`slot_frame_attr_read`): through the body's
-    /// attribute-site cache, looking through the attribute's container.
-    /// A cold site is filled from the receiver's layout first (the lean
-    /// frame, which seeds attributes by key, leaves the method's own code
-    /// cold). `None` when the receiver holds another layout.
-    // Cost: O(1).
-    fn spec_attr_read(&self, run: &SpecRun<'_>, idx: usize) -> Option<Value> {
-        let body = run.body;
-        let ValueView::Instance { attributes, .. } = run.receiver.view() else {
-            return None;
-        };
-        let (layout_id, slot) = match body.attr_sites.cached(body.attr_site_words(), idx) {
-            Some(site) => site,
-            None => {
-                let (bare, is_private, _) = body.local_attr_key(idx)?;
-                let plan = run.plan.def.frame_plan(run.plan.owner, run.cc);
-                let keys = match plan.locals.get(idx)? {
-                    LocalInit::AttrPrivate { qualified, bare } => [*qualified, *bare],
-                    LocalInit::AttrPublic { bare } => [*bare, *bare],
-                    _ => return None,
-                };
-                {
-                    let map = attributes.as_map();
-                    let key = keys.into_iter().find(|k| map.get(*k).is_some())?;
-                    super::vm_attr_site::fill_attr_site(body, idx, &map, key, bare, is_private);
-                }
-                body.attr_sites.cached(body.attr_site_words(), idx)?
-            }
-        };
-        attributes.peek(|map| {
-            if map.layout()?.id() != layout_id || map.has_undeclared() {
-                return None;
-            }
-            Some(map.slot_vivify(slot)?.deref_container())
-        })
     }
 }

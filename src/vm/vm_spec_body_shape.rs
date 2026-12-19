@@ -26,7 +26,16 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Attr(_)
         | SOp::LocalGet(_)
         | SOp::BareWord(_)
-        | SOp::Capture(_) => (0, 1),
+        | SOp::Capture(_)
+        | SOp::AttrElems(_)
+        | SOp::LocalMeta(..) => (0, 1),
+        SOp::TypeCheck { .. }
+        | SOp::TypeMatch { .. }
+        | SOp::MatchNums { .. }
+        | SOp::NumMethod(_)
+        | SOp::Unscalar => (1, 1),
+        SOp::Deopt | SOp::AttrClear(_) => (0, 0),
+        SOp::AttrPush(_) | SOp::ArrayDecl(_) => (1, 0),
         SOp::Accessor(..)
         | SOp::MatchValue(_)
         | SOp::NoArrayShare
@@ -169,12 +178,23 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Capture(_)
         | SOp::Made
         | SOp::MatchValue(_)
-        | SOp::Index => true,
+        | SOp::Index
+        | SOp::TypeCheck { .. }
+        | SOp::TypeMatch { .. }
+        | SOp::AttrElems(_)
+        | SOp::NumMethod(_)
+        | SOp::LocalMeta(..)
+        | SOp::ArrayDecl(_)
+        | SOp::Unscalar
+        | SOp::MatchNums { .. }
+        | SOp::Deopt => true,
         SOp::Call { .. }
         | SOp::CallValue { .. }
         | SOp::CallAttrCode { .. }
         | SOp::New { .. }
         | SOp::Make { .. }
+        | SOp::AttrPush(_)
+        | SOp::AttrClear(_)
         // A leaf body runs where no frame continues it mid-loop.
         | SOp::ForStart { .. }
         | SOp::ForNext { .. } => false,
@@ -210,6 +230,16 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::MatchValue(_)
             | SOp::Index
             | SOp::Make { .. }
+            | SOp::TypeCheck { .. }
+            | SOp::TypeMatch { .. }
+            | SOp::AttrElems(_)
+            | SOp::NumMethod(_)
+            | SOp::LocalMeta(..)
+            | SOp::Deopt
+            | SOp::AttrPush(_)
+            | SOp::AttrClear(_)
+            | SOp::ArrayDecl(_)
+            | SOp::MatchNums { .. }
     )
 }
 

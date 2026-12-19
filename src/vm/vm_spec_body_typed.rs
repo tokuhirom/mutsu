@@ -1,0 +1,320 @@
+//! Typed declarations, type tests and small built-in reads of compiled bodies
+//! (ADR-22739 S3): the ops of a numerical-integration rule's loop body, as
+//! `my Bool:D $w = @!error-weights[0] ~~ Numeric:D` and
+//! `$sum += @!weights[$i] * $value if $value ~~ Numeric:D && !$value.isNaN`
+//! spell them.
+
+use super::vm_spec_body::SOp;
+use super::vm_spec_body_shape::{local_index, plain_scalar_name};
+use super::*;
+use crate::token_kind::MetaAssignIdentity;
+
+/// The most type memos (`SOp::TypeCheck`, `SOp::TypeMatch`) one body holds.
+const MAX_SPEC_MEMOS: u16 = 16;
+
+/// What the compiler knows of the body's `my` scalars while it compiles one
+/// op.
+pub(super) struct TypedScope<'a> {
+    /// The local slots of the body's `my` scalars (`LocalGet(k)` is `k`).
+    pub(super) declared: &'a [u32],
+    /// The declared slots with a type constraint, and the `@` ones: stored
+    /// only through their declaration (`TypeCheck`, `ArrayDecl`).
+    pub(super) typed: &'a [u32],
+    /// The declared `@` slots.
+    pub(super) arrays: &'a [u32],
+    /// The type memos handed out so far.
+    pub(super) memos: &'a mut u16,
+}
+
+impl TypedScope<'_> {
+    // Cost: O(1).
+    fn next_memo(&mut self) -> Option<u16> {
+        let m = *self.memos;
+        if m >= MAX_SPEC_MEMOS {
+            return None;
+        }
+        *self.memos += 1;
+        Some(m)
+    }
+
+    /// A declared slot that is not typed: one a plain store may write.
+    // Cost: O(k), k = declared locals.
+    fn plain_local(&self, slot: u32) -> Option<u8> {
+        if self.typed.contains(&slot) {
+            return None;
+        }
+        local_index(self.declared, slot)
+    }
+}
+
+/// The local slot `my T $x` declares at body op `at` (`SetVarDynamic` with
+/// `type_follows`, then `SetVarTypeScoped`), for a plain scalar. The caller
+/// folds both ops away: the body checks the value itself, and a frame that
+/// continues the body registers the constraint first (`SpecResume`).
+// Cost: O(1).
+pub(super) fn typed_decl_slot(body: &CompiledCode, at: usize) -> Option<u32> {
+    let OpCode::SetVarDynamic {
+        name_idx,
+        dynamic: false,
+        local_slot: Some(slot),
+        type_follows: true,
+        bind_declaration: false,
+        shadows_by_name: false,
+        ..
+    } = body.ops.get(at)?
+    else {
+        return None;
+    };
+    let Some(OpCode::SetVarTypeScoped {
+        name_idx: typed_name,
+        ..
+    }) = body.ops.get(at + 1)
+    else {
+        return None;
+    };
+    (typed_name == name_idx
+        && body
+            .locals
+            .get(*slot as usize)
+            .is_some_and(|name| plain_scalar_name(name)))
+    .then_some(*slot)
+}
+
+/// The local slot `my @x` declares at body op `at` (its `SetVarDynamic`)
+/// when its `my @x = e` store can be the tier's own (`SOp::ArrayDecl`): an
+/// untyped plain `@` lexical the static half of the declaration lane admits
+/// (`ENV_FREE_DECL_ARRAY`) and nothing reads by name (no env mirror to
+/// write).
+// Cost: O(1).
+pub(super) fn array_decl_slot(body: &CompiledCode, at: usize) -> Option<u32> {
+    let OpCode::SetVarDynamic {
+        dynamic: false,
+        local_slot: Some(slot),
+        type_follows: false,
+        bind_declaration: false,
+        shadows_by_name: false,
+        ..
+    } = body.ops.get(at)?
+    else {
+        return None;
+    };
+    let idx = *slot as usize;
+    let flags = body.env_free_decl_static(idx);
+    (body.locals.get(idx)?.starts_with('@')
+        && body
+            .binding_descs
+            .get(idx)
+            .is_some_and(|d| d.flags.simple_array_local())
+        && body.declared_constraint(idx) == crate::binding_desc::DeclaredConstraint::Untyped
+        && flags & crate::opcode::ENV_FREE_DECL_ARRAY != 0
+        && flags & crate::opcode::ENV_FREE_DECL_ARRAY_SYNCED == 0)
+        .then_some(*slot)
+}
+
+/// A zero-argument numeric method a compiled body answers itself for an
+/// `Int` or a `Num` (`SOp::NumMethod`): `abs` (0), `isNaN` (1).
+// Cost: O(1).
+fn num_method(name: crate::symbol::Symbol) -> Option<u8> {
+    if name == crate::sym!("abs") {
+        Some(0)
+    } else if name == crate::sym!("isNaN") {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+/// The compiled op of body op `at` and the number of body ops it covers,
+/// for the ops this module adds; `None` for any other op.
+// Cost: O(k), k = declared locals.
+pub(super) fn typed_op(
+    body: &CompiledCode,
+    cc: &CompiledCode,
+    at: usize,
+    sc: &mut TypedScope<'_>,
+) -> Option<(SOp, usize)> {
+    let next = body.ops.get(at + 1);
+    Some(match body.ops.get(at)? {
+        // `my T $x = e`'s check, then its store.
+        OpCode::TypeCheck(tc, Some(_), true, false)
+            if matches!(next, Some(OpCode::SetLocalDecl { slot, typechecked: true, .. })
+                if sc.typed.contains(slot)) =>
+        {
+            body.constants.get(*tc as usize)?.as_str()?;
+            let memo = sc.next_memo()?;
+            (SOp::TypeCheck { tc: *tc, memo }, 1)
+        }
+        OpCode::SetLocalDecl {
+            slot,
+            typechecked: true,
+            ..
+        } if sc.typed.contains(slot) => (SOp::LocalSet(local_index(sc.declared, *slot)?), 1),
+        OpCode::SetLocalDecl {
+            slot,
+            typechecked: false,
+            ..
+        } if sc.arrays.contains(slot) => (SOp::ArrayDecl(local_index(sc.declared, *slot)?), 1),
+        // `e ~~ T` with a bare type name on the right (maybe behind its
+        // lexical-import check): the type lane's match.
+        OpCode::SmartMatchExpr {
+            rhs_end,
+            negate,
+            rhs_is_match_regex: false,
+            rhs_pure_regex: false,
+            rhs_is_bare_topic: false,
+            rhs_numeric_literal: false,
+            ..
+        } => {
+            let end = *rhs_end as usize;
+            let bare = matches!(
+                body.ops.get(at + 1..end)?,
+                [OpCode::GetBareWord(_)] | [OpCode::LexImportCall { .. }, OpCode::GetBareWord(_)]
+            );
+            if !bare {
+                // `e ~~ Inf | -Inf`: numeric constants on the right.
+                const_num_rhs(body, at + 1, end)?;
+                let at16 = u16::try_from(at).ok()?;
+                return Some((
+                    SOp::MatchNums {
+                        at: at16,
+                        negate: *negate,
+                    },
+                    end - at,
+                ));
+            }
+            let memo = sc.next_memo()?;
+            let at16 = u16::try_from(at).ok()?;
+            (
+                SOp::TypeMatch {
+                    at: at16,
+                    negate: *negate,
+                    memo,
+                },
+                end - at,
+            )
+        }
+        // `@!a.elems`.
+        OpCode::GetLocal(idx)
+            if super::vm_method_kernel_stack::attr_elems_call_after(cc, body, at, *idx) =>
+        {
+            (SOp::AttrElems(*idx), 2)
+        }
+        OpCode::CallMethod {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+        }
+        | OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+            named_spec_idx: None,
+            ..
+        } if let Some(m) = num_method(body.const_sym(*name_idx)) => (SOp::NumMethod(m), 1),
+        // `$x OP= e` on the body's own `my`: its value, seeded with the
+        // operator's identity while undefined.
+        OpCode::GetLocalMetaAssign { slot, identity }
+            if matches!(identity, MetaAssignIdentity::Zero | MetaAssignIdentity::One) =>
+        {
+            (
+                SOp::LocalMeta(sc.plain_local(*slot)?, *identity == MetaAssignIdentity::One),
+                1,
+            )
+        }
+        OpCode::Decont => (SOp::Unscalar, 1),
+        // `@!a.push(v)` as a statement.
+        OpCode::ArrayPush {
+            target_slot: Some(slot),
+            value_source_idx: None,
+            ..
+        } if matches!(cc.local_attr_key(*slot as usize), Some((_, _, '@')))
+            && matches!(
+                next,
+                Some(OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..))
+            ) =>
+        {
+            (SOp::AttrPush(*slot), 2)
+        }
+        // `@!a = []`.
+        OpCode::MakeRealArray(0) => match (next, body.ops.get(at + 2)) {
+            (Some(OpCode::CheckReadOnly(_)), Some(OpCode::SetGlobal(name_idx))) => {
+                let name = crate::vm::vm_value_helpers::const_str(body, *name_idx);
+                let slot = body.locals.iter().position(|l| l == name)?;
+                if !matches!(cc.local_attr_key(slot), Some((_, _, '@'))) {
+                    return None;
+                }
+                (SOp::AttrClear(u32::try_from(slot).ok()?), 3)
+            }
+            _ => return None,
+        },
+        // Its store: the readonly check of a `my` never fails.
+        OpCode::CheckReadOnlyModify(_) => match next {
+            Some(OpCode::SetLocal(idx)) => (SOp::LocalSet(sc.plain_local(*idx)?), 2),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+/// The numbers a smartmatch's right side `[from, to)` of `body` evaluates
+/// to, when it is numeric constants, maybe negated, joined by `|`: an
+/// `any` junction of them (a lone number is a one-element one). The
+/// compiler emits `Negate` and `JunctionAny` only for the built-in
+/// operators. `None` for any other right side.
+// Cost: O(r), r = right-side ops.
+pub(super) fn const_num_rhs(body: &CompiledCode, from: usize, to: usize) -> Option<Vec<f64>> {
+    // Each entry: the numbers of one operand.
+    let mut stack: Vec<Vec<f64>> = Vec::new();
+    for op in body.ops.get(from..to)? {
+        match op {
+            OpCode::LoadConst(idx) => {
+                let c = body.constants.get(*idx as usize)?;
+                let n = match (c.as_num(), c.as_int()) {
+                    (Some(f), _) => f,
+                    // Exactly representable, so `==` against a Num agrees.
+                    (None, Some(i)) if i.unsigned_abs() < (1 << 53) => i as f64,
+                    _ => return None,
+                };
+                stack.push(vec![n]);
+            }
+            OpCode::Negate => {
+                let top = stack.last_mut()?;
+                if top.len() != 1 {
+                    return None;
+                }
+                top[0] = -top[0];
+            }
+            OpCode::JunctionAny => {
+                let r = stack.pop()?;
+                stack.last_mut()?.extend(r);
+            }
+            _ => return None,
+        }
+    }
+    match <[Vec<f64>; 1]>::try_from(stack) {
+        Ok([nums]) => Some(nums),
+        Err(_) => None,
+    }
+}
+
+/// The join an op at body op `at` that the tier does not compile can skip
+/// to: the nearest pending forward target (`pending`, `(target, depth)`
+/// pairs), so `at` is on a branch that the frame finishes when it is taken.
+/// Not past the end of the open loop's body (`open_loop`), whose
+/// `RestoreForParam` must be compiled. `None` off any branch.
+// Cost: O(t), t = pending targets.
+pub(super) fn deopt_join(
+    pending: &[(usize, usize)],
+    at: usize,
+    open_loop: Option<(usize, usize)>,
+) -> Option<usize> {
+    let t = pending.iter().map(|(t, _)| *t).filter(|t| *t > at).min()?;
+    if open_loop.is_some_and(|(_, end)| t > end) {
+        return None;
+    }
+    Some(t)
+}

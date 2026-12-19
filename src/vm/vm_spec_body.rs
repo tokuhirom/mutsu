@@ -33,231 +33,19 @@ use super::vm_spec_body_shape::{
     action_op, call_op, folds_into_make, guard_op, is_builtin_answer, is_guard, local_index,
     match_value_at, nominal_return_spec, ops_are_leaf, plain_scalar_name, stack_effect,
 };
+use super::vm_spec_body_typed::{
+    TypedScope, array_decl_slot, deopt_join, typed_decl_slot, typed_op,
+};
+use super::vm_spec_ops::MAX_SPEC_OPS;
+pub(super) use super::vm_spec_ops::{
+    MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp,
+};
+pub(crate) use super::vm_spec_ops::{SpecBody, SpecCell};
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
-/// The longest body S2 compiles.
-const MAX_SPEC_OPS: usize = 256;
-/// The deepest value stack a compiled body may need.
-pub(super) const MAX_SPEC_STACK: usize = 16;
-/// The most `my` scalars a body may declare.
-pub(super) const MAX_SPEC_LOCALS: usize = 8;
-/// The most attribute stores one body buffers.
-pub(super) const MAX_SPEC_STORES: usize = 8;
-/// Consecutive bails after which a specialization stops being tried
-/// (ADR-22739 D4: a routine that keeps failing a guard runs the interpreter).
-pub(super) const MAX_SPEC_BAIL_STREAK: u32 = 8;
-
-/// One op of a compiled body, over a value stack.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum SOp {
-    /// Push the body's constant at this index.
-    Const(u32),
-    /// Push `Nil`.
-    Nil,
-    /// Push the positional argument at this index (the invocant not counted).
-    Param(u16),
-    /// Push the receiver.
-    SelfValue,
-    /// Push the receiver's scalar attribute behind local slot `idx`: the
-    /// buffered store when the body stored it, else the attribute cell's
-    /// value through the body's attribute-site cache.
-    Attr(u32),
-    /// The generated accessor `name` of the top value, through the accessor
-    /// lane; the last field indexes the body's accessor memo. A pure read.
-    Accessor(Symbol, u16),
-    /// Bail unless the top value can never be an array's share source (the
-    /// body's `MarkArrayShareSource`, a no-op for such a value).
-    NoArrayShare,
-    /// Pop the top value as the new value of the receiver's private scalar
-    /// attribute behind local slot `idx` (buffered).
-    AttrStore(u32),
-    /// Push the body's `my` scalar `k` (`Any` until it is stored).
-    LocalGet(u8),
-    /// Pop a value into the body's `my` scalar `k`.
-    LocalSet(u8),
-    /// Replace the top value by what its container holds.
-    Decont,
-    /// `+`, `-` or `*` on two plain numbers (`b'+'`, `b'-'`, `b'*'`).
-    Arith(u8),
-    /// A numeric comparison of two plain numbers.
-    NumCmp(NumCmp),
-    /// `eq` (`false`) or `ne` (`true`) of two plain strings.
-    StrEq(bool),
-    /// Prefix `!` / `not`.
-    Not,
-    /// Push a copy of the top value.
-    Dup,
-    /// Drop the top value.
-    Pop,
-    /// Pop the top value; continue at op `t` when it is false.
-    JumpIfFalse(u16),
-    /// Continue at op `t` when the top value is true, keeping it.
-    JumpIfTrue(u16),
-    /// Continue at op `t`.
-    Jump(u16),
-    /// Return the top value.
-    Ret,
-    /// The method call of body op `at` (a `CallMethod`/`CallMethodMut`
-    /// with `arity` positional arguments under the receiver) through its
-    /// site's call plan: an effect (ADR-22739 S3).
-    Call { at: u16, arity: u8, method: Symbol },
-    /// `ContainerizePair` before a positional argument: a no-op for any
-    /// value but a `Pair`, which stops the run.
-    PosArg,
-    /// A statement's value is sunk (`SinkPop*`): a plain value or an object
-    /// whose class declares no `sink` and that is not a `Failure`.
-    Sink,
-    /// `ReadonlyParamCellTyped` of the type named by this constant: a no-op
-    /// while the type does not itemize its parameters, else a failure.
-    RoCell(u32),
-    /// `MarkRwArgRefContextCallee` of a method callee: a no-op while no
-    /// method of the program binds a positional to the caller's container.
-    NoRwBind,
-    /// The bare word of this constant, as the site's type-object memo
-    /// answers it here; a failure on a miss.
-    BareWord(u32),
-    /// `.defined` of the top value, for a value whose answer is fixed by its
-    /// kind (a code object, a plain value, `Nil`, a core type object).
-    Defined,
-    /// `CallOnValue` at body op `at`: call the value under `arity` bare
-    /// arguments with them (an effect).
-    CallValue { at: u16, arity: u8 },
-    /// `Class.new(k => v, ...)` at body op `at`, every one of its `arity`
-    /// arguments named, through the construction lanes (an effect).
-    New { at: u16, arity: u8 },
-    /// `$<key>` (the constant `<key>`) on the body's `$/` parameter: the
-    /// match's named capture, as `GetCaptureVar` reads it.
-    Capture(u32),
-    /// `.made` of the top value, a `Match` whose class adds no `made`.
-    Made,
-    /// `make` of the top value at body op `at`: the `$/` parameter's
-    /// `.made` (an effect).
-    /// `make`; `chain` is the lexical-import chain its call site checks
-    /// first (`LexImportCall`), or `u32::MAX`.
-    Make { at: u16, chain: u32 },
-    /// `$/.values[k]` of the Match on top of the stack.
-    MatchValue(u16),
-    /// `@a[$i]`: an `Int` element read of a plain `List`/`Array`.
-    Index,
-    /// `&!f(args)`: the private code attribute of `self`, called with the
-    /// `arity` arguments on top of the stack (the `CallOnCodeVar` at `at`).
-    CallAttrCode { at: u16, arity: u8 },
-    /// `for ^$n -> $i {`: loop `l` takes the range's end; an empty range
-    /// jumps to `end` (`vm_spec_body_loop`).
-    ForStart { l: u8, end: u16 },
-    /// The end of loop `l`'s body: the next iteration from op `body`, or on.
-    ForNext { l: u8, body: u16 },
-}
-
-/// A compiled body and its bookkeeping.
-#[derive(Debug)]
-pub(crate) struct SpecBody {
-    pub(super) ops: Box<[SOp]>,
-    /// The kinds of the positional arguments the body was compiled for
-    /// (`spec_profile::observed_kind`).
-    pub(super) entry_tuple: Box<[u32]>,
-    /// Per accessor op, the accessor lane's `(layout id << 32) | entry` it
-    /// last read through, or 0 (`kernel_accessor_read`'s memo).
-    pub(super) accessor_slots: Box<[AtomicU64]>,
-    /// The body stores attributes.
-    pub(super) stores: bool,
-    /// The number of `my` scalars the body declares.
-    pub(super) locals: u8,
-    /// Per `my` scalar, its local slot in the method's code: where a frame
-    /// that continues the body (D4) finds it.
-    pub(super) local_slots: Box<[u32]>,
-    /// Per op, the body op it starts at, then the body's length: where a
-    /// frame continues the body when the op cannot run (D4).
-    pub(super) src_ip: Box<[u16]>,
-    /// The body calls methods: it runs only where a slot frame can continue
-    /// it (`spec_resume_frame_ok`).
-    pub(super) has_calls: bool,
-    /// What the method's return spec asks of the result.
-    pub(super) ret: SpecReturn,
-    /// The result kinds (`observed_kind`) the return spec's check passed
-    /// for, where the kind alone decides it (`kind_fixes_type_check`), 0
-    /// for an empty entry: later results of such a kind skip the check.
-    pub(super) ret_kinds: [AtomicU32; 2],
-    /// The body's one exit returns `self` (a setter's `...; self`): the
-    /// result is the receiver itself and needs no result sharing.
-    pub(super) returns_self: bool,
-    /// No op makes a call or runs user code (`ops_are_leaf`).
-    pub(super) leaf: bool,
-    /// The frame's argument gate (`lean_args_ok`) passed for arguments of the
-    /// entry kinds, and every entry kind fixes that answer (see
-    /// `SpecBody::kinds_fix_arg_gate`): later calls with the tuple skip it.
-    pub(super) args_proved: AtomicBool,
-    pub(super) bail_streak: AtomicU32,
-    pub(super) disabled: AtomicBool,
-    /// The routine-table and lexical-import generations, and the import
-    /// chain, under which a `Make` op found `make` to be the built-in
-    /// (`spec_make_is_builtin`).
-    pub(super) make_gate: [AtomicU64; 3],
-    /// The body's `for` loops (`vm_spec_body_loop`).
-    pub(super) loops: Box<[SpecLoop]>,
-}
-
-/// The specialization slot of one method-call plan: compiled at most once,
-/// when the method's feedback has settled.
-#[derive(Debug, Default)]
-pub(crate) struct SpecCell {
-    body: std::sync::OnceLock<Option<SpecBody>>,
-}
-
-impl SpecCell {
-    /// A leaf body has been compiled and is not disabled: a call site may
-    /// run it off its operands (`try_method_site_ic_kernel`).
-    // Cost: O(1).
-    #[cfg(feature = "jit")]
-    pub(crate) fn leaf_ready(&self) -> bool {
-        self.get()
-            .flatten()
-            .is_some_and(|b| b.leaf && !b.disabled.load(std::sync::atomic::Ordering::Relaxed))
-    }
-
-    /// The body may still be a ready leaf: compilation was not tried yet
-    /// (the method's feedback has not settled), or it gave a ready leaf. A
-    /// JIT site arm built before the feedback settles keeps such a plan.
-    // Cost: O(1).
-    #[cfg(feature = "jit")]
-    pub(crate) fn may_become_leaf(&self) -> bool {
-        super::vm_spec_tier::spec_tier_enabled() && (self.get().is_none() || self.leaf_ready())
-    }
-
-    /// The compiled body, once compilation was tried: `Some(None)` when it
-    /// was declined.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn get(&self) -> Option<Option<&SpecBody>> {
-        self.body.get().map(Option::as_ref)
-    }
-
-    /// Compile with `f` unless already tried.
-    // Cost: O(1) after the first call; the first runs `f`.
-    pub(super) fn get_or_compile(&self, f: impl FnOnce() -> Option<SpecBody>) -> Option<&SpecBody> {
-        self.body.get_or_init(f).as_ref()
-    }
-}
-
 impl SpecBody {
-    /// Whether the body is a leaf (`ops_are_leaf`).
-    // Cost: O(1).
-    pub(super) fn is_leaf(&self) -> bool {
-        self.leaf
-    }
-
-    /// Every entry kind decides the argument gate's answer by itself: a
-    /// value of the kind is checked against a parameter's type by its kind
-    /// (or, for an instance or type object, its class) alone, with no
-    /// contents, wrapper or container to look into. The plan holding the
-    /// body is dropped on any type registry write, so the classes stay put.
-    // Cost: O(a), a = arguments.
-    pub(super) fn kinds_fix_arg_gate(&self) -> bool {
-        self.entry_tuple.iter().all(|&k| kind_fixes_type_check(k))
-    }
-
     /// The compiled body of the slot-frame method `def` (declared by `owner`,
     /// compiled as `cc`) whose slot body is `body`, specialized for the
     /// arguments `args`; `None` when an op is outside what S2 compiles.
@@ -307,6 +95,11 @@ impl SpecBody {
         let mut loops: Vec<SpecLoop> = Vec::new();
         // The loop whose body is being compiled, and its end.
         let mut open_loop: Option<(usize, usize)> = None;
+        // The declared slots with a type constraint, and the type memos.
+        let mut typed: Vec<u32> = Vec::new();
+        let mut memos: u16 = 0;
+        let mut typed_decls: Vec<u16> = Vec::new();
+        let mut arrays: Vec<u32> = Vec::new();
         let mut i = 0usize;
         while i < n {
             start_of[i] = Some(u16::try_from(ops.len()).ok()?);
@@ -318,8 +111,59 @@ impl SpecBody {
             let op = &body.ops[i];
             // `$/.values[k]`: three body ops as one.
             let fused = match_value_at(body, i, match_param);
+            // The body ops the compiled op covers, when not one.
+            let mut width = 1usize;
+            let mut deopt_skip = 0usize;
             let s = match op {
                 _ if let Some(k) = fused => SOp::MatchValue(k),
+                // `my T $x`: its declaration ops fold away.
+                OpCode::SetVarDynamic {
+                    type_follows: true, ..
+                } if declared.len() < MAX_SPEC_LOCALS
+                    && let Some(slot) = typed_decl_slot(body, i)
+                    && !declared.contains(&slot)
+                    && matches!(
+                        plan.locals.get(slot as usize),
+                        Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
+                    ) =>
+                {
+                    declared.push(slot);
+                    typed.push(slot);
+                    typed_decls.push(u16::try_from(i + 1).ok()?);
+                    i += 2;
+                    continue;
+                }
+                // `my @x`.
+                OpCode::SetVarDynamic { .. }
+                    if declared.len() < MAX_SPEC_LOCALS
+                        && let Some(slot) = array_decl_slot(body, i)
+                        && !declared.contains(&slot)
+                        && matches!(
+                            plan.locals.get(slot as usize),
+                            Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
+                        ) =>
+                {
+                    declared.push(slot);
+                    typed.push(slot);
+                    arrays.push(slot);
+                    i += 1;
+                    continue;
+                }
+                _ if let Some((s, w)) = typed_op(
+                    body,
+                    cc,
+                    i,
+                    &mut TypedScope {
+                        declared: &declared,
+                        typed: &typed,
+                        arrays: &arrays,
+                        memos: &mut memos,
+                    },
+                ) =>
+                {
+                    width = w;
+                    s
+                }
                 // `for ^$n -> $i {`: one loop at a time, entered only here.
                 OpCode::UptoRange
                     if open_loop.is_none()
@@ -373,6 +217,11 @@ impl SpecBody {
                     }
                     LocalInit::Invocant => SOp::SelfValue,
                     _ if super::vm_method_slot_frame::slot_attr_read(cc, *idx as usize) => {
+                        SOp::Attr(*idx)
+                    }
+                    // `@!a`: the attribute's Array itself, as the frame
+                    // seeds it.
+                    _ if matches!(cc.local_attr_key(*idx as usize), Some((_, _, '@'))) => {
                         SOp::Attr(*idx)
                     }
                     _ => return None,
@@ -466,7 +315,8 @@ impl SpecBody {
                 // `$x = e` on the body's own `my`.
                 OpCode::CheckReadOnly(_)
                     if matches!(body.ops.get(i + 1),
-                        Some(OpCode::SetLocal(idx)) if declared.contains(idx)) =>
+                        Some(OpCode::SetLocal(idx))
+                            if declared.contains(idx) && !typed.contains(idx)) =>
                 {
                     let Some(OpCode::SetLocal(idx)) = body.ops.get(i + 1) else {
                         return None;
@@ -532,6 +382,13 @@ impl SpecBody {
                     i += 1;
                     continue;
                 }
+                // On a branch (a forward jump's target is pending), the
+                // frame runs the op: the branch's ops up to the join are
+                // not compiled.
+                _ if let Some(t) = deopt_join(&at_target, i, open_loop) => {
+                    deopt_skip = t - i;
+                    SOp::Deopt
+                }
                 _ => {
                     if super::vm_spec_tier::spec_tier_why() {
                         eprintln!("[mutsu spec-tier] declined at op {i}: {op:?}");
@@ -554,16 +411,18 @@ impl SpecBody {
                         live = false;
                     }
                 }
-                SOp::Ret => live = false,
+                SOp::Ret | SOp::Deopt => live = false,
                 _ => {}
             }
             ops.push(s);
             src_ip.push(at);
             i += match s {
                 _ if fused.is_some() => 3,
+                // Nothing after it on its branch runs here: on to the join.
+                SOp::Deopt => deopt_skip,
                 // The `ForLoop` op is part of `ForStart`.
                 SOp::ForStart { .. } => 2,
-                _ => 1,
+                _ => width,
             };
         }
         if open_loop.is_some() {
@@ -597,6 +456,8 @@ impl SpecBody {
                     | SOp::CallValue { .. }
                     | SOp::CallAttrCode { .. }
                     | SOp::New { .. }
+                    | SOp::AttrPush(_)
+                    | SOp::AttrClear(_)
             )
         });
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
@@ -628,6 +489,12 @@ impl SpecBody {
             disabled: AtomicBool::new(false),
             make_gate: std::array::from_fn(|_| AtomicU64::new(u64::MAX)),
             loops: loops.into_boxed_slice(),
+            kind_memos: (0..memos).map(|_| AtomicU64::new(0)).collect(),
+            typed_decls: typed_decls.into_boxed_slice(),
+            array_locals: arrays
+                .iter()
+                .filter_map(|s| local_index(&declared, *s))
+                .fold(0u8, |m, k| m | (1 << k)),
         })
     }
 

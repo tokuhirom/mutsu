@@ -785,7 +785,7 @@ pub(super) fn bound_proxy(arg: &Value) -> Option<Value> {
 
 /// The site's decoded argument-source list, decoded once per constant.
 // Cost: O(1) once decoded; O(a) the first time, a = arguments.
-fn decoded_arg_sources(
+pub(super) fn decoded_arg_sources(
     code: &CompiledCode,
     idx: u32,
 ) -> Option<std::borrow::Cow<'_, crate::opcode::ArgSourceDecode>> {

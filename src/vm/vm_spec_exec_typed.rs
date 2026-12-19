@@ -1,0 +1,205 @@
+//! The executor of `vm_spec_body_typed`'s ops (ADR-22739 S3): typed `my`
+//! checks, bare-type smartmatches, `@!a.elems`, `.abs`/`.isNaN` and the
+//! read of `$x OP= e`.
+//!
+//! A type check or type test whose answer the value's kind fixes
+//! (`kind_fixes_type_check`) is remembered per op: the next value of that
+//! kind takes the remembered answer without asking the type system. The
+//! body is dropped with its plan on any type-registry write, so a type
+//! name keeps meaning what it meant when the memo was filled.
+
+use super::vm_method_kernel_value::KV;
+use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, kind_fixes_type_check};
+use super::vm_spec_exec::{SpecRun, SpecStack};
+use super::*;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+/// A filled memo word: this bit, the kind, then the answer bit.
+const MEMO_FILLED: u64 = 1 << 63;
+
+/// The remembered answer of `memo` for a value of kind `kind`.
+// Cost: O(1).
+fn memo_answer(memo: &AtomicU64, kind: u32) -> Option<bool> {
+    let w = memo.load(Relaxed);
+    (w & MEMO_FILLED != 0 && (w >> 1) as u32 == kind).then_some(w & 1 == 1)
+}
+
+// Cost: O(1).
+fn remember(memo: &AtomicU64, kind: u32, answer: bool) {
+    memo.store(
+        MEMO_FILLED | (u64::from(kind) << 1) | u64::from(answer),
+        Relaxed,
+    );
+}
+
+impl Interpreter {
+    /// Run `op`, one of `vm_spec_body_typed`'s ops; `None` when the value is
+    /// not one the op answers (the frame runs it).
+    // Cost: O(1) on a memo hit; a miss asks the type system once.
+    pub(super) fn spec_typed_step(
+        &mut self,
+        run: &SpecRun<'_>,
+        op: SOp,
+        stack: &mut SpecStack,
+        locals: &[Value; MAX_SPEC_LOCALS],
+    ) -> Option<()> {
+        let body = run.body;
+        match op {
+            SOp::TypeCheck { tc, memo } => {
+                let v = stack.peek(0)?.clone();
+                let kind = crate::opcode::spec_profile::observed_kind(&v);
+                if !kind_fixes_type_check(kind) {
+                    return None;
+                }
+                let memo = run.spec.kind_memos.get(usize::from(memo))?;
+                let ok = match memo_answer(memo, kind) {
+                    Some(ok) => ok,
+                    None => {
+                        let text = body.constants.get(tc as usize)?.as_str()?;
+                        if !self.spec_plain_builtin_constraint(text) {
+                            return None;
+                        }
+                        let ok = self.type_matches_value(text, &v);
+                        remember(memo, kind, ok);
+                        ok
+                    }
+                };
+                // A failed check is the frame's to report.
+                if !ok {
+                    return None;
+                }
+            }
+            SOp::TypeMatch { at, negate, memo } => {
+                let left = stack.peek(0)?.clone();
+                let kind = crate::opcode::spec_profile::observed_kind(&left);
+                if !kind_fixes_type_check(kind) {
+                    return None;
+                }
+                let memo = run.spec.kind_memos.get(usize::from(memo))?;
+                let matched = match memo_answer(memo, kind) {
+                    Some(m) => m,
+                    None => {
+                        let m = self.spec_scalar_type_match(body, usize::from(at), left)?;
+                        remember(memo, kind, m);
+                        m
+                    }
+                };
+                stack.set_top(Value::truth(matched != negate))?;
+            }
+            SOp::MatchNums { at, negate } => {
+                // `Num.ACCEPTS` / `Int.ACCEPTS` of a number: `NaN` accepts
+                // `NaN`, anything else accepts what is `==` to it.
+                let x = match KV::of(stack.peek(0)?)? {
+                    KV::I(i) if i.unsigned_abs() < (1 << 53) => i as f64,
+                    KV::F(f) => f,
+                    _ => return None,
+                };
+                let at = usize::from(at);
+                let Some(OpCode::SmartMatchExpr { rhs_end, .. }) = body.ops.get(at) else {
+                    return None;
+                };
+                let nums =
+                    super::vm_spec_body_typed::const_num_rhs(body, at + 1, *rhs_end as usize)?;
+                let matched = nums
+                    .iter()
+                    .any(|n| if n.is_nan() { x.is_nan() } else { x == *n });
+                stack.set_top(Value::truth(matched != negate))?;
+            }
+            SOp::AttrElems(idx) => {
+                let n = match self.kernel_attr_elems(body, idx as usize, run.receiver) {
+                    Some(n) => n,
+                    None => {
+                        // A cold attribute site: warm it by a read, once.
+                        self.spec_attr_read(run, idx as usize)?;
+                        self.kernel_attr_elems(body, idx as usize, run.receiver)?
+                    }
+                };
+                stack.push(n.into_value())?;
+            }
+            SOp::NumMethod(m) => {
+                let v = stack.peek(0)?.clone();
+                let name = if m == 0 {
+                    crate::sym!("abs")
+                } else {
+                    crate::sym!("isNaN")
+                };
+                let r = match (m, KV::of(&v)?) {
+                    (0, KV::I(i)) => KV::I(i.checked_abs()?),
+                    (0, KV::F(f)) => KV::F(f.abs()),
+                    (1, KV::F(f)) => KV::B(f.is_nan()),
+                    (1, KV::I(_)) => KV::B(false),
+                    _ => return None,
+                };
+                if self.native_lever_a_user_override_sym(&v, name) {
+                    return None;
+                }
+                stack.set_top(r.into_value())?;
+            }
+            SOp::LocalMeta(k, one) => {
+                let v = locals.get(usize::from(k))?;
+                let v = match v.view() {
+                    ValueView::Package(_) | ValueView::Nil => Value::int(i64::from(one)),
+                    _ => v.clone(),
+                };
+                stack.push(v)?;
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// `constraint` is a built-in type name nothing shadows, maybe with a
+    /// smiley (`Bool:D`): what the frame's check resolves to itself.
+    // Cost: O(|constraint|) plus the shadowing probes.
+    fn spec_plain_builtin_constraint(&self, constraint: &str) -> bool {
+        let root = match constraint.split_once(':') {
+            Some((root, "D" | "U" | "_")) => root,
+            Some(_) => return false,
+            None => constraint,
+        };
+        !root.is_empty()
+            && !self.has_type_capture_binding(root)
+            && !self.types.package_type_aliases.contains_name(root)
+            && crate::runtime::utils::is_known_type_constraint(root)
+            && !root
+                .bytes()
+                .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '))
+            && self.unshadowed_builtin_type_name(root)
+    }
+
+    /// `left ~~ T` for the `SmartMatchExpr` at body op `at`, whose right
+    /// side is a bare type name, as the frame's type lane answers it
+    /// (`try_smart_match_type_lane`): only for a built-in scalar on the
+    /// left and a type with no `ACCEPTS` of a user's, so no code runs.
+    // Cost: the type lane's bare-word probe and one type test.
+    fn spec_scalar_type_match(
+        &mut self,
+        body: &CompiledCode,
+        at: usize,
+        left: Value,
+    ) -> Option<bool> {
+        let Some(OpCode::SmartMatchExpr { rhs_end, .. }) = body.ops.get(at) else {
+            return None;
+        };
+        if !left.is_builtin_scalar() {
+            return None;
+        }
+        let right = self.smartmatch_rhs_type(body, at + 1, *rhs_end as usize)?;
+        let ty = right.package_symbol()?;
+        if self.has_user_method_sym(ty.as_str(), crate::sym!("ACCEPTS")) {
+            return None;
+        }
+        if let Some(m) = self.remembered_scalar_type_match(&left, ty) {
+            return Some(m);
+        }
+        let out = self
+            .eval_smartmatch_with_junctions_ex(left.clone(), right, false, false)
+            .ok()?;
+        let m = match out.view() {
+            ValueView::Bool(b) => b,
+            _ => return None,
+        };
+        self.remember_scalar_type_match(&left, ty);
+        Some(m)
+    }
+}

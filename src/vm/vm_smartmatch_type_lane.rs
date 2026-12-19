@@ -25,7 +25,7 @@ impl Interpreter {
     // Cost: O(c) on a candidate site, c = the import sets of its chain (each
     // one hash probe), plus the bare-word memo's two `env` probes; O(1) for
     // any other right side.
-    fn smartmatch_rhs_type(
+    pub(super) fn smartmatch_rhs_type(
         &self,
         code: &CompiledCode,
         rhs_start: usize,

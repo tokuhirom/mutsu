@@ -1,0 +1,170 @@
+//! In-place writes to a receiver's `@` attribute from a compiled body
+//! (ADR-22739 S3): `@!a.push($v)` and `@!a = []`, as the
+//! numerical-integration rule's step collects its values.
+//!
+//! The checks are the lean local push's (`vm_data_push_lean`): no thread
+//! clone, atomic lane, second mutator thread or shared-vars lane; an
+//! ordinary `Array` node with no role composed in, no type meta, native
+//! backing, default, shape, row view or bound slice; a plain value. The
+//! node is the attribute's own (the frame's `@!a` is that node too), so the
+//! write is what the frame's `ArrayPush` / list assignment makes. Anything
+//! else leaves the op to the frame.
+
+use super::vm_spec_body::SOp;
+use super::vm_spec_exec::{SpecRun, SpecStack};
+use super::vm_spec_run::SpecStores;
+use super::*;
+
+/// Whether the argument sources at constant `idx` of `code` spread nothing
+/// (no `|EXPR`) and name no attribute or other twigilled variable: a callee
+/// that binds such sources only names its aggregate parameters' containers
+/// after them (`finish_light_aggregate_binds`), which a container a `my`
+/// declaration stamped already carries. `false` when there is no decode.
+// Cost: O(a), a = arguments; the decode is memoized per constant.
+fn arg_sources_plain_locals(code: &CompiledCode, idx: u32) -> bool {
+    super::vm_call_helpers::decoded_arg_sources(code, idx).is_some_and(|decode| {
+        !decode.has_slip
+            && decode.names.iter().flatten().all(|name| {
+                let mut chars = name.chars();
+                matches!(chars.next(), Some('$' | '@' | '%'))
+                    && chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            })
+    })
+}
+
+impl Interpreter {
+    /// Run `AttrPush` / `AttrClear`; `None`, with nothing changed, when a
+    /// check fails. Both are effects: buffered stores are committed first.
+    // Cost: O(1) amortized for a push; O(n) for a clear, n = elements dropped.
+    pub(super) fn spec_attr_array_op(
+        &mut self,
+        run: &SpecRun<'_>,
+        op: SOp,
+        stack: &mut SpecStack,
+        stores: &mut SpecStores,
+        effected: &mut bool,
+    ) -> Option<()> {
+        let (idx, push) = match op {
+            SOp::AttrPush(idx) => (idx, true),
+            SOp::AttrClear(idx) => (idx, false),
+            _ => return None,
+        };
+        if self.io.is_thread_clone()
+            || crate::runtime::shared_store::atomic_lane_entries_exist()
+            || crate::value::container_lock::multi_mutator_threads_live()
+            || self.threads.shared_vars_active
+        {
+            return None;
+        }
+        if push {
+            let v = stack.peek(0)?;
+            if !(crate::vm::vm_var_assign_element_lean::lean_store_value_is_plain(v)
+                || super::vm_data_push_lean::lean_push_value_is_plain_instance(v))
+            {
+                return None;
+            }
+        }
+        let array = self.spec_attr_read(run, idx as usize)?;
+        let items = match array.view() {
+            ValueView::Array(items, crate::value::ArrayKind::Array)
+                if !items.composition.is_composed()
+                    && !items.has_type_meta()
+                    && !items.has_native_backing()
+                    && items.default.is_none()
+                    && items.shape.is_none()
+                    && !items.row_view
+                    && !items.bound_slice =>
+            {
+                items.clone()
+            }
+            _ => return None,
+        };
+        if push && self.native_lever_a_user_override_sym(&array, crate::sym!("push")) {
+            return None;
+        }
+        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+            return None;
+        }
+        *effected = true;
+        // SAFETY: audited aliased in-place container write (see
+        // `value::aliased_mut`), as `try_lean_local_array_push` makes it. No
+        // borrow into this node is live across the write: `items` is a `Gc`
+        // handle, the view it came from is dropped, and no second mutator
+        // thread exists (`multi_mutator_threads_live` was false), so this
+        // thread is the only writer of the node.
+        let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
+        if push {
+            let v = stack.pop()?;
+            data.push(Self::itemize_value(v));
+        } else {
+            data.truncate(0);
+        }
+        Some(())
+    }
+
+    /// The lean frame of `plan` may read the sources of the arguments of
+    /// the call at body op `at` (its aggregate parameters name their
+    /// containers after them) but nothing else: no container parameter, and
+    /// sources that are plain variables (`arg_sources_plain_locals`). The
+    /// body passes no sources; a `my @x` container is already named.
+    // Cost: O(a), a = arguments.
+    pub(super) fn spec_arg_sources_ok(
+        &self,
+        body: &CompiledCode,
+        at: u16,
+        plan: &super::vm_method_call_plan::MethodCallPlan,
+    ) -> bool {
+        let idx = match body.ops.get(usize::from(at)) {
+            Some(
+                OpCode::CallMethodMut {
+                    arg_sources_idx: Some(idx),
+                    ..
+                }
+                | OpCode::CallMethod {
+                    arg_sources_idx: Some(idx),
+                    ..
+                },
+            ) => *idx,
+            _ => return false,
+        };
+        plan.lean && !plan.container_params && arg_sources_plain_locals(body, idx)
+    }
+
+    /// The fresh Array `my @x = v` stores in the body's `my` `k`, as the
+    /// declaration lane (`exec_set_local_decl_array_fast`) and the general
+    /// store make it: one item for a plain scalar, the elements of a plain
+    /// `Array`/`List` of plain scalars, stamped with the variable's name.
+    /// `None` for any other value, or when the lane's dynamic checks fail.
+    // Cost: O(n), n = elements.
+    pub(super) fn spec_array_decl(&self, run: &SpecRun<'_>, k: u8, v: &Value) -> Option<Value> {
+        let slot = *run.spec.local_slots.get(usize::from(k))? as usize;
+        let name = run.body.locals.get(slot)?;
+        let sym = run.body.locals_sym.get(slot).copied()?;
+        // `env_free_array_decl_slot`'s checks but the frame's own: this
+        // declaration has no frame.
+        let bits = run.body.env_free_decl_static(slot);
+        if bits & crate::opcode::ENV_FREE_DECL_ARRAY == 0
+            || !self.env_free_name_checks(
+                run.body,
+                name,
+                slot,
+                (bits & crate::opcode::ENV_FREE_DECL_LEAN_TERM != 0, false),
+            )
+            || (crate::symbol::maybe_env_key(sym) && self.env().contains_key_sym(sym))
+        {
+            return None;
+        }
+        let plain = |e: &Value| e.is_inert_scalar_store_payload() && !e.is_nil();
+        let items = match v.view() {
+            ValueView::Array(
+                gc,
+                crate::value::ArrayKind::Array | crate::value::ArrayKind::List,
+            ) if gc.iter().all(plain) => gc.iter().cloned().collect(),
+            _ if plain(v) => vec![v.clone()],
+            _ => return None,
+        };
+        let mut array = Value::real_array(items);
+        array.stamp_descriptor_name(name);
+        Some(array)
+    }
+}
