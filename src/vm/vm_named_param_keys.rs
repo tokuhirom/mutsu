@@ -92,7 +92,7 @@ pub(crate) fn named_traits_fast_ok(pd: &crate::ast::ParamDef) -> bool {
 
 /// The sigil and argument key of a plain (non-attributive) named `@x`/`%x`
 /// parameter, which the fast binders bind to a supplied `Array`/`Hash` as it
-/// is ([`named_param_fast_eligible`]).
+/// is ([`named_param_fast_eligible`](crate::vm::vm_call_eligibility::named_param_fast_eligible)).
 // Cost: O(1).
 pub(crate) fn plain_aggregate_named_key(pd: &crate::ast::ParamDef) -> Option<(char, &str)> {
     if !pd.named || pd.slurpy || pd.double_slurpy || pd.sigilless {
