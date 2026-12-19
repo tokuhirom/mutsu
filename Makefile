@@ -1,4 +1,4 @@
-.PHONY: test lint roast checks check-roast-whitelist check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-pipefail check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-next-issue check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-name-scans check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt adr-index
+.PHONY: test lint roast checks check-roast-whitelist check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-pipefail check-bench-det check-pgo-corpus check-footprint check-prims check-exec-route check-dev check-next-issue check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-name-scans check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt adr-index
 
 # Recipes run under bash with `pipefail`, because the two suite recipes pipe
 # into `tee` and POSIX sh reports only the *last* command's status -- `tee`'s,
@@ -65,7 +65,7 @@ test: checks
 # and `scripts/dev gate` runs them as its first stage (`checks`), ahead of
 # lint, so a misplaced `t/` file or a ratchet overshoot fails the gate in
 # seconds instead of after `make lint` and the release build.
-checks: check-pipefail check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-name-scans check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-next-issue check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt
+checks: check-pipefail check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-name-scans check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-bench-det check-pgo-corpus check-footprint check-prims check-exec-route check-dev check-next-issue check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt
 
 # Every configuration mutsu ships, linted the way CI lints it. A warning only
 # exists in the configuration you actually compile, so the default host build
@@ -206,6 +206,12 @@ check-bench-det:
 
 check-pgo-corpus:
 	python3 scripts/pgo-corpus.py --self-test
+	python3 scripts/pgo-workloads.py check
+
+# The hot-code footprint ratchet's callgrind parser (ADR-22730 D2), self-tested
+# against a synthetic profile with relative addresses and a call cost line.
+check-footprint:
+	python3 scripts/footprint.py --self-test
 
 # The job runner every agent session uses for long jobs and the pre-publication
 # gate (ADR-0126). Its self-test covers what a silent bug would cost most:
