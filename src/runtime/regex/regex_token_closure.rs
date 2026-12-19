@@ -33,7 +33,14 @@ static ANY_TOKEN_CAPTURE: AtomicBool = AtomicBool::new(false);
 /// Note that a rule capture exists (see [`ANY_TOKEN_CAPTURE`]).
 pub(crate) fn note_token_capture() {
     ANY_TOKEN_CAPTURE.store(true, Ordering::Relaxed);
+    TOKEN_CAPTURE_EPOCH.fetch_add(1, Ordering::Relaxed);
 }
+
+/// Bumped by every write to the token-capture table ([`note_token_capture`]
+/// runs before each), so a call plan that read the table knows it is stale
+/// (ADR-22757 R1).
+pub(crate) static TOKEN_CAPTURE_EPOCH: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 
 /// The pattern text of a rule body: the regex value its declaration
 /// evaluates to.
@@ -140,6 +147,28 @@ impl Interpreter {
             self.env.insert(key, value);
         }
         (!saved.is_empty()).then_some(saved)
+    }
+
+    /// Whether a candidate of rule `name` from `pkg` has a captured
+    /// declaring scope, which [`Self::install_subrule_token_capture`] binds.
+    // Cost: O(d), d = the candidates (a memoized lookup); one relaxed load
+    // when no rule has a capture.
+    pub(in crate::runtime::regex) fn subrule_has_token_captures(
+        &self,
+        name: &str,
+        pkg: Symbol,
+    ) -> bool {
+        if !ANY_TOKEN_CAPTURE.load(Ordering::Relaxed) {
+            return false;
+        }
+        let defs = self.resolve_token_defs_in_pkg(name, pkg);
+        let registry = self.types.routines();
+        defs.iter().any(|def| {
+            registry
+                .token_captures
+                .get(&crate::qualified::qualified(def.package, def.name))
+                .is_some_and(|entries| !entries.is_empty())
+        })
     }
 }
 
