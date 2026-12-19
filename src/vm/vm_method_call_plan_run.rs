@@ -71,15 +71,13 @@ impl Interpreter {
         }
         let mut lean_args = None;
         let mut resume = None;
-        if let Some(result) =
-            self.try_planned_method_kernel(
-                (plan, method_sym),
-                &target,
-                &args,
-                &mut lean_args,
-                &mut resume,
-            )
-        {
+        if let Some(result) = self.try_planned_method_kernel(
+            (plan, method_sym),
+            &target,
+            &args,
+            &mut lean_args,
+            &mut resume,
+        ) {
             return PlanReplay::Done(result);
         }
         let def = &*plan.def;
@@ -193,7 +191,13 @@ impl Interpreter {
         let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
             // The specializing tier's compiled body (ADR-22739) for a plan
             // with no kernel: its result, or where it stopped for the frame.
-            return self.try_planned_method_spec((plan, method_sym), target, args, lean_args, resume);
+            return self.try_planned_method_spec(
+                (plan, method_sym),
+                target,
+                args,
+                lean_args,
+                resume,
+            );
         };
         if !(plan.lean && self.slot_frame_entry_ok(&plan.slot_atomic_names)) {
             return None;

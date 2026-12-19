@@ -97,15 +97,13 @@ impl Interpreter {
         }
         let mut lean_args = None;
         let mut resume = None;
-        if let Some(result) =
-            self.try_planned_method_kernel(
+        if let Some(result) = self.try_planned_method_kernel(
             (&plan, method_sym),
             invocant,
             &args,
             &mut lean_args,
             &mut resume,
-        )
-        {
+        ) {
             return Ok(result.map(|value| (value, None)));
         }
         // While the caller's frame is still current (`vm_method_named_slurpy`).

@@ -162,25 +162,20 @@ impl Interpreter {
             if effected && super::vm_spec_tier::spec_stress() {
                 break;
             }
-            let step = self.spec_step(
-                run,
-                *op,
-                (&mut stack, &mut locals),
-                stores,
-                &mut effected,
-            );
+            let step = self.spec_step(run, *op, (&mut stack, &mut locals), stores, &mut effected);
             match step {
                 Some(Step::Next) => pc += 1,
                 Some(Step::Jump(t)) => pc = usize::from(t),
-                Some(Step::Ret(v)) => match self.spec_return_value(spec, run.plan, run.cc, v.clone())
-                {
-                    Some(v) => return RunEnd::Value(v),
-                    None => {
-                        // Back on the stack for the frame's own `return`.
-                        let _ = stack.push(v);
-                        break;
+                Some(Step::Ret(v)) => {
+                    match self.spec_return_value(spec, run.plan, run.cc, v.clone()) {
+                        Some(v) => return RunEnd::Value(v),
+                        None => {
+                            // Back on the stack for the frame's own `return`.
+                            let _ = stack.push(v);
+                            break;
+                        }
                     }
-                },
+                }
                 Some(Step::Err(e)) => return RunEnd::Err(e),
                 Some(Step::Drain) => {
                     let ip = spec.src_ip.get(pc).map_or(0, |at| usize::from(*at) + 1);
@@ -197,7 +192,10 @@ impl Interpreter {
         if !effected {
             return RunEnd::Bail;
         }
-        let ip = spec.src_ip.get(pc).map_or(run.body.ops.len(), |at| usize::from(*at));
+        let ip = spec
+            .src_ip
+            .get(pc)
+            .map_or(run.body.ops.len(), |at| usize::from(*at));
         RunEnd::Stop(self.spec_resume(run, ip, &mut stack, &locals, false))
     }
 
@@ -385,15 +383,15 @@ impl Interpreter {
                 _ => return None,
             },
         };
-        let key = (
-            run.body as *const CompiledCode as usize,
-            u32::from(at),
-        );
+        let key = (run.body as *const CompiledCode as usize, u32::from(at));
         let (action, write_generation) = self.method_site_ic_entry(key, class_name, method)?;
         let super::vm_method_site_ic::MethodSiteIcAction::Plan { arg_keys, plan } = action else {
             return None;
         };
-        if !self.types.method_site_ic_plan_current(method, write_generation) {
+        if !self
+            .types
+            .method_site_ic_plan_current(method, write_generation)
+        {
             return None;
         }
         let args = stack.top(n)?;
@@ -421,9 +419,8 @@ impl Interpreter {
         self.caches.plain_method_lane_candidate = None;
         self.dispatch.call_arg_source_slots.clear();
         self.dispatch.set_pending_call_arg_sources(None);
-        let replay = self.in_method_call(|vm| {
-            vm.replay_method_call_plan(None, target, method, &plan, args)
-        });
+        let replay =
+            self.in_method_call(|vm| vm.replay_method_call_plan(None, target, method, &plan, args));
         self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
         match replay {
@@ -472,14 +469,7 @@ impl Interpreter {
                 {
                     let map = attributes.as_map();
                     let key = keys.into_iter().find(|k| map.get(*k).is_some())?;
-                    super::vm_attr_site::fill_attr_site(
-                        body,
-                        idx,
-                        &map,
-                        key,
-                        bare,
-                        is_private,
-                    );
+                    super::vm_attr_site::fill_attr_site(body, idx, &map, key, bare, is_private);
                 }
                 body.attr_sites.cached(body.attr_site_words(), idx)?
             }

@@ -185,7 +185,9 @@ impl Interpreter {
             .then(|| self.push_spec_routine((plan, method_sym), target));
         let end = self.run_spec_body(&run, &mut stores);
         let end = match end {
-            RunEnd::Value(v) if !spec.has_calls && !self.commit_spec_stores(body_code, target, &mut stores) => {
+            RunEnd::Value(v)
+                if !spec.has_calls && !self.commit_spec_stores(body_code, target, &mut stores) =>
+            {
                 drop(v);
                 RunEnd::Bail
             }
@@ -436,7 +438,11 @@ fn spec_resume_frame_ok(
             .slot_return_guard
             .is_none_or(super::vm_method_slot_frame::slot_return_guard_ok);
     if slot {
-        plan.slot_replay.is_none() && plan.slot_body.as_deref().is_some_and(|b| std::ptr::eq(b, body))
+        plan.slot_replay.is_none()
+            && plan
+                .slot_body
+                .as_deref()
+                .is_some_and(|b| std::ptr::eq(b, body))
     } else {
         std::ptr::eq(body, cc)
     }

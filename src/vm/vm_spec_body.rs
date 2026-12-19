@@ -290,11 +290,10 @@ impl SpecBody {
                 } if matches!(
                     plan.locals.get(*slot as usize),
                     Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
-                )
-                    && body
-                        .locals
-                        .get(*slot as usize)
-                        .is_some_and(|name| plain_scalar_name(name))
+                ) && body
+                    .locals
+                    .get(*slot as usize)
+                    .is_some_and(|name| plain_scalar_name(name))
                     && !declared.contains(slot)
                     && declared.len() < MAX_SPEC_LOCALS =>
                 {
