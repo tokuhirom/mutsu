@@ -112,7 +112,13 @@ pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
                         r = r2;
                         break;
                     }
-                    let (r2, param_def) = parse_for_pointy_param(r)?;
+                    // A nested pattern (`-> [[$b]]`) is one element that
+                    // destructures again.
+                    let (r2, param_def) = if r.starts_with(['[', '(']) {
+                        parse_destructuring_or_plain_param(r)?
+                    } else {
+                        parse_for_pointy_param(r)?
+                    };
                     sub_params.push(param_def);
                     let (r2, _) = ws(r2)?;
                     if let Some(r3) = r2.strip_prefix(',') {
@@ -154,6 +160,29 @@ pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
                     false,
                 ),
             ));
+        }
+        // A leading `|c` capture takes the whole argument list, as in any
+        // pointy signature (`for 1 -> |c { say c[0] }`).
+        if r.starts_with('|') {
+            let (r, capture_params) = super::super::parse_param_list_pub(r)?;
+            let (r, _) = skip_pointy_return_type(r)?;
+            if let [only] = capture_params.as_slice() {
+                let mut only = only.clone();
+                only.block_param = true;
+                return Ok((
+                    r,
+                    (
+                        Some(only.name.clone()),
+                        Some(only),
+                        Vec::new(),
+                        Vec::new(),
+                        rw_block,
+                        false,
+                    ),
+                ));
+            }
+            let names = capture_params.iter().map(|p| p.name.clone()).collect();
+            return Ok((r, (None, None, names, capture_params, rw_block, false)));
         }
         let first_start = r;
         let (r, mut first_def) = parse_for_pointy_param(r)?;

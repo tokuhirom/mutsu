@@ -29,7 +29,12 @@ pub(super) fn warn_uncurried_whatever(left: &Expr, op_text: &str, at: &str) {
     } else {
         return;
     };
-    if matches!(spelling, "min" | "max") || crate::parser::stmt::simple::worries_suppressed() {
+    // Under the `S` metaoperator (`* S&& 2`) the `*` primes the whole
+    // expression, as for any metaoperator: rakudo curries it silently.
+    if matches!(spelling, "min" | "max")
+        || spelling.starts_with('S')
+        || crate::parser::stmt::simple::worries_suppressed()
+    {
         return;
     }
     crate::parser::add_parse_warning(

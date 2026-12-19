@@ -77,6 +77,25 @@ impl Interpreter {
         for &ip in sites {
             // A construction, or a call on a virtual receiver (ADR-22539,
             // `vm_loop_kernel_call`).
+            // An nqp attribute bind (ADR-9291 K2): `nqp_attr_writes`.
+            if super::vm_loop_kernel_nqp_write::nqp_attr_bind_site(code, ip as usize).is_some() {
+                continue;
+            }
+            // An nqp attribute read (ADR-9291 K1): a carried receiver only.
+            if let Some((s, _)) = super::vm_loop_kernel_nqp_attr::nqp_obj_site(code, ip as usize) {
+                if !carried.iter().any(|c| c.0 == s && c.1 == SlotKind::Obj) {
+                    return None;
+                }
+                let inline = if super::vm_loop_kernel_nqp_attr::nqp_istype_site(code, ip as usize)
+                    .is_some()
+                {
+                    self.nqp_istype_inline(code, ip as usize)?
+                } else {
+                    self.nqp_attr_inline(code, ip as usize)?
+                };
+                out.push(inline);
+                continue;
+            }
             if super::vm_loop_kernel_virt::ctor_site(code, ip as usize).is_some()
                 || !code.borrow_call_sites().starts_at(ip as usize)
             {
@@ -439,14 +458,31 @@ pub(super) unsafe extern "C" fn loop_obj_read(
     if !obj_guard_holds(interp, guard) {
         return OBJ_READ_DECLINE;
     }
-    let Some(target) = interp.locals.get(slot as usize) else {
+    let Some(held) = interp.locals.get(slot as usize) else {
         return OBJ_READ_DECLINE;
     };
+    // An nqp-bound object sits in an immutable binding cell (ADR-9291 K1):
+    // read it under the cell's lock, without a clone.
     let (layout, index) = ((a as u64 >> 32) as u32, a as u32);
-    let word = match (obj_attr_value(target, layout, index as usize), b != 0) {
-        (Some(KV::I(v)), false) => v as u64,
-        (Some(KV::F(f)), true) => f.to_bits(),
-        _ => return OBJ_READ_DECLINE,
+    let read = |target: &Value| match (obj_attr_value(target, layout, index as usize), b != 0) {
+        (Some(KV::I(v)), false) => Some(v as u64),
+        (Some(KV::F(f)), true) => Some(f.to_bits()),
+        _ => None,
+    };
+    let word = match held.view() {
+        ValueView::ContainerRef(cell) => {
+            if cell.readonly_kind() != Some(crate::ast::ReadonlyKind::Immutable) {
+                return OBJ_READ_DECLINE;
+            }
+            let inner = cell
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            read(&inner)
+        }
+        _ => read(held),
+    };
+    let Some(word) = word else {
+        return OBJ_READ_DECLINE;
     };
     // SAFETY: `out` is the kernel's 8-byte stack slot (contract above).
     unsafe { *out = word };

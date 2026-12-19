@@ -368,6 +368,8 @@ fn build(
     let range_end = b.ins().load(types::I64, mf, ctxp, CTX_END);
     let range_incl = b.ins().load(types::I32, mf, ctxp, CTX_INCLUSIVE);
     let cmp_memo = super::vm_loop_kernel_strv_cmp::cmp_memo(&mut b, code, shape, &typed.strv);
+    let nqp_writes =
+        super::vm_loop_kernel_nqp_write::declare_write_vars(&mut b, &typed.objs.writes);
     let header = b.create_block();
     let bail = b.create_block();
     let exit = b.create_block();
@@ -415,7 +417,10 @@ fn build(
         rat_sig,
         strv: typed.strv.clone(),
         cmp_memo,
+        nqp_writes,
     };
+    // Each iteration starts with an empty store buffer (ADR-9291 K2).
+    em.nqp_writes_reset();
     // Each iteration starts from the `Str` value slots' current values
     // (ADR-22513 D4).
     if typed.strv.written {
@@ -473,6 +478,8 @@ fn build(
             em.segment(cond.1, body_end, &typed.joins)?;
         }
     }
+    // The iteration's commit, its last bail point (ADR-9291 §A1.3).
+    em.nqp_commit();
     let it = em.b.use_var(iters);
     let it = em.b.ins().iadd_imm_s(it, 1);
     em.b.def_var(iters, it);

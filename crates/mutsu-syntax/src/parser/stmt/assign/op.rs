@@ -47,6 +47,14 @@ pub fn parse_compound_assign_op(input: &str) -> Option<(&str, CompoundAssignOp)>
 }
 
 pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
+    // `$a %%= 2`: the assignment metaoperator over the divisibility infix
+    // (rakudo: `$a` becomes `True`). It is no arithmetic compound, so it
+    // takes the generic `OP=` route.
+    if let Some(rest) = input.strip_prefix("%%=")
+        && !rest.starts_with('=')
+    {
+        return Some((rest, "%%".to_string()));
+    }
     // Try word-like custom operators (alphabetic/underscore start)
     let mut chars = input.char_indices();
     let (_, first) = chars.next()?;

@@ -228,7 +228,7 @@ impl Walk<'_> {
                     vals.push(V::Lane(events));
                     events += 1;
                 }
-                InlineOp::Int(_) => vals.push(V::Int),
+                InlineOp::Int(_) | InlineOp::Checked(_) => vals.push(V::Int),
                 InlineOp::Num(_) => vals.push(V::Num),
                 InlineOp::Read { num, .. } => vals.push(if num { V::Num } else { V::Int }),
                 InlineOp::Add | InlineOp::Sub | InlineOp::Mul => {

@@ -63,6 +63,21 @@ impl Interpreter {
                 *ip += 1;
                 return Ok(());
             }
+            // A plain object sinks to nothing unless its class has a `sink`
+            // of its own (or answers one through `^find_method`), or it is
+            // a `Proc` or a `Failure`, which the tail below may throw for.
+            // The common case is a sunk fluent call (`$o.setKey($k);`
+            // hands back `self`).
+            if let Some(class) = val.plain_instance_class()
+                && class != crate::sym!("Proc")
+                && !crate::value::failure_class::is_failure_class(class)
+                && (!user_sink
+                    || (!self.has_user_method_of(class, crate::sym!("sink"))
+                        && !self.user_find_method_declares(&val)))
+            {
+                *ip += 1;
+                return Ok(());
+            }
             // A Proxy in sink context is FETCHed, as Rakudo decontainerizes
             // it (`$obj.rw-accessor;` runs the FETCH, which may die).
             // Not for `SinkPopCall`: `f() = 1` on an `is rw` routine

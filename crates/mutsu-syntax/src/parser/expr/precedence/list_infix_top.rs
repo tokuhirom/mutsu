@@ -180,7 +180,13 @@ fn list_infix_top_feeds(input: &str, mode: ExprMode, allow_feed: bool) -> PResul
                 right = Expr::curry(right);
             }
             maybe_wrap_lhs(&mut left);
+            // `* S... 2`: under the `S` metaoperator a bare `*` primes the
+            // whole sequence, as for any other metaoperator.
+            let curry_whole = r.starts_with('S') && super::super::whatever::is_whatever(&left);
             left = sequence_operator_node(op_str, op, left, right);
+            if curry_whole {
+                left = Expr::curry(left);
+            }
             current_assoc_key = Some(op_str.to_string());
             rest = r2;
             continue;

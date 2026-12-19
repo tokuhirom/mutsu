@@ -101,10 +101,16 @@ fn read_block(
         BlockParams::None
     } else if topic {
         let mut defs = control_signature::params(names, block)?;
+        // `given 1 -> $x, $y? { }` / `while 1 -> $a, $b? { }`: the block is
+        // called with the one value; the signature binds it.
         if defs.len() > 1 {
-            return Err(ParseFailure::new(
-                "RakuAST: with-family pointy block requires one parameter",
-            ));
+            return Ok(ParsedBlock {
+                params: BlockParams::List(defs),
+                body: lower_block(names, block)?,
+                span: SrcSpan::NONE,
+                blockoid: SrcSpan::NONE,
+                list: SrcSpan::NONE,
+            });
         }
         let def = defs.pop();
         BlockParams::Topic {
