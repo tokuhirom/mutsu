@@ -428,7 +428,9 @@ pub fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
     } else if let Some(r) = keyword("role", rest) {
         (r, "role")
     } else {
-        return Err(PError::expected("'class', 'grammar' or 'role' after 'augment'"));
+        return Err(PError::expected(
+            "'class', 'grammar' or 'role' after 'augment'",
+        ));
     };
     let is_role = package_kind == "role";
     let (rest, _) = ws1(rest)?;
