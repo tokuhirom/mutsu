@@ -282,6 +282,7 @@ impl Interpreter {
         if !tokens_unchanged {
             crate::runtime::regex_parse::TOKEN_DEFS_GEN
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::runtime::token_scope_stamps::note_unscoped_change();
         }
         // token_defs holds grammar token/rule bodies, which are methods (ADR-0019
         // Phase E). Bump the canonical method generation unconditionally, exactly
