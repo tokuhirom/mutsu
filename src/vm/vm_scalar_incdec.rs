@@ -158,8 +158,16 @@ impl Interpreter {
         if !code.native_int_step_slot(slot) || code.mirrors_all_params() {
             return None;
         }
-        let Some(ValueView::Int(old)) = self.locals.get(slot).map(Value::view) else {
-            return None;
+        let old = match self.locals.get(slot).map(Value::view) {
+            Some(ValueView::Int(old)) => old,
+            // A `:=` alias shares the variable's cell (#22399).
+            Some(ValueView::ContainerRef(_)) => {
+                if !self.set_local_scalar_fast_metadata_clear_except_type(code, slot) {
+                    return None;
+                }
+                return self.native_int_cell_add(code, slot, delta);
+            }
+            _ => return None,
         };
         let new = old.checked_add(delta)?;
         if !self.set_local_scalar_fast_metadata_clear_except_type(code, slot) {
