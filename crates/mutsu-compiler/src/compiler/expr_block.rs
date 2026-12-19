@@ -1643,6 +1643,16 @@ impl Compiler {
             && args.iter().all(|a| {
                 Self::expr_yields_container_less_value(a) || self.is_readonly_param_operand(a)
             });
+        if let Expr::CodeVar(name) = target
+            && self.code_var_call_is_direct(name)
+        {
+            self.compile_expr(&Expr::Call {
+                name: Symbol::intern(name),
+                args: args.to_vec(),
+                listop: false,
+            });
+            return;
+        }
         if let Expr::CodeVar(name) = target {
             self.fold_lexical_sub_free_vars_for_code_var(name);
             let arg_sources_idx = self.add_arg_sources_constant(&source_args);
