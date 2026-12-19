@@ -26,10 +26,10 @@
 //! runs the frame (a tuple miss, not a deopt).
 
 use super::vm_method_kernel_value::NumCmp;
+pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
 use super::vm_spec_body_shape::{
     is_builtin_answer, local_index, nominal_return_spec, plain_scalar_name, stack_effect,
 };
-pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};

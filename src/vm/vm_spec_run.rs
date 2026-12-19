@@ -343,8 +343,7 @@ impl Interpreter {
                     // An item-ish value (an aggregate held in a scalar)
                     // reads back itemized from a real `my`: refuse it.
                     let v = stack.pop()?;
-                    if !(v.is_inert_scalar_store_payload() || v.plain_instance_class().is_some())
-                    {
+                    if !(v.is_inert_scalar_store_payload() || v.plain_instance_class().is_some()) {
                         return None;
                     }
                     *locals.get_mut(usize::from(k))? = v;
