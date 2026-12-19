@@ -190,35 +190,44 @@ impl Interpreter {
         Some(native_result)
     }
 
-    /// `.elems` / `.end` on an `Array` or `Hash` value (the stack top),
-    /// answered by the native method the general `CallMethodMut` /
-    /// `CallMethod` path would reach for it.
+    /// `.elems` / `.end` on an `Array` or `Hash` value, and `.head` / `.tail`
+    /// without arguments on an `Array` value (the stack top), answered by the
+    /// native method the general `CallMethodMut` / `CallMethod` path would
+    /// reach for it.
     ///
     /// Every branch between that opcode's top and its native probe is keyed on
-    /// an argument, a modifier, a method name other than these two, or a
+    /// an argument, a modifier, a method name other than these four, or a
     /// receiver kind an `Array` is not -- except the lazy-list guard, which is
-    /// why a lazy array (`my @a = 1..*`, whose count is not known) is left to
-    /// it. A user `^find_method` or an augmented `Array.elems` (lever A) also
-    /// keeps the full path, as does a `.wrap` chain that can reach the receiver
-    /// (#22385). Neither method writes to its receiver, so the
-    /// dispatch is env-pure.
+    /// why a lazy array (`my @a = 1..*`, whose count and end are not known) is
+    /// left to it, and the shaped-array probe, which iterates a shaped array's
+    /// leaves for `.head` / `.tail`. A user `^find_method` or an augmented
+    /// `Array` method (lever A) also keeps the full path, as does a `.wrap`
+    /// chain that can reach the receiver (#22385). The caller declines a call
+    /// asked for a container (`my $x := @a.tail`, a `for` source), whose
+    /// element container the full path hands out; otherwise none of these
+    /// writes to its receiver, so the dispatch is env-pure.
     // Cost: O(1) to decide; the native method's own cost.
     pub(super) fn try_array_count_lane(
         &mut self,
         method: &str,
         method_sym: crate::symbol::Symbol,
     ) -> Option<Result<Value, RuntimeError>> {
-        if !matches!(method, "elems" | "end")
+        let end_read = matches!(method, "head" | "tail");
+        if !(end_read || matches!(method, "elems" | "end"))
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }
         let target = self.stack.last()?;
-        if !matches!(
+        let plain_array = matches!(
             target.view(),
             ValueView::Array(_, kind) if !kind.is_lazy()
-        ) && !matches!(target.view(), ValueView::Hash(_))
-        {
+        );
+        if end_read {
+            if !plain_array || crate::runtime::utils::is_shaped_array(target) {
+                return None;
+            }
+        } else if !plain_array && !matches!(target.view(), ValueView::Hash(_)) {
             return None;
         }
         // A wrapped built-in `elems` runs its wrapper on the full path (#22385).

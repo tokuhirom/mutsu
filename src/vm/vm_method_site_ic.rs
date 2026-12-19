@@ -111,6 +111,26 @@ pub(super) fn site_key(code: &CompiledCode, ip: usize) -> (usize, u32) {
     (code as *const CompiledCode as usize, ip as u32)
 }
 
+/// The instance an itemized or element container `receiver` holds, when a
+/// call of `method` on it runs on that instance: not `.VAR` (which asks for
+/// the container) and not a method a raw-invocant routine may bind through
+/// the container (ADR-0067).
+// Cost: O(1): a tag probe and, for an element container, one cell read.
+fn site_ic_contained_instance(receiver: &Value, method: Symbol) -> Option<Value> {
+    let inner = match receiver.view() {
+        ValueView::Scalar(inner) => inner.clone(),
+        ValueView::ContainerRef(_) => receiver.deref_container(),
+        _ => return None,
+    };
+    if !inner.is_instance_value()
+        || super::vm_receiver_classify::reflects_container(method.as_str())
+        || crate::runtime::raw_invocant::raw_invocant_method_possible_for(method)
+    {
+        return None;
+    }
+    Some(inner)
+}
+
 /// Whether the method call at `ip` is an optional call (`.?name`).
 // Cost: O(1).
 fn site_is_optional_call(code: &CompiledCode, ip: usize) -> bool {
@@ -254,8 +274,18 @@ impl Interpreter {
         // `vm_method_site_ic_proxy`) can hit: refuse every other call before
         // hashing the site.
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
+        // A `CallMethod` receiver that is an element container holding an
+        // instance (`@a.tail.m`, `@a[0].m`) is decontainerized by the full
+        // path before dispatch (`decont_itemized_instance_receiver`, the
+        // `ContainerRef` arm of `exec_call_method_op_impl`): the hit sees the
+        // instance, and a miss puts the container back.
+        let mut held = None;
         if !self.stack[target_idx].is_instance_value() && !self.stack[target_idx].is_proxy_value() {
-            return None;
+            if mutating {
+                return None;
+            }
+            let inner = site_ic_contained_instance(&self.stack[target_idx], method)?;
+            held = Some(std::mem::replace(&mut self.stack[target_idx], inner));
         }
         // An optional call (`.?name`) keeps its miss rule on a hit: a
         // method-not-found for this receiver answers `Nil`, exactly as the
@@ -265,6 +295,8 @@ impl Interpreter {
         let hit = self.method_site_ic_hit(code, ip, key, (method, arity, mutating));
         if hit.is_some() {
             self.caches.method_site_ic_site = None;
+        } else if let Some(container) = held {
+            self.stack[target_idx] = container;
         }
         match (hit, optional_receiver) {
             (Some(Err(e)), Some(receiver))
