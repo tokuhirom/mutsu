@@ -457,24 +457,28 @@ pub(super) unsafe extern "C" fn loop_obj_read(
     let Some(held) = interp.locals.get(slot as usize) else {
         return OBJ_READ_DECLINE;
     };
-    // An nqp-bound object sits in an immutable binding cell (ADR-9291 K1).
-    let bound;
-    let target = if held.is_container_ref() {
-        match super::vm_loop_kernel_nqp_attr::bound_object(held) {
-            Some(v) => {
-                bound = v;
-                &bound
-            }
-            None => return OBJ_READ_DECLINE,
-        }
-    } else {
-        held
-    };
+    // An nqp-bound object sits in an immutable binding cell (ADR-9291 K1):
+    // read it under the cell's lock, without a clone.
     let (layout, index) = ((a as u64 >> 32) as u32, a as u32);
-    let word = match (obj_attr_value(target, layout, index as usize), b != 0) {
-        (Some(KV::I(v)), false) => v as u64,
-        (Some(KV::F(f)), true) => f.to_bits(),
-        _ => return OBJ_READ_DECLINE,
+    let read = |target: &Value| match (obj_attr_value(target, layout, index as usize), b != 0) {
+        (Some(KV::I(v)), false) => Some(v as u64),
+        (Some(KV::F(f)), true) => Some(f.to_bits()),
+        _ => None,
+    };
+    let word = match held.view() {
+        ValueView::ContainerRef(cell) => {
+            if cell.readonly_kind() != Some(crate::ast::ReadonlyKind::Immutable) {
+                return OBJ_READ_DECLINE;
+            }
+            let inner = cell
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            read(&inner)
+        }
+        _ => read(held),
+    };
+    let Some(word) = word else {
+        return OBJ_READ_DECLINE;
     };
     // SAFETY: `out` is the kernel's 8-byte stack slot (contract above).
     unsafe { *out = word };
