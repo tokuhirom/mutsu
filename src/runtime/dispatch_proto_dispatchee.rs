@@ -349,16 +349,25 @@ impl Interpreter {
             return None;
         };
         let cf = data.compiled_routine.clone()?;
-        // Only an operator family: its body reaches the family through the
-        // operator's lexical import chain, never by a name the candidate's
-        // own env binds (an escaped `&b` calling `b(...)`), and only a body
-        // that reads no variable of its declaring scope by name, which the
-        // general call's captured env would answer and the light bind's
-        // caller env might not.
+        // Only a body that reads no variable of its declaring scope by name,
+        // which the general call's captured env would answer and the light
+        // bind's caller env might not.
+        if *cf
+            .outer_var_reads_cache
+            .get_or_init(|| cf.code.reads_outer_vars())
+        {
+            return None;
+        }
+        // An operator family's body reaches the family through the operator's
+        // lexical import chain, never by a name the candidate's own env binds
+        // (an escaped `&b` calling `b(...)`). Any other family runs light only
+        // as a settled loaded module's own routine (#22860): the light entry
+        // enters the module's unit, where the family's name reaches the same
+        // candidates a call from the module itself reaches.
         if !data.name.as_str().contains(":<")
-            || *cf
-                .outer_var_reads_cache
-                .get_or_init(|| cf.code.reads_outer_vars())
+            && !self
+                .module
+                .unit_is_settled_loaded_module(self.io.unit_of_source_sym(cf.source_file_sym()))
         {
             return None;
         }

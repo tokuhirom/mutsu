@@ -87,6 +87,31 @@ impl Interpreter {
     /// [`Self::positional_light_arity_error`].
     #[cold]
     #[inline(never)]
+    /// Whether the type object bound to parameter `param_idx` matches the
+    /// parameter's declared type by the type matcher: the light check's
+    /// second chance for a user type object its tag test cannot place.
+    // Cost: one type match (an MRO walk).
+    #[cold]
+    #[inline(never)]
+    fn light_package_arg_matches(
+        &mut self,
+        cf: &CompiledFunction,
+        param_idx: usize,
+        args_base: usize,
+    ) -> bool {
+        let Some(tc) = cf.param_defs[param_idx].type_constraint.clone() else {
+            return false;
+        };
+        // A native parameter takes no type object at all.
+        if crate::runtime::native_types::is_native_type_name(crate::type_smiley::strip_type_smiley(
+            &tc,
+        )) {
+            return false;
+        }
+        let val = arg_binding_value(&self.stack[args_base + param_idx]).into_owned();
+        self.type_matches_value(&tc, &val)
+    }
+
     fn positional_light_type_error(
         &mut self,
         site: &crate::runtime::call_site::CallSite,
@@ -790,6 +815,16 @@ impl Interpreter {
                     }
                 }
             };
+            // A user type object the tag checks above cannot place (a class
+            // `is Int`, NativeCall's `long` for a bare `Int` parameter): the
+            // type matcher decides, as the general binder would.
+            let ok = ok
+                || (!is_native_int
+                    && matches!(
+                        arg_binding_value(&self.stack[args_base + param_idx]).view(),
+                        ValueView::Package(_)
+                    )
+                    && self.light_package_arg_matches(cf, param_idx, args_base));
             if ok && is_native_int {
                 // The check above admitted only `Int`/`BigInt`/`Bool` for a
                 // `NativeInt` param, so this reuses the exact same
