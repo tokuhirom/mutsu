@@ -1,0 +1,223 @@
+//! The S3 guards of a specialized body (ADR-22739 D3) past the S2 set, and
+//! its calls of a code value (`$!test($a, $b)`).
+//!
+//! Each guard answers from state the body was compiled under and that only a
+//! rare program change moves: a type that starts to itemize its parameters,
+//! the first method that binds a positional to its caller's container, a
+//! bare word whose memo no longer holds. A guard that fails bails (or stops
+//! the run past an effect) and the body's own op runs on a frame.
+
+use super::vm_spec_body::SOp;
+use super::vm_spec_exec::{SpecRun, SpecStack, Step};
+use super::vm_spec_run::SpecStores;
+use super::*;
+
+impl Interpreter {
+    /// Run the guard `op` (`RoCell`, `NoRwBind`, `BareWord`, `Defined`) on
+    /// `stack`; `None` when it does not hold, with the stack untouched.
+    // Cost: O(1) (`RoCell`'s answer is memoized per registry generation).
+    pub(super) fn spec_guard(
+        &mut self,
+        body: &CompiledCode,
+        op: SOp,
+        stack: &mut SpecStack,
+    ) -> Option<()> {
+        match op {
+            SOp::RoCell(t) => {
+                // The parameter's value stays bare unless its type itemizes.
+                if self.user_param_type_itemizes(crate::vm::vm_value_helpers::const_str(body, t)) {
+                    return None;
+                }
+            }
+            SOp::NoRwBind => {
+                // Set-only: once a method binds a positional to a container,
+                // the marker's MRO walk is the frame's to make.
+                if self.types.registry().any_container_binding_method_param {
+                    return None;
+                }
+            }
+            SOp::BareWord(idx) => {
+                let v = self.bare_word_memo_answer(body, idx)?;
+                if !matches!(v.view(), ValueView::Package(_)) {
+                    return None;
+                }
+                stack.push(v)?;
+            }
+            SOp::Defined => {
+                let answer = spec_defined(stack.peek(0)?)?;
+                stack.set_top(Value::truth(answer))?;
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// `target`'s generated accessor through the accessor-lane entry the
+    /// body's memo `memo` of `memos` holds for `target`'s layout, as the lane
+    /// reads it (`accessor_lane_read`); `None` on a memo miss or a value the
+    /// lane leaves to the full call.
+    // Cost: O(1).
+    pub(super) fn spec_accessor_any(
+        &self,
+        memos: &[std::sync::atomic::AtomicU64],
+        memo: u16,
+        target: &Value,
+    ) -> Option<Value> {
+        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
+        let layout_id = attributes.peek(|map| map.layout().map(|l| l.id()))?;
+        let word = memos
+            .get(usize::from(memo))?
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if word == 0 || (word >> 32) as u32 != layout_id {
+            return None;
+        }
+        self.accessor_lane_read(target, layout_id, word as u32)
+    }
+
+    /// `args` key as `keys`, the site plan's argument keys, as the site's
+    /// own replay compares them (`run_method_site_ic_plan`): each plain
+    /// value by its type, else the plain lane's full keying.
+    // Cost: O(a), a = arguments.
+    pub(super) fn spec_call_args_keyed(&mut self, args: &[Value], keys: &[Symbol]) -> bool {
+        if args
+            .iter()
+            .zip(keys)
+            .all(|(arg, key)| super::vm_method_site_ic::site_ic_simple_arg_key(arg) == Some(*key))
+        {
+            return true;
+        }
+        if args
+            .iter()
+            .any(|a| a.is_varref() || a.needs_hllize_for_binding())
+        {
+            return false;
+        }
+        let mut scratch = std::mem::take(&mut self.caches.plain_method_lane_scratch);
+        scratch.clear();
+        let same = self.plain_lane_arg_keys_into(args, &mut scratch) && scratch == keys;
+        scratch.clear();
+        self.caches.plain_method_lane_scratch = scratch;
+        same
+    }
+
+    /// The plan of the plain-method lane for a call of `method` on an
+    /// instance of `class` with `args`, under the gates the lane's early
+    /// form asks (`try_plain_method_early_lane`); `None` when the lane holds
+    /// no plan for these argument keys.
+    // Cost: O(a) to key the arguments, a = arguments.
+    pub(super) fn spec_call_plan_by_keys(
+        &mut self,
+        class: Symbol,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<std::sync::Arc<super::vm_method_call_plan::MethodCallPlan>> {
+        if self.caches.plain_method_lane.is_empty()
+            || !self.method_site_ic_gates_clear()
+            || super::vm_call_method_plain_lane::early_lane_method_excluded(method.as_str())
+            || crate::sym_in!(
+                method,
+                "AT-KEY" | "EXISTS-KEY" | "DELETE-KEY" | "ASSIGN-KEY" | "BIND-KEY"
+            )
+            || self.types.registry().method_sym_ever_wrapped(method)
+            || args
+                .iter()
+                .any(|a| a.is_varref() || a.needs_hllize_for_binding())
+        {
+            return None;
+        }
+        self.refresh_method_caches_for_generation();
+        let mut keys = std::mem::take(&mut self.caches.plain_method_lane_scratch);
+        keys.clear();
+        let plan = if self.plain_lane_arg_keys_into(args, &mut keys) {
+            let key = (class, method, keys);
+            let plan = if self.caches.plain_method_lane.contains(&key) {
+                self.method_call_plan_lookup(&key).flatten()
+            } else {
+                None
+            };
+            keys = key.2;
+            plan
+        } else {
+            None
+        };
+        keys.clear();
+        self.caches.plain_method_lane_scratch = keys;
+        Self::pick_method_call_plan(&plan?, args)
+    }
+
+    /// The `CallOnValue` at body op `at` with `arity` bare arguments, as the
+    /// op itself makes it (`exec_call_on_value_op`) on the interpreter's
+    /// stack. `None` before the callee ran.
+    // Cost: O(a) beyond the callee, a = arguments.
+    pub(super) fn spec_call_value(
+        &mut self,
+        run: &SpecRun<'_>,
+        (at, arity): (u16, u8),
+        stack: &mut SpecStack,
+        stores: &mut SpecStores,
+        effected: &mut bool,
+    ) -> Option<Step> {
+        let n = usize::from(arity);
+        // A parkable task root saves the calling frame's chain: only a
+        // frame has one. A pending writeback belongs to a frame too.
+        if !self.async_state.task_park.active.is_empty()
+            || !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
+            || !matches!(stack.peek(n)?.view(), ValueView::Sub(_))
+            || stack.top(n)?.iter().any(|a| a.is_any_pair_value())
+        {
+            return None;
+        }
+        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+            return None;
+        }
+        *effected = true;
+        let args = stack.pop_n(n)?;
+        let target = stack.pop()?;
+        self.sync_source_line(run.body, usize::from(at));
+        self.set_pending_callsite_line(None);
+        let base = self.stack.len();
+        self.stack.push(target);
+        self.stack.extend(args);
+        let empty_fns = CompiledFns::default();
+        let fns = run.plan.def.compiled_fns.as_deref().unwrap_or(&empty_fns);
+        let r = self.exec_call_on_value_op(run.body, u32::from(arity), None, true, fns);
+        if let Err(e) = r {
+            self.stack.truncate(base);
+            return Some(Step::Err(e));
+        }
+        let v = self.stack.pop().unwrap_or(Value::NIL);
+        self.stack.truncate(base);
+        stack.push(v)?;
+        if !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
+        {
+            return Some(Step::Drain);
+        }
+        Some(Step::Next)
+    }
+}
+
+/// `.defined` of `v` when its kind alone answers it: a code object, a plain
+/// value or `Nil`, and a core type object (no user class can add a
+/// `defined` to one). `None` for anything else.
+// Cost: O(1).
+fn spec_defined(v: &Value) -> Option<bool> {
+    match v.view() {
+        ValueView::Sub(_)
+        | ValueView::Int(_)
+        | ValueView::Num(_)
+        | ValueView::Str(_)
+        | ValueView::Bool(_) => Some(true),
+        ValueView::Nil => Some(false),
+        ValueView::Package(name)
+            if crate::sym_in!(
+                name,
+                "Any" | "Mu" | "Callable" | "Code" | "Block" | "Sub" | "Int" | "Str" | "Num"
+            ) =>
+        {
+            Some(false)
+        }
+        _ => None,
+    }
+}

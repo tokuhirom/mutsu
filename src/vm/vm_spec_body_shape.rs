@@ -24,8 +24,16 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Param(_)
         | SOp::SelfValue
         | SOp::Attr(_)
-        | SOp::LocalGet(_) => (0, 1),
-        SOp::Accessor(..) | SOp::NoArrayShare | SOp::Decont | SOp::Not | SOp::PosArg => (1, 1),
+        | SOp::LocalGet(_)
+        | SOp::BareWord(_) => (0, 1),
+        SOp::Accessor(..)
+        | SOp::NoArrayShare
+        | SOp::Decont
+        | SOp::Not
+        | SOp::PosArg
+        | SOp::RoCell(_)
+        | SOp::Defined => (1, 1),
+        SOp::NoRwBind => (0, 0),
         SOp::AttrStore(_)
         | SOp::LocalSet(_)
         | SOp::Pop
@@ -33,7 +41,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),
         SOp::Arith(_) | SOp::NumCmp(_) | SOp::StrEq(_) => (2, 1),
-        SOp::Call { arity, .. } => (usize::from(arity) + 1, 1),
+        SOp::Call { arity, .. } | SOp::CallValue { arity, .. } => (usize::from(arity) + 1, 1),
         SOp::Dup => (1, 2),
         SOp::JumpIfTrue(_) => (1, 1),
         SOp::Jump(_) => (0, 0),
@@ -143,7 +151,90 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Jump(_)
         | SOp::Ret
         | SOp::PosArg
-        | SOp::Sink => true,
-        SOp::Call { .. } => false,
+        | SOp::Sink
+        | SOp::RoCell(_)
+        | SOp::NoRwBind
+        | SOp::BareWord(_)
+        | SOp::Defined => true,
+        SOp::Call { .. } | SOp::CallValue { .. } => false,
+    })
+}
+
+/// An op that may bail or stop the run: a guard (ADR-22739 D3).
+// Cost: O(1).
+pub(super) fn is_guard(s: SOp) -> bool {
+    matches!(
+        s,
+        SOp::Attr(_)
+            | SOp::Accessor(..)
+            | SOp::NoArrayShare
+            | SOp::Arith(_)
+            | SOp::NumCmp(_)
+            | SOp::StrEq(_)
+            | SOp::Not
+            | SOp::JumpIfFalse(_)
+            | SOp::JumpIfTrue(_)
+            | SOp::Call { .. }
+            | SOp::CallValue { .. }
+            | SOp::PosArg
+            | SOp::Sink
+            | SOp::RoCell(_)
+            | SOp::NoRwBind
+            | SOp::BareWord(_)
+            | SOp::Defined
+    )
+}
+
+/// The S3 ops past the call ops: guards a body passes while the program
+/// keeps the shape the body was compiled for, and calls of a code value.
+/// `None` for any other op.
+// Cost: O(1).
+pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SOp> {
+    Some(match op {
+        OpCode::ReadonlyParamCellTyped(t) => {
+            body.constants.get(*t as usize)?;
+            SOp::RoCell(*t)
+        }
+        OpCode::MarkRwArgRefContextCallee(mark)
+            if matches!(
+                mark.callee,
+                crate::opcode::RwArgCallee::Method { name_idx }
+                    if !matches!(
+                        crate::vm::vm_value_helpers::const_str(body, name_idx),
+                        "BIND-POS" | "BIND-KEY" | "int-bounds"
+                    )
+            ) =>
+        {
+            SOp::NoRwBind
+        }
+        OpCode::GetBareWord(idx) => {
+            body.constants.get(*idx as usize)?;
+            SOp::BareWord(*idx)
+        }
+        OpCode::CallMethod {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+        }
+        | OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+            named_spec_idx: None,
+            ..
+        } if body.const_sym(*name_idx) == crate::sym!("defined") => SOp::Defined,
+        OpCode::CallOnValue {
+            arity,
+            arg_sources_idx: None,
+            bare_args: true,
+        } => SOp::CallValue {
+            at: u16::try_from(at).ok()?,
+            arity: u8::try_from(*arity).ok()?,
+        },
+        _ => return None,
     })
 }
