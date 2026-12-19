@@ -789,18 +789,17 @@ impl Interpreter {
         // the loading script's same-named lexical
         // (`t/modules/module-file-scope-lexical.t`).
         let light_eligible = self.is_positional_light_call_eligible(
-                &cf,
-                &name,
-                Self::positional_light_argc(&args),
-                &args,
-                // This entry has no caller `CompiledCode` in scope (it is
-                // reached with already-evaluated `Vec<Value>` args, not from
-                // the bytecode-native call opcode), so an `is rw` positional
-                // parameter always declines here -- see
-                // `is_positional_light_call_eligible`'s own doc comment.
-                None,
-            )
-            && !loan_env!(self, routine_is_test_assertion_by_name(&name, &args))
+            &cf,
+            &name,
+            Self::positional_light_argc(&args),
+            &args,
+            // This entry has no caller `CompiledCode` in scope (it is
+            // reached with already-evaluated `Vec<Value>` args, not from
+            // the bytecode-native call opcode), so an `is rw` positional
+            // parameter always declines here -- see
+            // `is_positional_light_call_eligible`'s own doc comment.
+            None,
+        ) && !loan_env!(self, routine_is_test_assertion_by_name(&name, &args))
             && !self.routine_is_wrapped_mut(&name);
         // #8697: `def` is, by this function's own contract, an ALREADY
         // resolved winner -- every caller obtained it from a value-dependent
