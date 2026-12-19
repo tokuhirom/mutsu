@@ -381,10 +381,7 @@ pub(super) type CarriedRegion = (Vec<u32>, Vec<ElemSlot>, Vec<u32>, Vec<u32>);
 /// reads or stores (`kernel_elem_slot_ok`); a local both read and stored
 /// declines, so a replayed iteration never reads its own earlier store.
 // Cost: O(n), n = ops in the region.
-pub(super) fn carried_slots(
-    code: &CompiledCode,
-    shape: &LoopShape,
-) -> Option<CarriedRegion> {
+pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<CarriedRegion> {
     let mut elems: Vec<ElemSlot> = Vec::new();
     let mut elem = |slot: u32, name_idx: u32, store: bool, hash: bool| -> Option<()> {
         match elems.iter_mut().find(|e| e.slot == slot) {

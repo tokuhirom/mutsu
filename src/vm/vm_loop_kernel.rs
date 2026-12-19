@@ -106,7 +106,12 @@ impl Interpreter {
                         .filter(|(c, e, _, _)| c.len() <= MAX_CARRIED && e.len() <= MAX_ELEMS);
                     let (carried, elems, obj_sites, vals) = match region {
                         Some((c, e, o, v)) => (Some(c.into()), e.into(), o.into(), v.into()),
-                        None => (None, Vec::new().into(), Vec::new().into(), Vec::new().into()),
+                        None => (
+                            None,
+                            Vec::new().into(),
+                            Vec::new().into(),
+                            Vec::new().into(),
+                        ),
                     };
                     let (appended, assigned) = super::vm_loop_kernel_strv::str_roles(code, &shape);
                     sites.push(LoopSite {

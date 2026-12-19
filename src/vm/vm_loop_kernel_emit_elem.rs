@@ -122,9 +122,7 @@ impl Em<'_, '_> {
             | SlotKind::Obj
             | SlotKind::Str
             | SlotKind::Val
-            | SlotKind::Rat => {
-                types::I64
-            }
+            | SlotKind::Rat => types::I64,
             SlotKind::Num => types::F64,
         };
         self.b.ins().stack_load(self.ptr, ty, out, 0)
@@ -224,9 +222,7 @@ impl Em<'_, '_> {
             | SlotKind::Obj
             | SlotKind::Str
             | SlotKind::Val
-            | SlotKind::Rat => {
-                kernel_elem_read_int_view as *const () as usize
-            }
+            | SlotKind::Rat => kernel_elem_read_int_view as *const () as usize,
             SlotKind::Num => kernel_elem_read_num_view as *const () as usize,
         };
         let out =
@@ -251,9 +247,7 @@ impl Em<'_, '_> {
             | SlotKind::Obj
             | SlotKind::Str
             | SlotKind::Val
-            | SlotKind::Rat => {
-                types::I64
-            }
+            | SlotKind::Rat => types::I64,
             SlotKind::Num => types::F64,
         };
         self.b.ins().stack_load(self.ptr, ty, out, 0)
@@ -309,9 +303,7 @@ impl Em<'_, '_> {
             | SlotKind::Obj
             | SlotKind::Str
             | SlotKind::Val
-            | SlotKind::Rat => {
-                kernel_hash_read_int as *const () as usize
-            }
+            | SlotKind::Rat => kernel_hash_read_int as *const () as usize,
             SlotKind::Num => kernel_hash_read_num as *const () as usize,
         };
         self.read_via(self.elem.read, f, slot, &[key], kind)
@@ -332,9 +324,7 @@ impl Em<'_, '_> {
             | SlotKind::Obj
             | SlotKind::Str
             | SlotKind::Val
-            | SlotKind::Rat => {
-                kernel_hash_read_prefixed_int as *const () as usize
-            }
+            | SlotKind::Rat => kernel_hash_read_prefixed_int as *const () as usize,
             SlotKind::Num => kernel_hash_read_prefixed_num as *const () as usize,
         };
         let prefix_v = self.b.ins().iconst(types::I32, prefix as i64);
@@ -383,9 +373,7 @@ impl Em<'_, '_> {
             | SlotKind::Obj
             | SlotKind::Str
             | SlotKind::Val
-            | SlotKind::Rat => {
-                kernel_elem2_read_int as *const () as usize
-            }
+            | SlotKind::Rat => kernel_elem2_read_int as *const () as usize,
             SlotKind::Num => kernel_elem2_read_num as *const () as usize,
         };
         self.read_via(self.elem.read2, f, slot, &[i, j], kind)

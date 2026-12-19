@@ -101,8 +101,7 @@ impl Walk<'_> {
         if matches!(
             k,
             SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Val
-        )
-            || (self.declared.contains(&s) && !self.live.contains(&s))
+        ) || (self.declared.contains(&s) && !self.live.contains(&s))
         {
             return None;
         }
