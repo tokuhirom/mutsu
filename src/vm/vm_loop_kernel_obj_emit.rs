@@ -5,6 +5,7 @@
 
 use super::vm_loop_kernel_emit::Em;
 use super::vm_loop_kernel_k::K;
+use super::vm_loop_kernel_nqp_attr::loop_obj_checked;
 use super::vm_loop_kernel_obj::{OBJ_READ_OK, loop_obj_read};
 use crate::opcode::kernel_slot::{InlineOp, ObjInline};
 use cranelift_codegen::ir::condcodes::IntCC;
@@ -31,6 +32,11 @@ impl Em<'_, '_> {
                 InlineOp::Num(f) => {
                     let c = self.b.ins().f64const(f);
                     stack.push((c, K::Num));
+                }
+                InlineOp::Checked(v) => {
+                    self.obj_guard_check();
+                    let c = self.b.ins().iconst(types::I64, v);
+                    stack.push((c, K::Int));
                 }
                 InlineOp::Read {
                     slot,
@@ -105,6 +111,34 @@ impl Em<'_, '_> {
 
     /// One attribute read through [`loop_obj_read`]; a decline bails.
     // Cost: O(1) instructions.
+    /// A call of [`loop_obj_checked`]: bail unless the registry generations
+    /// and the spec gate epoch are still the entry's.
+    // Cost: O(1) instructions.
+    fn obj_guard_check(&mut self) {
+        let out =
+            self.b
+                .create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
+        let out_addr = self.b.ins().stack_addr(self.ptr, out, 0);
+        let (interp, _) = self.elem_ptrs();
+        let zero32 = self.b.ins().iconst(types::I32, 0);
+        let zero = self.b.ins().iconst(types::I64, 0);
+        let f = self
+            .b
+            .ins()
+            .iconst(self.ptr, loop_obj_checked as *const () as usize as i64);
+        let call = self.b.ins().call_indirect(
+            self.elem.read2,
+            f,
+            &[interp, self.ctxp, zero32, zero, zero, out_addr],
+        );
+        let status = self.b.inst_results(call)[0];
+        let ok = self
+            .b
+            .ins()
+            .icmp_imm_s(IntCC::Equal, status, i64::from(OBJ_READ_OK));
+        self.guard(ok);
+    }
+
     fn obj_read(&mut self, slot: u32, layout: u32, attr: u32, num: bool) -> (ClValue, K) {
         if let Some(lane) = self.virt_lane(slot, attr) {
             return lane;

@@ -97,6 +97,10 @@ pub enum InlineOp {
     /// `~` of the two values on top, each a `Str` or an `Int`, into a `Str`
     /// lane (ADR-22513 D3).
     Concat,
+    /// An `Int` the entry computed from a carried object's class and the
+    /// type registry (`nqp::istype`, ADR-9291 K1): each use re-checks the
+    /// registry generations it was computed under, and bails otherwise.
+    Checked(i64),
 }
 
 /// A method call or accessor read on carried objects that a loop kernel

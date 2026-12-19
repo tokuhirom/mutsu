@@ -448,7 +448,7 @@ pub(super) fn carried_slots(
                 continue;
             }
             // `nqp::getattr_i` / `_n` on a carried object (ADR-9291 K1).
-            if let Some((s, call_ip)) = super::vm_loop_kernel_nqp_attr::nqp_attr_read_site(code, i)
+            if let Some((s, call_ip)) = super::vm_loop_kernel_nqp_attr::nqp_obj_site(code, i)
                 && call_ip < end
                 && !array_slot(s)
                 && !hash_slot(s)

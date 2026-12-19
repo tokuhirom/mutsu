@@ -78,13 +78,18 @@ impl Interpreter {
             // A construction, or a call on a virtual receiver (ADR-22539,
             // `vm_loop_kernel_call`).
             // An nqp attribute read (ADR-9291 K1): a carried receiver only.
-            if let Some((s, _)) =
-                super::vm_loop_kernel_nqp_attr::nqp_attr_read_site(code, ip as usize)
-            {
+            if let Some((s, _)) = super::vm_loop_kernel_nqp_attr::nqp_obj_site(code, ip as usize) {
                 if !carried.iter().any(|c| c.0 == s && c.1 == SlotKind::Obj) {
                     return None;
                 }
-                out.push(self.nqp_attr_inline(code, ip as usize)?);
+                let inline = if super::vm_loop_kernel_nqp_attr::nqp_istype_site(code, ip as usize)
+                    .is_some()
+                {
+                    self.nqp_istype_inline(code, ip as usize)?
+                } else {
+                    self.nqp_attr_inline(code, ip as usize)?
+                };
+                out.push(inline);
                 continue;
             }
             if super::vm_loop_kernel_virt::ctor_site(code, ip as usize).is_some()
@@ -449,8 +454,21 @@ pub(super) unsafe extern "C" fn loop_obj_read(
     if !obj_guard_holds(interp, guard) {
         return OBJ_READ_DECLINE;
     }
-    let Some(target) = interp.locals.get(slot as usize) else {
+    let Some(held) = interp.locals.get(slot as usize) else {
         return OBJ_READ_DECLINE;
+    };
+    // An nqp-bound object sits in an immutable binding cell (ADR-9291 K1).
+    let bound;
+    let target = if held.is_container_ref() {
+        match super::vm_loop_kernel_nqp_attr::bound_object(held) {
+            Some(v) => {
+                bound = v;
+                &bound
+            }
+            None => return OBJ_READ_DECLINE,
+        }
+    } else {
+        held
     };
     let (layout, index) = ((a as u64 >> 32) as u32, a as u32);
     let word = match (obj_attr_value(target, layout, index as usize), b != 0) {

@@ -55,7 +55,124 @@ pub(super) fn nqp_attr_read_site(code: &CompiledCode, i: usize) -> Option<(u32, 
     .then_some((slot, i + 1))
 }
 
+/// The local and the `NqpIsTypeC` ip of `nqp::istype(<local>, Type)` at `i`.
+// Cost: O(1).
+/// The type operand is folded into the op (`NqpIsTypeC`, a built-in type) or
+/// is a bareword the op reads off the stack (`GetBareWord; NqpOp istype`, a
+/// user type).
+pub(super) fn nqp_istype_site(code: &CompiledCode, i: usize) -> Option<(u32, usize)> {
+    let OpCode::GetLocal(slot) = *code.ops.get(i)? else {
+        return None;
+    };
+    match code.ops.get(i + 1)? {
+        OpCode::NqpIsTypeC(_) => Some((slot, i + 1)),
+        OpCode::GetBareWord(_) => {
+            let OpCode::NqpOp { id, arity: 2 } = *code.ops.get(i + 2)? else {
+                return None;
+            };
+            (Some(id) == istype_op_id()).then_some((slot, i + 2))
+        }
+        _ => None,
+    }
+}
+
+/// The op id of `nqp::istype`.
+// Cost: O(1) after the first call.
+fn istype_op_id() -> Option<u16> {
+    static ID: std::sync::OnceLock<Option<u16>> = std::sync::OnceLock::new();
+    *ID.get_or_init(|| crate::runtime::nqp_op_ids::nqp_op_id("istype"))
+}
+
+/// Either typed site this module takes at `i`.
+// Cost: O(1).
+pub(super) fn nqp_obj_site(code: &CompiledCode, i: usize) -> Option<(u32, usize)> {
+    nqp_attr_read_site(code, i).or_else(|| nqp_istype_site(code, i))
+}
+
+/// The guard check of an `InlineOp::Checked` answer: the registry
+/// generations and spec gate epoch are still the entry's. Its operands are
+/// [`super::vm_loop_kernel_obj::loop_obj_read`]'s, unused but `ctx`.
+///
+/// # Safety
+/// `interp` is the live interpreter and `ctx` the loop context the kernel
+/// entry passed in.
+pub(super) unsafe extern "C" fn loop_obj_checked(
+    interp: *mut Interpreter,
+    ctx: *const super::vm_loop_kernel_compile::LoopCtx,
+    _slot: u32,
+    _a: i64,
+    _b: i64,
+    _out: *mut u64,
+) -> u32 {
+    // SAFETY: see the function's safety contract; the interpreter is only
+    // read here.
+    let (interp, guard) = unsafe { (&*interp, (*ctx).obj_guard) };
+    if super::vm_loop_kernel_obj::obj_guard_holds(interp, guard) {
+        super::vm_loop_kernel_obj::OBJ_READ_OK
+    } else {
+        super::vm_loop_kernel_obj::OBJ_READ_DECLINE
+    }
+}
+
+/// The object a carried local holds for an attribute read: the value
+/// itself when it reads plainly, or the instance an immutable binding cell
+/// (`$c := <object>`) holds. `None` for any other container.
+// Cost: O(1), one lock for a binding cell.
+pub(super) fn bound_object(held: &Value) -> Option<Value> {
+    match held.view() {
+        ValueView::ContainerRef(cell) => {
+            if cell.readonly_kind() != Some(crate::ast::ReadonlyKind::Immutable) {
+                return None;
+            }
+            let inner = cell
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            inner.plain_instance_class().map(|_| inner)
+        }
+        _ => held.is_plain_local_read().then(|| held.clone()),
+    }
+}
+
 impl Interpreter {
+    /// `nqp::istype(<local>, Type)` at `ip` on the carried object in its
+    /// local, answered now. The object's class cannot change in the region
+    /// (its slot is never written and no user code runs), so only the type
+    /// registry can move the answer, which each use re-checks
+    /// (`InlineOp::Checked`). The answer is the op's own
+    /// (`nqp_istype_answer`, on the decontainerized operands).
+    // Cost: O(1) plus one type check.
+    pub(super) fn nqp_istype_inline(&mut self, code: &CompiledCode, ip: usize) -> Option<ObjInline> {
+        let (slot, call_ip) = nqp_istype_site(code, ip)?;
+        // The type operand: the folded type object, or the bareword's memo
+        // answer (what its `GetBareWord` pushes now).
+        let ty = match (&code.ops[ip + 1], &code.ops[call_ip]) {
+            (_, OpCode::NqpIsTypeC(site)) => site.ty.clone(),
+            (&OpCode::GetBareWord(name_idx), OpCode::NqpOp { .. }) => {
+                if !self.push_bare_word_memo_hit(code, name_idx) {
+                    return None;
+                }
+                let ty = self.stack.pop()?;
+                ty.package_symbol()?;
+                ty
+            }
+            _ => return None,
+        };
+        let held = self.get_local_fast_slot(code, slot as usize)?;
+        let obj = bound_object(held)?;
+        if obj.plain_instance_class()? == crate::sym!("Match") || obj.is_lazy_match_value() {
+            return None;
+        }
+        let answer = self.nqp_istype_answer(&obj, &ty);
+        Some(ObjInline {
+            ip: ip as u32,
+            call_ip: call_ip as u32,
+            ops: vec![InlineOp::Checked(i64::from(answer))].into_boxed_slice(),
+            result: SlotKind::Int,
+            strs: Box::default(),
+        })
+    }
+
     /// The inline program of the attribute read at `ip` on the carried object
     /// in its local, resolved now: see the module docs. `None` declines the
     /// region.
@@ -67,10 +184,11 @@ impl Interpreter {
         };
         let class = csite.class.as_ref()?;
         class.cached(self.types.registry_write_generation())?;
-        if !self.get_local_reads_plain_clone(code, slot as usize) {
-            return None;
-        }
-        let obj = self.locals.get(slot as usize)?;
+        // nqp code binds its objects (`my $c := nqp::create(C)`): the slot
+        // then holds an immutable binding cell around the instance, which
+        // nothing can store through, so the read looks through it.
+        let held = self.get_local_fast_slot(code, slot as usize)?;
+        let obj = &bound_object(held)?;
         let class_name = obj.plain_instance_class()?;
         if class_name == crate::sym!("Match") || obj.is_lazy_match_value() {
             return None;

@@ -287,7 +287,7 @@ impl Walk<'_> {
                 {
                     return None;
                 }
-            } else if super::vm_loop_kernel_nqp_attr::nqp_attr_read_site(self.code, i).is_none() {
+            } else if super::vm_loop_kernel_nqp_attr::nqp_obj_site(self.code, i).is_none() {
                 return None;
             }
             for op in inline.ops.iter() {
