@@ -39,7 +39,7 @@ impl Interpreter {
                 continue;
             }
             if let MethodSiteIcAction::Plan { arg_keys, plan } = &entry.action
-                && plan.kernel.is_some()
+                && (plan.kernel.is_some() || plan.spec.may_become_leaf())
                 // A JIT arm replays on the type keys alone, past no guard.
                 && plan.where_guard.is_none()
                 && site_shape(code, at).is_some_and(|(method, _, _)| method == entry.method)
