@@ -62,9 +62,17 @@ impl SpecBody {
             None => SpecReturn::Plain,
             Some("Nil") => SpecReturn::Nil,
             Some(spec) if nominal_return_spec(spec) => SpecReturn::Checked,
-            Some(_) => return None,
+            Some(spec) => {
+                if super::vm_spec_tier::spec_tier_why() {
+                    eprintln!("[mutsu spec-tier] declined: return type {spec}");
+                }
+                return None;
+            }
         };
         if n == 0 || n > MAX_SPEC_OPS {
+            if super::vm_spec_tier::spec_tier_why() {
+                eprintln!("[mutsu spec-tier] declined: {n} ops");
+            }
             return None;
         }
         let plan = def.frame_plan(owner, cc);
@@ -106,6 +114,12 @@ impl SpecBody {
             let at = u16::try_from(i).ok()?;
             if !super::vm_method_kernel_stack::join_depths(&mut at_target, i, &mut depth, &mut live)
             {
+                // No jump reaches an op after a `return` (the `Jump` past
+                // the other branch): it compiles to nothing.
+                if !live {
+                    i += 1;
+                    continue;
+                }
                 return None;
             }
             let op = &body.ops[i];
@@ -234,7 +248,9 @@ impl SpecBody {
                     modifier_idx: None,
                     quoted: false,
                     arg_sources_idx: None,
-                } if !is_builtin_answer(body.const_sym(*name_idx)) => {
+                } if !is_builtin_answer(body.const_sym(*name_idx))
+                    && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>
+                {
                     accessors += 1;
                     SOp::Accessor(body.const_sym(*name_idx), accessors - 1)
                 }
@@ -248,7 +264,9 @@ impl SpecBody {
                     arg_sources_idx: None,
                     named_spec_idx: None,
                     ..
-                } if !is_builtin_answer(body.const_sym(*name_idx)) => {
+                } if !is_builtin_answer(body.const_sym(*name_idx))
+                    && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>
+                {
                     accessors += 1;
                     SOp::Accessor(body.const_sym(*name_idx), accessors - 1)
                 }
@@ -353,6 +371,7 @@ impl SpecBody {
                 OpCode::StrEq => SOp::StrEq(false),
                 OpCode::StrNe => SOp::StrEq(true),
                 OpCode::Not => SOp::Not,
+                OpCode::BoolCoerce => SOp::Truthy,
                 OpCode::Dup => SOp::Dup,
                 OpCode::Pop => SOp::Pop,
                 OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::Jump(t) => {
@@ -386,7 +405,19 @@ impl SpecBody {
                 // frame runs the op: the branch's ops up to the join are
                 // not compiled.
                 _ if let Some(t) = deopt_join(&at_target, i, open_loop) => {
+                    if super::vm_spec_tier::spec_tier_why() {
+                        eprintln!("[mutsu spec-tier] frame runs ops {i}..{t} from {op:?}");
+                    }
                     deopt_skip = t - i;
+                    SOp::Deopt
+                }
+                // Off any branch and loop, the frame finishes the body from
+                // here (a `die` after the branches that return).
+                _ if open_loop.is_none() => {
+                    if super::vm_spec_tier::spec_tier_why() {
+                        eprintln!("[mutsu spec-tier] frame finishes from op {i}: {op:?}");
+                    }
+                    deopt_skip = n - i;
                     SOp::Deopt
                 }
                 _ => {
@@ -430,7 +461,11 @@ impl SpecBody {
         }
         src_ip.push(u16::try_from(n).ok()?);
         start_of[n] = Some(u16::try_from(ops.len()).ok()?);
-        if !super::vm_method_kernel_stack::join_depths(&mut at_target, n, &mut depth, &mut live)
+        // Not live at the end: every path returned or left the body to the
+        // frame.
+        let joined =
+            super::vm_method_kernel_stack::join_depths(&mut at_target, n, &mut depth, &mut live);
+        if (!joined && live)
             || !at_target.is_empty()
             || (live && depth != 1)
             || max_depth > MAX_SPEC_STACK

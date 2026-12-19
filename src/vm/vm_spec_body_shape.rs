@@ -41,6 +41,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::NoArrayShare
         | SOp::Decont
         | SOp::Not
+        | SOp::Truthy
         | SOp::PosArg
         | SOp::RoCell(_)
         | SOp::Defined
@@ -126,6 +127,25 @@ pub(crate) enum SpecReturn {
 /// The `Call` op of the method call at body op `at`: its method name as the
 /// call site keys it (`site_method_sym`, a private call's `!` included).
 // Cost: O(1).
+/// Whether body op `at` is `.new` on the value below its arguments with
+/// only named arguments, or none (`Class.new`).
+// Cost: O(a), a = arguments.
+pub(super) fn spec_ctor_site(body: &CompiledCode, at: usize) -> bool {
+    super::vm_method_kernel_ctor::ctor_call(body, at).is_some()
+        || matches!(
+            body.ops.get(at),
+            Some(OpCode::CallMethodMut {
+                name_idx,
+                arity: 0,
+                target_slot: None,
+                modifier_idx: None,
+                quoted: false,
+                named_spec_idx: None,
+                ..
+            }) if body.const_sym(*name_idx) == crate::symbol::wk::new_method()
+        )
+}
+
 pub(super) fn call_op(
     body: &CompiledCode,
     at: usize,
@@ -163,6 +183,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::NumCmp(_)
         | SOp::StrEq(_)
         | SOp::Not
+        | SOp::Truthy
         | SOp::Dup
         | SOp::Pop
         | SOp::JumpIfFalse(_)
@@ -213,6 +234,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::NumCmp(_)
             | SOp::StrEq(_)
             | SOp::Not
+            | SOp::Truthy
             | SOp::JumpIfFalse(_)
             | SOp::JumpIfTrue(_)
             | SOp::Call { .. }
@@ -289,7 +311,7 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
             arity,
             arg_sources_idx,
             ..
-        } if super::vm_method_kernel_ctor::ctor_call(body, at).is_some()
+        } if spec_ctor_site(body, at)
             && arg_sources_idx.is_none_or(|idx| arg_sources_inert(body, idx)) =>
         {
             SOp::New {

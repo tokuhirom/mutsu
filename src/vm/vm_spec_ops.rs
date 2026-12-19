@@ -173,6 +173,8 @@ pub(super) enum SOp {
     StrEq(bool),
     /// Prefix `!` / `not`.
     Not,
+    /// `?v` / `so v`: the top value's truth.
+    Truthy,
     /// Push a copy of the top value.
     Dup,
     /// Drop the top value.

@@ -402,6 +402,14 @@ impl Interpreter {
                 let t = self.kernel_truthy(&KV::of(stack.peek(0)?)?)?;
                 stack.set_top(Value::truth(!t))?;
             }
+            // A type with a user `^find_method` answers `.Bool` itself.
+            SOp::Truthy => {
+                if crate::runtime::find_method_intercept::any_user_find_method() {
+                    return None;
+                }
+                let t = self.spec_truthy(stack.peek(0)?)?;
+                stack.set_top(Value::truth(t))?;
+            }
             SOp::Dup => {
                 let top = stack.peek(0)?.clone();
                 stack.push(top)?;
