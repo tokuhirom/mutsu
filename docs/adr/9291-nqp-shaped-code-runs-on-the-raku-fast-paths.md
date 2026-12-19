@@ -347,21 +347,23 @@ guards, and bails to the generic path (ADR-19288 D5) on any miss:
   the layout guard fixes the class. It is a constant inside the kernel, re-checked by the
   same guard.
 - **Native attribute writes.** `bindattr_i` / `_n` (and `bindattr` of an `Int` / `Num`
-  lane value into an attribute whose slot holds that kind) write the layout slot through
-  a new `loop_obj_write` helper. The helper checks the same guards as a read, plus the
-  slot's kind, and bails otherwise. ADR-22416's soundness argument ("the region writes no
-  object") becomes: the region writes an object only through `loop_obj_write`, every
-  inlined read goes through `loop_obj_read` on the live slot, and a write never changes
-  a slot's kind. So an inlined accessor still answers what the call would.
+  lane value into an attribute whose slot holds that kind) go to the iteration's store
+  buffer and are written by its commit through a new `loop_obj_write` helper (§A1.3).
+  The commit checks the same guards as a read, plus the slot's kind. ADR-22416's
+  soundness argument ("the region writes no object") becomes: the region writes an
+  object only in an iteration's commit, after that iteration's last read of it and its
+  last bail point; every inlined read goes through `loop_obj_read` on the live slot; and
+  a write never changes a slot's kind. So an inlined accessor still answers what the
+  call would.
 - **`create` of a bareword class** whose result is stored into a slot and used only by
   the attribute ops above in the same iteration becomes a virtual object (ADR-22539
   `K::Virt`). It is materialized by the existing virtual-object exit path when the slot
   is live after the loop. Anything else (the object escapes into a call, a hash, an
   array) declines, as ADR-22539 does today.
 - **Hash ops with a literal key** on a carried hash slot (`nqp::hash()` storage or a
-  plain `Hash`): `atkey`, `existskey` and `bindkey` use the `vm_kernel_hash` helpers that
-  `%h<k>` reads and writes already use. `bindkey` stores the value as NQP does, without
-  itemizing. Typed, object or `Proxy` hashes decline.
+  plain `Hash`): `atkey` and `existskey` use the `vm_kernel_hash` helpers that `%h<k>`
+  reads already use. `bindkey` goes to the store buffer like an attribute write and is
+  committed the same way (§A1.3), storing the value as NQP does, without itemizing. Typed, object or `Proxy` hashes decline.
 - **Binds.** `BindLocalScalar` (D3) and a bind to an `Int` / `Num` / `Str` value join
   the kernel op list as lane copies when both slots are lanes of the same kind. The
   value and array binds that D3 leaves on the general store (`$t := 5`, `$t := @a`) get
@@ -370,7 +372,46 @@ guards, and bails to the generic path (ADR-19288 D5) on any miss:
 Kill switch: `MUTSU_KERNEL_NQP_OBJ=off` turns D7 off; `MUTSU_KERNEL=off` still turns all
 kernels off.
 
-### A1.3 Stages
+### A1.3 Why a bail after a write is safe (K2, K4)
+
+A loop kernel's bail reruns the whole iteration on the generic path from the state
+the iteration began with (ADR-19288 D5): the carried slots are written back as they
+were at the iteration's start, and nothing resumes mid-iteration. A slot write fits
+that, because the kernel only writes slots back at exit or bail. A write into an
+object or a hash does not: it is visible at once, so a rerun after it would see the
+written value, and an `add_i(getattr_i(...), 1)` would be applied twice.
+
+So D7's writes do not write when they run. They use the scheme ADR-22710 D3 uses for
+phase steps, per iteration instead of per call:
+
+- **Buffer.** `bindattr*` in the kernel appends `(object, layout slot, value)` to the
+  kernel's per-iteration store buffer; `bindkey` appends `(hash, key, value)`. Nothing is
+  written yet.
+- **No read after a write.** The typing pass refuses a region that reads an attribute
+  (or a key) of an object (or a hash) after it writes it in the same iteration, and a
+  second write to the same attribute or key. With that rule a read never needs to look
+  in the buffer, and the buffer holds at most one entry per target.
+- **Commit at the end of the iteration, all or nothing.** After the iteration's last op,
+  the commit first re-checks every entry's guard (layout id and registry generations
+  for an attribute, storage identity and kind for a hash, the value's kind against the
+  slot's), and bails if any fails. Only then does it write every entry. The commit
+  holds no other bail point, and a write that passed its guard cannot fail, so the
+  commit is the iteration's last place to bail and it bails before its first write.
+- **Hence.** Any bail in an iteration, the commit's own included, happens before that
+  iteration wrote anything. The generic rerun starts from exactly the state the kernel
+  saw, and each write happens once: in the kernel's commit or in the rerun, never both.
+  A virtual object (K3) is kernel-local until the exit path materializes it, so its
+  field writes are lane writes and fall under the slot rule above.
+- **Other threads.** They see an iteration's writes together, at its commit. That is
+  one of the interleavings the generic path can produce, since nothing orders another
+  thread's reads against the middle of an iteration.
+
+K2 and K4 test this with a fixture that forces a bail after the last write of an
+iteration (an `Int` overflow in a later op) and before it (a guard miss), on reads that
+depend on the written value (`bindattr_i($c, C, '$!n', getattr_i($c, C, '$!n') + 1)`),
+and compares kernel on and off with rakudo's answers.
+
+### A1.4 Stages
 
 | stage | content | gate (Ir per iteration, over the empty kernel loop) |
 |---|---|---|
@@ -384,11 +425,12 @@ kernels off.
 N4 (D4 for `istype` and hash ops outside loops) follows K4. The close condition for
 #9291 is unchanged.
 
-### A1.4 Consequences and risks
+### A1.5 Consequences and risks
 
-- The writes in K2 change a soundness argument in ADR-22416, so K2 carries a
-  differential fixture (kernel on and off, rakudo's answers) with writes interleaved
-  with inlined accessor reads, plus forced bails in the middle of an iteration.
+- The writes in K2 change a soundness argument in ADR-22416. §A1.3 is what keeps it:
+  writes are committed only at the end of an iteration, after its last bail point.
+  K2 also carries a differential fixture with writes interleaved with inlined accessor
+  reads.
 - `vm_loop_kernel_obj*.rs` and `vm_loop_kernel_virt.rs` are shared with the ADR-22416 /
   ADR-22539 work. Each stage checks with the owning thread before it touches them.
 - More kernel op kinds mean more entry checks. A loop with no nqp op pays nothing new,
