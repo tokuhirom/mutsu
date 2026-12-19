@@ -125,7 +125,9 @@ impl Interpreter {
             }
             map.slot_vivify(slot).cloned()
         })?;
-        Some(KV::I(self.builtin_aggregate_len(&value, crate::sym!("elems"))?))
+        Some(KV::I(
+            self.builtin_aggregate_len(&value, crate::sym!("elems"))?,
+        ))
     }
 
     /// The length of a reified, unshaped Array or of a Hash, neither with a
