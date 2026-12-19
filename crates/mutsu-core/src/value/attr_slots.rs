@@ -77,6 +77,33 @@ impl Drop for SlotBuf {
 }
 
 impl SlotBuf {
+    /// Release every inline slot's value, keeping the slot count: a dying
+    /// object's node kept for reuse (ADR-22816 D2). `false`, with nothing
+    /// released, for heap slots.
+    // Cost: O(len).
+    pub(super) fn release_inline_values(&mut self) -> bool {
+        match self {
+            SlotBuf::Inline { len, slots } => {
+                for slot in &mut slots[..*len as usize] {
+                    drop(slot.take());
+                }
+                true
+            }
+            SlotBuf::Heap(_) => false,
+        }
+    }
+
+    /// Copy `src`'s values into this buffer's slots, which are all `None` and
+    /// as many as `src`'s (a reused node of the same layout, ADR-22816 D4).
+    // Cost: O(len).
+    pub(super) fn refill_inline_from(&mut self, src: &SlotBuf) {
+        if let (SlotBuf::Inline { len, slots }, SlotBuf::Inline { slots: from, .. }) = (self, src) {
+            let n = *len as usize;
+            for (dst, value) in slots[..n].iter_mut().zip(&from[..n]) {
+                dst.clone_from(value);
+            }
+        }
+    }
     /// `len` absent slots.
     // Cost: O(len); allocates only when len > INLINE_SLOTS.
     pub fn absent(len: usize) -> Self {
