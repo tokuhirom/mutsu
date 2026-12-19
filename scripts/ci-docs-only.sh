@@ -138,6 +138,10 @@ is_doc_path() {
     scripts/gen-exec-route.py) return 1 ;;
     # The PGO build and `make check-pgo-corpus` run this selector (#19700).
     scripts/pgo-corpus.py) return 1 ;;
+    # `make check-pgo-corpus` and the PGO build run it (ADR-22730 D1).
+    scripts/pgo-workloads.py) return 1 ;;
+    # `make check-pgo-corpus` (its self-test) and ci.yml's footprint job run it (ADR-22730 D2).
+    scripts/footprint.py) return 1 ;;
     scripts/*.py) return 0 ;;
     LICENSE) return 0 ;;
     */*) return 1 ;;          # any other nested path: not documentation
@@ -445,6 +449,8 @@ self_test() {
   check true  'ecosystem tooling'       scripts/ecosystem-sweep.py scripts/ecosystem_common.py
   check false 'a python make test runs' scripts/migrate-t-layout.py
   check false 'the PGO corpus selector' scripts/pgo-corpus.py
+  check false 'the PGO workload corpus' scripts/pgo-workloads.py
+  check false 'the footprint ratchet'   scripts/footprint.py
   check false 'the panic ratchet'       scripts/check-panic-surface.py
   check false 'internals site data'     scripts/gen-internals-manifest.py
   check false 'the bench dashboard'     scripts/bench-visualize.py

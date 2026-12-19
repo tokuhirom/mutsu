@@ -106,6 +106,13 @@ impl FirstSet {
         self.non_ascii = None;
     }
 
+    /// Whether [`FirstSet::set_mark_skewed`] was applied: the set's answer at
+    /// a position then reads the character before it too.
+    // Cost: O(1).
+    pub(super) fn is_mark_skewed(&self) -> bool {
+        self.mark_skewed
+    }
+
     /// Drop an ASCII character from the set, for a character a *negative*
     /// composite-class item provably rejects
     /// ([`super::regex_prefilter_composite`]).

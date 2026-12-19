@@ -32,7 +32,7 @@ impl Interpreter {
         // this scope's (`finish_role_registration`), not the parse's.
         let captured_env = self.env.flattened().capture_view();
         let adopt = |def: &mut crate::runtime::RoleDef| {
-            def.deferred_body = deferred_body_ops.to_vec();
+            def.deferred_body = deferred_body_ops.into();
             def.captured_env = Some(captured_env.clone());
         };
         let mut registry = self.types.registry_mut();

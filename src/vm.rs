@@ -139,8 +139,11 @@ mod vm_call_autothread;
 mod vm_call_dispatch;
 mod vm_call_dispatcher_builtin;
 mod vm_call_eligibility;
+mod vm_named_param_keys;
 pub(crate) use vm_call_eligibility::LightBindTrust;
+pub(crate) use vm_call_eligibility::named_alias_inner;
 pub(crate) use vm_call_helpers::CallArgKinds;
+mod vm_activation_closure_capture;
 mod vm_call_exec_ops;
 mod vm_call_fast;
 mod vm_call_func_ops;
@@ -486,6 +489,8 @@ mod vm_loop_kernel;
 mod vm_loop_kernel_call;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_call_emit;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_code_var;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_compile;
 #[cfg(feature = "jit")]

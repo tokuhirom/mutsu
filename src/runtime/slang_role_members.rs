@@ -142,7 +142,7 @@ impl crate::runtime::type_state::TypeState {
             )));
         };
         let mut names = Vec::new();
-        for op in &def.deferred_body {
+        for op in def.deferred_body.iter() {
             if op.kind != crate::opcode::DeferredBodyOpKind::TokenRule {
                 continue;
             }
