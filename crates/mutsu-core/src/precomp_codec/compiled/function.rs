@@ -59,6 +59,7 @@ impl Encode for CompiledFunction {
             package_routine_scoped_cache: _,
             light_signature_cache: _,
             outer_var_reads_cache: _,
+            names_self_or_closes_cache: _,
         } = self;
         code.encode(encoder)?;
         source_file.encode(encoder)?;
@@ -163,6 +164,7 @@ impl Decode<DecodeCtx> for CompiledFunction {
             package_routine_scoped_cache: Default::default(),
             light_signature_cache: Default::default(),
             outer_var_reads_cache: Default::default(),
+            names_self_or_closes_cache: Default::default(),
         })
     }
 }
