@@ -1,6 +1,6 @@
 # ADR-22738: A role's rules are registered once, under the role that declares them
 
-- **Status**: Proposed (2026-12-19)
+- **Status**: Accepted (tokuhirom, 2026-12-19)
 - Date: 2026-12-19
 - Issue: [#22738](https://github.com/tokuhirom/mutsu/issues/22738), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's Armenian benchmark).
