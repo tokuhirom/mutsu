@@ -689,9 +689,13 @@ pub(super) fn nqp_attr_inited(obj: &Value, class: Option<&Value>, name: &str) ->
 
 pub(super) fn nqp_attr_value(obj: &Value, name: &str) -> Option<Value> {
     // A RakuAST node's attribute is its model field (#17327).
-    if let Some(field) =
-        crate::runtime::types::unwrap_varref_value(obj.clone()).rakuast_get_attribute(name)
-    {
+    // Borrowed: only a variable reference is unwrapped (a clone of the
+    // receiver would cost a refcount round trip per read).
+    let target = match obj.as_varref() {
+        Some((_, inner, _)) => inner,
+        None => obj,
+    };
+    if let Some(field) = target.rakuast_get_attribute(name) {
         return Some(field);
     }
     // A Block's phaser table (`Block`'s `$!phasers`).

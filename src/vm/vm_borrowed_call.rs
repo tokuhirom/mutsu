@@ -311,4 +311,41 @@ impl Interpreter {
             .get(idx)
             .filter(|val| val.is_plain_local_read() || val.is_container_ref())
     }
+
+    /// The `Array` / `Hash` node a plain `@` / `%` local's `GetLocal(idx)`
+    /// would push a clone of: the aggregate fast path's conditions (#19286,
+    /// `exec_get_local_op_inner`) hold and the slot is not a cell. A caller
+    /// that only reads the node borrows it instead of cloning.
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    pub(super) fn get_local_plain_aggregate(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+    ) -> Option<&Value> {
+        if (code.slot_frame_body && super::vm_method_slot_frame::slot_attr_read(code, idx))
+            || self.rw_return_context
+            || code.local_sym(idx).is_some_and(|sym| {
+                code.forced_free_var_syms.contains(&sym) && code.param_locals.contains(&sym)
+            })
+        {
+            return None;
+        }
+        let unspoiled = crate::vm::vm_jit::local_read_unspoiled();
+        if !(unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
+            || !code.local_read_plain_aggregate(idx)
+            || crate::runtime::shared_store::atomic_lane_entries_exist()
+            || self.io.is_thread_clone()
+            || !(unspoiled
+                || code
+                    .locals
+                    .get(idx)
+                    .is_none_or(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
+        {
+            return None;
+        }
+        self.locals
+            .get(idx)
+            .filter(|val| val.is_array_view_value() || val.is_hash_view_value())
+    }
 }
