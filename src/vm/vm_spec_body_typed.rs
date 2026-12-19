@@ -166,12 +166,10 @@ pub(super) fn typed_op(
             ..
         } => {
             let end = *rhs_end as usize;
-            let bare = match body.ops.get(at + 1..end)? {
-                [OpCode::GetBareWord(_)] | [OpCode::LexImportCall { .. }, OpCode::GetBareWord(_)] => {
-                    true
-                }
-                _ => false,
-            };
+            let bare = matches!(
+                body.ops.get(at + 1..end)?,
+                [OpCode::GetBareWord(_)] | [OpCode::LexImportCall { .. }, OpCode::GetBareWord(_)]
+            );
             if !bare {
                 // `e ~~ Inf | -Inf`: numeric constants on the right.
                 const_num_rhs(body, at + 1, end)?;
@@ -234,7 +232,10 @@ pub(super) fn typed_op(
             value_source_idx: None,
             ..
         } if matches!(cc.local_attr_key(*slot as usize), Some((_, _, '@')))
-            && matches!(next, Some(OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..))) =>
+            && matches!(
+                next,
+                Some(OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..))
+            ) =>
         {
             (SOp::AttrPush(*slot), 2)
         }

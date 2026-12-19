@@ -115,19 +115,19 @@ impl Interpreter {
         plan: &super::vm_method_call_plan::MethodCallPlan,
     ) -> bool {
         let idx = match body.ops.get(usize::from(at)) {
-            Some(OpCode::CallMethodMut {
-                arg_sources_idx: Some(idx),
-                ..
-            }
-            | OpCode::CallMethod {
-                arg_sources_idx: Some(idx),
-                ..
-            }) => *idx,
+            Some(
+                OpCode::CallMethodMut {
+                    arg_sources_idx: Some(idx),
+                    ..
+                }
+                | OpCode::CallMethod {
+                    arg_sources_idx: Some(idx),
+                    ..
+                },
+            ) => *idx,
             _ => return false,
         };
-        plan.lean
-            && !plan.container_params
-            && arg_sources_plain_locals(body, idx)
+        plan.lean && !plan.container_params && arg_sources_plain_locals(body, idx)
     }
 
     /// The fresh Array `my @x = v` stores in the body's `my` `k`, as the
@@ -156,11 +156,10 @@ impl Interpreter {
         }
         let plain = |e: &Value| e.is_inert_scalar_store_payload() && !e.is_nil();
         let items = match v.view() {
-            ValueView::Array(gc, crate::value::ArrayKind::Array | crate::value::ArrayKind::List)
-                if gc.iter().all(plain) =>
-            {
-                gc.iter().cloned().collect()
-            }
+            ValueView::Array(
+                gc,
+                crate::value::ArrayKind::Array | crate::value::ArrayKind::List,
+            ) if gc.iter().all(plain) => gc.iter().cloned().collect(),
             _ if plain(v) => vec![v.clone()],
             _ => return None,
         };

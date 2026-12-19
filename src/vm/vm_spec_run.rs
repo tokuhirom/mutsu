@@ -124,13 +124,8 @@ impl Interpreter {
         let spec = match plan.spec.get() {
             Some(spec) => spec?,
             None if settled => plan.spec.get_or_compile(|| {
-                let compiled = super::vm_spec_body::SpecBody::compile(
-                    def,
-                    cc,
-                    body_code,
-                    plan.owner,
-                    args,
-                );
+                let compiled =
+                    super::vm_spec_body::SpecBody::compile(def, cc, body_code, plan.owner, args);
                 match &compiled {
                     Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
                     None => {

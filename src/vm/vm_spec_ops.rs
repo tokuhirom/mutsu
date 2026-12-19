@@ -135,7 +135,6 @@ impl SpecBody {
     }
 }
 
-
 /// One op of a compiled body, over a value stack.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum SOp {
