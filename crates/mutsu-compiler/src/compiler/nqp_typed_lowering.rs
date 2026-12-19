@@ -76,8 +76,8 @@ impl super::Compiler {
         let [a, b] = args else {
             return None;
         };
-        let has_var = matches!(a.peel_parens(), Expr::Var(_))
-            || matches!(b.peel_parens(), Expr::Var(_));
+        let has_var =
+            matches!(a.peel_parens(), Expr::Var(_)) || matches!(b.peel_parens(), Expr::Var(_));
         (has_var && self.is_signed_native_operand(a) && self.is_signed_native_operand(b))
             .then(|| (a.clone(), b.clone()))
     }
@@ -176,7 +176,9 @@ impl super::Compiler {
     /// the Raku statement compiles to. Yields Nil, as the jump loop does.
     // Cost: O(1) per iteration (the registered-loop opcodes).
     pub(super) fn compile_nqp_while_stmt(&mut self, cond: &Expr, body: &Expr, is_until: bool) {
-        let cond = self.nqp_typed_condition(cond).unwrap_or_else(|| cond.clone());
+        let cond = self
+            .nqp_typed_condition(cond)
+            .unwrap_or_else(|| cond.clone());
         // `is_until` on the statement is only a marker: the condition is
         // negated here, as the parser does for a source `until`.
         let cond = if is_until {
@@ -205,63 +207,103 @@ impl super::Compiler {
 
     /// The statements a sunk `nqp::` operand runs, in the form the same Raku
     /// statements parse to: `nqp::stmts` is its operands in order, a
-    /// parenthesized `$x = e` is an assignment statement, and `nqp::if` /
-    /// `nqp::unless` is an `if` statement (its value is dropped, so only the
-    /// condition's truth is observed). Anything else is an expression
-    /// statement, compiled as before.
+    /// parenthesized `$x = e` is an assignment statement, and a top-level
+    /// `nqp::if` / `nqp::unless` is an `if` statement whose branches are
+    /// lowered the same way, one level deep (its value is dropped, so only
+    /// the condition's truth is observed). Anything else, a nested `nqp::if`
+    /// included, is an expression statement, compiled as before.
     // Cost: O(n), n = size of the operand.
     fn sunk_body_stmts(&self, e: &Expr, out: &mut Vec<Stmt>) {
-        match e {
-            Expr::Grouped(inner) => self.sunk_body_stmts(inner, out),
-            Expr::AssignExpr {
-                name,
-                expr,
-                is_bind: false,
-            } => out.push(Stmt::Assign {
-                name: name.clone(),
-                expr: expr.as_ref().clone(),
-                op: AssignOp::Assign,
-                target_is_sigilless: false,
-            }),
-            Expr::Call { name, args, .. } if name.as_str() == "nqp::stmts" => {
-                for arg in args {
-                    self.sunk_body_stmts(arg, out);
+        for item in nqp_stmts_operands(e) {
+            let Some((is_unless, args)) = nqp_if_call(item) else {
+                out.push(leaf_stmt(item));
+                continue;
+            };
+            let cond = self
+                .nqp_typed_condition(&args[0])
+                .unwrap_or_else(|| args[0].clone());
+            let cond = if is_unless {
+                Expr::Unary {
+                    op: TokenKind::Bang,
+                    expr: Box::new(cond),
+                    word: false,
                 }
-            }
-            Expr::Call { name, args, .. }
-                if matches!(name.as_str(), "nqp::if" | "nqp::unless")
-                    && matches!(args.len(), 2 | 3) =>
-            {
-                let is_unless = name.as_str() == "nqp::unless";
-                let cond = self
-                    .nqp_typed_condition(&args[0])
-                    .unwrap_or_else(|| args[0].clone());
-                let cond = if is_unless {
-                    Expr::Unary {
-                        op: TokenKind::Bang,
-                        expr: Box::new(cond),
-                        word: false,
-                    }
-                } else {
-                    cond
-                };
-                let mut then_branch = Vec::new();
-                self.sunk_body_stmts(&args[1], &mut then_branch);
-                let mut else_branch = Vec::new();
-                if let Some(e) = args.get(2) {
-                    self.sunk_body_stmts(e, &mut else_branch);
-                }
-                out.push(Stmt::If {
-                    cond,
-                    then_branch,
-                    else_branch,
-                    binding_var: None,
-                    is_statement_modifier: false,
-                    is_unless: false,
-                    with_kind: None,
-                });
-            }
-            _ => out.push(Stmt::Expr(e.clone())),
+            } else {
+                cond
+            };
+            let branch = |b: Option<&Expr>| -> Vec<Stmt> {
+                b.map(|b| nqp_stmts_operands(b).into_iter().map(leaf_stmt).collect())
+                    .unwrap_or_default()
+            };
+            out.push(Stmt::If {
+                cond,
+                then_branch: branch(args.get(1)),
+                else_branch: branch(args.get(2)),
+                binding_var: None,
+                is_statement_modifier: false,
+                is_unless: false,
+                with_kind: None,
+            });
         }
+    }
+}
+
+/// `e` with its parentheses peeled.
+// Cost: O(d), d = nesting depth of the parentheses.
+fn peel_grouped(mut e: &Expr) -> &Expr {
+    while let Expr::Grouped(inner) = e {
+        e = inner;
+    }
+    e
+}
+
+/// The operands `nqp::stmts` runs in order, nested `nqp::stmts` flattened
+/// (an explicit stack, in source order); any other operand is itself.
+// Cost: O(n), n = number of operands, nested ones included.
+fn nqp_stmts_operands(e: &Expr) -> Vec<&Expr> {
+    let mut out = Vec::new();
+    let mut stack = vec![e];
+    while let Some(e) = stack.pop() {
+        match peel_grouped(e) {
+            Expr::Call { name, args, .. } if name.as_str() == "nqp::stmts" => {
+                stack.extend(args.iter().rev());
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// `(is_unless, args)` for a call of `nqp::if` / `nqp::unless` with two or
+/// three operands.
+// Cost: O(1).
+fn nqp_if_call(e: &Expr) -> Option<(bool, &[Expr])> {
+    match e {
+        Expr::Call { name, args, .. }
+            if matches!(name.as_str(), "nqp::if" | "nqp::unless")
+                && matches!(args.len(), 2 | 3) =>
+        {
+            Some((name.as_str() == "nqp::unless", args.as_slice()))
+        }
+        _ => None,
+    }
+}
+
+/// One sunk operand as a statement: a parenthesized `$x = e` as the
+/// assignment statement, anything else as an expression statement.
+// Cost: O(1) plus the clone of the operand.
+fn leaf_stmt(e: &Expr) -> Stmt {
+    match peel_grouped(e) {
+        Expr::AssignExpr {
+            name,
+            expr,
+            is_bind: false,
+        } => Stmt::Assign {
+            name: name.clone(),
+            expr: expr.as_ref().clone(),
+            op: AssignOp::Assign,
+            target_is_sigilless: false,
+        },
+        _ => Stmt::Expr(e.clone()),
     }
 }
