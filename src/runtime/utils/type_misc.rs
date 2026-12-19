@@ -80,8 +80,6 @@ pub(crate) fn is_chain_comparison_op(op: &str) -> bool {
             | "cmp"
             | "leg"
             | "<=>"
-            | "%%"
-            | "!%%"
     ) || is_set_relation_op(op)
         || op.strip_prefix('!').is_some_and(is_set_relation_op)
         || matches!(

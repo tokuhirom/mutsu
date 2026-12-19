@@ -20,20 +20,21 @@ impl Interpreter {
         &mut self,
         program: &RxProgram,
         table: &LtmAltTable,
-        chars: &[char],
-        pos: usize,
+        (chars, pos): (&[char], usize),
         pkg: Symbol,
         order: &mut Vec<(usize, (usize, usize))>,
+        memo: &mut crate::runtime::regex::regex_ltm_run_memo::LtmRunMemo,
     ) {
         let RegexAtom::Alternation(alts) = &program.toks[table.tok as usize].atom else {
             unreachable!("an LtmAlt table names an alternation token");
         };
         if !program.markless || table.exact {
-            self.ltm_rank_alternation(&table.nfa, alts, chars, pos, pkg, order);
+            self.ltm_rank_alternation(&table.nfa, alts, (chars, pos), pkg, order, Some(memo));
             return;
         }
         let view = MarklessView::of(chars);
-        self.ltm_rank_alternation(&table.nfa, alts, view.chars(), view.at(pos), pkg, order);
+        // The stripped view is this call's own, not the run's subject.
+        self.ltm_rank_alternation(&table.nfa, alts, (view.chars(), view.at(pos)), pkg, order, None);
     }
 }
 

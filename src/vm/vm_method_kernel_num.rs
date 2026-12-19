@@ -160,6 +160,7 @@ impl Interpreter {
                 // `numeric_ops` admits none of these.
                 KOp::Str(_)
                 | KOp::SelfValue
+                | KOp::AttrElems(_)
                 | KOp::ConcatN(_)
                 | KOp::Negate
                 | KOp::NumCmp(_)

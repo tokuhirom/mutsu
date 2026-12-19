@@ -3292,6 +3292,12 @@ impl Compiler {
                     }
                     return;
                 }
+                // `-> |c` / `-> $a, |c`: the capture is declared in the body
+                // (#22777), the loop binds the positionals.
+                if let Some(desugared) = crate::rakuast::for_capture::desugar(stmt) {
+                    self.compile_stmt(&desugared);
+                    return;
+                }
                 // Everything below is position-independent and lives in
                 // `control_for.rs`, shared with the expression form.
                 self.compile_for_construct(crate::compiler::control_for::ForParts {

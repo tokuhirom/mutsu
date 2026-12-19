@@ -109,10 +109,26 @@ jobs:
         with:
           shared-key: ${{ matrix.target }}
 
+      # The PGO module-workload corpus (ADR-22730 D1) runs third-party test
+      # suites, pinned by sha256, so pgo-build.sh confines them to the
+      # ecosystem sweep's bwrap sandbox (no network, read-only filesystem
+      # outside their own tree and the profile directory) and skips the corpus
+      # with a warning where bwrap does not work. Ubuntu 24.04 restricts the
+      # unprivileged user namespaces bwrap needs; lift that as the sweep does.
+      - name: Install bwrap for the PGO module-workload sandbox
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq bubblewrap
+          if ! bwrap --unshare-all --ro-bind / / --dev /dev --proc /proc --die-with-parent true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          fi
+
       # Build both shipped binaries: the interpreter (`mutsu`) and the package
       # manager shim (`mzef`), profile-guided (ADR-19644, scripts/pgo-build.sh):
-      # an instrumented mutsu runs a training corpus (a sample of t/, never
-      # benchmarks/), then the shipped binaries are built with that profile.
+      # an instrumented mutsu runs a training corpus (a sample of t/ and the
+      # pinned module-workload suites, never benchmarks/ or what they load),
+      # then the shipped binaries are built with that profile.
       # A leg whose target the runner cannot execute (x86_64-apple-darwin on an
       # arm64 macOS runner) builds without PGO and says so with a warning
       # rather than failing: all four targets stay required.

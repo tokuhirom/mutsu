@@ -76,7 +76,9 @@ pub(super) fn loop_control_call_form<'a>(name: &str, input: &'a str) -> PResult<
 /// label (`last OUTER`), and `(` is the parenthesized call form.
 pub(in crate::parser) fn loop_control_listop_arg_start(input: &str, after_ws: &str) -> bool {
     after_ws.len() < input.len()
-        && (after_ws.starts_with(['$', '@', '%'])
+        // `last [9]` (v6.e): an array composer after the space is the value;
+        // glued (`last[9]`) it would be a subscript and never reaches here.
+        && (after_ws.starts_with(['$', '@', '%', '['])
             || crate::parser::term_boundary::starts_with_unambiguous_term(after_ws)
             || starts_with_glued_prefix_op(after_ws)
             || starts_with_v6e_bareword_value(after_ws)

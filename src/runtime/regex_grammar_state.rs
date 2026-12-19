@@ -6,6 +6,10 @@
 
 use super::*;
 
+/// Per rule key, the dynamic variables its body declares. Asked at every
+/// rule call of a parse whose grammar declares any, so it hashes with Fx.
+pub(crate) type RuleDynvarDecls = rustc_hash::FxHashMap<String, Vec<String>>;
+
 /// One slang the program interpreter activated at parse time.
 #[derive(Clone)]
 pub(crate) struct ParseTimeSlangActivation {
@@ -63,7 +67,7 @@ pub(crate) struct RegexGrammarState {
     /// rule's action reads); this map is what lets the reduce walk give each
     /// *match* of a declaring rule its own binding on top of that, so a
     /// per-match `:my $*FINAL` is not read as the last match's value.
-    pub(crate) grammar_rule_dynvar_decls: HashMap<String, Vec<String>>,
+    pub(crate) grammar_rule_dynvar_decls: RuleDynvarDecls,
     /// The built invocant `.parse` hands its start rule (#10848).
     pub(crate) start_invocant: regex::regex_grammar_cursor::StartRuleInvocant,
     /// Value set by `make()` inside grammar action methods.

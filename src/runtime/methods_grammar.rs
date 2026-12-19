@@ -64,7 +64,10 @@ impl Interpreter {
     ///
     /// Returns the previous declaration table so nested/re-entrant parses can
     /// restore the enclosing grammar's table when they finish.
-    fn establish_grammar_dynamic_vars(&mut self, package: &str) -> HashMap<String, Vec<String>> {
+    fn establish_grammar_dynamic_vars(
+        &mut self,
+        package: &str,
+    ) -> crate::runtime::regex_grammar_state::RuleDynvarDecls {
         let token_defs_gen =
             crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
         let cached = self

@@ -84,6 +84,9 @@ impl Compiler {
             .flatten();
         let stmt = rewritten.as_ref().unwrap_or(stmt);
         let stmt = self.strip_tail_labels(stmt);
+        // `(for ... -> |c { })`: the capture is declared in the body (#22777).
+        let desugared = crate::rakuast::for_capture::desugar(stmt);
+        let stmt = desugared.as_ref().unwrap_or(stmt);
         match stmt {
             Stmt::MethodDecl {
                 is_my: false,

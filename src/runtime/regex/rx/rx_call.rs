@@ -14,6 +14,7 @@ use super::super::regex_lr_state::lr_name_active;
 use super::super::regex_token_candidates::TokenCandidates;
 use super::RxProgram;
 use super::rx_entry::{markless_program_for, program_for};
+use super::rx_call_plan::PlanAnswer;
 use super::rx_scope::CallWindow;
 use crate::runtime::Interpreter;
 use crate::runtime::regex::regex_dynparams::{
@@ -134,6 +135,7 @@ impl Interpreter {
     pub(super) fn rx_call_resolve(
         &mut self,
         name: &NamedAtom,
+        site: Option<u32>,
         pkg: Symbol,
         caps: &crate::runtime::regex_types::RegexCaptures,
         chars: &[char],
@@ -161,25 +163,26 @@ impl Interpreter {
             let values = evaluated?;
             Some(self.mark_rw_regex_args(spec, pkg, values))
         };
-        let window = self.rx_call_window(name, pkg, args.as_deref().unwrap_or(&[]));
-        let verdict = match &args {
-            None => self.rx_call_target_checked(name, pkg),
-            Some(args) => {
-                let (candidates, raw_empty) = self.parsed_subrule_candidates(spec, pkg, args);
-                // No candidate for these arguments: a grammar method runs with
-                // them. Anything else — a builtin, or a rule none of whose
-                // candidates binds them (the resolution raised the type error)
-                // — is matched as a call of no rule.
-                if raw_empty {
-                    if self.subrule_names_user_method(spec, pkg) {
-                        CallTarget::Method
-                    } else {
-                        CallTarget::Single
-                    }
+        // A planned argument-less site (ADR-22757 R1) knows its target and
+        // whether the callee needs a window.
+        let planned = match (&args, site) {
+            (None, Some(site)) => self.rx_call_planned(name, site, pkg, chars, pos),
+            _ => PlanAnswer::Miss,
+        };
+        let (window, verdict) = match planned {
+            // No candidate of the proto can begin here: no match.
+            PlanAnswer::NoCandidate => return None,
+            PlanAnswer::Hit(target, window_free) => {
+                let window = if window_free
+                    && !ANY_DYNAMIC_TOKEN_PARAM.load(std::sync::atomic::Ordering::Relaxed)
+                {
+                    None
                 } else {
-                    self.call_target_from_candidates(name, pkg, candidates)
-                }
+                    self.rx_call_window(name, pkg, &[])
+                };
+                (window, target)
             }
+            PlanAnswer::Miss => self.rx_call_unplanned(name, site, pkg, args.as_deref()),
         };
         let verdict = match verdict {
             CallTarget::PlainMarkless(program, markless, sub_pkg, owner_pkg, candidates) => {
@@ -258,7 +261,7 @@ impl Interpreter {
     // Cost: O(1) when no rule declares a `$*` parameter, no argument is opaque
     // and the call cannot name a lexical; else O(a + b), a = the arguments,
     // b = the bindings installed.
-    fn rx_call_window(
+    pub(super) fn rx_call_window(
         &mut self,
         name: &NamedAtom,
         pkg: Symbol,
@@ -396,7 +399,7 @@ impl Interpreter {
     /// change, and so is never cached: a call with no rule of its name that
     /// names a plain grammar METHOD calls the method.
     // Cost: O(1) expected.
-    fn rx_call_target_checked(&mut self, name: &NamedAtom, pkg: Symbol) -> CallTarget {
+    pub(super) fn rx_call_target_checked(&mut self, name: &NamedAtom, pkg: Symbol) -> CallTarget {
         let target = self.rx_call_target(name, pkg);
         // A cached "no rule" verdict does not see the executing method's
         // lexical rules (#21432).
@@ -423,7 +426,7 @@ impl Interpreter {
 
     /// The shape of a call to the resolved `candidates`: a plain rule, a proto,
     /// or why it bridges.
-    fn call_target_from_candidates(
+    pub(super) fn call_target_from_candidates(
         &mut self,
         name: &NamedAtom,
         pkg: Symbol,
