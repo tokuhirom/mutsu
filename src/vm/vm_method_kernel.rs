@@ -59,7 +59,7 @@
 
 pub(super) use super::vm_method_kernel_op::KOp;
 use super::vm_method_kernel_stack::{
-    fuse_concats, join_depths, stack_effect, stack_need, zero_arg_call_after,
+    attr_elems_call_after, fuse_concats, join_depths, stack_effect, stack_need, zero_arg_call_after,
 };
 use super::vm_method_kernel_value::NumCmp;
 use super::*;
@@ -162,25 +162,11 @@ impl MethodKernel {
             .then_some(k)
     }
 
-    /// The kernel of the construction phase step `def` (`BUILD`/`TWEAK`) of
-    /// the class `owner`, run over the step's own compiled code `cc` (whose
-    /// attribute-site caches its frame warms): [`Self::compile`] plus
-    /// attribute stores (ADR-22710 D1/D2). `None` when an op is outside the
-    /// list or the kernel stores nothing.
-    // Cost: O(n), n = ops, once per construction plan.
-    pub(crate) fn compile_phase_step(
-        def: &crate::runtime::MethodDef,
-        cc: &CompiledCode,
-        owner: Symbol,
-    ) -> Option<Self> {
-        Self::compile_with(def, cc, cc, owner, true, (usize::MAX, &mut 0)).filter(|k| k.stores)
-    }
-
     /// `limit`: the body op the kernel ends at with a `KOp::Bail`, or past
     /// the end (a whole-body kernel); `fail_at` is left at the op a refusal
     /// came at.
     // Cost: O(n), n = ops.
-    fn compile_with(
+    pub(super) fn compile_with(
         def: &crate::runtime::MethodDef,
         cc: &CompiledCode,
         body: &CompiledCode,
@@ -265,6 +251,10 @@ impl MethodKernel {
                         }
                         _ if super::vm_method_slot_frame::slot_attr_read(cc, *idx as usize) => {
                             KOp::Attr(*idx)
+                        }
+                        _ if attr_elems_call_after(cc, body, i, *idx) => {
+                            i += 1;
+                            KOp::AttrElems(*idx)
                         }
                         _ => return None,
                     }

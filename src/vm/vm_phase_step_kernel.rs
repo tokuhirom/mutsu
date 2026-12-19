@@ -224,3 +224,19 @@ impl Interpreter {
         }
     }
 }
+
+impl MethodKernel {
+    /// The kernel of the construction phase step `def` (`BUILD`/`TWEAK`) of
+    /// the class `owner`, run over the step's own compiled code `cc` (whose
+    /// attribute-site caches its frame warms): [`Self::compile`] plus
+    /// attribute stores (ADR-22710 D1/D2). `None` when an op is outside the
+    /// list or the kernel stores nothing.
+    // Cost: O(n), n = ops, once per construction plan.
+    pub(crate) fn compile_phase_step(
+        def: &crate::runtime::MethodDef,
+        cc: &CompiledCode,
+        owner: Symbol,
+    ) -> Option<Self> {
+        Self::compile_with(def, cc, cc, owner, true, (usize::MAX, &mut 0)).filter(|k| k.stores)
+    }
+}

@@ -121,6 +121,8 @@ pub(crate) struct SpecBody {
     /// The body's one exit returns `self` (a setter's `...; self`): the
     /// result is the receiver itself and needs no result sharing.
     pub(super) returns_self: bool,
+    /// No op makes a call or runs user code (`ops_are_leaf`).
+    pub(super) leaf: bool,
     /// The frame's argument gate (`lean_args_ok`) passed for arguments of the
     /// entry kinds, and every entry kind fixes that answer (see
     /// `SpecBody::kinds_fix_arg_gate`): later calls with the tuple skip it.
@@ -150,6 +152,25 @@ pub(crate) struct SpecCell {
 }
 
 impl SpecCell {
+    /// A leaf body has been compiled and is not disabled: a call site may
+    /// run it off its operands (`try_method_site_ic_kernel`).
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    pub(crate) fn leaf_ready(&self) -> bool {
+        self.get()
+            .flatten()
+            .is_some_and(|b| b.leaf && !b.disabled.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// The body may still be a ready leaf: compilation was not tried yet
+    /// (the method's feedback has not settled), or it gave a ready leaf. A
+    /// JIT site arm built before the feedback settles keeps such a plan.
+    // Cost: O(1).
+    #[cfg(feature = "jit")]
+    pub(crate) fn may_become_leaf(&self) -> bool {
+        super::vm_spec_tier::spec_tier_enabled() && (self.get().is_none() || self.leaf_ready())
+    }
+
     /// The compiled body, once compilation was tried: `Some(None)` when it
     /// was declined.
     // Cost: O(1).
@@ -166,6 +187,12 @@ impl SpecCell {
 }
 
 impl SpecBody {
+    /// Whether the body is a leaf (`ops_are_leaf`).
+    // Cost: O(1).
+    pub(super) fn is_leaf(&self) -> bool {
+        self.leaf
+    }
+
     /// Every entry kind decides the argument gate's answer by itself: a
     /// value of the kind is checked against a parameter's type by its kind
     /// (or, for an instance or type object, its class) alone, with no
@@ -402,8 +429,10 @@ impl SpecBody {
                 [.., SOp::SelfValue] => rets == 0,
                 _ => false,
             };
+        let leaf = ops_are_leaf(&ops);
         Some(SpecBody {
             returns_self,
+            leaf,
             ops: ops.into_boxed_slice(),
             entry_tuple: args
                 .iter()
@@ -442,4 +471,34 @@ impl SpecBody {
             .count() as u64
             + u64::from(self.stores)
     }
+}
+/// No op runs user code or makes a call: a pure leaf, which a call site may
+/// run off its operand stack without preparing a call
+/// (`try_method_site_ic_kernel`). Every op is listed, so an op that a later
+/// slice adds must decide here.
+// Cost: O(n), n = ops.
+fn ops_are_leaf(ops: &[SOp]) -> bool {
+    ops.iter().all(|op| match op {
+        SOp::Const(_)
+        | SOp::Nil
+        | SOp::Param(_)
+        | SOp::SelfValue
+        | SOp::Attr(_)
+        | SOp::Accessor(..)
+        | SOp::NoArrayShare
+        | SOp::AttrStore(_)
+        | SOp::LocalGet(_)
+        | SOp::LocalSet(_)
+        | SOp::Decont
+        | SOp::Arith(_)
+        | SOp::NumCmp(_)
+        | SOp::StrEq(_)
+        | SOp::Not
+        | SOp::Dup
+        | SOp::Pop
+        | SOp::JumpIfFalse(_)
+        | SOp::JumpIfTrue(_)
+        | SOp::Jump(_)
+        | SOp::Ret => true,
+    })
 }

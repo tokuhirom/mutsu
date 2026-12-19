@@ -55,6 +55,9 @@ impl Interpreter {
             plan,
             self.stack.get(self.stack.len().checked_sub(arity)?..)?,
         )?;
+        if picked.kernel.is_none() {
+            return self.try_method_site_ic_spec(code, ip, arity, arg_keys, picked);
+        }
         let (kernel, _) = Self::method_site_ic_kernel_of_any(arity, arg_keys, picked)?;
         if kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
             || !super::vm_method_kernel_run::kernels_on()
@@ -68,6 +71,55 @@ impl Interpreter {
         // accessor lane) and put back before anything else runs.
         let stack = std::mem::take(&mut self.stack);
         let value = self.method_site_ic_kernel_value(arity, arg_keys, picked, &stack[target_idx..]);
+        self.stack = stack;
+        let value = value?;
+        self.finish_method_site_ic_kernel(code, ip, target_idx, value);
+        Some(())
+    }
+
+    /// The kernel lane for a plan whose method has a compiled body of the
+    /// specializing tier instead of a kernel (ADR-22739 S2): run it on the
+    /// arguments where they lie, under the conditions the kernel lane asks.
+    /// Only a leaf body takes the lane (`SpecBody::is_leaf`): like a kernel,
+    /// it binds nothing, reads no argument source and runs no user code, so
+    /// the replay's call preparation has nothing to give it. The body itself
+    /// asks the replay's per-call gates (`try_planned_method_spec`). `None`:
+    /// the lane does not apply or the body bailed, and nothing changed.
+    // Cost: O(a + n), a = arguments, n = body ops.
+    fn try_method_site_ic_spec(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        arity: usize,
+        arg_keys: &[Symbol],
+        plan: &super::vm_method_call_plan::MethodCallPlan,
+    ) -> Option<()> {
+        let spec = plan.spec.get().flatten()?;
+        if !spec.is_leaf()
+            || spec.disabled.load(std::sync::atomic::Ordering::Relaxed)
+            || !plan.lean
+            || plan.private
+            || plan.container_params
+            || plan.named_slurpy
+            || arg_keys.len() != arity
+        {
+            return None;
+        }
+        let target_idx = self.stack.len().checked_sub(arity + 1)?;
+        let (target, args) = self.stack.get(target_idx..)?.split_first()?;
+        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
+        if !args
+            .iter()
+            .zip(arg_keys)
+            .all(|(arg, key)| direct_arg_keyed(arg, *key))
+            || super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
+        {
+            return None;
+        }
+        // Lent out for the attempt, as for a kernel.
+        let stack = std::mem::take(&mut self.stack);
+        let (target, args) = stack[target_idx..].split_first()?;
+        let value = self.try_planned_method_spec(plan, target, args, &mut None);
         self.stack = stack;
         let value = value?;
         self.finish_method_site_ic_kernel(code, ip, target_idx, value);

@@ -18,6 +18,19 @@ pub fn loop_pointy_clause(
     is_until: bool,
     label: Option<String>,
 ) -> Result<Stmt, ParseFailure> {
+    // `while COND -> $a, $b? { }`: the block is called with the condition
+    // value alone, and its own signature binds it.
+    if let Some(defs) = defs.as_ref().filter(|defs| defs.len() > 1) {
+        let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+        let body = call_pointy(defs.clone(), body, Expr::Var(tmp.clone()));
+        return Ok(expand_loop(
+            cond,
+            Some(super::lower::positional_param(&tmp)),
+            body,
+            is_until,
+            label,
+        ));
+    }
     Ok(expand_loop(
         cond,
         defs.and_then(|mut defs| defs.pop()),
@@ -25,6 +38,31 @@ pub fn loop_pointy_clause(
         is_until,
         label,
     ))
+}
+
+fn next_call_arg() -> usize {
+    static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `body` as a pointy block with `defs`, called with `arg`: a control block
+/// whose signature has more than the one parameter the statement binds.
+// Cost: O(1) (the parts are moved).
+pub(super) fn call_pointy(defs: Vec<ParamDef>, body: Vec<Stmt>, arg: Expr) -> Vec<Stmt> {
+    vec![Stmt::Expr(Expr::CallOn {
+        target: Box::new(Expr::AnonSubParams {
+            params: defs.iter().map(|p| p.name.clone()).collect(),
+            param_defs: defs,
+            return_type: None,
+            body,
+            is_rw: false,
+            is_raw: false,
+            custom_traits: Default::default(),
+            is_whatever_code: false,
+            declarator: crate::ast::RoutineDeclarator::PointyBlock,
+        }),
+        args: vec![arg],
+    })]
 }
 
 fn expand_loop(

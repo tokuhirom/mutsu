@@ -27,6 +27,10 @@ pub(super) enum KOp {
     /// local slot `idx` (`$!right.rank`); the last field indexes the
     /// kernel's accessor-slot memo. A pure read, as `ParamAccessor` is.
     AttrAccessor(u32, Symbol, u16),
+    /// `.elems` of the receiver's `@`/`%` attribute behind local slot `idx`
+    /// (`@!a.elems`, `%!h.elems`): the count of a reified Array or a Hash,
+    /// read in place (`Interpreter::kernel_attr_elems`).
+    AttrElems(u32),
     /// Pop the top value as the new value of the receiver's scalar attribute
     /// behind local slot `idx` (`$!rank = e`). Only a construction phase
     /// step's kernel has one (ADR-22710 D2): the store is buffered, and the
@@ -80,4 +84,12 @@ pub(super) enum KOp {
     /// Give the call back to the frame: the body goes on past what the
     /// kernel compiled (a guard kernel's end).
     Bail,
+}
+
+impl super::vm_method_kernel::MethodKernel {
+    /// The kernel reads the count of an `@`/`%` attribute (`KOp::AttrElems`).
+    // Cost: O(n), n = ops, once per plan.
+    pub(crate) fn reads_attr_aggregates(&self) -> bool {
+        self.ops.iter().any(|k| matches!(k, KOp::AttrElems(_)))
+    }
 }

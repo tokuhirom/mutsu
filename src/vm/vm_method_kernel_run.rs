@@ -182,6 +182,10 @@ impl Interpreter {
                     };
                     sp += 1;
                 }
+                KOp::AttrElems(idx) => {
+                    stack[sp] = self.kernel_attr_elems(body, idx as usize, receiver)?;
+                    sp += 1;
+                }
                 KOp::AttrStore(idx) => {
                     let buf = stores.as_deref_mut()?;
                     sp -= 1;
@@ -484,16 +488,4 @@ impl AccessorRead {
     }
 }
 
-/// Whether kernels may run at all (`vm_kernel::kernels_enabled`).
-// Cost: O(1).
-#[inline]
-pub(super) fn kernels_on() -> bool {
-    #[cfg(feature = "jit")]
-    {
-        super::vm_kernel::kernels_enabled()
-    }
-    #[cfg(not(feature = "jit"))]
-    {
-        false
-    }
-}
+pub(super) use super::vm_method_kernel_stack::kernels_on;
