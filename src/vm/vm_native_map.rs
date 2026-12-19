@@ -248,7 +248,13 @@ pub(crate) fn native_rw_map_block_shape(data: &SubData) -> Option<NativeRwMapSha
     // Classify the body: `None` => escapes/unprovable (fall back);
     // `Some(false)` => simple read-only; `Some(true)` => simple but mutates
     // the topic `$_` (`$_++`, `$_ = …`, `$_ .= …`, bare `s///`/`tr///`).
-    let mutates_topic = classify_body(&data.body)?;
+    // The body walk is a function of the code, memoized on it.
+    let mutates_topic = match data.compiled_code.as_deref() {
+        Some(cc) => *cc
+            .native_rw_map_body
+            .get_or_init(|| classify_body(&data.body)),
+        None => classify_body(&data.body),
+    }?;
     // Each call consumes `arity` consecutive items. A 0-param block uses the
     // implicit `$_` (arity 1); a multi-arity block (`-> $a, $b { }`) would
     // chunk the source, which leaves no single element to write back to.

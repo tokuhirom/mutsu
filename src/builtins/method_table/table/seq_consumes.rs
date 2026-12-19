@@ -71,12 +71,24 @@ pub(crate) fn seq_resolved_owner(method: &str) -> Option<&'static str> {
 }
 
 /// The flags the rows a `Seq` resolves `method` to agree on (the tests pin
-/// that they agree on each of [`SEQ_FLAGS`]).
-// Cost: O(log N), N = distinct row names, then a memo read.
+/// that they agree on each of [`SEQ_FLAGS`]). Every consuming method call on
+/// a `Seq` asks up to three of these, so the answer is one hash probe into
+/// the names that carry a flag rather than a binary search of every name.
+// Cost: O(|method|) to hash the name.
 fn seq_flags(method: &str) -> RowFlags {
-    NAMES
-        .binary_search(method)
-        .map_or(RowFlags::NONE, |name| resolved_flags()[name])
+    static FLAGGED: std::sync::OnceLock<rustc_hash::FxHashMap<&'static str, RowFlags>> =
+        std::sync::OnceLock::new();
+    FLAGGED
+        .get_or_init(|| {
+            NAMES
+                .iter()
+                .zip(resolved_flags().iter().copied())
+                .filter(|&(_, flags)| flags != RowFlags::NONE)
+                .collect()
+        })
+        .get(method)
+        .copied()
+        .unwrap_or(RowFlags::NONE)
 }
 
 /// Per entry of [`NAMES`], the union of the [`SEQ_FLAGS`] bits on the rows a
