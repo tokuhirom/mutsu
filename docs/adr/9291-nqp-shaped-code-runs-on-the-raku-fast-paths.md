@@ -437,7 +437,7 @@ N4 (D4 for `istype` and hash ops outside loops) follows K4. The close condition 
   because the typing pass only looks for these ops when the region holds an `NqpAttrC`,
   `NqpCreateC` or nqp hash op.
 
-## Amendment 2 (Proposed, 2026-12-19): a hash read after a write in the same iteration reads the buffer
+## Amendment 2 (Accepted, 2026-12-19, tokuhirom): a hash read after a write in the same iteration reads the buffer
 
 ### A2.1 Context
 
