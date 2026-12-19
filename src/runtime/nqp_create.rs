@@ -284,6 +284,7 @@ impl Interpreter {
     /// `CREATE` (a plain instance, no `.new` and no special storage): what a
     /// loop kernel may scalar-replace (ADR-9291 K3).
     // Cost: O(1), one memo probe.
+    #[cfg(feature = "jit")]
     pub(crate) fn nqp_creates_plain_instance(&mut self, sym: Symbol) -> bool {
         self.create_kind_memo(sym) == CreateKind::Create
     }

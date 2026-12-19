@@ -207,11 +207,10 @@ impl Walk<'_> {
     pub(super) fn nqp_write_step(&mut self, i: usize, stack: &mut Vec<K>) -> Option<Option<usize>> {
         let objs = self.objs;
         // A bind or read on an `nqp::create` object is a lane's (ADR-9291 K3).
-        if !objs.nqp_virts.is_empty() {
-            match self.nqp_virt_step(i, stack)? {
-                Some(next) => return Some(Some(next)),
-                None => {}
-            }
+        if !objs.nqp_virts.is_empty()
+            && let Some(next) = self.nqp_virt_step(i, stack)?
+        {
+            return Some(Some(next));
         }
         if objs.writes.is_empty() {
             return Some(None);
@@ -285,11 +284,10 @@ impl super::vm_loop_kernel_emit::Em<'_, '_> {
         i: usize,
         stack: &mut Vec<(ClValue, K)>,
     ) -> Option<Option<usize>> {
-        if !self.objs.nqp_virts.is_empty() {
-            match self.nqp_virt_emit(i, stack)? {
-                Some(next) => return Some(Some(next)),
-                None => {}
-            }
+        if !self.objs.nqp_virts.is_empty()
+            && let Some(next) = self.nqp_virt_emit(i, stack)?
+        {
+            return Some(Some(next));
         }
         if self.objs.writes.is_empty() {
             return Some(None);
