@@ -83,8 +83,38 @@ The call op reads these flags instead of asking per call. The cache moves from a
 map to a per-call-site slot in the program (the program is shared and immutable, so the slot
 is a small lock-free cell keyed by (package, generation), falling back to the map on a miss).
 
+**Invalidation.** A plan is valid for one (call site, dispatch package) under the epochs it was
+computed with, and is recomputed when any of them moved:
+
+- `TOKEN_DEFS_GEN`, which every write to the token tables already bumps: a rule redefined, a
+  mixin or role composition that registers rules (its resolution may now land elsewhere), an
+  `augment`, an `EVAL` or module load that declares rules. The call-target cache uses this key
+  today; the plan adds nothing new for these cases.
+- The qq-thunk and token-capture tables. They are written outside the token-definition path,
+  so each gets an epoch of its own, bumped on every write. A plan records both.
+- The dynvar declarations are a property of the parse (the grammar whose `.parse` is running
+  installs its table, `establish_grammar_dynamic_vars`), not of the callee alone. Installing a
+  table bumps a dynvar epoch, and a plan computed under another table is stale. A nested
+  `.parse` of another grammar therefore recomputes plans, and restoring the outer table bumps
+  the epoch again.
+- Parameters: whether the callee declares any is a property of its definition (covered by
+  `TOKEN_DEFS_GEN`). Whether a call passes arguments is a property of the call op, fixed in the
+  program. A call whose arguments are not the plan's shape (count, named) takes today's path.
+
+A plan never caches a value read at run time (an argument, a dynamic variable's value, a
+lexical regex): `<&r>` and other lexical calls stay uncached, as today.
+
+**Switch and cross-check.** `MUTSU_RX_CALL_PLAN=off` makes every call take today's path (the
+map lookup and the four questions). In debug builds every plan hit also computes the answers
+the current way and `debug_assert`s that they agree, in the shape of ADR-22704 D4; CI's debug
+`t/regex`, `t/grammar` and `roast/S05-*` runs exercise it.
+
 Exit target: rule-call helpers and the call path in `rx_run_in` at most half of today's per
 call (~930 Ir → ≤ 500 Ir); Armenian proxy -10% or better.
+
+**Stop rule.** If R1 measures less than -5% on the Armenian proxy, or above 650 Ir per rule
+call, R1 lands what it has as its own PR, R2 does not start, and the ADR is amended with the
+numbers before anything else is built.
 
 ### D2. Stage R2: straight-line regions compile to native matcher stubs
 
@@ -104,6 +134,12 @@ stub is the same "no match" the ops would have produced.
 
 Exit target: Armenian proxy a further -8% or better, and no regression on
 `bench-grammar-parse-big` or the regex rows of `benchmarks/`.
+
+**Stop rule.** If the first lowering (atoms, possessive atom runs and anchors) measures less
+than -4% on the Armenian proxy, or regresses `bench-grammar-parse-big` or any regex row of
+`benchmarks/` by more than 1% (Cranelift compile time on short runs counts), R2 stops there:
+the stub code is removed again rather than kept behind its switch, and the ADR records the
+measurement.
 
 ### D3. Stage R3 (decided later): whole programs
 
@@ -132,6 +168,8 @@ run, and the values it reads (characters, positions) have one type. So:
 
 - `MUTSU_VM_STATS` gains rx lines: rule calls, ops per call by kind, regions compiled, stub
   entries, stub fails.
+- `MUTSU_RX_CALL_PLAN=off` (R1) and `MUTSU_RX_NATIVE=off` (R2) each restore today's path, and
+  are part of the compile-inputs environment fingerprint like the other tier switches.
 - `MUTSU_RX_NATIVE=off` runs every program in the rx loop. CI runs `t/regex`, `t/grammar` and
   the whitelisted `roast/S05-*` both ways while R2 is new.
 - `tests/regex_engine_corpus.rs` (ADR-0135 D6's successor) runs each corpus program with stubs
