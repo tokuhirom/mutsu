@@ -26,6 +26,7 @@ mod proto_decl;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
+pub mod leaf_closure;
 pub mod spec_profile;
 mod state_slot_flags;
 use crate::value::HostValueExt;
@@ -9449,6 +9450,9 @@ pub struct JitCodeState {
     pub loop_kernels: kernel_slot::LoopKernelTable,
     /// The chunk's type feedback for the specializing tier (ADR-22739 D2).
     pub spec: spec_profile::SpecProfile,
+    /// The chunk's frameless form when it is a small pure closure
+    /// (ADR-22739 S4).
+    pub leaf: leaf_closure::LeafSlot,
 }
 
 /// The per-chunk range table: `(start, end)` keys to shared range states.

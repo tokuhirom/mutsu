@@ -191,8 +191,9 @@ impl Interpreter {
             .then(|| self.push_spec_routine((plan, method_sym), target));
         let end = self.run_spec_body(&run, &mut stores);
         let end = match end {
-            RunEnd::Value(v)
-                if !spec.has_calls && !self.commit_spec_stores(body_code, target, &mut stores) =>
+            // A body whose calls all ran frameless (pure leaf closures)
+            // still holds its stores; past a real call none are left.
+            RunEnd::Value(v) if !self.commit_spec_stores(body_code, target, &mut stores) =>
             {
                 drop(v);
                 RunEnd::Bail
