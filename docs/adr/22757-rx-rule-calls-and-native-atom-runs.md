@@ -1,7 +1,7 @@
 # ADR-22757: Cheaper rx rule calls first, then native code for straight-line rx regions
 
 - **Status**: Accepted (tokuhirom, 2026-12-19); R1 landed (-10.9% with the early proto
-  fail, see §6); R2 not started yet
+  fail, see §6); R2 not started: its upper bound is below its stop rule (§6.2)
 - Date: 2026-12-19
 - Issue: [#22757](https://github.com/tokuhirom/mutsu/issues/22757), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's Armenian benchmark)
@@ -248,7 +248,15 @@ ranking.
 | call plans (above) | 2.704G | |
 | + early proto fail | 2.504G | -7.4% |
 
-R1 as a whole is -10.9% against 2.809G, which meets its -10% target. Whether R2 starts is left
-to the next decision on the Armenian work: the per-call protocol is still ~800 Ir for the
-calls that do enter a frame.
+R1 as a whole is -10.9% against 2.809G, which meets its -10% target.
+
+### 6.2 R2 is not started (2026-12-19)
+
+After R1 the profile (2.504G) leaves R2 little to replace. The work a straight-line stub would
+take over is atom tests and their dispatch: about 70k `Atom` ops, `rx_consume_atom` 83k calls
+for 21M Ir and `rx_atom_run_plain` 10k calls for 7M. Removing all of it is about -1.5%, below
+D2's -4% stop rule before any Cranelift compile time is paid. R2 is not started; the ~1,500-2,000
+lines it needs are not worth that bound. The rx-side cost left is the LTM NFA runs (proto
+ranking with candidates and `|` ordering, about 13%) and the code blocks the rules run (actions,
+ADR-22739's scope).
 
