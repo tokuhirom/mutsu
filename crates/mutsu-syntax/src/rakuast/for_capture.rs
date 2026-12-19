@@ -5,10 +5,11 @@
 //! The loop binder (`Stmt::For`'s `param` / `params_def`) knows positional
 //! parameters only. A lone `|c` takes one element per iteration (its arity is
 //! 0, and a loop takes at least one), all of which the capture holds:
-//! `\(elem)`. After positionals the capture holds nothing the chunk did not
-//! hand them: `\()` (rakudo: `for 1, 2 -> $a, |c { say c }` prints `\()`).
-//! So the capture becomes a declaration at the top of the body, and the loop
-//! keeps only the positional parameters.
+//! `\(elem)`; the capture becomes a declaration at the top of the body.
+//! With positionals before it the signature's count is Inf, so rakudo hands
+//! the block one element per iteration and binds the whole signature to it
+//! (`-> $a, $b, |c` dies "Too few positionals"): the body becomes a call of
+//! the pointy block with the original signature on that element.
 
 use crate::ast::{Expr, ParamDef, Stmt};
 
@@ -27,7 +28,7 @@ fn is_capture(def: &ParamDef) -> bool {
 pub fn desugar(stmt: &Stmt) -> Option<Stmt> {
     let Stmt::For {
         param_def,
-        params,
+        params: _,
         params_def,
         body,
         ..
@@ -49,42 +50,37 @@ pub fn desugar(stmt: &Stmt) -> Option<Stmt> {
     };
     if let Some(def) = param_def.as_ref().as_ref().filter(|def| is_capture(def)) {
         // `-> |c`: the element binds a hidden parameter, the capture holds it.
-        let mut elem = super::lower::positional_param(CAPTURE_ELEM);
-        elem.block_param = true;
-        elem.sigilless = true;
         *out_param = Some(CAPTURE_ELEM.to_string());
-        **out_param_def = Some(elem);
+        **out_param_def = Some(hidden_elem());
         let capture = Expr::CaptureLiteral(vec![Expr::BareWord(CAPTURE_ELEM.to_string())], true);
         *out_body = prepend_capture(&def.name, capture, body);
         return Some(out);
     }
-    let position = params_def.iter().position(is_capture)?;
-    let def = &params_def[position];
-    // `-> $a, |c`: the positionals take the chunk, the capture nothing.
-    let mut kept_names = params.clone();
-    let mut kept_defs = params_def.clone();
-    kept_defs.remove(position);
-    if position < kept_names.len() {
-        kept_names.remove(position);
+    if !params_def.iter().any(is_capture) {
+        return None;
     }
-    let capture = Expr::CaptureLiteral(Vec::new(), true);
-    let new_body = prepend_capture(&def.name, capture, body);
-    match kept_defs.len() {
-        // A lone positional keeps the single-parameter shape the parser
-        // gives `-> $a`.
-        1 => {
-            *out_param = kept_names.pop();
-            **out_param_def = kept_defs.pop();
-            out_params.clear();
-            out_params_def.clear();
-        }
-        _ => {
-            *out_params = kept_names;
-            *out_params_def = kept_defs;
-        }
-    }
-    *out_body = new_body;
+    // `-> $a, |c`: the signature's count is Inf, so each iteration hands the
+    // block one element and the whole signature binds against it (rakudo:
+    // `for 1..4 -> $a, $b, |c {}` dies "Too few positionals", #22784).
+    *out_param = Some(CAPTURE_ELEM.to_string());
+    **out_param_def = Some(hidden_elem());
+    out_params.clear();
+    out_params_def.clear();
+    *out_body = super::loop_bind::call_pointy(
+        params_def.clone(),
+        body.clone(),
+        Expr::BareWord(CAPTURE_ELEM.to_string()),
+    );
     Some(out)
+}
+
+/// The hidden sigilless parameter an iteration's element binds to.
+// Cost: O(1).
+fn hidden_elem() -> ParamDef {
+    let mut elem = super::lower::positional_param(CAPTURE_ELEM);
+    elem.block_param = true;
+    elem.sigilless = true;
+    elem
 }
 
 /// `body` after a sigilless declaration of `name` bound to `capture`.
