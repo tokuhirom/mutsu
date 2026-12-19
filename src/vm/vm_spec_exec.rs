@@ -241,7 +241,8 @@ impl Interpreter {
                 // `.elems` of a built-in Hash, or of an Array with no lazy
                 // tail.
                 if name == crate::sym!("elems")
-                    && let Some(n) = builtin_elems(target)
+                    && !crate::runtime::find_method_intercept::any_user_find_method()
+                    && let Some(n) = self.builtin_aggregate_len(target, name)
                 {
                     stack.set_top(Value::int(n))?;
                     return Some(Step::Next);
@@ -336,10 +337,9 @@ impl Interpreter {
                 }
                 let v = stack.peek(0)?;
                 // A built-in Hash or Array is true when it holds anything.
-                let t = if matches!(v.view(), ValueView::Hash(_)) || v.as_array().is_some() {
-                    v.truthy()
-                } else {
-                    self.spec_truthy(v)?
+                let t = match self.builtin_aggregate_len(v, crate::sym!("Bool")) {
+                    Some(n) => n > 0,
+                    None => self.spec_truthy(v)?,
                 };
                 stack.set_top(Value::truth(t))?;
             }
@@ -447,17 +447,4 @@ impl Interpreter {
         }
         Some(Step::Next)
     }
-}
-
-/// The element count of a built-in Hash, or of an Array with no lazy tail.
-// Cost: O(1).
-fn builtin_elems(v: &Value) -> Option<i64> {
-    if let ValueView::Hash(items) = v.view() {
-        return i64::try_from(items.len()).ok();
-    }
-    let (items, _) = v.as_array()?;
-    if items.is_lazy() {
-        return None;
-    }
-    i64::try_from(items.len()).ok()
 }

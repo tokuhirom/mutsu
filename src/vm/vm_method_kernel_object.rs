@@ -125,22 +125,32 @@ impl Interpreter {
             }
             map.slot_vivify(slot).cloned()
         })?;
+        Some(KV::I(self.builtin_aggregate_len(&value, crate::sym!("elems"))?))
+    }
+
+    /// The length of a reified, unshaped Array or of a Hash, neither with a
+    /// role composed in, when the built-in `method` (`elems`, `Bool`) answers
+    /// for it: `None` for anything else, a wrapped built-in, or a user
+    /// override of `method` (`native_lever_a_user_override_sym`). The caller
+    /// checks `any_user_find_method` first.
+    // Cost: O(1): the value's tag and the override probes.
+    pub(super) fn builtin_aggregate_len(&mut self, value: &Value, method: Symbol) -> Option<i64> {
         let len = match value.view() {
             ValueView::Array(node, kind)
                 if !kind.is_lazy()
                     && !node.composition.is_composed()
-                    && !crate::value::shaped_array::is_shaped_array(&value) =>
+                    && !crate::value::shaped_array::is_shaped_array(value) =>
             {
                 node.len()
             }
             ValueView::Hash(node) if !node.composition.is_composed() => node.len(),
             _ => return None,
         };
-        if self.types.wrap_chains_may_reach(&value)
-            || self.native_lever_a_user_override_sym(&value, crate::sym!("elems"))
+        if self.types.wrap_chains_may_reach(value)
+            || self.native_lever_a_user_override_sym(value, method)
         {
             return None;
         }
-        Some(KV::I(i64::try_from(len).ok()?))
+        i64::try_from(len).ok()
     }
 }
