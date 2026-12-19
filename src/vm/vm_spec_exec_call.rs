@@ -28,7 +28,13 @@ impl Interpreter {
             },
         };
         let key = (run.body as *const CompiledCode as usize, u32::from(at));
-        let args = stack.top(n)?;
+        // The Pairs of the site's out-of-band named arguments, as the frame
+        // builds them before anything reads the arguments.
+        let named = Self::spec_named_args(run.body, at, stack.top(n)?)?;
+        let args = match &named {
+            Some(built) => built.as_slice(),
+            None => stack.top(n)?,
+        };
         let site_plan = match self.method_site_ic_entry(key, class_name, method) {
             Some((super::vm_method_site_ic::MethodSiteIcAction::Plan { arg_keys, plan }, wg))
                 if self.types.method_site_ic_plan_current(method, wg)
@@ -59,7 +65,13 @@ impl Interpreter {
             return None;
         }
         *effected = true;
-        let args = stack.pop_n(n)?;
+        let args = match named {
+            Some(built) => {
+                stack.truncate(stack.len.checked_sub(n)?);
+                built
+            }
+            None => stack.pop_n(n)?,
+        };
         let target = stack.pop()?;
         self.sync_source_line(run.body, usize::from(at));
         self.caches.ctor_lane_candidate = None;
@@ -127,5 +139,41 @@ impl Interpreter {
             }
             Some(map.slot_vivify(slot)?.deref_container())
         })
+    }
+
+    /// The arguments of the call at body op `at` with its out-of-band named
+    /// values (`named_spec_idx`) turned into the Pairs `materialize_named_args`
+    /// builds; `Some(None)` for a site with none. `None` when a value takes a
+    /// `WrapVarRef` there (only a frame has the variable).
+    // Cost: O(a), a = arguments, for a site with named arguments; O(1) else.
+    fn spec_named_args(body: &CompiledCode, at: u16, args: &[Value]) -> Option<Option<Vec<Value>>> {
+        let Some(OpCode::CallMethodMut {
+            named_spec_idx: Some(spec_idx),
+            ..
+        }) = body.ops.get(usize::from(at))
+        else {
+            return Some(None);
+        };
+        let spec = body.named_arg_specs.get(*spec_idx as usize)?;
+        let mut built = args.to_vec();
+        for e in &spec.entries {
+            if e.wrap.is_some() {
+                return None;
+            }
+            let slot = built.get_mut(e.pos as usize)?;
+            let val = std::mem::replace(slot, Value::NIL);
+            let val = if e.readonly {
+                Value::container_ref(crate::gc::Gc::new(
+                    crate::value::ContainerCell::new_readonly_binding(
+                        val.deref_container(),
+                        crate::ast::ReadonlyKind::Alias,
+                    ),
+                ))
+            } else {
+                val
+            };
+            *slot = Value::pair_str_key(body.constants.get(e.key_idx as usize)?, val);
+        }
+        Some(Some(built))
     }
 }

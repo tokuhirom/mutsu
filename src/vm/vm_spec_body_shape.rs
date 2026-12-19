@@ -21,6 +21,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
     match s {
         SOp::Const(_)
         | SOp::Nil
+        | SOp::Bool(_)
         | SOp::Param(_)
         | SOp::SelfValue
         | SOp::Attr(_)
@@ -175,6 +176,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
     ops.iter().all(|op| match op {
         SOp::Const(_)
         | SOp::Nil
+        | SOp::Bool(_)
         | SOp::Param(_)
         | SOp::SelfValue
         | SOp::Attr(_)

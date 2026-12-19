@@ -206,6 +206,7 @@ impl Interpreter {
         match op {
             SOp::Const(idx) => stack.push(body.constants.get(idx as usize)?.clone())?,
             SOp::Nil => stack.push(Value::NIL)?,
+            SOp::Bool(b) => stack.push(Value::truth(b))?,
             SOp::Param(i) => {
                 let arg = run.args.get(usize::from(i))?;
                 // A Match (an action's `$/`) binds as itself.

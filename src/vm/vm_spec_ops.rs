@@ -142,6 +142,8 @@ pub(super) enum SOp {
     Const(u32),
     /// Push `Nil`.
     Nil,
+    /// Push `True` / `False`.
+    Bool(bool),
     /// Push the positional argument at this index (the invocant not counted).
     Param(u16),
     /// Push the receiver.

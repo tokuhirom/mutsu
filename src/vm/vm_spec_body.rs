@@ -202,6 +202,8 @@ impl SpecBody {
                     SOp::Const(*idx)
                 }
                 OpCode::LoadNil => SOp::Nil,
+                OpCode::LoadTrue => SOp::Bool(true),
+                OpCode::LoadFalse => SOp::Bool(false),
                 OpCode::GetLocal(idx) if declared.contains(idx) => {
                     SOp::LocalGet(local_index(&declared, *idx)?)
                 }
@@ -288,7 +290,6 @@ impl SpecBody {
                     target_slot,
                     modifier_idx,
                     quoted: false,
-                    named_spec_idx: None,
                     ..
                 } if (*arity > 0 || modifier_idx.is_some())
                     && target_slot.is_none_or(|t| body.local_attr_key(t as usize).is_none()) =>
