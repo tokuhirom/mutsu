@@ -447,6 +447,18 @@ pub(super) fn carried_slots(
                 k = call.call_ip as usize + 1 - start;
                 continue;
             }
+            // A constant-key `nqp::bindkey` / `existskey` / `atkey` (ADR-9291
+            // K4): resolved at entry against the carried hash; its receiver
+            // `GetLocal` is an ordinary read here.
+            if super::vm_loop_kernel_nqp_hash::nqp_hash_op(code, i).is_some() {
+                obj_sites.push(i as u32);
+                continue;
+            }
+            // `nqp::add_i` / `sub_i` / `mul_i` over a hash read: typed only
+            // in a region that has hash ops (`nqp_hash_step`).
+            if super::vm_loop_kernel_nqp_hash::nqp_int_op(code, i).is_some() {
+                continue;
+            }
             // `nqp::bindattr_i` / `_n` (ADR-9291 K2): resolved at entry; its
             // receiver `GetLocal` is an ordinary read here.
             if super::vm_loop_kernel_nqp_write::nqp_bind_site_conv(code, i).is_some() {

@@ -116,6 +116,8 @@ pub struct TrirCompiler<'a> {
     pub(super) closure_templates: Option<(&'a crate::opcode::CompiledCode, &'a WhateverSites)>,
     /// The closure templates this body builds, indexed by `MakeClosure`.
     pub(super) closures: Vec<crate::trir_ir::TrClosure>,
+    /// The `nqp::` loops the compile is inside (`kernel_hash_loop`).
+    pub(super) nqp_loop_depth: u32,
 }
 
 /// What the enclosing compile hands a routine's TRIR compile: the routines
@@ -255,6 +257,7 @@ impl<'a> TrirCompiler<'a> {
             inline_outer_fixups: Vec::new(),
             closure_templates,
             closures: Vec::new(),
+            nqp_loop_depth: 0,
         };
         c.readonly_return_user_typed =
             crate::compiler::readonly_return_params::readonly_return_param_user_types(
@@ -645,6 +648,7 @@ mod index_scan;
 mod inline;
 mod inline_call;
 mod inline_remap;
+mod kernel_hash_loop;
 mod method;
 mod nqp;
 mod nqp_local_str;

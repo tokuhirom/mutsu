@@ -43,6 +43,8 @@ pub(super) fn clty(k: K) -> types::Type {
         | K::StrAttr(_)
         | K::VirtRef(_)
         | K::ObjRef(_)
+        | K::HashRef(_)
+        | K::HashKey
         | K::VTemp(_) => types::I64,
     }
 }
@@ -92,6 +94,10 @@ pub(super) struct Em<'f, 'c> {
     /// Each `ObjPrograms::writes` entry's buffered value word and flag
     /// (ADR-9291 K2).
     pub(super) nqp_writes: Vec<(Variable, Variable)>,
+    /// The region's constant-key hash ops as typed (ADR-9291 K4).
+    pub(super) t_hash: super::vm_loop_kernel_nqp_hash_emit::HashTyped,
+    /// Each hash `bindkey`'s buffered key id, value word and flag.
+    pub(super) nqp_hash_bufs: Vec<(Variable, Variable, Variable)>,
 }
 
 impl Em<'_, '_> {
@@ -295,6 +301,10 @@ impl Em<'_, '_> {
                 continue;
             }
             if let Some(next) = self.call_emit(i, &mut stack)? {
+                i = next;
+                continue;
+            }
+            if let Some(next) = self.nqp_hash_emit(i, &mut stack)? {
                 i = next;
                 continue;
             }

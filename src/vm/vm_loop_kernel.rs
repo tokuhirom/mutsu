@@ -175,6 +175,14 @@ impl Interpreter {
                     }
                     ((slot, SlotKind::Str), (0, 0))
                 }
+                // An `nqp::hash()` storage only constant-key nqp hash ops may
+                // use (ADR-9291 K4): the kernel holds no word for it.
+                ValueView::Hash(_)
+                    if !obj_sites.is_empty()
+                        && super::vm_loop_kernel_nqp_hash::kernel_nqp_hash_ok(&v) =>
+                {
+                    ((slot, SlotKind::Obj), (0, 0))
+                }
                 // A plain instance only an inlined call may read (ADR-22416
                 // D1): the kernel holds no word for it.
                 ValueView::Instance { .. }

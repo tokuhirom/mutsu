@@ -122,6 +122,7 @@ impl Interpreter {
         let inlines = self.loop_obj_inlines(code, sites, carried, &virts)?;
         let calls = self.loop_obj_calls(code, sites, &virts, spec_epoch)?;
         let writes = self.nqp_attr_writes(code, sites, carried, &virts)?;
+        let hash_slots = self.loop_nqp_hashes(code, sites, carried)?;
         let guard = ObjGuard {
             method_generation: self.types.registry().method_generation,
             write_generation: self.types.registry_write_generation(),
@@ -133,6 +134,7 @@ impl Interpreter {
             calls: calls.into(),
             writes: writes.into(),
             nqp_virts: nqp_virts.into(),
+            hash_slots: hash_slots.into(),
         };
         Some((objs, guard, memos))
     }

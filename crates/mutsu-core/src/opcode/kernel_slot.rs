@@ -207,6 +207,10 @@ pub struct ObjPrograms {
     /// The `$x := nqp::create(C)` objects the region scalar-replaces
     /// (ADR-9291 K3); each also has its lanes in `virts`.
     pub nqp_virts: Box<[NqpVirt]>,
+    /// The carried locals holding an `nqp::hash()` storage that the region's
+    /// constant-key `bindkey` / `existskey` / `atkey` act on (ADR-9291 K4,
+    /// Amendment 2), in slot order.
+    pub hash_slots: Box<[u32]>,
 }
 
 /// `$x := nqp::create(C)` at `mark_ip` (its `MarkScalarBindContext`;
@@ -244,6 +248,7 @@ impl ObjPrograms {
             && self.calls.is_empty()
             && self.writes.is_empty()
             && self.nqp_virts.is_empty()
+            && self.hash_slots.is_empty()
     }
 
     /// The `nqp::create` object scalar-replacing local `slot`, if any.

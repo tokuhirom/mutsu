@@ -102,6 +102,7 @@ impl Interpreter {
                 || super::vm_loop_kernel_nqp_attr::nqp_obj_site(code, ip).is_some()
                 || super::vm_loop_kernel_nqp_write::nqp_bind_site_conv(code, ip).is_some()
                 || super::vm_loop_kernel_nqp_virt::nqp_create_site(code, ip).is_some()
+                || super::vm_loop_kernel_nqp_hash::nqp_hash_op(code, ip).is_some()
             {
                 continue;
             }
