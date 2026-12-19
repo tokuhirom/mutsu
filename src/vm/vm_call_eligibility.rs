@@ -399,6 +399,28 @@ pub(super) fn fast_return_spec_ok(cf: &CompiledFunction) -> bool {
 /// that shape (`NamedParamBind::rename`); anything else in a
 /// sub-signature needs the general binder.
 // Cost: O(d), d = parameters in the rename chain.
+/// Whether the light named-call plan binds `pd`'s (= `cf.param_defs[i]`'s)
+/// default itself beyond `NamedFast`'s constants: a plain rename's constant
+/// (`:tol(:$t) = 1e-15`), or a default its prologue runs in the callee frame
+/// (`:$t = 2 * $eps`), whose compiled chunk the call needs.
+// Cost: O(1).
+fn light_named_default_planned(cf: &CompiledFunction, i: usize, pd: &crate::ast::ParamDef) -> bool {
+    use crate::param_code::ParamCode;
+    let Some(crate::opcode::LightParamBind::Named(npb)) = cf
+        .named_call_plan
+        .as_deref()
+        .and_then(|plan| plan.params.get(i))
+    else {
+        return false;
+    };
+    (npb.rename && npb.fill.is_some())
+        || (npb.deferred
+            && pd
+                .code
+                .chunks()
+                .is_some_and(|chunks| chunks.default_chunk.is_some()))
+}
+
 fn is_plain_scalar_rename(pd: &crate::ast::ParamDef) -> bool {
     fn plain(p: &crate::ast::ParamDef) -> bool {
         p.type_constraint.is_none()
@@ -482,7 +504,10 @@ pub(super) fn is_light_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bo
         // the light named bind (keyed by the parameter's own name) cannot
         // reach; the general binder does.
         && !cf.param_defs.iter().any(|pd| pd.declares_self_lexical())
-        && cf.param_defs.iter().all(|pd| {
+        && cf.param_defs.iter().enumerate().all(|(i, pd)| {
+            // A named default the light plan binds itself: a rename's
+            // constant, or one its prologue evaluates in the callee frame.
+            let planned_default = light_named_default_planned(cf, i, pd);
             // A named parameter may carry a fast type and a constant
             // default: `NamedFast` is the plan the method fast path uses
             // for exactly that shape, and the light bind below applies it.
@@ -500,7 +525,8 @@ pub(super) fn is_light_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bo
                     // binds that slot's value, checked like a passed one.
                     || (named_fast.is_some()
                         && crate::ast::default_reads_earlier_positional(&cf.param_defs, pd)
-                            .is_some()))
+                            .is_some())
+                    || planned_default)
                 && pd.code_signature.is_none()
                 && !pd.sigilless
                 && !pd.is_invocant
@@ -538,7 +564,9 @@ pub(super) fn is_light_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bo
                 // the named plan binds its scalar leaves to the value
                 // (`NamedParamBind::rename`).
                 (pd.type_constraint.is_none() || named_fast.is_some())
-                    && (pd.sub_signature.is_none() || is_plain_scalar_rename(pd))
+                    && (pd.sub_signature.is_none()
+                        || is_plain_scalar_rename(pd)
+                        || planned_default)
                     && !pd.name.starts_with(['@', '%', '&', '*'])
             } else {
                 // Positional params in a mixed signature: the
