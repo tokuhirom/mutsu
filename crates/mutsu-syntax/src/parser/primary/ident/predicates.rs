@@ -361,6 +361,10 @@ pub fn is_listop(name: &str) -> bool {
             | "words"
             | "val"
             | "prompt"
+            // `keys -> { }`: a pointy block argument (rakudo: `(0)`).
+            | "keys"
+            | "values"
+            | "pairs"
             | "repl"
             | "slurp"
             | "spurt"

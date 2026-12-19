@@ -978,8 +978,8 @@ fn lower_for_loop(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFa
                     (None, None, Vec::new(), Vec::new())
                 }
                 // A lone slurpy (`-> *@a`, `-> *%h`) is kept in `params`, as the
-                // parser does.
-                1 if !defs[0].slurpy && !defs[0].double_slurpy => {
+                // parser does; a lone capture (`-> |c`) is the one parameter.
+                1 if (!defs[0].slurpy && !defs[0].double_slurpy) || defs[0].sigilless => {
                     (names.into_iter().next(), defs.pop(), Vec::new(), Vec::new())
                 }
                 _ => (None, None, names, defs),

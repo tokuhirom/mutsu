@@ -210,7 +210,13 @@ pub fn sequence_only_expr(input: &str) -> PResult<'_, Expr> {
             if contains_whatever(&left) && !crate::parser::expr::is_whatever_operand(&left) {
                 left = Expr::curry(left);
             }
+            // `* S... 2`: under the `S` metaoperator a bare `*` primes the
+            // whole sequence, as for any other metaoperator.
+            let curry_whole = r.starts_with('S') && super::super::whatever::is_whatever(&left);
             left = sequence_operator_node(op_str, op, left, right);
+            if curry_whole {
+                left = Expr::curry(left);
+            }
             current_assoc_key = Some(op_str.to_string());
             rest = r2;
             continue;
@@ -263,7 +269,13 @@ pub fn sequence_expr(input: &str) -> PResult<'_, Expr> {
                 right = Expr::curry(right);
             }
             maybe_wrap_lhs(&mut left);
+            // `* S... 2`: under the `S` metaoperator a bare `*` primes the
+            // whole sequence, as for any other metaoperator.
+            let curry_whole = r.starts_with('S') && super::super::whatever::is_whatever(&left);
             left = sequence_operator_node(op_str, op, left, right);
+            if curry_whole {
+                left = Expr::curry(left);
+            }
             current_assoc_key = Some(op_str.to_string());
             rest = r2;
             continue;

@@ -386,7 +386,8 @@ fn parse_multiplicative_op_plain(r: &str) -> Option<(MultiplicativeOp, usize)> {
         Some((MultiplicativeOp::Div, 1))
     } else if r.starts_with('%') && !r.starts_with("%%") && !could_start_var_name(&r[1..]) {
         Some((MultiplicativeOp::Mod, 1))
-    } else if r.starts_with("%%") {
+    } else if r.starts_with("%%") && (!r.starts_with("%%=") || r.starts_with("%%==")) {
+        // `%%=` is the assignment metaoperator; the lvalue reaches it.
         Some((MultiplicativeOp::DivisibleBy, 2))
     } else if word_infix_at(r, "div") {
         Some((MultiplicativeOp::IntDiv, 3))
@@ -891,9 +892,41 @@ pub(super) fn parse_negated_logical_op(input: &str) -> Option<(LogicalOp, usize)
 }
 
 pub(in crate::parser) fn parse_word_logical_op(input: &str) -> Option<(LogicalOp, usize)> {
-    parse_word_logical_op_plain(input).or_else(|| {
-        crate::parser::expr::operators::sequential_meta(input, parse_word_logical_op_plain)
-    })
+    parse_word_logical_op_plain(input)
+        .or_else(|| {
+            crate::parser::expr::operators::sequential_meta(input, parse_word_logical_op_plain)
+        })
+        .or_else(|| negated_word_logical_op(input))
+}
+
+/// The negate metaoperator on a word-logical infix: `!or`, `!xor`, `!and`
+/// (rakudo: `1 !or 0` is `False`). The other word-logicals return their
+/// operand rather than a Bool, so they take no `!`.
+// Cost: O(1).
+fn negated_word_logical_op(input: &str) -> Option<(LogicalOp, usize)> {
+    let inner = input.strip_prefix('!')?;
+    match parse_word_logical_op_plain(inner)? {
+        (op @ (LogicalOp::Or | LogicalOp::XorXor | LogicalOp::And), len) => Some((op, len + 1)),
+        _ => None,
+    }
+}
+
+/// `binary` negated when its word-logical infix was spelled with the negate
+/// metaoperator (`!or`): `!(a or b)`.
+// Cost: O(1).
+pub(in crate::parser) fn negate_word_logical(
+    negated: bool,
+    binary: crate::ast::Expr,
+) -> crate::ast::Expr {
+    if negated {
+        crate::ast::Expr::Unary {
+            op: TokenKind::Bang,
+            expr: Box::new(binary),
+            word: false,
+        }
+    } else {
+        binary
+    }
 }
 
 fn parse_word_logical_op_plain(input: &str) -> Option<(LogicalOp, usize)> {
