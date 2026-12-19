@@ -10,8 +10,8 @@
 //! reading the name finds the new binding).
 //! Everything else it does is keyed by facts that the slot path requires to
 //! be absent: a name-based reader of the slot (`needs_env_sync`), `state` or
-//! `our`, a cell some other holder shares (a closure's capture, an alias),
-//! any other pending mark. When one of
+//! `our`, a binding cell a closure shares (`box_captured_lexicals`), any
+//! other pending mark. When one of
 //! them is present, or the value is a container, a type object, an aggregate
 //! or a Pair, the op runs the general store, as the unfused
 //! `ContainerizePair; SetLocal` did.
@@ -73,12 +73,7 @@ impl Interpreter {
             || code.locals_sym.get(idx).is_none()
             || code.state_locals.iter().any(|(s, _)| *s == idx)
             || code.our_locals.iter().any(|(s, _)| *s == idx)
-            || self.locals.get(idx).is_none_or(|v| {
-                // A cell another holder shares (a closure that captured the
-                // variable, an alias bound to it) is the general store's: it
-                // decides whether the new binding goes into that cell.
-                matches!(v.view(), ValueView::ContainerRef(c) if crate::gc::Gc::strong_count_of(&c) > 1)
-            })
+            || self.locals.get(idx).is_none_or(|v| Self::binding_cell_of(v).is_some())
         {
             return false;
         }
