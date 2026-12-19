@@ -4266,7 +4266,7 @@ fn index_needs_target_elems(index: &Value) -> bool {
 #[inline]
 // Cost: O(1) expected (one hash probe; an `Int` key is formatted in O(d),
 // d <= 20 digits).
-fn hash_fast_path_element(target: &Value, index: &Value) -> Option<Value> {
+pub(super) fn hash_fast_path_element(target: &Value, index: &Value) -> Option<Value> {
     let ValueView::Hash(items) = target.view() else {
         return None;
     };

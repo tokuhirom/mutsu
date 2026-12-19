@@ -231,6 +231,10 @@ pub(super) enum SOp {
     MatchValue(u16),
     /// `@a[$i]`: an `Int` element read of a plain `List`/`Array`.
     Index,
+    /// `%h{$k}`: an element read of a plain Hash that holds the key.
+    IndexKey,
+    /// `%h{$k}:exists` (`:!exists` when negated) of a plain Hash.
+    ExistsKey(bool),
     /// `&!f(args)`: the private code attribute of `self`, called with the
     /// `arity` arguments on top of the stack (the `CallOnCodeVar` at `at`).
     CallAttrCode { at: u16, arity: u8 },

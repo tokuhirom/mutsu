@@ -2,6 +2,11 @@
 //! in the body as a counter, and a frame continues it mid-iteration through
 //! the for-loop resume state its own loop op already reads (D4).
 //!
+//! `for %h.keys -> $k { ... }` (`CallMethod keys; ForLoop`) runs the same
+//! way over the Hash's keys, taken once when the loop starts as the frame's
+//! loop takes them from the `Seq` (`mappy_snapshot`); a frame continues it
+//! through `ForLoopResumeState::List`.
+//!
 //! The compiled form of `UptoRange; ForLoop(spec); <body>; RestoreForParam`
 //! is `ForStart; <body>; ForNext`. `ForStart` takes the range's end (an
 //! `Int`) and binds the parameter's local to 0, or jumps past the loop when
@@ -32,16 +37,37 @@ pub(crate) struct SpecLoop {
     /// The compiled op its body starts at, and its `ForNext`.
     pub(super) first: u16,
     pub(super) next: u16,
+    /// Over a Hash's keys (else over `^$n`).
+    pub(super) keys: bool,
 }
 
-/// The `ForLoop` at `at + 1` of a body, when the range before it is
-/// `UptoRange` and the loop binds one plain scalar parameter in a local
-/// and nothing else: `(parameter local, RestoreForParam ip)`.
+/// The `ForLoop` at `at + 1` of a body, when the source before it is
+/// `UptoRange` or a plain `.keys` call, and the loop binds one plain scalar
+/// parameter in a local and nothing else: `(parameter local, RestoreForParam
+/// ip, over keys)`.
 // Cost: O(1).
-pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize)> {
-    let (Some(OpCode::UptoRange), Some(OpCode::ForLoop(spec))) =
-        (body.ops.get(at), body.ops.get(at + 1))
-    else {
+pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize, bool)> {
+    let keys = match body.ops.get(at)? {
+        OpCode::UptoRange => false,
+        OpCode::CallMethod {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+        }
+        | OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+            named_spec_idx: None,
+            ..
+        } if body.const_sym(*name_idx) == crate::sym!("keys") => true,
+        _ => return None,
+    };
+    let Some(OpCode::ForLoop(spec)) = body.ops.get(at + 1) else {
         return None;
     };
     let end = spec.body_end as usize;
@@ -83,7 +109,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usi
     name.chars()
         .next()
         .is_some_and(|c| c.is_alphabetic() || c == '_')
-        .then_some((param, end))
+        .then_some((param, end, keys))
 }
 
 /// Whether the parameter's local `slot` is one the frame plan seeds with
@@ -105,40 +131,55 @@ impl Interpreter {
     pub(super) fn spec_loop_resume(
         run_body: &CompiledCode,
         loops: &[SpecLoop],
-        counters: &[(i64, i64); MAX_SPEC_LOOPS],
-        active: &[u8],
+        lr: &LoopRun,
         ip: usize,
     ) -> Option<(crate::value::ForLoopResumeState, usize, usize)> {
         // The innermost running loop around `ip`; an outer one around it
         // would have to resume too, which the state's `inner` chain does
         // not carry here: a body nests no loops (`SpecBody::compile`).
-        let &l = active.last()?;
+        let l = lr.active?;
         let lp = loops.get(usize::from(l))?;
         if ip <= lp.loop_ip as usize || ip > lp.body_end as usize {
             return None;
         }
-        let (current, end_val) = counters[usize::from(l)];
-        Some((
+        let (current, end_val) = lr.counters[usize::from(l)];
+        let code_id = run_body.ops.as_ptr() as usize;
+        let state = if lp.keys {
+            // The iteration at `current` resumes (`next_index`), as the
+            // frame's own loop records a body that stopped mid-iteration.
+            crate::value::ForLoopResumeState::List {
+                items: lr.items[usize::from(l)].clone(),
+                next_index: usize::try_from(current).ok()?,
+                container_binding: None,
+                code_id,
+                loop_ip: lp.loop_ip as usize,
+                resume_body_ip: Some(ip),
+                body_stack: Vec::new(),
+                collected: Vec::new(),
+                inner: None,
+            }
+        } else {
             crate::value::ForLoopResumeState::IntRange {
                 current,
                 end_val,
                 inclusive: false,
-                code_id: run_body.ops.as_ptr() as usize,
+                code_id,
                 loop_ip: lp.loop_ip as usize,
                 resume_body_ip: Some(ip),
                 body_stack: Vec::new(),
                 inner: None,
-            },
-            lp.loop_ip as usize,
-            usize::from(lp.depth),
-        ))
+            }
+        };
+        Some((state, lp.loop_ip as usize, usize::from(lp.depth)))
     }
 }
 
 /// The running state of a body's loops in one run.
 pub(super) struct LoopRun {
-    /// Per loop, its counter and the range's end.
+    /// Per loop, its counter and the range's end (the keys' count).
     pub(super) counters: [(i64, i64); MAX_SPEC_LOOPS],
+    /// Per loop over keys, the keys.
+    items: [Vec<Value>; MAX_SPEC_LOOPS],
     /// The loop running now (a body nests none).
     pub(super) active: Option<u8>,
     /// While a loop runs, a `next`/`last` raised in a call it makes is a
@@ -151,6 +192,7 @@ impl LoopRun {
     pub(super) fn new() -> Self {
         Self {
             counters: [(0, 0); MAX_SPEC_LOOPS],
+            items: std::array::from_fn(|_| Vec::new()),
             active: None,
             guard: None,
         }
@@ -181,7 +223,12 @@ impl LoopRun {
         let (cur, end) = self.counters.get_mut(usize::from(l))?;
         *cur += 1;
         if *cur < *end {
-            *locals.get_mut(usize::from(lp.param))? = Value::int(*cur);
+            let v = if lp.keys {
+                self.items[usize::from(l)].get(usize::try_from(*cur).ok()?)?.clone()
+            } else {
+                Value::int(*cur)
+            };
+            *locals.get_mut(usize::from(lp.param))? = v;
             return Some(usize::from(body));
         }
         self.leave();
@@ -213,12 +260,13 @@ impl LoopRun {
 
 impl Interpreter {
     /// `ForStart` of loop `l`: the range's end on top of the stack, an
-    /// `Int`. The next pc; `None` (the stack as found) for any other end,
-    /// or while a gather's loop resume is pending (a frame continuing this
-    /// body would take that slot).
-    // Cost: O(1).
+    /// `Int`, or the Hash whose keys it runs over (`spec_loop_keys`). The
+    /// next pc; `None` (the stack as found) for any other source, or while a
+    /// gather's loop resume is pending (a frame continuing this body would
+    /// take that slot).
+    // Cost: O(1) over `^$n`; O(k) over keys, k = keys.
     pub(super) fn spec_for_start(
-        &self,
+        &mut self,
         spec: &super::vm_spec_body::SpecBody,
         lr: &mut LoopRun,
         (l, end_pc, pc): (u8, u16, usize),
@@ -229,13 +277,45 @@ impl Interpreter {
             return None;
         }
         let lp = spec.loops.get(usize::from(l))?;
-        let end = stack.peek(0)?.as_int()?;
+        let (first, end) = if lp.keys {
+            let keys = self.spec_loop_keys(stack.peek(0)?)?;
+            let n = i64::try_from(keys.len()).ok()?;
+            let first = keys.first().cloned();
+            lr.items[usize::from(l)] = keys;
+            (first, n)
+        } else {
+            let end = stack.peek(0)?.as_int()?;
+            (Some(Value::int(0)), end)
+        };
         stack.pop()?;
-        if end <= 0 {
+        let Some(first) = first.filter(|_| end > 0) else {
             return Some(usize::from(end_pc));
-        }
-        *locals.get_mut(usize::from(lp.param))? = Value::int(0);
+        };
+        *locals.get_mut(usize::from(lp.param))? = first;
         lr.enter(l, end);
         Some(pc + 1)
+    }
+
+    /// The keys `for %h.keys` runs over, as the built-in `Map.keys` hands
+    /// them to the frame's loop: a plain Hash (no composed role, no typed
+    /// keys) whose `keys` no user changed (no `^find_method`, no wrap, no
+    /// override). `None` for anything else.
+    // Cost: O(k), k = keys.
+    fn spec_loop_keys(&mut self, hash: &Value) -> Option<Vec<Value>> {
+        if crate::runtime::find_method_intercept::any_user_find_method() {
+            return None;
+        }
+        let ValueView::Hash(map) = hash.view() else {
+            return None;
+        };
+        if map.composition.is_composed() || map.has_typed_keys() {
+            return None;
+        }
+        if self.types.wrap_chains_may_reach(hash)
+            || self.native_lever_a_user_override_sym(hash, crate::sym!("keys"))
+        {
+            return None;
+        }
+        Some(crate::value::list_gen_mappy::mappy_snapshot(hash, false))
     }
 }
