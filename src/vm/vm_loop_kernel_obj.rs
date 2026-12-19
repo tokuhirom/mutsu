@@ -77,6 +77,10 @@ impl Interpreter {
         for &ip in sites {
             // A construction, or a call on a virtual receiver (ADR-22539,
             // `vm_loop_kernel_call`).
+            // An nqp attribute bind (ADR-9291 K2): `nqp_attr_writes`.
+            if super::vm_loop_kernel_nqp_write::nqp_attr_bind_site(code, ip as usize).is_some() {
+                continue;
+            }
             // An nqp attribute read (ADR-9291 K1): a carried receiver only.
             if let Some((s, _)) = super::vm_loop_kernel_nqp_attr::nqp_obj_site(code, ip as usize) {
                 if !carried.iter().any(|c| c.0 == s && c.1 == SlotKind::Obj) {

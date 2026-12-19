@@ -117,6 +117,7 @@ impl Interpreter {
         }
         let inlines = self.loop_obj_inlines(code, sites, carried, &virts)?;
         let calls = self.loop_obj_calls(code, sites, &virts, spec_epoch)?;
+        let writes = self.nqp_attr_writes(code, sites, carried)?;
         let guard = ObjGuard {
             method_generation: self.types.registry().method_generation,
             write_generation: self.types.registry_write_generation(),
@@ -126,6 +127,7 @@ impl Interpreter {
             inlines: inlines.into(),
             virts: virts.into(),
             calls: calls.into(),
+            writes: writes.into(),
         };
         Some((objs, guard, memos))
     }
@@ -271,7 +273,7 @@ impl Walk<'_> {
             // Its whole borrowed shape, which no jump may enter, pushes its
             // result.
             let call_ip = inline.call_ip as usize;
-            if incoming.range(i + 1..=call_ip).next().is_some() {
+            if incoming.range(i + 1..=call_ip).next().is_some() || !self.nqp_read_ok(&inline.ops) {
                 return None;
             }
             // A scalar-replaced operand holds this iteration's object, and

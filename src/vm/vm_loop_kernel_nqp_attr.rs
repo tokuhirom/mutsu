@@ -39,10 +39,8 @@ use crate::opcode_sites::{NqpAttrConv, NqpAttrSiteKind};
 /// (`GetLocal(obj); NqpAttrC`), when its shape is one the kernel takes.
 // Cost: O(1).
 pub(super) fn nqp_attr_read_site(code: &CompiledCode, i: usize) -> Option<(u32, usize)> {
-    let OpCode::GetLocal(slot) = *code.ops.get(i)? else {
-        return None;
-    };
-    let OpCode::NqpAttrC(csite) = code.ops.get(i + 1)? else {
+    let (slot, at) = nqp_receiver(code, i)?;
+    let OpCode::NqpAttrC(csite) = code.ops.get(at)? else {
         return None;
     };
     let site = csite.site;
@@ -52,7 +50,30 @@ pub(super) fn nqp_attr_read_site(code: &CompiledCode, i: usize) -> Option<(u32, 
         && !site.name.code_do
         && !site.name.container_storage
         && !crate::sym_in!(site.name.read_key, "hash" | "list"))
-    .then_some((slot, i + 1))
+    .then_some((slot, at))
+}
+
+/// The receiver local at `i` of an nqp object op and the ip after it:
+/// `GetLocal(obj)`, or `GetLocal(obj); nqp::decont`, which rakudo needs for
+/// an object in a `Scalar`. A carried object is a plain instance or an
+/// immutable binding cell the kernel looks through, so `decont` hands back
+/// the same object.
+// Cost: O(1).
+pub(super) fn nqp_receiver(code: &CompiledCode, i: usize) -> Option<(u32, usize)> {
+    let OpCode::GetLocal(slot) = *code.ops.get(i)? else {
+        return None;
+    };
+    match code.ops.get(i + 1)? {
+        OpCode::NqpOp { id, arity: 1 } if Some(*id) == decont_op_id() => Some((slot, i + 2)),
+        _ => Some((slot, i + 1)),
+    }
+}
+
+/// The op id of `nqp::decont`.
+// Cost: O(1) after the first call.
+fn decont_op_id() -> Option<u16> {
+    static ID: std::sync::OnceLock<Option<u16>> = std::sync::OnceLock::new();
+    *ID.get_or_init(|| crate::runtime::nqp_op_ids::nqp_op_id("decont"))
 }
 
 /// The local and the `NqpIsTypeC` ip of `nqp::istype(<local>, Type)` at `i`.
@@ -142,7 +163,11 @@ impl Interpreter {
     /// (`InlineOp::Checked`). The answer is the op's own
     /// (`nqp_istype_answer`, on the decontainerized operands).
     // Cost: O(1) plus one type check.
-    pub(super) fn nqp_istype_inline(&mut self, code: &CompiledCode, ip: usize) -> Option<ObjInline> {
+    pub(super) fn nqp_istype_inline(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+    ) -> Option<ObjInline> {
         let (slot, call_ip) = nqp_istype_site(code, ip)?;
         // The type operand: the folded type object, or the bareword's memo
         // answer (what its `GetBareWord` pushes now).
