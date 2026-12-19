@@ -145,10 +145,15 @@ impl Interpreter {
         }
         let base = self.stack.len().checked_sub(arity + 1)?;
         // An accessor-ref request asks an accessor for its container; an
-        // inert scalar's row has none to give (`vm_scalar_row_front`), so
-        // only another receiver keeps the full path for it.
+        // inert scalar's row has none to give (`vm_scalar_row_front`), nor
+        // has a plain collection's (`ignores_accessor_ref`), so only another
+        // receiver keeps the full path for it.
         if self.accessor_ref().get()
             && !crate::vm::vm_scalar_row_front::is_inert_scalar_receiver(&self.stack[base])
+            && !super::vm_call_method_site_lane::ignores_accessor_ref(
+                &self.stack[base],
+                crate::vm::vm_value_helpers::const_str(code, name_idx),
+            )
         {
             return None;
         }

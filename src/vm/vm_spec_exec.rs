@@ -45,40 +45,40 @@ impl SpecStack {
     }
 
     // Cost: O(1).
-    fn push(&mut self, v: Value) -> Option<()> {
+    pub(super) fn push(&mut self, v: Value) -> Option<()> {
         *self.items.get_mut(self.len)? = v;
         self.len += 1;
         Some(())
     }
 
     // Cost: O(1).
-    fn pop(&mut self) -> Option<Value> {
+    pub(super) fn pop(&mut self) -> Option<Value> {
         self.len = self.len.checked_sub(1)?;
         Some(std::mem::replace(&mut self.items[self.len], Value::NIL))
     }
 
     /// The value `n` below the top (0: the top).
     // Cost: O(1).
-    fn peek(&self, n: usize) -> Option<&Value> {
+    pub(super) fn peek(&self, n: usize) -> Option<&Value> {
         self.items.get(self.len.checked_sub(n + 1)?)
     }
 
     /// The top `n` values, bottom first.
     // Cost: O(1).
-    fn top(&self, n: usize) -> Option<&[Value]> {
+    pub(super) fn top(&self, n: usize) -> Option<&[Value]> {
         self.items.get(self.len.checked_sub(n)?..self.len)
     }
 
     /// Replace the top value.
     // Cost: O(1).
-    fn set_top(&mut self, v: Value) -> Option<()> {
+    pub(super) fn set_top(&mut self, v: Value) -> Option<()> {
         *self.items.get_mut(self.len.checked_sub(1)?)? = v;
         Some(())
     }
 
     /// Pop the top `n` values, bottom first.
     // Cost: O(n).
-    fn pop_n(&mut self, n: usize) -> Option<Vec<Value>> {
+    pub(super) fn pop_n(&mut self, n: usize) -> Option<Vec<Value>> {
         let from = self.len.checked_sub(n)?;
         let out = self.items[from..self.len]
             .iter_mut()
@@ -120,7 +120,7 @@ pub(super) enum RunEnd {
 }
 
 /// What one op did.
-enum Step {
+pub(super) enum Step {
     Next,
     Jump(u16),
     Ret(Value),
@@ -257,7 +257,13 @@ impl Interpreter {
                 let read = self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name);
                 match read {
                     AccessorRead::Value(v) => stack.set_top(v.into_value())?,
-                    AccessorRead::NotHeld | AccessorRead::Bail => return None,
+                    AccessorRead::NotHeld => return None,
+                    // Not a kernel value (a `List`, an `Array`): the lane's
+                    // own read, which answers any value it holds.
+                    AccessorRead::Bail => {
+                        let v = self.spec_accessor_any(&run.spec.accessor_slots, memo, target)?;
+                        stack.set_top(v)?;
+                    }
                 }
             }
             SOp::NoArrayShare => {
@@ -359,6 +365,12 @@ impl Interpreter {
             SOp::Call { at, arity, method } => {
                 return self.spec_call(run, (at, arity, method), stack, stores, effected);
             }
+            SOp::CallValue { at, arity } => {
+                return self.spec_call_value(run, (at, arity), stack, stores, effected);
+            }
+            SOp::RoCell(_) | SOp::NoRwBind | SOp::BareWord(_) | SOp::Defined => {
+                self.spec_guard(run.body, op, stack)?;
+            }
         }
         Some(Step::Next)
     }
@@ -384,25 +396,28 @@ impl Interpreter {
             },
         };
         let key = (run.body as *const CompiledCode as usize, u32::from(at));
-        let (action, write_generation) = self.method_site_ic_entry(key, class_name, method)?;
-        let super::vm_method_site_ic::MethodSiteIcAction::Plan { arg_keys, plan } = action else {
-            return None;
-        };
-        if !self
-            .types
-            .method_site_ic_plan_current(method, write_generation)
-        {
-            return None;
-        }
         let args = stack.top(n)?;
-        if arg_keys.len() != n
-            || !args.iter().zip(arg_keys.iter()).all(|(arg, key)| {
-                super::vm_method_site_ic::site_ic_simple_arg_key(arg) == Some(*key)
-            })
-        {
-            return None;
-        }
-        let plan = Self::pick_method_call_plan(&plan, args)?;
+        let site_plan = match self.method_site_ic_entry(key, class_name, method) {
+            Some((super::vm_method_site_ic::MethodSiteIcAction::Plan { arg_keys, plan }, wg))
+                if self.types.method_site_ic_plan_current(method, wg)
+                    && arg_keys.len() == n
+                    && self.spec_call_args_keyed(args, &arg_keys) =>
+            {
+                Some(plan)
+            }
+            _ => None,
+        };
+        // The site holds one argument tuple; another one (a recursive call
+        // seeing a type object where it saw an instance) asks the plain
+        // lane's table, as the call's own full path would.
+        let plan = match site_plan {
+            Some(plan) => Self::pick_method_call_plan(&plan, args)?,
+            // (A type object keys apart from its instances: not here.)
+            None if stack.peek(n)?.as_instance().is_some() => {
+                self.spec_call_plan_by_keys(class_name, method, args)?
+            }
+            None => return None,
+        };
         // A callee that reads its arguments' sources binds to the caller's
         // variables by name: only a frame has them.
         if n > 0 && !plan.arg_sources_unread {

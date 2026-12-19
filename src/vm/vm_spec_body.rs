@@ -29,8 +29,8 @@ use super::vm_method_kernel_value::NumCmp;
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
 pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
 use super::vm_spec_body_shape::{
-    call_op, is_builtin_answer, local_index, nominal_return_spec, ops_are_leaf, plain_scalar_name,
-    stack_effect,
+    call_op, guard_op, is_builtin_answer, is_guard, local_index, nominal_return_spec, ops_are_leaf,
+    plain_scalar_name, stack_effect,
 };
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
@@ -108,6 +108,21 @@ pub(super) enum SOp {
     /// A statement's value is sunk (`SinkPop*`): a plain value or an object
     /// whose class declares no `sink` and that is not a `Failure`.
     Sink,
+    /// `ReadonlyParamCellTyped` of the type named by this constant: a no-op
+    /// while the type does not itemize its parameters, else a failure.
+    RoCell(u32),
+    /// `MarkRwArgRefContextCallee` of a method callee: a no-op while no
+    /// method of the program binds a positional to the caller's container.
+    NoRwBind,
+    /// The bare word of this constant, as the site's type-object memo
+    /// answers it here; a failure on a miss.
+    BareWord(u32),
+    /// `.defined` of the top value, for a value whose answer is fixed by its
+    /// kind (a code object, a plain value, `Nil`, a core type object).
+    Defined,
+    /// `CallOnValue` at body op `at`: call the value under `arity` bare
+    /// arguments with them (an effect).
+    CallValue { at: u16, arity: u8 },
 }
 
 /// A compiled body and its bookkeeping.
@@ -421,6 +436,7 @@ impl SpecBody {
                     continue;
                 }
                 OpCode::Return if depth == 1 => SOp::Ret,
+                _ if let Some(s) = guard_op(body, op, i) => s,
                 _ => {
                     if super::vm_spec_tier::spec_tier_why() {
                         eprintln!("[mutsu spec-tier] declined at op {i}: {op:?}");
@@ -467,7 +483,9 @@ impl SpecBody {
                 _ => SOp::Jump(to),
             };
         }
-        let has_calls = ops.iter().any(|s| matches!(s, SOp::Call { .. }));
+        let has_calls = ops
+            .iter()
+            .any(|s| matches!(s, SOp::Call { .. } | SOp::CallValue { .. }));
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
         let returns_self = jumps.is_empty()
             && match ops.as_slice() {
@@ -501,26 +519,6 @@ impl SpecBody {
     /// The ops that may bail: S2's guards (ADR-22739 D3).
     // Cost: O(n), n = ops.
     pub(super) fn guard_count(&self) -> u64 {
-        self.ops
-            .iter()
-            .filter(|s| {
-                matches!(
-                    s,
-                    SOp::Attr(_)
-                        | SOp::Accessor(..)
-                        | SOp::NoArrayShare
-                        | SOp::Arith(_)
-                        | SOp::NumCmp(_)
-                        | SOp::StrEq(_)
-                        | SOp::Not
-                        | SOp::JumpIfFalse(_)
-                        | SOp::JumpIfTrue(_)
-                        | SOp::Call { .. }
-                        | SOp::PosArg
-                        | SOp::Sink
-                )
-            })
-            .count() as u64
-            + u64::from(self.stores)
+        self.ops.iter().filter(|s| is_guard(**s)).count() as u64 + u64::from(self.stores)
     }
 }

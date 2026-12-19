@@ -76,6 +76,7 @@ mod published_outer_package;
 mod qualified_param_type;
 mod readonly_set;
 pub(crate) mod role_ancestor_rules;
+pub(crate) mod role_body_direct_decls;
 mod rw_writeback_slots;
 pub(crate) mod setting_subs;
 pub(crate) mod slot_coherence;
