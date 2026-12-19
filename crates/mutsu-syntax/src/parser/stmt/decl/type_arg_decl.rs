@@ -45,10 +45,7 @@ fn declared_name(stmt: &Stmt) -> Option<String> {
 /// `source`), each with its argument index, and the type spelled with their
 /// names. `None` when no argument declares a package.
 // Cost: O(n), n = length of the type, besides parsing the declarations.
-pub(super) fn hoist(
-    source: &str,
-    type_name: &str,
-) -> Result<Option<Hoisted>, PError> {
+pub(super) fn hoist(source: &str, type_name: &str) -> Result<Option<Hoisted>, PError> {
     let Some(open) = type_name.find('[') else {
         return Ok(None);
     };
