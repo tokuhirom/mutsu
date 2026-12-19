@@ -392,7 +392,7 @@ impl Interpreter {
                     .dispatch
                     .take_implicit_self_invocant_arrival_sym(method_sym, pd)
                     .unwrap_or_else(|| base.clone());
-                param_values.push((param_name.as_str(), param_syms[idx], invocant));
+                param_values.push_at(idx, (param_name.as_str(), param_syms[idx], invocant));
                 continue;
             }
             if pd.is_some_and(|pd| pd.slurpy) {
@@ -415,7 +415,7 @@ impl Interpreter {
                             hint: attr_slots,
                         }),
                 );
-                param_values.push((param_name.as_str(), param_syms[idx], val));
+                param_values.push_at(idx, (param_name.as_str(), param_syms[idx], val));
                 continue;
             }
             // Positional parameters take the positional arguments in order;
@@ -436,7 +436,7 @@ impl Interpreter {
                 } else {
                     self.itemize_method_param(method_def, idx, val)
                 };
-                param_values.push((param_name.as_str(), param_syms[idx], val));
+                param_values.push_at(idx, (param_name.as_str(), param_syms[idx], val));
             }
         }
         drop(args);
@@ -484,15 +484,23 @@ impl Interpreter {
                 let init = match *init {
                     LocalInit::Param(idx) => {
                         let idx = idx as usize;
-                        let by_index = at_own_index(&param_values, idx);
+                        let tracked = param_values.position_of(idx);
+                        let pos = match tracked {
+                            Some(pos) => pos,
+                            None => at_own_index(&param_values, idx).then_some(idx),
+                        };
                         // The last slot of its parameter takes the bound
                         // value itself; nothing reads it after the seeding.
-                        if by_index && plan.param_last[i] {
-                            self.locals[i] = param_values.take_value(idx);
+                        if let Some(pos) = pos
+                            && plan.param_last[i]
+                        {
+                            self.locals[i] = param_values.take_value(pos);
                             continue;
                         }
-                        let bound = if by_index {
-                            Some(&param_values[idx].2)
+                        let bound = if let Some(pos) = pos {
+                            Some(&param_values[pos].2)
+                        } else if tracked.is_some() {
+                            None
                         } else {
                             // A named alias's inner local is found under
                             // its parameter's name (`MethodFramePlan::build`).

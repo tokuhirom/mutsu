@@ -19,6 +19,11 @@ pub(super) struct ParamValues<'a> {
     inline: [Option<ParamValue<'a>>; INLINE],
     len: usize,
     spill: Vec<ParamValue<'a>>,
+    /// Bit `i` set: parameter `i` pushed its value through [`Self::push_at`].
+    bound: u64,
+    /// A parameter past the 64th, or one pushed twice, so
+    /// [`Self::position_of`] cannot answer.
+    untracked: bool,
 }
 
 impl<'a> ParamValues<'a> {
@@ -27,11 +32,39 @@ impl<'a> ParamValues<'a> {
             inline: [None, None],
             len: 0,
             spill: Vec::new(),
+            bound: 0,
+            untracked: false,
         }
     }
 
+    /// Push parameter `idx`'s value, recording which parameter it is.
+    // Cost: O(1) amortized.
+    pub(super) fn push_at(&mut self, idx: usize, entry: ParamValue<'a>) {
+        match u32::try_from(idx).ok().and_then(|i| 1u64.checked_shl(i)) {
+            // A second value for one parameter: positions are ambiguous.
+            Some(bit) if self.bound & bit != 0 => self.untracked = true,
+            Some(bit) => self.bound |= bit,
+            None => self.untracked = true,
+        }
+        self.push_entry(entry);
+    }
+
+    /// Where parameter `idx`'s value sits: `Some(None)` when it pushed none
+    /// (a skipped slurpy, an optional positional with no argument), `None`
+    /// when that can't be told. Entries can't be told
+    /// apart by name: a named alias's outer key may spell a positional's
+    /// name (`$d = '', :d(:$dir)`, #22825).
+    // Cost: O(1).
+    pub(super) fn position_of(&self, idx: usize) -> Option<Option<usize>> {
+        if self.untracked {
+            return None;
+        }
+        let bit = u32::try_from(idx).ok().and_then(|i| 1u64.checked_shl(i))?;
+        Some((self.bound & bit != 0).then(|| (self.bound & (bit - 1)).count_ones() as usize))
+    }
+
     // Cost: O(1) amortized; allocates only past `INLINE` entries.
-    pub(super) fn push(&mut self, entry: ParamValue<'a>) {
+    fn push_entry(&mut self, entry: ParamValue<'a>) {
         if self.len < INLINE {
             self.inline[self.len] = Some(entry);
         } else {
