@@ -180,7 +180,6 @@ impl Interpreter {
         };
         let old = std::mem::replace(&mut *slot, value);
         drop(slot);
-        drop(cell);
         drop(old);
         let _ = self.mark_ctx.consume_for_store();
         #[cfg(debug_assertions)]
