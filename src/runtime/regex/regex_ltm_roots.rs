@@ -17,6 +17,7 @@ use super::regex_ltm_nfa::{
     LtmMeasure, LtmNfa, LtmNfaSlots, cached_ltm_nfa, store_ltm_nfa, token_generation,
 };
 use super::regex_ltm_nfa_build::NfaBuilder;
+use super::regex_ltm_run_memo::LtmRunMemo;
 use super::regex_token_candidates::TokenCandidates;
 use std::cmp::Reverse;
 use std::sync::Arc;
@@ -27,7 +28,8 @@ impl Interpreter {
     /// Ranking measures each candidate's declarative prefix, so it runs nothing
     /// (ADR-0009); a candidate that cannot match here is left out, and ties
     /// keep declaration order. `keys` is scratch (the caller's, reused per
-    /// call).
+    /// call). `memo`, an rx run's, answers a ranking the run already measured
+    /// at `pos` and keeps a new one.
     // Cost: O(n * t + c log c) for one run of the proto's NFA (as
     // `ltm_measure`, over the paths of all the candidates), c = the
     // candidates; plus one build per (candidate list, generation).
@@ -38,6 +40,7 @@ impl Interpreter {
         pos: usize,
         keys: &mut Vec<(usize, (usize, usize))>,
         out: &mut Vec<usize>,
+        mut memo: Option<&mut LtmRunMemo>,
     ) {
         keys.clear();
         out.clear();
@@ -51,6 +54,17 @@ impl Interpreter {
             out.extend(lone);
             return;
         }
+        if let Some(ranking) = memo.as_deref_mut().and_then(|m| m.get(&nfa, pos)) {
+            out.extend(ranking.iter().map(|(idx, _)| *idx));
+            #[cfg(debug_assertions)]
+            {
+                let (mut fresh_keys, mut fresh) = (Vec::new(), Vec::new());
+                self.ltm_rank_proto(candidates, chars, pos, &mut fresh_keys, &mut fresh, None);
+                debug_assert_eq!(*out, fresh, "#22768: a remembered proto ranking differs");
+            }
+            return;
+        }
+        let generation = token_generation();
         self.ltm_measure_roots(&nfa, chars, pos, |idx, measured| {
             // ADR-0022 §4.1's contract: `(None, false)` is a sound "this
             // candidate cannot match here" verdict and may filter; `(None,
@@ -63,6 +77,9 @@ impl Interpreter {
         });
         keys.sort_by_key(|(_, rank)| Reverse(*rank));
         out.extend(keys.iter().map(|(idx, _)| *idx));
+        if let Some(memo) = memo {
+            memo.put(&nfa, pos, generation, keys);
+        }
     }
 
     /// Every branch of a compiled `|` with its rank key at `pos`, best first
@@ -77,10 +94,10 @@ impl Interpreter {
         &mut self,
         slots: &LtmNfaSlots,
         branches: &[RegexPattern],
-        chars: &[char],
-        pos: usize,
+        (chars, pos): (&[char], usize),
         pkg: Symbol,
         order: &mut Vec<(usize, (usize, usize))>,
+        mut memo: Option<&mut LtmRunMemo>,
     ) {
         order.clear();
         let generation = token_generation();
@@ -103,10 +120,23 @@ impl Interpreter {
             );
             return;
         }
+        if let Some(ranking) = memo.as_deref_mut().and_then(|m| m.get(&nfa, pos)) {
+            order.extend_from_slice(ranking);
+            #[cfg(debug_assertions)]
+            {
+                let mut fresh = Vec::new();
+                self.ltm_rank_alternation(slots, branches, (chars, pos), pkg, &mut fresh, None);
+                debug_assert_eq!(*order, fresh, "#22768: a remembered `|` ranking differs");
+            }
+            return;
+        }
         self.ltm_measure_roots(&nfa, chars, pos, |idx, measured| {
             order.push((idx, measured.branch_rank()));
         });
         order.sort_by_key(|(_, rank)| Reverse(*rank));
+        if let Some(memo) = memo {
+            memo.put(&nfa, pos, generation, order);
+        }
     }
 
     /// Run `nfa`, an NFA of several roots (`LtmNfa::roots`), once at `pos`

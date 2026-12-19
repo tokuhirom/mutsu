@@ -79,8 +79,11 @@ impl Interpreter {
             ends,
             levels,
             ltm_order,
+            ltm_memo,
             first_run,
         } = scratch;
+        // The memo is the subject's: a new run may be over another.
+        ltm_memo.clear();
         // Guarded clears: this prologue runs once per admitted start, and a
         // run that took no choice point leaves these empty.
         regs.clear();
@@ -408,7 +411,7 @@ impl Interpreter {
                     // measurement (`rx_ltm_order`); O(b) choice points pushed.
                     RxOp::LtmAlt(t) => {
                         let table = &program.ltm_alts[t as usize];
-                        self.rx_ltm_order(program, table, chars, pos, pkg, ltm_order);
+                        self.rx_ltm_order(program, table, (chars, pos), pkg, ltm_order, ltm_memo);
                         // Lower-ranked branches wait on the stack, the next-best
                         // on top; the best one is entered now.
                         for &(i, _) in ltm_order[1..].iter().rev() {
@@ -707,6 +710,7 @@ impl Interpreter {
                                     CallTarget::Proto(cands) => {
                                         self.ltm_rank_proto(
                                             &cands, chars, pos, ltm_order, proto_rank,
+                                            Some(&mut *ltm_memo),
                                         );
                                         match proto_rank.first().copied() {
                                             // No candidate can match here.

@@ -49,6 +49,8 @@ pub(super) struct Scratch {
     pub(super) ends: Vec<usize>,
     pub(super) levels: Levels,
     pub(super) ltm_order: Vec<(usize, (usize, usize))>,
+    /// The LTM rankings this run measured (`regex_ltm_run_memo`).
+    pub(super) ltm_memo: crate::runtime::regex::regex_ltm_run_memo::LtmRunMemo,
     /// Where the program's first op, when it is an `AtomRun`, left the cursor
     /// at the last run, and its iteration count (`rx_scan` reads it to skip the
     /// starts a failed leading run makes futile without running it again).
