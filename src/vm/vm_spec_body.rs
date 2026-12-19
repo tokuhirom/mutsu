@@ -124,6 +124,7 @@ impl SpecCell {
     /// A leaf body has been compiled and is not disabled: a call site may
     /// run it off its operands (`try_method_site_ic_kernel`).
     // Cost: O(1).
+    #[cfg(feature = "jit")]
     pub(crate) fn leaf_ready(&self) -> bool {
         self.get()
             .flatten()
@@ -134,6 +135,7 @@ impl SpecCell {
     /// (the method's feedback has not settled), or it gave a ready leaf. A
     /// JIT site arm built before the feedback settles keeps such a plan.
     // Cost: O(1).
+    #[cfg(feature = "jit")]
     pub(crate) fn may_become_leaf(&self) -> bool {
         super::vm_spec_tier::spec_tier_enabled() && (self.get().is_none() || self.leaf_ready())
     }
