@@ -51,6 +51,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         // The callee is the receiver's attribute, not a stack value.
         SOp::CallAttrCode { arity, .. } => (usize::from(arity), 1),
         SOp::Dup => (1, 2),
+        SOp::ForStart { .. } => (1, 0),
+        SOp::ForNext { .. } => (0, 0),
         SOp::JumpIfTrue(_) => (1, 1),
         SOp::Jump(_) => (0, 0),
     }
@@ -172,7 +174,10 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::CallValue { .. }
         | SOp::CallAttrCode { .. }
         | SOp::New { .. }
-        | SOp::Make { .. } => false,
+        | SOp::Make { .. }
+        // A leaf body runs where no frame continues it mid-loop.
+        | SOp::ForStart { .. }
+        | SOp::ForNext { .. } => false,
     })
 }
 
