@@ -558,6 +558,18 @@ region never reads it (no `GetLocal` of it, no bind of it, no other op naming it
 stores into it the result of one of the D10 producers. Then only its last stored value
 matters, and nothing inside the region can observe the slot.
 
+"Never reads it" is checked on the region's ops and on the slot's metadata, and excludes
+every way the slot could be reached other than by its own stores:
+
+- no closure in the region captures it, and it is not in the code's captured or rebound
+  slots (`box_captured_lexicals`, `rebound_slots`), so no closure made before the loop
+  holds its cell either;
+- no op takes a reference to it: no `\$t` capture, no `$t.VAR`, no `WrapVarRef` /
+  `MakeVarRef` of the slot, no argument passed as the container (`is rw`, `is raw`,
+  a positional `$t` the callee could bind);
+- the region makes no call at all (as for D7's binds), so no callee can reach the slot by
+  name through `CALLER::` / `OUTER::` or a dynamic lookup.
+
 - **Lanes.** The loop context holds, per such slot, an owned `Value` for the iteration
   (`cur`) and one for the last finished iteration (`done`), plus a "stored" flag. A store
   replaces `cur` (dropping the old value). The iteration's end moves `cur` to `done`.
@@ -569,6 +581,15 @@ matters, and nothing inside the region can observe the slot.
   holds what the generic path would have left after the last finished iteration, as
   ADR-19288 D5 requires. A value produced in the bailed iteration (a fresh instance or
   hash) is dropped unobserved; the rerun produces its own.
+- **Every other way out is one of those two.** A kernel region has no `last` / `next` /
+  `redo` / `return` / `die` op of its own: a `last` or `next` the compiler lowers to a
+  jump leaves through the loop's normal exit (so the exit write-back runs), and any other
+  control op, a throwing op or a `LEAVE`-type phaser inside the body declines the region at
+  typing time. An op that could raise inside the region is a helper that declines instead
+  of raising, so the iteration bails (write-back of `done`) and the rerun on the generic
+  path raises the exception, runs `LEAVE` phasers and unwinds exactly as without kernels.
+  A phaser of the enclosing block runs after the kernel returned, so it sees the slot
+  after the exit or bail write-back.
 
 **D10. Producers that feed a value lane.** Each is one helper call that returns an owned
 `Value` (or declines, bailing the iteration):
@@ -614,5 +635,8 @@ there and reports the measured split (helper, lane, loop) before more work, as D
 Each stage adds a differential fixture run with kernels on and off and compared with
 rakudo's answers: the slot read after the loop; a loop with no iteration (the slot keeps
 its old value); a bail after the store in an iteration (an `Int` overflow in a later op);
+`last` out of the body after a store; an exception thrown in the iteration after a store
+(caught after the loop) and a `LEAVE` of the enclosing block reading the slot; a closure,
+`\$t` or `$t.VAR` in or before the loop (each must keep the loop off the value lane);
 a fresh instance or hash stored and then used after the loop (identity checks: two runs
 give two objects); and, for D11, a closure made before the loop that sees the target.
