@@ -106,6 +106,7 @@ impl crate::runtime::type_state::TypeState {
             }
         }
         crate::runtime::regex_parse::TOKEN_DEFS_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::runtime::token_scope_stamps::note_unscoped_change();
         self.registry_mut().bump_method_generation();
     }
 }

@@ -1,6 +1,6 @@
 # ADR-22723: A grammar mixin resolves its rules as its own scopes plus its base grammar's answer
 
-- **Status**: Accepted (2026-12-19)
+- **Status**: Accepted (2026-12-19); stopped after slice 1, close condition not met (see §6)
 - **Date**: 2026-12-19
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22723](https://github.com/tokuhirom/mutsu/issues/22723)
@@ -110,3 +110,25 @@ a package's own scope, so they stay in the own-scope part.
 
 Close condition (#22723): `det.raku` at least 10% below main at acceptance (callgrind, same
 machine), identical output, and the full Armenian bench median of 3 runs not above main's.
+
+## 6. Outcome (2026-12-19)
+
+Slice 1 landed: D1, D2 and D4 for static resolution, with D5. Callgrind on `det.raku`, same
+machine: 2.028G Ir (main at acceptance, with ADR-22704) -> 1.948G (-3.9%), and -7.6% against main
+before ADR-22704 (2.108G). Output is identical; the D5 debug check never fired on `det.raku`,
+t/grammar or t/regex. Static resolution fell from 161M to 77M Ir.
+
+Two findings changed the plan:
+
+- A mixin's internal MRO is not its base's MRO behind its own scopes: it lists the mixed-in role,
+  then `Grammar` .. `Mu`, then the grammar and its roles, and the role again at the end. D1 splits
+  after the package and the roles right after it, and the shared part is keyed by its scope list
+  (deduplicated), not by a base class.
+- The own scopes cannot be shared. Composing a language role re-runs the role it does
+  (`Roles::WordedNumberSpec`, 135 rules) with the language role as composer, so every language
+  role's scope holds its own copy of the base rules. A memo of the own part never hit, and the
+  left-call graph (~7.7%) and the site NFA builds (~7.4%) are computed per copy. D3 would only
+  save about 1%.
+
+The close condition (10%) is not met and this ADR stops here. Removing the copies needs a change
+to how role composition registers inherited rules, filed with its risks as #22738.

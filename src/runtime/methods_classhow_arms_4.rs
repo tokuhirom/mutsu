@@ -127,6 +127,7 @@ impl Interpreter {
                     .insert(target_key, target_defs);
                 crate::runtime::regex_parse::TOKEN_DEFS_GEN
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                crate::runtime::token_scope_stamps::note_unscoped_change();
                 // A `.^find_method` answer memoized before the rule existed
                 // (a miss) must not outlive it.
                 self.types.registry_mut().bump_method_generation();

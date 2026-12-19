@@ -174,6 +174,7 @@ impl Interpreter {
         }
         drop(routines);
         crate::runtime::regex_parse::TOKEN_DEFS_GEN.fetch_add(1, Ordering::Relaxed);
+        crate::runtime::token_scope_stamps::note_unscoped_change();
     }
 }
 

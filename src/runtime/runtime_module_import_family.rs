@@ -471,6 +471,7 @@ impl Interpreter {
             self.log_import_write(crate::runtime::ImportWrite::TokenDefs(key, prior));
             crate::runtime::regex_parse::TOKEN_DEFS_GEN
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::runtime::token_scope_stamps::note_unscoped_change();
         }
 
         // If this exported sub carried a trait-modified value (e.g. a role
