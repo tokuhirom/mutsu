@@ -62,6 +62,11 @@ pub fn values_same_object(left: &Value, right: &Value) -> bool {
 }
 
 pub fn values_identical(left: &Value, right: &Value) -> bool {
+    // The same word is the same value: one pointer, or one inline payload
+    // (`NaN === NaN` is True in Raku too).
+    if left.nanbox_bits() == right.nanbox_bits() {
+        return true;
+    }
     match (left.view(), right.view()) {
         // `.WHICH` is the identity of the value, not of the container holding
         // it: an array element read through its aliasing cell (a `.sort`
