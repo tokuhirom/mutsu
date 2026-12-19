@@ -95,9 +95,6 @@ static ENTRIES: AtomicU64 = AtomicU64::new(0);
 /// Entries whose argument tuple matched no specialization of a routine that
 /// has some (ADR-22739 D1: not a deopt, the interpreter runs the call).
 static TUPLE_MISSES: AtomicU64 = AtomicU64::new(0);
-// The stages that compile and enter specializations add the `record_*`
-// functions that bump these; until then each reads zero.
-
 /// Specializations compiled.
 static SPECIALIZATIONS: AtomicU64 = AtomicU64::new(0);
 /// Routines the compiler declined (an op it cannot take yet, too many
@@ -111,6 +108,49 @@ static PROFILES_SETTLED: AtomicU64 = AtomicU64::new(0);
 static GUARDS: AtomicU64 = AtomicU64::new(0);
 /// Deoptimizations, by [`DeoptReason`].
 static DEOPTS: [AtomicU64; DEOPT_REASONS.len()] = [const { AtomicU64::new(0) }; 5];
+
+/// Record one entry into a specialization.
+// Cost: O(1).
+#[inline]
+pub(crate) fn record_entry() {
+    if crate::vm::vm_stats::enabled() {
+        ENTRIES.fetch_add(1, Relaxed);
+    }
+}
+
+/// Record one call whose argument tuple no specialization matched.
+// Cost: O(1).
+#[inline]
+pub(crate) fn record_tuple_miss() {
+    if crate::vm::vm_stats::enabled() {
+        TUPLE_MISSES.fetch_add(1, Relaxed);
+    }
+}
+
+/// Record one compiled specialization with `guards` guards in it.
+// Cost: O(1).
+pub(crate) fn record_specialization(guards: u64) {
+    if crate::vm::vm_stats::enabled() {
+        SPECIALIZATIONS.fetch_add(1, Relaxed);
+        GUARDS.fetch_add(guards, Relaxed);
+    }
+}
+
+/// Record one routine the compiler declined.
+// Cost: O(1).
+pub(crate) fn record_declined() {
+    if crate::vm::vm_stats::enabled() {
+        DECLINED.fetch_add(1, Relaxed);
+    }
+}
+
+/// Record one deoptimization (in S2, a bail) for `reason`.
+// Cost: O(1).
+pub(crate) fn record_deopt(reason: DeoptReason) {
+    if crate::vm::vm_stats::enabled() {
+        DEOPTS[reason.index()].fetch_add(1, Relaxed);
+    }
+}
 
 #[cfg(feature = "jit")]
 impl Interpreter {

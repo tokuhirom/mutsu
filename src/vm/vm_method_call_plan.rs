@@ -140,6 +140,9 @@ pub(crate) struct MethodCallPlan {
     /// `where` outcomes the plan holds under, and the plan recorded before it
     /// for the same key, tried next when these do not hold.
     pub(crate) where_guard: Option<super::vm_method_call_plan_where::GuardedLink>,
+    /// The specializing tier's compiled body (ADR-22739 S2,
+    /// `vm_spec_body`), compiled once the method's feedback has settled.
+    pub(crate) spec: super::vm_spec_body::SpecCell,
 }
 
 /// The per-call questions `call_compiled_method_fast_in_unit` asks that are
@@ -549,6 +552,7 @@ impl Interpreter {
             facts,
             where_guard: where_guard
                 .map(|guard| super::vm_method_call_plan_where::GuardedLink { guard, next: None }),
+            spec: Default::default(),
         }))
     }
 }

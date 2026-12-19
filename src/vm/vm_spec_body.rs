@@ -1,0 +1,396 @@
+//! The specializing tier's compiled routine body (ADR-22739 D1-D3, stage S2):
+//! a planned slot-frame method body translated, once its type feedback has
+//! settled, into a list of [`SOp`]s that runs without a frame.
+//!
+//! # What stage S2 compiles
+//!
+//! S2 admits bodies with no deoptimization point after an effect: every op
+//! that can fail its expectation (a value of an unexpected kind, an overflow,
+//! a cold attribute site) comes before the body's first effect, so a failure
+//! *bails*: nothing has changed, and the caller runs the call on the frame the
+//! plan decided, from the start. The body's attribute stores are buffered and
+//! committed together once it has run, as a phase-step kernel commits its own
+//! (ADR-22710 D2-D3), so a store is not an effect until the commit. A body
+//! whose bails could come after an effect is declined.
+//!
+//! The body is the slot frame's own copy (`vm_method_slot_frame`) when the
+//! plan has one, else the method's own code, which the lean frame runs. Only
+//! a closed list of ops is admitted, none of which reads or writes a name,
+//! declares anything or creates a closure; attribute reads and stores go
+//! through the body's attribute-site cache, as the slot frame's reads and the
+//! store lane's writes (`vm_attr_store_lane`) do. The method has no return
+//! spec and its class registers no attribute defaults; both keep the frame.
+//!
+//! An entry is specialized for an *entry tuple* (D1): the observed kinds of
+//! the arguments of the call that compiled it. A call whose arguments differ
+//! runs the frame (a tuple miss, not a deopt).
+
+use super::vm_method_kernel_value::NumCmp;
+use super::*;
+use crate::vm::vm_method_frame_plan::LocalInit;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
+
+/// The longest body S2 compiles.
+const MAX_SPEC_OPS: usize = 256;
+/// The deepest value stack a compiled body may need.
+pub(super) const MAX_SPEC_STACK: usize = 16;
+/// The most attribute stores one body buffers.
+pub(super) const MAX_SPEC_STORES: usize = 8;
+/// Consecutive bails after which a specialization stops being tried
+/// (ADR-22739 D4: a routine that keeps failing a guard runs the interpreter).
+pub(super) const MAX_SPEC_BAIL_STREAK: u32 = 8;
+
+/// One op of a compiled body, over a value stack.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum SOp {
+    /// Push the body's constant at this index.
+    Const(u32),
+    /// Push `Nil`.
+    Nil,
+    /// Push the positional argument at this index (the invocant not counted).
+    Param(u16),
+    /// Push the receiver.
+    SelfValue,
+    /// Push the receiver's scalar attribute behind local slot `idx`: the
+    /// buffered store when the body stored it, else the attribute cell's
+    /// value through the body's attribute-site cache.
+    Attr(u32),
+    /// The generated accessor `name` of the top value, through the accessor
+    /// lane; the last field indexes the body's accessor memo. A pure read.
+    Accessor(Symbol, u16),
+    /// Bail unless the top value can never be an array's share source (the
+    /// body's `MarkArrayShareSource`, a no-op for such a value).
+    NoArrayShare,
+    /// Pop the top value as the new value of the receiver's private scalar
+    /// attribute behind local slot `idx` (buffered).
+    AttrStore(u32),
+    /// Replace the top value by what its container holds.
+    Decont,
+    /// `+`, `-` or `*` on two plain numbers (`b'+'`, `b'-'`, `b'*'`).
+    Arith(u8),
+    /// A numeric comparison of two plain numbers.
+    NumCmp(NumCmp),
+    /// `eq` (`false`) or `ne` (`true`) of two plain strings.
+    StrEq(bool),
+    /// Prefix `!` / `not`.
+    Not,
+    /// Push a copy of the top value.
+    Dup,
+    /// Drop the top value.
+    Pop,
+    /// Pop the top value; continue at op `t` when it is false.
+    JumpIfFalse(u16),
+    /// Continue at op `t` when the top value is true, keeping it.
+    JumpIfTrue(u16),
+    /// Continue at op `t`.
+    Jump(u16),
+    /// Return the top value.
+    Ret,
+}
+
+/// A compiled body and its bookkeeping.
+#[derive(Debug)]
+pub(crate) struct SpecBody {
+    pub(super) ops: Box<[SOp]>,
+    /// The kinds of the positional arguments the body was compiled for
+    /// (`spec_profile::observed_kind`).
+    pub(super) entry_tuple: Box<[u32]>,
+    /// Per accessor op, the accessor lane's `(layout id << 32) | entry` it
+    /// last read through, or 0 (`kernel_accessor_read`'s memo).
+    pub(super) accessor_slots: Box<[AtomicU64]>,
+    /// The body stores attributes.
+    pub(super) stores: bool,
+    /// The body's one exit returns `self` (a setter's `...; self`): the
+    /// result is the receiver itself and needs no result sharing.
+    pub(super) returns_self: bool,
+    /// The frame's argument gate (`lean_args_ok`) passed for arguments of the
+    /// entry kinds, and every entry kind fixes that answer (see
+    /// `SpecBody::kinds_fix_arg_gate`): later calls with the tuple skip it.
+    pub(super) args_proved: AtomicBool,
+    pub(super) bail_streak: AtomicU32,
+    pub(super) disabled: AtomicBool,
+}
+
+/// The specialization slot of one method-call plan: compiled at most once,
+/// when the method's feedback has settled.
+#[derive(Debug, Default)]
+pub(crate) struct SpecCell {
+    body: std::sync::OnceLock<Option<SpecBody>>,
+}
+
+impl SpecCell {
+    /// The compiled body, once compilation was tried: `Some(None)` when it
+    /// was declined.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn get(&self) -> Option<Option<&SpecBody>> {
+        self.body.get().map(Option::as_ref)
+    }
+
+    /// Compile with `f` unless already tried.
+    // Cost: O(1) after the first call; the first runs `f`.
+    pub(super) fn get_or_compile(&self, f: impl FnOnce() -> Option<SpecBody>) -> Option<&SpecBody> {
+        self.body.get_or_init(f).as_ref()
+    }
+}
+
+impl SpecBody {
+    /// Every entry kind decides the argument gate's answer by itself: a
+    /// value of the kind is checked against a parameter's type by its kind
+    /// (or, for an instance or type object, its class) alone, with no
+    /// contents, wrapper or container to look into. The plan holding the
+    /// body is dropped on any type registry write, so the classes stay put.
+    // Cost: O(a), a = arguments.
+    pub(super) fn kinds_fix_arg_gate(&self) -> bool {
+        use crate::opcode::spec_profile as sp;
+        self.entry_tuple.iter().all(|&k| {
+            matches!(
+                k,
+                sp::KIND_INT
+                    | sp::KIND_NUM
+                    | sp::KIND_STR
+                    | sp::KIND_BOOL
+                    | sp::KIND_RAT
+                    | sp::KIND_BIGINT
+                    | sp::KIND_NIL
+            ) || (k != sp::KIND_MEGAMORPHIC && k & (sp::KIND_INSTANCE | sp::KIND_TYPE) != 0)
+        })
+    }
+
+    /// The compiled body of the slot-frame method `def` (declared by `owner`,
+    /// compiled as `cc`) whose slot body is `body`, specialized for the
+    /// arguments `args`; `None` when an op is outside what S2 compiles.
+    // Cost: O(n), n = body ops, once per plan.
+    pub(super) fn compile(
+        def: &crate::runtime::MethodDef,
+        cc: &CompiledCode,
+        body: &CompiledCode,
+        owner: Symbol,
+        args: &[Value],
+    ) -> Option<Self> {
+        let n = body.ops.len();
+        if n == 0 || n > MAX_SPEC_OPS || def.return_type.is_some() {
+            return None;
+        }
+        let plan = def.frame_plan(owner, cc);
+        let inv_offset = usize::from(def.param_defs.iter().any(|pd| pd.is_invocant));
+        let mut ops: Vec<SOp> = Vec::with_capacity(n);
+        let mut accessors: u16 = 0;
+        let mut stored: Vec<u32> = Vec::new();
+        // Per body op, the compiled op it starts at (`None`: folded into the
+        // op before it); `n` maps to the end.
+        let mut start_of: Vec<Option<u16>> = vec![None; n + 1];
+        let mut jumps: Vec<(usize, usize)> = Vec::new();
+        // Stack depth along the straight line, and at each pending target.
+        let mut depth: usize = 0;
+        let mut max_depth: usize = 0;
+        let mut at_target: Vec<(usize, usize)> = Vec::new();
+        let mut live = true;
+        let mut i = 0usize;
+        while i < n {
+            start_of[i] = Some(u16::try_from(ops.len()).ok()?);
+            if !super::vm_method_kernel_stack::join_depths(&mut at_target, i, &mut depth, &mut live)
+            {
+                return None;
+            }
+            let op = &body.ops[i];
+            let s = match op {
+                OpCode::LoadConst(idx) => {
+                    body.constants.get(*idx as usize)?;
+                    SOp::Const(*idx)
+                }
+                OpCode::LoadNil => SOp::Nil,
+                OpCode::GetLocal(idx) => match plan.locals.get(*idx as usize)? {
+                    LocalInit::Param(p) => {
+                        SOp::Param(u16::try_from((*p as usize).checked_sub(inv_offset)?).ok()?)
+                    }
+                    LocalInit::Invocant => SOp::SelfValue,
+                    _ if super::vm_method_slot_frame::slot_attr_read(cc, *idx as usize) => {
+                        SOp::Attr(*idx)
+                    }
+                    _ => return None,
+                },
+                // A generated accessor of the value just read
+                // (`$!right.rank`, `$other.x`, `self.x`).
+                OpCode::CallMethod {
+                    name_idx,
+                    arity: 0,
+                    modifier_idx: None,
+                    quoted: false,
+                    arg_sources_idx: None,
+                } if !is_builtin_answer(body.const_sym(*name_idx)) => {
+                    accessors += 1;
+                    SOp::Accessor(body.const_sym(*name_idx), accessors - 1)
+                }
+                // The same on a variable (`$!right.rank` in the method's own
+                // code): a generated accessor writes nothing back.
+                OpCode::CallMethodMut {
+                    name_idx,
+                    arity: 0,
+                    modifier_idx: None,
+                    quoted: false,
+                    arg_sources_idx: None,
+                    named_spec_idx: None,
+                    ..
+                } if !is_builtin_answer(body.const_sym(*name_idx)) => {
+                    accessors += 1;
+                    SOp::Accessor(body.const_sym(*name_idx), accessors - 1)
+                }
+                OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,
+                // `$!a = e`: the readonly check of a private scalar attribute,
+                // which a method's own attributes never fail (`$!a` is
+                // writable in its class), then its store.
+                OpCode::CheckReadOnly(_) => match body.ops.get(i + 1) {
+                    Some(OpCode::SetLocal(idx))
+                        if matches!(cc.local_attr_key(*idx as usize), Some((_, true, '$')))
+                            && cc.local_sym(*idx as usize).is_some()
+                            && body.locals.get(*idx as usize).is_some_and(|name| {
+                                !crate::runtime::atomic_names::atomic_name_possible(name)
+                            })
+                            && !stored.contains(idx)
+                            && stored.len() < MAX_SPEC_STORES =>
+                    {
+                        stored.push(*idx);
+                        i += 1;
+                        SOp::AttrStore(*idx)
+                    }
+                    _ => return None,
+                },
+                OpCode::DerefContainer => SOp::Decont,
+                OpCode::Add => SOp::Arith(b'+'),
+                OpCode::Sub => SOp::Arith(b'-'),
+                OpCode::Mul => SOp::Arith(b'*'),
+                OpCode::NumEq => SOp::NumCmp(NumCmp::Eq),
+                OpCode::NumNe => SOp::NumCmp(NumCmp::Ne),
+                OpCode::NumLt => SOp::NumCmp(NumCmp::Lt),
+                OpCode::NumLe => SOp::NumCmp(NumCmp::Le),
+                OpCode::NumGt => SOp::NumCmp(NumCmp::Gt),
+                OpCode::NumGe => SOp::NumCmp(NumCmp::Ge),
+                OpCode::StrEq => SOp::StrEq(false),
+                OpCode::StrNe => SOp::StrEq(true),
+                OpCode::Not => SOp::Not,
+                OpCode::Dup => SOp::Dup,
+                OpCode::Pop => SOp::Pop,
+                OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::Jump(t) => {
+                    let t = super::vm_method_slot_frame::forward_target(*t, i, n)?;
+                    jumps.push((ops.len(), t));
+                    match op {
+                        OpCode::JumpIfFalse(_) => SOp::JumpIfFalse(0),
+                        OpCode::JumpIfTrue(_) => SOp::JumpIfTrue(0),
+                        _ => SOp::Jump(0),
+                    }
+                }
+                // As the body's last op its value is the result anyway.
+                OpCode::Return if i + 1 == n => {
+                    i += 1;
+                    continue;
+                }
+                OpCode::Return if depth == 1 => SOp::Ret,
+                _ => return None,
+            };
+            let (takes, gives) = stack_effect(s);
+            depth = depth.checked_sub(takes)? + gives;
+            max_depth = max_depth.max(depth);
+            match s {
+                SOp::JumpIfFalse(_) | SOp::JumpIfTrue(_) | SOp::Jump(_) => {
+                    let (_, t) = *jumps.last()?;
+                    match at_target.iter().find(|(at, _)| *at == t) {
+                        Some(&(_, d)) if d != depth => return None,
+                        Some(_) => {}
+                        None => at_target.push((t, depth)),
+                    }
+                    if matches!(s, SOp::Jump(_)) {
+                        live = false;
+                    }
+                }
+                SOp::Ret => live = false,
+                _ => {}
+            }
+            ops.push(s);
+            i += 1;
+        }
+        start_of[n] = Some(u16::try_from(ops.len()).ok()?);
+        if !super::vm_method_kernel_stack::join_depths(&mut at_target, n, &mut depth, &mut live)
+            || !at_target.is_empty()
+            || (live && depth != 1)
+            || max_depth > MAX_SPEC_STACK
+        {
+            return None;
+        }
+        for &(at, t) in &jumps {
+            let to = start_of[t]?;
+            ops[at] = match ops[at] {
+                SOp::JumpIfFalse(_) => SOp::JumpIfFalse(to),
+                SOp::JumpIfTrue(_) => SOp::JumpIfTrue(to),
+                _ => SOp::Jump(to),
+            };
+        }
+        let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
+        let returns_self = jumps.is_empty()
+            && match ops.as_slice() {
+                [.., SOp::SelfValue, SOp::Ret] => rets == 1,
+                [.., SOp::SelfValue] => rets == 0,
+                _ => false,
+            };
+        Some(SpecBody {
+            returns_self,
+            ops: ops.into_boxed_slice(),
+            entry_tuple: args
+                .iter()
+                .map(crate::opcode::spec_profile::observed_kind)
+                .collect(),
+            accessor_slots: (0..accessors).map(|_| AtomicU64::new(0)).collect(),
+            stores: !stored.is_empty(),
+            args_proved: AtomicBool::new(false),
+            bail_streak: AtomicU32::new(0),
+            disabled: AtomicBool::new(false),
+        })
+    }
+
+    /// The ops that may bail: S2's guards (ADR-22739 D3).
+    // Cost: O(n), n = ops.
+    pub(super) fn guard_count(&self) -> u64 {
+        self.ops
+            .iter()
+            .filter(|s| {
+                matches!(
+                    s,
+                    SOp::Attr(_)
+                        | SOp::Accessor(..)
+                        | SOp::NoArrayShare
+                        | SOp::Arith(_)
+                        | SOp::NumCmp(_)
+                        | SOp::StrEq(_)
+                        | SOp::Not
+                        | SOp::JumpIfFalse(_)
+                        | SOp::JumpIfTrue(_)
+                )
+            })
+            .count() as u64
+            + u64::from(self.stores)
+    }
+}
+
+/// A zero-argument method name a built-in answers for every value
+/// (`.defined`, `.sqrt`, `.VAR`): not a generated accessor.
+// Cost: O(1).
+fn is_builtin_answer(name: Symbol) -> bool {
+    crate::sym_in!(
+        name,
+        "sqrt" | "defined" | "VAR" | "WHAT" | "Bool" | "Str" | "gist"
+    )
+}
+
+/// `(values taken, values given)` of `s`.
+// Cost: O(1).
+fn stack_effect(s: SOp) -> (usize, usize) {
+    match s {
+        SOp::Const(_) | SOp::Nil | SOp::Param(_) | SOp::SelfValue | SOp::Attr(_) => (0, 1),
+        SOp::Accessor(..) | SOp::NoArrayShare | SOp::Decont | SOp::Not => (1, 1),
+        SOp::AttrStore(_) | SOp::Pop | SOp::JumpIfFalse(_) | SOp::Ret => (1, 0),
+        SOp::Arith(_) | SOp::NumCmp(_) | SOp::StrEq(_) => (2, 1),
+        SOp::Dup => (1, 2),
+        SOp::JumpIfTrue(_) => (1, 1),
+        SOp::Jump(_) => (0, 0),
+    }
+}

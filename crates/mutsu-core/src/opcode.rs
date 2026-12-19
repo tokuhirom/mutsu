@@ -25,7 +25,6 @@ mod proto_decl;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
-#[cfg(feature = "jit")]
 pub mod spec_profile;
 mod state_slot_flags;
 use crate::value::HostValueExt;
