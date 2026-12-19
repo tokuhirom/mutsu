@@ -36,6 +36,7 @@ pub(super) fn fuse_concats(ops: &[KOp]) -> Vec<KOp> {
             | KOp::ParamAccessor(..)
             | KOp::SelfMethod(..)
             | KOp::AttrAccessor(..)
+            | KOp::AttrElems(_)
             | KOp::Nil
             | KOp::SelfValue => {
                 producers.push(out.len());
@@ -120,6 +121,7 @@ pub(super) fn stack_effect(op: KOp) -> (usize, usize) {
         | KOp::ParamAccessor(..)
         | KOp::SelfMethod(..)
         | KOp::AttrAccessor(..)
+        | KOp::AttrElems(_)
         | KOp::Nil
         | KOp::SelfValue => (0, 1),
         KOp::Add | KOp::Sub | KOp::Mul | KOp::NumCmp(_) | KOp::StrEq(_) | KOp::MaxMin(_) => (2, 1),
@@ -195,5 +197,45 @@ pub(super) fn zero_arg_call_after(
             Some((body.const_sym(*name_idx), true))
         }
         _ => None,
+    }
+}
+
+/// Whether `body.ops[at]`, a `GetLocal(idx)` of an `@`/`%` attribute of the
+/// receiver in `cc`, is followed by the zero-argument `.elems` call on it
+/// (`@!a.elems`): the pair a kernel reads as `KOp::AttrElems`.
+// Cost: O(1).
+pub(super) fn attr_elems_call_after(
+    cc: &CompiledCode,
+    body: &CompiledCode,
+    at: usize,
+    idx: u32,
+) -> bool {
+    matches!(cc.local_attr_key(idx as usize), Some((_, _, '@' | '%')))
+        && matches!(
+            body.ops.get(at + 1),
+            Some(OpCode::CallMethodMut {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+                named_spec_idx: None,
+                target_slot: Some(slot),
+                ..
+            }) if *slot == idx && body.const_sym(*name_idx) == crate::sym!("elems")
+        )
+}
+
+/// Whether kernels may run at all (`vm_kernel::kernels_enabled`).
+// Cost: O(1).
+#[inline]
+pub(super) fn kernels_on() -> bool {
+    #[cfg(feature = "jit")]
+    {
+        super::vm_kernel::kernels_enabled()
+    }
+    #[cfg(not(feature = "jit"))]
+    {
+        false
     }
 }
