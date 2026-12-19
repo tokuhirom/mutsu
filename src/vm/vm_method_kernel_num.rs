@@ -166,7 +166,13 @@ impl Interpreter {
                 | KOp::JumpIfFalse(_)
                 | KOp::JumpIfTrue(_)
                 | KOp::Jump(_)
-                | KOp::New(..) => return None,
+                | KOp::New(..)
+                | KOp::AttrAccessor(..)
+                | KOp::AttrStore(_)
+                | KOp::MaxMin(_)
+                | KOp::Nil
+                | KOp::Ret
+                | KOp::Bail => return None,
             }
         }
         Some(stack[0])

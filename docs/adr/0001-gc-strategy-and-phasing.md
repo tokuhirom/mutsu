@@ -214,7 +214,7 @@ their state is reported here.
 | **3a. Cycle collector on `Arc`, type-filtered** | ✅ Done, default on (2026-07-05). Trigger mechanism = [ADR-0003](0003-default-on-gc-trigger.md) — **this closes open question §4.2**. |
 | **3a (element cells / Track B half)** | ✅ Resolved differently — see below. |
 | **3b. NaN-boxing** (`size_of::<Value>()` 48→8B) | ✅ Done (2026-07-12), encoding fixed by [ADR-0005](0005-nanbox-representation-encoding.md). |
-| **3c. Biased reference counting** | 🧊 Frozen. Start trigger is unchanged: atomic inc/dec still near the top of the profile after the JIT work. It also owns the deferred cross-thread-race half of ADR-0013. |
+| **3c. Biased reference counting** | 🧊 Frozen. Start trigger is unchanged: atomic inc/dec still near the top of the profile after the JIT work. It also owns the deferred cross-thread-race half of ADR-0013. **Upper bound measured 2026-12-19** (#22739): a PGO build of main 79bde40f with all 67,820 `lock` prefixes on integer RMW instructions patched out (so every refcount op non-atomic, more than biased counting could achieve) changed Anton's 1D-integrals trapezoidal part by 0%, Frequent-sets by 0%, Trie-creation-small by ~3% and Grid-graph by ~7% (wall, medians of 5-7 interleaved runs). The maintainer kept 3c frozen on that result. |
 | **4. JIT (Cranelift)** | ✅ Done, default on (2026-07-13); phase plan fulfilled and [ADR-0004](0004-jit-strategy.md) closed (2026-07-15). |
 
 ### §5's Track B rule is superseded

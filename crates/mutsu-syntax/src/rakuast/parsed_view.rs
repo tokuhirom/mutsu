@@ -116,6 +116,9 @@ pub(super) fn parsed_node(
         ParsedStmt::InlineProtoUse { proto, use_stmt } => {
             super::use_stmt::view_inline_proto(names, proto, use_stmt)?
         }
+        ParsedStmt::TypeArgDecl { decls, decl } => {
+            statement_expression(super::type_arg_decl::view(names, decls, decl)?)
+        }
         // Rakudo keeps `done VALUE` as the one call with its payload.
         ParsedStmt::DoneValue(value) => statement_expression(super::view::control_call(
             names,

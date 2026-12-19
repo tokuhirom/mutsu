@@ -28,7 +28,7 @@ pub fn positional_accessor(class: RakuAstClass) -> Option<&'static str> {
         InitializerAssign | InitializerBind => "expression",
         InitializerCallAssign => "postfixish",
         MetaInfixAssign => "infix",
-        MetaInfixNegate | BracketedInfix => "infix",
+        MetaInfixNegate | MetaInfixSequence | BracketedInfix => "infix",
         RegexSequentialConjunction => "branches",
         RegexConjunction => "branches",
         RegexBackReferencePositional => "index",

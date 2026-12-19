@@ -50,17 +50,11 @@ pub(super) fn slot_frame_body_ok(
 }
 
 /// The per-plan half of [`slot_frame_body_ok`] that is not about the op
-/// list: no return spec, no `is rw`, no free-variable write, no by-name or
-/// reflective lookup, no topic, no routine state. A construction kernel
-/// (`vm_method_kernel_ctor`), which runs without any frame, asks it too.
-// Cost: O(1).
-pub(super) fn slot_frame_flags_ok(def: &crate::runtime::MethodDef, cc: &CompiledCode) -> bool {
-    // A construction kernel finalizes without a return spec.
-    def.return_type.is_none() && slot_frame_flags_ok_but_return(def, cc)
-}
-
-/// [`slot_frame_flags_ok`] without its return-spec half: a slot frame checks
-/// the return specs [`Interpreter::slot_return_guard`] admits.
+/// list or the return spec: no `is rw`, no free-variable write, no by-name
+/// or reflective lookup, no topic, no routine state. A slot frame checks the
+/// return specs [`Interpreter::slot_return_guard`] admits; a construction or
+/// guard kernel (`vm_method_kernel_ctor`, `MethodKernel::compile_guard`),
+/// which runs without any frame, asks it too and decides the spec itself.
 // Cost: O(1).
 pub(super) fn slot_frame_flags_ok_but_return(
     def: &crate::runtime::MethodDef,

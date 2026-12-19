@@ -51,7 +51,9 @@ fn first_node(node: &RakuAstNode) -> Option<&RakuAstNode> {
 fn infix_answer(op: &RakuAstNode) -> Item {
     match op.class {
         RakuAstClass::Assignment | RakuAstClass::MetaInfixAssign => Item::int(0),
-        RakuAstClass::MetaInfixHyper | RakuAstClass::MetaInfixReverse => {
+        RakuAstClass::MetaInfixHyper
+        | RakuAstClass::MetaInfixReverse
+        | RakuAstClass::MetaInfixSequence => {
             first_node(op).map_or_else(|| Item::truth(true), infix_answer)
         }
         _ if hierarchy::does(op.class.printed_name(), "RakuAST::Infix") == Some(true) => {

@@ -180,6 +180,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
             }
         }
         if let Some((op, len)) = parse_additive_op(r) {
+            let form = crate::parser::expr::operators::sequential_form(r);
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = multiplicative_expr(r).map_err(|err| {
@@ -189,7 +190,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: op.token_kind(),
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             rest = r;
             continue;
@@ -361,6 +362,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
             }
         }
         if let Some((op, len)) = parse_multiplicative_op(r) {
+            let form = crate::parser::expr::operators::sequential_form(r);
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = prefix_expr_with_ws_dot(r).map_err(|err| {
@@ -374,7 +376,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: op.token_kind(),
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             rest = r;
             continue;

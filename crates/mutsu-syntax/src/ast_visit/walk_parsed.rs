@@ -52,6 +52,13 @@ pub fn walk_parsed<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast ParsedS
         v.visit_stmt(use_stmt);
         return;
     }
+    if let ParsedStmt::TypeArgDecl { decls, decl } = node {
+        for (_, stmt) in decls {
+            v.visit_stmt(stmt);
+        }
+        v.visit_stmt(decl);
+        return;
+    }
     if let ParsedStmt::DoneValue(value) = node {
         v.visit_expr(value);
         return;
@@ -208,6 +215,12 @@ pub fn walk_parsed_mut<V: VisitMut + ?Sized>(v: &mut V, node: &mut ParsedStmt) {
         ParsedStmt::InlineProtoUse { proto, use_stmt } => {
             v.visit_stmt_mut(proto);
             v.visit_stmt_mut(use_stmt);
+        }
+        ParsedStmt::TypeArgDecl { decls, decl } => {
+            for (_, stmt) in decls {
+                v.visit_stmt_mut(stmt);
+            }
+            v.visit_stmt_mut(decl);
         }
         ParsedStmt::DoneValue(value) => v.visit_expr_mut(value),
         ParsedStmt::CallAssignList { head, items } => {

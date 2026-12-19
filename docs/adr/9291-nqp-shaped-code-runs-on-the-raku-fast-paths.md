@@ -1,0 +1,294 @@
+# ADR-9291: nqp-shaped code runs on the same fast paths as the equivalent Raku
+
+- **Status**: Accepted (2026-12-19, tokuhirom)
+- **Deciders**: tokuhirom, Claude
+- **Issue**: [#9291](https://github.com/tokuhirom/mutsu/issues/9291)
+- **Related**:
+  - [ADR-0121](0121-instance-attributes-live-in-per-class-slots.md): per-class attribute slots.
+    The plain-class rows of #9291 (`$!x`, accessors, `.new`) are done through it. This ADR
+    covers what is left: the `nqp::` rows.
+  - [ADR-19288](19288-native-int-num-kernels.md): loop kernels, their closed op list, and
+    bail and rerun. Stage N1 below makes `nqp::while` loops reach them.
+  - [ADR-0115](0115-core-type-names-in-nqp-operands-fold-at-parse-time.md) and
+    [ADR-0117](0117-str-methods-and-nqp-ops-share-one-routine.md): how `nqp::` operands and
+    string ops compile today.
+  - [ADR-0097](0097-a-binding-descriptor-addressed-by-slot.md) and
+    [ADR-0055](0055-closure-free-vars-resolve-to-their-own-binding.md): binding descriptors and
+    closure captures. Stage N2 must keep both.
+
+## 1. Context
+
+### 1.1 Why now
+
+The user decided on 2026-12-18 (JST) that #9291 stays open and gets fixed. The reason is the
+`::Fast` and lizmat-style modules, which are written in `nqp::` on purpose. They are a large
+share of the ecosystem's hot library code (`JSON::Fast`, `Hash::Agnostic`, `ParaSeq`,
+`String::Utils`, `Array::Sorted::Util`, `Map::Match` and so on).
+
+A count over 267 such distributions (auth `zef:lizmat` plus every name containing `Fast`)
+gives the most used ops:
+
+| op | uses | op | uses |
+|---|---:|---|---:|
+| `if` | 229 | `while` | 99 |
+| `stmts` | 176 | `bindattr` | 98 |
+| `add_i` | 169 | `getattr` | 82 |
+| `istype` | 144 | `sub_i` | 78 |
+| `elems` | 142 | `push` | 78 |
+| `create` | 134 | `chars` | 68 |
+| `iseq_i` | 115 | `substr` | 64 |
+| `eqaddr` | 112 | `decont` | 62 |
+| `const` | 105 | `bindkey` / `atkey` | 44 / 41 |
+
+So the hot code is nqp control flow (`while`, `if`, `stmts`) over native-int ops, plus the
+object-model ops (`create`, `bindattr`, `getattr`, `istype`). It also uses `:=` everywhere:
+`my $x := nqp::...` and `$x := ...` inside loops.
+
+### 1.2 Measurements (2026-12-18, main `1633d9e5f1` plus merged perf PRs)
+
+These are single-op loops inside a sub that TRIR declines (it reads an outer `my`), like most
+module code. "Ir" is the callgrind slope per iteration, measured as the difference between
+2,000 and 12,000 iterations. "ns" is release wall time per iteration, measured as the
+difference between 100k and 1.1M iterations, best of 3. Rakudo is 2026.07.
+
+| loop body | mutsu Ir | mutsu ns | rakudo ns |
+|---|---:|---:|---:|
+| `while $i < $n { $i = $i + 1 }` (Raku) | 9 | ~1 | ~1 |
+| `nqp::while(nqp::islt_i($i,$n), $i = nqp::add_i($i,1))` | 3,499 | 219 | 46 |
+| + `$t = nqp::getattr(@r, List, '$!reified')` | +3,445 | +294 | ~0 |
+| + `nqp::bindattr($o, P, '$!a', $i)` | +1,929 | +97 | ~0 |
+| + `nqp::bindattr_i($o, P, '$!b', $i)` | +1,961 | +107 | ~0 |
+| + `$t = nqp::create(P)` | +3,786 | +386 | +28 |
+| + `$t = nqp::hash()` | +3,114 | +239 | +44 |
+| + `nqp::bindkey($h, 'k', $i)` | +10,037 | +986 | +65 |
+| + `$t = nqp::atkey($h, 'k')` | +3,303 | +258 | ~0 |
+| + `$t = nqp::istype($o, P)` | +4,013 | +293 | ~0 |
+| + `nqp::if(nqp::iseq_i($i,-1), $t = 1, $t = 2)` | +2,521 | +165 | +35 |
+
+`:=` measured the same way, in a plain Raku `while` loop:
+
+| loop body | mutsu Ir | mutsu ns | rakudo ns |
+|---|---:|---:|---:|
+| `$t = $u` (assign) | 173 | 27 | ~0 |
+| `$t := $u` (`$t`, `$u` declared before the loop) | 16,441 | 1,306 | ~0 |
+| `$t := $w` (`$w` an outer `my`) | 21,345 | — | — |
+| `$t := 5` | 6,062 | — | — |
+| `my $t := $u` (declared in the body) | 2,067 | — | — |
+
+### 1.3 Where the time goes
+
+1. **The nqp loop is a raw jump loop.** `compile_nqp_sunk_loop` (crates/mutsu-compiler,
+   `nqp_forms.rs`) emits `JumpIfFalse` and `Jump`. Loop kernels start only at
+   `OpCode::WhileLoop` (src/vm/vm_loop_kernel_types.rs). So an nqp loop is never compiled,
+   and every iteration runs in the interpreter.
+2. **Native-int nqp ops are generic calls.** `nqp::islt_i` and `nqp::add_i` go through
+   `exec_nqp_op` and then `nqp_pure::eval`. That is about 385 Ir per op, with operand
+   unwrapping (`native_int_operand`). The Raku `<` and `+` on `my int` locals are typed
+   opcodes that the kernel and TRIR already know.
+3. **`:=` to an existing local takes the general store.** `exec_set_local_op_store` resolves
+   the name through the unit-lexical world, shared variables and `Symbol::intern` on every
+   execution (`unit_scope_lexical_bind`, `unit_lexical_slot_replace`,
+   `set_shared_var_sym`, `MetaNs::key_for_str`). It does this even when the compiler knows
+   the target is a slot of its own frame that no closure captures.
+4. **Object-model ops have per-site memos, but the hit is still generic.**
+   - `NqpAttrCSite` already folds the literal name. But `nqp_getattr_named` still goes
+     through `as_map()`, `get_vivify` and a twigil fallback probe.
+   - `bindkey` / `atkey` / `istype` / `create` take the generic op body, which re-checks
+     the receiver's kind every time.
+   - `bindkey` also goes through the container-store path (~10k Ir).
+
+## 2. Decision
+
+nqp-shaped code compiles to the same opcodes as the equivalent Raku, wherever the meanings
+match. Where they don't match, a per-site guard picks the direct path. Four stages, each
+measured before the next starts.
+
+### D1. Native-int and native-str nqp ops compile to the typed Raku opcodes
+
+Closed list, the first version:
+
+- `add_i`, `sub_i`, `mul_i`
+- `islt_i`, `isle_i`, `isgt_i`, `isge_i`, `iseq_i`, `isne_i`
+- `bitand_i`, `bitor_i`
+- `iseq_s`, `isne_s`, `chars`, `ordat`
+
+When every operand is statically a native int (an `int` local, an int literal, or another
+op on this list), these compile to the opcodes that `+`, `-`, `*`, `<`, `==` and friends
+emit for `my int` operands.
+
+- **Results.** The comparisons answer an `int` (0 or 1), not a `Bool`. In a condition
+  position (`nqp::if`, `nqp::while`, `nqp::unless`, `nqp::until`, the ternary) only the
+  truth value is observable, so the Bool-producing opcode is used. In a value position, the
+  existing int-from-truth conversion follows it.
+- **Wrapping.** `add_i` and friends wrap at 64 bits. That matches what the `my int`
+  opcodes already do; a test pins the overflow case.
+- **Untyped operands.** An operand that is not statically native (`$x` untyped) keeps
+  today's `exec_nqp_op` call. NQP's conversion of such an operand is not the Raku
+  operator's, so no lowering there.
+
+### D2. A sunk `nqp::while` / `nqp::until` is a `WhileLoop`
+
+A sunk `nqp::while(cond, body)` whose body has no `last` / `next` / `redo` is compiled into
+the `WhileLoop` shape that the Raku `while` statement compiles to. Bodies that do have those
+already use the registered-loop form. `nqp::repeat_while` and `nqp::repeat_until` keep the
+jump form in this ADR.
+
+- **Value.** The loop's value stays `Nil`, as today.
+- **`nqp::stmts` and `nqp::if` bodies.** These are already inlined, so the body is ordinary
+  straight-line code. Loop kernels then admit or decline it with the rules they already
+  have; nothing in the kernel op list changes.
+- **Kill switch.** `MUTSU_NQP_WHILE_LOOP=off` restores the jump form. It goes into
+  `compile_inputs::environment_fingerprint`, so it does not reuse precompiled units.
+
+### D3. `:=` to an own-frame, uncaptured scalar is a slot bind
+
+The compiler knows when the target of `$t := expr` is:
+
+- a `$` local of the current frame,
+- not captured by any closure in the routine (the capture set ADR-0055 computes),
+- not a unit lexical, not a dynamic (`$*x`), not `state`, and not `our`.
+
+For such a target it emits `BindLocalSlot { slot, source }`. The op does what the general
+store already does for this case, without any name resolution:
+
+- **Source is a variable.** The source's container (its `ContainerRef`, or the cell the
+  bind source resolves to) is stored into the slot. Both names then share one container,
+  as rakudo's bind does.
+- **Source is a value.** The value is stored as the slot's raw binding, with the readonly
+  binding marker that the general path sets today (ADR-11142).
+- **Binding descriptor.** The slot's binding descriptor (ADR-0097) is updated the way the
+  general path updates it, so later reads see the same constraint and readonly answers.
+
+When any of the conditions is not known at compile time, the general path stays. The bound
+is checked by a debug-build cross-check: under `cfg(debug_assertions)`, the slot bind also
+runs the general path's resolution and asserts that it would have written the same slot.
+
+### D4. Object-model op sites answer from a guarded direct path
+
+Each site keeps one guard word (the receiver's class layout id, or the receiver's value
+kind) and the direct answer for that guard:
+
+- **`getattr*` / `bindattr*` / `p6bindattrinvres`** with a literal class and name. Resolve
+  `(layout id, slot index)` once. On a hit, read or write the ADR-0121 slot directly; a
+  native-typed op converts as `NqpAttrConv` does today. A miss (another class, a `Match`, a
+  `Capture` storage name, `IO::Path` views, an un-slotted attribute) takes today's
+  `NqpAttrSite::run`.
+- **`create`** with a bareword class. Cache the class's `NativeCtorPlan`, which `.new`
+  already builds, and allocate from it directly.
+- **`istype`** with a bareword type. Cache the answer per receiver class layout id, since
+  the answer for an instance depends only on its class. Type objects, junctions and
+  subsets take the generic path.
+- **`hash`, `atkey`, `bindkey`, `existskey`** with a literal key. When the receiver is a
+  plain `Hash` / `Map` storage, pre-intern the key and read or write the `HashData` entry
+  directly; `bindkey` stores the value as the container without itemizing, as NQP does.
+  Anything else (`Hash::Agnostic` objects, typed hashes, `Proxy`) takes the generic op.
+
+### D5. Invalidation, miss cost, kill switches and debug cross-checks
+
+This section collects, per decision, what makes a cached or lowered answer stale, what a miss
+costs, how to turn the decision off, and what a debug build checks.
+
+**Invalidation.**
+
+- *Rebinding an `nqp::` op (D1, D2).* Not possible. An `nqp::` name is resolved by the
+  compiler, not looked up at run time, and a program cannot declare or wrap one; rakudo
+  behaves the same way. D1 and D2 are compile-time choices with no run-time state to
+  invalidate. Their only input is the operand's static type, and a native `int` local cannot
+  hold anything else. A routine compiled before a `MUTSU_*` switch changes is not reused,
+  because the switch is in `environment_fingerprint`.
+- *Rebinding a variable (D3).* D3 is decided per bind site at compile time, from the frame's
+  slot table and capture set. Nothing changes them at run time. A closure created later in
+  the same routine is part of the capture set the compiler already computed. `EVAL` in the
+  routine makes every local "maybe captured", so D3 declines for the whole routine.
+- *Layout change (D4 attribute ops).* A cached site is keyed by `ClassLayout::id`. A layout
+  is immutable: `augment` or a late role composition gives the class a new layout id
+  (crates/mutsu-core `attr_map.rs`). An instance built from the new layout misses the site
+  and refills it. Instances built from the old layout keep their old id, which still matches
+  their own slots, so a hit on them is still correct. No epoch check is needed.
+- *Type-graph change (D4 `istype`, `create`).* Both answers depend on more than the
+  layout: `istype` on the MRO and roles, `create` on the class's constructor plan. So the
+  site stores `types.registry_write_generation()` with its answer, as today's `NqpIsTypeSite`
+  does for built-in kinds. A registry write (a new class, `augment`, a role composition, a
+  `^add_method`) moves the generation, and every such site misses on its next run.
+- *Hash ops (D4).* There is no cache to invalidate. The guard is the receiver's value kind,
+  checked on every execution (a plain `Hash`/`Map` storage, not a typed hash, `Proxy` or
+  object).
+
+**Miss cost.** A miss costs one guard compare plus today's path, which is the cost of the
+§1.2 rows. A refill is one more atomic store. A site that sees several layouts in turn
+(polymorphic) keeps only the last one, like `AttrSiteCaches`. Its worst case is therefore
+today's cost plus about 10 Ir per execution, never more. No site does an O(n) walk to fill
+itself beyond what today's path already does.
+
+**Kill switches.** Each is read once per process, is part of
+`compile_inputs::environment_fingerprint`, and restores today's code exactly:
+
+| switch | turns off |
+|---|---|
+| `MUTSU_NQP_TYPED_OPS=off` | D1 (the native nqp ops stay `exec_nqp_op` calls) |
+| `MUTSU_NQP_WHILE_LOOP=off` | D2 (the jump-loop form) |
+| `MUTSU_BIND_LOCAL_SLOT=off` | D3 (every `:=` takes the general store) |
+| `MUTSU_NQP_SITE_DIRECT=off` | D4 (every object-model op takes its generic body) |
+
+**Debug cross-checks** (`cfg(debug_assertions)`, so the debug `cargo test` and the gate's
+debug `prove` run them):
+
+- *D1.* The lowered opcode's result is compared with `nqp_pure::eval` on the same operands,
+  for every execution.
+- *D3.* The slot bind also runs the general path's name resolution and asserts that it would
+  have written the same slot and the same container.
+- *D4.* Every hit is compared with the generic op's answer on the same operands. A bind is
+  compared by reading the attribute or key back through the generic op after the store.
+- *D2.* No run-time cross-check, because it is a code-shape change. Instead, the
+  differential fixture runs every nqp loop shape in the tests with `MUTSU_NQP_WHILE_LOOP=off`
+  and with it on, and compares the output (as ADR-22513 V3 did with `MUTSU_KERNEL=off`).
+
+### D6. Stages, measurements and stop rules
+
+Each stage is one PR with a t/ test, a news entry and `// Cost:` notes. Numbers use the
+§1.2 method, and the table is recomputed in the PR.
+
+| stage | content | gate (Ir per iteration) |
+|---|---|---|
+| N1 | D1 + D2 | empty nqp loop ≤ 50 (from 3,499) when every op is on the list |
+| N2 | D3 | `$t := $u` in a loop ≤ 300 (from 16,441) |
+| N3 | D4 attribute ops and `create` | each row ≤ 300 over the loop |
+| N4 | D4 `istype` and hash ops | each row ≤ 300 over the loop |
+
+- **Stop rule.** If a stage misses its gate by more than 2x after a fix attempt, the PR
+  reports why and the stage stops there. The user decides whether it continues.
+- **Close condition for #9291.** Every row of §1.2 is within 2x of rakudo in wall time,
+  measured inside a TRIR-declined sub. A new bench file `benchmarks/bench-nqp-hot-paths.raku`
+  is added in N1, covering the §1.2 rows in the same style, so the det series tracks it.
+
+## 3. Consequences
+
+- `::Fast` / lizmat-style code gets loop kernels and typed ops where Raku code already has
+  them. Code that mixes nqp and Raku in one loop gains as well.
+- D3 also speeds up plain Raku code that rebinds a variable inside a loop.
+- **New compiler decisions that can be wrong.** D1 typing and D3 eligibility can both make
+  mistakes; a wrong decision is a wrong answer, not a crash.
+  - Mitigation: closed lists, the D5 debug cross-checks, and one kill switch per decision
+    (D5).
+  - Tests: t/ tests per stage pin the edge cases (overflow wrap, an int result in value
+    position, a bind to a captured variable, a bind inside a closure, the D4 guard misses).
+- The roast and fez sweeps are the backstop. They exercise `nqp::` in Rakudo-Core-derived
+  code and in modules.
+
+## 4. Alternatives considered
+
+- **Make loop kernels recognise raw backward jumps instead of D2.** This would need a
+  second loop-shape detector, with its own bail and rerun points. Compiling to `WhileLoop`
+  reuses everything the kernels already do, so this was rejected.
+- **A separate nqp-only fast interpreter.** It would duplicate the VM for a subset of
+  code, so it was rejected.
+- **Only D4, as #9291 originally scoped.** The measurements show the loop (3.5k Ir) and
+  `:=` (16k Ir) cost as much as or more than the object ops. Fixing only D4 would leave
+  module loops 10-50x slower than rakudo.
+
+## 5. Open questions
+
+- `nqp::repeat_while` / `repeat_until` and `nqp::for` are left on their current forms. They
+  are much rarer in the count (under 10 uses each).
+- Whether `nqp::atpos` / `bindpos` on a native array (`IterationBuffer`, `list_s`) also
+  get a D4-style direct path. Measure after N4.

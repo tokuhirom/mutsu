@@ -138,6 +138,15 @@ pub enum ParsedStmt {
         proto: Box<Stmt>,
         use_stmt: Box<Stmt>,
     },
+    /// `my Positional[my class X1 { }] $t`: the package declarations written
+    /// as type arguments of a declaration's type, each with the index of the
+    /// argument it stands in, and the declaration, whose type names them.
+    /// RakuAST keeps each declaration as the argument itself; `rakuast::lower`
+    /// declares them ahead of the declaration.
+    TypeArgDecl {
+        decls: Vec<(usize, Stmt)>,
+        decl: Box<Stmt>,
+    },
     /// `done VALUE` in a supply or react block: the value as written.
     /// RakuAST keeps `emit VALUE; done` as two statements; `rakuast::lower`
     /// expands it to them (`ast::done_value::expand`).
@@ -865,7 +874,7 @@ impl ParsedStmt {
             ParsedStmt::SignatureDecl(d) => d.init.iter().map(|init| &init.rhs).collect(),
             ParsedStmt::TakeLogicalTail { value, right, .. } => vec![value, right],
             ParsedStmt::DoneValue(value) => vec![value],
-            ParsedStmt::InlineProtoUse { .. } => Vec::new(),
+            ParsedStmt::InlineProtoUse { .. } | ParsedStmt::TypeArgDecl { .. } => Vec::new(),
             ParsedStmt::CallAssignList { items, .. } => items.iter().collect(),
             ParsedStmt::ImmediateCall { args, .. } => args.iter().collect(),
             ParsedStmt::DoesDecl { role, init, .. } => std::iter::once(role).chain(init).collect(),
@@ -916,6 +925,7 @@ impl ParsedStmt {
             | ParsedStmt::TakeLogicalTail { .. }
             | ParsedStmt::DoneValue(_)
             | ParsedStmt::InlineProtoUse { .. }
+            | ParsedStmt::TypeArgDecl { .. }
             | ParsedStmt::CallAssignList { .. }
             | ParsedStmt::RoutineTraits(_)
             | ParsedStmt::Modified(_) => Vec::new(),

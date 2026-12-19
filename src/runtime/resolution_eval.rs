@@ -189,9 +189,11 @@ impl Interpreter {
             // A closure's lexical outer may live in a parent env tier. The
             // EVAL compiler needs its term namespace there too when recording
             // argument sources for `is rw` calls (#19755).
-            if !(crate::runtime::eval_pure_unit::is_pure_expression_unit(body)
-                && crate::runtime::eval_pure_unit::calls_only_operators(body))
-            {
+            let pure_unit = crate::runtime::eval_pure_unit::is_pure_expression_unit(body);
+            if pure_unit {
+                compiler.mark_pure_expression_unit();
+            }
+            if !(pure_unit && crate::runtime::eval_pure_unit::calls_only_operators(body)) {
                 let lexical_env = self.env().flattened_static_view();
                 compiler.seed_eval_outer_term_names(lexical_env.iter().filter_map(|(key, _)| {
                     crate::term_names::term_spelling(key.as_str()).map(str::to_string)

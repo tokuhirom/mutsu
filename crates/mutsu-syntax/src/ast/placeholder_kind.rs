@@ -165,6 +165,7 @@ pub fn placeholder_body_kind(stmt: &Stmt) -> PlaceholderBodyKind {
             | ParsedStmt::TakeLogicalTail { .. }
             | ParsedStmt::DoneValue(_)
             | ParsedStmt::InlineProtoUse { .. }
+            | ParsedStmt::TypeArgDecl { .. }
             | ParsedStmt::CallAssignList { .. }
             | ParsedStmt::RoutineTraits(_)
             | ParsedStmt::ImmediateCall { .. }

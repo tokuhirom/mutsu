@@ -182,6 +182,7 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
             }
         }
         if let Some((op, len)) = parse_pure_concat_op(r) {
+            let form = crate::parser::expr::operators::sequential_form(r);
             let rest_before_op = r;
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -210,7 +211,7 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
                         left: Box::new(left),
                         op: op.token_kind(),
                         right: Box::new(right),
-                        form: Default::default(),
+                        form,
                     }
                 };
             rest = r;
@@ -236,6 +237,7 @@ pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
             break;
         }
         if let Some((op, len)) = parse_replication_op(r) {
+            let form = crate::parser::expr::operators::sequential_form(r);
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = additive_expr(r).map_err(|err| {
@@ -249,7 +251,7 @@ pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: op.token_kind(),
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             rest = r;
             continue;
