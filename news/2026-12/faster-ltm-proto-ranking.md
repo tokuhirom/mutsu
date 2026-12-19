@@ -1,7 +1,16 @@
-# Faster grapheme-cluster checks in regex scans
+# Faster longest-token ranking in grammars
 
-Regex and grammar scans ask, at each candidate position, whether the next
-character extends the current grapheme cluster. That question now answers
-codepoints below U+0300 without a table lookup, and remembers recent answers
-in a small per-thread table. On the Armenian number-word benchmark from
-Anton's application benchmarks this removes about 2.8% of the instructions.
+Three small costs on the path that ranks a proto's candidates at each
+position are gone:
+
+- Whether the next character extends the current grapheme cluster is
+  answered at once for codepoints below U+0300, and from a small per-thread
+  table for the rest.
+- What a proto's candidates' first-character sets admit at a character is
+  remembered per NFA, instead of asking every candidate's set at every
+  position.
+- An NFA run asks once, not at every rule call, whether a left-recursion
+  seed could be read.
+
+On a fixed-order version of the Armenian number-word benchmark from Anton's
+application benchmarks this removes about 6% of the instructions.
