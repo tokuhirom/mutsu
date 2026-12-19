@@ -111,10 +111,27 @@ impl InlineStr {
     /// Cost: O(1).
     #[inline]
     pub fn as_str(&self) -> &str {
-        // SAFETY: `buf[..len]` was copied whole from a `&str` in `new` and is
-        // never written afterwards (`InlineStr` exposes no mutation), so it is
-        // valid UTF-8.
+        // SAFETY: `buf[..len]` is valid UTF-8: `new` copies it whole from a
+        // `&str`, `build_ascii` admits only ASCII, and `try_push_str` only
+        // appends a whole `&str` after it.
         unsafe { std::str::from_utf8_unchecked(&self.buf[..self.len as usize]) }
+    }
+
+    /// Append `s` in place when the result still fits in [`INLINE_MAX`]
+    /// bytes; `false`, unchanged, otherwise. A `~` chain of short pieces
+    /// stays inline instead of becoming a flat buffer at its second link
+    /// (#22578).
+    ///
+    /// Cost: O(m), m = bytes of `s` (at most [`INLINE_MAX`]).
+    #[inline]
+    pub fn try_push_str(&mut self, s: &str) -> bool {
+        let len = self.len as usize;
+        let Some(end) = len.checked_add(s.len()).filter(|&end| end <= INLINE_MAX) else {
+            return false;
+        };
+        self.buf[len..end].copy_from_slice(s.as_bytes());
+        self.len = end as u8;
+        true
     }
 }
 
@@ -346,8 +363,26 @@ impl StrBody {
     /// cached flattening (or a fresh one), a slice a copy of its range. The caller grows the buffer in
     /// place and stores it back as `StrBody::Flat`.
     ///
+    /// An inline body's copy gets room for `extra` more bytes, so an append
+    /// that follows does not reallocate it at once (#22578).
+    ///
     /// Cost: O(1) for a flat body; O(n) for a strand list that has not been
     /// read yet, n = bytes of the string.
+    pub fn take_flat_with_room(&mut self, extra: usize) -> String {
+        match self {
+            StrBody::Inline(i) => {
+                let mut flat = String::with_capacity(i.len as usize + extra);
+                flat.push_str(i.as_str());
+                *self = StrBody::Flat(String::new());
+                flat
+            }
+            _ => self.take_flat(),
+        }
+    }
+
+    /// [`Self::take_flat_with_room`] with no room reserved.
+    ///
+    /// Cost: as [`Self::take_flat_with_room`].
     pub fn take_flat(&mut self) -> String {
         let flat = match self {
             StrBody::Flat(s) => std::mem::take(s),

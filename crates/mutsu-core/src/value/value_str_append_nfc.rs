@@ -70,6 +70,26 @@ pub enum StrAppendPlan<'a> {
 }
 
 impl<'a> StrAppendPlan<'a> {
+    /// Bytes of the raw suffix (a `Join` may normalize to a different length).
+    // Cost: O(1).
+    pub fn suffix_len(&self) -> usize {
+        match self {
+            StrAppendPlan::Direct(s) => s.len(),
+            StrAppendPlan::Join(s) => s.len(),
+        }
+    }
+
+    /// Append a `Direct` suffix to a short inline string where it stands,
+    /// when the result still fits; `false`, unchanged, otherwise (a `Join`
+    /// renormalizes across the join, which needs a buffer).
+    // Cost: O(m), m = bytes of the suffix (at most `INLINE_MAX`).
+    pub fn push_inline(&self, inline: &mut super::str_body::InlineStr) -> bool {
+        match self {
+            StrAppendPlan::Direct(s) => inline.try_push_str(s),
+            StrAppendPlan::Join(_) => false,
+        }
+    }
+
     /// Classify `suffix`. Reads only the suffix, so it is O(len(suffix)) and
     /// can be computed before the caller commits to the in-place path.
     pub fn for_suffix(suffix: &'a str) -> Self {

@@ -15,6 +15,30 @@ use std::sync::Arc;
 /// holds 24 bytes, so a smaller request buys nothing.
 const MIN_COPY_CAPACITY: usize = 32;
 
+/// Room a short body flattened for an append reserves past its own text:
+/// the suffix, and at least [`MIN_COPY_CAPACITY`] in all, so the append and
+/// the next few do not reallocate (#22578).
+// Cost: O(1).
+#[inline]
+fn grown_room(plan: &StrAppendPlan<'_>) -> usize {
+    plan.suffix_len().max(MIN_COPY_CAPACITY)
+}
+
+/// Append `plan`'s suffix to an inline `body` its holder owns alone: where
+/// it stands when the result still fits, else into a flat buffer with room
+/// for the suffix ([`grown_room`]).
+// Cost: O(n + m), n and m = bytes of the body and the suffix.
+fn append_to_inline(body: &mut super::StrBody, plan: &StrAppendPlan<'_>) {
+    if let super::StrBody::Inline(inline) = body
+        && plan.push_inline(inline)
+    {
+        return;
+    }
+    let mut buf = body.take_flat_with_room(grown_room(plan));
+    append_nfc(&mut buf, plan);
+    *body = super::StrBody::Flat(buf);
+}
+
 impl Value {
     /// The `Str` payload, moved out (no refcount traffic), or `self` back when
     /// this is not a `Str`.
@@ -45,12 +69,11 @@ impl Value {
                 append_nfc(buf, plan);
                 Ok(Value::Str(arc))
             }
-            // A short `~` result is inline: it has no buffer to grow, so
-            // it becomes a flat one here, as the strand join would copy it.
+            // A short `~` result is inline: a suffix that still fits is
+            // appended where it stands; otherwise it becomes a flat buffer
+            // with room for the suffix, as the strand join would copy it.
             Some(body @ super::StrBody::Inline(_)) => {
-                let mut buf = body.take_flat();
-                append_nfc(&mut buf, plan);
-                *body = super::StrBody::Flat(buf);
+                append_to_inline(body, plan);
                 Ok(Value::Str(arc))
             }
             _ => Err(Value::Str(arc)),
@@ -93,11 +116,12 @@ impl Value {
         };
         match body {
             super::StrBody::Flat(buf) => append_nfc(buf, plan),
+            super::StrBody::Inline(_) => append_to_inline(body, plan),
             // As in `str_appended_nfc`: a unique strand list is flattened
             // first (ADR-0120 §2.6), and the appends after it are in place.
             // A slice is copied out the same way: its base is shared. An
             // inline body has no buffer to grow.
-            super::StrBody::Lazy(_) | super::StrBody::Slice(_) | super::StrBody::Inline(_) => {
+            super::StrBody::Lazy(_) | super::StrBody::Slice(_) => {
                 let mut buf = body.take_flat();
                 append_nfc(&mut buf, plan);
                 *body = super::StrBody::Flat(buf);
