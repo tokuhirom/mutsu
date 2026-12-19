@@ -419,17 +419,21 @@ pub fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
     let rest =
         keyword("augment", input).ok_or_else(|| PError::expected("augment class declaration"))?;
     let (rest, _) = ws1(rest)?;
-    let (rest, is_role) = if let Some(r) = keyword("class", rest) {
-        (r, false)
+    // A grammar is a class: `augment grammar G { token t { ... } }` adds its
+    // tokens the way `augment class` adds methods.
+    let (rest, package_kind) = if let Some(r) = keyword("class", rest) {
+        (r, "class")
+    } else if let Some(r) = keyword("grammar", rest) {
+        (r, "grammar")
     } else if let Some(r) = keyword("role", rest) {
-        (r, true)
+        (r, "role")
     } else {
-        return Err(PError::expected("'class' or 'role' after 'augment'"));
+        return Err(PError::expected("'class', 'grammar' or 'role' after 'augment'"));
     };
+    let is_role = package_kind == "role";
     let (rest, _) = ws1(rest)?;
     // Anonymous augment (`augment class { }` / `augment role { }`) — no name
     // follows the package kind. Raku rejects this with X::Anon::Augment.
-    let package_kind = if is_role { "role" } else { "class" };
     if rest.starts_with('{') {
         let msg = format!("Cannot augment anonymous {}", package_kind);
         let mut attrs = crate::ast::compile_error::ErrAttrs::new();
