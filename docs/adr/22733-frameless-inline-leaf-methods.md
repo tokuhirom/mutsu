@@ -1,6 +1,6 @@
 # ADR-22733: A monomorphic call site runs a small leaf method inline, with no call frame
 
-- **Status**: Proposed
+- **Status**: Accepted (tokuhirom, 2026-12-19)
 - Date: 2026-12-19
 - Issue: [#22733](https://github.com/tokuhirom/mutsu/issues/22733), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's application benchmarks)
