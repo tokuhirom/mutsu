@@ -178,9 +178,6 @@ impl Interpreter {
         args: KernelArgs<'_>,
     ) -> Option<Result<Value, RuntimeError>> {
         debug_assert!(self.ctor_kernel_class_ok(class_name, plan));
-        if args.len() == 0 {
-            return None;
-        }
         // An attribute `does`/container mixin is applied by the constructors
         // after the phases; a program declaring none (the common case) has
         // nothing to apply.
@@ -209,7 +206,7 @@ impl Interpreter {
         keys: &[Symbol],
         values: &[Value],
     ) -> Option<(Arc<CtorKernel>, ArgOrder)> {
-        if plan.has_build || plan.has_tweak || keys.is_empty() || keys.len() != values.len() {
+        if plan.has_build || plan.has_tweak || keys.len() != values.len() {
             return None;
         }
         {

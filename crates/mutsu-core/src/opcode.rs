@@ -16441,6 +16441,13 @@ pub struct NamedArgsSpec {
 }
 
 impl NamedArgsSpec {
+    /// The spec of a call with no named arguments: what the construction
+    /// lane reads for a bare `Class.new` (#22816).
+    pub const EMPTY: NamedArgsSpec = NamedArgsSpec {
+        entries: Vec::new(),
+        keys: Vec::new(),
+    };
+
     /// The spec of `entries` (in stack order).
     pub fn new(entries: Vec<NamedArgEntry>) -> Self {
         let keys = entries.iter().map(|e| e.sym).collect();

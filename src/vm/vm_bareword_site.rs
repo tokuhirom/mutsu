@@ -404,6 +404,24 @@ impl Interpreter {
     // Cost: O(1), at most two `env` probes; none for a name no env ever bound
     // to anything but its own type object (ADR-19638).
     pub(crate) fn env_leaves_type_name_as(&self, name: Symbol, resolved: Symbol) -> bool {
+        self.env_leaves_type_name_keyed(
+            name,
+            resolved,
+            crate::runtime::term_names::term_key_sym(name),
+        )
+    }
+
+    /// [`Self::env_leaves_type_name_as`] with `name`'s term key already in
+    /// hand (`term_key_sym(name)`, kept by a call site that asks every
+    /// execution).
+    // Cost: as `env_leaves_type_name_as`.
+    #[inline]
+    pub(crate) fn env_leaves_type_name_keyed(
+        &self,
+        name: Symbol,
+        resolved: Symbol,
+        term_key: Symbol,
+    ) -> bool {
         // ADR-19638: while no env tier or base tier has ever held `name`
         // bound to anything but `Package(name)`, every lookup answers that or
         // nothing, both of which leave the name to its type.
@@ -426,7 +444,6 @@ impl Interpreter {
             }
         };
         leaves && {
-            let term_key = crate::runtime::term_names::term_key_sym(name);
             // `get_sym` asks the never-an-env-key filter itself, but only after
             // probing the running frame's overlay.
             !crate::symbol::maybe_env_key(term_key) || self.env().get_sym(term_key).is_none()

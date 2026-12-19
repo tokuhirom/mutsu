@@ -61,6 +61,6 @@ impl crate::runtime::Interpreter {
     /// is owed only for its effect, which such a binding does not change.
     // Cost: O(1), one `env` probe for a term.
     pub(crate) fn class_operand_unbound(&self, site: &ClassOperandSite) -> bool {
-        site.effect_only || self.env_leaves_type_name(site.name)
+        site.effect_only || self.env_leaves_type_name_keyed(site.name, site.name, site.term_key)
     }
 }

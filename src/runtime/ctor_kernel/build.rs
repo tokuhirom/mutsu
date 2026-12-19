@@ -98,6 +98,18 @@ impl Interpreter {
             if attr.is_required.is_some() {
                 return None;
             }
+            // A default the attribute's coercion type converts
+            // (`has Int() $.x = "42"`): the general path coerces it in its
+            // final pass, which the template does not repeat.
+            if attr.default.is_some()
+                && plan.attr_constraints[i].as_deref().is_some_and(|tc| {
+                    crate::runtime::types::is_coercion_constraint(tc)
+                        || crate::runtime::methods_object::is_native_coercion_ctor_constraint(tc)
+                        || tc.contains('(')
+                })
+            {
+                return None;
+            }
             match &attr.default {
                 None if attr.sigil == '@' || attr.sigil == '%' => {
                     if plan.attr_constraints[i].is_some() {
@@ -116,8 +128,24 @@ impl Interpreter {
                     template.insert_seed(sym, Self::itemize_attr_store_value(attr.sigil, seed));
                 }
                 Some(_) if attr.sigil != '$' => return None,
-                Some(_) if attr.default_is_seed => {
-                    let seed = plan.seed_defaults.get(i)?.get()?.clone();
+                Some(arg) if attr.default_is_seed => {
+                    // The zero the parser gives every native attribute
+                    // (`has int $.n`) is known now, as a literal of the
+                    // native's own kind; any other seed default (one a
+                    // coercion type converts, `has Int() $.x = "42"`) once
+                    // the general path has evaluated it.
+                    let native_zero = self.module.decl_arg_constant(arg).filter(|lit| {
+                        matches!(
+                            (&plan.attr_seeds[i], lit.view()),
+                            (AttrSeed::NativeInt, ValueView::Int(_))
+                                | (AttrSeed::NativeNum, ValueView::Num(_))
+                                | (AttrSeed::NativeStr, ValueView::Str(_))
+                        )
+                    });
+                    let seed = match native_zero {
+                        Some(lit) => lit.into_owned(),
+                        None => plan.seed_defaults.get(i)?.get()?.clone(),
+                    };
                     let seed = crate::runtime::methods_signature::coerce_attr_value_by_sigil(seed, '$');
                     template.insert_seed(sym, Self::itemize_attr_store_value('$', seed));
                 }
