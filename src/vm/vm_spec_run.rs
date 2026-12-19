@@ -34,6 +34,9 @@ pub(crate) struct SpecResume {
     /// The body stopped inside a loop: the frame continues from the loop's
     /// `ForLoop` op (`ip`), which resumes the iteration from this state.
     pub(super) for_resume: Option<crate::value::ForLoopResumeState>,
+    /// The `SetVarTypeScoped` ops of the typed `my`s the body declared
+    /// before it stopped: the frame registers their constraints first.
+    pub(super) typed_decls: Vec<u16>,
 }
 
 /// The attribute stores a body has buffered, in body order.
@@ -121,8 +124,13 @@ impl Interpreter {
         let spec = match plan.spec.get() {
             Some(spec) => spec?,
             None if settled => plan.spec.get_or_compile(|| {
-                let compiled =
-                    super::vm_spec_body::SpecBody::compile(def, cc, body_code, plan.owner, args);
+                let compiled = super::vm_spec_body::SpecBody::compile(
+                    def,
+                    cc,
+                    body_code,
+                    plan.owner,
+                    args,
+                );
                 match &compiled {
                     Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
                     None => {
@@ -464,6 +472,15 @@ pub(super) fn apply_spec_resume(
     let Some(resume) = resume else {
         return 0;
     };
+    for at in resume.typed_decls {
+        let at = usize::from(at);
+        if let Some(OpCode::SetVarTypeScoped { name_idx, tc_idx }) = code.ops.get(at) {
+            let mut ip = at;
+            // The body checked the declaration's value against the same
+            // constraint, so registering it cannot fail on that value.
+            let _ = vm.exec_set_var_type(code, &mut ip, *name_idx, *tc_idx, true, false);
+        }
+    }
     for (slot, value) in resume.locals {
         if let Some(local) = vm.locals.get_mut(slot as usize) {
             *local = value;

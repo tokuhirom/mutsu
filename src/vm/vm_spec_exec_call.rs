@@ -1,0 +1,131 @@
+//! Method calls and attribute reads of a compiled body's executor
+//! (`vm_spec_exec`, ADR-22739 S3).
+
+use super::vm_spec_exec::{SpecRun, SpecStack, Step};
+use super::vm_spec_run::SpecStores;
+use super::*;
+use crate::vm::vm_method_frame_plan::LocalInit;
+
+impl Interpreter {
+    /// The method call at body op `at` through its site's call plan, as the
+    /// site's plan replay makes it (`run_method_site_ic_plan`). `None` before
+    /// the callee ran: the site has no plan for these values.
+    // Cost: O(a) beyond the callee, a = arguments.
+    pub(super) fn spec_call(
+        &mut self,
+        run: &SpecRun<'_>,
+        (at, arity, method): (u16, u8, Symbol),
+        stack: &mut SpecStack,
+        stores: &mut SpecStores,
+        effected: &mut bool,
+    ) -> Option<Step> {
+        let n = usize::from(arity);
+        let class_name = match stack.peek(n)?.as_instance() {
+            Some(peek) => peek.class_name,
+            None => match stack.peek(n)?.view() {
+                ValueView::Package(name) => name,
+                _ => return None,
+            },
+        };
+        let key = (run.body as *const CompiledCode as usize, u32::from(at));
+        let args = stack.top(n)?;
+        let site_plan = match self.method_site_ic_entry(key, class_name, method) {
+            Some((super::vm_method_site_ic::MethodSiteIcAction::Plan { arg_keys, plan }, wg))
+                if self.types.method_site_ic_plan_current(method, wg)
+                    && arg_keys.len() == n
+                    && self.spec_call_args_keyed(args, &arg_keys) =>
+            {
+                Some(plan)
+            }
+            _ => None,
+        };
+        // The site holds one argument tuple; another one (a recursive call
+        // seeing a type object where it saw an instance) asks the plain
+        // lane's table, as the call's own full path would.
+        let plan = match site_plan {
+            Some(plan) => Self::pick_method_call_plan(&plan, args)?,
+            // (A type object keys apart from its instances: not here.)
+            None if stack.peek(n)?.as_instance().is_some() => {
+                self.spec_call_plan_by_keys(class_name, method, args)?
+            }
+            None => return None,
+        };
+        // A callee that reads its arguments' sources binds to the caller's
+        // variables by name: only a frame has them.
+        if n > 0 && !plan.arg_sources_unread && !self.spec_arg_sources_ok(run.body, at, &plan) {
+            return None;
+        }
+        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+            return None;
+        }
+        *effected = true;
+        let args = stack.pop_n(n)?;
+        let target = stack.pop()?;
+        self.sync_source_line(run.body, usize::from(at));
+        self.caches.ctor_lane_candidate = None;
+        self.caches.plain_method_lane_candidate = None;
+        self.dispatch.call_arg_source_slots.clear();
+        self.dispatch.set_pending_call_arg_sources(None);
+        let replay =
+            self.in_method_call(|vm| vm.replay_method_call_plan(None, target, method, &plan, args));
+        self.dispatch.set_pending_call_arg_sources(None);
+        self.dispatch.call_arg_source_slots.clear();
+        match replay {
+            super::vm_method_call_plan_run::PlanReplay::Done(Ok(v)) => {
+                stack.push(Self::hllize_value(v))?;
+                if !self.coherence.pending_rw_writeback_sources.is_empty()
+                    || !self.coherence.pending_local_updates.is_empty()
+                {
+                    return Some(Step::Drain);
+                }
+                Some(Step::Next)
+            }
+            super::vm_method_call_plan_run::PlanReplay::Done(Err(e)) => Some(Step::Err(e)),
+            super::vm_method_call_plan_run::PlanReplay::Declined(target, args) => {
+                stack.push(target)?;
+                for a in args {
+                    stack.push(a)?;
+                }
+                None
+            }
+        }
+    }
+
+    /// The receiver's scalar attribute behind local slot `idx` of `body`, as
+    /// the slot frame reads it (`slot_frame_attr_read`): through the body's
+    /// attribute-site cache, looking through the attribute's container.
+    /// A cold site is filled from the receiver's layout first (the lean
+    /// frame, which seeds attributes by key, leaves the method's own code
+    /// cold). `None` when the receiver holds another layout.
+    // Cost: O(1).
+    pub(super) fn spec_attr_read(&self, run: &SpecRun<'_>, idx: usize) -> Option<Value> {
+        let body = run.body;
+        let ValueView::Instance { attributes, .. } = run.receiver.view() else {
+            return None;
+        };
+        let (layout_id, slot) = match body.attr_sites.cached(body.attr_site_words(), idx) {
+            Some(site) => site,
+            None => {
+                let (bare, is_private, _) = body.local_attr_key(idx)?;
+                let plan = run.plan.def.frame_plan(run.plan.owner, run.cc);
+                let keys = match plan.locals.get(idx)? {
+                    LocalInit::AttrPrivate { qualified, bare } => [*qualified, *bare],
+                    LocalInit::AttrPublic { bare } => [*bare, *bare],
+                    _ => return None,
+                };
+                {
+                    let map = attributes.as_map();
+                    let key = keys.into_iter().find(|k| map.get(*k).is_some())?;
+                    super::vm_attr_site::fill_attr_site(body, idx, &map, key, bare, is_private);
+                }
+                body.attr_sites.cached(body.attr_site_words(), idx)?
+            }
+        };
+        attributes.peek(|map| {
+            if map.layout()?.id() != layout_id || map.has_undeclared() {
+                return None;
+            }
+            Some(map.slot_vivify(slot)?.deref_container())
+        })
+    }
+}

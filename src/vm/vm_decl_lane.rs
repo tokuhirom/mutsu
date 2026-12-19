@@ -177,13 +177,30 @@ impl Interpreter {
         // can name it either, and its own predicate already refused every
         // by-name reader `mirrors_all_params` stands for. (The chunk-static
         // half of `mirrors_all_params` is in the static checks.)
+        if self.slot_holds_hoist_pending_cell(idx) {
+            return None;
+        }
+        self.env_free_name_checks(code, name, idx, (lean_term, scalar_bind_ok))
+            .then_some(idx)
+    }
+
+    /// The process- and name-keyed half of [`Self::env_free_slot`]'s dynamic
+    /// checks, which ask nothing of the running frame: a compiled method
+    /// body (ADR-22739) asks them for a declaration it makes without one.
+    // Cost: O(1) expected (latch loads and hash-set probes).
+    pub(super) fn env_free_name_checks(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+        idx: usize,
+        (lean_term, scalar_bind_ok): (bool, bool),
+    ) -> bool {
         if (crate::opcode::non_eval_reflective_possible() && !lean_term)
             || (self.threads.shared_vars_active && !lean_term)
-            || self.slot_holds_hoist_pending_cell(idx)
             || self.module.lexical_fatal_mode
             || crate::runtime::atomic_names::atomic_name_possible(name)
         {
-            return None;
+            return false;
         }
         // Name-keyed metadata a declaration clears when it exists at all: THIS
         // slot's sigilless-readonly marker and alias key. They were asked as
@@ -205,7 +222,7 @@ impl Interpreter {
         // A `$` scalar's bind declaration (`scalar_bind_ok`) clears both
         // keys itself, exactly as the general declaration store does
         // (`clear_bind_decl_name_keys`), so it does not decline either.
-        if (crate::env::sigilless_readonly_keys_possible()
+        !((crate::env::sigilless_readonly_keys_possible()
             && !lean_term
             && !scalar_bind_ok
             && code
@@ -224,11 +241,7 @@ impl Interpreter {
                 && (!lean_term || code.alias_sym(idx).is_none())
                 && !scalar_bind_ok)
             || !self.local_bind_pairs.is_empty()
-            || !self.coherence.pending_alias_bind_names.is_empty()
-        {
-            return None;
-        }
-        Some(idx)
+            || !self.coherence.pending_alias_bind_names.is_empty())
     }
 
     /// The chunk-static checks of [`Self::env_free_slot`] for a `$` scalar's
