@@ -139,8 +139,11 @@ mod vm_call_autothread;
 mod vm_call_dispatch;
 mod vm_call_dispatcher_builtin;
 mod vm_call_eligibility;
+mod vm_named_param_keys;
 pub(crate) use vm_call_eligibility::LightBindTrust;
+pub(crate) use vm_call_eligibility::named_alias_inner;
 pub(crate) use vm_call_helpers::CallArgKinds;
+mod vm_activation_closure_capture;
 mod vm_call_exec_ops;
 mod vm_call_fast;
 mod vm_call_func_ops;
@@ -231,6 +234,8 @@ pub(crate) use vm_attr_type_constraint::AttrTypeConstraintCache;
 mod vm_accessor_lane;
 mod vm_accessor_read_plan;
 mod vm_accessor_write_lane;
+mod vm_bind_local_scalar;
+mod vm_bind_local_value;
 mod vm_bless_lane;
 mod vm_block_alias_sync;
 pub(crate) mod vm_block_env;
@@ -485,6 +490,8 @@ mod vm_loop_kernel_call;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_call_emit;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_code_var;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_compile;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_elems;
@@ -732,6 +739,9 @@ mod vm_smartmatch_shared;
 pub(crate) mod vm_smartmatch_sync;
 mod vm_smartmatch_type_lane;
 mod vm_smartmatch_value_ops;
+mod vm_spec_body;
+mod vm_spec_run;
+pub(crate) mod vm_spec_tier;
 pub(crate) mod vm_stack_guard;
 mod vm_stash_bound_store;
 pub(crate) mod vm_stats;

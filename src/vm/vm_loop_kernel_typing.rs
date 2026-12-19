@@ -454,6 +454,12 @@ impl Walk<'_> {
                     arity,
                     literal_native_args: 0,
                     ..
+                }
+                | OpCode::CallOnCodeVar {
+                    arity,
+                    local_slot: Some(_),
+                    upvalue: None,
+                    ..
                 } => {
                     if *arity as usize > super::vm_kernel_compile::MAX_KERNEL_PARAMS
                         || self.t.calls.len() >= super::vm_loop_kernel_compile::MAX_CALLS

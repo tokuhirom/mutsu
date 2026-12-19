@@ -3058,6 +3058,9 @@ impl Compiler {
                     }
                 }
                 self.emit_set_named_var(effective_name);
+                if matches!(op, AssignOp::Bind) {
+                    self.fuse_bind_local_scalar(effective_name);
+                }
             }
             Stmt::If {
                 cond,

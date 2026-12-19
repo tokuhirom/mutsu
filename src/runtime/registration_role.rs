@@ -428,7 +428,7 @@ impl Interpreter {
             role_id,
             attribute_conflicts: Vec::new(),
             own_attribute_names: HashSet::new(),
-            deferred_body: deferred_body_ops.to_vec(),
+            deferred_body: deferred_body_ops.into(),
             body_bind_cells: Vec::new(),
             // Captured here, while the role's OWN compunit is still the
             // ambient one: the body is re-run at each composition, from the

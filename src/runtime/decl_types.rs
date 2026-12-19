@@ -102,7 +102,7 @@ pub(crate) struct RoleDef {
     /// `raw` statement for the `TokenRule` carve-out) — the raw-`Stmt` vec
     /// this used to mirror (`deferred_body_stmts`) was dropped in D8-4 once
     /// D8-2 made every execution site read this field instead.
-    pub(crate) deferred_body: Vec<crate::opcode::DeferredBodyOp>,
+    pub(crate) deferred_body: std::sync::Arc<[crate::opcode::DeferredBodyOp]>,
     /// The declaring scope's shared cells for the variables the body's `:=`
     /// declarations bind (`role R { my $w := $z }`), keyed by their env name.
     /// `deferred_body` runs at composition, in the COMPOSING scope, where the

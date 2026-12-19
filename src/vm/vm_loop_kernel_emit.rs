@@ -625,7 +625,7 @@ impl Em<'_, '_> {
                     stack.pop()?;
                 }
                 OpCode::ContainerizePair | OpCode::WrapVarRef { .. } => {}
-                OpCode::CallFunc { arity, .. } => {
+                OpCode::CallFunc { arity, .. } | OpCode::CallOnCodeVar { arity, .. } => {
                     // A direct call of the sub kernel the entry resolved into
                     // this call's slot; a bail in it bails this iteration.
                     let mf = MemFlagsData::trusted();

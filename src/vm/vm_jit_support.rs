@@ -115,6 +115,12 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::IndexAssignExprNamed { .. }
             | OpCode::IndexAssignLocal { .. }
             | OpCode::WrapVarRef { .. }
+            // A fused statement-level `$t := $u` (ADR-9291 D3): rebinds one
+            // slot to another's cell and advances `ip` by one, straight-line
+            // like the six ops it replaces. Unlisted, every loop holding a
+            // rebind left the JIT range at each iteration.
+            | OpCode::BindLocalScalar { .. }
+            | OpCode::BindLocalValue { .. }
             | OpCode::LetSave { .. }
             | OpCode::LetSaveElem { .. }
             | OpCode::LetSaveElemVivified { .. }
@@ -244,6 +250,10 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // `my $x := ...`'s scalar-bind marker, the sibling of
             // `MarkBindContext`: sets one flag and steps.
             | OpCode::MarkScalarBindContext
+            // A statement-level `$x := ...`'s rebind marker: sets one flag
+            // and steps, like the scalar-bind marker beside it. Unlisted,
+            // every loop holding a value rebind ran interpreted (ADR-9291 K0).
+            | OpCode::MarkRebindContext
             | OpCode::MarkVarDeclContext
             | OpCode::MarkExplicitInitializerContext
             | OpCode::MarkShapedDeclContext

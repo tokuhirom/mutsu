@@ -25,6 +25,7 @@ mod proto_decl;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
+pub mod spec_profile;
 mod state_slot_flags;
 use crate::value::HostValueExt;
 use crate::value::LiteralValueExt;
@@ -4451,6 +4452,25 @@ pub enum OpCode {
         /// there and binds nothing by name. `None`: the env-held `$_`.
         topic_slot: Option<u32>,
     },
+    /// `$target := $source` between two plain, untyped scalar locals of the
+    /// routine (ADR-9291 D3): the fused form of `MarkScalarBindContext;
+    /// MarkRebindContext; GetLocal(source); ContainerizePair; WrapVarRef {
+    /// name_idx, slot: source }; SetLocal(target)`. Binds slot to slot when
+    /// neither slot has a name-based reader and the source already holds its
+    /// cell; otherwise runs those six ops. Stack: `[] -> []`.
+    BindLocalScalar {
+        target: u32,
+        source: u32,
+        name_idx: u32,
+    },
+    /// The store of `$t := <value>` (ADR-9291 D3, stage K0): the value is on
+    /// the stack, the bind marks are set, and `target` is a plain, untyped
+    /// scalar local. Binds the value in a readonly binding cell straight into
+    /// the slot when the general store would do just that; otherwise runs
+    /// `ContainerizePair; SetLocal(target)`. With `marks_folded`, the two
+    /// bind marks were folded into this op (the source is one pure load), so
+    /// it sets them itself before running the general store.
+    BindLocalValue { target: u32, marks_folded: bool },
     /// The test of one clause of a flattened `when`/`default` ladder
     /// (ADR-22515 D2). Stack: `[matcher] -> [Bool]`. Smartmatches the topic
     /// held in `slot` against the matcher, as [`Self::When`] does, and pushes
@@ -9397,6 +9417,8 @@ pub struct JitCodeState {
     pub kernel: kernel_slot::KernelSlot,
     /// The chunk's loop kernels, per loop op (ADR-19288 D5).
     pub loop_kernels: kernel_slot::LoopKernelTable,
+    /// The chunk's type feedback for the specializing tier (ADR-22739 D2).
+    pub spec: spec_profile::SpecProfile,
 }
 
 /// The per-chunk range table: `(start, end)` keys to shared range states.
@@ -9841,8 +9863,15 @@ impl CompiledCode {
     fn mark_local_access_slots(&self, start: usize, end: usize, slots: &mut [bool]) {
         let end = end.min(self.ops.len());
         for op in &self.ops[start.min(end)..end] {
-            if let OpCode::StrCmpLocals { left, right, .. } = op {
-                for slot in [*left, *right] {
+            // A fused `:=` (ADR-9291 D3) writes its target and reads its source.
+            let pair = match op {
+                OpCode::StrCmpLocals { left, right, .. } => Some([*left, *right]),
+                OpCode::BindLocalScalar { target, source, .. } => Some([*target, *source]),
+                OpCode::BindLocalValue { target, .. } => Some([*target, *target]),
+                _ => None,
+            };
+            if let Some(pair) = pair {
+                for slot in pair {
                     if let Some(needed) = slots.get_mut(slot as usize) {
                         *needed = true;
                     }
@@ -13657,7 +13686,11 @@ impl CompiledCode {
                 OpCode::SetLocal(slot)
                 | OpCode::SetLocalRaw(slot)
                 | OpCode::AssignExprLocal(slot)
-                | OpCode::ConcatAssignLocal(slot, _) => Some(*slot),
+                | OpCode::ConcatAssignLocal(slot, _)
+                // A fused `:=` (ADR-9291 D3) stores its target like the
+                // `SetLocal` it replaces.
+                | OpCode::BindLocalScalar { target: slot, .. }
+                | OpCode::BindLocalValue { target: slot, .. } => Some(*slot),
                 OpCode::SetLocalDecl { slot, .. } => Some(*slot),
                 _ => None,
             };
@@ -13680,7 +13713,9 @@ impl CompiledCode {
             }
             match op {
                 OpCode::MarkVarDeclContext => pending_decl = true,
-                OpCode::SetLocal(slot) => {
+                OpCode::SetLocal(slot)
+                | OpCode::BindLocalScalar { target: slot, .. }
+                | OpCode::BindLocalValue { target: slot, .. } => {
                     if !pending_decl && let Some(name) = self.locals.get(*slot as usize) {
                         // Reassignment of an own local (declaration consumes the
                         // pending marker instead).

@@ -1,4 +1,5 @@
 use crate::value::ExprConstantExt;
+pub(in crate::runtime) use super::regex_sym_adverb::extract_sym_adverb;
 use super::super::*;
 use super::regex_helpers::{NamedRegexLookupSpec, PENDING_REGEX_GOAL_FAILURE};
 use crate::symbol::Symbol;
@@ -567,22 +568,6 @@ pub(super) fn regex_escape_literal(text: &str) -> String {
     out
 }
 
-pub(in crate::runtime) fn extract_sym_adverb(name: &str) -> Option<String> {
-    // Try «» delimiters first (handles values containing '>')
-    let french_marker = ":sym\u{ab}";
-    if let Some(start_idx) = name.find(french_marker) {
-        let start = start_idx + french_marker.len();
-        let rest = &name[start..];
-        let end = rest.find('\u{bb}')?;
-        return Some(rest[..end].to_string());
-    }
-    let marker = ":sym<";
-    let start = name.find(marker)? + marker.len();
-    let rest = &name[start..];
-    let end = rest.find('>')?;
-    Some(rest[..end].to_string())
-}
-
 /// Replace the `<sym>` / `<.sym>` / `<alias=.sym>` assertions in
 /// `pattern`, skipping an occurrence that is preceded by `$` — that is the
 /// *name* half of a `$<sym>=[...]` named capture, not an assertion.
@@ -630,6 +615,11 @@ fn replace_sym_assertions(pattern: &str, escaped: &str) -> String {
 /// offset, its length and which form it is.
 // Cost: O(t), t = bytes of `text`.
 fn next_sym_assertion(text: &str) -> Option<(usize, usize, SymAssertion<'_>)> {
+    // Every form ends in `sym>`: most patterns have none, and one prebuilt
+    // search says so before the three below.
+    static SYM_CLOSE: std::sync::LazyLock<memchr::memmem::Finder<'static>> =
+        std::sync::LazyLock::new(|| memchr::memmem::Finder::new("sym>"));
+    SYM_CLOSE.find(text.as_bytes())?;
     let plain = text.find("<sym>").map(|i| (i, "<sym>".len(), SymAssertion::Capture));
     let dotted = text
         .find("<.sym>")

@@ -49,20 +49,7 @@ impl Interpreter {
         let attrs_cell = attrs.map(|t| t.cell);
         let hint = attrs.and_then(|t| t.hint);
         let mut outcome = NamedParamBind::Plain;
-        let bound = Self::named_param_fast_match_key(pd).and_then(|key| {
-            args.iter().rev().find_map(|a| {
-                let a = a.unwrap_varref();
-                // The tag test spares the positional arguments a full
-                // `view()` decode.
-                if !a.is_string_pair_value() {
-                    return None;
-                }
-                match a.view() {
-                    ValueView::Pair(k, v) if k.as_str() == key => Some(v.clone()),
-                    _ => None,
-                }
-            })
-        });
+        let bound = crate::vm::vm_call_eligibility::named_arg_value(pd, args);
         let attributive = crate::value::attr_twigil_base(&pd.name);
         let bound = bound.map(|value| {
             if attributive.is_some() {
@@ -76,6 +63,20 @@ impl Interpreter {
                 value
             }
         });
+        // `is copy`: the parameter's own container, detached from the
+        // argument (the gate admits no other trait, `named_traits_fast_ok`).
+        let bound = match bound {
+            Some(value) if attributive.is_none() && pd.traits.iter().any(|t| t == "copy") => {
+                let value = crate::runtime::types::unwrap_varref_value(value);
+                Some(match pd.name.chars().next() {
+                    Some(sigil @ ('@' | '%')) => {
+                        value.deitemize_for_sigil_bind().into_param_copy(sigil)
+                    }
+                    _ => value.deref_container().detach_shared_container(),
+                })
+            }
+            bound => bound,
+        };
         // An attributive `@`/`%` parameter is the attribute's assignment
         // (`@!a = <arg>`): when the attribute holds a plain container, the
         // contents land in it, as rakudo's `Array.STORE`/`Hash.STORE` do.

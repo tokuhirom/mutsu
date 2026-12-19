@@ -271,7 +271,7 @@ impl Interpreter {
                     .any(|pd| pd.slurpy && pd.name.starts_with('%'))
                 || args.iter().all(|a| match a.unwrap_varref().view() {
                     ValueView::Pair(k, _) => method_def.param_defs.iter().any(|pd| {
-                        pd.named && Self::named_param_fast_match_key(pd) == Some(k.as_str())
+                        crate::vm::vm_call_eligibility::named_param_takes_key(pd, k.as_str())
                     }),
                     _ => true,
                 });

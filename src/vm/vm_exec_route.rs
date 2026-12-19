@@ -420,6 +420,8 @@ impl Interpreter {
             | OpCode::AssignExprLocal(..)
             | OpCode::AssignReadOnly
             | OpCode::BindCallerVar { .. }
+            | OpCode::BindLocalScalar { .. }
+            | OpCode::BindLocalValue { .. }
             | OpCode::BoxOuterRef { .. }
             | OpCode::CheckReadOnly(..)
             | OpCode::CheckReadOnlyModify(..)

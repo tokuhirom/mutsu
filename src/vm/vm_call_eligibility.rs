@@ -1,3 +1,7 @@
+pub(crate) use super::vm_named_param_keys::{
+    named_alias_inner, named_arg_value, named_param_takes_key, named_traits_fast_ok,
+    plain_aggregate_named_key,
+};
 use super::*;
 use crate::value::ValueMap;
 
@@ -984,29 +988,46 @@ pub(super) fn named_param_fast_eligible(
     base_is_instance: bool,
     named_fast: Option<&crate::runtime::NamedFast>,
 ) -> bool {
+    // A plain `:@x`/`:%x` is bound to the supplied `Array`/`Hash` itself, as
+    // a plain positional `@x`/`%x` is (`light_aggregate_arg_admitted`): an
+    // in-place store reaches the caller's container with no writeback.
+    if let Some((sigil, key)) = plain_aggregate_named_key(pd) {
+        return named_traits_fast_ok(pd)
+            && !pd.required
+            && pd.default.is_none()
+            && pd.type_constraint.is_none()
+            && pd.where_constraint.is_none()
+            && pd.sub_signature.is_none()
+            && pd.shape_constraints.is_none()
+            && pd.captured_type_name().is_none()
+            && args
+                .iter()
+                .rev()
+                .find_map(|a| match a.unwrap_varref().view() {
+                    ValueView::Pair(k, v) if k.as_str() == key => Some(
+                        crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted(
+                            sigil, v,
+                        ),
+                    ),
+                    _ => None,
+                })
+                == Some(true);
+    }
     // A typed parameter, or an unsupplied one with a constant default, is
     // admitted by its precomputed plan (`MethodDef::named_fast`) alone.
     if let Some(plan) = named_fast {
-        let key = pd.name.as_str();
-        let supplied = args
-            .iter()
-            .rev()
-            .find_map(|a| match a.unwrap_varref().view() {
-                ValueView::Pair(k, v) if k.as_str() == key => Some(v.clone()),
-                _ => None,
-            });
-        return match supplied {
+        return match named_arg_value(pd, args) {
             Some(v) => plan.accepts(&plan.supplied_value(pd, v)),
             None => plan.fill.is_some() || plan.binds_type_object_when_omitted(pd),
         };
     }
-    if pd.has_traits()
+    if !named_traits_fast_ok(pd)
         || pd.slurpy
         || pd.double_slurpy
         || pd.onearg
         || pd.sigilless
         || pd.where_constraint.is_some()
-        || pd.sub_signature.is_some()
+        || (pd.sub_signature.is_some() && named_alias_inner(pd).is_none())
         || pd.outer_sub_signature.is_some()
         || pd.code_signature.is_some()
         || pd.type_constraint.is_some()
@@ -1016,19 +1037,14 @@ pub(super) fn named_param_fast_eligible(
     {
         return false;
     }
-    let Some(key) = crate::runtime::Interpreter::named_param_fast_match_key(pd) else {
+    if crate::runtime::Interpreter::named_param_fast_match_key(pd).is_none() {
         return false;
-    };
+    }
     if crate::value::attr_twigil_base(&pd.name).is_some() && !base_is_instance {
         return false;
     }
-    if pd.default.is_some() || pd.required {
-        let supplied = args.iter().any(
-            |a| matches!(a.unwrap_varref().view(), ValueView::Pair(k, _) if k.as_str() == key),
-        );
-        if !supplied {
-            return false;
-        }
+    if (pd.default.is_some() || pd.required) && named_arg_value(pd, args).is_none() {
+        return false;
     }
     true
 }

@@ -1,0 +1,161 @@
+//! ADR-9291 D3: `$t := $u` between two plain scalar locals of the routine
+//! compiles to one `OpCode::BindLocalScalar`.
+//!
+//! The general bind is six ops (`MarkScalarBindContext; MarkRebindContext;
+//! GetLocal(u); ContainerizePair; WrapVarRef; SetLocal(t)`) whose store
+//! resolves both names through the env, the unit-lexical world and the alias
+//! tables on every execution: about 16k instructions for a rebind inside a
+//! loop. The fused op binds slot to slot when neither slot has a name-based
+//! reader and the source already holds its cell (the VM checks both), and
+//! otherwise runs exactly those six ops. `MUTSU_BIND_LOCAL_SLOT=off` keeps
+//! the six ops (`compile_inputs::environment_fingerprint`).
+
+use crate::opcode::OpCode;
+
+/// Whether D3 is on (`MUTSU_BIND_LOCAL_SLOT=off` says no).
+fn enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("MUTSU_BIND_LOCAL_SLOT").as_deref() != Ok("off"))
+}
+
+/// Whether a local's name is a plain `$` scalar of the routine: no sigil
+/// other than the implicit `$`, no twigil, not the topic, not qualified and
+/// not a compiler temporary.
+// Cost: O(n), n = chars of the name.
+fn plain_scalar_name(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_alphabetic() || c == '_')
+        && name != "_"
+        && !name.starts_with("__")
+        && !name.contains("::")
+}
+
+impl super::Compiler {
+    /// Replace the general bind just emitted for `target` (the six ops in the
+    /// module docs) with `BindLocalScalar`, when both names are plain,
+    /// untyped scalar locals that are not sigilless.
+    // Cost: O(1) plus the names' length.
+    pub(super) fn fuse_bind_local_scalar(&mut self, target: &str) {
+        if !enabled() {
+            return;
+        }
+        if self.fuse_bind_local_value(target) {
+            return;
+        }
+        let n = self.code.ops.len();
+        if n < 6 {
+            return;
+        }
+        let [
+            OpCode::MarkScalarBindContext,
+            OpCode::MarkRebindContext,
+            OpCode::GetLocal(source),
+            OpCode::ContainerizePair,
+            OpCode::WrapVarRef { name_idx, slot },
+            OpCode::SetLocal(target_slot),
+        ] = &self.code.ops[n - 6..]
+        else {
+            return;
+        };
+        let (source, name_idx, target_slot) = (*source, *name_idx, *target_slot);
+        if *slot != source || source == target_slot {
+            return;
+        }
+        let Some(source_name) = self.code.locals.get(source as usize).cloned() else {
+            return;
+        };
+        let untyped = |c: &Self, name: &str| {
+            c.local_types
+                .get(name)
+                .is_none_or(|t| matches!(t.as_str(), "Any" | "Mu"))
+        };
+        if self
+            .code
+            .locals
+            .get(target_slot as usize)
+            .map(String::as_str)
+            != Some(target)
+            || !plain_scalar_name(target)
+            || !plain_scalar_name(&source_name)
+            || !untyped(self, target)
+            || !untyped(self, &source_name)
+            || self.sigilless_locals.contains(target)
+            || self.sigilless_locals.contains(source_name.as_str())
+        {
+            return;
+        }
+        // Overwrite the first op and drop the rest (`op_lines` stays in step);
+        // nothing jumps into the middle of a statement's own bind sequence.
+        self.code.ops[n - 6] = OpCode::BindLocalScalar {
+            target: target_slot,
+            source,
+            name_idx,
+        };
+        self.code.ops.truncate(n - 5);
+        self.code.op_lines.truncate(n - 5);
+    }
+
+    /// A bind to a value (`$t := 5`, `$t := nqp::atpos(...)`): its store is
+    /// `ContainerizePair; SetLocal(t)` after the source expression, which
+    /// becomes `BindLocalValue { target }` for a plain, untyped, non-sigilless
+    /// scalar local. The VM takes its slot path only when it sees both bind
+    /// marks set, so a store reached without them runs as before.
+    // Cost: O(1) plus the name's length.
+    fn fuse_bind_local_value(&mut self, target: &str) -> bool {
+        let n = self.code.ops.len();
+        if n < 3 {
+            return false;
+        }
+        let [
+            prev,
+            OpCode::ContainerizePair,
+            OpCode::SetLocal(target_slot),
+        ] = &self.code.ops[n - 3..]
+        else {
+            return false;
+        };
+        // A variable source is `BindLocalScalar`'s (or the general store's).
+        if matches!(prev, OpCode::WrapVarRef { .. }) {
+            return false;
+        }
+        let target_slot = *target_slot;
+        let untyped = self
+            .local_types
+            .get(target)
+            .is_none_or(|t| matches!(t.as_str(), "Any" | "Mu"));
+        if self
+            .code
+            .locals
+            .get(target_slot as usize)
+            .map(String::as_str)
+            != Some(target)
+            || !plain_scalar_name(target)
+            || !untyped
+            || self.sigilless_locals.contains(target)
+        {
+            return false;
+        }
+        // A source that is one pure load (a constant, a local) runs nothing
+        // that could consume the marks between them and the store: fold the
+        // two marks into the op, which then sets them itself on its general
+        // path.
+        let marks_folded = n >= 5
+            && matches!(prev, OpCode::LoadConst(_) | OpCode::GetLocal(_))
+            && matches!(
+                &self.code.ops[n - 5..n - 3],
+                [OpCode::MarkScalarBindContext, OpCode::MarkRebindContext]
+            );
+        self.code.ops[n - 2] = OpCode::BindLocalValue {
+            target: target_slot,
+            marks_folded,
+        };
+        self.code.ops.truncate(n - 1);
+        self.code.op_lines.truncate(n - 1);
+        if marks_folded {
+            self.code.ops.drain(n - 5..n - 3);
+            self.code.op_lines.drain(n - 5..n - 3);
+        }
+        true
+    }
+}
