@@ -1044,6 +1044,15 @@ impl Interpreter {
             self.stack.push(Value::array(values));
             return Ok(());
         }
+        // `Pkg::{*}` / `$stash{*}`: a stash is a Map of its symbols, so the
+        // whatever subscript answers every symbol's value (rakudo:
+        // `enum E <a b>; E::{*}` lists the enum's values, #22797).
+        if !is_positional
+            && matches!(index.view(), ValueView::Whatever)
+            && let Some(symbols) = stash_symbols(&target)
+        {
+            target = symbols;
+        }
         if let ValueView::Junction { kind, values } = target.view() {
             let mut results = Vec::with_capacity(values.len());
             for value in values.iter() {
@@ -4509,4 +4518,22 @@ impl crate::runtime::dispatch_state::DispatchState {
             .iter()
             .any(|scope| scope.name == op_name)
     }
+}
+
+/// The symbols Map of a `Stash` / `PseudoStash` value, or `None` for any
+/// other value.
+// Cost: O(1).
+fn stash_symbols(target: &Value) -> Option<Value> {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = target.view()
+    else {
+        return None;
+    };
+    if !crate::value::types::is_stash_class_name(class_name.as_str()) {
+        return None;
+    }
+    attributes.as_map().get("symbols").cloned()
 }
