@@ -139,3 +139,32 @@ sub obj-str(int $n) {
     "$w {$c.a}"
 }
 say obj-str(1000);
+
+# Writes nothing in the loop reads: the kernel stores them once, at the end
+# of its run (ADR-9291 §A1.3, deferred commit).
+sub defer-plain(int $n) {
+    my int $i = 0;
+    my $c := Counter.new(n => 7, f => 0e0);
+    nqp::while(nqp::islt_i($i, $n), nqp::stmts(
+        nqp::bindattr_i($c, Counter, '$!n', nqp::add_i($i, 0)),
+        nqp::bindattr_n($c, Counter, '$!f', $i + 0.5e0),
+        ($i = nqp::add_i($i, 1))));
+    "$w {$c.n} {$c.f}"
+}
+say defer-plain(1000);
+
+# A deferred write that stops before the bail (the `+` overflows near
+# iteration 808): the bail must store the last completed iteration's value,
+# since the interpreter's iterations after it do not write.
+sub defer-bail(int $n) {
+    my int $i = 0; my $s = 9223372036854775000;
+    my $c := Counter.new(n => 7);
+    while $i < $n {
+        if $i < 500 { nqp::bindattr_i($c, Counter, '$!n', nqp::add_i($i, 0)) }
+        $s = $s + 1;
+        $i = $i + 1;
+    }
+    "$w {$c.n} $s"
+}
+say defer-bail(1000);
+

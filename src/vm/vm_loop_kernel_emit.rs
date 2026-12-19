@@ -94,6 +94,9 @@ pub(super) struct Em<'f, 'c> {
     /// Each `ObjPrograms::writes` entry's buffered value word and flag
     /// (ADR-9291 K2).
     pub(super) nqp_writes: Vec<(Variable, Variable)>,
+    /// Each write's run-long value and flag when the kernel defers its
+    /// writes to the end of the run (`defer_writes`); empty otherwise.
+    pub(super) nqp_defer: Vec<(Variable, Variable)>,
     /// The region's constant-key hash ops as typed (ADR-9291 K4).
     pub(super) t_hash: super::vm_loop_kernel_nqp_hash_emit::HashTyped,
     /// Each hash `bindkey`'s buffered key id, value word and flag.

@@ -28,6 +28,10 @@ const MAX_DECLS: usize = 24;
 /// declares, written back at exit after the declarations.
 const MAX_VIRT_LANES: usize = 16;
 
+/// Where the deferred attribute writes' words start in the kernel's buffer
+/// (ADR-9291 §A1.3), after every other word.
+pub(super) const DEFER_BASE: usize = 2 + 2 * MAX_CARRIED + 2 * MAX_DECLS + MAX_VIRT_LANES;
+
 /// The most arrays a loop kernel's body subscripts.
 const MAX_ELEMS: usize = super::vm_kernel_elem::ELEM_VIEWS;
 
@@ -403,7 +407,7 @@ impl Interpreter {
             };
             callees[k] = kernel.entry;
         }
-        let mut buf = [0u64; 2 + 2 * MAX_CARRIED + 2 * MAX_DECLS + MAX_VIRT_LANES];
+        let mut buf = [0u64; DEFER_BASE + 2 * super::vm_loop_kernel_nqp_commit::MAX_DEFERRED];
         let KernelRange {
             start,
             end,
@@ -509,6 +513,7 @@ impl Interpreter {
             self.exec_set_local_op(code, slot)?;
             self.publish_state_local(code, slot);
         }
+        self.nqp_deferred_writeback(code, &info.objs, &buf)?;
         if status != 0 {
             LOOP_KERNEL_BAILS.fetch_add(1, Relaxed);
             // An `nqp::create` object is the bailed iteration's starting
