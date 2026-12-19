@@ -87,6 +87,10 @@ pub(crate) struct CreateShape {
     /// Every declared attribute seeded with its type-default empty value
     /// (`NativeCtorPlan::create_slots`).
     template: Arc<AttrMap>,
+    /// The template's `@`/`%` slots (a real `Array` or a `Hash`), which hold
+    /// shared empty containers: every instance gets its own copy. Computed
+    /// with the shape, so a `create` walks no attribute to find them.
+    container_keys: Arc<[Symbol]>,
     /// An `is Hash` / `is Map` subclass, which also needs a reserved backing
     /// store even when it is allocated without `new`.
     associative: bool,
@@ -337,8 +341,18 @@ impl Interpreter {
                         .iter()
                         .any(|name| *name == crate::symbol::wk::iteration_buffer_class())
                         && !self.is_opaque_iteration_buffer_class(class.as_str()));
+                let container_keys: Arc<[Symbol]> = template
+                    .iter()
+                    .filter(|(_, v)| match v.view() {
+                        ValueView::Array(_, kind) => kind.is_real_array(),
+                        ValueView::Hash(_) => true,
+                        _ => false,
+                    })
+                    .map(|(k, _)| *k)
+                    .collect();
                 let shape = CreateShape {
                     template,
+                    container_keys,
                     associative,
                     positional,
                     iteration_buffer,
@@ -354,16 +368,7 @@ impl Interpreter {
         let mut attributes = (*shape.template).clone();
         // The template's `@`/`%` slots hold shared empty containers; every
         // instance needs its own.
-        let containers: Vec<Symbol> = attributes
-            .iter()
-            .filter(|(_, v)| match v.view() {
-                ValueView::Array(_, kind) => kind.is_real_array(),
-                ValueView::Hash(_) => true,
-                _ => false,
-            })
-            .map(|(k, _)| *k)
-            .collect();
-        for key in containers {
+        for &key in shape.container_keys.iter() {
             let Some(template) = attributes.get(key).cloned() else {
                 continue;
             };
