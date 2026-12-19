@@ -1767,7 +1767,7 @@ impl Interpreter {
                     });
                 let bound_to_container = arrival.is_some() || base.is_container_ref();
                 let invocant_value = arrival.unwrap_or_else(|| base.clone());
-                param_values.push((binding_name, binding_sym, invocant_value));
+                param_values.push_at(idx, (binding_name, binding_sym, invocant_value));
                 // See the twin in `call_compiled_method`: with no container the
                 // invocant is an immutable value with no location, and the
                 // body's write to it must be refused rather than dropped.
@@ -1782,7 +1782,7 @@ impl Interpreter {
             // promoted them (`vm_method_named_slurpy`).
             if pd.is_some_and(crate::vm::vm_method_named_slurpy::method_named_slurpy_light) {
                 named_slurpy_bind = Some(param_values.len());
-                param_values.push((
+                param_values.push_at(idx, (
                     binding_name,
                     binding_sym,
                     Self::implicit_method_named_slurpy(&method_def.param_defs, &args),
@@ -1816,7 +1816,7 @@ impl Interpreter {
                         );
                     }
                 }
-                param_values.push((binding_name, binding_sym, val));
+                param_values.push_at(idx, (binding_name, binding_sym, val));
                 continue;
             }
             // Positional param: skip named (string-Pair) args, as the slow
@@ -1841,7 +1841,7 @@ impl Interpreter {
                     } else if !writable {
                         raw_readonly_params.push(binding_sym);
                     }
-                    param_values.push((binding_name, binding_sym, val));
+                    param_values.push_at(idx, (binding_name, binding_sym, val));
                     arg_idx += 1;
                     continue;
                 }
@@ -1857,7 +1857,7 @@ impl Interpreter {
                         param_values.len(),
                         &mut light_aggregate_binds,
                     );
-                    param_values.push((binding_name, binding_sym, val));
+                    param_values.push_at(idx, (binding_name, binding_sym, val));
                     arg_idx += 1;
                     continue;
                 }
@@ -1871,7 +1871,7 @@ impl Interpreter {
                             return Err(error);
                         }
                     };
-                    param_values.push((
+                    param_values.push_at(idx, (
                         binding_name,
                         binding_sym,
                         self.itemize_method_param(method_def, idx, val),
@@ -1982,7 +1982,7 @@ impl Interpreter {
                                 }
                             })
                     {
-                        param_values.push((
+                        param_values.push_at(idx, (
                             binding_name,
                             binding_sym,
                             self.itemize_method_param(method_def, idx, val),
@@ -2027,7 +2027,7 @@ impl Interpreter {
                         )
                         .with_parameter_object(pd.unwrap(), Some(&*self)));
                 }
-                param_values.push((
+                param_values.push_at(idx, (
                     binding_name,
                     binding_sym,
                     self.itemize_method_param(method_def, idx, val),
@@ -2047,7 +2047,7 @@ impl Interpreter {
                 } else {
                     val
                 };
-                param_values.push((
+                param_values.push_at(idx, (
                     binding_name,
                     binding_sym,
                     self.itemize_method_param(method_def, idx, val),
@@ -2061,7 +2061,7 @@ impl Interpreter {
                     param_idx: idx,
                     sym: binding_sym,
                 });
-                param_values.push((
+                param_values.push_at(idx, (
                     binding_name,
                     binding_sym,
                     crate::runtime::types::missing_optional_param_value(pd),
@@ -2074,7 +2074,7 @@ impl Interpreter {
                     unwind_fast_bind!();
                     return Err(e);
                 }
-                param_values.push((binding_name, binding_sym, val));
+                param_values.push_at(idx, (binding_name, binding_sym, val));
             }
         }
 
@@ -2311,7 +2311,9 @@ impl Interpreter {
             for (i, init) in plan.locals.iter().enumerate() {
                 let init = match *init {
                     LocalInit::Param(idx) => {
-                        let bound = if params_by_index {
+                        let bound = if let Some(pos) = param_values.position_of(idx as usize) {
+                            pos.map(|pos| &param_values[pos].2)
+                        } else if params_by_index {
                             Some(&param_values[idx as usize].2)
                         } else {
                             // A named alias's inner local is found under
