@@ -53,6 +53,7 @@ pub mod doc_children;
 pub mod dotty_assign;
 pub mod empty_fields;
 mod expr_origins;
+pub mod for_capture;
 pub mod for_otherwise;
 pub mod fragment_origins;
 pub mod hyper_assign;
