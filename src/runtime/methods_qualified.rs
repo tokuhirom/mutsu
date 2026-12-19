@@ -759,7 +759,7 @@ impl Interpreter {
                 self.record_qualified_method(
                     inst_class,
                     method,
-                    written_qualifier,
+                    (written_qualifier, actual_method),
                     qualifier,
                     owner,
                     &method_def,

@@ -50,7 +50,8 @@ pub(crate) struct QualifiedMethodMemo {
 }
 
 impl Interpreter {
-    /// Record the answer of a qualified call the slow path just resolved,
+    /// Record the answer of a qualified call the slow path just resolved
+    /// (`method` is the name as called: `written` qualifier, `actual` name),
     /// when it depends only on the receiver's class, the name and the
     /// registry (module docs). The caller has checked the receiver is an
     /// instance and the call entered no wrap chain.
@@ -59,18 +60,11 @@ impl Interpreter {
         &mut self,
         class: Symbol,
         method: &str,
-        written: &str,
+        (written, actual): (&str, &str),
         qualifier: &str,
         owner: Symbol,
         def: &crate::runtime::MethodDef,
     ) {
-        // `method` is `written::actual` (an adverb stays on `actual`).
-        let Some(actual) = method
-            .strip_prefix(written)
-            .and_then(|rest| rest.strip_prefix("::"))
-        else {
-            return;
-        };
         if def.is_multi
             || def.is_private
             || def.compiled_code.is_none()
@@ -83,7 +77,9 @@ impl Interpreter {
         }
         let generation = self.types.registry_write_generation();
         let caches = &mut self.caches;
-        if caches.qualified_method_memo_generation != generation || caches.qualified_method_memo.len() >= 256 {
+        if caches.qualified_method_memo_generation != generation
+            || caches.qualified_method_memo.len() >= 256
+        {
             caches.qualified_method_memo_generation = generation;
             caches.qualified_method_memo.clear();
         }
@@ -117,7 +113,8 @@ impl Interpreter {
             || quoted
             || arg_sources_idx.is_some()
             || self.accessor_ref().get()
-            || self.caches.qualified_method_memo_generation != self.types.registry_write_generation()
+            || self.caches.qualified_method_memo_generation
+                != self.types.registry_write_generation()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -127,7 +124,11 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = self.stack[base].view() else {
             return None;
         };
-        let memo = self.caches.qualified_method_memo.get(&(class_name, name.sym))?.clone();
+        let memo = self
+            .caches
+            .qualified_method_memo
+            .get(&(class_name, name.sym))?
+            .clone();
         if !self.stack[base + 1..].iter().all(qualified_lane_arg)
             || self.types.registry().method_name_ever_wrapped(&memo.actual)
             || self.lexical_env_remap_name(&memo.written) != memo.qualifier
@@ -151,10 +152,17 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let ValueView::Instance { attributes, .. } = target.view() else {
-            return Err(RuntimeError::new("qualified method lane: receiver is not an instance"));
+            return Err(RuntimeError::new(
+                "qualified method lane: receiver is not an instance",
+            ));
         };
-        let pushed =
-            self.push_method_dispatch_frame(&memo.qualifier, &memo.actual, &args, target.clone(), None)?;
+        let pushed = self.push_method_dispatch_frame(
+            &memo.qualifier,
+            &memo.actual,
+            &args,
+            target.clone(),
+            None,
+        )?;
         let run = self.run_resolved_method_compiled_or_treewalk(
             &memo.qualifier,
             memo.owner.as_str(),
