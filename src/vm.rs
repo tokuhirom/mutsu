@@ -143,6 +143,7 @@ mod vm_named_param_keys;
 pub(crate) use vm_call_eligibility::LightBindTrust;
 pub(crate) use vm_call_eligibility::named_alias_inner;
 pub(crate) use vm_call_helpers::CallArgKinds;
+mod vm_activation_closure_capture;
 mod vm_call_exec_ops;
 mod vm_call_fast;
 mod vm_call_func_ops;
