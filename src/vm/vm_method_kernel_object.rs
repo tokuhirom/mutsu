@@ -96,4 +96,51 @@ impl Interpreter {
         }
         Some(false)
     }
+
+    /// `.elems` of the receiver's `@`/`%` attribute behind local slot `idx`
+    /// of `body` (`KOp::AttrElems`), as the built-in row answers it: the
+    /// length of a reified, unshaped Array or of a Hash, neither with a role
+    /// composed in. `None` (a bail) for anything else, and whenever a user
+    /// could have changed what `.elems` means for the value: a user
+    /// `^find_method`, a wrapped built-in `elems`, or a user override of it
+    /// (`native_lever_a_user_override_sym`).
+    // Cost: O(1): one attribute-site load, the value's tag and the override
+    // probes.
+    pub(super) fn kernel_attr_elems(
+        &mut self,
+        body: &CompiledCode,
+        idx: usize,
+        receiver: &Value,
+    ) -> Option<KV> {
+        if crate::runtime::find_method_intercept::any_user_find_method() {
+            return None;
+        }
+        let (layout_id, slot) = body.attr_sites.cached(body.attr_site_words(), idx)?;
+        let ValueView::Instance { attributes, .. } = receiver.view() else {
+            return None;
+        };
+        let value = attributes.peek(|map| {
+            if map.layout()?.id() != layout_id || map.has_undeclared() {
+                return None;
+            }
+            map.slot_vivify(slot).cloned()
+        })?;
+        let len = match value.view() {
+            ValueView::Array(node, kind)
+                if !kind.is_lazy()
+                    && !node.composition.is_composed()
+                    && !crate::value::shaped_array::is_shaped_array(&value) =>
+            {
+                node.len()
+            }
+            ValueView::Hash(node) if !node.composition.is_composed() => node.len(),
+            _ => return None,
+        };
+        if self.types.wrap_chains_may_reach(&value)
+            || self.native_lever_a_user_override_sym(&value, crate::sym!("elems"))
+        {
+            return None;
+        }
+        Some(KV::I(i64::try_from(len).ok()?))
+    }
 }
