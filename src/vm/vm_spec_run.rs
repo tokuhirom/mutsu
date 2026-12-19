@@ -17,9 +17,7 @@
 
 use super::vm_method_kernel_run::AccessorRead;
 use super::vm_method_kernel_value::{self as kv, KV};
-use super::vm_spec_body::{
-    MAX_SPEC_BAIL_STREAK, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp, SpecBody,
-};
+use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp, SpecBody};
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -229,8 +227,7 @@ impl Interpreter {
             pd.where_constraint.is_none()
                 && pd.type_constraint.as_deref().is_none_or(|t| {
                     let root = t.split(':').next().unwrap_or(t);
-                    !t.contains(['(', '[', '{'])
-                        && !subsets.contains_key(root)
+                    !t.contains(['(', '[', '{']) && !subsets.contains_key(root)
                 })
         })
     }

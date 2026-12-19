@@ -375,7 +375,10 @@ impl SpecBody {
 /// (`.defined`, `.sqrt`, `.VAR`): not a generated accessor.
 // Cost: O(1).
 fn is_builtin_answer(name: Symbol) -> bool {
-    crate::sym_in!(name, "sqrt" | "defined" | "VAR" | "WHAT" | "Bool" | "Str" | "gist")
+    crate::sym_in!(
+        name,
+        "sqrt" | "defined" | "VAR" | "WHAT" | "Bool" | "Str" | "gist"
+    )
 }
 
 /// `(values taken, values given)` of `s`.

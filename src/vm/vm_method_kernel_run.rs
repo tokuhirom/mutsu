@@ -171,7 +171,12 @@ impl Interpreter {
                     let KV::O(target) = target else {
                         return None;
                     };
-                    stack[sp] = match self.kernel_accessor_read(&kernel.accessor_slots, memo, &target, name) {
+                    stack[sp] = match self.kernel_accessor_read(
+                        &kernel.accessor_slots,
+                        memo,
+                        &target,
+                        name,
+                    ) {
                         AccessorRead::Value(v) => v,
                         AccessorRead::NotHeld | AccessorRead::Bail => return None,
                     };
@@ -201,7 +206,12 @@ impl Interpreter {
                     sp += 1;
                 }
                 KOp::SelfMethod(name, memo) => {
-                    stack[sp] = match self.kernel_accessor_read(&kernel.accessor_slots, memo, receiver, name) {
+                    stack[sp] = match self.kernel_accessor_read(
+                        &kernel.accessor_slots,
+                        memo,
+                        receiver,
+                        name,
+                    ) {
                         AccessorRead::Value(v) => v,
                         AccessorRead::NotHeld => {
                             self.kernel_self_call(name, receiver, depth, folded)?
