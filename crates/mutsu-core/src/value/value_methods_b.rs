@@ -885,7 +885,11 @@ impl Value {
     #[inline]
     pub fn make_instance(class_name: Symbol, attributes: impl Into<AttrMap>) -> Self {
         let id = next_instance_id();
-        let attributes = attributes.into();
+        let attributes =
+            match super::instance_recycle::revive_with(class_name, attributes.into(), id) {
+                Ok(node) => return Value(nanbox::NanBox::from_instance(node)),
+                Err(attributes) => attributes,
+            };
         Value(nanbox::NanBox::from_instance(crate::gc::Gc::new_with(
             || InstanceAttrs::new_fresh(class_name, attributes, id),
         )))

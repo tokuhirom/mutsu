@@ -9,7 +9,7 @@
 //! round trip. `MUTSU_INSTANCE_RECYCLE=off` turns it off.
 
 use std::cell::RefCell;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use super::{AttrMap, InstanceAttrs, InstanceHome};
 use crate::gc::{Gc, SpareNode};
@@ -30,8 +30,17 @@ thread_local! {
 // Cost: O(1) after the first call.
 #[inline]
 fn enabled() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("MUTSU_INSTANCE_RECYCLE").map_or(true, |v| v != "off"))
+    // 0 = not read yet, 1 = on, 2 = off.
+    static STATE: AtomicU8 = AtomicU8::new(0);
+    match STATE.load(Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => {
+            let on = std::env::var("MUTSU_INSTANCE_RECYCLE").map_or(true, |v| v != "off");
+            STATE.store(if on { 1 } else { 2 }, Ordering::Relaxed);
+            on
+        }
+    }
 }
 
 /// Release the handle `g`: keep the node for reuse when it can be, free it as
@@ -108,6 +117,24 @@ pub(crate) fn revive_from_template(
     Some(spare.revive(|attrs| attrs.revive(class_name, template, id)))
 }
 
+/// [`revive_from_template`] for attributes already built: `attrs` moves into
+/// a kept node of its layout. `Err(attrs)` when there is none.
+// Cost: O(slots) (the retired map's drop).
+#[inline]
+pub(crate) fn revive_with(
+    class_name: Symbol,
+    attrs: AttrMap,
+    id: u64,
+) -> Result<Gc<InstanceAttrs>, AttrMap> {
+    if !enabled() || class_name == crate::symbol::wk::signature() {
+        return Err(attrs);
+    }
+    let Some(spare) = take(&attrs) else {
+        return Err(attrs);
+    };
+    Ok(spare.revive(|node| node.revive_moving(class_name, attrs, id)))
+}
+
 impl InstanceAttrs {
     /// Release a dying node's attributes for reuse (ADR-22816 D1/D2),
     /// answering the layout key to file it under; `None`, with nothing
@@ -130,14 +157,32 @@ impl InstanceAttrs {
         core.attributes.get_mut().ok()?.retire_for_reuse()
     }
 
-    /// Rewrite a retired node as a fresh object (what
-    /// [`InstanceAttrs::new_fresh`] would build).
+    /// [`Self::revive`] with `attrs` moved in as the attributes.
     // Cost: O(slots).
-    fn revive(&mut self, class_name: Symbol, template: &AttrMap, id: u64) {
+    fn revive_moving(&mut self, class_name: Symbol, attrs: AttrMap, id: u64) {
+        self.revive_header(class_name, id);
+        if let InstanceHome::Own(core) = &mut self.home
+            && let Ok(map) = core.attributes.get_mut()
+        {
+            *map = attrs;
+        }
+    }
+
+    /// The non-attribute fields of a fresh object.
+    // Cost: O(1).
+    #[inline]
+    fn revive_header(&mut self, class_name: Symbol, id: u64) {
         *self.class_name.get_mut() = class_name.raw();
         self.id = id;
         self.queue_destroy = super::value_instance::destroy_applies_at_birth(true);
         *self.finalized.get_mut() = false;
+    }
+
+    /// Rewrite a retired node as a fresh object (what
+    /// [`InstanceAttrs::new_fresh`] would build).
+    // Cost: O(slots).
+    fn revive(&mut self, class_name: Symbol, template: &AttrMap, id: u64) {
+        self.revive_header(class_name, id);
         if let InstanceHome::Own(core) = &mut self.home
             && let Ok(map) = core.attributes.get_mut()
         {
