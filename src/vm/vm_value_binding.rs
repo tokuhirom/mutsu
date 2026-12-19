@@ -72,7 +72,7 @@ impl Interpreter {
     /// parameter (`user_type_skips_item_wrap`, #20151), so the bind and the
     /// bare return never disagree.
     // Cost: O(1) once memoized for the current registry generation.
-    fn user_param_type_itemizes(&self, ty: &str) -> bool {
+    pub(super) fn user_param_type_itemizes(&self, ty: &str) -> bool {
         !self.user_type_skips_item_wrap(super::vm_scalar_param_bind::nominal_base(ty))
     }
 

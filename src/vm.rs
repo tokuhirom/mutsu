@@ -755,6 +755,7 @@ mod vm_smartmatch_value_ops;
 mod vm_spec_body;
 mod vm_spec_body_shape;
 mod vm_spec_exec;
+mod vm_spec_exec_guard;
 mod vm_spec_run;
 pub(crate) mod vm_spec_tier;
 pub(crate) mod vm_stack_guard;
