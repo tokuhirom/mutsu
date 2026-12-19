@@ -513,7 +513,7 @@ of the same key; a write then a read of another key; a read before the write
 a guard miss (the hash slot rebound to another hash during the loop); and the hash read
 after the loop.
 
-## Amendment 3 (Proposed, 2026-12-19): any-value results stored into a scalar, and the remaining binds
+## Amendment 3 (Accepted, 2026-12-19, tokuhirom): any-value results stored into a scalar, and the remaining binds
 
 ### A3.1 Context
 
