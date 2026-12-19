@@ -277,12 +277,17 @@ impl Walk<'_> {
             // A scalar-replaced operand holds this iteration's object, and
             // each read of it finds a lane of the kind the program was
             // resolved with.
-            let shape = self.code.borrow_call_site(i)?;
-            if shape
-                .slots()
-                .iter()
-                .any(|s| objs.virt_of(*s).is_some() && !self.live.contains(s))
-            {
+            // An nqp attribute read has no borrowed shape; its receiver is
+            // a carried object, never a scalar-replaced one (ADR-9291 K1).
+            if let Some(shape) = self.code.borrow_call_site(i) {
+                if shape
+                    .slots()
+                    .iter()
+                    .any(|s| objs.virt_of(*s).is_some() && !self.live.contains(s))
+                {
+                    return None;
+                }
+            } else if super::vm_loop_kernel_nqp_attr::nqp_attr_read_site(self.code, i).is_none() {
                 return None;
             }
             for op in inline.ops.iter() {

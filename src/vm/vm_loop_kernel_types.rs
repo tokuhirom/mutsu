@@ -447,6 +447,17 @@ pub(super) fn carried_slots(
                 k = call.call_ip as usize + 1 - start;
                 continue;
             }
+            // `nqp::getattr_i` / `_n` on a carried object (ADR-9291 K1).
+            if let Some((s, call_ip)) = super::vm_loop_kernel_nqp_attr::nqp_attr_read_site(code, i)
+                && call_ip < end
+                && !array_slot(s)
+                && !hash_slot(s)
+            {
+                used.push(s);
+                obj_sites.push(i as u32);
+                k = call_ip + 1 - start;
+                continue;
+            }
             if num_method_call(code, op).is_some()
                 || super::vm_kernel_strv_cmp::chars_call(code, op).is_some()
             {
