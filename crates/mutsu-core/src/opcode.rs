@@ -17,8 +17,6 @@ pub use env_free_decl_slots::{
 mod fixed_container_locals;
 #[cfg(feature = "jit")]
 pub mod kernel_slot;
-#[cfg(feature = "jit")]
-pub mod spec_profile;
 mod lexsub_free_slots;
 #[cfg(test)]
 #[path = "opcode/nested_decl_names_tests.rs"]
@@ -27,6 +25,8 @@ mod proto_decl;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
+#[cfg(feature = "jit")]
+pub mod spec_profile;
 mod state_slot_flags;
 use crate::value::HostValueExt;
 use crate::value::LiteralValueExt;
