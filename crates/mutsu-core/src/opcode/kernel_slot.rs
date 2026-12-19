@@ -97,6 +97,10 @@ pub enum InlineOp {
     /// `~` of the two values on top, each a `Str` or an `Int`, into a `Str`
     /// lane (ADR-22513 D3).
     Concat,
+    /// An `Int` the entry computed from a carried object's class and the
+    /// type registry (`nqp::istype`, ADR-9291 K1): each use re-checks the
+    /// registry generations it was computed under, and bails otherwise.
+    Checked(i64),
 }
 
 /// A method call or accessor read on carried objects that a loop kernel
@@ -197,12 +201,31 @@ pub struct ObjPrograms {
     pub virts: Box<[ObjVirt]>,
     /// The calls on virtual receivers (ADR-22539), in region order.
     pub calls: Box<[ObjCall]>,
+    /// The native attribute writes on carried objects (ADR-9291 K2), one per
+    /// (bind site, receiver slot) the entry could resolve.
+    pub writes: Box<[ObjWrite]>,
+}
+
+/// An `nqp::bindattr_i` / `_n` at `call_ip` on the carried object in local
+/// `slot` (ADR-9291 K2): it stores into layout slot `attr` of an instance
+/// laid out by `layout`, a `Num` when `num` (else an `Int`). The kernel
+/// buffers the value and its iteration's commit writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObjWrite {
+    pub call_ip: u32,
+    pub slot: u32,
+    pub layout: u32,
+    pub attr: u32,
+    pub num: bool,
 }
 
 impl ObjPrograms {
     /// Whether the region computes nothing about objects.
     pub fn is_empty(&self) -> bool {
-        self.inlines.is_empty() && self.virts.is_empty() && self.calls.is_empty()
+        self.inlines.is_empty()
+            && self.virts.is_empty()
+            && self.calls.is_empty()
+            && self.writes.is_empty()
     }
 
     /// The construction scalar-replacing local `slot`, if any.

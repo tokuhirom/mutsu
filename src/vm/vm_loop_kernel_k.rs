@@ -60,6 +60,9 @@ pub(super) enum K {
     /// A read of the scalar-replaced local `slot` as the receiver of a call
     /// (ADR-22539 D3): only that call consumes it.
     VirtRef(u32),
+    /// A read of the carried object in local `slot` as the receiver of an
+    /// `nqp::bindattr_i` / `_n` (ADR-9291 K2): only that bind consumes it.
+    ObjRef(u32),
     /// The virtual temporary the call at this index of `ObjPrograms::calls`
     /// built (ADR-22539 D1): only the call the entry resolved on it
     /// consumes it.
@@ -105,6 +108,7 @@ impl K {
             | K::InlineStr(_)
             | K::StrAttr(_)
             | K::VirtRef(_)
+            | K::ObjRef(_)
             | K::VTemp(_) => None,
         }
     }
@@ -127,6 +131,7 @@ pub(super) fn k_is_pending(k: &K) -> bool {
     matches!(
         k,
         K::Arr(_)
+            | K::ObjRef(_)
             | K::Row(_)
             | K::StrConst(_)
             | K::IntKey(_)

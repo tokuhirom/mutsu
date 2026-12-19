@@ -99,6 +99,8 @@ impl Interpreter {
             let ip = ip as usize;
             if code.borrow_call_sites().starts_at(ip)
                 || super::vm_loop_kernel_virt::ctor_site(code, ip).is_some()
+                || super::vm_loop_kernel_nqp_attr::nqp_obj_site(code, ip).is_some()
+                || super::vm_loop_kernel_nqp_write::nqp_attr_bind_site(code, ip).is_some()
             {
                 continue;
             }
