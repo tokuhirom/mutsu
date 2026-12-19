@@ -96,6 +96,9 @@ pub(crate) struct CreateShape {
     /// An `is IterationBuffer` subclass: nqp code pushes onto `self`, so the
     /// element storage is allocated up front.
     iteration_buffer: bool,
+    /// The template's real `@` / `%` attributes, which each instance gets a
+    /// fresh container for (computed once per shape, not per create).
+    containers: Arc<[Symbol]>,
 }
 
 /// Per-type `nqp::create` answers, valid for one registry write generation.
@@ -208,6 +211,9 @@ impl Interpreter {
             // whose resolution walk before its own `CREATE` arm cost ~20K
             // instructions a call (#9122).
             CreateKind::Create => {
+                if let ValueView::Package(class) = ty.view() {
+                    return Ok(self.create_plain_instance(class));
+                }
                 let instance = match self.dispatch_create(&ty) {
                     Some(result) => result?,
                     None => self.call_method_with_values(ty, "CREATE", vec![])?,
@@ -219,66 +225,6 @@ impl Interpreter {
             }
         }
     }
-
-
-
-    /// An `is IterationBuffer` `VMArray` class keeps its elements in a
-    /// reserved array attribute, which nqp code (`nqp::push(self, ...)`) writes
-    /// into from the first statement of a method. `nqp::create` seeds it
-    /// ([`Self::create_instance`]), so `.new` / `.bless` do as well; a
-    /// P6opaque subclass gets none (#17627, #17930).
-    // Cost: O(d), d = MRO depth of `class`.
-    pub(crate) fn seed_iteration_buffer_storage(
-        &self,
-        class: &str,
-        attrs: &mut crate::value::AttrMap,
-        class_mro: &[Symbol],
-    ) {
-        let items = super::nqp_ops_list::iteration_buffer_items_key();
-        if class_mro.iter().any(|name| *name == crate::symbol::wk::iteration_buffer_class())
-            && !attrs.contains_key(items)
-            && !self.is_opaque_iteration_buffer_class(class)
-        {
-            attrs.insert(items, Value::real_array(Vec::new()));
-        }
-    }
-
-    /// Whether `class` inherits from `IterationBuffer` without declaring
-    /// `is repr('VMArray')`, which leaves it `P6opaque` as in Rakudo: the
-    /// `VMArray` representation is not inherited (#17627).
-    // Cost: O(d), d = MRO depth of `class`.
-    pub(crate) fn is_opaque_iteration_buffer_class(&self, class: &str) -> bool {
-        self.is_opaque_iteration_buffer_class_sym(Symbol::intern(class))
-    }
-
-    /// [`Self::is_opaque_iteration_buffer_class`] for a class already held
-    /// as a symbol, memoized for the last class asked
-    /// (`opaque_iteration_buffer_memo`): every positional `nqp::` op on an
-    /// instance asks it, and the MRO walk re-hashed the class name each time.
-    // Cost: O(1) on a memo hit; O(d) otherwise, d = MRO depth of `class`.
-    pub(crate) fn is_opaque_iteration_buffer_class_sym(&self, class: Symbol) -> bool {
-        let generation = self.types.registry_decl_generation();
-        if let Some((built, memo_class, answer)) = self.caches.opaque_iteration_buffer_memo.get()
-            && built == generation
-            && memo_class == class
-        {
-            return answer;
-        }
-        let answer = class != crate::symbol::wk::iteration_buffer_class()
-            && !self
-                .types.registry()
-                .vmarray_classes
-                .contains(crate::qualified::unqualified_part(class).as_str())
-            && self
-                .types.mro_syms_readonly(class.as_str())
-                .iter()
-                .any(|name| *name == crate::symbol::wk::iteration_buffer_class());
-        self.caches
-            .opaque_iteration_buffer_memo
-            .set(Some((generation, class, answer)));
-        answer
-    }
-
 
     /// Whether `nqp::create` of the type object `sym` is the REPR-level
     /// `CREATE` (a plain instance, no `.new` and no special storage): what a
@@ -311,6 +257,17 @@ impl Interpreter {
             self.caches.create_memo.kinds.insert(sym, kind);
         }
         kind
+    }
+
+    /// `nqp::create` of type object `class` whose kind is
+    /// [`CreateKind::Create`]: the bare instance plus, for an
+    /// `is repr('CStruct')` class, its zeroed native body (ADR-11209). A loop
+    /// kernel that checked the kind at entry calls it directly (ADR-9291 K7).
+    // Cost: as `create_instance`.
+    pub(crate) fn create_plain_instance(&mut self, class: Symbol) -> Value {
+        let instance = self.create_instance(class);
+        self.install_cstruct_storage(&instance);
+        instance
     }
 
     /// The `CREATE` of registered-or-not class `class`: a bare instance with
@@ -346,7 +303,17 @@ impl Interpreter {
                         .iter()
                         .any(|name| *name == crate::symbol::wk::iteration_buffer_class())
                         && !self.is_opaque_iteration_buffer_class(class.as_str()));
+                let containers: Arc<[Symbol]> = template
+                    .iter()
+                    .filter(|(_, v)| match v.view() {
+                        ValueView::Array(_, kind) => kind.is_real_array(),
+                        ValueView::Hash(_) => true,
+                        _ => false,
+                    })
+                    .map(|(k, _)| *k)
+                    .collect();
                 let shape = CreateShape {
+                    containers,
                     template,
                     associative,
                     positional,
@@ -363,16 +330,7 @@ impl Interpreter {
         let mut attributes = (*shape.template).clone();
         // The template's `@`/`%` slots hold shared empty containers; every
         // instance needs its own.
-        let containers: Vec<Symbol> = attributes
-            .iter()
-            .filter(|(_, v)| match v.view() {
-                ValueView::Array(_, kind) => kind.is_real_array(),
-                ValueView::Hash(_) => true,
-                _ => false,
-            })
-            .map(|(k, _)| *k)
-            .collect();
-        for key in containers {
+        for &key in shape.containers.iter() {
             let Some(template) = attributes.get(key).cloned() else {
                 continue;
             };

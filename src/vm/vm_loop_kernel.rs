@@ -145,6 +145,11 @@ impl Interpreter {
                 site.val_slots.clone(),
             )
         };
+        // An `nqp::create` value-slot store needs its class to make a plain
+        // instance now (ADR-9291 D10).
+        if !val_slots.is_empty() && !self.val_creates_ok(code, &shape.segments()) {
+            return Ok(LoopOutcome::Declined);
+        }
         // The carried slots' current values, each a plain Int or Num. Fixed
         // arrays: a kernel entry allocates nothing.
         let n = carried_slots_list.len();

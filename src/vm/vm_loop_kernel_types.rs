@@ -439,6 +439,7 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
     // The targets of the stores of object-valued nqp results (ADR-9291 D9),
     // one entry per store.
     let mut val_stores: Vec<u32> = Vec::new();
+    let mut val_receivers: Vec<u32> = Vec::new();
     for (start, end, _) in shape.segments() {
         let ops = code.ops.get(start..end)?;
         let mut k = 0;
@@ -462,18 +463,25 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
             // The kill switch of ADR-9291 D7-D9: a region with one of their
             // ops declines.
             if !super::vm_loop_kernel_val::nqp_obj_enabled()
-                && (super::vm_loop_kernel_val::val_site(code, i).is_some()
+                && (super::vm_loop_kernel_val::val_unit(code, i).is_some()
                     || super::vm_loop_kernel_nqp_hash::nqp_hash_op(code, i).is_some()
                     || super::vm_loop_kernel_nqp_write::nqp_bind_site_conv(code, i).is_some()
                     || super::vm_loop_kernel_bind::bind_site(code, i).is_some())
             {
                 return None;
             }
-            // `nqp::hash()` stored straight into a scalar (ADR-9291 D9).
-            if matches!(
-                super::vm_loop_kernel_val::val_site(code, i),
-                Some((super::vm_loop_kernel_val::ValProducer::Hash, _))
-            ) {
+            // An object-valued nqp result stored straight into a scalar
+            // (ADR-9291 D9/D10): skip to its `CheckReadOnly`, whose
+            // `SetLocal` records the store. An `atkey`'s operands are typed
+            // on their own (its unit starts at the op); a `getattr`'s
+            // receiver is read live by the helper and kept out of `used`.
+            if let Some(unit) = super::vm_loop_kernel_val::val_unit(code, i)
+                && unit.producer != super::vm_loop_kernel_val::ValProducer::AtKey
+            {
+                if let Some(r) = unit.receiver {
+                    val_receivers.push(r);
+                }
+                k = unit.op_ip + 1 - start;
                 continue;
             }
             if super::vm_loop_kernel_nqp_hash::nqp_hash_op(code, i).is_some() {
@@ -764,7 +772,7 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
         Some(LoopVar::Slot(s)) => Some(s),
         _ => None,
     };
-    let vals = super::vm_loop_kernel_val::val_slots(&val_stores, &used, calls);
+    let vals = super::vm_loop_kernel_val::val_slots(&val_stores, &used, &val_receivers, calls);
     let mut out: Vec<u32> = used
         .into_iter()
         .filter(|s| {

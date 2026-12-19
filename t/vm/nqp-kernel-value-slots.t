@@ -1,10 +1,12 @@
 # ADR-9291 D9: a scalar the loop only stores an object-valued nqp result
-# into (`$t = nqp::hash()`, `$t = nqp::atkey($h, 'k')`) keeps that value in
+# into (`$t = nqp::hash()`, `$t = nqp::atkey($h, 'k')`, and since K7
+# `$t = nqp::create(C)` and `$t = nqp::getattr($o, C, '$!a')`) keeps that value in
 # a lane of the loop kernel and is stored once at the exit or a bail. Every
 # shape must print what the interpreter prints: the slot after the loop, a
 # loop with no iteration, a bail after the store, `last` and an exception
 # out of the body (a LEAVE reading the slot), and a closure, an alias or
-# `.VAR` of the slot.
+# `.VAR` of the slot; for K7 a fresh object per run, a getattr of an
+# object and of an Array's storage, and a receiver the loop stores into.
 #
 # The shapes live in t/fixtures/nqp-kernel-value-slots.raku.
 use Test;
@@ -42,6 +44,11 @@ is $on-out.lines.join("\n"), q:to/END/.chomp, 'the expected answers (rakudo\'s)'
     outer c
     outer d
     outer Scalar e
+    outer P different
+    outer 0 array
+    outer q
+    outer 3
+    outer m
     END
 
 # Not vacuous: the value-slot loops ran in kernels, and the overflow bailed.

@@ -143,3 +143,63 @@ sub with-var(int $n) {
 }
 $r = with-var(1000) for ^20;
 say $r;
+
+# `$t = nqp::create(C)` (ADR-9291 K7): a fresh plain instance per iteration;
+# the slot keeps the last one, and two runs leave two different objects.
+class P { has $!a; has int $!b; has @!c }
+sub create-last(int $n) {
+    my int $i = 0;
+    my $t;
+    nqp::while(nqp::islt_i($i, $n), nqp::stmts(
+        ($t = nqp::create(P)),
+        ($i = nqp::add_i($i, 1))));
+    $t
+}
+my $c1;
+$c1 = create-last(1000) for ^20;
+my $c2 = create-last(1000);
+say "$tag {$c1.^name} {nqp::eqaddr($c1, $c2) ?? 'same' !! 'different'}";
+say "$tag {nqp::getattr_i(nqp::decont($c1), P, '$!b')} {nqp::isconcrete(nqp::getattr(nqp::decont($c1), P, '@!c')) ?? 'array' !! 'none'}";
+
+# `$t = nqp::getattr($o, C, '$!a')` on an object and on an Array's storage.
+class Q { has $!a }
+sub get-object(int $n) {
+    my int $i = 0;
+    my $t;
+    my $o := Q.new;
+    nqp::bindattr($o, Q, '$!a', 'q');
+    nqp::while(nqp::islt_i($i, $n), nqp::stmts(
+        ($t = nqp::getattr($o, Q, '$!a')),
+        ($i = nqp::add_i($i, 1))));
+    "$tag $t"
+}
+$r = get-object(1000) for ^20;
+say $r;
+
+sub get-storage(int $n) {
+    my int $i = 0;
+    my $t;
+    my @r = 1, 2, 3;
+    nqp::while(nqp::islt_i($i, $n), nqp::stmts(
+        ($t = nqp::getattr(@r, List, '$!reified')),
+        ($i = nqp::add_i($i, 1))));
+    "$tag {nqp::elems(nqp::decont($t))}"
+}
+$r = get-storage(1000) for ^20;
+say $r;
+
+# A receiver the loop also stores into keeps the generic path.
+sub get-moving(int $n) {
+    my int $i = 0;
+    my $t;
+    my $o := Q.new;
+    nqp::bindattr($o, Q, '$!a', 'm');
+    my $p;
+    nqp::while(nqp::islt_i($i, $n), nqp::stmts(
+        ($t = nqp::getattr($o, Q, '$!a')),
+        ($p = $o),
+        ($i = nqp::add_i($i, 1))));
+    "$tag $t"
+}
+$r = get-moving(1000) for ^20;
+say $r;
