@@ -11,7 +11,7 @@ pub fn with_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws(rest)?;
     // An optional pointy block: -> $param { ... }, -> \param { ... }, or
     // -> (SIGNATURE) { ... } (sub-signature destructuring).
-    let (rest, then) = super::conditionals::topic_clause_block(rest, None)?;
+    let (rest, then) = super::conditionals::topic_clause_block(rest)?;
 
     // Parse orwith / else chains
     let rest_before_ws = rest;
@@ -37,8 +37,7 @@ pub fn with_stmt(input: &str) -> PResult<'_, Stmt> {
             (r, clauses, else_block)
         } else if let Some(r) = keyword("else", rest) {
             let (r, _) = ws(r)?;
-            let (r, block) =
-                super::conditionals::topic_clause_block(r, Some("single else pointy parameter"))?;
+            let (r, block) = super::conditionals::topic_clause_block(r)?;
             (r, Vec::new(), Some(block))
         } else {
             // No orwith/else found — don't consume whitespace/newlines past the

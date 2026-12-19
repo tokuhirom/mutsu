@@ -7699,8 +7699,9 @@ impl Interpreter {
                 target,
                 source,
                 name_idx,
+                lex_free,
             } => {
-                self.exec_bind_local_scalar_op(code, *target, *source, *name_idx)?;
+                self.exec_bind_local_scalar_op(code, *target, *source, *name_idx, *lex_free, *ip)?;
                 *ip += 1;
             }
             // Cost: O(1) when an earlier run of the bind left it settled;

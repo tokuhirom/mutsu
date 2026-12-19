@@ -4,7 +4,7 @@ use Test;
 # Variants of the #22656 constructs that rakudo 2026.11 parses and mutsu
 # rejected (#22772). Each expectation is rakudo's.
 
-plan 29;
+plan 38;
 
 # A statement prefix with a modifier as a `given` topic, then a pointy block.
 {
@@ -88,4 +88,34 @@ plan 29;
 # `react` in term position.
 {
     is-deeply (react { }), Nil, '`(react { })`';
+}
+
+# A `with` / `orwith` / `else` pointy block with several parameters is called
+# with the tested value (#22807).
+{
+    my @seen;
+    with Nil { } orwith 1 -> $v, $w? { @seen.push: ($v, $w.raku) }
+    is-deeply @seen, [(1, 'Mu'),], '`orwith 1 -> $v, $w?`';
+    @seen = ();
+    with 2 -> $v, $w? { @seen.push: $v }
+    is-deeply @seen, [2], '`with 2 -> $v, $w?`';
+    @seen = ();
+    with Nil { } else -> $v, $w? { @seen.push: $v.raku }
+    is-deeply @seen, ['Nil'], '`else -> $v, $w?`';
+    throws-like { with Nil { } orwith 1 -> $v, $w { } }, X::AdHoc,
+        message => /'Too few positionals'/, 'a required second parameter dies';
+    is (with 2 -> $v, $w? { $v * 10 }), 20, 'its value';
+    @seen = ();
+    with Nil { } orwith 1 -> |c { @seen.push: c[0] }
+    is-deeply @seen, [1], '`orwith 1 -> |c`';
+}
+
+# `.=method` at the start of a statement, then a symbolic logical infix (#22807).
+{
+    $_ = 1; .=succ && 1;
+    is $_, 2, '`.=succ && 1`';
+    $_ = 1; .=succ || 1;
+    is $_, 2, '`.=succ || 1`';
+    $_ = 1; .=succ // 1;
+    is $_, 2, '`.=succ // 1`';
 }

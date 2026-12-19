@@ -29,6 +29,48 @@ pub(super) const MAX_BIND_SITES: usize = 64;
 const BIND_AGGREGATE: u64 = 0;
 const BIND_SCALAR: u64 = 1;
 const BIND_CONST: u64 = 2;
+const BIND_DECL: u64 = 3;
+
+/// Ops of a `my $x := $u` statement ([`decl_bind_at`]).
+pub(super) const DECL_BIND_LEN: usize = 8;
+
+/// The target and source slots of a `my $x := $u` statement starting at `ip`
+/// (ADR-9291 D11): `SetVarDynamic { bind_declaration: true, local_slot:
+/// Some(x), .. }; GetLocal(u); ContainerizePair; WrapVarRef { slot: u };
+/// MarkBindContext; MarkVarDeclContext; MarkScalarBindContext; SetLocal(x)`,
+/// the shape `try_fused_scalar_alias_bind_decl` serves. A kernel runs it once
+/// per run: a fresh `$x` bound to `$u`'s container each iteration is the same
+/// binding while nothing else names either slot, and no closure can hold an
+/// earlier iteration's `$x` in a region that makes no call (`binds_admitted`).
+// Cost: O(1).
+pub(super) fn decl_bind_at(code: &CompiledCode, ip: usize) -> Option<(u32, u32)> {
+    let [
+        OpCode::SetVarDynamic {
+            name_idx,
+            dynamic: false,
+            local_slot: Some(dst),
+            reset: crate::opcode::DeclReset::Fresh,
+            type_follows: false,
+            bind_declaration: true,
+            shadows_by_name: false,
+        },
+        OpCode::GetLocal(src),
+        OpCode::ContainerizePair,
+        OpCode::WrapVarRef { slot: wrap, .. },
+        OpCode::MarkBindContext,
+        OpCode::MarkVarDeclContext,
+        OpCode::MarkScalarBindContext,
+        OpCode::SetLocal(store),
+    ] = code.ops.get(ip..ip + DECL_BIND_LEN)?
+    else {
+        return None;
+    };
+    (wrap == src
+        && store == dst
+        && src != dst
+        && code.locals_sym.get(*dst as usize).copied() == Some(code.const_sym(*name_idx)))
+    .then_some((*dst, *src))
+}
 
 /// The target and source slots of the bind at `ip`, if it is one a kernel
 /// runs once (a constant bind names its target twice).
@@ -41,6 +83,7 @@ pub(super) fn bind_site(code: &CompiledCode, ip: usize) -> Option<(u32, u32)> {
             target,
             marks_folded: true,
         } if bind_const(code, ip).is_some() => Some((*target, *target)),
+        OpCode::SetVarDynamic { .. } => decl_bind_at(code, ip),
         _ => None,
     }
 }
@@ -88,9 +131,9 @@ pub(super) fn bind_index(code: &CompiledCode, ip: usize) -> u32 {
 }
 
 /// Run the bind at bind index `b` once. `*out`'s input word is
-/// `kind << 33 | name_idx << 1 | decont`: `BindLocalAggregate { target:
-/// slot, source: a, name_idx, decont }`, `BindLocalScalar { target: slot,
-/// source: a, name_idx }`, or constant `a` pushed and bound by
+/// `kind << 33 | name_idx << 1 | flag`: `BindLocalAggregate { target:
+/// slot, source: a, name_idx, decont: flag }`, `BindLocalScalar { target:
+/// slot, source: a, name_idx, lex_free: flag }`, or constant `a` pushed and bound by
 /// `BindLocalValue { target: slot, marks_folded: true }`. Declines (the
 /// kernel bails) when the bind raised.
 ///
@@ -114,7 +157,36 @@ pub(super) unsafe extern "C" fn loop_bind_once(
         BIND_AGGREGATE => {
             interp.exec_bind_local_aggregate_op(code, slot, a as u32, (name_idx, word & 1 == 1))
         }
-        BIND_SCALAR => interp.exec_bind_local_scalar_op(code, slot, a as u32, name_idx),
+        BIND_SCALAR => {
+            let lex_free = word & 1 == 1;
+            // A `lex_free` general read looks at the op at the bind's ip: the
+            // `b`-th bind site (found once per run; no other bind reads it).
+            let ip = if lex_free {
+                match (0..code.ops.len())
+                    .filter(|&i| bind_site(code, i).is_some())
+                    .nth(b as usize)
+                {
+                    Some(ip) => ip,
+                    None => return KERNEL_ELEM_DECLINE,
+                }
+            } else {
+                0
+            };
+            interp.exec_bind_local_scalar_op(code, slot, a as u32, name_idx, lex_free, ip)
+        }
+        BIND_DECL => {
+            // The statement's ip: the `b`-th bind site (found once per run).
+            let Some(ip) = (0..code.ops.len())
+                .filter(|&i| bind_site(code, i).is_some())
+                .nth(b as usize)
+            else {
+                return KERNEL_ELEM_DECLINE;
+            };
+            if !interp.try_fused_scalar_alias_bind_decl(code, ip) {
+                return KERNEL_ELEM_DECLINE;
+            }
+            Ok(())
+        }
         _ => match code.constants.get(a as usize) {
             Some(c) => {
                 interp.stack.push(c.clone());
@@ -151,13 +223,18 @@ impl super::vm_loop_kernel_emit::Em<'_, '_> {
                 target,
                 source,
                 name_idx,
+                lex_free,
             } => (
                 *target,
                 *source,
-                BIND_SCALAR << 33 | u64::from(*name_idx) << 1,
+                BIND_SCALAR << 33 | u64::from(*name_idx) << 1 | u64::from(*lex_free),
             ),
             OpCode::BindLocalValue { target, .. } => {
                 (*target, bind_const(self.code, ip)?, BIND_CONST << 33)
+            }
+            OpCode::SetVarDynamic { .. } => {
+                let (dst, src) = decl_bind_at(self.code, ip)?;
+                (dst, src, BIND_DECL << 33)
             }
             _ => return None,
         };
