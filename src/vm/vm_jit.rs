@@ -252,6 +252,8 @@ pub(crate) fn try_enter(
     if !crate::jit_flag::jit_enabled() {
         return None;
     }
+    // ADR-22739 D2: every body start passes here, natively run or not.
+    Interpreter::spec_note_entry(code);
     let entry = code.jit.entry.load(Ordering::Acquire);
     let f: JitEntryFn = if entry == 0 {
         // `None`: another thread settled the chunk and is publishing its

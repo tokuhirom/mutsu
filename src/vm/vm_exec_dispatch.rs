@@ -4869,6 +4869,12 @@ impl Interpreter {
             OpCode::CallMethod { .. } => {
                 // ADR-19820 §5: a method called from a parkable frame may
                 // join the chain of frames a park saves.
+                #[cfg(feature = "jit")]
+                let recording = code.jit.spec.recording();
+                #[cfg(feature = "jit")]
+                if recording {
+                    self.spec_record_receiver(code, *ip);
+                }
                 self.arm_task_root_method(code);
                 let r = self.exec_call_method_site(code, *ip);
                 self.async_state.disarm_task_root_call();
@@ -4876,6 +4882,10 @@ impl Interpreter {
                     return Err(self.method_call_failed(code, *ip, e));
                 }
                 self.hllize_method_return();
+                #[cfg(feature = "jit")]
+                if recording {
+                    self.spec_record_result(code, *ip);
+                }
                 *ip += 1;
             }
             // Cost: O(a) plus the method body, a = arguments (the MRO probes and the
@@ -4956,6 +4966,12 @@ impl Interpreter {
             // MRO probes are memoized per `(class, method)`, see `user_method_probe_memo.rs`);
             // receiver env snapshot/compare O(1).
             OpCode::CallMethodMut { .. } => {
+                #[cfg(feature = "jit")]
+                let recording = code.jit.spec.recording();
+                #[cfg(feature = "jit")]
+                if recording {
+                    self.spec_record_receiver(code, *ip);
+                }
                 self.arm_task_root_method(code);
                 let r = self.exec_call_method_mut_site(code, *ip);
                 self.async_state.disarm_task_root_call();
@@ -4963,6 +4979,10 @@ impl Interpreter {
                     return Err(self.method_call_failed(code, *ip, e));
                 }
                 self.hllize_method_return();
+                #[cfg(feature = "jit")]
+                if recording {
+                    self.spec_record_result(code, *ip);
+                }
                 *ip += 1;
             }
             // Cost: O(a) plus the callee's body and the store, a = arguments.

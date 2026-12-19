@@ -2,13 +2,23 @@
 //! types they were observed with, with guards and deoptimization back into the
 //! interpreter.
 //!
-//! Stage S0 (this file's first form) holds only what the stages after it
-//! measure with: the `MUTSU_SPEC_TIER` switch and the `MUTSU_VM_STATS`
-//! counters (routine entries, specializations, guards, deoptimizations by
-//! reason). Nothing enters a specialization yet, so every counter but the
-//! switch reads zero.
+//! Stage S0 holds what the stages after it measure with: the
+//! `MUTSU_SPEC_TIER` switch and the `MUTSU_VM_STATS` counters (routine
+//! entries, specializations, guards, deoptimizations by reason).
+//!
+//! Stage S1 adds the type feedback (D2): every routine body counts its entries
+//! (`Interpreter::spec_note_entry`, at the JIT entry hook every body start
+//! passes), and while its profile records (entries 50 to 1,000), the numeric
+//! ops record their operands' kinds and the method calls their receiver's and
+//! result's (`mutsu_core::opcode::spec_profile`). Nothing is compiled from it
+//! yet.
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+#[cfg(feature = "jit")]
+use super::*;
+#[cfg(feature = "jit")]
+use crate::opcode::spec_profile::Crossed;
 
 /// Whether the specializing tier may run: the JIT is on (the tier emits
 /// Cranelift code through its engine) and `MUTSU_SPEC_TIER` is not
@@ -93,10 +103,80 @@ static SPECIALIZATIONS: AtomicU64 = AtomicU64::new(0);
 /// Routines the compiler declined (an op it cannot take yet, too many
 /// tuples, recompiled too often).
 static DECLINED: AtomicU64 = AtomicU64::new(0);
+/// Routine bodies whose profile started recording.
+static PROFILES_RECORDING: AtomicU64 = AtomicU64::new(0);
+/// Routine bodies whose profile settled (hot enough to compile).
+static PROFILES_SETTLED: AtomicU64 = AtomicU64::new(0);
 /// Guards emitted into compiled specializations.
 static GUARDS: AtomicU64 = AtomicU64::new(0);
 /// Deoptimizations, by [`DeoptReason`].
 static DEOPTS: [AtomicU64; DEOPT_REASONS.len()] = [const { AtomicU64::new(0) }; 5];
+
+#[cfg(feature = "jit")]
+impl Interpreter {
+    /// Count one entry into the routine body `code` for its type feedback
+    /// (ADR-22739 D2).
+    // Cost: O(1); O(n) once per body, n = its ops, when it starts recording.
+    #[inline]
+    pub(crate) fn spec_note_entry(code: &CompiledCode) {
+        if !spec_tier_enabled() {
+            return;
+        }
+        if let Some(crossed) = code.jit.spec.note_entry(code.ops.len())
+            && crate::vm::vm_stats::enabled()
+        {
+            match crossed {
+                Crossed::Recording => PROFILES_RECORDING.fetch_add(1, Relaxed),
+                Crossed::Settled => PROFILES_SETTLED.fetch_add(1, Relaxed),
+            };
+        }
+    }
+
+    /// Record the two operands of the binary op at `ip` (the top two stack
+    /// values; the left one is operand 0). The caller checked that `code`
+    /// records.
+    // Cost: O(1).
+    #[cold]
+    pub(crate) fn spec_record_operands(&self, code: &CompiledCode, ip: usize) {
+        let n = self.stack.len();
+        if n >= 2 {
+            code.jit.spec.record(ip, 0, &self.stack[n - 2]);
+            code.jit.spec.record(ip, 1, &self.stack[n - 1]);
+        }
+    }
+
+    /// Record the receiver of the method call at `ip` as its operand 0: the
+    /// stack value below its `arity` arguments. The caller checked that
+    /// `code` records.
+    // Cost: O(1).
+    #[cold]
+    pub(crate) fn spec_record_receiver(&self, code: &CompiledCode, ip: usize) {
+        let arity = match &code.ops[ip] {
+            OpCode::CallMethod { arity, .. } | OpCode::CallMethodMut { arity, .. } => {
+                *arity as usize
+            }
+            _ => return,
+        };
+        if let Some(receiver) = self
+            .stack
+            .len()
+            .checked_sub(arity + 1)
+            .and_then(|i| self.stack.get(i))
+        {
+            code.jit.spec.record(ip, 0, receiver);
+        }
+    }
+
+    /// Record the result the call at `ip` left on the stack as its operand 1.
+    /// The caller checked that `code` records.
+    // Cost: O(1).
+    #[cold]
+    pub(crate) fn spec_record_result(&self, code: &CompiledCode, ip: usize) {
+        if let Some(result) = self.stack.last() {
+            code.jit.spec.record(ip, 1, result);
+        }
+    }
+}
 
 /// The `MUTSU_VM_STATS` line of the tier.
 // Cost: O(r), r = the deopt reasons.
@@ -106,8 +186,10 @@ pub(crate) fn stats_line() -> String {
         .map(|r| format!("{}={}", r.label(), DEOPTS[r.index()].load(Relaxed)))
         .collect();
     format!(
-        "[mutsu vm-stats] spec-tier: enabled={} entries={} tuple_misses={} specializations={} declined={} guards={} deopts: {}",
+        "[mutsu vm-stats] spec-tier: enabled={} profiles_recording={} profiles_settled={} entries={} tuple_misses={} specializations={} declined={} guards={} deopts: {}",
         spec_tier_enabled(),
+        PROFILES_RECORDING.load(Relaxed),
+        PROFILES_SETTLED.load(Relaxed),
         ENTRIES.load(Relaxed),
         TUPLE_MISSES.load(Relaxed),
         SPECIALIZATIONS.load(Relaxed),
