@@ -49,9 +49,10 @@ is $on-out.lines.join("\n"), q:to/END/.chomp, 'the expected answers';
     outer str died
     outer Int died
     outer 2
+    outer 299 100 299 died
     END
 
 # Not vacuous: the fixture's binds compiled to the fused op.
 my $dump = transcript({}, '--dump-bytecode')[1];
-ok $dump.contains('BindLocalScalar') && $dump.contains('BindLocalValue'),
+ok $dump.contains('BindLocalScalar') && $dump.contains('marks_folded: true'),
     'the rebinds compile to BindLocalScalar and BindLocalValue';

@@ -148,3 +148,12 @@ sub value-rebind-captured() {
     "$w {c()}"
 }
 say value-rebind-captured();
+
+# A repeated value bind reuses the slot's own cell only while nothing else
+# holds it: a name bound to it, or a closure, keeps the earlier value.
+sub value-reseat-shared() {
+    my $t; my $u; my @seen;
+    for ^300 -> $k { $t := $k + 0; $u := $t if $k == 100; @seen.push($t) if $k == 299 }
+    "$w $t $u @seen[0] {(try { $t = 1; 'assigned' }) // 'died'}"
+}
+say value-reseat-shared();

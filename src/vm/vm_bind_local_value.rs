@@ -27,18 +27,38 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         target: u32,
+        marks_folded: bool,
     ) -> Result<(), RuntimeError> {
         let idx = target as usize;
-        if !self.value_bind_applies(code, idx) {
+        if !self.value_bind_applies(code, idx, marks_folded) {
+            if marks_folded {
+                self.scalar_bind_context().set(true);
+                self.rebind_context().set(true);
+            }
             return self.run_general_value_bind(code, target);
         }
         let value = self.stack.pop().unwrap_or(Value::NIL);
         #[cfg(debug_assertions)]
-        let expected = self.debug_general_value_bind(code, target, &value)?;
+        let expected = self.debug_general_value_bind(code, target, &value, marks_folded)?;
         let _ = self.mark_ctx.consume_for_store();
         let sym = code.locals_sym[idx];
         self.lexicals
             .mark_readonly_sym_with(sym, ReadonlyKind::Immutable);
+        let value = match self.reseat_own_readonly_cell(idx, sym, value) {
+            Ok(()) => {
+                #[cfg(debug_assertions)]
+                debug_assert!(
+                    expected
+                        == value_bind_outcome(
+                            &self.locals[idx],
+                            self.lexicals.readonly_kind_sym(sym)
+                        ),
+                    "BindLocalValue: the reseated cell differs from the general store's binding"
+                );
+                return Ok(());
+            }
+            Err(value) => value,
+        };
         let bound = Self::readonly_value_binding(value, ReadonlyKind::Immutable);
         self.locals[idx] = bound.clone();
         // A bind keeps the env mirror in step even for a slot-authoritative
@@ -65,9 +85,14 @@ impl Interpreter {
     /// Whether the slot path serves this store: see the module docs.
     // Cost: O(s + o), s = the chunk's `state` locals, o = its `our` locals
     // (both almost always empty).
-    fn value_bind_applies(&self, code: &CompiledCode, idx: usize) -> bool {
+    fn value_bind_applies(&self, code: &CompiledCode, idx: usize, marks_folded: bool) -> bool {
         use super::vm_value_binding as vb;
-        if !self.mark_ctx.only_scalar_rebind_marks()
+        let marks_ok = if marks_folded {
+            self.mark_ctx.no_store_marks()
+        } else {
+            self.mark_ctx.only_scalar_rebind_marks()
+        };
+        if !marks_ok
             || !code.is_plain_local(idx)
             || code.needs_env_sync.get(idx).copied().unwrap_or(true)
             || code.locals_sym.get(idx).is_none()
@@ -115,6 +140,41 @@ impl Interpreter {
         Ok(())
     }
 
+    /// When the slot already holds an immutable readonly binding cell that
+    /// only the slot and this frame's env mirror reference (an earlier
+    /// `$t := <value>` of this name, never captured or bound elsewhere),
+    /// replace its content in place: nothing else can observe the cell, so
+    /// this is the same as seating a fresh one, without the allocation, the
+    /// old cell's release and the env write. Gives the value back otherwise.
+    // Cost: O(1) (one env probe, one lock).
+    fn reseat_own_readonly_cell(
+        &mut self,
+        idx: usize,
+        sym: crate::symbol::Symbol,
+        value: Value,
+    ) -> Result<(), Value> {
+        let ValueView::ContainerRef(cell) = self.locals[idx].view() else {
+            return Err(value);
+        };
+        if cell.readonly_kind() != Some(ReadonlyKind::Immutable)
+            || crate::gc::Gc::strong_count_of(&cell) != 2
+            || !matches!(
+                self.env().get_sym(sym).map(Value::view),
+                Some(ValueView::ContainerRef(e)) if crate::gc::Gc::ptr_eq(&e, &cell)
+            )
+        {
+            return Err(value);
+        }
+        let old = std::mem::replace(
+            &mut *cell
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            value,
+        );
+        drop(old);
+        Ok(())
+    }
+
     /// Debug builds: what the general store leaves (the slot's value and the
     /// name's registry verdict), run on the live state and then undone.
     // Cost: the general bind store's (debug builds only).
@@ -124,6 +184,7 @@ impl Interpreter {
         code: &CompiledCode,
         target: u32,
         value: &Value,
+        marks_folded: bool,
     ) -> Result<ValueBindOutcome, RuntimeError> {
         let idx = target as usize;
         let sym = code.locals_sym[idx];
@@ -131,6 +192,10 @@ impl Interpreter {
         let saved_kind = self.lexicals.readonly_kind_sym(sym);
         let (flags, share) = self.mark_ctx.take_all();
         self.mark_ctx.restore_all(flags, share.clone());
+        if marks_folded {
+            self.scalar_bind_context().set(true);
+            self.rebind_context().set(true);
+        }
         self.stack.push(value.clone());
         self.run_general_value_bind(code, target)?;
         let outcome = value_bind_outcome(&self.locals[idx], self.lexicals.readonly_kind_sym(sym));

@@ -192,6 +192,13 @@ impl MarkContextState {
         self.flags.get() & Self::CONSUMED_BY_STORE == WANT
     }
 
+    /// Whether no mark a store consumes is pending: a `BindLocalValue` whose
+    /// two bind marks were folded into it serves its slot path only then.
+    // Cost: O(1).
+    pub(crate) fn no_store_marks(&self) -> bool {
+        self.flags.get() & Self::CONSUMED_BY_STORE == 0
+    }
+
     /// Snapshot the flag word and clear everything a store consumes, in one
     /// load and one store. See [`MarkFlags`].
     #[inline]

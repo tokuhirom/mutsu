@@ -136,11 +136,26 @@ impl super::Compiler {
         {
             return false;
         }
+        // A source that is one pure load (a constant, a local) runs nothing
+        // that could consume the marks between them and the store: fold the
+        // two marks into the op, which then sets them itself on its general
+        // path.
+        let marks_folded = n >= 5
+            && matches!(prev, OpCode::LoadConst(_) | OpCode::GetLocal(_))
+            && matches!(
+                &self.code.ops[n - 5..n - 3],
+                [OpCode::MarkScalarBindContext, OpCode::MarkRebindContext]
+            );
         self.code.ops[n - 2] = OpCode::BindLocalValue {
             target: target_slot,
+            marks_folded,
         };
         self.code.ops.truncate(n - 1);
         self.code.op_lines.truncate(n - 1);
+        if marks_folded {
+            self.code.ops.drain(n - 5..n - 3);
+            self.code.op_lines.drain(n - 5..n - 3);
+        }
         true
     }
 }
