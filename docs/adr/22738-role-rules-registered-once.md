@@ -203,12 +203,13 @@ Callgrind, warm, against the same main:
 | rule registrations (`det.raku`) | 5,219 | 2,384 | |
 | role body runs (incl.) | 155M | 113M | |
 | `:my $*x` table rebuild | 46M | 21M | |
-| left-call graph | 139M | 140M | |
-| NFA builds (`ltm_nfa_for`) | 99M | 101M | |
+| left-call graph (`left_cone_is_acyclic`) | 18M | 18M | |
+| NFA builds (`NfaBuilder::build`) | 101M | 103M | |
 
 `det.raku` fell short of the -8% stop rule, so stage 1 is not merged. The registrations and
-role body runs went as §1.2 expected, but the left-call graph and the NFA builds, about 240M of
-the estimate's reach, did not move. Both are keyed by the dispatch package (and the token
+role body runs went as §1.2 expected, but the left-call graph and the NFA builds did not move.
+(§1.2's 57M for the left-call graph counted callgrind's recursive cycles; measured from outside
+the cycle it is 18M.) Both are keyed by the dispatch package (and the token
 generation), not by the declaring scope: a mixin's walk still analyses every reachable base rule
 again, in the mixin's package, because a callee may resolve differently there (a language role
 overrides rules the base rules call). Holding those analyses per declaring role would need their
