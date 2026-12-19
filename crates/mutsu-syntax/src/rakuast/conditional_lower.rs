@@ -212,15 +212,15 @@ fn lower_with(node: Conditional) -> Result<Stmt, ParseFailure> {
     let is_without = node.kind == ConditionalKind::Without;
     let tmp_name = crate::with_desugar::next_tmp_name();
     let tmp_var = Expr::Var(tmp_name.clone());
-    let (name, def) = topic_param(&node.then.params)?;
-    let with_body = with_then_branch(&node.condition, &tmp_var, &name, &def, node.then.body)?;
+    let (name, def, body) = topic_parts(node.then)?;
+    let with_body = with_then_branch(&node.condition, &tmp_var, &name, &def, body)?;
     let cond = crate::with_desugar::defined_condition(is_without, &tmp_name, node.condition);
     let else_branch = if !node.clauses.is_empty() {
         let (clauses, else_clause) = lower_chain(node.clauses, node.else_block)?;
         vec![lower_if_chain(clauses, else_clause)?]
     } else if let Some(block) = node.else_block {
-        let (name, def) = topic_param(&block.params)?;
-        with_then_branch(&tmp_var, &tmp_var, &name, &def, block.body)?
+        let (name, def, body) = topic_parts(block)?;
+        with_then_branch(&tmp_var, &tmp_var, &name, &def, body)?
     } else {
         Vec::new()
     };
@@ -268,9 +268,8 @@ fn lower_chain(
             ClauseKind::Orwith => {
                 let tmp = crate::with_desugar::next_tmp_name();
                 let tmp_var = Expr::Var(tmp.clone());
-                let (name, def) = topic_param(&clause.then.params)?;
-                let then_branch =
-                    with_then_branch(&clause.condition, &tmp_var, &name, &def, clause.then.body)?;
+                let (name, def, body) = topic_parts(clause.then)?;
+                let then_branch = with_then_branch(&clause.condition, &tmp_var, &name, &def, body)?;
                 last_orwith = Some(tmp_var);
                 lowered.push(IfChainClause {
                     cond: crate::with_desugar::defined_condition(false, &tmp, clause.condition),
@@ -290,13 +289,13 @@ fn lower_chain(
             // The `else` of an `orwith` topicalizes the last tested value
             // through `given`, like the clause itself.
             let mut defs = binding_params.unwrap_or_default();
-            if defs.len() > 1 {
-                return Err(ParseFailure::new(
-                    "an else after orwith takes a single pointy parameter",
-                ));
-            }
-            let def = defs.pop();
-            let name = def.as_ref().map(|def| def.name.clone());
+            let (name, def) = if defs.len() > 1 {
+                body = super::loop_bind::call_pointy(defs, body, Expr::Var("_".to_string()));
+                (None, None)
+            } else {
+                let def = defs.pop();
+                (def.as_ref().map(|def| def.name.clone()), def)
+            };
             body = with_then_branch(&topic, &topic, &name, &def, body)?;
             None
         }
@@ -322,18 +321,28 @@ fn block_parts(block: ParsedBlock) -> Result<(Option<Vec<ParamDef>>, Vec<Stmt>),
     Ok((params, block.body))
 }
 
-/// The single topic parameter of a `with`-family block: its name and
-/// declaration, both `None` for a plain block or `-> { }`.
-// Cost: O(p), p = size of the parameter.
-fn topic_param(params: &BlockParams) -> Result<(Option<String>, Option<ParamDef>), ParseFailure> {
-    match params {
-        BlockParams::None => Ok((None, None)),
-        BlockParams::Topic { name, def } => Ok((name.clone(), def.as_deref().cloned())),
-        BlockParams::List(defs) => match defs.as_slice() {
-            [] => Ok((None, None)),
-            [def] => Ok((Some(def.name.clone()), Some(def.clone()))),
-            _ => Err(ParseFailure::new(
-                "RakuAST: with-family pointy block requires one parameter",
+/// The topic parameter of a `with`-family block and its body: the
+/// parameter's name and declaration (both `None` for a plain block or
+/// `-> { }`). A block with several parameters (`-> $v, $w? { }`) runs as a
+/// call of the pointy block on the topic, so its signature binds the tested
+/// value as rakudo's does.
+// Cost: O(p), p = size of the parameters (the body is moved).
+fn topic_parts(
+    block: ParsedBlock,
+) -> Result<(Option<String>, Option<ParamDef>, Vec<Stmt>), ParseFailure> {
+    match block.params {
+        BlockParams::None => Ok((None, None, block.body)),
+        BlockParams::Topic { name, def } => Ok((name, def.map(|def| *def), block.body)),
+        BlockParams::List(mut defs) => match defs.len() {
+            0 => Ok((None, None, block.body)),
+            1 => {
+                let def = defs.pop();
+                Ok((def.as_ref().map(|def| def.name.clone()), def, block.body))
+            }
+            _ => Ok((
+                None,
+                None,
+                super::loop_bind::call_pointy(defs, block.body, Expr::Var("_".to_string())),
             )),
         },
     }

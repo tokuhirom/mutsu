@@ -103,7 +103,7 @@ pub fn parse_elsif_chain(
             let (r, _) = ws1(r)?;
             let (r, condition) = condition_expr(r)?;
             let (r, _) = ws(r)?;
-            let (r, then) = topic_clause_block(r, Some("single orwith pointy parameter"))?;
+            let (r, then) = topic_clause_block(r)?;
             let (r, _) = ws(r)?;
             clauses.push(ConditionalClause {
                 kind: ClauseKind::Orwith,
@@ -125,41 +125,43 @@ pub fn parse_elsif_chain(
         if keyword("if", r).is_some() {
             return Err(malformed_elsif_error());
         }
-        let (r, block) = if_clause_block(r)?;
-        // The `else` of an `orwith` topicalizes the last tested value, so it
-        // takes at most one parameter.
-        if after_orwith && matches!(&block.params, BlockParams::List(defs) if defs.len() > 1) {
-            return Err(PError::expected_at("single else pointy parameter", r));
-        }
+        // The `else` of an `orwith` topicalizes the last tested value.
+        let (r, block) = if after_orwith {
+            topic_clause_block(r)?
+        } else {
+            if_clause_block(r)?
+        };
         return Ok((r, (clauses, Some(block))));
     }
 
     Ok((rest, (clauses, None)))
 }
 
-/// The block of a `with` / `orwith` / `without` clause: a plain block, or a
-/// pointy block with the one parameter the tested value binds to. `several`
-/// is the error for a list of parameters (a `with` ignores the rest).
+/// The block of a `with` / `orwith` / `without` / `else` clause: a plain
+/// block, or a pointy block. One parameter binds the tested value
+/// (`BlockParams::Topic`); with several (`-> $v, $w? { }`) the block is called
+/// with that value and its signature binds it (`BlockParams::List`), as
+/// rakudo does.
 // Cost: O(n), n = length of the block's source.
-pub fn topic_clause_block<'a>(
-    input: &'a str,
-    several: Option<&'static str>,
-) -> PResult<'a, ParsedBlock> {
+pub fn topic_clause_block(input: &str) -> PResult<'_, ParsedBlock> {
     let start = input;
     let (rest, params) = if input.starts_with("->") || input.starts_with("<->") {
-        let (r, (name, def, params, _, rw_block, _)) = parse_for_params(input)?;
-        if let Some(several) = several
-            && !params.is_empty()
-        {
-            return Err(PError::expected_at(several, r));
+        let (r, (name, def, _, defs, rw_block, _)) = parse_for_params(input)?;
+        if defs.len() > 1 {
+            let defs = defs
+                .into_iter()
+                .map(|pd| rw_block_param(pd, rw_block))
+                .collect();
+            (r, BlockParams::List(defs))
+        } else {
+            (
+                r,
+                BlockParams::Topic {
+                    name,
+                    def: def.map(|pd| Box::new(rw_block_param(pd, rw_block))),
+                },
+            )
         }
-        (
-            r,
-            BlockParams::Topic {
-                name,
-                def: def.map(|pd| Box::new(rw_block_param(pd, rw_block))),
-            },
-        )
     } else {
         (input, BlockParams::None)
     };

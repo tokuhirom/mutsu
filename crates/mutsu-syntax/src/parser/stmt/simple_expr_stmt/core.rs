@@ -16,8 +16,8 @@ use super::predicates::{
 };
 use crate::rakuast::{callable_lvalue_assign_expr, indirect_symbol_bind};
 /// Whether the `.=method` at the start of a statement is the whole
-/// statement (up to a modifier); an infix after it (`.=new andthen .=new`)
-/// leaves it to the expression parser, whose topic-method term has the form.
+/// statement (up to a modifier); a logical infix after it (`.=new andthen
+/// .=new`, `.=succ && 1`) leaves it to the expression parser, whose topic-method term has the form.
 // Cost: O(n), n = length of the call.
 fn topic_dotty_assign_is_statement(after_op: &str) -> bool {
     let Ok((r, _)) = ws(after_op) else {
@@ -32,6 +32,11 @@ fn topic_dotty_assign_is_statement(after_op: &str) -> bool {
     let Ok((r, _)) = ws(r) else {
         return true;
     };
+    // A symbolic logical infix (`.=succ && 1`, `|| 1`, `// 1`, `^^ 1`) also
+    // continues the expression (#22807).
+    if r.starts_with("&&") || r.starts_with("||") || r.starts_with("//") || r.starts_with("^^") {
+        return false;
+    }
     crate::parser::expr::parse_word_logical_op(r).is_none()
 }
 
