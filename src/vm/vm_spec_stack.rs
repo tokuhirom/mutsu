@@ -1,0 +1,93 @@
+//! The operand stack of a specializing-tier run (`vm_spec_exec`,
+//! ADR-22739).
+
+use super::vm_spec_body::MAX_SPEC_STACK;
+use super::*;
+
+/// The operand stack of one run: a fixed array, as a body's depth is
+/// bounded at compile time (`MAX_SPEC_STACK`), so a run allocates nothing.
+/// Slots past `len` hold `Nil`, which owns nothing: only the live prefix is
+/// dropped (`Drop`), not the whole array.
+pub(super) struct SpecStack {
+    pub(super) len: usize,
+    items: std::mem::ManuallyDrop<[Value; MAX_SPEC_STACK]>,
+}
+
+impl Drop for SpecStack {
+    // Cost: O(len).
+    fn drop(&mut self) {
+        let len = self.len;
+        for v in self.items.iter_mut().take(len) {
+            *v = Value::NIL;
+        }
+    }
+}
+
+impl SpecStack {
+    // Cost: O(1).
+    pub(super) fn new() -> Self {
+        Self {
+            len: 0,
+            items: std::mem::ManuallyDrop::new(std::array::from_fn(|_| Value::NIL)),
+        }
+    }
+
+    // Cost: O(1).
+    pub(super) fn push(&mut self, v: Value) -> Option<()> {
+        *self.items.get_mut(self.len)? = v;
+        self.len += 1;
+        Some(())
+    }
+
+    // Cost: O(1).
+    pub(super) fn pop(&mut self) -> Option<Value> {
+        self.len = self.len.checked_sub(1)?;
+        Some(std::mem::replace(&mut self.items[self.len], Value::NIL))
+    }
+
+    /// The value `n` below the top (0: the top).
+    // Cost: O(1).
+    pub(super) fn peek(&self, n: usize) -> Option<&Value> {
+        self.items.get(self.len.checked_sub(n + 1)?)
+    }
+
+    /// The top `n` values, bottom first.
+    // Cost: O(1).
+    pub(super) fn top(&self, n: usize) -> Option<&[Value]> {
+        self.items.get(self.len.checked_sub(n)?..self.len)
+    }
+
+    /// Replace the top value.
+    // Cost: O(1).
+    pub(super) fn set_top(&mut self, v: Value) -> Option<()> {
+        *self.items.get_mut(self.len.checked_sub(1)?)? = v;
+        Some(())
+    }
+
+    /// Pop the top `n` values, bottom first.
+    // Cost: O(n).
+    pub(super) fn pop_n(&mut self, n: usize) -> Option<Vec<Value>> {
+        let from = self.len.checked_sub(n)?;
+        let out = self.items[from..self.len]
+            .iter_mut()
+            .map(|v| std::mem::replace(v, Value::NIL))
+            .collect();
+        self.len = from;
+        Some(out)
+    }
+
+    /// The live values, bottom first, for a frame that continues the body.
+    // Cost: O(len).
+    /// Drop the values above depth `n`.
+    // Cost: O(k), k = values dropped.
+    pub(super) fn truncate(&mut self, n: usize) {
+        while self.len > n {
+            self.len -= 1;
+            self.items[self.len] = Value::NIL;
+        }
+    }
+
+    pub(super) fn take_all(&mut self) -> Vec<Value> {
+        self.pop_n(self.len).unwrap_or_default()
+    }
+}
