@@ -1,6 +1,6 @@
 # ADR-22733: A monomorphic call site runs a small leaf method inline, with no call frame
 
-- **Status**: Accepted (tokuhirom, 2026-12-19)
+- **Status**: Accepted (tokuhirom, 2026-12-19); Amendment 1 Proposed (2026-12-19): leaf-body execution moves to ADR-22739
 - Date: 2026-12-19
 - Issue: [#22733](https://github.com/tokuhirom/mutsu/issues/22733), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's application benchmarks)
@@ -283,3 +283,53 @@ Each stage is its own PR with the §3 measurements.
    callee would be inline too, so nothing could observe the missing frames; it widens D1 to
    accessors-of-accessors and delegators.
 3. Whether private methods (`self!m`) can join: the call site is static, which makes D3 simpler.
+
+## Amendment 1 (2026-12-19, Proposed): leaf-body execution belongs to ADR-22739
+
+### What changed
+
+ADR-22739 (the specializing tier, Accepted the same day) reached the same mechanism first. Its
+stage S2, first slice (PR #22762), compiles a planned method body into a frameless executor. The
+executor buffers stores to private scalar attributes and commits them after the body has run:
+one store through `store_slot_checked`, several all-or-nothing through `store_slots_checked`. A
+bail reruns the call on its frame. That is this ADR's D3/D4 for setters, with type feedback on
+top. It is also built to grow to bodies with calls and `my`, which D1 refuses.
+
+A prototype of this ADR's stage 2 was built the same way, as a method kernel with buffered
+stores (`KMode::Setter`) at the plan's kernel slot. Its results were close to PR #22762's:
+
+| `method setKey($k) { $!key = $k; self }` | Ir per call |
+| --- | ---: |
+| lean frame (before) | 11.4k |
+| prototype of D3/D4, loop's call-site cost removed | about 2.0k |
+| ADR-22739 S2 (PR #22762), loop removed | 3.3k |
+
+Two executors for the same bodies would be two places to keep sound, so the prototype was not
+merged.
+
+### Decision
+
+1. **Leaf-body execution is ADR-22739's.** D3 (the inline body in the plan) and D4 (the
+   executor) are withdrawn. The stages of §4 are not carried out. ADR-22739's compiled bodies
+   are the frameless path for leaf methods.
+2. **D1 and D2 stay as the shared admission list.** A tier that runs a method body without a
+   frame (ADR-22739's compiled bodies, ADR-19537 S4 if it starts) may use D1's closed op list and
+   D2's signature rules. Every `OpCode` gets a class, with no wildcard arm, and no observing op
+   is admitted. Whether to adopt the list is ADR-22739's decision; this amendment only keeps it
+   available, so that there is one list rather than two.
+3. **D5 (observability) and D6 (`MUTSU_INLINE=off`)** have no executor of their own any more.
+   ADR-22739 has its own switch (`MUTSU_SPEC_TIER=off`) and its own deopt rules.
+4. **§3's targets** (setters ≤ 1.5k Ir per call) cannot be met by removing the frame alone. A
+   call to a generated accessor (`$o.key`, no frame at all) still costs about 1.6k Ir per loop
+   iteration in the same harness. That cost is the interpreted call site: the call op,
+   `try_jit_site_arm` / `direct_arm_value`, argument drops and the sink. Every method call pays
+   it, inlined or not. It goes to #18267 (the frame floor), which owns the planned call site.
+5. **D7** is reduced to: #18267 owns the direct and lean frames and the call site's fixed cost;
+   ADR-22739 owns frameless execution of method bodies.
+
+### Consequences
+
+- No new executor; one place (ADR-22739) holds the soundness argument for frameless bodies.
+- Trie's setters get their speedup from PR #22762 and its follow-up slices, not from this ADR.
+- The open questions of §7 (typed hash attribute assignment, nested inlining, private methods)
+  move to ADR-22739's slices if still wanted.
