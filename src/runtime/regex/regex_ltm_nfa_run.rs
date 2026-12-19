@@ -208,6 +208,10 @@ impl LtmNfa {
         // A node naming the package the NFA was built for means the package
         // it runs for (ADR-22704 D1).
         let at = |pkg: Symbol| if pkg == self.root_pkg { run_pkg } else { pkg };
+        // Whether a call may read a live left-recursion seed. Asked once: an
+        // activation a leaf or region opens is closed again before it
+        // returns, so the answer holds for the whole run.
+        let lr_live = super::regex_lr_state::lr_any_live();
         let mut out = NfaRun::empty(self.roots.len());
         let proto = !self.roots.is_empty();
         let mut scratch = Scratch::take(self.nodes.len(), outer);
@@ -328,8 +332,9 @@ impl LtmNfa {
                     NfaNode::Call { name, body, ret } => {
                         if stacks.calls(stack, *name) {
                             out.fate_at(stacks.origin(stack), pos);
-                        } else if let Some(seed) =
-                            super::regex_lr_state::lr_read_live_seed(*name, chars.len() - pos)
+                        } else if let Some(seed) = lr_live
+                            .then(|| super::regex_lr_state::lr_read_live_seed(*name, chars.len() - pos))
+                            .flatten()
                         {
                             for end in seed {
                                 reach(end, *ret, stack, work);
