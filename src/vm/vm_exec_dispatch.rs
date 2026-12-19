@@ -7683,6 +7683,12 @@ impl Interpreter {
                 self.exec_bind_local_scalar_op(code, *target, *source, *name_idx)?;
                 *ip += 1;
             }
+            // Cost: O(1) when the value binds directly; otherwise the general
+            // bind store's cost.
+            OpCode::BindLocalValue { target } => {
+                self.exec_bind_local_value_op(code, *target)?;
+                *ip += 1;
+            }
             // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment (the RHS is copied, as in Rakudo).
             OpCode::SetLocal(idx) => {
                 self.exec_set_local_op(code, *idx)?;

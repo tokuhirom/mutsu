@@ -4462,6 +4462,12 @@ pub enum OpCode {
         source: u32,
         name_idx: u32,
     },
+    /// The store of `$t := <value>` (ADR-9291 D3, stage K0): the value is on
+    /// the stack, the bind marks are set, and `target` is a plain, untyped
+    /// scalar local. Binds the value in a readonly binding cell straight into
+    /// the slot when the general store would do just that; otherwise runs
+    /// `ContainerizePair; SetLocal(target)`.
+    BindLocalValue { target: u32 },
     /// The test of one clause of a flattened `when`/`default` ladder
     /// (ADR-22515 D2). Stack: `[matcher] -> [Bool]`. Smartmatches the topic
     /// held in `slot` against the matcher, as [`Self::When`] does, and pushes
@@ -9852,8 +9858,15 @@ impl CompiledCode {
     fn mark_local_access_slots(&self, start: usize, end: usize, slots: &mut [bool]) {
         let end = end.min(self.ops.len());
         for op in &self.ops[start.min(end)..end] {
-            if let OpCode::StrCmpLocals { left, right, .. } = op {
-                for slot in [*left, *right] {
+            // A fused `:=` (ADR-9291 D3) writes its target and reads its source.
+            let pair = match op {
+                OpCode::StrCmpLocals { left, right, .. } => Some([*left, *right]),
+                OpCode::BindLocalScalar { target, source, .. } => Some([*target, *source]),
+                OpCode::BindLocalValue { target } => Some([*target, *target]),
+                _ => None,
+            };
+            if let Some(pair) = pair {
+                for slot in pair {
                     if let Some(needed) = slots.get_mut(slot as usize) {
                         *needed = true;
                     }
@@ -13668,7 +13681,11 @@ impl CompiledCode {
                 OpCode::SetLocal(slot)
                 | OpCode::SetLocalRaw(slot)
                 | OpCode::AssignExprLocal(slot)
-                | OpCode::ConcatAssignLocal(slot, _) => Some(*slot),
+                | OpCode::ConcatAssignLocal(slot, _)
+                // A fused `:=` (ADR-9291 D3) stores its target like the
+                // `SetLocal` it replaces.
+                | OpCode::BindLocalScalar { target: slot, .. }
+                | OpCode::BindLocalValue { target: slot } => Some(*slot),
                 OpCode::SetLocalDecl { slot, .. } => Some(*slot),
                 _ => None,
             };
@@ -13691,7 +13708,9 @@ impl CompiledCode {
             }
             match op {
                 OpCode::MarkVarDeclContext => pending_decl = true,
-                OpCode::SetLocal(slot) => {
+                OpCode::SetLocal(slot)
+                | OpCode::BindLocalScalar { target: slot, .. }
+                | OpCode::BindLocalValue { target: slot } => {
                     if !pending_decl && let Some(name) = self.locals.get(*slot as usize) {
                         // Reassignment of an own local (declaration consumes the
                         // pending marker instead).

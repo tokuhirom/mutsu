@@ -183,6 +183,15 @@ impl MarkContextState {
         pending & REQUIRED == REQUIRED && pending & !ALLOWED == 0
     }
 
+    /// Whether the marks a store would consume are exactly a statement-level
+    /// scalar rebind's (`MarkScalarBindContext; MarkRebindContext`), the
+    /// shape `BindLocalValue`'s slot path serves (ADR-9291 D3).
+    // Cost: O(1).
+    pub(crate) fn only_scalar_rebind_marks(&self) -> bool {
+        const WANT: u16 = bit::SCALAR_BIND | bit::REBIND;
+        self.flags.get() & Self::CONSUMED_BY_STORE == WANT
+    }
+
     /// Snapshot the flag word and clear everything a store consumes, in one
     /// load and one store. See [`MarkFlags`].
     #[inline]

@@ -40,6 +40,9 @@ impl super::Compiler {
         if !enabled() {
             return;
         }
+        if self.fuse_bind_local_value(target) {
+            return;
+        }
         let n = self.code.ops.len();
         if n < 6 {
             return;
@@ -91,5 +94,53 @@ impl super::Compiler {
         };
         self.code.ops.truncate(n - 5);
         self.code.op_lines.truncate(n - 5);
+    }
+
+    /// A bind to a value (`$t := 5`, `$t := nqp::atpos(...)`): its store is
+    /// `ContainerizePair; SetLocal(t)` after the source expression, which
+    /// becomes `BindLocalValue { target }` for a plain, untyped, non-sigilless
+    /// scalar local. The VM takes its slot path only when it sees both bind
+    /// marks set, so a store reached without them runs as before.
+    // Cost: O(1) plus the name's length.
+    fn fuse_bind_local_value(&mut self, target: &str) -> bool {
+        let n = self.code.ops.len();
+        if n < 3 {
+            return false;
+        }
+        let [
+            prev,
+            OpCode::ContainerizePair,
+            OpCode::SetLocal(target_slot),
+        ] = &self.code.ops[n - 3..]
+        else {
+            return false;
+        };
+        // A variable source is `BindLocalScalar`'s (or the general store's).
+        if matches!(prev, OpCode::WrapVarRef { .. }) {
+            return false;
+        }
+        let target_slot = *target_slot;
+        let untyped = self
+            .local_types
+            .get(target)
+            .is_none_or(|t| matches!(t.as_str(), "Any" | "Mu"));
+        if self
+            .code
+            .locals
+            .get(target_slot as usize)
+            .map(String::as_str)
+            != Some(target)
+            || !plain_scalar_name(target)
+            || !untyped
+            || self.sigilless_locals.contains(target)
+        {
+            return false;
+        }
+        self.code.ops[n - 2] = OpCode::BindLocalValue {
+            target: target_slot,
+        };
+        self.code.ops.truncate(n - 1);
+        self.code.op_lines.truncate(n - 1);
+        true
     }
 }
