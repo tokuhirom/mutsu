@@ -227,8 +227,11 @@ def cmd_run(args) -> int:
         cmd.append(test)
         if not unsandboxed:
             home = tempfile.mkdtemp(dir=homes)
-            cmd = eco.sandbox_wrap(cmd, root, home,
-                                   writable=(root, os.path.abspath(args.profile_dir)))
+            # Real paths: bwrap cannot bind onto a path that runs through a
+            # symlink (a target/ symlinked to a shared build directory).
+            cmd = eco.sandbox_wrap(cmd, os.path.realpath(root), home,
+                                   writable=(os.path.realpath(root),
+                                             os.path.realpath(args.profile_dir)))
         result = subprocess.run(cmd, cwd=root, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return result.returncode == 0
