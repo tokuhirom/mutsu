@@ -733,6 +733,7 @@ mod vm_smartmatch_shared;
 pub(crate) mod vm_smartmatch_sync;
 mod vm_smartmatch_type_lane;
 mod vm_smartmatch_value_ops;
+pub(crate) mod vm_spec_tier;
 pub(crate) mod vm_stack_guard;
 mod vm_stash_bound_store;
 pub(crate) mod vm_stats;
