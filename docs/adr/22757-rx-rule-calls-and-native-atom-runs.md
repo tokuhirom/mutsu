@@ -1,7 +1,7 @@
 # ADR-22757: Cheaper rx rule calls first, then native code for straight-line rx regions
 
-- **Status**: Accepted (tokuhirom, 2026-12-19); R1 landed and stopped by its stop rule, R2 not
-  started (see §6)
+- **Status**: Accepted (tokuhirom, 2026-12-19); R1 landed (-10.9% with the early proto
+  fail, see §6); R2 not started yet
 - Date: 2026-12-19
 - Issue: [#22757](https://github.com/tokuhirom/mutsu/issues/22757), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's Armenian benchmark)
@@ -232,4 +232,23 @@ Per D1's stop rule R1 lands as it is and R2 is not started. What a further step 
 call protocol that does not hand an owned target back per call: the frame push, the
 `rx_call_rule_frame` checks (~43 Ir) and the lookup together are most of what is left, and
 moving them is the frame redesign that R3 would have been.
+
+### 6.1 The early first-character fail (2026-12-19, later)
+
+D1's early first-character fail (§5's open question) turned out to be the larger half. On the
+proxy, 682k proto calls were ranked and 648k of them (95%) had no candidate that can begin at
+the position, so each set up its window and frame only to rank to nothing. A plan now keeps a
+window-free proto callee's NFA, and a call whose first-character gates admit no candidate fails
+before anything is set up, when that is unobservable (no `$*` token parameter, no `:my $*x` of
+the proto, no method wrap, no custom HOW). Debug builds check every such fail against the
+ranking.
+
+| | Ir | change |
+|---|---|---|
+| call plans (above) | 2.704G | |
+| + early proto fail | 2.504G | -7.4% |
+
+R1 as a whole is -10.9% against 2.809G, which meets its -10% target. Whether R2 starts is left
+to the next decision on the Armenian work: the per-call protocol is still ~800 Ir for the
+calls that do enter a frame.
 

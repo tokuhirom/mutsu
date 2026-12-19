@@ -14,6 +14,7 @@ use super::super::regex_lr_state::lr_name_active;
 use super::super::regex_token_candidates::TokenCandidates;
 use super::RxProgram;
 use super::rx_entry::{markless_program_for, program_for};
+use super::rx_call_plan::PlanAnswer;
 use super::rx_scope::CallWindow;
 use crate::runtime::Interpreter;
 use crate::runtime::regex::regex_dynparams::{
@@ -165,11 +166,13 @@ impl Interpreter {
         // A planned argument-less site (ADR-22757 R1) knows its target and
         // whether the callee needs a window.
         let planned = match (&args, site) {
-            (None, Some(site)) => self.rx_call_planned(name, site, pkg),
-            _ => None,
+            (None, Some(site)) => self.rx_call_planned(name, site, pkg, chars, pos),
+            _ => PlanAnswer::Miss,
         };
         let (window, verdict) = match planned {
-            Some((target, window_free)) => {
+            // No candidate of the proto can begin here: no match.
+            PlanAnswer::NoCandidate => return None,
+            PlanAnswer::Hit(target, window_free) => {
                 let window = if window_free
                     && !ANY_DYNAMIC_TOKEN_PARAM.load(std::sync::atomic::Ordering::Relaxed)
                 {
@@ -179,7 +182,7 @@ impl Interpreter {
                 };
                 (window, target)
             }
-            None => self.rx_call_unplanned(name, site, pkg, args.as_deref()),
+            PlanAnswer::Miss => self.rx_call_unplanned(name, site, pkg, args.as_deref()),
         };
         let verdict = match verdict {
             CallTarget::PlainMarkless(program, markless, sub_pkg, owner_pkg, candidates) => {

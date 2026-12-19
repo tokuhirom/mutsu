@@ -147,7 +147,7 @@ impl Interpreter {
     /// The NFA of all of `candidates`, built on first use under the current
     /// token generation and kept with the list.
     // Cost: O(1) for a cached hit; a miss costs one build.
-    fn ltm_proto_nfa_for(&mut self, candidates: &TokenCandidates) -> Arc<LtmNfa> {
+    pub(super) fn ltm_proto_nfa_for(&mut self, candidates: &TokenCandidates) -> Arc<LtmNfa> {
         let generation = token_generation();
         if let Some((valid_under, nfa, deps)) = candidates.cached_proto_nfa() {
             if valid_under == generation {

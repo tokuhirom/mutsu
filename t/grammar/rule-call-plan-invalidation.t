@@ -4,7 +4,7 @@ use Test;
 # R1). Each case changes what the call resolves to after the site has run,
 # and the next call must see the change.
 
-plan 6;
+plan 9;
 
 grammar G {
     token TOP { <word>+ % ' ' }
@@ -32,3 +32,16 @@ sub make(Str $want) {
 }
 ok make('x').parse('x'), 'the captured variable of the first run';
 ok make('y').parse('y'), 'the captured variable of a later run';
+
+# A proto call where no candidate can begin fails before its frame is set
+# up; a mixin adding a candidate that begins there must be seen.
+grammar P {
+    token TOP { <item>+ }
+    proto token item {*}
+    token item:sym<a> { 'a' }
+    token item:sym<b> { 'b' }
+}
+ok P.parse('abba'), 'the proto ranks its candidates';
+nok P.parse('abc'), 'no candidate begins with c';
+role WithC { token item:sym<c> { 'c' } }
+ok (P but WithC).parse('abc'), 'a mixin candidate that begins with c is called';

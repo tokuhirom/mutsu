@@ -615,7 +615,8 @@ impl Interpreter {
                         };
                         let name: &crate::runtime::regex_types::NamedAtom = called.as_deref().unwrap_or(declared);
                         let ic = program.atom_ic[atom as usize];
-                        // `None`: an argument failed to evaluate, so no match.
+                        // `None`: an argument failed to evaluate, or the plan knows no
+                        // candidate of the proto begins here, so no match.
                         // A computed name has no fixed callee to plan.
                         let site = if called.is_none() {
                             super::rx_call_plan::site_of(program.call_site_base, atom)

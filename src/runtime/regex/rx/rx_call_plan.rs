@@ -99,6 +99,22 @@ pub(super) struct CallPlan {
     /// argument-less call installs no binding window (unless a `$*` token
     /// parameter exists anywhere, which the caller checks per call).
     pub(super) window_free: bool,
+    /// A proto callee's NFA, whose first-character gates can tell, before the
+    /// call is set up, that no candidate begins here (see [`PlanAnswer`]).
+    /// Kept only for a window-free callee, and valid under the same epochs
+    /// as the plan.
+    gate: Option<std::sync::Arc<crate::runtime::regex::regex_ltm_nfa::LtmNfa>>,
+}
+
+/// What a site's plan says about one call.
+pub(super) enum PlanAnswer {
+    /// No current plan.
+    Miss,
+    /// A proto callee none of whose candidates can begin at the position:
+    /// the call fails, as its ranking would.
+    NoCandidate,
+    /// The planned target and whether the callee needs no window.
+    Hit(CallTarget, bool),
 }
 
 thread_local! {
@@ -107,17 +123,28 @@ thread_local! {
 
 /// The plan of `site` for `pkg`, when one was recorded under `epochs`.
 // Cost: O(1).
-fn lookup(site: u32, pkg: Symbol, epochs: Epochs) -> Option<(CallTarget, bool)> {
+// `gate`: `(chars, pos)` to test a proto callee's first-character gates at.
+fn lookup(site: u32, pkg: Symbol, epochs: Epochs, gate: Option<(&[char], usize)>) -> PlanAnswer {
     PLANS.with(|plans| {
         let plans = plans.borrow();
-        let plan = plans.get(site as usize)?.as_ref()?;
-        (plan.pkg == pkg && plan.epochs == epochs).then(|| (plan.target.clone(), plan.window_free))
+        let Some(plan) = plans.get(site as usize).and_then(Option::as_ref) else {
+            return PlanAnswer::Miss;
+        };
+        if plan.pkg != pkg || plan.epochs != epochs {
+            return PlanAnswer::Miss;
+        }
+        if let (Some(nfa), Some((chars, pos))) = (&plan.gate, gate)
+            && nfa.gated_ranking(chars, pos) == Some(None)
+        {
+            return PlanAnswer::NoCandidate;
+        }
+        PlanAnswer::Hit(plan.target.clone(), plan.window_free)
     })
 }
 
 /// Record the plan of `site`.
 // Cost: O(1) amortized; O(s) when the table grows, s = site ids.
-fn record(site: u32, pkg: Symbol, epochs: Epochs, target: CallTarget, window_free: bool) {
+fn record(site: u32, pkg: Symbol, epochs: Epochs, target: CallTarget, window_free: bool, gate: Option<std::sync::Arc<crate::runtime::regex::regex_ltm_nfa::LtmNfa>>) {
     PLANS.with(|plans| {
         let mut plans = plans.borrow_mut();
         let idx = site as usize;
@@ -129,6 +156,7 @@ fn record(site: u32, pkg: Symbol, epochs: Epochs, target: CallTarget, window_fre
             epochs,
             target,
             window_free,
+            gate,
         });
     });
 }
@@ -152,34 +180,86 @@ fn same_target(a: &CallTarget, b: &CallTarget) -> bool {
 }
 
 impl Interpreter {
-    /// The planned target of the argument-less call `name` at `site` from
-    /// `pkg`, and whether its callee needs no binding window, when the site
-    /// holds a current plan. In debug builds a hit is checked against the
-    /// unplanned answers.
-    // Cost: O(1); in debug builds, plus the unplanned resolution.
+    /// What the plan of the argument-less call `name` at `site` from `pkg`
+    /// says about a call at `pos`. [`PlanAnswer::NoCandidate`] is given only
+    /// when failing the call before setting it up is unobservable: no `$*`
+    /// token parameter, no `:my $*x` of the proto, no method wrap and no
+    /// custom HOW, any of which would run code or dispatch differently. In
+    /// debug builds every answer is checked against the unplanned path.
+    // Cost: O(1); O(d) more for a `NoCandidate` while a grammar declares
+    // `:my $*x`, d = the rule name's length; in debug builds, plus the
+    // unplanned resolution.
     pub(super) fn rx_call_planned(
         &mut self,
         name: &NamedAtom,
         site: u32,
         pkg: Symbol,
-    ) -> Option<(CallTarget, bool)> {
-        let hit = lookup(site, pkg, Epochs::now())?;
+        chars: &[char],
+        pos: usize,
+    ) -> PlanAnswer {
+        let epochs = Epochs::now();
+        let answer = match lookup(site, pkg, epochs, Some((chars, pos))) {
+            PlanAnswer::NoCandidate if !self.rx_no_candidate_is_unobservable(name) => {
+                lookup(site, pkg, epochs, None)
+            }
+            answer => answer,
+        };
         #[cfg(debug_assertions)]
-        {
-            let fresh = self.rx_call_target_checked(name, pkg);
-            debug_assert!(
-                same_target(&hit.0, &fresh),
-                "call plan of <{}> from {pkg} names another callee",
-                name.spec().lookup_name
-            );
-            debug_assert_eq!(
-                hit.1,
-                self.rx_rule_window_free(name, pkg),
-                "call plan of <{}> from {pkg} disagrees on its window",
-                name.spec().lookup_name
-            );
+        self.rx_check_plan_answer(name, pkg, chars, pos, &answer);
+        answer
+    }
+
+    /// Whether failing a call of proto `name` before its frame is set up
+    /// skips nothing a program can see (see [`Self::rx_call_planned`]).
+    // Cost: one relaxed load and a registry read when nothing is declared;
+    // O(n) more while a grammar declares `:my $*x`, n = the name's length.
+    fn rx_no_candidate_is_unobservable(&self, name: &NamedAtom) -> bool {
+        use crate::runtime::regex::regex_dynparams::{ANY_DYNAMIC_TOKEN_PARAM, ANY_RULE_READS_ROUTINE};
+        use std::sync::atomic::Ordering::Relaxed;
+        !ANY_DYNAMIC_TOKEN_PARAM.load(Relaxed)
+            && !ANY_RULE_READS_ROUTINE.load(Relaxed)
+            && !self.grammar_rule_declares_dynvars(&name.spec().lookup_name)
+            && !self.types.has_any_wrap_chains()
+            && self.types.registry().grammar_custom_how.is_empty()
+    }
+
+    /// Check a plan's answer against the unplanned path (debug builds).
+    #[cfg(debug_assertions)]
+    fn rx_check_plan_answer(
+        &mut self,
+        name: &NamedAtom,
+        pkg: Symbol,
+        chars: &[char],
+        pos: usize,
+        answer: &PlanAnswer,
+    ) {
+        let rule = &name.spec().lookup_name;
+        let fresh = self.rx_call_target_checked(name, pkg);
+        match answer {
+            PlanAnswer::Miss => {}
+            PlanAnswer::NoCandidate => {
+                let CallTarget::Proto(cands) = &fresh else {
+                    panic!("call plan of <{rule}> from {pkg} failed a call that is not a proto's");
+                };
+                let (mut keys, mut out) = (Vec::new(), Vec::new());
+                self.ltm_rank_proto(cands, chars, pos, &mut keys, &mut out);
+                debug_assert!(
+                    out.is_empty(),
+                    "call plan of <{rule}> from {pkg} failed a call a candidate can begin"
+                );
+            }
+            PlanAnswer::Hit(target, window_free) => {
+                debug_assert!(
+                    same_target(target, &fresh),
+                    "call plan of <{rule}> from {pkg} names another callee"
+                );
+                debug_assert_eq!(
+                    *window_free,
+                    self.rx_rule_window_free(name, pkg),
+                    "call plan of <{rule}> from {pkg} disagrees on its window"
+                );
+            }
         }
-        Some(hit)
     }
 
     /// Plan the argument-less call `name` at `site` from `pkg`, whose target
@@ -214,7 +294,14 @@ impl Interpreter {
             return;
         }
         let window_free = self.rx_rule_window_free(name, pkg);
-        record(site, pkg, epochs, target.clone(), window_free);
+        // The proto's NFA, as its ranking reads it; kept only while nothing
+        // changed since the plan's epochs were read.
+        let gate = match target {
+            CallTarget::Proto(cands) if window_free => Some(self.ltm_proto_nfa_for(cands))
+                .filter(|nfa| nfa.root_gates.is_some() && Epochs::now() == epochs),
+            _ => None,
+        };
+        record(site, pkg, epochs, target.clone(), window_free, gate);
     }
 
     /// `rx_call_resolve`'s window and target for a call no plan
