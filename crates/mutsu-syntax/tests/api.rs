@@ -160,6 +160,13 @@ fn rakudo_parse_parity_22772() {
         "for 1 -> |c { say c[0] }",
         "say (react { })",
         "given 1 -> $x, $y? { say $x }",
+        // Rows 27-32 (#22807).
+        "with 1 -> |c { say c[0] }",
+        "with Nil { } orwith 1 -> $v, $w? { say $v }",
+        "with Nil { } orwith 1 -> |c { say c[0] }",
+        "$_ = 1; .=succ && 1; say $_",
+        "$_ = 1; .=succ || 1; say $_",
+        "$_ = 1; .=succ // 1; say $_",
     ];
     let failures = on_parser_thread(|| {
         ROWS.iter()
