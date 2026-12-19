@@ -292,3 +292,105 @@ Each stage is one PR with a t/ test, a news entry and `// Cost:` notes. Numbers 
   are much rarer in the count (under 10 uses each).
 - Whether `nqp::atpos` / `bindpos` on a native array (`IterationBuffer`, `list_s`) also
   get a D4-style direct path. Measure after N4.
+
+## Amendment 1 (Proposed, 2026-12-19): object, hash and bind ops inside loop kernels
+
+### A1.1 Why
+
+N1 and N2 are merged or in review: an empty `nqp::while` costs 14 Ir per iteration
+(PR 22731), and a scalar rebind costs about 300 over the loop (PR 22747). N3 then ran
+into a floor that D4 as written cannot pass. Every op below forces its loop out of the
+loop kernel. The loop then runs op by op through the JIT's step shims, and that alone
+costs about 820 Ir per iteration (the empty loop with `MUTSU_KERNEL=off`). Measured on
+main plus PR 22747 (release, callgrind slope, TRIR-declined sub, `/tmp` probe in the
+style of §1.2):
+
+| op in the loop | Ir per iteration | op's own cost (`exec_nqp_*_op`) |
+|---|---:|---:|
+| none (kernel) | 19 | |
+| none, `MUTSU_KERNEL=off` | 824 | |
+| `$s = nqp::add_i($s, nqp::getattr_i($c, Cell, '$!count'))` | 2,604 | 949 |
+| `nqp::bindattr_i($c, Cell, '$!count', $i)` | 2,177 | 942 |
+| `nqp::bindattr($c, Cell, '$!value', $s)` | 2,153 | |
+| `nqp::create(Cell)` | 3,600 | 1,340 |
+| `nqp::istype($c, Cell)` as a condition | 3,476 | |
+| `nqp::atkey($h, 'k')` / `existskey` / `bindkey` | 3,568 / 2,951 / 6,868 | |
+
+A guarded direct path (D4) removes most of an op's own cost: the class operand memo,
+the attribute map probe and the per-op bookkeeping. One step of it (create's container
+keys precomputed) took `create` from 3,600 to 3,470. Even an op cost of zero leaves a
+row at about 1,000. The N3 gate is 300 over the loop, so D4 alone misses it by more
+than 3x, and the stop rule in D6 applies.
+
+Wall time says the same. `benchmarks/bench-nqp-hot-paths.raku`, 20,000 iterations per
+part: `objects` takes 46 ms against rakudo's 0.42 ms, `hashes` 9.9 ms against 0.56 ms,
+and `rebind` 34 ms against 0.34 ms. The close condition (within 2x of rakudo) needs
+these loops to run as native loops, as `count-odd` already does (0.67 ms against
+2.4 ms).
+
+### A1.2 Decision
+
+D4 stays, as the per-op path outside loops: module code calls these ops in method
+bodies at least as often as in loops, and there the op's own cost is what counts. Add
+D7:
+
+**D7. Loop kernels take the object, hash and bind ops of nqp-shaped loops.** Each kind
+reuses kernel machinery that already exists, with the same entry checks and per-read
+guards, and bails to the generic path (ADR-19288 D5) on any miss:
+
+- **Attribute reads on a carried object.** `getattr` / `getattr_i` / `_n` / `_s` with a
+  literal class and name, on an `SlotKind::Obj` slot, become an `InlineOp::Read` of the
+  attribute's layout slot (ADR-0121), as an accessor call does under ADR-22416. The
+  read re-checks the layout, both registry generations and the spec epoch
+  (`loop_obj_read`), and the value kind fixed at entry.
+- **`istype` on a carried object** with a bareword type: answered once at entry, since
+  the layout guard fixes the class. It is a constant inside the kernel, re-checked by the
+  same guard.
+- **Native attribute writes.** `bindattr_i` / `_n` (and `bindattr` of an `Int` / `Num`
+  lane value into an attribute whose slot holds that kind) write the layout slot through
+  a new `loop_obj_write` helper. The helper checks the same guards as a read, plus the
+  slot's kind, and bails otherwise. ADR-22416's soundness argument ("the region writes no
+  object") becomes: the region writes an object only through `loop_obj_write`, every
+  inlined read goes through `loop_obj_read` on the live slot, and a write never changes
+  a slot's kind. So an inlined accessor still answers what the call would.
+- **`create` of a bareword class** whose result is stored into a slot and used only by
+  the attribute ops above in the same iteration becomes a virtual object (ADR-22539
+  `K::Virt`). It is materialized by the existing virtual-object exit path when the slot
+  is live after the loop. Anything else (the object escapes into a call, a hash, an
+  array) declines, as ADR-22539 does today.
+- **Hash ops with a literal key** on a carried hash slot (`nqp::hash()` storage or a
+  plain `Hash`): `atkey`, `existskey` and `bindkey` use the `vm_kernel_hash` helpers that
+  `%h<k>` reads and writes already use. `bindkey` stores the value as NQP does, without
+  itemizing. Typed, object or `Proxy` hashes decline.
+- **Binds.** `BindLocalScalar` (D3) and a bind to an `Int` / `Num` / `Str` value join
+  the kernel op list as lane copies when both slots are lanes of the same kind. The
+  value and array binds that D3 leaves on the general store (`$t := 5`, `$t := @a`) get
+  a slot path first (stage K0), the same way D3 did, with the same debug cross-check.
+
+Kill switch: `MUTSU_KERNEL_NQP_OBJ=off` turns D7 off; `MUTSU_KERNEL=off` still turns all
+kernels off.
+
+### A1.3 Stages
+
+| stage | content | gate (Ir per iteration, over the empty kernel loop) |
+|---|---|---|
+| N3a | D4 for attribute ops and `create` (per-op path) | each op's own cost ≤ 300 |
+| K0 | slot path for value and array binds | `$t := 5` and `$t := @a` ≤ 300 over the step loop |
+| K1 | attribute reads and `istype` on carried objects | each row ≤ 50 |
+| K2 | native attribute writes | each row ≤ 50 |
+| K3 | `create` as a virtual object | `objects` bench part within 2x of rakudo |
+| K4 | hash ops on carried hashes | `hashes` bench part within 2x of rakudo |
+
+N4 (D4 for `istype` and hash ops outside loops) follows K4. The close condition for
+#9291 is unchanged.
+
+### A1.4 Consequences and risks
+
+- The writes in K2 change a soundness argument in ADR-22416, so K2 carries a
+  differential fixture (kernel on and off, rakudo's answers) with writes interleaved
+  with inlined accessor reads, plus forced bails in the middle of an iteration.
+- `vm_loop_kernel_obj*.rs` and `vm_loop_kernel_virt.rs` are shared with the ADR-22416 /
+  ADR-22539 work. Each stage checks with the owning thread before it touches them.
+- More kernel op kinds mean more entry checks. A loop with no nqp op pays nothing new,
+  because the typing pass only looks for these ops when the region holds an `NqpAttrC`,
+  `NqpCreateC` or nqp hash op.
