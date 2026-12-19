@@ -79,14 +79,6 @@ impl Interpreter {
         )
     }
 
-    /// The error for a positional-light parameter whose argument failed its
-    /// type constraint: the general binder's run-time
-    /// `X::TypeCheck::Binding::Parameter`, promoted to the compile-time
-    /// `X::TypeCheck::Argument` only for a call site whose argument types are
-    /// all static (#10640). `#[cold]` for the same reason as
-    /// [`Self::positional_light_arity_error`].
-    #[cold]
-    #[inline(never)]
     /// Whether the type object bound to parameter `param_idx` matches the
     /// parameter's declared type by the type matcher: the light check's
     /// second chance for a user type object its tag test cannot place.
@@ -112,6 +104,14 @@ impl Interpreter {
         self.type_matches_value(&tc, &val)
     }
 
+    /// The error for a positional-light parameter whose argument failed its
+    /// type constraint: the general binder's run-time
+    /// `X::TypeCheck::Binding::Parameter`, promoted to the compile-time
+    /// `X::TypeCheck::Argument` only for a call site whose argument types are
+    /// all static (#10640). `#[cold]` for the same reason as
+    /// [`Self::positional_light_arity_error`].
+    #[cold]
+    #[inline(never)]
     fn positional_light_type_error(
         &mut self,
         site: &crate::runtime::call_site::CallSite,
