@@ -92,7 +92,7 @@ impl Interpreter {
                 .env
                 .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
             || self.has_wrap_chain(&data)
-            || self.routine_call_me_view(&target).is_some()
+            || self.routine_call_me_view(target).is_some()
             || self
                 .caches
                 .nextcallee_chain_template
