@@ -205,7 +205,13 @@ impl Interpreter {
                 },
                 Some(Step::Drain) => {
                     let ip = spec.src_ip.get(pc).map_or(0, |at| usize::from(*at) + 1);
-                    return RunEnd::Stop(self.spec_resume(run, ip, &mut stack, (&locals, &lr), true));
+                    return RunEnd::Stop(self.spec_resume(
+                        run,
+                        ip,
+                        &mut stack,
+                        (&locals, &lr),
+                        true,
+                    ));
                 }
                 None => {
                     if super::vm_spec_tier::spec_tier_why() {
@@ -242,21 +248,18 @@ impl Interpreter {
             Some(l) => std::slice::from_ref(l),
             None => &[],
         };
-        let (ip, for_resume) = match Self::spec_loop_resume(
-            run.body,
-            &run.spec.loops,
-            &lr.counters,
-            active,
-            ip,
-        ) {
-            Some((mut state, loop_ip, depth)) if depth <= items.len() => {
-                if let crate::value::ForLoopResumeState::IntRange { body_stack, .. } = &mut state {
-                    *body_stack = items.split_off(depth);
+        let (ip, for_resume) =
+            match Self::spec_loop_resume(run.body, &run.spec.loops, &lr.counters, active, ip) {
+                Some((mut state, loop_ip, depth)) if depth <= items.len() => {
+                    if let crate::value::ForLoopResumeState::IntRange { body_stack, .. } =
+                        &mut state
+                    {
+                        *body_stack = items.split_off(depth);
+                    }
+                    (loop_ip, Some(state))
                 }
-                (loop_ip, Some(state))
-            }
-            _ => (ip, None),
-        };
+                _ => (ip, None),
+            };
         SpecResume {
             ip,
             for_resume,
@@ -343,7 +346,10 @@ impl Interpreter {
                         return None;
                     }
                     stack.pop()?;
-                } else if let Some(at) = stores.items[..stores.len].iter().position(|(s, _)| *s == idx) {
+                } else if let Some(at) = stores.items[..stores.len]
+                    .iter()
+                    .position(|(s, _)| *s == idx)
+                {
                     // A store a loop repeats replaces its buffered value.
                     stores.items[at].1 = stack.pop()?;
                 } else {

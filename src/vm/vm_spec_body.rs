@@ -26,13 +26,13 @@
 //! runs the frame (a tuple miss, not a deopt).
 
 use super::vm_method_kernel_value::NumCmp;
+use super::vm_spec_body_loop::{MAX_SPEC_LOOPS, SpecLoop, for_loop_shape, loop_param_local_ok};
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
 pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
 use super::vm_spec_body_shape::{
     action_op, call_op, folds_into_make, guard_op, is_builtin_answer, is_guard, local_index,
     match_value_at, nominal_return_spec, ops_are_leaf, plain_scalar_name, stack_effect,
 };
-use super::vm_spec_body_loop::{MAX_SPEC_LOOPS, SpecLoop, for_loop_shape, loop_param_local_ok};
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
