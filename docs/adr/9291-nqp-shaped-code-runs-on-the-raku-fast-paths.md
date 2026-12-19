@@ -512,3 +512,131 @@ of the same key; a write then a read of another key; a read before the write
 (`unless existskey { bindkey }`); a bail after the write (an `Int` overflow in a later op);
 a guard miss (the hash slot rebound to another hash during the loop); and the hash read
 after the loop.
+
+## Amendment 3 (Accepted, 2026-12-19, tokuhirom): any-value results stored into a scalar, and the remaining binds
+
+### A3.1 Context
+
+After K0-K4, N4 and the once-per-run scalar binds, the §1.2 rows measured on a release
+build of main (ns per iteration, as in §1.2) are:
+
+| row | mutsu | rakudo | status |
+|---|---:|---:|---|
+| Raku and nqp `while`, `assign`, `istype`, `bindkey`, `if` | 0.3-50 | 1.9-80 | within 2x |
+| `$t := $u`, `$t := 5`, `$t := @a` | 0.8-1.0 | 1.9 | within 2x |
+| `$t = nqp::atkey($h, 'k')` | 352 | 9.2 | out |
+| `$t = nqp::create(P)` | 186 | 16.9 | out |
+| `$t = nqp::getattr(@r, List, '$!reified')` | 146 | 10.3 | out |
+| `$t = nqp::hash()` | 126 | 20.1 | out |
+| `nqp::bindattr($o, P, '$!a', $i)` | 119 | 32.4 | out |
+| `nqp::bindattr_i($o, P, '$!b', $i)` | 57 | 8.9 | out |
+| `my $x := $u` (declared in the body) | 130 | 1.9 | out |
+| `$t := $w` (`$w` an outer `my`) | 1,878 | 1.9 | out |
+
+The first four "out" rows share one cause: the loop stores an op's result into a plain
+`my $t`, and the result is not an `Int`, `Num` or `Str` (a VM object, a fresh instance, a
+fresh hash, a missing key's null). Loop kernels only have lanes for those three kinds
+(and `Rat`), so the region declines and every iteration runs on the stepped path. D7 took
+`create` only when its result is bound (`$c := nqp::create(C)`) and then used as a
+virtual object; module code just as often assigns it, or assigns a value it only passes
+on later.
+
+The last two rows are bind shapes D7 does not fuse yet: a declaration bind in the body
+(`SetVarDynamic` + the bind store) and a bind whose source is an outer lexical
+(`GetLexFree` + `WrapVarRef` with no slot).
+
+`bindattr` and `bindattr_i` are in the kernel or close to it; their rest is the write's
+lock and guard (K2) and the boxed-value check. They are left to a later measurement and
+are not part of this amendment.
+
+### A3.2 Decision
+
+**D9. A scalar the region only stores to holds any value in a value lane.** A carried
+local qualifies when it is a plain, untyped `$` scalar, has no name-based reader
+(`needs_env_sync` false), is not `state` or `our`, is not captured by a closure, and the
+region never reads it (no `GetLocal` of it, no bind of it, no other op naming it) and only
+stores into it the result of one of the D10 producers. Then only its last stored value
+matters, and nothing inside the region can observe the slot.
+
+"Never reads it" is checked on the region's ops and on the slot's metadata, and excludes
+every way the slot could be reached other than by its own stores:
+
+- no closure in the region captures it, and it is not in the code's captured or rebound
+  slots (`box_captured_lexicals`, `rebound_slots`), so no closure made before the loop
+  holds its cell either;
+- no op takes a reference to it: no `\$t` capture, no `$t.VAR`, no `WrapVarRef` /
+  `MakeVarRef` of the slot, no argument passed as the container (`is rw`, `is raw`,
+  a positional `$t` the callee could bind);
+- the region makes no call at all (as for D7's binds), so no callee can reach the slot by
+  name through `CALLER::` / `OUTER::` or a dynamic lookup.
+
+- **Lanes.** The loop context holds, per such slot, an owned `Value` for the iteration
+  (`cur`) and one for the last finished iteration (`done`), plus a "stored" flag. A store
+  replaces `cur` (dropping the old value). The iteration's end moves `cur` to `done`.
+- **Exit.** When the run stored into the slot, the exit path stores `done` into the slot
+  through the generic scalar store (the `SetLocal` of the value, container and type
+  checks included), once.
+- **Bail.** A bail drops `cur` and stores `done` (if any iteration finished with a store)
+  before the iteration reruns on the generic path, which then stores again. So the slot
+  holds what the generic path would have left after the last finished iteration, as
+  ADR-19288 D5 requires. A value produced in the bailed iteration (a fresh instance or
+  hash) is dropped unobserved; the rerun produces its own.
+- **Every other way out is one of those two.** A kernel region has no `last` / `next` /
+  `redo` / `return` / `die` op of its own: a `last` or `next` the compiler lowers to a
+  jump leaves through the loop's normal exit (so the exit write-back runs), and any other
+  control op, a throwing op or a `LEAVE`-type phaser inside the body declines the region at
+  typing time. An op that could raise inside the region is a helper that declines instead
+  of raising, so the iteration bails (write-back of `done`) and the rerun on the generic
+  path raises the exception, runs `LEAVE` phasers and unwinds exactly as without kernels.
+  A phaser of the enclosing block runs after the kernel returned, so it sees the slot
+  after the exit or bail write-back.
+
+**D10. Producers that feed a value lane.** Each is one helper call that returns an owned
+`Value` (or declines, bailing the iteration):
+
+- `nqp::atkey($h, 'k')` with a constant key on a K4 hash: any value, null included,
+  through the D8 buffer when it applies, else `nqp_hash_key::atkey_in_hash`, the one
+  implementation N4 shares with the op table.
+- `nqp::getattr($o, Class, '$!name')` with a literal class and name: on a carried user
+  object through the K1 read (any value kind now, not only `Int` / `Num`); on a local the
+  region does not write (a builtin's storage such as `@r`) through the per-site
+  `NqpAttrSite` path the generic op uses.
+- `nqp::create(Class)` with a bareword class: the same allocation as `NqpCreateC`
+  (`nqp_create`), with the class resolved at entry and guarded by the type registry
+  generation, as K3 does.
+- `nqp::hash()`: a fresh empty storage, the same constructor as the generic op.
+
+Every producer reuses the generic op's own implementation for its answer, so a lane
+holds exactly the value the generic path would store.
+
+**D11. Declaration binds and outer-source binds join the once-per-run rule.** The
+compiler fuses `my $x := $u` in a body (a plain untyped `$x`, no trait, not captured) and
+`$t := $w` with `$w` an outer `my` into bind ops with a slot path and a debug
+cross-check against the general store, as D3 and K0 did. A loop kernel then runs them
+once per run under D7's bind rule (no call in the region, no other use of either slot or
+of the outer name, one bind per target). The general store's own cost (the env name
+mirror) is #22399's work and stays there; D11 only covers the fused shapes.
+
+Kill switch: `MUTSU_KERNEL_NQP_OBJ=off` covers D9-D11 as it covers D7.
+
+### A3.3 Stages and stop rules
+
+| stage | content | gate (wall, per iteration) |
+|---|---|---|
+| K6 | D9 lanes with the `atkey` and `hash` producers | both rows within 2x of rakudo |
+| K7 | `create` and `getattr` producers | both rows within 2x of rakudo |
+| K8 | D11 binds | both rows within 2x of rakudo |
+
+If a producer's own helper cost keeps its row above 2x after its stage, the stage stops
+there and reports the measured split (helper, lane, loop) before more work, as D6 says.
+
+### A3.4 Tests
+
+Each stage adds a differential fixture run with kernels on and off and compared with
+rakudo's answers: the slot read after the loop; a loop with no iteration (the slot keeps
+its old value); a bail after the store in an iteration (an `Int` overflow in a later op);
+`last` out of the body after a store; an exception thrown in the iteration after a store
+(caught after the loop) and a `LEAVE` of the enclosing block reading the slot; a closure,
+`\$t` or `$t.VAR` in or before the loop (each must keep the loop off the value lane);
+a fresh instance or hash stored and then used after the loop (identity checks: two runs
+give two objects); and, for D11, a closure made before the loop that sees the target.
