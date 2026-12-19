@@ -49,6 +49,7 @@ is $on-out.lines.join("\n"), q:to/END/.chomp, 'the expected answers (rakudo\'s)'
     outer q
     outer 3
     outer m
+    outer 998
     END
 
 # Not vacuous: the value-slot loops ran in kernels, and the overflow bailed.

@@ -97,6 +97,9 @@ pub(super) struct Em<'f, 'c> {
     /// Each write's run-long value and flag when the kernel defers its
     /// writes to the end of the run (`defer_writes`); empty otherwise.
     pub(super) nqp_defer: Vec<(Variable, Variable)>,
+    /// Each loop-invariant `getattr` value store's "computed this run"
+    /// flag, by producer ip (`val_memo_ok`).
+    pub(super) val_memo: BTreeMap<usize, Variable>,
     /// The region's constant-key hash ops as typed (ADR-9291 K4).
     pub(super) t_hash: super::vm_loop_kernel_nqp_hash_emit::HashTyped,
     /// Each hash `bindkey`'s buffered key id, value word and flag.

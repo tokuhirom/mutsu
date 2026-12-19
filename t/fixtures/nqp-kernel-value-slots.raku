@@ -203,3 +203,20 @@ sub get-moving(int $n) {
 }
 $r = get-moving(1000) for ^20;
 say $r;
+
+# The read attribute written through a second name in the same loop: each
+# read sees the previous iteration's write, so it is not loop-invariant.
+sub get-written(int $n) {
+    my int $i = 0;
+    my $t;
+    my $o := Q.new;
+    nqp::bindattr($o, Q, '$!a', 0);
+    my $d := $o;
+    nqp::while(nqp::islt_i($i, $n), nqp::stmts(
+        ($t = nqp::getattr($o, Q, '$!a')),
+        nqp::bindattr($d, Q, '$!a', nqp::add_i($i, 0)),
+        ($i = nqp::add_i($i, 1))));
+    "$tag $t"
+}
+$r = get-written(1000) for ^20;
+say $r;
