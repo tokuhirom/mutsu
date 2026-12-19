@@ -82,9 +82,21 @@ pub fn fast_type_check_tagged(
         // legitimate caller value ever reaches this arm with one of
         // those kinds since a Raku source program has no way to name a
         // lowercase native type in term position as a bare word).
-        // The `Bool` type object is an `Int` type object too (Bool is-an Int).
+        // The `Bool` type object is an `Int` type object too (Bool is-an Int),
+        // and so is a native integer type object (`uint16 ~~ Int` on rakudo:
+        // NativeCall's `nativecast(Int $target-type, ...)` takes one); the
+        // native float and string type objects are `Num` and `Str` ones.
         ValueView::Package(sym) => {
-            kind == T::Wild || sym == name_sym || (kind == T::Int && sym.with_str(|n| n == "Bool"))
+            kind == T::Wild
+                || sym == name_sym
+                || match kind {
+                    T::Int => {
+                        sym.with_str(|n| n == "Bool" || crate::native_types::is_native_int_type(n))
+                    }
+                    T::Num => sym.with_str(|n| matches!(n, "num" | "num32" | "num64")),
+                    T::Str => sym.with_str(|n| n == "str"),
+                    _ => false,
+                }
         }
         // `NativeInt` also accepts `Bool` and `BigInt` here -- the actual
         // Bool-unbox / range-check / wrap coercion (which can fail for an
