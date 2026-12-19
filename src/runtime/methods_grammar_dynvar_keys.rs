@@ -115,7 +115,12 @@ pub(crate) fn grammar_dynvar_rule_key(name: &str) -> Cow<'_, str> {
         return Cow::Borrowed(name);
     }
     match crate::runtime::Interpreter::extract_variant_ident(name) {
-        Some(sym) => Cow::Owned(format!("{}:sym<{sym}>", &name[..colon])),
+        Some(sym) => Cow::Owned(crate::runtime::methods_grammar_action_call::join_variant_name(
+            &name[..colon],
+            ":sym<",
+            &sym,
+            ">",
+        )),
         None => Cow::Borrowed(name),
     }
 }

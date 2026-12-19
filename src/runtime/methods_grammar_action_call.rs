@@ -41,9 +41,9 @@ impl Interpreter {
         sym_val: &str,
     ) -> String {
         let bracketed = if sym_val.contains('<') || sym_val.contains('>') {
-            format!("{rule_name}:sym\u{ab}{sym_val}\u{bb}")
+            join_variant_name(rule_name, ":sym\u{ab}", sym_val, "\u{bb}")
         } else {
-            format!("{rule_name}:sym<{sym_val}>")
+            join_variant_name(rule_name, ":sym<", sym_val, ">")
         };
         let Some(cn) = actions_class else {
             return bracketed;
@@ -51,7 +51,7 @@ impl Interpreter {
         if self.has_user_method(cn, &bracketed) {
             return bracketed;
         }
-        let bare = format!("{rule_name}:{sym_val}");
+        let bare = join_variant_name(rule_name, ":", sym_val, "");
         if self.has_user_method(cn, &bare) {
             return bare;
         }
@@ -60,7 +60,7 @@ impl Interpreter {
         // action method keeps the shorthand spelling. Try that spelling after
         // the established `:sym<>` and bare-adverb forms so existing action
         // dispatch remains preferred when both declarations are present.
-        let shorthand = format!("{rule_name}:<{sym_val}>");
+        let shorthand = join_variant_name(rule_name, ":<", sym_val, ">");
         if self.has_user_method(cn, &shorthand) {
             return shorthand;
         }
@@ -169,4 +169,17 @@ impl Interpreter {
             false,
         )
     }
+}
+
+/// `rule_name` + `open` + `sym_val` + `close` in one exact-size allocation.
+/// An action call asks for up to three such names; through `format!` each
+/// cost ~1.2k instructions, most of it the formatting machinery.
+// Cost: O(n), n = the joined length.
+pub(crate) fn join_variant_name(rule_name: &str, open: &str, sym_val: &str, close: &str) -> String {
+    let mut name = String::with_capacity(rule_name.len() + open.len() + sym_val.len() + close.len());
+    name.push_str(rule_name);
+    name.push_str(open);
+    name.push_str(sym_val);
+    name.push_str(close);
+    name
 }
