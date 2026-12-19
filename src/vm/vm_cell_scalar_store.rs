@@ -167,7 +167,9 @@ impl Interpreter {
             return None;
         }
         let pair = {
-            let mut inner = arc.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut inner = arc
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let ValueView::Int(old) = inner.view() else {
                 return None;
             };
