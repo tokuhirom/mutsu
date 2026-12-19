@@ -34,7 +34,10 @@ pub enum LeafOp {
     /// Pop one operand, push the built-in routine named by constant
     /// `name_idx` applied to it (`literal` is the call site's
     /// `literal_native_args`).
-    Call1 { name_idx: u32, literal: u32 },
+    Call1 {
+        name_idx: u32,
+        literal: u32,
+    },
 }
 
 /// The most ops a leaf closure may have.

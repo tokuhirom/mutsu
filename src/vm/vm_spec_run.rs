@@ -193,8 +193,7 @@ impl Interpreter {
         let end = match end {
             // A body whose calls all ran frameless (pure leaf closures)
             // still holds its stores; past a real call none are left.
-            RunEnd::Value(v) if !self.commit_spec_stores(body_code, target, &mut stores) =>
-            {
+            RunEnd::Value(v) if !self.commit_spec_stores(body_code, target, &mut stores) => {
                 drop(v);
                 RunEnd::Bail
             }

@@ -77,7 +77,8 @@ fn compile_leaf(cc: &CompiledCode, params: &[String]) -> Option<Box<[LeafOp]>> {
                 if kinds.named
                     || kinds.slip
                     || cc.lexical_routine_at(*name_idx).is_some()
-                    || !LEAF_ROUTINES.contains(&crate::vm::vm_value_helpers::const_str(cc, *name_idx))
+                    || !LEAF_ROUTINES
+                        .contains(&crate::vm::vm_value_helpers::const_str(cc, *name_idx))
                 {
                     return None;
                 }
@@ -101,7 +102,11 @@ impl Interpreter {
     /// the caller makes the ordinary call.
     // Cost: O(n), n = leaf ops, plus the routine-name probes when the
     // routine table or the lexical imports changed since the last check.
-    pub(super) fn try_spec_leaf_closure(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
+    pub(super) fn try_spec_leaf_closure(
+        &mut self,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<Value> {
         if target.is_mixin_value() {
             return None;
         }
@@ -151,7 +156,11 @@ impl Interpreter {
         let mut vals: [Value; MAX_LEAF_PARAMS] = std::array::from_fn(|_| Value::NIL);
         for (dst, a) in vals.iter_mut().zip(args) {
             let a = a.unwrap_varref();
-            let a = if a.is_container_ref() { a.clone().into_deref() } else { a.clone() };
+            let a = if a.is_container_ref() {
+                a.clone().into_deref()
+            } else {
+                a.clone()
+            };
             if !matches!(a.view(), ValueView::Int(_) | ValueView::Num(_)) {
                 return None;
             }
@@ -224,7 +233,11 @@ impl Interpreter {
             self.module.lexical_imports.generation(),
         ];
         let gate = &cc.jit.leaf.gate;
-        if gate.iter().zip(gens).all(|(g, v)| g.load(Relaxed) == v.wrapping_add(1)) {
+        if gate
+            .iter()
+            .zip(gens)
+            .all(|(g, v)| g.load(Relaxed) == v.wrapping_add(1))
+        {
             return true;
         }
         for op in ops {
