@@ -42,8 +42,17 @@ is $on-out.lines.join("\n"), q:to/END/.chomp, 'the expected answers';
     outer 42 42 42
     outer 1000 1000
     outer 301
+    outer 5 Cannot assign to an immutable value
+    outer 600
+    outer 301
+    outer 1 P
+    outer str died
+    outer Int died
+    outer 2
+    outer 299 100 299 died
     END
 
 # Not vacuous: the fixture's binds compiled to the fused op.
 my $dump = transcript({}, '--dump-bytecode')[1];
-ok $dump.contains('BindLocalScalar'), 'the rebinds compile to BindLocalScalar';
+ok $dump.contains('BindLocalScalar') && $dump.contains('marks_folded: true'),
+    'the rebinds compile to BindLocalScalar and BindLocalValue';

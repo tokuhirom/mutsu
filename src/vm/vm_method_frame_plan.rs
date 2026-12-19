@@ -116,13 +116,27 @@ impl MethodFramePlan {
     /// indexes the binder's output when it bound one value per parameter.
     // Cost: O(l * (p + l) + l * n), l = local slots, p = parameters, n = ops;
     // run once per def.
-    pub(crate) fn build(owner: Symbol, cc: &CompiledCode, binding_names: &[&str]) -> Self {
+    /// `aliases`: the inner names of named aliases (`:fb(:$functional-bounds)`,
+    /// `vm_call_eligibility::named_alias_inner`), each with its outer
+    /// parameter's index, whose local takes that parameter's value.
+    pub(crate) fn build(
+        owner: Symbol,
+        cc: &CompiledCode,
+        (binding_names, aliases): (&[&str], &[(&str, u32)]),
+    ) -> Self {
         let locals: Box<[LocalInit]> = cc
             .locals
             .iter()
             .enumerate()
             .map(
                 |(slot, local_name)| match Self::plan_local(owner, local_name, binding_names) {
+                    LocalInit::Outer
+                        if let Some(&(_, idx)) = aliases
+                            .iter()
+                            .find(|(name, _)| *name == local_name.as_str()) =>
+                    {
+                        LocalInit::Param(idx)
+                    }
                     LocalInit::Outer if declared_before_slot_use(cc, slot) => LocalInit::Declared,
                     init => init,
                 },
@@ -221,7 +235,18 @@ impl crate::runtime::MethodDef {
         owner: Symbol,
         cc: &CompiledCode,
     ) -> std::borrow::Cow<'_, MethodFramePlan> {
-        let build = || MethodFramePlan::build(owner, cc, &self.fast_binding_names());
+        let build = || {
+            let aliases: Vec<(&str, u32)> = self
+                .param_defs
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, pd)| {
+                    let inner = crate::vm::vm_call_eligibility::named_alias_inner(pd)?;
+                    Some((inner.name.as_str(), u32::try_from(idx).ok()?))
+                })
+                .collect();
+            MethodFramePlan::build(owner, cc, (&self.fast_binding_names(), &aliases))
+        };
         let cached = self.syms.frame_plan.get_or_init(build);
         if cached.fits(owner, cc) {
             return std::borrow::Cow::Borrowed(cached);
