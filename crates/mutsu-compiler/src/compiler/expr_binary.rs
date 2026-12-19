@@ -1108,6 +1108,15 @@ impl Compiler {
                 matches!(value.view(), crate::ast::LitView::Int(i) if i32::try_from(i).is_ok())
                     .then_some(true)
             }
+            // A native attribute read answers a native `int` (`conv.read`
+            // converts whatever the attribute holds), as rakudo's
+            // `nqp::getattr_i` does: the infix on it is the machine operation
+            // (ADR-9291 K1).
+            Expr::Call { name, args, .. }
+                if name.as_str() == "nqp::getattr_i" && args.len() == 3 =>
+            {
+                Some(true)
+            }
             _ => None,
         }
     }

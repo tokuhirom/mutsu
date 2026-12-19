@@ -506,6 +506,10 @@ mod vm_loop_kernel_emit_str;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_k;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_nqp_attr;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_nqp_write;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_obj;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_obj_emit;
@@ -740,6 +744,7 @@ pub(crate) mod vm_smartmatch_sync;
 mod vm_smartmatch_type_lane;
 mod vm_smartmatch_value_ops;
 mod vm_spec_body;
+mod vm_spec_body_shape;
 mod vm_spec_run;
 pub(crate) mod vm_spec_tier;
 pub(crate) mod vm_stack_guard;

@@ -1056,5 +1056,7 @@ impl Drop for InstanceAttrs {
     }
 }
 
+mod native_store;
+
 #[cfg(test)]
 mod tests;
