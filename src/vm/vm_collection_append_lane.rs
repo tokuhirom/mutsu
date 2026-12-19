@@ -34,7 +34,7 @@ use super::*;
 impl Interpreter {
     /// The collection lanes in front of the plain `CallMethod`'s probe chain:
     /// this module's for the append family, `vm_collection_view_lane`'s for
-    /// the element views.
+    /// the element views and `vm_seq_map_lane`'s for `.map` on a settled Seq.
     // Cost: O(1) to pick the lane; the lane's own cost.
     pub(super) fn try_collection_call_lane(
         &mut self,
@@ -49,6 +49,9 @@ impl Interpreter {
                 return None;
             }
             return self.try_collection_view_lane(name);
+        }
+        if name.raw == "map" {
+            return self.try_seq_map_lane(name, arity, modifier_idx, quoted, arg_sources_idx);
         }
         self.try_collection_append_lane(name, arity, modifier_idx, quoted, arg_sources_idx)
     }
