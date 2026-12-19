@@ -250,6 +250,10 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // `my $x := ...`'s scalar-bind marker, the sibling of
             // `MarkBindContext`: sets one flag and steps.
             | OpCode::MarkScalarBindContext
+            // A statement-level `$x := ...`'s rebind marker: sets one flag
+            // and steps, like the scalar-bind marker beside it. Unlisted,
+            // every loop holding a value rebind ran interpreted (ADR-9291 K0).
+            | OpCode::MarkRebindContext
             | OpCode::MarkVarDeclContext
             | OpCode::MarkExplicitInitializerContext
             | OpCode::MarkShapedDeclContext

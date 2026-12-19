@@ -45,14 +45,14 @@ impl Interpreter {
         // local: a closure that reads the name from this frame's env sees
         // the new binding. An env entry that is a cell another name shares
         // is replaced, not written through (#9207).
-        let name = code.locals[idx].as_str();
+        // A plain name: `insert_sym` is `insert` without the key's intern.
         if matches!(
-            self.env().get(name).map(Value::view),
+            self.env().get_sym(sym).map(Value::view),
             Some(ValueView::ContainerRef(_))
         ) {
-            self.env_mut().insert(name.to_string(), bound);
+            self.env_mut().insert_sym(sym, bound);
         } else {
-            self.set_env_plain_lexical(name, Some(sym), bound);
+            self.set_env_plain_lexical(code.locals[idx].as_str(), Some(sym), bound);
         }
         #[cfg(debug_assertions)]
         debug_assert!(
@@ -73,7 +73,10 @@ impl Interpreter {
             || code.locals_sym.get(idx).is_none()
             || code.state_locals.iter().any(|(s, _)| *s == idx)
             || code.our_locals.iter().any(|(s, _)| *s == idx)
-            || self.locals.get(idx).is_none_or(|v| Self::binding_cell_of(v).is_some())
+            || self
+                .locals
+                .get(idx)
+                .is_none_or(|v| Self::binding_cell_of(v).is_some())
         {
             return false;
         }
