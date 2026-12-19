@@ -117,7 +117,7 @@ impl Interpreter {
                 }
                 KOp::ParamAccessor(i, name, memo) => {
                     stack[sp] = match self.kernel_accessor_read(
-                        kernel,
+                        &kernel.accessor_slots,
                         memo,
                         args.get(i as usize)?,
                         name,
@@ -128,7 +128,7 @@ impl Interpreter {
                     sp += 1;
                 }
                 KOp::SelfMethod(name, memo) => {
-                    stack[sp] = match self.kernel_accessor_read(kernel, memo, receiver, name) {
+                    stack[sp] = match self.kernel_accessor_read(&kernel.accessor_slots, memo, receiver, name) {
                         AccessorRead::Value(v) => v.as_num()?,
                         AccessorRead::NotHeld => self
                             .kernel_self_call(name, receiver, depth, folded)?

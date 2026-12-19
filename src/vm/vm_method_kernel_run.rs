@@ -171,7 +171,7 @@ impl Interpreter {
                     let KV::O(target) = target else {
                         return None;
                     };
-                    stack[sp] = match self.kernel_accessor_read(kernel, memo, &target, name) {
+                    stack[sp] = match self.kernel_accessor_read(&kernel.accessor_slots, memo, &target, name) {
                         AccessorRead::Value(v) => v,
                         AccessorRead::NotHeld | AccessorRead::Bail => return None,
                     };
@@ -190,7 +190,7 @@ impl Interpreter {
                 }
                 KOp::ParamAccessor(i, name, memo) => {
                     stack[sp] = match self.kernel_accessor_read(
-                        kernel,
+                        &kernel.accessor_slots,
                         memo,
                         args.get(i as usize)?,
                         name,
@@ -201,7 +201,7 @@ impl Interpreter {
                     sp += 1;
                 }
                 KOp::SelfMethod(name, memo) => {
-                    stack[sp] = match self.kernel_accessor_read(kernel, memo, receiver, name) {
+                    stack[sp] = match self.kernel_accessor_read(&kernel.accessor_slots, memo, receiver, name) {
                         AccessorRead::Value(v) => v,
                         AccessorRead::NotHeld => {
                             self.kernel_self_call(name, receiver, depth, folded)?
@@ -403,11 +403,12 @@ impl Interpreter {
 
     /// `target.name` when that is the generated accessor's plain read the
     /// accessor lane holds for `target`'s layout. The lane entry is memoized
-    /// in the kernel's accessor-slot `memo`.
+    /// in the accessor-slot `memo` of `memos` (a kernel's or a compiled
+    /// body's, `vm_spec_body`).
     // Cost: O(1); a memo miss costs one lane probe.
     pub(super) fn kernel_accessor_read(
         &mut self,
-        kernel: &MethodKernel,
+        memos: &[std::sync::atomic::AtomicU64],
         memo: u16,
         target: &Value,
         name: Symbol,
@@ -415,7 +416,7 @@ impl Interpreter {
         let Some(crate::value::InstancePeek { attributes, .. }) = target.as_instance() else {
             return AccessorRead::Bail;
         };
-        let Some(cell) = kernel.accessor_slots.get(memo as usize) else {
+        let Some(cell) = memos.get(memo as usize) else {
             return AccessorRead::Bail;
         };
         // The memo hit is a leaf read (`peek`): nothing in it can write

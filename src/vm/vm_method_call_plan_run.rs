@@ -180,7 +180,9 @@ impl Interpreter {
         lean_args: &mut Option<bool>,
     ) -> Option<Value> {
         let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
-            return None;
+            // The specializing tier's compiled body (ADR-22739 S2) for a
+            // plan with no kernel.
+            return self.try_planned_method_spec(plan, target, args, lean_args);
         };
         if !(plan.lean && self.slot_frame_entry_ok(&plan.slot_atomic_names)) {
             return None;
