@@ -151,7 +151,11 @@ impl super::vm_loop_kernel_emit::Em<'_, '_> {
                 target,
                 source,
                 name_idx,
-            } => (*target, *source, BIND_SCALAR << 33 | u64::from(*name_idx) << 1),
+            } => (
+                *target,
+                *source,
+                BIND_SCALAR << 33 | u64::from(*name_idx) << 1,
+            ),
             OpCode::BindLocalValue { target, .. } => {
                 (*target, bind_const(self.code, ip)?, BIND_CONST << 33)
             }
