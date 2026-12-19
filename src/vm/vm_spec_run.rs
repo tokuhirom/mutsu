@@ -17,7 +17,9 @@
 
 use super::vm_method_kernel_run::AccessorRead;
 use super::vm_method_kernel_value::{self as kv, KV};
-use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp, SpecBody};
+use super::vm_spec_body::{
+    MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp, SpecBody,
+};
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -196,6 +198,7 @@ impl Interpreter {
         let mut stores = SpecStores::new();
         let value = self
             .run_spec_body(spec, body_code, target, args, &mut stores)
+            .and_then(|v| self.spec_return_value(spec, plan, cc, v))
             .filter(|_| self.commit_spec_stores(body_code, target, &mut stores));
         let Some(value) = value else {
             if spec.bail_streak.fetch_add(1, Relaxed) + 1 >= MAX_SPEC_BAIL_STREAK {
@@ -232,6 +235,46 @@ impl Interpreter {
         })
     }
 
+    /// The body's value `v` as the method returns it under its return spec
+    /// (`SpecReturn`). A checked spec runs the frame's check for a result
+    /// kind it has not passed yet, and remembers a kind that decides it;
+    /// `None` (a bail, so the frame reports the failure) when the check
+    /// fails or the kind does not decide it.
+    // Cost: O(1) for a remembered kind; the frame's return check otherwise.
+    fn spec_return_value(
+        &mut self,
+        spec: &SpecBody,
+        plan: &super::vm_method_call_plan::MethodCallPlan,
+        cc: &CompiledCode,
+        v: Value,
+    ) -> Option<Value> {
+        use super::vm_spec_body::{SpecReturn, kind_fixes_type_check};
+        match spec.ret {
+            SpecReturn::Plain => return Some(v),
+            SpecReturn::Nil => return Some(Value::NIL),
+            SpecReturn::Checked => {}
+        }
+        let kind = crate::opcode::spec_profile::observed_kind(&v);
+        if spec.ret_kinds.iter().any(|k| k.load(Relaxed) == kind) {
+            return Some(v);
+        }
+        let root = plan
+            .def
+            .return_type
+            .as_deref()
+            .and_then(|t| t.split(':').next())?;
+        if !kind_fixes_type_check(kind) || self.types.registry().subsets.contains_key(root) {
+            return None;
+        }
+        let checked = self
+            .finalize_planned_return(cc, &plan.def, plan.owner, Ok(v))
+            .ok()?;
+        if let Some(free) = spec.ret_kinds.iter().find(|k| k.load(Relaxed) == 0) {
+            free.store(kind, Relaxed);
+        }
+        Some(checked)
+    }
+
     /// The evaluation of `spec` over a stack of values. `None`: a bail.
     // Cost: O(n), n = ops (every jump goes forward).
     fn run_spec_body(
@@ -243,6 +286,14 @@ impl Interpreter {
         stores: &mut SpecStores,
     ) -> Option<Value> {
         let mut stack = SpecStack::new();
+        // The body's `my` scalars: `Any` until stored, as a fresh `my $x`.
+        let mut locals: [Value; MAX_SPEC_LOCALS] = std::array::from_fn(|i| {
+            if i < usize::from(spec.locals) {
+                Value::package(crate::symbol::wk::any())
+            } else {
+                Value::NIL
+            }
+        });
         let mut pc = 0usize;
         while let Some(op) = spec.ops.get(pc) {
             pc += 1;
@@ -286,6 +337,17 @@ impl Interpreter {
                     let item = stores.items.get_mut(stores.len)?;
                     *item = (idx, v);
                     stores.len += 1;
+                }
+                SOp::LocalGet(k) => stack.push(locals.get(usize::from(k))?.clone())?,
+                SOp::LocalSet(k) => {
+                    // An item-ish value (an aggregate held in a scalar)
+                    // reads back itemized from a real `my`: refuse it.
+                    let v = stack.pop()?;
+                    if !(v.is_inert_scalar_store_payload() || v.plain_instance_class().is_some())
+                    {
+                        return None;
+                    }
+                    *locals.get_mut(usize::from(k))? = v;
                 }
                 SOp::Decont => {
                     let v = stack.pop()?;
