@@ -34,8 +34,13 @@ impl Interpreter {
         // closure shares; a reseatable own cell (checked first, as it is the
         // repeated-bind case) is never one.
         let applies = self.value_bind_applies(code, idx, marks_folded);
-        let reseat = applies && self.own_readonly_cell_reseatable(code, idx);
-        if !applies || (!reseat && Self::binding_cell_of(&self.locals[idx]).is_some()) {
+        if applies
+            && self.own_readonly_cell_reseatable(code, idx)
+            && self.refill_own_readonly_cell(code, target, marks_folded)?
+        {
+            return Ok(());
+        }
+        if !applies || Self::binding_cell_of(&self.locals[idx]).is_some() {
             if marks_folded {
                 self.scalar_bind_context().set(true);
                 self.rebind_context().set(true);
@@ -47,26 +52,8 @@ impl Interpreter {
         let expected = self.debug_general_value_bind(code, target, &value, marks_folded)?;
         let _ = self.mark_ctx.consume_for_store();
         let sym = code.locals_sym[idx];
-        if self.lexicals.readonly_kind_sym(sym) != Some(ReadonlyKind::Immutable) {
-            self.lexicals
-                .mark_readonly_sym_with(sym, ReadonlyKind::Immutable);
-        }
-        let value = match self.reseat_own_readonly_cell(reseat, idx, value) {
-            Ok(()) => {
-                #[cfg(debug_assertions)]
-                debug_assert!(
-                    expected
-                        == value_bind_outcome(
-                            &self.locals[idx],
-                            self.lexicals.readonly_kind_sym(sym)
-                        ),
-                    "BindLocalValue: the reseated cell differs from the general store's binding: {expected:?} vs {:?}",
-                    value_bind_outcome(&self.locals[idx], self.lexicals.readonly_kind_sym(sym))
-                );
-                return Ok(());
-            }
-            Err(value) => value,
-        };
+        self.lexicals
+            .mark_readonly_sym_with(sym, ReadonlyKind::Immutable);
         let bound = Self::readonly_value_binding(value, ReadonlyKind::Immutable);
         self.locals[idx] = bound.clone();
         // A bind keeps the env mirror in step even for a slot-authoritative
@@ -147,38 +134,71 @@ impl Interpreter {
 
     /// When the slot already holds an immutable readonly binding cell that
     /// only the slot and this frame's env mirror reference (an earlier
-    /// `$t := <value>` of this name, never captured or bound elsewhere),
-    /// replace its content in place: nothing else can observe the cell, so
-    /// this is the same as seating a fresh one, without the allocation, the
-    /// old cell's release and the env write. Gives the value back otherwise.
+    /// `$t := <value>` of this name, never captured or bound elsewhere) and
+    /// that holds a value, replace its content in place with the value on
+    /// the stack: nothing else can observe the cell, so this is the same as
+    /// seating a fresh one, without the allocation, the old cell's release,
+    /// the env write and the registry insert (that cell's name is already
+    /// recorded immutable). False, with nothing changed, when the cell is a
+    /// binding cell (its content is another container, as for a name a
+    /// closure captured), which the general store reseats instead.
     // Cost: O(1) (one lock).
-    fn reseat_own_readonly_cell(
+    fn refill_own_readonly_cell(
         &mut self,
-        reseatable: bool,
-        idx: usize,
-        value: Value,
-    ) -> Result<(), Value> {
-        if !reseatable {
-            return Err(value);
-        }
-        if let ValueView::ContainerRef(cell) = self.locals[idx].view() {
-            let old = std::mem::replace(
-                &mut *cell
+        code: &CompiledCode,
+        target: u32,
+        marks_folded: bool,
+    ) -> Result<bool, RuntimeError> {
+        let idx = target as usize;
+        #[cfg(debug_assertions)]
+        let expected = {
+            let holds_value = matches!(
+                self.locals[idx].view(),
+                ValueView::ContainerRef(c) if !c
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-                value,
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .is_container_ref()
             );
-            drop(old);
-            return Ok(());
+            let Some(value) = self.stack.last().cloned().filter(|_| holds_value) else {
+                return Ok(false);
+            };
+            self.debug_general_value_bind(code, target, &value, marks_folded)?
+        };
+        #[cfg(not(debug_assertions))]
+        let _ = (code, marks_folded);
+        let ValueView::ContainerRef(cell) = self.locals[idx].view() else {
+            return Ok(false);
+        };
+        let mut slot = cell
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if slot.is_container_ref() {
+            return Ok(false);
         }
-        Err(value)
+        let Some(value) = self.stack.pop() else {
+            return Ok(false);
+        };
+        let old = std::mem::replace(&mut *slot, value);
+        drop(slot);
+        drop(cell);
+        drop(old);
+        let _ = self.mark_ctx.consume_for_store();
+        #[cfg(debug_assertions)]
+        {
+            let sym = code.locals_sym[idx];
+            let got = value_bind_outcome(&self.locals[idx], self.lexicals.readonly_kind_sym(sym));
+            debug_assert!(
+                expected == got,
+                "BindLocalValue: the refilled cell differs from the general store's binding: {expected:?} vs {got:?}"
+            );
+        }
+        Ok(true)
     }
 
     /// Whether the slot holds an immutable readonly binding cell that only
-    /// the slot and this frame's env mirror reference, holding a value (not
-    /// a binding cell's container): see
-    /// [`Self::reseat_own_readonly_cell`].
-    // Cost: O(1) (one lock, one env probe).
+    /// the slot and this frame's env mirror reference: see
+    /// [`Self::refill_own_readonly_cell`].
+    // Cost: O(1) (one env probe).
     fn own_readonly_cell_reseatable(&self, code: &CompiledCode, idx: usize) -> bool {
         let ValueView::ContainerRef(cell) = self.locals[idx].view() else {
             return false;
@@ -186,14 +206,8 @@ impl Interpreter {
         let Some(sym) = code.locals_sym.get(idx).copied() else {
             return false;
         };
-        // A binding cell (its content is another container, as for a name a
-        // closure captured) is reseated by the general store, not refilled.
         cell.readonly_kind() == Some(ReadonlyKind::Immutable)
             && crate::gc::Gc::strong_count_of(&cell) == 2
-            && !cell
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_container_ref()
             && matches!(
                 self.env().get_sym(sym).map(Value::view),
                 Some(ValueView::ContainerRef(e)) if crate::gc::Gc::ptr_eq(&e, &cell)
@@ -214,6 +228,7 @@ impl Interpreter {
         let idx = target as usize;
         let sym = code.locals_sym[idx];
         let saved_slot = self.locals[idx].clone();
+        let saved_env = self.env().get_sym(sym).cloned();
         let saved_kind = self.lexicals.readonly_kind_sym(sym);
         let (flags, share) = self.mark_ctx.take_all();
         self.mark_ctx.restore_all(flags, share.clone());
@@ -225,6 +240,9 @@ impl Interpreter {
         self.run_general_value_bind(code, target)?;
         let outcome = value_bind_outcome(&self.locals[idx], self.lexicals.readonly_kind_sym(sym));
         self.locals[idx] = saved_slot;
+        if let Some(e) = saved_env {
+            self.env_mut().insert_sym(sym, e);
+        }
         match saved_kind {
             Some(kind) => self.lexicals.mark_readonly_sym_with(sym, kind),
             None => self.lexicals.unmark_readonly_sym(sym),
