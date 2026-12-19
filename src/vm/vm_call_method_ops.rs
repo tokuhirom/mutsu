@@ -403,6 +403,13 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         crate::vm::vm_stats::record_method_dispatch();
+        // `$o.A::m(...)` replaying its recorded resolution.
+        if let Some(result) =
+            self.try_qualified_method_lane(name, arity, modifier_idx, quoted, arg_sources_idx)
+        {
+            self.stack.push(result?);
+            return Ok(());
+        }
         let receiver_class = match self.stack.last().map(Value::view) {
             Some(ValueView::Instance { class_name, .. }) => Some(class_name),
             _ => None,

@@ -520,7 +520,7 @@ impl Interpreter {
     /// from the live cell (unwrapping a `Mixin` self to its inner instance) unless
     /// `:=`-adjusted.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn run_resolved_method_compiled_or_treewalk(
+    pub(crate) fn run_resolved_method_compiled_or_treewalk(
         &mut self,
         receiver_class_name: &str,
         owner_class: &str,

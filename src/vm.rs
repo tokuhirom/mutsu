@@ -232,6 +232,8 @@ mod vm_method_site_lane;
 mod vm_method_site_receiver;
 mod vm_method_site_static;
 mod vm_native_call_site;
+mod vm_qualified_method_lane;
+pub(crate) use vm_qualified_method_lane::QualifiedMethodMemo;
 mod vm_seq_map_lane;
 mod vm_shapeless_site_lane;
 pub(crate) use vm_attr_type_constraint::AttrTypeConstraintCache;

@@ -379,6 +379,14 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
+        // `self.A::m(...)` replaying its recorded resolution
+        // (`vm_qualified_method_lane`).
+        if let Some(result) =
+            self.try_qualified_method_lane(name, arity, modifier_idx, quoted, arg_sources_idx)
+        {
+            self.stack.push(result?);
+            return Ok(());
+        }
         // `$p.key` / `$p.value` on a plain Pair (`vm_pair_accessor_lane`).
         if let Some(result) = self.try_pair_accessor_lane(
             code,

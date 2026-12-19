@@ -404,7 +404,9 @@ impl Interpreter {
         // lexical env before comparing against the instance's MRO, or a
         // qualified call to a lexical ancestor/role wrongly reports
         // "not inherited or done by" even though it plainly is.
+        let written_qualifier = qualifier;
         let mut qualifier_owned = self.lexical_env_remap_name(qualifier);
+        let remapped_written = qualifier_owned.clone();
 
         // Check that the qualifier class/role is in the instance's MRO or composed roles
         let inst_cn_str = inst_class.resolve();
@@ -749,6 +751,19 @@ impl Interpreter {
                     }
                     return Some(Err(e));
                 }
+            }
+            // A class qualifier named as written resolves the same way for
+            // this receiver class until the registry changes: the VM's
+            // qualified lane replays it (`vm_qualified_method_lane`).
+            if saved_role_default_env.is_none() && qualifier == remapped_written {
+                self.record_qualified_method(
+                    inst_class,
+                    method,
+                    (written_qualifier, actual_method),
+                    qualifier,
+                    owner,
+                    &method_def,
+                );
             }
             let attrs_map = attributes.to_map();
             // Reuse the (owner, method_def) this box's own E7-step-2 shadow
