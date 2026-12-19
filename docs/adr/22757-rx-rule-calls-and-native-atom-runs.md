@@ -1,6 +1,6 @@
 # ADR-22757: Cheaper rx rule calls first, then native code for straight-line rx regions
 
-- **Status**: Proposed (2026-12-19)
+- **Status**: Accepted (tokuhirom, 2026-12-19)
 - Date: 2026-12-19
 - Issue: [#22757](https://github.com/tokuhirom/mutsu/issues/22757), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's Armenian benchmark)
