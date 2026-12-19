@@ -57,8 +57,10 @@ impl Interpreter {
     // Cost: O(m) in `type_matches_value`, m = the value's type MRO; O(1) for any
     // other shape.
     fn light_instance_of_builtin(&mut self, val: &Value, type_name: &str) -> bool {
-        matches!(val.view(), ValueView::Instance { .. } | ValueView::Package(_))
-            && self.type_matches_value(type_name, val)
+        matches!(
+            val.view(),
+            ValueView::Instance { .. } | ValueView::Package(_)
+        ) && self.type_matches_value(type_name, val)
     }
 
     /// [`crate::vm::vm_call_light::light_return_type_check_tagged`] for the light return check:

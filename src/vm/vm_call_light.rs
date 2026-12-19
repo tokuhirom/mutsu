@@ -754,7 +754,10 @@ impl Interpreter {
                         let val = val.clone();
                         self.type_matches_value(name_sym.as_str(), &val)
                     } else if kind.interp_assisted()
-                        || matches!(val.view(), ValueView::Instance { .. } | ValueView::Package(_))
+                        || matches!(
+                            val.view(),
+                            ValueView::Instance { .. } | ValueView::Package(_)
+                        )
                     {
                         // The type matcher needs `&mut self`; only a `UInt`
                         // constraint, an object or a type object (a user
