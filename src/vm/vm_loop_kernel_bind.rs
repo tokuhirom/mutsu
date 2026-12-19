@@ -1,13 +1,17 @@
-//! `$t := @a` / `$t := %h` inside a loop kernel (ADR-9291 D7, the bind part).
+//! Binds inside a loop kernel (ADR-9291 D7, the bind part): `$t := @a` /
+//! `$t := %h` (`BindLocalAggregate`), `$t := $u` (`BindLocalScalar`) and
+//! `$t := <constant>` (`LoadConst` then `BindLocalValue`).
 //!
-//! `BindLocalAggregate` gives both names one shared cell around the
-//! aggregate (`vm_bind_local_aggregate`). Once a run of it has done that,
-//! running it again changes nothing while nothing else touches either name:
-//! the op itself only checks that (`aggregate_bind_settled`). A region that
-//! uses neither slot anywhere else and makes no call (a callee could rebind
-//! a captured name) changes none of what the bind wrote. So the kernel runs
-//! each such bind once per run, through [`loop_bind_aggregate`] at its
-//! place in the first iteration that reaches it, and skips it afterwards.
+//! Each of these binds leaves the target slot (and, for an aggregate, the
+//! source's) in a state that depends only on what the source slot holds,
+//! or on the constant. Running the bind again while nothing else touches
+//! either slot leaves the same state: an aggregate bind checks that and does
+//! nothing (`aggregate_bind_settled`); a scalar bind reseats the same
+//! container; a constant bind refills the target's cell with the same value.
+//! A region that uses neither slot anywhere else and makes no call (a callee
+//! could rebind a captured name) changes none of what the bind wrote. So the
+//! kernel runs each such bind once per run, through [`loop_bind_once`] at
+//! its place in the first iteration that reaches it, and skips it afterwards.
 //!
 //! A bail after that first run reruns its iteration on the generic path,
 //! which runs the bind again; a second run of a bind is a no-op, so the rerun
@@ -21,11 +25,32 @@ use super::*;
 /// The most bind sites one kernel takes: the bits of `LoopCtx::binds_done`.
 pub(super) const MAX_BIND_SITES: usize = 64;
 
-/// The target and source slots of the bind at `op`, if it is one.
+/// The kinds of bind [`loop_bind_once`] runs, the top bits of its input word.
+const BIND_AGGREGATE: u64 = 0;
+const BIND_SCALAR: u64 = 1;
+const BIND_CONST: u64 = 2;
+
+/// The target and source slots of the bind at `ip`, if it is one a kernel
+/// runs once (a constant bind names its target twice).
 // Cost: O(1).
-pub(super) fn bind_site(op: &OpCode) -> Option<(u32, u32)> {
-    match op {
-        OpCode::BindLocalAggregate { target, source, .. } => Some((*target, *source)),
+pub(super) fn bind_site(code: &CompiledCode, ip: usize) -> Option<(u32, u32)> {
+    match code.ops.get(ip)? {
+        OpCode::BindLocalAggregate { target, source, .. }
+        | OpCode::BindLocalScalar { target, source, .. } => Some((*target, *source)),
+        OpCode::BindLocalValue {
+            target,
+            marks_folded: true,
+        } if bind_const(code, ip).is_some() => Some((*target, *target)),
+        _ => None,
+    }
+}
+
+/// The constant a `BindLocalValue` at `ip` binds: the `LoadConst` right
+/// before it.
+// Cost: O(1).
+pub(super) fn bind_const(code: &CompiledCode, ip: usize) -> Option<u32> {
+    match code.ops.get(ip.checked_sub(1)?)? {
+        OpCode::LoadConst(c) => Some(*c),
         _ => None,
     }
 }
@@ -59,22 +84,21 @@ pub(super) fn binds_admitted(
 /// code before it. Distinct for distinct binds of one code.
 // Cost: O(i), i = ops before `ip` (compile time).
 pub(super) fn bind_index(code: &CompiledCode, ip: usize) -> u32 {
-    code.ops
-        .iter()
-        .take(ip)
-        .filter(|op| bind_site(op).is_some())
-        .count() as u32
+    (0..ip).filter(|&i| bind_site(code, i).is_some()).count() as u32
 }
 
-/// Run the bind at bind index `b` once: the `BindLocalAggregate { target:
-/// slot, source: a, name_idx, decont }` of the kernel's code, whose
-/// `name_idx << 1 | decont` is `*out`'s input word. Declines (the kernel bails) when the bind raised.
+/// Run the bind at bind index `b` once. `*out`'s input word is
+/// `kind << 33 | name_idx << 1 | decont`: `BindLocalAggregate { target:
+/// slot, source: a, name_idx, decont }`, `BindLocalScalar { target: slot,
+/// source: a, name_idx }`, or constant `a` pushed and bound by
+/// `BindLocalValue { target: slot, marks_folded: true }`. Declines (the
+/// kernel bails) when the bind raised.
 ///
 /// # Safety
 /// `interp` is the live interpreter and `ctx` the loop context the kernel
 /// entry passed in, with `ctx.code` the region's code; `out` is readable.
-// Cost: the bind's (`exec_bind_local_aggregate_op`).
-pub(super) unsafe extern "C" fn loop_bind_aggregate(
+// Cost: the bind's (`exec_bind_local_{aggregate,scalar,value}_op`).
+pub(super) unsafe extern "C" fn loop_bind_once(
     interp: *mut Interpreter,
     ctx: *mut LoopCtx,
     slot: u32,
@@ -85,12 +109,20 @@ pub(super) unsafe extern "C" fn loop_bind_aggregate(
     // SAFETY: see the function's safety contract; the kernel holds no other
     // reference into the interpreter or its code while a helper runs.
     let (interp, code, word) = unsafe { (&mut *interp, &*(*ctx).code, *out) };
-    let done = interp.exec_bind_local_aggregate_op(
-        code,
-        slot,
-        a as u32,
-        ((word >> 1) as u32, word & 1 == 1),
-    );
+    let name_idx = ((word >> 1) & 0xffff_ffff) as u32;
+    let done = match word >> 33 {
+        BIND_AGGREGATE => {
+            interp.exec_bind_local_aggregate_op(code, slot, a as u32, (name_idx, word & 1 == 1))
+        }
+        BIND_SCALAR => interp.exec_bind_local_scalar_op(code, slot, a as u32, name_idx),
+        _ => match code.constants.get(a as usize) {
+            Some(c) => {
+                interp.stack.push(c.clone());
+                interp.exec_bind_local_value_op(code, slot, true)
+            }
+            None => return KERNEL_ELEM_DECLINE,
+        },
+    };
     if done.is_err() {
         return KERNEL_ELEM_DECLINE;
     }
@@ -100,16 +132,35 @@ pub(super) unsafe extern "C" fn loop_bind_aggregate(
 }
 
 impl super::vm_loop_kernel_emit::Em<'_, '_> {
-    /// The bind at `ip`: a call of [`loop_bind_aggregate`] unless its bit in
-    /// `LoopCtx::binds_done` is set; a decline bails.
+    /// The bind at `ip` (a [`bind_site`]): a call of [`loop_bind_once`]
+    /// unless its bit in `LoopCtx::binds_done` is set; a decline bails.
     // Cost: O(1) instructions; per iteration a load and a test once bound.
-    pub(super) fn bind_aggregate_emit(
-        &mut self,
-        ip: usize,
-        target: u32,
-        source: u32,
-        (name_idx, decont): (u32, bool),
-    ) -> Option<()> {
+    pub(super) fn bind_once_emit(&mut self, ip: usize) -> Option<()> {
+        let (target, source, word) = match self.code.ops.get(ip)? {
+            OpCode::BindLocalAggregate {
+                target,
+                source,
+                name_idx,
+                decont,
+            } => (
+                *target,
+                *source,
+                BIND_AGGREGATE << 33 | u64::from(*name_idx) << 1 | u64::from(*decont),
+            ),
+            OpCode::BindLocalScalar {
+                target,
+                source,
+                name_idx,
+            } => (
+                *target,
+                *source,
+                BIND_SCALAR << 33 | u64::from(*name_idx) << 1,
+            ),
+            OpCode::BindLocalValue { target, .. } => {
+                (*target, bind_const(self.code, ip)?, BIND_CONST << 33)
+            }
+            _ => return None,
+        };
         let k = bind_index(self.code, ip);
         let mf = MemFlagsData::trusted();
         let off = std::mem::offset_of!(LoopCtx, binds_done) as i32;
@@ -119,15 +170,12 @@ impl super::vm_loop_kernel_emit::Em<'_, '_> {
         let next = self.b.create_block();
         self.b.ins().brif(bit, next, &[], run, &[]);
         self.b.switch_to_block(run);
-        let word =
+        let cell =
             self.b
                 .create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
-        let n = self
-            .b
-            .ins()
-            .iconst(types::I64, i64::from(name_idx) << 1 | i64::from(decont));
-        self.b.ins().stack_store(self.ptr, n, word, 0);
-        let out = self.b.ins().stack_addr(self.ptr, word, 0);
+        let n = self.b.ins().iconst(types::I64, word as i64);
+        self.b.ins().stack_store(self.ptr, n, cell, 0);
+        let out = self.b.ins().stack_addr(self.ptr, cell, 0);
         let (interp, _) = self.elem_ptrs();
         let slot_v = self.b.ins().iconst(types::I32, i64::from(target));
         let a = self.b.ins().iconst(types::I64, i64::from(source));
@@ -135,7 +183,7 @@ impl super::vm_loop_kernel_emit::Em<'_, '_> {
         let fp = self
             .b
             .ins()
-            .iconst(self.ptr, loop_bind_aggregate as *const () as i64);
+            .iconst(self.ptr, loop_bind_once as *const () as i64);
         let call = self.b.ins().call_indirect(
             self.elem.read2,
             fp,

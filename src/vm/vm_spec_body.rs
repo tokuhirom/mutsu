@@ -123,6 +123,9 @@ pub(super) enum SOp {
     /// `CallOnValue` at body op `at`: call the value under `arity` bare
     /// arguments with them (an effect).
     CallValue { at: u16, arity: u8 },
+    /// `Class.new(k => v, ...)` at body op `at`, every one of its `arity`
+    /// arguments named, through the construction lanes (an effect).
+    New { at: u16, arity: u8 },
 }
 
 /// A compiled body and its bookkeeping.
@@ -483,9 +486,12 @@ impl SpecBody {
                 _ => SOp::Jump(to),
             };
         }
-        let has_calls = ops
-            .iter()
-            .any(|s| matches!(s, SOp::Call { .. } | SOp::CallValue { .. }));
+        let has_calls = ops.iter().any(|s| {
+            matches!(
+                s,
+                SOp::Call { .. } | SOp::CallValue { .. } | SOp::New { .. }
+            )
+        });
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
         let returns_self = jumps.is_empty()
             && match ops.as_slice() {

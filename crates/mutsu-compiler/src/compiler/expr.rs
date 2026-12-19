@@ -1996,8 +1996,15 @@ impl Compiler {
     /// Returns true if the expression might produce a Slip value when evaluated.
     /// Used to detect cases where argument flattening is needed before reduction.
     fn expr_may_produce_slip(expr: &Expr) -> bool {
-        // slip() call (which is how |expr is parsed)
-        matches!(expr, Expr::Call { name, .. } if name.resolve() == "slip")
+        // A prefix `|EXPR` (how a reduction operand's `|` is parsed) or a
+        // `slip(...)` call.
+        matches!(
+            expr,
+            Expr::Unary {
+                op: crate::token_kind::TokenKind::Pipe,
+                ..
+            }
+        ) || matches!(expr, Expr::Call { name, .. } if name.resolve() == "slip")
     }
 
     /// Compile a non-scan short-circuit reduction `[op] items` inline.

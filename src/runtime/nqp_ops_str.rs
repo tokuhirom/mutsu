@@ -101,31 +101,16 @@ impl Interpreter {
                 str_prim::repeat(&str_operand(args, 0), n as usize)
             }
 
-            // -- hash primitives --
-            // These mutate the hash IN PLACE, through the shared `Gc`, because
-            // that is what nqp callers assume: `abbrev` reaches for a Map's
-            // storage once and then builds it with bindkey/deletekey, expecting
-            // the Map it already holds to reflect every write.
+            // -- hash primitives (`runtime::nqp_hash_key`) --
             // Cost: O(m) average, m = chars of the key.
             "bindkey" | "deletekey" => {
                 let target = args.first().cloned().unwrap_or(Value::NIL);
                 let target = crate::runtime::types::unwrap_varref_value(target);
                 let key = sarg(args, 1);
-                let ValueView::Hash(hash) = target.view() else {
-                    return Some(Err(RuntimeError::new(format!(
-                        "nqp::{op}: expected a hash"
-                    ))));
-                };
-                let val = args.get(2).cloned().unwrap_or(Value::NIL);
-                // SAFETY: audited aliased in-place container write (see
-                // value::gc_contents_mut and docs/gc-contents-mut-inventory.md)
-                // — no borrow into the hash is live across the write.
-                let data = unsafe { crate::value::gc_contents_mut(&hash) };
-                if op == "bindkey" {
-                    data.map.insert(key, val.clone());
-                    Ok(val)
-                } else {
-                    Ok(data.map.remove(&key).unwrap_or(Value::NIL))
+                let val = (op == "bindkey").then(|| args.get(2).cloned().unwrap_or(Value::NIL));
+                match crate::runtime::nqp_hash_key::bindkey_in_hash(&target, &key, val) {
+                    Some(v) => Ok(v),
+                    None => Err(RuntimeError::new(format!("nqp::{op}: expected a hash"))),
                 }
             }
             // Cost: O(m) average, m = chars of the key.
@@ -134,10 +119,7 @@ impl Interpreter {
                     args.first().cloned().unwrap_or(Value::NIL),
                 );
                 let key = sarg(args, 1);
-                let yes = match target.view() {
-                    ValueView::Hash(map) => map.get(&key).is_some(),
-                    _ => false,
-                };
+                let yes = crate::runtime::nqp_hash_key::existskey_in_hash(&target, &key);
                 Ok(Value::int(yes as i64))
             }
 

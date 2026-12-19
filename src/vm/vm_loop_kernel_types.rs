@@ -537,7 +537,7 @@ pub(super) fn carried_slots(
                 obj_sites.push(i as u32);
                 continue;
             }
-            if let Some((t, s)) = super::vm_loop_kernel_bind::bind_site(op) {
+            if let Some((t, s)) = super::vm_loop_kernel_bind::bind_site(code, i) {
                 binds.push((i, t, s));
                 continue;
             }

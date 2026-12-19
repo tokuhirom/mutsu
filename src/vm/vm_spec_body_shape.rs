@@ -41,7 +41,9 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),
         SOp::Arith(_) | SOp::NumCmp(_) | SOp::StrEq(_) => (2, 1),
-        SOp::Call { arity, .. } | SOp::CallValue { arity, .. } => (usize::from(arity) + 1, 1),
+        SOp::Call { arity, .. } | SOp::CallValue { arity, .. } | SOp::New { arity, .. } => {
+            (usize::from(arity) + 1, 1)
+        }
         SOp::Dup => (1, 2),
         SOp::JumpIfTrue(_) => (1, 1),
         SOp::Jump(_) => (0, 0),
@@ -156,7 +158,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::NoRwBind
         | SOp::BareWord(_)
         | SOp::Defined => true,
-        SOp::Call { .. } | SOp::CallValue { .. } => false,
+        SOp::Call { .. } | SOp::CallValue { .. } | SOp::New { .. } => false,
     })
 }
 
@@ -176,6 +178,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::JumpIfTrue(_)
             | SOp::Call { .. }
             | SOp::CallValue { .. }
+            | SOp::New { .. }
             | SOp::PosArg
             | SOp::Sink
             | SOp::RoCell(_)
@@ -227,6 +230,18 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
             named_spec_idx: None,
             ..
         } if body.const_sym(*name_idx) == crate::sym!("defined") => SOp::Defined,
+        OpCode::CallMethodMut {
+            arity,
+            arg_sources_idx,
+            ..
+        } if super::vm_method_kernel_ctor::ctor_call(body, at).is_some()
+            && arg_sources_idx.is_none_or(|idx| arg_sources_inert(body, idx)) =>
+        {
+            SOp::New {
+                at: u16::try_from(at).ok()?,
+                arity: u8::try_from(*arity).ok()?,
+            }
+        }
         OpCode::CallOnValue {
             arity,
             arg_sources_idx: None,
@@ -237,4 +252,14 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
         },
         _ => return None,
     })
+}
+
+/// The argument-source constant `idx` of `body` names no variable: every
+/// argument is a value, so a construction has no caller variable to bind.
+// Cost: O(a), a = arguments.
+fn arg_sources_inert(body: &CompiledCode, idx: u32) -> bool {
+    body.constants
+        .get(idx as usize)
+        .and_then(|c| c.as_list_items())
+        .is_some_and(|items| items.iter().all(|v| v.as_bool() == Some(false)))
 }
