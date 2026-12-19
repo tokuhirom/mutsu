@@ -157,3 +157,29 @@ sub value-reseat-shared() {
     "$w $t $u @seen[0] {(try { $t = 1; 'assigned' }) // 'died'}"
 }
 say value-reseat-shared();
+
+# A native source (#22399): the target aliases the native variable, both
+# ways, and the native constraint still holds through the alias.
+sub native-int() {
+    my int $i = 0;
+    my $x;
+    while $i < 300 { $x := $i; $i = $i + 1 }
+    $x = $x + 5;
+    "$w $i $x {(try { $x = 'a'; 'assigned' }) // 'died'}"
+}
+say native-int();
+sub native-str() {
+    my str $s = 'a';
+    my $x;
+    for ^300 { $x := $s; $s = $s ~ 'b' if $s.chars < 3 }
+    $x = 'z';
+    "$w $s $x"
+}
+say native-str();
+sub native-num() {
+    my num $n = 1e0;
+    my $x;
+    for ^300 { $x := $n; $n = $n + 1e0 }
+    "$w $x"
+}
+say native-num();
