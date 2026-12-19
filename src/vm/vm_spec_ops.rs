@@ -146,6 +146,10 @@ pub(super) enum SOp {
     Bool(bool),
     /// Push the positional argument at this index (the invocant not counted).
     Param(u16),
+    /// Push the plain scalar named parameter at this index of the
+    /// signature: the last argument Pair with its key, else its constant
+    /// default (`vm_spec_exec_named.rs`).
+    Named(u16),
     /// Push the receiver.
     SelfValue,
     /// Push the receiver's scalar attribute behind local slot `idx`: the

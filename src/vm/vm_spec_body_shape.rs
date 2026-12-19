@@ -23,6 +23,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Nil
         | SOp::Bool(_)
         | SOp::Param(_)
+        | SOp::Named(_)
         | SOp::SelfValue
         | SOp::Attr(_)
         | SOp::LocalGet(_)
@@ -178,6 +179,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Nil
         | SOp::Bool(_)
         | SOp::Param(_)
+        | SOp::Named(_)
         | SOp::SelfValue
         | SOp::Attr(_)
         | SOp::Accessor(..)
@@ -237,6 +239,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
     matches!(
         s,
         SOp::Attr(_)
+            | SOp::Named(_)
             | SOp::Accessor(..)
             | SOp::NoArrayShare
             | SOp::Arith(_)

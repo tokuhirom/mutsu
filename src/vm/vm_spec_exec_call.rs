@@ -61,6 +61,12 @@ impl Interpreter {
         if n > 0 && !plan.arg_sources_unread && !self.spec_arg_sources_ok(run.body, at, &plan) {
             return None;
         }
+        // A `:$var` argument hands the callee the variable's shared cell at
+        // the frame's site (`capture_lazy_named_args`); its value serves only
+        // a plain named parameter of that name, which binds the value.
+        if named.is_some() && !Self::spec_wrapped_named_bind_values(run.body, at, &plan.def) {
+            return None;
+        }
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
             return None;
         }
@@ -143,8 +149,9 @@ impl Interpreter {
 
     /// The arguments of the call at body op `at` with its out-of-band named
     /// values (`named_spec_idx`) turned into the Pairs `materialize_named_args`
-    /// builds; `Some(None)` for a site with none. `None` when a value takes a
-    /// `WrapVarRef` there (only a frame has the variable).
+    /// builds; `Some(None)` for a site with none. A value the frame's site
+    /// wraps (`:$var`) goes in as the value: the caller checks the callee
+    /// binds it as one (`spec_wrapped_named_bind_values`).
     // Cost: O(a), a = arguments, for a site with named arguments; O(1) else.
     fn spec_named_args(body: &CompiledCode, at: u16, args: &[Value]) -> Option<Option<Vec<Value>>> {
         let Some(OpCode::CallMethodMut {
@@ -157,9 +164,6 @@ impl Interpreter {
         let spec = body.named_arg_specs.get(*spec_idx as usize)?;
         let mut built = args.to_vec();
         for e in &spec.entries {
-            if e.wrap.is_some() {
-                return None;
-            }
             let slot = built.get_mut(e.pos as usize)?;
             let val = std::mem::replace(slot, Value::NIL);
             let val = if e.readonly {
@@ -175,5 +179,46 @@ impl Interpreter {
             *slot = Value::pair_str_key(body.constants.get(e.key_idx as usize)?, val);
         }
         Some(Some(built))
+    }
+
+    /// Whether every `:$var` argument of the call at body op `at` meets a
+    /// named parameter of `def` that binds a value: a plain scalar named
+    /// parameter of that name (no `is rw`/`is raw`, no sub-signature), in a
+    /// signature with no `*%h` or capture that could keep the container.
+    // Cost: O(n * p), n = named arguments, p = parameters.
+    fn spec_wrapped_named_bind_values(
+        body: &CompiledCode,
+        at: u16,
+        def: &crate::runtime::MethodDef,
+    ) -> bool {
+        let Some(OpCode::CallMethodMut {
+            named_spec_idx: Some(spec_idx),
+            ..
+        }) = body.ops.get(usize::from(at))
+        else {
+            return true;
+        };
+        let Some(spec) = body.named_arg_specs.get(*spec_idx as usize) else {
+            return false;
+        };
+        if spec.entries.iter().all(|e| e.wrap.is_none()) {
+            return true;
+        }
+        if def
+            .param_defs
+            .iter()
+            .any(|pd| pd.double_slurpy || pd.name.starts_with('|'))
+        {
+            return false;
+        }
+        spec.entries.iter().filter(|e| e.wrap.is_some()).all(|e| {
+            def.param_defs.iter().any(|pd| {
+                pd.named
+                    && pd.name == e.key
+                    && pd.sub_signature.is_none()
+                    && !pd.sigilless
+                    && !pd.traits.iter().any(|t| t == "rw" || t == "raw")
+            })
+        })
     }
 }

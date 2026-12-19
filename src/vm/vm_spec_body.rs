@@ -208,6 +208,12 @@ impl SpecBody {
                     SOp::LocalGet(local_index(&declared, *idx)?)
                 }
                 OpCode::GetLocal(idx) => match plan.locals.get(*idx as usize)? {
+                    LocalInit::Param(p) if def.param_defs.get(*p as usize)?.named => {
+                        if !super::vm_spec_exec_named::spec_named_param_ok(def, *p as usize) {
+                            return None;
+                        }
+                        SOp::Named(u16::try_from(*p).ok()?)
+                    }
                     LocalInit::Param(p) => {
                         SOp::Param(u16::try_from((*p as usize).checked_sub(inv_offset)?).ok()?)
                     }
