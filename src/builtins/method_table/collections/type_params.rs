@@ -103,6 +103,9 @@ pub(crate) fn type_object_row(
     let name = match target.view() {
         ValueView::Package(name) => name,
         ValueView::CustomType(data) => data.name,
+        // A curried role (`my Positional[Int] $t` reads as one) is found by
+        // its base role; its handler reads the arguments themselves.
+        ValueView::ParametricRole { base_name, .. } => base_name,
         // A shaped or lazy array has no shape and is still an `Array`.
         ValueView::Array(..) => {
             return crate::builtins::method_table::owner_row(crate::sym!("Array"), method, 0);
@@ -192,6 +195,17 @@ fn parameter(target: &Value, n: usize) -> Option<String> {
         .nth(n)
 }
 
+/// The `n`th positional argument of a curried role (`Positional[Int]`), the
+/// type object itself rather than its name, so a lexical type argument stays
+/// the one it names. `None` when `target` is no curried role.
+// Cost: O(a), a = the role's arguments.
+fn curried_argument(target: &Value, n: usize) -> Option<Option<Value>> {
+    let ValueView::ParametricRole { type_args, .. } = target.view() else {
+        return None;
+    };
+    Some(crate::value::positional_role_args(type_args).into_iter().nth(n))
+}
+
 /// The element type an instance's descriptor names, if it names one.
 // Cost: O(1).
 fn descriptor_value_type(info: &ContainerTypeInfo) -> Option<&str> {
@@ -202,6 +216,9 @@ fn descriptor_value_type(info: &ContainerTypeInfo) -> Option<&str> {
 /// parameterized type object (`Positional[Int].of` is `Int`), `Mu` otherwise.
 // Cost: O(n), n = the type object's name length.
 fn value_param_or_mu(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let Some(argument) = curried_argument(target, 0) {
+        return argument.map(Ok).or_else(|| package("Mu"));
+    }
     package(parameter(target, 0).as_deref().unwrap_or("Mu"))
 }
 
@@ -249,6 +266,9 @@ fn hash_keyof(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeEr
 /// (`Associative[Int,Str].keyof` is `Str`), `Str(Any)` otherwise.
 // Cost: O(n), n = the type object's name length.
 fn associative_keyof(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let Some(argument) = curried_argument(target, 1) {
+        return argument.map(Ok).or_else(|| package("Str(Any)"));
+    }
     package(parameter(target, 1).as_deref().unwrap_or("Str(Any)"))
 }
 
