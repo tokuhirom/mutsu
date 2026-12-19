@@ -136,6 +136,11 @@ pub(crate) struct LtmNfa {
     /// What the root gates leave viable per character, when no gate is
     /// mark-skewed (`regex_ltm_gate_memo`).
     gate_memo: Option<super::regex_ltm_gate_memo::GateMemo>,
+    /// A run reads nothing but the subject, the position and the token
+    /// definitions (`regex_ltm_run_memo`): every leaf consumes a grapheme by
+    /// its own test, and no node calls into the interpreter for a probe, a
+    /// `<ws>` lead, a dynamic call or a scoped region.
+    pub(super) pure: bool,
 }
 
 impl LtmNfa {
@@ -168,6 +173,7 @@ impl LtmNfa {
         let gate_memo = root_gates
             .as_deref()
             .and_then(super::regex_ltm_gate_memo::GateMemo::for_gates);
+        let pure = nodes.iter().all(node_is_pure);
         LtmNfa {
             nodes,
             start,
@@ -176,6 +182,7 @@ impl LtmNfa {
             root_gates,
             root_pkg,
             gate_memo,
+            pure,
         }
     }
 
@@ -446,3 +453,24 @@ fn cluster_extends(chars: &[char], pos: usize) -> bool {
         }
     }
 }
+
+/// Whether a run through `node` reads only the subject, the position and the
+/// token definitions ([`LtmNfa::pure`]).
+// Cost: O(1) (a nested region's flag is its own NFA's).
+fn node_is_pure(node: &NfaNode) -> bool {
+    match node {
+        NfaNode::Leaf { kind, .. } => matches!(kind, LeafKind::Consume),
+        NfaNode::WsLead { .. } | NfaNode::DynCall { .. } => false,
+        NfaNode::Sub { nfa, kind, .. } => nfa.pure && !matches!(kind, SubKind::Scoped(_)),
+        NfaNode::Split(_)
+        | NfaNode::SeqAlt(_)
+        | NfaNode::AtStart(_)
+        | NfaNode::AtEnd(_)
+        | NfaNode::Call { .. }
+        | NfaNode::Return
+        | NfaNode::Fate
+        | NfaNode::Accept
+        | NfaNode::AcceptAt(_) => true,
+    }
+}
+

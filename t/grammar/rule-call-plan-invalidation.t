@@ -4,7 +4,7 @@ use Test;
 # R1). Each case changes what the call resolves to after the site has run,
 # and the next call must see the change.
 
-plan 9;
+plan 12;
 
 grammar G {
     token TOP { <word>+ % ' ' }
@@ -45,3 +45,17 @@ ok P.parse('abba'), 'the proto ranks its candidates';
 nok P.parse('abc'), 'no candidate begins with c';
 role WithC { token item:sym<c> { 'c' } }
 ok (P but WithC).parse('abc'), 'a mixin candidate that begins with c is called';
+
+# Backtracking reaches the same proto and the same `|` at the same position
+# again: the ranking an rx run remembers there must stay the one a fresh
+# measurement gives, so each alternative still wins where it should.
+grammar Q {
+    token TOP { <num> 'x' | <num> 'y' | <word> }
+    proto token num {*}
+    token num:sym<long> { 'ab' 'c'? }
+    token num:sym<short> { 'a' }
+    token word { 'ab' | 'abz' | 'a' }
+}
+is ~Q.parse('abcy')<num>, 'abc', 'the proto ranking holds on the second try';
+ok Q.parse('ay'), 'a shorter candidate still wins when the longer cannot';
+is ~Q.parse('abz')<word>, 'abz', 'a `|` reached again ranks its branches the same way';
