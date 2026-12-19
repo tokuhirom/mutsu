@@ -157,7 +157,16 @@ impl Interpreter {
         // at all.
         let class_sym = self.stack[target_idx].package_symbol()?;
         self.sync_source_line(code, ip);
-        let answer = if spec.entries.iter().all(|e| e.wrap.is_none()) {
+        let answer = if arity == 0 {
+            // No values to read: the stack need not be lent out.
+            self.try_ctor_lane_kv_at_site(
+                super::vm_method_site_ic::site_key(code, ip),
+                class_sym,
+                &[],
+                &[],
+                false,
+            )
+        } else if spec.entries.iter().all(|e| e.wrap.is_none()) {
             // The lane reads the values where they lie: the stack is lent
             // out for the attempt (the construction kernel neither pushes
             // nor pops; it runs no user code) and put back before anything

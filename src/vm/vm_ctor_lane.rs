@@ -263,6 +263,24 @@ impl Interpreter {
         // gate's snapshot order).
         let spec_epoch = crate::spec_gate::snapshot_epoch();
         let write_generation = self.types.registry_write_generation();
+        // The direct replay answers while the memo is borrowed in place.
+        if let Some(memo) = self.caches.native_ctor_plan_cache.kv_site_ref(
+            site,
+            class_sym,
+            keys,
+            write_generation,
+            spec_epoch,
+        ) && (!lazy || memo.lazy_ok)
+            && let Some(slots) = memo.direct.as_deref()
+            && let Some(inv) =
+                Self::run_ctor_kernel_direct(class_sym, &memo.plan, &memo.kernel, slots, values)
+        {
+            self.caches.ctor_lane_candidate = None;
+            self.caches.plain_method_lane_candidate = None;
+            self.dispatch.method_dispatch_pure = true;
+            crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "ctor-lane-kv");
+            return Some(Ok(inv));
+        }
         let memo = match self.caches.native_ctor_plan_cache.kv_site_hit(
             site,
             class_sym,
