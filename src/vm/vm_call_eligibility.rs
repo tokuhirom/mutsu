@@ -323,6 +323,24 @@ impl Interpreter {
     }
 }
 
+/// The sigil and argument key of a plain (non-attributive) named `@x`/`%x`
+/// parameter, which the fast binders bind to a supplied `Array`/`Hash` as it
+/// is ([`named_param_fast_eligible`]).
+// Cost: O(1).
+pub(crate) fn plain_aggregate_named_key(pd: &crate::ast::ParamDef) -> Option<(char, &str)> {
+    if !pd.named || pd.slurpy || pd.double_slurpy || pd.sigilless {
+        return None;
+    }
+    let sigil = pd.name.chars().next().filter(|c| matches!(c, '@' | '%'))?;
+    let bare = &pd.name[1..];
+    (bare != "_"
+        && bare
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_'))
+    .then_some((sigil, bare))
+}
+
 /// Check if a compiled function is eligible for the fast call path.
 /// Returns true for simple functions that don't need the full call machinery.
 pub(super) fn is_fast_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bool {
@@ -984,6 +1002,31 @@ pub(super) fn named_param_fast_eligible(
     base_is_instance: bool,
     named_fast: Option<&crate::runtime::NamedFast>,
 ) -> bool {
+    // A plain `:@x`/`:%x` is bound to the supplied `Array`/`Hash` itself, as
+    // a plain positional `@x`/`%x` is (`light_aggregate_arg_admitted`): an
+    // in-place store reaches the caller's container with no writeback.
+    if let Some((sigil, key)) = plain_aggregate_named_key(pd) {
+        return !pd.has_traits()
+            && !pd.required
+            && pd.default.is_none()
+            && pd.type_constraint.is_none()
+            && pd.where_constraint.is_none()
+            && pd.sub_signature.is_none()
+            && pd.shape_constraints.is_none()
+            && pd.captured_type_name().is_none()
+            && args
+                .iter()
+                .rev()
+                .find_map(|a| match a.unwrap_varref().view() {
+                    ValueView::Pair(k, v) if k.as_str() == key => Some(
+                        crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted(
+                            sigil, v,
+                        ),
+                    ),
+                    _ => None,
+                })
+                == Some(true);
+    }
     // A typed parameter, or an unsupplied one with a constant default, is
     // admitted by its precomputed plan (`MethodDef::named_fast`) alone.
     if let Some(plan) = named_fast {

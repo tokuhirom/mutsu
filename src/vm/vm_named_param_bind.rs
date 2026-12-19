@@ -49,7 +49,10 @@ impl Interpreter {
         let attrs_cell = attrs.map(|t| t.cell);
         let hint = attrs.and_then(|t| t.hint);
         let mut outcome = NamedParamBind::Plain;
-        let bound = Self::named_param_fast_match_key(pd).and_then(|key| {
+        let key = Self::named_param_fast_match_key(pd).or_else(|| {
+            crate::vm::vm_call_eligibility::plain_aggregate_named_key(pd).map(|(_, key)| key)
+        });
+        let bound = key.and_then(|key| {
             args.iter().rev().find_map(|a| {
                 let a = a.unwrap_varref();
                 // The tag test spares the positional arguments a full
