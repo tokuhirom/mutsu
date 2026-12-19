@@ -706,18 +706,14 @@ impl Interpreter {
         let name_sym = def.name;
         let cache_sym = cache_name.unwrap_or(name_sym);
         // A qualified name is cached only for a settled loaded module's
-        // routine called from outside any `EVAL`: under `EVAL(... .AST)` a
-        // hit read the importer's same-named constant instead of the
-        // module's own (t/modules/module-toplevel-markers-off-frame-env.t
-        // in the AST-eval run), see #22856.
+        // routine.
+        let callee_in_loaded_module = self
+            .module
+            .unit_is_settled_loaded_module(self.io.unit_of_source_sym(cf.source_file_sym()));
         let cache_by_name = cache_name.is_some()
             && !self.has_multi_candidates_cached_sym(cache_sym)
             && (cache_sym == name_sym
-                || (!crate::runtime::registration_sub::eval_is_active()
-                    && self.module.unit_is_settled_loaded_module(
-                        self.io.unit_of_source_sym(cf.source_file_sym()),
-                    )
-                    && !self.def_package_has_multi_candidates(def)));
+                || (callee_in_loaded_module && !self.def_package_has_multi_candidates(def)));
         if cache_by_name && let Ok(unit) = self.otf_entry_unit_for(def) {
             // Keyed to the *callsite* package, not `def.package`: the cache
             // answers "what does this bare name mean here", and a module's
@@ -738,10 +734,15 @@ impl Interpreter {
         }
 
         // The name cache above now serves the next call, whose resolution-
-        // cache hit enters TRIR; this call enters it the same way.
+        // cache hit enters TRIR; this call enters it the same way. A loaded
+        // module's routine is not: the hit serves it through the light
+        // entries, which enter its compilation unit, and a TRIR frame does
+        // not, so a bare constant of its body resolved to the importer's
+        // same-named one under `EVAL(... .AST)` (#22856).
         if let Some((code, raw)) = caller
             && cf.trir.is_some()
             && cache_by_name
+            && !callee_in_loaded_module
             && let Some(result) = self.try_call_trir_values(
                 &cf,
                 raw,
