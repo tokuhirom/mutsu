@@ -125,7 +125,10 @@ pub(super) fn is_val_store(code: &CompiledCode, i: usize) -> bool {
     [2, 4].iter().any(|&back| {
         i.checked_sub(back)
             .and_then(|p| val_unit(code, p))
-            .is_some_and(|u| p_end(&u) == i && matches!(code.ops.get(i), Some(OpCode::SetLocal(t)) if *t == u.slot))
+            .is_some_and(|u| {
+                p_end(&u) == i
+                    && matches!(code.ops.get(i), Some(OpCode::SetLocal(t)) if *t == u.slot)
+            })
     })
 }
 
@@ -168,7 +171,9 @@ impl Interpreter {
     ) -> bool {
         if self.types.registry_has_destroy_methods() {
             return segments.iter().all(|&(s, e, _)| {
-                (s..e).all(|i| !matches!(val_unit(code, i), Some(u) if u.producer == ValProducer::Create))
+                (s..e).all(
+                    |i| !matches!(val_unit(code, i), Some(u) if u.producer == ValProducer::Create),
+                )
             });
         }
         for &(start, end, _) in segments {
@@ -317,7 +322,10 @@ fn val_op_value(
                 return Some(
                     site.site
                         .conv
-                        .read(crate::runtime::nqp_attr::nqp_getattr_named(obj, site.site.name)),
+                        .read(crate::runtime::nqp_attr::nqp_getattr_named(
+                            obj,
+                            site.site.name,
+                        )),
                 );
             }
             interp.exec_get_local_op(code, a).ok()?;

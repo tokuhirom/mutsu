@@ -317,7 +317,12 @@ impl Interpreter {
     /// `exec_get_local_op_inner`) hold and the slot is not a cell. A caller
     /// that only reads the node borrows it instead of cloning.
     // Cost: O(1).
-    pub(super) fn get_local_plain_aggregate(&self, code: &CompiledCode, idx: usize) -> Option<&Value> {
+    #[cfg(feature = "jit")]
+    pub(super) fn get_local_plain_aggregate(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+    ) -> Option<&Value> {
         if (code.slot_frame_body && super::vm_method_slot_frame::slot_attr_read(code, idx))
             || self.rw_return_context
             || code.local_sym(idx).is_some_and(|sym| {
