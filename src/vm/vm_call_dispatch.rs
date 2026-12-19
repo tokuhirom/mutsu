@@ -552,7 +552,7 @@ impl Interpreter {
             args,
             compiled_fns,
             None,
-            false,
+            None,
             &crate::runtime::call_site::CallSite::none(),
         )
     }
@@ -573,7 +573,7 @@ impl Interpreter {
             args,
             compiled_fns,
             None,
-            false,
+            None,
             &crate::runtime::call_site::CallSite::none(),
         )
     }
@@ -596,16 +596,30 @@ impl Interpreter {
             args,
             compiled_fns,
             caller,
-            true,
+            Some(def.name),
             site,
         )
     }
 
+    /// Whether `def`'s own package registers multi candidates of its name:
+    /// a qualified call (`Mod::f`) of one resolves per argument types, so it
+    /// is never cached by name. The bare-name probe asks the calling scope's
+    /// packages, which a qualified name may not be among.
+    // Cost: O(k), k = registered keys sharing the name's base; once per
+    // uncached qualified call.
+    fn def_package_has_multi_candidates(&mut self, def: &crate::ast::FunctionDef) -> bool {
+        let name = def.name.resolve();
+        let keys = self.fn_keys_for_base(&name);
+        self.types
+            .routines()
+            .has_multi_candidates(Some(&keys), &[def.package], &name)
+    }
+
     /// [`Self::compile_and_call_function_def_at`] for a call site that names
     /// the routine `callsite_name`: a def it resolved through a
-    /// package-qualified name (`RE::name`) is called as
-    /// [`Self::compile_and_call_qualified_def`] calls one, so it is never
-    /// cached as what its bare name means in the calling package (#13873).
+    /// package-qualified name (`RE::name`) is never cached as what its bare
+    /// name means in the calling package (#13873); it is cached under the
+    /// qualified name itself, which the call site looks up (#22850).
     // Cost: O(1) on top of the call.
     pub(crate) fn compile_and_call_function_def_named(
         &mut self,
@@ -616,13 +630,17 @@ impl Interpreter {
         callsite_name: Symbol,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
-        let bare = !crate::qualified::is_qualified(callsite_name);
         self.compile_and_call_function_def_inner::<true>(
             def,
             args,
             compiled_fns,
             caller,
-            bare,
+            // A bare spelling caches under the def's own name, as before.
+            Some(if crate::qualified::is_qualified(callsite_name) {
+                callsite_name
+            } else {
+                def.name
+            }),
             site,
         )
     }
@@ -633,7 +651,7 @@ impl Interpreter {
         args: Vec<Value>,
         compiled_fns: &CompiledFns,
         caller: Option<(&CompiledCode, &[Value])>,
-        resolved_by_bare_name: bool,
+        cache_name: Option<Symbol>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         if let Some(code) = def.dispatchee() {
@@ -681,9 +699,15 @@ impl Interpreter {
         // as the OTF one is — callsite package, `fn_resolve_gen`, and the multi
         // exclusion above — and a hit runs the body under the routine's own
         // nested-sub table, as this function does below.
+        // The name the call site spelled: the def's bare name, or the
+        // package-qualified name it was resolved through (`Mod::f`, #22850),
+        // which means the same routine from this package for as long as the
+        // generation holds. Either is refused for a multi.
         let name_sym = def.name;
-        let cache_by_name =
-            resolved_by_bare_name && !self.has_multi_candidates_cached_sym(name_sym);
+        let cache_sym = cache_name.unwrap_or(name_sym);
+        let cache_by_name = cache_name.is_some()
+            && !self.has_multi_candidates_cached_sym(cache_sym)
+            && (cache_sym == name_sym || !self.def_package_has_multi_candidates(def));
         if cache_by_name && let Ok(unit) = self.otf_entry_unit_for(def) {
             // Keyed to the *callsite* package, not `def.package`: the cache
             // answers "what does this bare name mean here", and a module's
@@ -695,7 +719,7 @@ impl Interpreter {
             let generation = self.caches.fn_resolve_gen;
             self.caches.otf_call_cache.insert(
                 generation,
-                (name_sym, callsite_pkg, unit),
+                (cache_sym, callsite_pkg, unit),
                 crate::runtime::OtfCallEntry {
                     def_pkg: def.package,
                     cf: Arc::clone(&cf),
@@ -757,14 +781,14 @@ impl Interpreter {
         // instructions of a multi call's 47.3k, against 5.75k for the plain
         // sub. #7573.
         //
-        // Restricted to a callee in the CALLER'S OWN compilation unit, which is
-        // the invariant the light path is written under (`vm_call_light.rs`:
-        // "a call into another compilation unit does not take this path"). A
-        // module's file-scope `my` is lexical to its compunit, and a module
-        // sub's write to one must stay off the loading script's same-named
-        // lexical (`t/module-file-scope-lexical.t`).
-        let light_eligible = self.io.unit_of_source_sym(cf.source_file_sym()) == self.current_unit
-            && self.is_positional_light_call_eligible(
+        // A callee of another compilation unit (`Mod::f`, an imported sub,
+        // #22850) is served too: both light entries enter the callee's unit
+        // (`enter_compilation_unit`) and give a routine whose frame links to
+        // its unit a frame of its own, marked foreign when the unit is
+        // (`code_is_foreign_unit`), so a module's file-scope `my` stays off
+        // the loading script's same-named lexical
+        // (`t/modules/module-file-scope-lexical.t`).
+        let light_eligible = self.is_positional_light_call_eligible(
                 &cf,
                 &name,
                 Self::positional_light_argc(&args),
@@ -804,7 +828,21 @@ impl Interpreter {
         } else {
             site
         };
-        let result = if light_eligible {
+        // The named light entry, under the guards `dispatch_func_call_inner`
+        // gives it; its name-keyed cache is not populated here.
+        let named_light = !light_eligible
+            && crate::vm::vm_call_eligibility::is_light_call_eligible(&cf, &name)
+            && !crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param(
+                &cf,
+                &args,
+                arg_sources.as_deref(),
+            )
+            && !loan_env!(self, routine_is_test_assertion_by_name(&name, &args))
+            && !self.routine_is_wrapped_mut(&name);
+        let result = if named_light {
+            self.dispatch.discard_pending_call_arg_sources();
+            self.call_compiled_function_light(&cf, &args, fns, &name, def.name, site)
+        } else if light_eligible {
             // No caller `CompiledCode` in scope here (see the `None` passed
             // to `is_positional_light_call_eligible` above) -- eligibility
             // has therefore already refused any `has_rw_positional_param`
