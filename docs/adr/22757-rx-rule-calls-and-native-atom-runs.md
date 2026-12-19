@@ -1,6 +1,7 @@
 # ADR-22757: Cheaper rx rule calls first, then native code for straight-line rx regions
 
-- **Status**: Accepted (tokuhirom, 2026-12-19)
+- **Status**: Accepted (tokuhirom, 2026-12-19); R1 landed and stopped by its stop rule, R2 not
+  started (see §6)
 - Date: 2026-12-19
 - Issue: [#22757](https://github.com/tokuhirom/mutsu/issues/22757), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's Armenian benchmark)
@@ -206,3 +207,29 @@ mixins (13%, #22738).
   stubs are per process, like the bytecode JIT's code.
 - Whether R1's early first-character fail duplicates LTM gating for proto calls; R1 measures it
   and keeps only one.
+
+## 6. Outcome (2026-12-19)
+
+R1 landed as call plans (`src/runtime/regex/rx/rx_call_plan.rs`): each `Call` op of a compiled
+program has a site id; an argument-less call whose callee its memoized candidates decide keeps
+its target and whether the callee needs a binding window (no qq thunk, no captured declaring
+scope), checked against `TOKEN_DEFS_GEN`, a token-capture epoch and the dispatch package.
+`MUTSU_RX_CALL_PLAN=off` restores the old path; debug builds re-resolve every hit and compare.
+The switch is not in the compile-inputs fingerprint: a plan changes no compiled bytecode.
+
+Measured on the Armenian proxy (`fixed.raku`, callgrind, warm):
+
+| | Ir | change |
+|---|---|---|
+| before (after PR 22756) | 2.809G | |
+| rule dynvar table hashed with Fx | 2.792G | -0.6% |
+| call plans | 2.704G | -3.1% |
+
+The plan removes the target map probe (~91 Ir per call) and the window installs (~60 Ir), but
+its own per-thread lookup costs ~71 Ir (borrow, epoch compare, cloning the target's `Arc`s), so a
+call went from ~930 to ~820 Ir. That misses both R1 stop conditions (-5%, 650 Ir per call).
+Per D1's stop rule R1 lands as it is and R2 is not started. What a further step would need is a
+call protocol that does not hand an owned target back per call: the frame push, the
+`rx_call_rule_frame` checks (~43 Ir) and the lookup together are most of what is left, and
+moving them is the frame redesign that R3 would have been.
+

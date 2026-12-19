@@ -616,7 +616,13 @@ impl Interpreter {
                         let name: &crate::runtime::regex_types::NamedAtom = called.as_deref().unwrap_or(declared);
                         let ic = program.atom_ic[atom as usize];
                         // `None`: an argument failed to evaluate, so no match.
-                        match self.rx_call_resolve(name, pkg, levels.top().caps(), chars, pos) {
+                        // A computed name has no fixed callee to plan.
+                        let site = if called.is_none() {
+                            super::rx_call_plan::site_of(program.call_site_base, atom)
+                        } else {
+                            None
+                        };
+                        match self.rx_call_resolve(name, site, pkg, levels.top().caps(), chars, pos) {
                             None => false,
                             Some(ResolvedCall {
                                 verdict,
