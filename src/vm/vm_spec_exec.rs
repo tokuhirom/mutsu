@@ -239,10 +239,14 @@ impl Interpreter {
             SOp::Nil => stack.push(Value::NIL)?,
             SOp::Param(i) => {
                 let arg = run.args.get(usize::from(i))?;
-                if !(arg.is_inert_scalar_store_payload() || arg.plain_instance_class().is_some()) {
-                    return None;
+                if arg.is_inert_scalar_store_payload() || arg.plain_instance_class().is_some() {
+                    stack.push(arg.clone())?;
+                } else {
+                    // Bound as the frame binds it (a list in its
+                    // read-only Scalar).
+                    let v = self.spec_param_bound(run.plan.def.as_ref(), i, arg)?;
+                    stack.push(v)?;
                 }
-                stack.push(arg.clone())?;
             }
             SOp::SelfValue => stack.push(run.receiver.clone())?,
             SOp::Attr(idx) => {
@@ -273,7 +277,9 @@ impl Interpreter {
             }
             SOp::AttrStore(idx) => {
                 let v = stack.peek(0)?;
-                if !v.is_inert_scalar_store_payload() {
+                // A plain object is kept as it is by an untyped attribute;
+                // a typed one refuses it at the store (`accepts`).
+                if !(v.is_inert_scalar_store_payload() || v.is_inert_instance_store_payload()) {
                     return None;
                 }
                 if *effected {
@@ -364,6 +370,9 @@ impl Interpreter {
             SOp::Ret => return Some(Step::Ret(stack.pop()?)),
             SOp::Call { at, arity, method } => {
                 return self.spec_call(run, (at, arity, method), stack, stores, effected);
+            }
+            SOp::New { at, arity } => {
+                return self.spec_new(run, (at, arity), stack, stores, effected);
             }
             SOp::CallValue { at, arity } => {
                 return self.spec_call_value(run, (at, arity), stack, stores, effected);
