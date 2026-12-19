@@ -1137,7 +1137,16 @@ impl Interpreter {
             }
         }
         if let ValueView::Array(existing, kind) = target.view() {
-            if let Some(var) = target_var
+            // No element changed (a pure method such as `@a».WHICH`): the
+            // target already holds exactly these elements, so a writeback
+            // would only swap in an equal copy of the array.
+            let untouched = items.len() == existing.len()
+                && items
+                    .iter()
+                    .zip(existing.iter())
+                    .all(|(new, old)| new.nanbox_bits() == old.nanbox_bits());
+            if untouched {
+            } else if let Some(var) = target_var
                 .as_ref()
                 .filter(|v| v.starts_with('@') || v.starts_with('%'))
             {
