@@ -1040,7 +1040,7 @@ jobs:
           if [ -z "$BASE" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"   # main (hourly) or a release: always measure
           elif git diff --name-only "$BASE"...HEAD \
-              | grep -qE '^(src/|crates/|Cargo\.|benchmarks/footprint/|scripts/footprint\.py$)'; then
+              | grep -qE -e '^(src/|crates/|Cargo\.|benchmarks/footprint/)' -e '^scripts/footprint.py$'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
