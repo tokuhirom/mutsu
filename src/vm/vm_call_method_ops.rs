@@ -441,6 +441,14 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
+        // `.push` and kin on an array or hash the previous expression
+        // produced: see `vm_collection_append_lane`.
+        if let Some(result) =
+            self.try_collection_append_lane(name, arity, modifier_idx, quoted, arg_sources_idx)
+        {
+            self.stack.push(result?);
+            return Ok(());
+        }
         // `.parse` / `.subparse` on a grammar (`vm_grammar_parse_site`).
         if let Some(result) = self.try_grammar_parse_site(
             code,

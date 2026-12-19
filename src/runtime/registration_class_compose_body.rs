@@ -914,10 +914,12 @@ impl Interpreter {
                         op.source_line,
                         &op.qq_thunk_chunks,
                     ),
-                    None => this.run_block_raw_with_body_lexicals(
-                        std::slice::from_ref(&op.raw),
-                        &body_lexicals,
-                    ),
+                    None => this.register_role_body_proto_token(&op.raw).unwrap_or_else(|| {
+                        this.run_block_raw_with_body_lexicals(
+                            std::slice::from_ref(&op.raw),
+                            &body_lexicals,
+                        )
+                    }),
                 };
                 this.leave_role_body_bind_cells(bind_cells);
                 result

@@ -13,10 +13,10 @@
 //! iteration began with. So the bind does not write when it runs: it puts
 //! its value in its own buffer variable and sets its flag. After the
 //! iteration's last op (and after the counter's overflow guard), the commit
-//! first re-checks every flagged entry ([`loop_obj_write_check`]: the
+//! first re-checks every flagged entry ([`loop_obj_write_check`](super::vm_loop_kernel_nqp_commit::loop_obj_write_check): the
 //! registry generations and spec epoch, the receiver's layout, no undeclared
 //! key, the slot's current kind) and bails if any fails; only then does it
-//! write every flagged entry ([`loop_obj_write`]), which cannot fail. The
+//! write every flagged entry ([`loop_obj_write`](super::vm_loop_kernel_nqp_commit::loop_obj_write)), which cannot fail. The
 //! commit is the iteration's last bail point and bails before its first
 //! write, so each write happens once: in the commit or in the rerun.
 //!

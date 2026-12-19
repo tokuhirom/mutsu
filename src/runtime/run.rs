@@ -1402,6 +1402,9 @@ impl Interpreter {
     /// through the frames that call it, as the role's methods do (#19980).
     // Cost: O(n), n = size of the statement.
     pub(crate) fn run_role_body_stmt(&mut self, stmt: &Stmt) -> Result<(), RuntimeError> {
+        if let Some(done) = self.register_role_body_proto_token(stmt) {
+            return done;
+        }
         let (code, compiled_fns) = self.compile_block_raw_in(std::slice::from_ref(stmt), None, true);
         self.run_compiled_block_raw(&code, &compiled_fns)
     }
