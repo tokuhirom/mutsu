@@ -5,7 +5,6 @@ use crate::parser::helpers::{skip_balanced_parens, ws};
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::parser::primary::parse_call_arg_list;
 use crate::parser::primary::var::parse_ident_with_hyphens;
-use crate::symbol::Symbol;
 
 /// Known reduction operators (must be listed to distinguish from array literals).
 const REDUCTION_OPS: &[&str] = &[
@@ -459,12 +458,15 @@ fn parse_reduction_operand(input: &str) -> PResult<'_, Expr> {
     if let Some(r) = r.strip_prefix('|') {
         let (r, _) = ws(r)?;
         let (r, expr) = expression(r)?;
+        // The prefix `|`, which the compiler emits as one `MakeSlip`; a
+        // `slip(...)` call here ran the general function dispatch per
+        // reduction (~15k instructions).
         return Ok((
             r,
-            Expr::Call {
-                name: Symbol::intern("slip"),
-                args: vec![expr],
-                listop: false,
+            Expr::Unary {
+                op: crate::token_kind::TokenKind::Pipe,
+                expr: Box::new(expr),
+                word: false,
             },
         ));
     }
