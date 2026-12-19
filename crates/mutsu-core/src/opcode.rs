@@ -4463,6 +4463,20 @@ pub enum OpCode {
         source: u32,
         name_idx: u32,
     },
+    /// `$target := @source` / `$target := %source` between a plain, untyped
+    /// scalar local and a plain `@`/`%` local of the routine (ADR-9291 K0):
+    /// the fused form of `MarkScalarBindContext; MarkRebindContext;
+    /// GetLocal(source); Decont; ContainerizePair; WrapVarRef { name_idx,
+    /// slot: source }; SetLocal(target)` (no `Decont` for a `%` source:
+    /// `decont` says which). When an earlier run of the same bind already
+    /// left every home of both names as that store would, the op does
+    /// nothing; otherwise it runs those ops. Stack: `[] -> []`.
+    BindLocalAggregate {
+        target: u32,
+        source: u32,
+        name_idx: u32,
+        decont: bool,
+    },
     /// The store of `$t := <value>` (ADR-9291 D3, stage K0): the value is on
     /// the stack, the bind marks are set, and `target` is a plain, untyped
     /// scalar local. Binds the value in a readonly binding cell straight into
@@ -9866,7 +9880,8 @@ impl CompiledCode {
             // A fused `:=` (ADR-9291 D3) writes its target and reads its source.
             let pair = match op {
                 OpCode::StrCmpLocals { left, right, .. } => Some([*left, *right]),
-                OpCode::BindLocalScalar { target, source, .. } => Some([*target, *source]),
+                OpCode::BindLocalScalar { target, source, .. }
+                | OpCode::BindLocalAggregate { target, source, .. } => Some([*target, *source]),
                 OpCode::BindLocalValue { target, .. } => Some([*target, *target]),
                 _ => None,
             };
@@ -13690,6 +13705,7 @@ impl CompiledCode {
                 // A fused `:=` (ADR-9291 D3) stores its target like the
                 // `SetLocal` it replaces.
                 | OpCode::BindLocalScalar { target: slot, .. }
+                | OpCode::BindLocalAggregate { target: slot, .. }
                 | OpCode::BindLocalValue { target: slot, .. } => Some(*slot),
                 OpCode::SetLocalDecl { slot, .. } => Some(*slot),
                 _ => None,
@@ -13715,6 +13731,7 @@ impl CompiledCode {
                 OpCode::MarkVarDeclContext => pending_decl = true,
                 OpCode::SetLocal(slot)
                 | OpCode::BindLocalScalar { target: slot, .. }
+                | OpCode::BindLocalAggregate { target: slot, .. }
                 | OpCode::BindLocalValue { target: slot, .. } => {
                     if !pending_decl && let Some(name) = self.locals.get(*slot as usize) {
                         // Reassignment of an own local (declaration consumes the

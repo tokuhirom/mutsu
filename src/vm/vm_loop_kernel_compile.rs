@@ -79,6 +79,9 @@ pub(super) struct LoopCtx {
     /// The inlined calls the kernel was compiled with, whose `Str`
     /// constants a `~` reads (ADR-22513 D3).
     pub(super) objs: *const crate::opcode::kernel_slot::ObjPrograms,
+    /// One bit per `$t := @a` bind of the region that already ran in this
+    /// run (`vm_loop_kernel_bind`).
+    pub(super) binds_done: u64,
 }
 
 const CTX_POLL: i32 = 0;

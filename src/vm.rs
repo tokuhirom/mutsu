@@ -236,6 +236,7 @@ pub(crate) use vm_attr_type_constraint::AttrTypeConstraintCache;
 mod vm_accessor_lane;
 mod vm_accessor_read_plan;
 mod vm_accessor_write_lane;
+mod vm_bind_local_aggregate;
 mod vm_bind_local_scalar;
 mod vm_bind_local_value;
 mod vm_bless_lane;
@@ -487,6 +488,8 @@ mod vm_loop_cstyle_repeat;
 mod vm_loop_exit_guard;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_bind;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_call;
 #[cfg(feature = "jit")]

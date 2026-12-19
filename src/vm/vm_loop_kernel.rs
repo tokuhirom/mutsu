@@ -433,6 +433,7 @@ impl Interpreter {
             obj_guard,
             strv,
             objs: &info.objs,
+            binds_done: 0,
         };
         LOOP_KERNEL_ENTRIES.fetch_add(1, Relaxed);
         // SAFETY: `info.entry` is a finalized loop kernel compiled for this

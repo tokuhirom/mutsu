@@ -513,7 +513,10 @@ impl Walk<'_> {
                 OpCode::MarkArrayShareSource(_) => {
                     stack.last()?.slot_kind()?;
                 }
-                OpCode::MarkConstantContext | OpCode::SetTermMark { .. } => {}
+                // `$t := @a` (ADR-9291 D7): runs once per run, no stack effect.
+                OpCode::MarkConstantContext
+                | OpCode::SetTermMark { .. }
+                | OpCode::BindLocalAggregate { .. } => {}
                 OpCode::SetLocal(s) => {
                     let v = stack.pop()?.slot_kind()?;
                     if self.loop_vars.contains(s) || self.t.slot_kind.get(s) != Some(&v) {

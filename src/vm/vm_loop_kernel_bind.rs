@@ -1,0 +1,152 @@
+//! `$t := @a` / `$t := %h` inside a loop kernel (ADR-9291 D7, the bind part).
+//!
+//! `BindLocalAggregate` gives both names one shared cell around the
+//! aggregate (`vm_bind_local_aggregate`). Once a run of it has done that,
+//! running it again changes nothing while nothing else touches either name:
+//! the op itself only checks that (`aggregate_bind_settled`). A region that
+//! uses neither slot anywhere else and makes no call (a callee could rebind
+//! a captured name) changes none of what the bind wrote. So the kernel runs
+//! each such bind once per run, through [`loop_bind_aggregate`] at its
+//! place in the first iteration that reaches it, and skips it afterwards.
+//!
+//! A bail after that first run reruns its iteration on the generic path,
+//! which runs the bind again; a second run of a bind is a no-op, so the rerun
+//! sees what one run would have left. The flags live in
+//! `LoopCtx::binds_done`, one bit per bind site, cleared by every entry.
+
+use super::vm_kernel_elem::{KERNEL_ELEM_DECLINE, KERNEL_ELEM_OK};
+use super::vm_loop_kernel_compile::LoopCtx;
+use super::*;
+
+/// The most bind sites one kernel takes: the bits of `LoopCtx::binds_done`.
+pub(super) const MAX_BIND_SITES: usize = 64;
+
+/// The target and source slots of the bind at `op`, if it is one.
+// Cost: O(1).
+pub(super) fn bind_site(op: &OpCode) -> Option<(u32, u32)> {
+    match op {
+        OpCode::BindLocalAggregate { target, source, .. } => Some((*target, *source)),
+        _ => None,
+    }
+}
+
+/// Whether the binds of a region can run once per kernel run: no call in
+/// the region, no other use of a bind's slots (`used`: every slot the
+/// region's other ops name), and each bind's [`bind_index`] below
+/// [`MAX_BIND_SITES`].
+// Cost: O(b * (u + i)), b = binds, u = slots the region uses, i = ops
+// before the last bind.
+pub(super) fn binds_admitted(
+    code: &CompiledCode,
+    binds: &[(usize, u32, u32)],
+    calls: bool,
+    used: &[u32],
+) -> bool {
+    // Two binds of one target (`$t := @a` in one branch, `$t := @b` in the
+    // other) each change what the other wrote: neither is settled.
+    let one_target = |t: u32| binds.iter().filter(|b| b.1 == t).count() == 1;
+    binds.is_empty()
+        || (!calls
+            && binds.iter().all(|&(ip, t, s)| {
+                !used.contains(&t)
+                    && !used.contains(&s)
+                    && one_target(t)
+                    && (bind_index(code, ip) as usize) < MAX_BIND_SITES
+            }))
+}
+
+/// The bit of the bind at `ip` in `LoopCtx::binds_done`: the binds of the
+/// code before it. Distinct for distinct binds of one code.
+// Cost: O(i), i = ops before `ip` (compile time).
+pub(super) fn bind_index(code: &CompiledCode, ip: usize) -> u32 {
+    code.ops
+        .iter()
+        .take(ip)
+        .filter(|op| bind_site(op).is_some())
+        .count() as u32
+}
+
+/// Run the bind at bind index `b` once: the `BindLocalAggregate { target:
+/// slot, source: a, name_idx, decont }` of the kernel's code, whose
+/// `name_idx << 1 | decont` is `*out`'s input word. Declines (the kernel bails) when the bind raised.
+///
+/// # Safety
+/// `interp` is the live interpreter and `ctx` the loop context the kernel
+/// entry passed in, with `ctx.code` the region's code; `out` is readable.
+// Cost: the bind's (`exec_bind_local_aggregate_op`).
+pub(super) unsafe extern "C" fn loop_bind_aggregate(
+    interp: *mut Interpreter,
+    ctx: *mut LoopCtx,
+    slot: u32,
+    a: i64,
+    b: i64,
+    out: *mut u64,
+) -> u32 {
+    // SAFETY: see the function's safety contract; the kernel holds no other
+    // reference into the interpreter or its code while a helper runs.
+    let (interp, code, word) = unsafe { (&mut *interp, &*(*ctx).code, *out) };
+    let done = interp.exec_bind_local_aggregate_op(
+        code,
+        slot,
+        a as u32,
+        ((word >> 1) as u32, word & 1 == 1),
+    );
+    if done.is_err() {
+        return KERNEL_ELEM_DECLINE;
+    }
+    // SAFETY: as above.
+    unsafe { (*ctx).binds_done |= 1u64 << (b as u64 & 63) };
+    KERNEL_ELEM_OK
+}
+
+impl super::vm_loop_kernel_emit::Em<'_, '_> {
+    /// The bind at `ip`: a call of [`loop_bind_aggregate`] unless its bit in
+    /// `LoopCtx::binds_done` is set; a decline bails.
+    // Cost: O(1) instructions; per iteration a load and a test once bound.
+    pub(super) fn bind_aggregate_emit(
+        &mut self,
+        ip: usize,
+        target: u32,
+        source: u32,
+        (name_idx, decont): (u32, bool),
+    ) -> Option<()> {
+        let k = bind_index(self.code, ip);
+        let mf = MemFlagsData::trusted();
+        let off = std::mem::offset_of!(LoopCtx, binds_done) as i32;
+        let done = self.b.ins().load(types::I64, mf, self.ctxp, off);
+        let bit = self.b.ins().band_imm_u(done, 1i64 << k);
+        let run = self.b.create_block();
+        let next = self.b.create_block();
+        self.b.ins().brif(bit, next, &[], run, &[]);
+        self.b.switch_to_block(run);
+        let word =
+            self.b
+                .create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
+        let n = self
+            .b
+            .ins()
+            .iconst(types::I64, i64::from(name_idx) << 1 | i64::from(decont));
+        self.b.ins().stack_store(self.ptr, n, word, 0);
+        let out = self.b.ins().stack_addr(self.ptr, word, 0);
+        let (interp, _) = self.elem_ptrs();
+        let slot_v = self.b.ins().iconst(types::I32, i64::from(target));
+        let a = self.b.ins().iconst(types::I64, i64::from(source));
+        let b = self.b.ins().iconst(types::I64, i64::from(k));
+        let fp = self
+            .b
+            .ins()
+            .iconst(self.ptr, loop_bind_aggregate as *const () as i64);
+        let call = self.b.ins().call_indirect(
+            self.elem.read2,
+            fp,
+            &[interp, self.ctxp, slot_v, a, b, out],
+        );
+        let status = self.b.inst_results(call)[0];
+        self.guard_status(status);
+        self.b.ins().jump(next, &[]);
+        self.b.switch_to_block(next);
+        Some(())
+    }
+}
+
+use cranelift_codegen::ir::{InstBuilder, MemFlagsData, StackSlotData, StackSlotKind, types};
