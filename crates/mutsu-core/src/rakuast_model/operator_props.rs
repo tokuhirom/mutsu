@@ -247,7 +247,9 @@ fn props(node: &RakuAstNode) -> Option<Props> {
         | RakuAstClass::PostcircumfixHashIndex
         | RakuAstClass::PostcircumfixLiteralHashIndex => Props::builtin("postcircumfix", "[ ]"),
         RakuAstClass::DottyInfixCall => Props::from_entries(syntax_infix(".").unwrap_or(&[])),
-        RakuAstClass::MetaInfixNegate | RakuAstClass::MetaInfixHyper => {
+        RakuAstClass::MetaInfixNegate
+        | RakuAstClass::MetaInfixSequence
+        | RakuAstClass::MetaInfixHyper => {
             inner_infix(node).map_or_else(|| infix_props(node), |i| props(&i).unwrap_or_default())
         }
         // `=` itself: item assignment with `:item`, list assignment otherwise.

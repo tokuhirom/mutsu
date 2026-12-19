@@ -4023,6 +4023,7 @@ pub mod stable_hash;
 pub mod stub;
 pub mod subscript_adverb;
 pub mod temporize;
+pub mod type_arg_decl;
 pub mod var_does;
 pub mod var_marks;
 pub mod var_will;

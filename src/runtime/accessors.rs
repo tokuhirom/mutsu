@@ -657,9 +657,9 @@ impl Interpreter {
             // runs once the caller's env is back, where a `my class Node`
             // must not re-alias the routine's `--> Node` (#22631).
             Some(None) => {
-                self.types.core_pin_depth += 1;
+                self.types.return_scope_pin_depth += 1;
                 let matched = self.type_matches_value_checked(spec, &checked);
-                self.types.core_pin_depth -= 1;
+                self.types.return_scope_pin_depth -= 1;
                 matched?
             }
             None => self.type_matches_value_checked(spec, &checked)?,

@@ -219,6 +219,7 @@ mod postfix_grouping;
 mod prefix_call;
 mod prefix_operand_origins;
 mod proto;
+mod sequence_meta;
 pub use proto::{routine_multiness, routine_param_defs};
 mod quoted_method_origins;
 mod quoted_string;
@@ -284,6 +285,7 @@ mod term_name;
 mod thunk;
 mod topic_subscript;
 mod trait_order;
+mod type_arg_decl;
 mod type_args;
 mod type_build;
 pub mod type_call;
@@ -532,6 +534,7 @@ pub enum RakuAstClass {
     Assignment,
     MetaInfixAssign,
     MetaInfixNegate,
+    MetaInfixSequence,
     BracketedInfix,
     RegexSequentialConjunction,
     RegexConjunction,
@@ -942,6 +945,7 @@ impl RakuAstClass {
             Assignment => "RakuAST::Assignment",
             MetaInfixAssign => "RakuAST::MetaInfix::Assign",
             MetaInfixNegate => "RakuAST::MetaInfix::Negate",
+            MetaInfixSequence => "RakuAST::MetaInfix::Sequence",
             BracketedInfix => "RakuAST::BracketedInfix",
             RegexSequentialConjunction => "RakuAST::Regex::SequentialConjunction",
             RegexConjunction => "RakuAST::Regex::Conjunction",
@@ -1508,6 +1512,7 @@ const RAKUAST_CLASSES: &[RakuAstClass] = &[
     RakuAstClass::Assignment,
     RakuAstClass::MetaInfixAssign,
     RakuAstClass::MetaInfixNegate,
+    RakuAstClass::MetaInfixSequence,
     RakuAstClass::BracketedInfix,
     RakuAstClass::RegexSequentialConjunction,
     RakuAstClass::RegexConjunction,
@@ -2180,6 +2185,18 @@ pub fn compile_time_compunit(
     let mut node = RakuAstNode::clone(node);
     resolve::annotate(&mut node, imported, imported_type);
     Ok(Item::rakuast(Box::new(node)))
+}
+
+/// The tree `tree` with its lookups resolved against its own declarations
+/// (nothing imported), for [`crate::api::parse`].
+// Cost: O(n * d), n = nodes of the tree, d = scope depth.
+pub(crate) fn resolve_unit_tree(tree: Item) -> Item {
+    let ItemView::RakuAst(node) = tree.view() else {
+        return tree;
+    };
+    let mut node = RakuAstNode::clone(node);
+    resolve::annotate(&mut node, &|_| false, &|_| false);
+    Item::rakuast(Box::new(node))
 }
 
 /// Resolve the `<name>` assertions of a tree `Str.AST` built to the regex
@@ -4447,6 +4464,7 @@ fn constructor_is_supported(class: RakuAstClass) -> bool {
             | RakuAstClass::Postfix
             | RakuAstClass::MetaInfixAssign
             | RakuAstClass::MetaInfixNegate
+            | RakuAstClass::MetaInfixSequence
             | RakuAstClass::BracketedInfix
             | RakuAstClass::RegexSequentialConjunction
             | RakuAstClass::RegexConjunction

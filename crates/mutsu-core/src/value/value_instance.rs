@@ -744,6 +744,46 @@ impl InstanceAttrs {
         }
     }
 
+    /// [`Self::store_slot_checked`] for several slots of one instance as one
+    /// step: every `(slot, value)` is checked first under the write lock, and
+    /// only when all pass are they all stored. On any refusal nothing is
+    /// written and the values are handed back (a phase-step kernel's commit,
+    /// ADR-22710 D3). The storage keys, in order, on success.
+    // Cost: O(k), k = slots.
+    pub fn store_slots_checked(
+        &self,
+        layout_id: u32,
+        items: Vec<(usize, Value)>,
+        allow_typed: bool,
+    ) -> Result<Vec<Symbol>, Vec<(usize, Value)>> {
+        let mut guard = write_attrs(self.cell());
+        let Some(layout) = guard.layout().filter(|l| l.id() == layout_id).cloned() else {
+            return Err(items);
+        };
+        if guard.has_undeclared() {
+            return Err(items);
+        }
+        let ok = items.iter().all(|(slot, value)| {
+            let kind = layout.store_kind(*slot);
+            !(kind.is_typed() && !allow_typed)
+                && kind.accepts(value)
+                && guard
+                    .slot_mut(*slot)
+                    .is_some_and(|held| held.is_plain_scalar_store_slot())
+        });
+        if !ok {
+            return Err(items);
+        }
+        let mut keys = Vec::with_capacity(items.len());
+        for (slot, value) in items {
+            keys.push(layout.key_at(slot));
+            if let Some(held) = guard.slot_mut(slot) {
+                *held = value;
+            }
+        }
+        Ok(keys)
+    }
+
     /// Store `value` at `key`, writing *through* a promoted `ContainerRef` cell
     /// when the slot holds one instead of replacing it.
     ///

@@ -104,6 +104,31 @@ pub(super) fn my_decl_inner(input: &str, apply_modifier: bool) -> PResult<'_, St
 }
 
 fn my_decl_unnoted(input: &str, apply_modifier: bool) -> PResult<'_, Stmt> {
+    let mut hoisted = Vec::new();
+    let (rest, stmt) = my_decl_hoisting(input, apply_modifier, &mut hoisted)?;
+    if hoisted.is_empty() {
+        return Ok((rest, stmt));
+    }
+    // `my Positional[my class X1 { }] $t`: the packages declared in the type's
+    // arguments are declared ahead of the variable.
+    Ok((
+        rest,
+        crate::parser::stmt::control::parsed_block::finish_total(
+            crate::ast::parsed::ParsedStmt::TypeArgDecl {
+                decls: hoisted,
+                decl: Box::new(stmt),
+            },
+        ),
+    ))
+}
+
+/// [`my_decl_unnoted`], collecting the package declarations written as type
+/// arguments of the declaration's type into `hoisted`.
+fn my_decl_hoisting<'a>(
+    input: &'a str,
+    apply_modifier: bool,
+    hoisted: &mut Vec<(usize, Stmt)>,
+) -> PResult<'a, Stmt> {
     let is_state = keyword("state", input).is_some();
     let is_our = keyword("our", input).is_some();
     let rest = keyword("my", input)
@@ -207,11 +232,18 @@ fn my_decl_unnoted(input: &str, apply_modifier: bool) -> PResult<'_, Stmt> {
     };
 
     // Optional type constraint: my Int $x or my Str(Match) $x (coercion type)
+    let type_source = rest;
     let (mut rest, mut type_constraint) = if type_constraint.is_some() {
         (rest, type_constraint)
     } else {
         parse_optional_type_constraint(rest)?
     };
+    if let Some(tc) = &type_constraint
+        && let Some((decls, spelled)) = super::type_arg_decl::hoist(type_source, tc)?
+    {
+        *hoisted = decls;
+        type_constraint = Some(spelled);
+    }
 
     if let Some(tc) = type_constraint.take() {
         let (r, tc) =

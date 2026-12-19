@@ -243,7 +243,10 @@ impl Interpreter {
     ) -> Option<String> {
         // A `CORE::`-pinned spelling already names the outer type, and inside
         // the pinned check a registered name must not be re-aliased.
-        if constraint.starts_with("CORE::") || self.types.core_pin_depth > 0 {
+        if constraint.starts_with("CORE::")
+            || self.types.core_pin_depth > 0
+            || self.types.return_scope_pin_depth > 0
+        {
             return None;
         }
         if let Some(inner) = constraint

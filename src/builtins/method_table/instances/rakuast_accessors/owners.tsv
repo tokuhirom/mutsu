@@ -183,6 +183,7 @@ RakuAST::MetaInfix::Hyper	dwim-right	RakuAST::MetaInfix::Hyper
 RakuAST::MetaInfix::Hyper	infix	RakuAST::MetaInfix::Hyper
 RakuAST::MetaInfix::Negate	infix	RakuAST::MetaInfix::Negate
 RakuAST::MetaInfix::Reverse	infix	RakuAST::MetaInfix::Reverse
+RakuAST::MetaInfix::Sequence	infix	RakuAST::MetaInfix::Sequence
 RakuAST::MetaInfix::Zip	infix	RakuAST::MetaInfix::CrossZip
 RakuAST::MetaPostfix::Hyper	postfix	RakuAST::MetaPostfix::Hyper
 RakuAST::MetaPrefix::Hyper	prefix	RakuAST::MetaPrefix::Hyper

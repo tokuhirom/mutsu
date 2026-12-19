@@ -49,6 +49,13 @@ impl<'ast> Visit<'ast> for PureScan {
                 | Expr::Grouped(_)
                 | Expr::Call { .. }
         );
+        // `require Foo` declares a stub package on entry to the unit
+        // (`compiler::require_stubs`): not a pure expression.
+        if let Expr::Call { name, .. } = expr
+            && name.resolve() == "require"
+        {
+            self.0 = false;
+        }
         if self.0 {
             walk_expr(self, expr);
         }

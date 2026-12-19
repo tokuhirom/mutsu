@@ -8,6 +8,7 @@
 
 pub(super) use super::angle_subscript::{angle_key_text, angle_subscript_node};
 pub use super::bareword::simple_type_node;
+pub(super) use super::infix_spelling::plain_infix;
 use super::method_assign_decl::call_method;
 use super::nested_methods::unhoist;
 use super::origin;
@@ -1386,15 +1387,6 @@ fn index_bind_rhs(value: &Expr) -> Option<&Expr> {
     match value {
         Expr::IndexBindValue(rhs) => Some(rhs),
         _ => None,
-    }
-}
-
-/// A plain `Infix.new("<op>")` node from a literal operator string.
-pub(super) fn plain_infix(op: &str) -> RakuAstNode {
-    RakuAstNode {
-        origin: Default::default(),
-        class: RakuAstClass::Infix,
-        fields: vec![leaf_field(None, Item::str(op.to_string()))],
     }
 }
 
@@ -3368,6 +3360,10 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                     node_field(Some("value"), view_expr(names, right)?),
                 ],
             })
+        }
+        // `a S+ b`: the operator under rakudo's `S` metaoperator.
+        Expr::Binary { .. } if let Some(v) = super::sequence_meta::view_sequential(names, expr) => {
+            v
         }
         // List-associative infixes (`andthen`/`orelse`/`notandthen`) render as a
         // single flat `ApplyListInfix` in raku; mutsu nests them left-associatively,

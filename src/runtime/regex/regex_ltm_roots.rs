@@ -120,7 +120,7 @@ impl Interpreter {
         pos: usize,
         mut each: impl FnMut(usize, LtmMeasure),
     ) {
-        let mut run = nfa.run(self, chars, pos, &[]);
+        let mut run = nfa.run(self, chars, pos, &[], nfa.root_pkg);
         // Each root's `_LL` literals, together.
         run.origin_ll.sort_unstable();
         let mut cursor = 0;
@@ -155,10 +155,10 @@ impl Interpreter {
             }
             // A token changed somewhere since: the NFA still stands when
             // every answer its build read is the same (#22704).
-            if self.nfa_deps_hold(&deps) {
+            if self.nfa_deps_hold(&deps, nfa.root_pkg, nfa.root_pkg) {
                 #[cfg(debug_assertions)]
                 {
-                    let fresh = NfaBuilder::new(self, 0).build_proto(candidates);
+                    let fresh = NfaBuilder::new(self, 0).build_proto(candidates, proto_root_pkg(candidates));
                     debug_assert!(
                         nfa.same_shape(&fresh),
                         "#22704: a proto NFA kept across a token change differs from a rebuild"
@@ -168,8 +168,9 @@ impl Interpreter {
                 return nfa;
             }
         }
-        let (nfa, deps) = super::regex_ltm_nfa_deps::recording(|| {
-            NfaBuilder::new(self, 0).build_proto(candidates)
+        let root = proto_root_pkg(candidates);
+        let (nfa, deps) = super::regex_ltm_nfa_deps::recording(root, || {
+            NfaBuilder::new(self, 0).build_proto(candidates, proto_root_pkg(candidates))
         });
         let nfa = Arc::new(nfa);
         // The build may have resolved candidates afresh, moving nothing; the
@@ -180,4 +181,14 @@ impl Interpreter {
         }
         nfa
     }
+}
+
+/// The package a proto's NFA is built for: its first candidate's. A proto
+/// NFA is kept with its candidate list and runs only for it, so any one
+/// package of the list will do (ADR-22704 D1).
+// Cost: O(1).
+fn proto_root_pkg(candidates: &TokenCandidates) -> Symbol {
+    candidates
+        .first()
+        .map_or_else(|| crate::sym!(""), |(_, sub_pkg, _, _)| *sub_pkg)
 }
