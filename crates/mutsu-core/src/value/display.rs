@@ -869,6 +869,20 @@ impl Value {
             ValueView::Instance { id, .. } if id == crate::value::ITERATION_END_ID => {
                 "IterationEnd".to_string()
             }
+            // A plain `ObjAt` / `ValueObjAt` (every `.WHICH`, joined into hash
+            // keys and identity strings): checked by class symbol ahead of the
+            // attribute probes and the exception-name test below, none of
+            // which can claim it. Subclasses take the later arm.
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if class_name == crate::sym!("ObjAt") || class_name == crate::sym!("ValueObjAt") => {
+                attributes
+                    .as_map()
+                    .objat_which()
+                    .unwrap_or_else(|| format!("{}()", class_name))
+            }
             // ADR-0064: a `.VAR` reflection object is a CONTAINER, and a
             // container stringifies as the value it holds -- Raku's `is
             // [1,2,3][1].VAR, 2` passes because binding the container to a
