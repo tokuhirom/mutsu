@@ -755,7 +755,14 @@ impl Interpreter {
                 let source_name = source_name.resolve();
                 let inner = inner.clone();
                 let slot_hint = val.varref_slot();
-                positional.push(self.capture_var_cell(code, &source_name, inner, slot_hint));
+                // An uninitialized scalar is a container too: `\($t)` sees a
+                // later `$t = 5` (#22808).
+                positional.push(self.capture_var_cell_boxing_type_objects(
+                    code,
+                    &source_name,
+                    inner,
+                    slot_hint,
+                ));
                 continue;
             }
             match val.view() {
@@ -772,7 +779,12 @@ impl Interpreter {
                         let source_name = source_name.resolve();
                         let inner = inner.clone();
                         let slot_hint = v.varref_slot();
-                        let cell = self.capture_var_cell(code, &source_name, inner, slot_hint);
+                        let cell = self.capture_var_cell_boxing_type_objects(
+                            code,
+                            &source_name,
+                            inner,
+                            slot_hint,
+                        );
                         named.insert(k.clone(), cell);
                     } else {
                         named.insert(k.clone(), v.clone());

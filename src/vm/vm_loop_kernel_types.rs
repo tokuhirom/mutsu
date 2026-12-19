@@ -108,6 +108,7 @@ pub(super) fn carried_code(k: SlotKind) -> u8 {
         // Clear of the element codes and the list markers too.
         SlotKind::Obj => u8::MAX - 3,
         SlotKind::Str => u8::MAX - 4,
+        SlotKind::Val => u8::MAX - 5,
         _ => k as u8,
     }
 }
@@ -369,6 +370,10 @@ fn live_stores_end(code: &CompiledCode, shape: &LoopShape, elems: &[ElemSlot]) -
     })
 }
 
+/// What `carried_slots` finds: the carried slots, the element locals, the
+/// object sites and the value slots (ADR-9291 D9).
+pub(super) type CarriedRegion = (Vec<u32>, Vec<ElemSlot>, Vec<u32>, Vec<u32>);
+
 /// The slots a region reads or writes that it does not declare and that are
 /// not its loop variable: the frame state the kernel carries in and out.
 /// `None` when the region contains an op no loop kernel admits, so the loop
@@ -376,10 +381,7 @@ fn live_stores_end(code: &CompiledCode, shape: &LoopShape, elems: &[ElemSlot]) -
 /// reads or stores (`kernel_elem_slot_ok`); a local both read and stored
 /// declines, so a replayed iteration never reads its own earlier store.
 // Cost: O(n), n = ops in the region.
-pub(super) fn carried_slots(
-    code: &CompiledCode,
-    shape: &LoopShape,
-) -> Option<(Vec<u32>, Vec<ElemSlot>, Vec<u32>)> {
+pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<CarriedRegion> {
     let mut elems: Vec<ElemSlot> = Vec::new();
     let mut elem = |slot: u32, name_idx: u32, store: bool, hash: bool| -> Option<()> {
         match elems.iter_mut().find(|e| e.slot == slot) {
@@ -434,6 +436,9 @@ pub(super) fn carried_slots(
     // `$t := @a` binds (ADR-9291 D7) and whether the region calls anything.
     let mut binds: Vec<(usize, u32, u32)> = Vec::new();
     let mut calls = false;
+    // The targets of the stores of object-valued nqp results (ADR-9291 D9),
+    // one entry per store.
+    let mut val_stores: Vec<u32> = Vec::new();
     for (start, end, _) in shape.segments() {
         let ops = code.ops.get(start..end)?;
         let mut k = 0;
@@ -454,6 +459,23 @@ pub(super) fn carried_slots(
             // A constant-key `nqp::bindkey` / `existskey` / `atkey` (ADR-9291
             // K4): resolved at entry against the carried hash; its receiver
             // `GetLocal` is an ordinary read here.
+            // The kill switch of ADR-9291 D7-D9: a region with one of their
+            // ops declines.
+            if !super::vm_loop_kernel_val::nqp_obj_enabled()
+                && (super::vm_loop_kernel_val::val_site(code, i).is_some()
+                    || super::vm_loop_kernel_nqp_hash::nqp_hash_op(code, i).is_some()
+                    || super::vm_loop_kernel_nqp_write::nqp_bind_site_conv(code, i).is_some()
+                    || super::vm_loop_kernel_bind::bind_site(code, i).is_some())
+            {
+                return None;
+            }
+            // `nqp::hash()` stored straight into a scalar (ADR-9291 D9).
+            if matches!(
+                super::vm_loop_kernel_val::val_site(code, i),
+                Some((super::vm_loop_kernel_val::ValProducer::Hash, _))
+            ) {
+                continue;
+            }
             if super::vm_loop_kernel_nqp_hash::nqp_hash_op(code, i).is_some() {
                 obj_sites.push(i as u32);
                 continue;
@@ -629,6 +651,9 @@ pub(super) fn carried_slots(
                     kind: 0..=5,
                 } => used.extend([*left, *right]),
                 OpCode::SetLocal(s) => {
+                    if super::vm_loop_kernel_val::is_val_store(code, i) {
+                        val_stores.push(*s);
+                    }
                     used.push(*s);
                     written.push(*s);
                 }
@@ -739,6 +764,7 @@ pub(super) fn carried_slots(
         Some(LoopVar::Slot(s)) => Some(s),
         _ => None,
     };
+    let vals = super::vm_loop_kernel_val::val_slots(&val_stores, &used, calls);
     let mut out: Vec<u32> = used
         .into_iter()
         .filter(|s| {
@@ -770,5 +796,5 @@ pub(super) fn carried_slots(
     if !out.iter().filter(|s| written.contains(s)).all(writable) || !declared.iter().all(untyped) {
         return None;
     }
-    Some((out, elems, obj_sites))
+    Some((out, elems, obj_sites, vals))
 }

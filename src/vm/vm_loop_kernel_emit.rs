@@ -300,6 +300,10 @@ impl Em<'_, '_> {
                 i += 1;
                 continue;
             }
+            if let Some(next) = self.val_emit(i, &mut stack)? {
+                i = next;
+                continue;
+            }
             if let Some(next) = self.call_emit(i, &mut stack)? {
                 i = next;
                 continue;

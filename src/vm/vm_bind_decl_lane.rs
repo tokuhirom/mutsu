@@ -316,8 +316,14 @@ impl Interpreter {
         }
         let desc = code.simple_scalar_local_desc(idx)?;
         code.simple_scalar_local_desc(src)?;
-        if code.declared_constraint(idx) != crate::binding_desc::DeclaredConstraint::Untyped
-            || code.declared_constraint(src) != crate::binding_desc::DeclaredConstraint::Untyped
+        // A native source (`my int $i`) keeps its type on the shared cell
+        // (`commit_scalar_alias_bind` seeds it), as the general store does.
+        use crate::binding_desc::DeclaredConstraint as Dc;
+        if code.declared_constraint(idx) != Dc::Untyped
+            || !matches!(
+                code.declared_constraint(src),
+                Dc::Untyped | Dc::NativeInt | Dc::NativeNum | Dc::NativeStr
+            )
             || self.env_free_bind_decl_slot(code, name, idx).is_none()
             || self.env_free_bind_decl_slot(code, src_name, src).is_none()
             || !self.set_local_plain_cell_metadata_lanes_clear(code, idx, desc)
@@ -377,10 +383,14 @@ impl Interpreter {
         // (a clone would cost a reference count and its release).
         if !reuse_cell {
             let fresh = self.locals[src].clone().into_container_ref();
-            if let ValueView::ContainerRef(arc) = fresh.view() {
-                self.register_container_cell_default_for_name(&arc, src_name);
+            if code.declared_constraint(src) == crate::binding_desc::DeclaredConstraint::Untyped {
+                if let ValueView::ContainerRef(arc) = fresh.view() {
+                    self.register_container_cell_default_for_name(&arc, src_name);
+                }
+                self.mark_fresh_cell_declared_untyped(&fresh, src_name);
+            } else {
+                self.register_held_slot_cell_constraint(code, src, &fresh, src_name);
             }
-            self.mark_fresh_cell_declared_untyped(&fresh, src_name);
             self.locals[src] = fresh;
         }
         let container = &self.locals[src];

@@ -45,11 +45,21 @@ impl Interpreter {
         let Some(desc) = cell_scalar_store_desc(code, idx) else {
             return Ok(false);
         };
-        if !self.mark_ctx.store_flags_clear()
-            || crate::vm::vm_var_assign_set_local::slot_type_constraint_possible(code, idx)
-        {
+        if !self.mark_ctx.store_flags_clear() {
             return Ok(false);
         }
+        // A native slot (`my int $i`) a `:=` alias boxed keeps its type on
+        // the cell (#22399), whose own constraint check below answers it.
+        // Any other possible constraint may be the name's alone.
+        let native = match code.declared_constraint(idx) {
+            _ if !crate::vm::vm_var_assign_set_local::slot_type_constraint_possible(code, idx) => {
+                None
+            }
+            crate::binding_desc::DeclaredConstraint::NativeInt => Some(["int", "int64"]),
+            crate::binding_desc::DeclaredConstraint::NativeNum => Some(["num", "num64"]),
+            crate::binding_desc::DeclaredConstraint::NativeStr => Some(["str", "str"]),
+            _ => return Ok(false),
+        };
         if !self
             .stack
             .last()
@@ -66,6 +76,13 @@ impl Interpreter {
         let ValueView::ContainerRef(arc) = slot.view() else {
             return Ok(false);
         };
+        if let Some(names) = native
+            && !crate::value::lookup_cell_constraint_unless_trivial(&arc).is_some_and(|c| {
+                names.contains(&c.ty.as_str()) && c.where_check.is_none() && c.hook.is_none()
+            })
+        {
+            return Ok(false);
+        }
         // A tag probe of the content in place, under the locks `load` takes,
         // without `load`'s clone and release.
         let plain_content = match arc.published_value() {
@@ -114,6 +131,54 @@ impl Interpreter {
         }
         self.flush_local_to_env(code, idx);
         Ok(true)
+    }
+
+    /// The cell arm of [`Self::native_int_add_in_place`]: a proven `my int`
+    /// slot that holds its variable's own cell, because a `:=` alias shares
+    /// it (#22399). The cell's `int` constraint passes any `Int` in range
+    /// unchanged, so the new value is written through the cell as the
+    /// general store's "write through ContainerRef" branch would. `None`,
+    /// with nothing changed, for anything else: an itemized or binding
+    /// holder, a readonly or frozen cell, any other constraint (a `where`,
+    /// a descriptor hook, a narrow width that wraps), a content that is not
+    /// an `Int`, an `i64` overflow.
+    // Cost: O(1).
+    pub(super) fn native_int_cell_add(
+        &mut self,
+        code: &CompiledCode,
+        slot: usize,
+        delta: i64,
+    ) -> Option<(i64, i64)> {
+        let holder = self.locals.get(slot)?;
+        if holder.container_ref_is_itemized() || Self::binding_cell_of(holder).is_some() {
+            return None;
+        }
+        let ValueView::ContainerRef(arc) = holder.view() else {
+            return None;
+        };
+        if arc.readonly_kind().is_some() || crate::value::is_container_frozen(&arc) {
+            return None;
+        }
+        let constraint = crate::value::lookup_cell_constraint_unless_trivial(&arc)?;
+        if !matches!(constraint.ty.as_str(), "int" | "int64")
+            || constraint.where_check.is_some()
+            || constraint.hook.is_some()
+        {
+            return None;
+        }
+        let pair = {
+            let mut inner = arc
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let ValueView::Int(old) = inner.view() else {
+                return None;
+            };
+            let new = old.checked_add(delta)?;
+            *inner = Value::int(new);
+            (old, new)
+        };
+        self.flush_local_to_env(code, slot);
+        Some(pair)
     }
 }
 
