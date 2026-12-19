@@ -214,9 +214,16 @@ impl super::Compiler {
     /// included, is an expression statement, compiled as before.
     // Cost: O(n), n = size of the operand.
     fn sunk_body_stmts(&self, e: &Expr, out: &mut Vec<Stmt>) {
+        let rebindable = |name: &str| {
+            name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                && name != "_"
+                && !name.contains("::")
+                && !self.sigilless_locals.contains(name)
+        };
+        let leaf = |e: &Expr| leaf_stmt(e, &rebindable);
         for item in nqp_stmts_operands(e) {
             let Some((is_unless, args)) = nqp_if_call(item) else {
-                out.push(leaf_stmt(item));
+                out.push(leaf(item));
                 continue;
             };
             let cond = self
@@ -232,7 +239,7 @@ impl super::Compiler {
                 cond
             };
             let branch = |b: Option<&Expr>| -> Vec<Stmt> {
-                b.map(|b| nqp_stmts_operands(b).into_iter().map(leaf_stmt).collect())
+                b.map(|b| nqp_stmts_operands(b).into_iter().map(leaf).collect())
                     .unwrap_or_default()
             };
             out.push(Stmt::If {
@@ -290,9 +297,11 @@ fn nqp_if_call(e: &Expr) -> Option<(bool, &[Expr])> {
 }
 
 /// One sunk operand as a statement: a parenthesized `$x = e` as the
-/// assignment statement, anything else as an expression statement.
+/// assignment statement, a parenthesized `$x := e` on a variable
+/// `rebindable` accepts (a `$` scalar that is not sigilless) as the bind
+/// statement, anything else as an expression statement.
 // Cost: O(1) plus the clone of the operand.
-fn leaf_stmt(e: &Expr) -> Stmt {
+fn leaf_stmt(e: &Expr, rebindable: &dyn Fn(&str) -> bool) -> Stmt {
     match peel_grouped(e) {
         Expr::AssignExpr {
             name,
@@ -302,6 +311,18 @@ fn leaf_stmt(e: &Expr) -> Stmt {
             name: name.clone(),
             expr: expr.as_ref().clone(),
             op: AssignOp::Assign,
+            target_is_sigilless: false,
+        },
+        // A sunk `($t := e)` on a scalar is the statement `$t := e;`, whose
+        // compiled form a local rebind fuses into one op (ADR-9291 D3).
+        Expr::AssignExpr {
+            name,
+            expr,
+            is_bind: true,
+        } if rebindable(name) => Stmt::Assign {
+            name: name.clone(),
+            expr: expr.as_ref().clone(),
+            op: AssignOp::Bind,
             target_is_sigilless: false,
         },
         _ => Stmt::Expr(e.clone()),

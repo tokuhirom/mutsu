@@ -13,6 +13,11 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> (usize, usize) {
+        // ADR-22739 D2: the operand kinds of a numeric op in a recording chunk.
+        #[cfg(feature = "jit")]
+        if code.jit.spec.recording() {
+            self.spec_record_operands(code, ip);
+        }
         std::mem::replace(
             &mut self.numeric_op_site,
             (code as *const CompiledCode as usize, ip),

@@ -25,6 +25,8 @@ mod proto_decl;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
+#[cfg(feature = "jit")]
+pub mod spec_profile;
 mod state_slot_flags;
 use crate::value::HostValueExt;
 use crate::value::LiteralValueExt;
@@ -4450,6 +4452,17 @@ pub enum OpCode {
         /// reads its topic from this slot only, so the op stores the topic
         /// there and binds nothing by name. `None`: the env-held `$_`.
         topic_slot: Option<u32>,
+    },
+    /// `$target := $source` between two plain, untyped scalar locals of the
+    /// routine (ADR-9291 D3): the fused form of `MarkScalarBindContext;
+    /// MarkRebindContext; GetLocal(source); ContainerizePair; WrapVarRef {
+    /// name_idx, slot: source }; SetLocal(target)`. Binds slot to slot when
+    /// neither slot has a name-based reader and the source already holds its
+    /// cell; otherwise runs those six ops. Stack: `[] -> []`.
+    BindLocalScalar {
+        target: u32,
+        source: u32,
+        name_idx: u32,
     },
     /// The test of one clause of a flattened `when`/`default` ladder
     /// (ADR-22515 D2). Stack: `[matcher] -> [Bool]`. Smartmatches the topic
@@ -9397,6 +9410,8 @@ pub struct JitCodeState {
     pub kernel: kernel_slot::KernelSlot,
     /// The chunk's loop kernels, per loop op (ADR-19288 D5).
     pub loop_kernels: kernel_slot::LoopKernelTable,
+    /// The chunk's type feedback for the specializing tier (ADR-22739 D2).
+    pub spec: spec_profile::SpecProfile,
 }
 
 /// The per-chunk range table: `(start, end)` keys to shared range states.

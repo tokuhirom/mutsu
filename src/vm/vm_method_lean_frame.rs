@@ -733,5 +733,6 @@ pub(super) fn lean_reads_no_arg_sources(def: &crate::runtime::MethodDef) -> bool
     def.param_defs.iter().all(|pd| {
         !(pd.name.starts_with('@') || pd.name.starts_with('%'))
             || (pd.slurpy && pd.name.starts_with('%'))
+            || pd.named
     })
 }

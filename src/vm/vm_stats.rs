@@ -1513,6 +1513,7 @@ pub(crate) fn dump() {
         "[mutsu vm-stats] jit: compiles={jit_compiles} entries={jit_entries} bailouts={jit_bailouts} container_cells={cells} caller_binds={caller_binds} local_read_spoilers={spoilers}"
     );
     eprintln!("{}", crate::vm::vm_kernel::stats_line());
+    eprintln!("{}", crate::vm::vm_spec_tier::stats_line());
     #[cfg(feature = "jit")]
     eprintln!("{}", crate::vm::vm_loop_kernel::stats_line());
     eprintln!(

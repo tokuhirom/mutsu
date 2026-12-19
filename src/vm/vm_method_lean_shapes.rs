@@ -128,6 +128,25 @@ pub(super) fn lean_plain_named_ok(
     idx: usize,
     pd: &crate::ast::ParamDef,
 ) -> bool {
+    // A plain `:@x`/`:%x`: bound to the supplied container itself when the
+    // per-call check admits it (`named_param_fast_eligible`).
+    if crate::vm::vm_call_eligibility::plain_aggregate_named_key(pd).is_some() {
+        return !pd.required
+            && !pd.is_invocant
+            && pd.default.is_none()
+            && pd.type_constraint.is_none()
+            && pd.type_capture.is_none()
+            && pd.where_constraint.is_none()
+            && pd.sub_signature.is_none()
+            && pd.outer_sub_signature.is_none()
+            && pd.code_signature.is_none()
+            && pd.literal_value.is_none()
+            && pd.shape_constraints.is_none()
+            && pd.traits.is_empty()
+            && pd.trait_args.is_empty()
+            && !pd.onearg
+            && !pd.does_target;
+    }
     pd.named
         && !pd.is_invocant
         && !pd.name.is_empty()
