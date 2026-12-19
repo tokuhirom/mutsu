@@ -127,6 +127,25 @@ impl NativeCtorPlanCache {
             .then(|| Arc::clone(memo))
     }
 
+    /// [`Self::kv_site_hit`] by reference, for a caller that can answer
+    /// while it borrows the cache (no `Arc` count traffic).
+    // Cost: as `kv_site_hit`.
+    #[inline]
+    pub(crate) fn kv_site_ref(
+        &self,
+        site: SiteKey,
+        class: Symbol,
+        keys: &[Symbol],
+        write_generation: u64,
+        spec_epoch: u64,
+    ) -> Option<&CtorKvSiteMemo> {
+        if self.kv_sites.is_empty() {
+            return None;
+        }
+        let memo = self.kv_sites.get(&site)?;
+        memo.holds(class, keys, write_generation, spec_epoch).then_some(&**memo)
+    }
+
     /// Record `memo` for `site`. The caller built it from the class's
     /// current plan (the one this cache holds).
     // Cost: O(1) amortized; O(s) when the table starts over.
