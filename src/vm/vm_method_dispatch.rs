@@ -1782,11 +1782,14 @@ impl Interpreter {
             // promoted them (`vm_method_named_slurpy`).
             if pd.is_some_and(crate::vm::vm_method_named_slurpy::method_named_slurpy_light) {
                 named_slurpy_bind = Some(param_values.len());
-                param_values.push_at(idx, (
-                    binding_name,
-                    binding_sym,
-                    Self::implicit_method_named_slurpy(&method_def.param_defs, &args),
-                ));
+                param_values.push_at(
+                    idx,
+                    (
+                        binding_name,
+                        binding_sym,
+                        Self::implicit_method_named_slurpy(&method_def.param_defs, &args),
+                    ),
+                );
                 continue;
             }
             if let Some(pd) = pd.filter(|pd| pd.named) {
@@ -1871,11 +1874,14 @@ impl Interpreter {
                             return Err(error);
                         }
                     };
-                    param_values.push_at(idx, (
-                        binding_name,
-                        binding_sym,
-                        self.itemize_method_param(method_def, idx, val),
-                    ));
+                    param_values.push_at(
+                        idx,
+                        (
+                            binding_name,
+                            binding_sym,
+                            self.itemize_method_param(method_def, idx, val),
+                        ),
+                    );
                     arg_idx += 1;
                     continue;
                 }
@@ -1982,11 +1988,14 @@ impl Interpreter {
                                 }
                             })
                     {
-                        param_values.push_at(idx, (
-                            binding_name,
-                            binding_sym,
-                            self.itemize_method_param(method_def, idx, val),
-                        ));
+                        param_values.push_at(
+                            idx,
+                            (
+                                binding_name,
+                                binding_sym,
+                                self.itemize_method_param(method_def, idx, val),
+                            ),
+                        );
                         arg_idx += 1;
                         continue;
                     }
@@ -2027,11 +2036,14 @@ impl Interpreter {
                         )
                         .with_parameter_object(pd.unwrap(), Some(&*self)));
                 }
-                param_values.push_at(idx, (
-                    binding_name,
-                    binding_sym,
-                    self.itemize_method_param(method_def, idx, val),
-                ));
+                param_values.push_at(
+                    idx,
+                    (
+                        binding_name,
+                        binding_sym,
+                        self.itemize_method_param(method_def, idx, val),
+                    ),
+                );
                 arg_idx += 1;
             } else if let Some(pd) = pd.filter(|pd| pd.default.is_some())
                 && let Some(val) = crate::opcode::CompiledFunction::const_fill_for_param(pd)
@@ -2047,11 +2059,14 @@ impl Interpreter {
                 } else {
                     val
                 };
-                param_values.push_at(idx, (
-                    binding_name,
-                    binding_sym,
-                    self.itemize_method_param(method_def, idx, val),
-                ));
+                param_values.push_at(
+                    idx,
+                    (
+                        binding_name,
+                        binding_sym,
+                        self.itemize_method_param(method_def, idx, val),
+                    ),
+                );
             } else if let Some(pd) =
                 pd.filter(|pd| pd.default.is_some() && method_def.default_prologue(idx))
             {
@@ -2061,11 +2076,14 @@ impl Interpreter {
                     param_idx: idx,
                     sym: binding_sym,
                 });
-                param_values.push_at(idx, (
-                    binding_name,
-                    binding_sym,
-                    crate::runtime::types::missing_optional_param_value(pd),
-                ));
+                param_values.push_at(
+                    idx,
+                    (
+                        binding_name,
+                        binding_sym,
+                        crate::runtime::types::missing_optional_param_value(pd),
+                    ),
+                );
             } else if let Some(pd) = pd.filter(|pd| pd.optional_marker) {
                 // An omitted optional's implicit default still has to satisfy
                 // a subset constraint (`method m(S $s?)`), as in the slow binder.
