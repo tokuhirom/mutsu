@@ -263,6 +263,36 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
+        // `self` is the decontainerized invocant, never a `Scalar`, so its
+        // `.VAR` is the invocant itself (#22843).
+        // A closure reads it by name (`{ self.VAR }`); a block a built-in
+        // runs (`.map({ self.VAR })`) names it `\self`.
+        if let OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            target_name_idx,
+            modifier_idx: None,
+            ..
+        } = code.ops[ip]
+            && crate::vm::vm_value_helpers::const_str(code, name_idx) == "VAR"
+            && matches!(
+                crate::vm::vm_value_helpers::const_str(code, target_name_idx),
+                "self" | "\\self"
+            )
+            // A Proxy invocant (a Proxy subclass's method on `$p.VAR`) is
+            // its own `.VAR`, which the full path answers.
+            && let Some(top) = self.stack.last_mut()
+            && !top.is_proxy_value()
+        {
+            let invocant = top.clone().deref_container();
+            *top = match invocant.view() {
+                ValueView::Array(items, kind) if kind.is_itemized() => {
+                    Value::array_with_kind(items.clone(), kind.decontainerize())
+                }
+                _ => invocant,
+            };
+            return Ok(());
+        }
         // Raw `IterationBuffer.push`/`.unshift` arguments (`vm_iterbuf_raw_args`).
         self.bind_iteration_buffer_args_raw(code, ip);
         // `$p.key` / `$p.value` on a plain Pair, which has no method-site
