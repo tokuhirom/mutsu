@@ -119,6 +119,9 @@ impl Interpreter {
         if self.exec_nqp_istype_op(id, arity) {
             return Ok(());
         }
+        if self.exec_nqp_hash_key_op(id, arity) {
+            return Ok(());
+        }
         if self.exec_nqp_push_typed_op(id, arity)? {
             return Ok(());
         }
