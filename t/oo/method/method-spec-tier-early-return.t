@@ -9,7 +9,7 @@ use Test;
 # settle point (called in sink position, as the tier is entered there); the
 # results must be those of its frame.
 
-plan 10;
+plan 12;
 
 my constant N = 1500;
 
@@ -84,3 +84,21 @@ $b.tally($b) for ^N;
 is $b.count, 8 * N, 'the block declares `my` and calls a user method';
 is $b.size, 2, 'the user method answers';
 
+
+role Never { method Bool() { False }; method elems() { 0 } }
+class Holder {
+    has $.h;
+    has $.seen = 0;
+    method look() {
+        if $!h {
+            $!seen = $!seen + $!h.elems;
+        }
+        self
+    }
+}
+my $plain = Holder.new(h => { a => 1, b => 2, c => 3 });
+$plain.look for ^N;
+is $plain.seen, 3 * N, 'a plain Hash is true and counts its keys';
+my $odd = Holder.new(h => { a => 1 } but Never);
+$odd.look for ^N;
+is $odd.seen, 0, "a role's Bool and elems answer for the Hash";
