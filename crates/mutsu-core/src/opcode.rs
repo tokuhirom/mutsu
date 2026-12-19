@@ -10846,6 +10846,26 @@ impl CompiledCode {
     /// attribute, a dynamic or a special variable). See
     /// [`Self::may_capture_outer_vars`].
     // Cost: O(n), n = ops.
+    /// Whether this chunk builds a closure (a nested sub, pointy block or
+    /// block closure) or has a constant naming `name` (bare or as `&name`):
+    /// either could reach a routine by a name the running frame's env
+    /// answers rather than this chunk's own slots.
+    // Cost: O(ops + constants).
+    pub fn makes_closure_or_names(&self, name: &str) -> bool {
+        self.ops.iter().any(|op| {
+            matches!(
+                op,
+                OpCode::MakeAnonSub(..)
+                    | OpCode::MakeAnonSubParams(..)
+                    | OpCode::MakeLambda(..)
+                    | OpCode::MakeBlockClosure(..)
+            )
+        }) || self.constants.iter().any(|c| {
+            matches!(c.view(), ValueView::Str(s)
+                if s.as_str() == name || s.as_str().strip_prefix('&') == Some(name))
+        })
+    }
+
     pub fn reads_outer_vars(&self) -> bool {
         let locals_set: std::collections::HashSet<&str> =
             self.locals.iter().map(|s| s.as_str()).collect();
@@ -17208,6 +17228,9 @@ pub struct CompiledFunction {
     pub light_signature_cache: std::sync::OnceLock<bool>,
     /// Memoized [`CompiledCode::reads_outer_vars`] of [`Self::code`].
     pub outer_var_reads_cache: std::sync::OnceLock<bool>,
+    /// Memoized [`CompiledCode::makes_closure_or_names`] of [`Self::code`]
+    /// for this routine's own name.
+    pub names_self_or_closes_cache: std::sync::OnceLock<bool>,
 }
 
 impl CompiledFunction {
@@ -17904,6 +17927,7 @@ mod compiled_fns_identity {
             package_routine_scoped_cache: std::sync::OnceLock::new(),
             light_signature_cache: std::sync::OnceLock::new(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
+            names_self_or_closes_cache: std::sync::OnceLock::new(),
         }
     }
 
