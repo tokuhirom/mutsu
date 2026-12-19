@@ -259,6 +259,21 @@ pub(super) fn lower_stmt(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
                     names, expression,
                 )?))));
             }
+            // `my Positional[my class X1 { }] $t`: the packages declared in
+            // the type's arguments are declared ahead of the variable.
+            if expression.class == RakuAstClass::VarDeclarationSimple
+                && let Some((declaration, packages)) = super::type_arg_decl::hoist(expression)
+            {
+                let packages = packages
+                    .iter()
+                    .map(|package| lower_stmt_inner(names, package))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let declaration = lower_modified(names, node, &declaration, false)?;
+                return Ok(crate::ast::type_arg_decl::declare_ahead(
+                    packages,
+                    declaration,
+                ));
+            }
             lower_modified(names, node, expression, false)
         }
         _ => lower_stmt_inner(names, node),
