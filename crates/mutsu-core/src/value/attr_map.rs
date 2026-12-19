@@ -332,7 +332,7 @@ impl ClassLayout {
 pub struct AttrMap {
     layout: Option<Arc<ClassLayout>>,
     slots: super::attr_slots::SlotBuf,
-    extra: FxHashMap<Symbol, Value>,
+    extra: super::attr_extra::ExtraMap,
     /// The declared slots that hold only what construction seeded them with
     /// and that nothing has stored into or read since (`nqp::attrinited`,
     /// ADR-0121 D4). See [`PristineSlots`].
@@ -365,19 +365,15 @@ struct PristineSlots {
 }
 
 impl Clone for AttrMap {
-    /// Field by field, skipping the empty `extra` table's clone: a class's
-    /// slot template is cloned once per object it constructs (#22816).
+    /// Field by field: a class's slot template is cloned once per object it
+    /// constructs (#22816).
     // Cost: O(slots + extra).
     #[inline]
     fn clone(&self) -> Self {
         Self {
             layout: self.layout.clone(),
             slots: self.slots.clone(),
-            extra: if self.extra.is_empty() {
-                FxHashMap::default()
-            } else {
-                self.extra.clone()
-            },
+            extra: self.extra.clone(),
             pristine: self.pristine.clone(),
             detach: self.detach.clone(),
         }
@@ -491,7 +487,7 @@ impl AttrMap {
     // Cost: O(n), n = the reserved capacity.
     pub fn with_capacity(n: usize) -> Self {
         Self {
-            extra: FxHashMap::with_capacity_and_hasher(n, Default::default()),
+            extra: super::attr_extra::ExtraMap::with_capacity(n),
             ..Self::default()
         }
     }
@@ -501,7 +497,7 @@ impl AttrMap {
         Self {
             slots: super::attr_slots::SlotBuf::absent(layout.len()),
             layout: Some(layout),
-            extra: FxHashMap::default(),
+            extra: Default::default(),
             pristine: PristineSlots::default(),
             detach: Default::default(),
         }
@@ -814,7 +810,7 @@ impl AttrMap {
                 }
             }
         }
-        for (key, value) in &self.extra {
+        for (key, value) in self.extra.iter() {
             match out.slot_index(*key) {
                 Some(slot) => out.slots[slot] = Some(value.clone()),
                 None => {
@@ -965,7 +961,7 @@ impl IntoIterator for AttrMap {
         keys.into_iter()
             .zip(self.slots.into_vec())
             .filter_map(present)
-            .chain(self.extra)
+            .chain(self.extra.into_table())
     }
 }
 
