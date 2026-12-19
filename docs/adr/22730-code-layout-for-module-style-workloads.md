@@ -1,6 +1,6 @@
 # ADR-22730: Lay out mutsu's machine code for module-style workloads (wider PGO corpus, a footprint ratchet, BOLT behind a measurement gate)
 
-- **Status**: Proposed
+- **Status**: Accepted (tokuhirom, 2026-12-19)
 - Date: 2026-12-19
 - Issue: [#22730](https://github.com/tokuhirom/mutsu/issues/22730), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's application benchmarks)
