@@ -1,0 +1,232 @@
+# ADR-22733: A monomorphic call site runs a small leaf method inline, with no call frame
+
+- **Status**: Proposed
+- Date: 2026-12-19
+- Issue: [#22733](https://github.com/tokuhirom/mutsu/issues/22733), for
+  [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's application benchmarks)
+- Follows: [ADR-22636](22636-direct-method-frame.md) (the direct frame and its exhaustive op
+  classification `frame_needs_v2`), [ADR-19288](19288-native-int-num-kernels.md) D4 (a fast
+  path that bails before any effect and lets the ordinary path rerun).
+- Revisits: [ADR-0006](0006-baseline-interpreter-optimizations.md) §3.2 (quickening rejected).
+  This ADR does not rewrite shared bytecode; see §5.
+- Related: [#18267](https://github.com/tokuhirom/mutsu/issues/18267) (the frame floor, ≤ 3k Ir
+  per call), [ADR-22710](22710-phase-step-kernel.md) (construction kernels).
+
+## Decision question
+
+Rakudo removes most small method calls by inlining them; mutsu cuts the cost of each frame but
+always builds one. Should a monomorphic method call site whose target is a small *leaf* body
+(no calls, no loops, nothing that can observe a frame) run that body directly on the caller's
+value stack, with no call frame, no `Env` and no routine record, and fall back to the ordinary
+call whenever a guard fails or the body would do anything outside a closed op list?
+
+## 1. Context
+
+### 1.1 How much rakudo inlines on these workloads
+
+MoarVM's profiler (rakudo 2026.11) counts, per routine, the entries that ran inlined into a
+caller. Summed over all routines:
+
+| script | routine entries | inlined | share |
+| --- | ---: | ---: | ---: |
+| Trie-creation-small | 14.3M | 9.3M | 65% |
+| Grid-graph-shortest-path | 66.6M | 38.1M | 57% |
+
+The inlined routines are accessors (`children`, `key`, `value`, `rank`: 90-100% inlined), small
+core methods and the user's small methods. A call rakudo inlines costs it close to nothing.
+
+### 1.2 What mutsu charges for the same shapes
+
+Per call, callgrind slope over N = 2,000 vs 6,000, main `79bde40f`, profiling build. The class
+lives in a module, and the loop runs in a method of another class (Trie's shape):
+
+| call | mutsu Ir | Raku++ Ir |
+| --- | ---: | ---: |
+| `$o.value` (generated accessor) | 303 | 1,907 |
+| `$o.getValue` (`method getValue { $!value }`) | 1,834 | 3,653 |
+| `self.g($o)` with `method g(TT $x) { $x.value }` | 2,269 | 6,045 |
+| `$o.setKey("a")`, `method setKey($k) { $!key = $k; self }` (`has str $.key`) | 11,375 | 8,704 |
+| `$o.setValue(2e0)`, the same shape on `has num $.value` | 10,939 | 8,417 |
+| `$o.setChildren(%c)`, `%!children = %ch; self` (typed hash attribute) | 33,183 | 15,300 |
+
+Reads are already cheap: the accessor and read-only method tiers answer them without a frame.
+Anything that **writes** an attribute takes the lean frame. `MUTSU_DIRECT_FRAME=why` shows why
+the direct frame refuses the setters: the attribute write compiles to `SetLocal` of the
+attribute's bound local (`LocalWrite`), plus `MarkArrayShareSource` and `CheckReadOnly` on the
+parameter. Even admitted, the direct frame keeps a slot window, a slim record and a routine
+frame: ADR-22636 targets ~3k per call, against ~0.3k for an accessor.
+
+In Trie-creation-small, `setValue` runs 52,190 times, `setKey` and `setChildren` 50,981 times
+each (mutsu's routine profiler). At ~11k Ir each, the two scalar setters alone are about 1.1G
+Ir, roughly a tenth of the script. Fluent setters, `self`-returning chainers, small computed
+getters (`method area { $!w * $!h }`) and delegators of this kind are common in module code.
+
+### 1.3 Why a frame is needed at all, and when it is not
+
+A frame exists so that something can see it or so that the body can use it: a backtrace,
+`callframe`, `CALLER::`, a dynamic variable lookup through the caller chain, a phaser, a
+`return` that must unwind, a closure capturing the frame, `callsame` and its kin, a lexical the
+body declares, or a call the body makes (whose callee might do any of the above about its
+caller). A body that does none of these, and cannot throw, is observably the same whether or not
+a frame was pushed for it.
+
+## 2. Decision
+
+### D1. Inline-eligible bodies: a closed op list over the direct body
+
+A method is inline-eligible when its *direct body* (ADR-22636 D3, with names resolved once and
+replayed) consists only of the following ops, with forward jumps only:
+
+- loads of parameters, of `self`, of constants and of replayed type objects;
+- reads of the invocant's own attributes, and of an attribute of a parameter through an
+  accessor the call-site tiers already answer without a frame;
+- writes of the invocant's own scalar attributes (native or not), including the attribute's
+  type check;
+- arithmetic, comparison, string and boolean ops whose implementation is the shared primitive
+  (ADR-0117 / ADR-0118), with the existing overflow and coercion behavior;
+- `?? !!` and statement-level `if` joins (forward jumps);
+- the method's return value: the last expression or `self`.
+
+Everything else refuses the body: any call (sub, method, closure, operator overload
+resolution that is not a core primitive), loops, `my` declarations, closures, phasers,
+`return`/`fail`/exceptions raised explicitly, dynamic variables, `$_`/`$/`/`$!`, `callsame`
+and kin, captures, slurpies, and every `Reflective` and `Dispatch` class of ADR-22636 D1. The
+classification is a `match` over `OpCode` with no wildcard arm, so a new op refuses until it is
+classified, as in ADR-22636 D1.
+
+A size bound applies: at most 32 ops. Inlining is for small bodies; a larger body keeps its
+frame.
+
+### D2. Signatures
+
+Admitted: positional parameters, plain or typed with a nominal type the site can check from the
+value's tag (core types, a user class without `where`), with a default only if the default is a
+constant. Refused: named parameters, slurpies, `is rw`/`is raw`/`is copy`, sub-signatures,
+`where` clauses, coercion types, captures. (Named parameters are the subject of #22727 and #22600;
+they can join later through the same plans.)
+
+### D3. The site: monomorphic, guarded once per call
+
+Inlining happens at a method call site whose inline cache (the site IC or plan of ADR-15737 D1 /
+ADR-19537) is monomorphic. At plan install, when the resolved method is inline-eligible, the
+plan records an *inline body*: the direct body with parameter and attribute operands rewritten
+to stack positions and attribute slot indexes of the receiver's class layout.
+
+Per call, the guards are the ones the plan already checks plus:
+
+- the receiver's class is the class the plan was installed for (one identity compare; a mixin
+  changes the class, so it fails the guard);
+- the method-table epoch is unchanged (no `augment`, no `^add_method`, no new `wrap`);
+- the profiler is not sampling and no debugger hook is armed (they attribute time and lines to
+  frames).
+
+A failed guard takes the ordinary path for that call; repeated failures uninstall the inline body
+from the plan, as a bail streak does for kernels.
+
+### D4. Execution: effects last, bail before any effect
+
+The inline body runs on the caller's value stack, inside the caller's run loop, through a small
+dedicated executor over D1's op list. It pushes no call frame, record, routine entry or `Env`.
+
+- **Every check precedes every effect.** The parameter type checks, the attribute type checks
+  and every arithmetic op that can overflow or fail run first. The attribute writes run last,
+  after which only loads and the return remain. Compilation of the inline body reorders nothing
+  that is observable: D1 admits only ops without side effects besides the attribute writes, so
+  moving the writes to the end is equivalent.
+- **Bail.** If a check fails, or an op meets an operand it does not handle (a type the shared
+  primitive would throw on, an overflow into a big integer the executor does not carry), the
+  executor discards its temporaries, leaves the arguments on the stack as they were, and the
+  call takes the ordinary path, which reruns from the start and raises the real exception with
+  the real frame and backtrace (ADR-19288 D4). Because no effect has happened, the rerun sees
+  exactly the state the inline body saw.
+- **Result.** The return value is pushed where the ordinary call would have pushed it, through
+  the plan's return fact (ADR-22636 D7). A declared return type is checked as part of the
+  checks phase.
+
+An inline body that is a candidate for a native kernel (a pure numeric getter) may later be
+compiled by the existing Cranelift kernel compiler. That is an optimization of D4's executor,
+not part of this decision.
+
+### D5. Observability
+
+Nothing can observe the missing frame:
+
+- the body makes no call, so no callee can ask for its caller;
+- it cannot throw: every error path bails and reruns with a frame;
+- it reads no dynamic variable and declares nothing;
+- `callframe` and `CALLER::` are refused by D1;
+- the profiler and the debugger disable inlining (D3).
+
+A debug build asserts this: under `MUTSU_INLINE=check` every inline call is also run the
+ordinary way on a clone of the receiver, and the results and the receiver's attributes must
+agree.
+
+### D6. Switch
+
+`MUTSU_INLINE=off` disables D3. It is part of `compile_inputs::environment_fingerprint` only if
+the inline body is ever stored in precompiled output; the intended design builds it at plan
+install, at run time, so it is not.
+
+## 3. Targets
+
+Measured as §1.2 (callgrind slope, per call):
+
+| call | today | target |
+| --- | ---: | ---: |
+| `$o.setKey("a")` | 11,375 | ≤ 1,500 |
+| `$o.setValue(2e0)` | 10,939 | ≤ 1,500 |
+| `$o.getValue` | 1,834 | ≤ 800 |
+| `method area { $!w * $!h }` on a user class | (to measure) | ≤ 1,000 |
+
+Workload: Trie-creation-small and Trie-creation (wall, PGO build, best of three), reported in
+each slice's PR. Expected: about -10% on Trie-creation-small from the scalar setters alone.
+`setChildren` (typed hash assignment) is outside D1 in this ADR: the hash copy can fail on an
+element type mid-way, which breaks "every check precedes every effect". It is an open question.
+
+## 4. Stages
+
+1. The op classification (D1) and signature admission (D2), with `MUTSU_INLINE=why` printing the
+   refusing op per method, like `MUTSU_DIRECT_FRAME=why`.
+2. The inline body at plan install and the executor (D3, D4) for scalar attribute writes and
+   reads, constants and `self`.
+3. Arithmetic, comparisons and forward jumps in the executor.
+4. The `MUTSU_INLINE=check` debug mode (D5), run over `t/` and the roast whitelist in CI once.
+
+Each stage is its own PR with the §3 measurements.
+
+## 5. Alternatives
+
+- **Only cut the frame (#18267).** It helps every method, including the ones this ADR cannot
+  inline, and continues regardless. But its floor is ~3k per call, against ~0.3-1.5k for a call
+  with no frame, and rakudo's numbers come from removing the frame, not shrinking it.
+- **Quickening (rewriting the caller's bytecode in place).** ADR-0006 §3.2 rejected it because
+  `CompiledCode` is shared across threads and the JIT would see a different op stream. This ADR
+  keeps the inline body in the per-site plan, which is already per site and already guarded, so
+  neither objection applies. The bytecode is never modified.
+- **Compile-time inlining.** A method call's target is not known at compile time (late binding,
+  roles, mixins, `augment`), so it would need deoptimization. The run-time plan with a class
+  guard gets the monomorphic case, which is the common one, with a plain fallback instead.
+- **A general method JIT with inlining and deoptimization (MoarVM spesh-style).** It would cover
+  bodies with calls and loops too. It is a much larger change (frame reconstruction on deopt for
+  backtraces and `CALLER::`). This ADR is the frameless subset that needs no deopt; a general
+  tier, if wanted, is a separate ADR.
+
+## 6. Risks
+
+- A missing D1 class that lets an observing op into an inline body. Mitigated by the exhaustive
+  `match` (a new op refuses by default) and by D5's check mode.
+- A guard missed in D3 (a way to change a class's method table without bumping the epoch). The
+  same guard already protects the existing site plans, so a miss there is an existing bug either
+  way.
+- Footprint: a new executor adds code. It is deliberately small (D1's closed list) and replaces
+  frame setup and teardown on the hot path, so the hot footprint should shrink; ADR-22730 D2's
+  ratchet measures it.
+
+## 7. Open questions
+
+1. Whether `%!attr = %param` (typed hash or array attribute assignment) can be admitted: it
+   needs the element type checks to run over the source before the target is touched.
+2. Whether a body may call another inline-eligible method (nested inlining, depth ≤ 2). The
+   callee would be inline too, so nothing could observe the missing frames; it widens D1 to
+   accessors-of-accessors and delegators.
+3. Whether private methods (`self!m`) can join: the call site is static, which makes D3 simpler.
