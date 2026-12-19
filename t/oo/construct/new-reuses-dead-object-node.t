@@ -6,7 +6,7 @@ use nqp;
 # from the class's defaults, has its own identity, and what the dead object
 # held is released when it dies.
 
-plan 9;
+plan 11;
 
 class P { has $.a is rw; has int $.b is rw; has @.list; }
 
@@ -52,4 +52,15 @@ class P { has $.a is rw; has int $.b is rw; has @.list; }
     my $plain = P.new;
     nok $plain.can('r'), 'a node reused after a mixin is a plain object again';
     is $plain.^name, 'P', 'reused node carries the new class name';
+}
+
+{
+    # A constructor with arguments builds its attributes first and moves
+    # them into a reused node.
+    class K { has $.x; has $.y = 'dy' }
+    my $k = K.new(x => 1, y => 2);
+    $k = Nil;
+    my $k2 = K.new(x => 3);
+    is $k2.x, 3, 'argument stored in a reused node';
+    is $k2.y, 'dy', 'default kept when the argument is absent';
 }
