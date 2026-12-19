@@ -13,7 +13,7 @@ use super::regex_prefilter_firstset::FirstSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Slots of a [`GateMemo`], a power of two.
-const SLOTS: usize = 64;
+const SLOTS: usize = 256;
 
 /// A filled slot has this bit set, so an empty slot (0) never matches.
 const FILLED: u64 = 1 << 63;
@@ -108,10 +108,10 @@ mod tests {
             Some(FirstSet::single('b')),
         ];
         let memo = GateMemo::for_gates(&gates).expect("no gate is mark-skewed");
-        // Twice, so the second round reads filled slots; 'a' + 64 shares a
+        // Twice, so the second round reads filled slots; U+0161 shares a
         // slot with 'a'.
         for _ in 0..2 {
-            for c in ['a', 'b', 'z', '\u{561}', char::from(b'a' + 64), '\u{562}'] {
+            for c in ['a', 'b', 'z', '\u{561}', '\u{161}', '\u{562}'] {
                 assert_eq!(memo.viable_at(&gates, c), viable_uncached(&gates, c), "{c:?}");
             }
         }

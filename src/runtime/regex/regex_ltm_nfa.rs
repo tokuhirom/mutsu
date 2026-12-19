@@ -433,11 +433,16 @@ pub(super) fn store_ltm_nfa(
 /// Whether the grapheme cluster at `chars[pos]` is longer than that one
 /// character: then a gate admits it whatever its first character
 /// (`FirstSet::admits_at_sharing`, whose cluster question this answers).
-// Cost: O(1) amortized, one `grapheme_end` when a non-ASCII character follows.
+// Cost: O(1) amortized, one `grapheme_end` when a mark follows.
 fn cluster_extends(chars: &[char], pos: usize) -> bool {
     match chars.get(pos + 1) {
         None => false,
         Some(&next) if next.is_ascii() => chars[pos] == '\r' && next == '\n',
-        Some(_) => super::regex_helpers::grapheme_end(chars, pos) > pos + 1,
+        // `grapheme_end` stops at once before a character that does not
+        // extend a cluster; asking that first skips its other checks.
+        Some(&next) => {
+            crate::regex_syntax::grapheme::is_grapheme_extend(next)
+                && super::regex_helpers::grapheme_end(chars, pos) > pos + 1
+        }
     }
 }
