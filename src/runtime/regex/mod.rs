@@ -43,6 +43,7 @@ pub(crate) mod regex_ltm_nfa;
 mod regex_ltm_nfa_build;
 mod regex_ltm_nfa_deps;
 mod regex_ltm_nfa_share;
+mod regex_ltm_gate_memo;
 mod regex_ltm_nfa_guard;
 mod regex_ltm_nfa_run;
 mod regex_ltm_nfa_scratch;

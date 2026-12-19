@@ -133,6 +133,9 @@ pub(crate) struct LtmNfa {
     /// the NFA runs for": a run for another package reads that package there
     /// (ADR-22704 D1), so an NFA built for one mixin can run for a sibling.
     pub(super) root_pkg: Symbol,
+    /// What the root gates leave viable per character, when no gate is
+    /// mark-skewed (`regex_ltm_gate_memo`).
+    gate_memo: Option<super::regex_ltm_gate_memo::GateMemo>,
 }
 
 impl LtmNfa {
@@ -162,6 +165,9 @@ impl LtmNfa {
     ) -> Self {
         let guards = super::regex_ltm_nfa_guard::node_guards(&nodes);
         let root_gates = super::regex_ltm_nfa_guard::root_gates(&nodes, &roots);
+        let gate_memo = root_gates
+            .as_deref()
+            .and_then(super::regex_ltm_gate_memo::GateMemo::for_gates);
         LtmNfa {
             nodes,
             start,
@@ -169,6 +175,7 @@ impl LtmNfa {
             guards,
             root_gates,
             root_pkg,
+            gate_memo,
         }
     }
 
@@ -191,6 +198,17 @@ impl LtmNfa {
     // Cost: O(r), r = roots.
     pub(super) fn gated_ranking(&self, chars: &[char], pos: usize) -> Option<Option<usize>> {
         let gates = self.root_gates.as_deref()?;
+        if let Some(memo) = &self.gate_memo
+            && let Some(&c) = chars.get(pos)
+            && !cluster_extends(chars, pos)
+        {
+            // A one-character cluster: every gate answers from `c` alone.
+            let viable = memo.viable_at(gates, c);
+            if viable.is_none() || super::regex_lr_state::lr_any_live() {
+                return None;
+            }
+            return viable;
+        }
         let mut viable = None;
         // Every gate asks about the same position: the grapheme-cluster
         // question is answered once for all of them.
@@ -409,5 +427,17 @@ pub(super) fn store_ltm_nfa(
             generation,
             nfa: nfa.clone(),
         });
+    }
+}
+
+/// Whether the grapheme cluster at `chars[pos]` is longer than that one
+/// character: then a gate admits it whatever its first character
+/// (`FirstSet::admits_at_sharing`, whose cluster question this answers).
+// Cost: O(1) amortized, one `grapheme_end` when a non-ASCII character follows.
+fn cluster_extends(chars: &[char], pos: usize) -> bool {
+    match chars.get(pos + 1) {
+        None => false,
+        Some(&next) if next.is_ascii() => chars[pos] == '\r' && next == '\n',
+        Some(_) => super::regex_helpers::grapheme_end(chars, pos) > pos + 1,
     }
 }
