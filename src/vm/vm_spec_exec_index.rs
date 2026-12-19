@@ -46,11 +46,9 @@ impl Interpreter {
         let arg = crate::runtime::types::unwrap_varref_value(arg.clone());
         // A typed array registers its constraint under the parameter's
         // name on the frame: leave it to the frame.
-        let (data, _) = arg.as_array()?;
-        if data.value_type.is_some() {
+        if arg.as_array()?.0.value_type.is_some() {
             return None;
         }
-        drop(data);
         Some(arg.deitemize_for_sigil_bind())
     }
 
