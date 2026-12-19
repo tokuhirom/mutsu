@@ -239,7 +239,11 @@ impl Interpreter {
             PlanAnswer::Miss => {}
             PlanAnswer::NoCandidate => {
                 let CallTarget::Proto(cands) = &fresh else {
-                    panic!("call plan of <{rule}> from {pkg} failed a call that is not a proto's");
+                    debug_assert!(
+                        false,
+                        "call plan of <{rule}> from {pkg} failed a call that is not a proto's"
+                    );
+                    return;
                 };
                 let (mut keys, mut out) = (Vec::new(), Vec::new());
                 self.ltm_rank_proto(cands, chars, pos, &mut keys, &mut out);
