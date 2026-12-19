@@ -1,6 +1,6 @@
 # ADR-22733: A monomorphic call site runs a small leaf method inline, with no call frame
 
-- **Status**: Accepted (tokuhirom, 2026-12-19); Amendment 1 Proposed (2026-12-19): leaf-body execution moves to ADR-22739
+- **Status**: Accepted (tokuhirom, 2026-12-19); Amendment 1 Accepted (tokuhirom, 2026-12-19): leaf-body execution moves to ADR-22739
 - Date: 2026-12-19
 - Issue: [#22733](https://github.com/tokuhirom/mutsu/issues/22733), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's application benchmarks)
@@ -284,7 +284,7 @@ Each stage is its own PR with the §3 measurements.
    accessors-of-accessors and delegators.
 3. Whether private methods (`self!m`) can join: the call site is static, which makes D3 simpler.
 
-## Amendment 1 (2026-12-19, Proposed): leaf-body execution belongs to ADR-22739
+## Amendment 1 (2026-12-19, Accepted): leaf-body execution belongs to ADR-22739
 
 ### What changed
 
