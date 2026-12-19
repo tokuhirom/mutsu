@@ -496,7 +496,7 @@ impl Interpreter {
                             // its parameter's name (`MethodFramePlan::build`).
                             let name = cc.locals[i].as_str();
                             let storage = method_def.param_storage_names();
-                            let param = storage.get(idx as usize).map(String::as_str);
+                            let param = storage.get(idx).map(String::as_str);
                             param_values
                                 .iter()
                                 .find(|(n, _, _)| *n == name)

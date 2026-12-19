@@ -1043,10 +1043,8 @@ pub(super) fn named_param_fast_eligible(
     if crate::value::attr_twigil_base(&pd.name).is_some() && !base_is_instance {
         return false;
     }
-    if pd.default.is_some() || pd.required {
-        if named_arg_value(pd, args).is_none() {
-            return false;
-        }
+    if (pd.default.is_some() || pd.required) && named_arg_value(pd, args).is_none() {
+        return false;
     }
     true
 }
