@@ -566,6 +566,7 @@ pub(crate) mod vm_method_kernel;
 mod vm_method_kernel_ctor;
 mod vm_method_kernel_num;
 mod vm_method_kernel_object;
+mod vm_method_kernel_op;
 mod vm_method_kernel_run;
 mod vm_method_kernel_stack;
 mod vm_method_kernel_value;
