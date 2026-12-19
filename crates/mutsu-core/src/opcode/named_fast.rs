@@ -18,15 +18,17 @@ pub struct NamedFast {
 // Cost: O(1).
 pub fn named_fast_fill(pd: &crate::ast::ParamDef) -> Option<Option<crate::value::Value>> {
     let plan = NamedFast::of_param(pd)?;
-    // The light named-call plan binds without a definiteness check, so a
-    // `:D`/`:U` named parameter keeps the general binder there.
-    if matches!(
-        plan.check,
-        crate::opcode::FastParamCheck::Fast {
-            smiley: Some(_),
-            ..
-        }
-    ) {
+    // The light named-call plan checks a supplied value against the whole
+    // spelling, smiley included (`light_type_check_by_name`), but binds an
+    // omitted one without a check: a `:D` parameter is served only with a
+    // constant default (`fill`, already verified against the smiley), and a
+    // `:U` one keeps the general binder.
+    if let crate::opcode::FastParamCheck::Fast {
+        smiley: Some(smiley),
+        ..
+    } = plan.check
+        && (smiley != crate::opcode::TypeSmiley::Definite || plan.fill.is_none())
+    {
         return None;
     }
     // `UInt` is a subset of `Int`: an omitted `UInt :$n` binds its refinee
