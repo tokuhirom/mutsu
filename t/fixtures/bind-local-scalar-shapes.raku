@@ -4,6 +4,8 @@
 
 use nqp;
 
+class P { has $.x }
+
 my $w = 'outer';   # an outer read keeps the subs off TRIR, like module code
 
 # Rebinding in a loop: a write through either name reaches the other.
@@ -122,3 +124,36 @@ sub value-then-container() {
     "$w $u"
 }
 say value-then-container();
+
+# Binds to a value (`BindLocalValue`, stage K0): the variable is bound to
+# the value itself, so assigning to it dies.
+sub value-int() { my $t; for ^300 { $t := 5 }; my $e = (try { $t = 3; 'ok' }) // $!.message; "$w $t $e" }
+say value-int();
+sub value-atpos() { my $t; my $l := nqp::list(1,2,3); my int $i = 0; my $s = 0; while $i < 300 { $t := nqp::atpos($l, $i % 3); $s = $s + $t; $i = $i + 1 }; "$w $s" }
+say value-atpos();
+sub value-then-var() { my $t; my $u = 1; for ^300 { $t := 5; $t := $u; $t = $t + 1 }; "$w $u" }
+say value-then-var();
+sub value-instance() { my $t; for ^300 { $t := P.new(x => 1) }; "$w {$t.x} {$t.VAR.^name}" }
+say value-instance();
+sub value-str() { my $t; for ^300 { $t := 'str' }; "$w $t {(try { $t = 1; 'assigned' }) // 'died'}" }
+say value-str();
+sub value-type-object() { my $t; $t := Int; "$w {$t.^name} {(try { $t = 1; 'assigned' }) // 'died'}" }
+say value-type-object();
+
+# A closure over a variable declared by a bind sees a later value rebind.
+sub value-rebind-captured() {
+    my $a := 1;
+    my &c = { $a };
+    $a := 2;
+    "$w {c()}"
+}
+say value-rebind-captured();
+
+# A repeated value bind reuses the slot's own cell only while nothing else
+# holds it: a name bound to it, or a closure, keeps the earlier value.
+sub value-reseat-shared() {
+    my $t; my $u; my @seen;
+    for ^300 -> $k { $t := $k + 0; $u := $t if $k == 100; @seen.push($t) if $k == 299 }
+    "$w $t $u @seen[0] {(try { $t = 1; 'assigned' }) // 'died'}"
+}
+say value-reseat-shared();
