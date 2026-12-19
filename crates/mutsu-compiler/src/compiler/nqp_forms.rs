@@ -164,7 +164,9 @@ impl Compiler {
             // nqp::if(c, t) / nqp::if(c, t, e) — lazy, value-yielding.
             // Cost: O(1) (compiles to jumps; no runtime op).
             "nqp::if" | "nqp::unless" if args.len() == 2 || args.len() == 3 => {
-                self.compile_expr(&args[0]);
+                // Only the condition's truth is observed (ADR-9291 D1).
+                let typed = self.nqp_typed_condition(&args[0]);
+                self.compile_expr(typed.as_ref().unwrap_or(&args[0]));
                 let jump_else = if name == "nqp::if" {
                     self.code.emit(OpCode::JumpIfFalse(0))
                 } else {
@@ -393,6 +395,9 @@ impl Compiler {
                     // A `last` / `next` in the body needs a registered loop:
                     // the ordinary `while` lowering, its value dropped.
                     self.compile_nqp_controlled_loop(&args[0], body_expr, is_until, repeat);
+                } else if sunk && Self::nqp_loop_as_while(&args[0], body_expr, repeat) {
+                    // ADR-9291 D2: the `while` statement, which loop kernels enter.
+                    self.compile_nqp_while_stmt(&args[0], body_expr, is_until);
                 } else if sunk {
                     self.compile_nqp_sunk_loop(&args[0], body_expr, is_until, repeat);
                 } else {
@@ -438,6 +443,9 @@ impl Compiler {
 
     /// A sunk `nqp::` loop: jumps, each body value popped, Nil at the exit.
     fn compile_nqp_sunk_loop(&mut self, cond: &Expr, body: &Expr, is_until: bool, repeat: bool) {
+        // Only the condition's truth is observed (ADR-9291 D1).
+        let typed = self.nqp_typed_condition(cond);
+        let cond = typed.as_ref().unwrap_or(cond);
         let loop_start = self.code.ops.len();
         if repeat {
             // The post-test loops: the body runs once before the condition
@@ -481,6 +489,9 @@ impl Compiler {
         repeat: bool,
     ) {
         let body = vec![Stmt::Expr(body.clone())];
+        // Only the condition's truth is observed (ADR-9291 D1).
+        let typed = self.nqp_typed_condition(cond);
+        let cond = typed.as_ref().unwrap_or(cond);
         let cond = if is_until {
             Expr::Unary {
                 op: TokenKind::Bang,
@@ -695,7 +706,10 @@ impl Compiler {
         let Some(id) = crate::nqp_op_ids::nqp_op_id(op) else {
             return false;
         };
-        if self.try_compile_nqp_attr_op(op, args) || self.try_compile_nqp_create(op, args) {
+        if self.try_compile_nqp_typed_arith(op, args)
+            || self.try_compile_nqp_attr_op(op, args)
+            || self.try_compile_nqp_create(op, args)
+        {
             return true;
         }
         if self.try_compile_nqp_istype_site(op, id, args) {
