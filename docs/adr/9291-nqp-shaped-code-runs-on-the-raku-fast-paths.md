@@ -293,7 +293,7 @@ Each stage is one PR with a t/ test, a news entry and `// Cost:` notes. Numbers 
 - Whether `nqp::atpos` / `bindpos` on a native array (`IterationBuffer`, `list_s`) also
   get a D4-style direct path. Measure after N4.
 
-## Amendment 1 (Proposed, 2026-12-19): object, hash and bind ops inside loop kernels
+## Amendment 1 (Accepted, 2026-12-19, tokuhirom): object, hash and bind ops inside loop kernels
 
 ### A1.1 Why
 
