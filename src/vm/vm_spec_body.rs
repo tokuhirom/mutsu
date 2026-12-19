@@ -26,6 +26,10 @@
 //! runs the frame (a tuple miss, not a deopt).
 
 use super::vm_method_kernel_value::NumCmp;
+pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
+use super::vm_spec_body_shape::{
+    is_builtin_answer, local_index, nominal_return_spec, plain_scalar_name, stack_effect,
+};
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
@@ -34,6 +38,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 const MAX_SPEC_OPS: usize = 256;
 /// The deepest value stack a compiled body may need.
 pub(super) const MAX_SPEC_STACK: usize = 16;
+/// The most `my` scalars a body may declare.
+pub(super) const MAX_SPEC_LOCALS: usize = 8;
 /// The most attribute stores one body buffers.
 pub(super) const MAX_SPEC_STORES: usize = 8;
 /// Consecutive bails after which a specialization stops being tried
@@ -64,6 +70,10 @@ pub(super) enum SOp {
     /// Pop the top value as the new value of the receiver's private scalar
     /// attribute behind local slot `idx` (buffered).
     AttrStore(u32),
+    /// Push the body's `my` scalar `k` (`Any` until it is stored).
+    LocalGet(u8),
+    /// Pop a value into the body's `my` scalar `k`.
+    LocalSet(u8),
     /// Replace the top value by what its container holds.
     Decont,
     /// `+`, `-` or `*` on two plain numbers (`b'+'`, `b'-'`, `b'*'`).
@@ -100,6 +110,14 @@ pub(crate) struct SpecBody {
     pub(super) accessor_slots: Box<[AtomicU64]>,
     /// The body stores attributes.
     pub(super) stores: bool,
+    /// The number of `my` scalars the body declares.
+    pub(super) locals: u8,
+    /// What the method's return spec asks of the result.
+    pub(super) ret: SpecReturn,
+    /// The result kinds (`observed_kind`) the return spec's check passed
+    /// for, where the kind alone decides it (`kind_fixes_type_check`), 0
+    /// for an empty entry: later results of such a kind skip the check.
+    pub(super) ret_kinds: [AtomicU32; 2],
     /// The body's one exit returns `self` (a setter's `...; self`): the
     /// result is the receiver itself and needs no result sharing.
     pub(super) returns_self: bool,
@@ -111,6 +129,19 @@ pub(crate) struct SpecBody {
     pub(super) args_proved: AtomicBool,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
+}
+
+/// What a method's return spec (`--> T`) asks of a compiled body's result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SpecReturn {
+    /// No return spec.
+    Plain,
+    /// `--> Nil`: the result is `Nil`, whatever the body's value.
+    Nil,
+    /// A nominal type, maybe with a smiley (`--> Node:D`): the frame's
+    /// check (`finalize_planned_return`) passes the value unchanged or
+    /// refuses it.
+    Checked,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -169,19 +200,7 @@ impl SpecBody {
     /// body is dropped on any type registry write, so the classes stay put.
     // Cost: O(a), a = arguments.
     pub(super) fn kinds_fix_arg_gate(&self) -> bool {
-        use crate::opcode::spec_profile as sp;
-        self.entry_tuple.iter().all(|&k| {
-            matches!(
-                k,
-                sp::KIND_INT
-                    | sp::KIND_NUM
-                    | sp::KIND_STR
-                    | sp::KIND_BOOL
-                    | sp::KIND_RAT
-                    | sp::KIND_BIGINT
-                    | sp::KIND_NIL
-            ) || (k != sp::KIND_MEGAMORPHIC && k & (sp::KIND_INSTANCE | sp::KIND_TYPE) != 0)
-        })
+        self.entry_tuple.iter().all(|&k| kind_fixes_type_check(k))
     }
 
     /// The compiled body of the slot-frame method `def` (declared by `owner`,
@@ -196,7 +215,13 @@ impl SpecBody {
         args: &[Value],
     ) -> Option<Self> {
         let n = body.ops.len();
-        if n == 0 || n > MAX_SPEC_OPS || def.return_type.is_some() {
+        let ret = match def.return_type.as_deref() {
+            None => SpecReturn::Plain,
+            Some("Nil") => SpecReturn::Nil,
+            Some(spec) if nominal_return_spec(spec) => SpecReturn::Checked,
+            Some(_) => return None,
+        };
+        if n == 0 || n > MAX_SPEC_OPS {
             return None;
         }
         let plan = def.frame_plan(owner, cc);
@@ -204,6 +229,9 @@ impl SpecBody {
         let mut ops: Vec<SOp> = Vec::with_capacity(n);
         let mut accessors: u16 = 0;
         let mut stored: Vec<u32> = Vec::new();
+        // The local slots of the body's `my` scalars, in declaration order:
+        // index `k` of `LocalGet(k)`/`LocalSet(k)`.
+        let mut declared: Vec<u32> = Vec::new();
         // Per body op, the compiled op it starts at (`None`: folded into the
         // op before it); `n` maps to the end.
         let mut start_of: Vec<Option<u16>> = vec![None; n + 1];
@@ -227,6 +255,9 @@ impl SpecBody {
                     SOp::Const(*idx)
                 }
                 OpCode::LoadNil => SOp::Nil,
+                OpCode::GetLocal(idx) if declared.contains(idx) => {
+                    SOp::LocalGet(local_index(&declared, *idx)?)
+                }
                 OpCode::GetLocal(idx) => match plan.locals.get(*idx as usize)? {
                     LocalInit::Param(p) => {
                         SOp::Param(u16::try_from((*p as usize).checked_sub(inv_offset)?).ok()?)
@@ -263,10 +294,49 @@ impl SpecBody {
                     accessors += 1;
                     SOp::Accessor(body.const_sym(*name_idx), accessors - 1)
                 }
+                // `my $x`: a plain scalar of this body, no type, no dynamic
+                // name. Nothing outside the body can name it (a body admits
+                // no closure, EVAL or symbolic lookup), so it lives in the
+                // run's own locals.
+                OpCode::SetVarDynamic {
+                    dynamic: false,
+                    local_slot: Some(slot),
+                    type_follows: false,
+                    bind_declaration: false,
+                    shadows_by_name: false,
+                    ..
+                } if matches!(plan.locals.get(*slot as usize), Some(LocalInit::Declared))
+                    && body
+                        .locals
+                        .get(*slot as usize)
+                        .is_some_and(|name| plain_scalar_name(name))
+                    && !declared.contains(slot)
+                    && declared.len() < MAX_SPEC_LOCALS =>
+                {
+                    declared.push(*slot);
+                    i += 1;
+                    continue;
+                }
+                OpCode::SetLocalDecl {
+                    slot,
+                    typechecked: false,
+                    ..
+                } if declared.contains(slot) => SOp::LocalSet(local_index(&declared, *slot)?),
                 OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,
                 // `$!a = e`: the readonly check of a private scalar attribute,
                 // which a method's own attributes never fail (`$!a` is
                 // writable in its class), then its store.
+                // `$x = e` on the body's own `my`.
+                OpCode::CheckReadOnly(_)
+                    if matches!(body.ops.get(i + 1),
+                        Some(OpCode::SetLocal(idx)) if declared.contains(idx)) =>
+                {
+                    let Some(OpCode::SetLocal(idx)) = body.ops.get(i + 1) else {
+                        return None;
+                    };
+                    i += 1;
+                    SOp::LocalSet(local_index(&declared, *idx)?)
+                }
                 OpCode::CheckReadOnly(_) => match body.ops.get(i + 1) {
                     Some(OpCode::SetLocal(idx))
                         if matches!(cc.local_attr_key(*idx as usize), Some((_, true, '$')))
@@ -370,6 +440,9 @@ impl SpecBody {
                 .collect(),
             accessor_slots: (0..accessors).map(|_| AtomicU64::new(0)).collect(),
             stores: !stored.is_empty(),
+            locals: u8::try_from(declared.len()).ok()?,
+            ret,
+            ret_kinds: [AtomicU32::new(0), AtomicU32::new(0)],
             args_proved: AtomicBool::new(false),
             bail_streak: AtomicU32::new(0),
             disabled: AtomicBool::new(false),
@@ -399,31 +472,6 @@ impl SpecBody {
             + u64::from(self.stores)
     }
 }
-
-/// A zero-argument method name a built-in answers for every value
-/// (`.defined`, `.sqrt`, `.VAR`): not a generated accessor.
-// Cost: O(1).
-fn is_builtin_answer(name: Symbol) -> bool {
-    crate::sym_in!(
-        name,
-        "sqrt" | "defined" | "VAR" | "WHAT" | "Bool" | "Str" | "gist"
-    )
-}
-
-/// `(values taken, values given)` of `s`.
-// Cost: O(1).
-fn stack_effect(s: SOp) -> (usize, usize) {
-    match s {
-        SOp::Const(_) | SOp::Nil | SOp::Param(_) | SOp::SelfValue | SOp::Attr(_) => (0, 1),
-        SOp::Accessor(..) | SOp::NoArrayShare | SOp::Decont | SOp::Not => (1, 1),
-        SOp::AttrStore(_) | SOp::Pop | SOp::JumpIfFalse(_) | SOp::Ret => (1, 0),
-        SOp::Arith(_) | SOp::NumCmp(_) | SOp::StrEq(_) => (2, 1),
-        SOp::Dup => (1, 2),
-        SOp::JumpIfTrue(_) => (1, 1),
-        SOp::Jump(_) => (0, 0),
-    }
-}
-
 /// No op runs user code or makes a call: a pure leaf, which a call site may
 /// run off its operand stack without preparing a call
 /// (`try_method_site_ic_kernel`). Every op is listed, so an op that a later
@@ -439,6 +487,8 @@ fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Accessor(..)
         | SOp::NoArrayShare
         | SOp::AttrStore(_)
+        | SOp::LocalGet(_)
+        | SOp::LocalSet(_)
         | SOp::Decont
         | SOp::Arith(_)
         | SOp::NumCmp(_)

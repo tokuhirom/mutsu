@@ -1,6 +1,7 @@
 # ADR-22757: Cheaper rx rule calls first, then native code for straight-line rx regions
 
-- **Status**: Accepted (tokuhirom, 2026-12-19)
+- **Status**: Accepted (tokuhirom, 2026-12-19); R1 landed (-10.9% with the early proto
+  fail, see §6); R2 not started: its upper bound is below its stop rule (§6.2)
 - Date: 2026-12-19
 - Issue: [#22757](https://github.com/tokuhirom/mutsu/issues/22757), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's Armenian benchmark)
@@ -206,3 +207,56 @@ mixins (13%, #22738).
   stubs are per process, like the bytecode JIT's code.
 - Whether R1's early first-character fail duplicates LTM gating for proto calls; R1 measures it
   and keeps only one.
+
+## 6. Outcome (2026-12-19)
+
+R1 landed as call plans (`src/runtime/regex/rx/rx_call_plan.rs`): each `Call` op of a compiled
+program has a site id; an argument-less call whose callee its memoized candidates decide keeps
+its target and whether the callee needs a binding window (no qq thunk, no captured declaring
+scope), checked against `TOKEN_DEFS_GEN`, a token-capture epoch and the dispatch package.
+`MUTSU_RX_CALL_PLAN=off` restores the old path; debug builds re-resolve every hit and compare.
+The switch is not in the compile-inputs fingerprint: a plan changes no compiled bytecode.
+
+Measured on the Armenian proxy (`fixed.raku`, callgrind, warm):
+
+| | Ir | change |
+|---|---|---|
+| before (after PR 22756) | 2.809G | |
+| rule dynvar table hashed with Fx | 2.792G | -0.6% |
+| call plans | 2.704G | -3.1% |
+
+The plan removes the target map probe (~91 Ir per call) and the window installs (~60 Ir), but
+its own per-thread lookup costs ~71 Ir (borrow, epoch compare, cloning the target's `Arc`s), so a
+call went from ~930 to ~820 Ir. That misses both R1 stop conditions (-5%, 650 Ir per call).
+Per D1's stop rule R1 lands as it is and R2 is not started. What a further step would need is a
+call protocol that does not hand an owned target back per call: the frame push, the
+`rx_call_rule_frame` checks (~43 Ir) and the lookup together are most of what is left, and
+moving them is the frame redesign that R3 would have been.
+
+### 6.1 The early first-character fail (2026-12-19, later)
+
+D1's early first-character fail (§5's open question) turned out to be the larger half. On the
+proxy, 682k proto calls were ranked and 648k of them (95%) had no candidate that can begin at
+the position, so each set up its window and frame only to rank to nothing. A plan now keeps a
+window-free proto callee's NFA, and a call whose first-character gates admit no candidate fails
+before anything is set up, when that is unobservable (no `$*` token parameter, no `:my $*x` of
+the proto, no method wrap, no custom HOW). Debug builds check every such fail against the
+ranking.
+
+| | Ir | change |
+|---|---|---|
+| call plans (above) | 2.704G | |
+| + early proto fail | 2.504G | -7.4% |
+
+R1 as a whole is -10.9% against 2.809G, which meets its -10% target.
+
+### 6.2 R2 is not started (2026-12-19)
+
+After R1 the profile (2.504G) leaves R2 little to replace. The work a straight-line stub would
+take over is atom tests and their dispatch: about 70k `Atom` ops, `rx_consume_atom` 83k calls
+for 21M Ir and `rx_atom_run_plain` 10k calls for 7M. Removing all of it is about -1.5%, below
+D2's -4% stop rule before any Cranelift compile time is paid. R2 is not started; the ~1,500-2,000
+lines it needs are not worth that bound. The rx-side cost left is the LTM NFA runs (proto
+ranking with candidates and `|` ordering, about 13%) and the code blocks the rules run (actions,
+ADR-22739's scope).
+
