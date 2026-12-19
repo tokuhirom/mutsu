@@ -1,6 +1,7 @@
 pub mod arg_descriptor;
 mod attribute_decl;
 mod borrow_call_sites;
+pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod named_fast;
 mod owed_arg_sites;
@@ -16511,6 +16512,13 @@ pub struct NamedParamBind {
     /// parameter's default (`Int :$target = $n`): an unsupplied call binds
     /// that value as if it had been passed, type check included (#19680).
     pub fill_from_slot: Option<usize>,
+    /// An unsupplied call binds the parameter's type object (a rename: its
+    /// leaf's) and evaluates the default inside the callee frame, right
+    /// before the body (`vm_call_light_named_prologue`), as the method fast
+    /// binder's default prologue does (ADR-15737 D1). Set only where `fill`
+    /// is not and the default may run after every parameter is bound
+    /// ([`crate::opcode::default_prologue_scan::light_named_default_deferrable`]).
+    pub deferred: bool,
 }
 
 /// A compiled function body (SubDecl compiled to bytecode).
@@ -17340,7 +17348,9 @@ impl CompiledFunction {
         };
         let mut params = Vec::with_capacity(self.param_defs.len());
         let mut positional_count = 0usize;
-        for pd in self.param_defs.iter() {
+        let deferrable =
+            crate::opcode::default_prologue_scan::light_named_default_deferrable(&self.param_defs);
+        for (pd_idx, pd) in self.param_defs.iter().enumerate() {
             if !pd.named {
                 positional_count += 1;
                 let slot = slot_of(&pd.name);
@@ -17427,6 +17437,19 @@ impl CompiledFunction {
                     );
                 }
             }
+            let rename = pd.named_alias && pd.sub_signature.is_some();
+            let deferrable = deferrable.get(pd_idx).copied().unwrap_or(false);
+            // A plain rename's constant default (`:tol(:$t) = 1e-15`) binds
+            // its leaf as is; `named_fast` plans no rename.
+            let typed_fast = fast.is_some();
+            let fill = match fast.flatten() {
+                Some(fill) => Some(fill),
+                None if rename && deferrable => pd
+                    .default
+                    .as_ref()
+                    .and_then(CompiledFunction::constant_default_value),
+                None => None,
+            };
             params.push(LightParamBind::Named(NamedParamBind {
                 match_key_sym: Symbol::intern(&match_key),
                 match_key,
@@ -17435,10 +17458,11 @@ impl CompiledFunction {
                 required: pd.required,
                 alias_keys,
                 alias_binds,
-                rename: pd.named_alias && pd.sub_signature.is_some(),
+                rename,
                 outer_alias_keys,
-                typed: pd.type_constraint.is_some() && fast.is_some(),
-                fill: fast.flatten(),
+                typed: pd.type_constraint.is_some() && typed_fast,
+                deferred: deferrable && fill.is_none() && fill_from_slot.is_none(),
+                fill,
                 fill_from_slot,
             }));
         }

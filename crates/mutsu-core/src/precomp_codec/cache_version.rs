@@ -142,7 +142,8 @@ pub fn interpreter_version() -> String {
     // 121: a parse-time lowered RakuAST statement holds a `Literal` (ADR-21905 slice 7).
     // 122: `FastParamCheck` gained `Nominal`, and subs set `param_types_capture_free` (ADR-22584).
     // 123: a call's modifier constant is unshared, which `uses_routine_state` relies on (ADR-22636).
-    const CACHE_FORMAT_VERSION: u32 = 123;
+    // 124: the light named-call plan's `NamedParamBind` gained `deferred`.
+    const CACHE_FORMAT_VERSION: u32 = 124;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
