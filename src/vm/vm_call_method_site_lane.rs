@@ -170,3 +170,18 @@ fn shapeless_receiver_admitted(code: &CompiledCode, name_idx: u32, receiver: &Va
     ) && super::vm_shapeless_site_lane::SHAPELESS_LANE_METHODS
         .contains(&crate::vm::vm_value_helpers::const_str(code, name_idx))
 }
+
+/// Whether the full call path ignores an accessor-ref request for a call of
+/// `method` on `receiver` (`for $o.kids.keys`, #22596): a plain `Hash`,
+/// `Array` or `List` is no accessor and no `Pair`, and a method outside the
+/// element producers (`.reverse`, `.sort`, `.values`, ... hand out element
+/// containers to an aliasing loop) gives the same answer either way. The
+/// full path only consumes the flag for such a call, as the lane does.
+// Cost: O(1), a tag probe and a short name compare.
+pub(super) fn ignores_accessor_ref(receiver: &Value, method: &str) -> bool {
+    use crate::value::DispatchShape as S;
+    matches!(
+        receiver.dispatch_shape(),
+        Some(S::Hash | S::Array | S::List)
+    ) && !super::vm_element_producers::ELEMENT_PRODUCERS.contains(&method)
+}
