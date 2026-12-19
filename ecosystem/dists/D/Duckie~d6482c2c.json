@@ -18,7 +18,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.96,
+        "secs": 0.84,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -28,7 +28,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 9.66,
+        "secs": 11.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -42,7 +42,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 19,
-        "secs": 3.35,
+        "secs": 3.15,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -56,7 +56,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.82,
+        "secs": 3.4,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -70,7 +70,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 31,
-        "secs": 3.07,
+        "secs": 2.97,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -84,7 +84,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 5,
-        "secs": 2.33,
+        "secs": 2.86,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -98,7 +98,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 3.04,
+        "secs": 3.31,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -112,7 +112,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 8.82,
+        "secs": 11.87,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -122,11 +122,11 @@
       "cmp": "no_baseline",
       "path": "t/05-duckie.rakutest",
       "raku": {
-        "first_failure": "No such method 'IO' for invocant of type 'Any'. Did you mean 'so'?",
+        "first_failure": "1",
         "nok": 0,
         "ok": 0,
         "plan": 17,
-        "secs": 9.81,
+        "secs": 12.06,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -140,7 +140,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 10.02,
+        "secs": 11.41,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -154,7 +154,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 10.15,
+        "secs": 11.56,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -168,7 +168,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 28,
-        "secs": 10.03,
+        "secs": 10.63,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -182,7 +182,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 26,
-        "secs": 3.05,
+        "secs": 3.6,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -196,7 +196,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 21,
-        "secs": 10.09,
+        "secs": 11.54,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -210,7 +210,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 10,
-        "secs": 9.9,
+        "secs": 11.68,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -224,7 +224,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 10.33,
+        "secs": 9.02,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -238,7 +238,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 30,
-        "secs": 7.71,
+        "secs": 8.98,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -252,7 +252,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 7.81,
+        "secs": 8.95,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -266,7 +266,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 21,
-        "secs": 7.77,
+        "secs": 6.38,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -280,7 +280,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 4,
-        "secs": 6.03,
+        "secs": 6.85,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -294,7 +294,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 5.94,
+        "secs": 6.59,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -308,7 +308,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 5.72,
+        "secs": 6.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -322,7 +322,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 32,
-        "secs": 5.9,
+        "secs": 6.47,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -350,7 +350,7 @@
     "date": "2026-12-19",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "ced05f15",
+    "mutsu_commit": "e791c02c",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
