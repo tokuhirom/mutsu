@@ -1,8 +1,11 @@
 //! Loop kernels: `nqp::bindattr_i` / `nqp::bindattr_n` on a carried object
 //! (ADR-9291 D7, stage K2), written through a per-iteration store buffer.
+//! `nqp::bindattr` of an `Int` / `Num` into an attribute holding that kind
+//! at entry goes the same way: the op's store of such a value is the same
+//! `bind_attr_through` (`nqp_bindattr_named`), and it keeps the slot's kind.
 //!
-//! The site is `GetLocal(obj) ... <value> ... NqpAttrC { Bind, conv Int|Num }`
-//! with a folded bareword class operand. The typing pass types the receiver
+//! The site is `GetLocal(obj) ... <value> ... NqpAttrC { Bind, conv
+//! Int|Num|Obj }` with a folded bareword class operand. The typing pass types the receiver
 //! read as `K::ObjRef(slot)`, which only the bind consumes. At entry each
 //! bind site is resolved for every carried object it could store into: the
 //! layout slot its bare key names, with the kind it holds now (`ObjWrite`).
@@ -37,15 +40,33 @@ use super::*;
 use crate::opcode::kernel_slot::{InlineOp, ObjVirt, ObjWrite, SlotKind};
 use crate::opcode_sites::{NqpAttrConv, NqpAttrSiteKind};
 
-/// Whether the op at `i` is a native attribute bind the kernel takes, and
-/// whether it binds a `Num`.
+/// Whether the op at `i` is an attribute bind the kernel takes, and whether
+/// it binds a `Num`: `Some(false)` / `Some(true)` for `bindattr_i` /
+/// `bindattr_n`, `None` for `nqp::bindattr`, whose kind is the one the
+/// attribute holds at entry (an `Int` or a `Num`, which the bound value must
+/// keep, as for the native forms).
 // Cost: O(1).
-pub(super) fn nqp_attr_bind_site(code: &CompiledCode, i: usize) -> Option<bool> {
+pub(super) fn nqp_attr_bind_site(code: &CompiledCode, i: usize) -> Option<Option<bool>> {
     match nqp_bind_site_conv(code, i)? {
-        NqpAttrConv::Int => Some(false),
-        NqpAttrConv::Num => Some(true),
+        NqpAttrConv::Int => Some(Some(false)),
+        NqpAttrConv::Num => Some(Some(true)),
+        NqpAttrConv::Obj => Some(None),
         _ => None,
     }
+}
+
+/// Whether slot `attr` of instance `obj` holds a `Num` (`Some(true)`) or an
+/// `Int` (`Some(false)`); `None` for anything else.
+// Cost: O(1).
+fn slot_num_kind(obj: &Value, attr: usize) -> Option<bool> {
+    let ValueView::Instance { attributes, .. } = obj.view() else {
+        return None;
+    };
+    attributes.peek(|map| match map.slot_vivify(attr)?.view() {
+        ValueView::Int(_) => Some(false),
+        ValueView::Num(_) => Some(true),
+        _ => None,
+    })
 }
 
 /// The conversion of the attribute bind at `i` the kernel may take: a native
@@ -135,7 +156,7 @@ impl Interpreter {
         let nqp_virts = virts.iter().any(|v| v.bare_ip == u32::MAX);
         let mut out = Vec::new();
         for &ip in sites {
-            let Some(num) = nqp_attr_bind_site(code, ip as usize) else {
+            let Some(conv_num) = nqp_attr_bind_site(code, ip as usize) else {
                 continue;
             };
             let OpCode::NqpAttrC(csite) = &code.ops[ip as usize] else {
@@ -157,10 +178,11 @@ impl Interpreter {
                     };
                     let (layout, attr) = attributes
                         .peek(|map| Some((map.layout()?.id(), map.layout()?.slot_of(key)?)))?;
+                    let num = conv_num.or_else(|| slot_num_kind(obj, attr))?;
                     write_target_ok(obj, layout, attr, num)?;
-                    Some((layout, attr))
+                    Some((layout, attr, num))
                 });
-                if let Some((layout, attr)) = found {
+                if let Some((layout, attr, num)) = found {
                     out.push(ObjWrite {
                         call_ip: ip,
                         slot,
@@ -170,7 +192,10 @@ impl Interpreter {
                     });
                 }
             }
-            if out.len() == before && !nqp_virts {
+            // An `nqp::bindattr` no carried object answers stays what it was
+            // before K2 took it: another mechanism's (a construction's lane)
+            // or the typing pass's decline.
+            if out.len() == before && !nqp_virts && conv_num.is_some() {
                 return None;
             }
         }
@@ -226,9 +251,9 @@ impl Walk<'_> {
                 Some(Some(nqp_receiver(self.code, i)?.1))
             }
             OpCode::NqpAttrC(_) => {
-                let Some(num) = nqp_attr_bind_site(self.code, i) else {
+                if nqp_attr_bind_site(self.code, i).is_none() {
                     return Some(None);
-                };
+                }
                 let value = stack.pop()?;
                 let K::ObjRef(slot) = stack.pop()? else {
                     return None;
@@ -237,7 +262,7 @@ impl Walk<'_> {
                     .writes
                     .iter()
                     .position(|w| w.call_ip as usize == i && w.slot == slot)?;
-                let target = (slot, objs.writes[w].attr);
+                let (target, num) = ((slot, objs.writes[w].attr), objs.writes[w].num);
                 // One bind per target, in the kernel's own body, of the kind
                 // the slot holds.
                 if self.depth != 0
