@@ -1,0 +1,140 @@
+//! Element reads, aggregate parameters and code-attribute calls of compiled
+//! bodies (ADR-22739 S3): `@point[0]` of an `@` parameter and
+//! `&!integrand($x)`, as the numerical-integration rule's step runs them.
+
+use super::vm_spec_exec::{SpecRun, SpecStack, Step};
+use super::vm_spec_run::SpecStores;
+use super::*;
+
+impl Interpreter {
+    /// `target[index]` when the frame's `Index` would take its plain-array
+    /// fast path (`index_fast_path_element`): an `Int` into a plain
+    /// `List`/`Array`, with no user `postcircumfix:<[ ]>` that may answer.
+    /// `None` otherwise.
+    // Cost: O(1).
+    pub(super) fn spec_index(&self, target: &Value, index: &Value) -> Option<Value> {
+        if self.dispatch.skip_postcircumfix_overload {
+            return None;
+        }
+        let elem = Self::plain_positional_element(target, index)?;
+        if self.user_subscript_routine_may_answer(true)
+            && self.plain_list_skips_user_subscript(target) != Some(true)
+        {
+            return None;
+        }
+        Some(elem)
+    }
+
+    /// The value a plain `@x` parameter (`light_aggregate_sigil`) binds for
+    /// `arg` on the lean frame: the caller's untyped `List`/`Array` itself,
+    /// de-itemized (`light_aggregate_param_value`). `None` for any other
+    /// parameter or argument.
+    // Cost: O(p), p = parameters.
+    pub(super) fn spec_aggregate_param(
+        &self,
+        def: &crate::runtime::MethodDef,
+        i: u16,
+        arg: &Value,
+    ) -> Option<Value> {
+        let inv = usize::from(def.param_defs.iter().any(|pd| pd.is_invocant));
+        let pd = def.param_defs.get(usize::from(i) + inv)?;
+        if crate::opcode::FastParamCheck::light_aggregate_sigil(pd)? != '@'
+            || !super::vm_light_aggregate_params::light_aggregate_arg_admitted('@', arg)
+        {
+            return None;
+        }
+        let arg = crate::runtime::types::unwrap_varref_value(arg.clone());
+        // A typed array registers its constraint under the parameter's
+        // name on the frame: leave it to the frame.
+        let (data, _) = arg.as_array()?;
+        if data.value_type.is_some() {
+            return None;
+        }
+        drop(data);
+        Some(arg.deitemize_for_sigil_bind())
+    }
+
+    /// `&!f(args)` at body op `at`: the private code attribute of the
+    /// receiver, called as the frame's `CallOnCodeVar` calls a bound code
+    /// value (`exec_call_on_value_op`, with the op's argument sources).
+    /// `None` before the callee ran.
+    // Cost: O(a) plus the callee's body, a = arguments.
+    pub(super) fn spec_call_attr_code(
+        &mut self,
+        run: &SpecRun<'_>,
+        (at, arity): (u16, u8),
+        stack: &mut SpecStack,
+        stores: &mut SpecStores,
+        effected: &mut bool,
+    ) -> Option<Step> {
+        let Some(OpCode::CallOnCodeVar {
+            name_idx,
+            arg_sources_idx,
+            bare_args,
+            ..
+        }) = run.body.ops.get(usize::from(at))
+        else {
+            return None;
+        };
+        let n = usize::from(arity);
+        if !self.async_state.task_park.active.is_empty()
+            || !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
+            || stack.top(n)?.iter().any(|a| a.is_any_pair_value())
+        {
+            return None;
+        }
+        let attr = crate::vm::vm_value_helpers::const_str(run.body, *name_idx).strip_prefix('!')?;
+        let callable = self.read_attr_cell_by_key(
+            Some(run.receiver.clone()),
+            None,
+            Symbol::intern(attr),
+            true,
+            '&',
+        )?;
+        // A parameter bound to the caller's variable (`is rw`, `is raw`,
+        // `\x`) writes back into the frame's locals, which a compiled
+        // body does not have: leave the call to the frame.
+        let inner = crate::value::peel_mixins(&callable).0;
+        let ValueView::Sub(sub) = inner.view() else {
+            return None;
+        };
+        if sub.param_defs.iter().any(|pd| {
+            !pd.named && (pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw"))
+        }) {
+            return None;
+        }
+        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+            return None;
+        }
+        *effected = true;
+        let args = stack.pop_n(n)?;
+        self.sync_source_line(run.body, usize::from(at));
+        self.set_pending_callsite_line(None);
+        let base = self.stack.len();
+        self.stack.push(callable);
+        self.stack.extend(args);
+        let empty_fns = CompiledFns::default();
+        let fns = run.plan.def.compiled_fns.as_deref().unwrap_or(&empty_fns);
+        let r = self.exec_call_on_value_op(
+            run.body,
+            u32::from(arity),
+            *arg_sources_idx,
+            *bare_args,
+            fns,
+        );
+        if let Err(e) = r {
+            self.stack.truncate(base);
+            return Some(Step::Err(e));
+        }
+        let v = self.stack.pop().unwrap_or(Value::NIL);
+        self.stack.truncate(base);
+        stack.push(v)?;
+        if !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
+        {
+            return Some(Step::Drain);
+        }
+        Some(Step::Next)
+    }
+}
