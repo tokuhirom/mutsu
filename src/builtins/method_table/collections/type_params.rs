@@ -203,7 +203,11 @@ fn curried_argument(target: &Value, n: usize) -> Option<Option<Value>> {
     let ValueView::ParametricRole { type_args, .. } = target.view() else {
         return None;
     };
-    Some(crate::value::positional_role_args(type_args).into_iter().nth(n))
+    Some(
+        crate::value::positional_role_args(type_args)
+            .into_iter()
+            .nth(n),
+    )
 }
 
 /// The element type an instance's descriptor names, if it names one.
