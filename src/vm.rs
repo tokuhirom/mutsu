@@ -481,6 +481,8 @@ mod vm_loop_exit_guard;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_code_var;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_call;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_call_emit;

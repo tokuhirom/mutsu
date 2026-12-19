@@ -40,26 +40,11 @@ impl Interpreter {
         let ValueView::Sub(data) = target.view() else {
             return None;
         };
-        let cf = data.compiled_routine.as_ref()?;
         let arity = arity as usize;
-        if data.compiled_code.is_some()
-            || data.is_decl_expr_thunk
-            || self.stack.len() < arity
-            || data
-                .env
-                .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
-            || self.has_wrap_chain(&data)
-            || self.routine_call_me_view(&target).is_some()
-            || self
-                .caches
-                .nextcallee_chain_template
-                .as_ref()
-                .and_then(Value::as_sub)
-                .is_some_and(|template| std::sync::Arc::ptr_eq(&template.body, &data.body))
-            || Self::sub_multi_method_dispatcher_name(&data).is_some()
-        {
+        if self.stack.len() < arity || !self.code_var_target_is_plain_routine(&target) {
             return None;
         }
+        let cf = data.compiled_routine.as_ref()?;
         let start = self.stack.len() - arity;
         // A parenthesized zero-argument call carries the callsite-line marker;
         // the general path strips it.
@@ -89,5 +74,31 @@ impl Interpreter {
             self.stack.push(value);
             Ok(())
         }))
+    }
+
+    /// Whether `target` is a plain program-scope routine a call through its
+    /// code variable may run as a direct call of it: a `Sub` with a compiled
+    /// routine that is not a block or closure, a multi dispatcher, a wrapped
+    /// routine or one a CALL-ME role was composed into (#9912).
+    // Cost: O(1) probes.
+    pub(super) fn code_var_target_is_plain_routine(&self, target: &Value) -> bool {
+        let ValueView::Sub(data) = target.view() else {
+            return false;
+        };
+        !(data.compiled_routine.is_none()
+            || data.compiled_code.is_some()
+            || data.is_decl_expr_thunk
+            || data
+                .env
+                .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
+            || self.has_wrap_chain(&data)
+            || self.routine_call_me_view(&target).is_some()
+            || self
+                .caches
+                .nextcallee_chain_template
+                .as_ref()
+                .and_then(Value::as_sub)
+                .is_some_and(|template| std::sync::Arc::ptr_eq(&template.body, &data.body))
+            || Self::sub_multi_method_dispatcher_name(&data).is_some())
     }
 }
