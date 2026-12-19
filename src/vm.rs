@@ -506,6 +506,7 @@ mod vm_loop_kernel_emit_str;
 mod vm_loop_kernel_k;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_nqp_attr;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_obj;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_obj_emit;
