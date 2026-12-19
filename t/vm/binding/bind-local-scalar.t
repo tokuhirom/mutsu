@@ -41,6 +41,7 @@ is $on-out.lines.join("\n"), q:to/END/.chomp, 'the expected answers';
     outer a 1
     outer 42 42 42
     outer 1000 1000
+    outer 301
     END
 
 # Not vacuous: the fixture's binds compiled to the fused op.

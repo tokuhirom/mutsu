@@ -108,3 +108,17 @@ sub nqp-rebind(int $n) {
     "$w $t $u"
 }
 say nqp-rebind(500);
+
+# A value bind leaves the target readonly; a container rebind after it
+# makes it writable again (the readonly registry follows the binding).
+sub value-then-container() {
+    my $t;
+    my $u = 1;
+    for ^300 {
+        $t := 5;
+        $t := $u;
+        $t = $t + 1;
+    }
+    "$w $u"
+}
+say value-then-container();

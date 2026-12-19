@@ -74,6 +74,21 @@ impl Interpreter {
         {
             return None;
         }
+        // The readonly registry (keyed by the bare name) records the verdict
+        // of the variable's current binding: after `$t := 5` it says `$t` is
+        // immutable, and the general store's container rebind clears that.
+        // The slot path writes no registry entry, so either name having one
+        // sends the bind to the general store.
+        if !self.lexicals.no_readonly_vars() {
+            let registered = |i: usize| {
+                code.locals_sym
+                    .get(i)
+                    .is_none_or(|&sym| self.lexicals.is_readonly_sym(sym))
+            };
+            if registered(target) || registered(source) {
+                return None;
+            }
+        }
         let binding = Self::binding_cell_of(self.locals.get(target)?);
         if binding
             .as_ref()
@@ -153,6 +168,14 @@ impl Interpreter {
         });
         self.run_general_local_bind(code, target, source, name_idx)?;
         let outcome = bind_outcome(&self.locals[target as usize]);
+        // The slot path writes no readonly registry entry, so the general
+        // store must not have written one either.
+        debug_assert!(
+            code.locals_sym
+                .get(target as usize)
+                .is_some_and(|&sym| !self.lexicals.is_readonly_sym(sym)),
+            "BindLocalScalar: the general store left a readonly verdict the slot path would not"
+        );
         if let Some((b, content, decision)) = saved_cell {
             *b.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = content;
             match decision {
