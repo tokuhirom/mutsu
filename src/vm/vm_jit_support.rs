@@ -115,6 +115,11 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::IndexAssignExprNamed { .. }
             | OpCode::IndexAssignLocal { .. }
             | OpCode::WrapVarRef { .. }
+            // A fused statement-level `$t := $u` (ADR-9291 D3): rebinds one
+            // slot to another's cell and advances `ip` by one, straight-line
+            // like the six ops it replaces. Unlisted, every loop holding a
+            // rebind left the JIT range at each iteration.
+            | OpCode::BindLocalScalar { .. }
             | OpCode::LetSave { .. }
             | OpCode::LetSaveElem { .. }
             | OpCode::LetSaveElemVivified { .. }

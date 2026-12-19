@@ -256,6 +256,7 @@ impl OpCode {
             | OpCode::NotThreaded
             | OpCode::BoolCoerce
             | OpCode::WrapVarRef { .. }
+            | OpCode::BindLocalScalar { .. }
             | OpCode::CaptureRwArgCell
             | OpCode::MarkReadonlyRwTail
             | OpCode::AttrContainerRef(..)

@@ -1,0 +1,95 @@
+//! ADR-9291 D3: `$t := $u` between two plain scalar locals of the routine
+//! compiles to one `OpCode::BindLocalScalar`.
+//!
+//! The general bind is six ops (`MarkScalarBindContext; MarkRebindContext;
+//! GetLocal(u); ContainerizePair; WrapVarRef; SetLocal(t)`) whose store
+//! resolves both names through the env, the unit-lexical world and the alias
+//! tables on every execution: about 16k instructions for a rebind inside a
+//! loop. The fused op binds slot to slot when neither slot has a name-based
+//! reader and the source already holds its cell (the VM checks both), and
+//! otherwise runs exactly those six ops. `MUTSU_BIND_LOCAL_SLOT=off` keeps
+//! the six ops (`compile_inputs::environment_fingerprint`).
+
+use crate::opcode::OpCode;
+
+/// Whether D3 is on (`MUTSU_BIND_LOCAL_SLOT=off` says no).
+fn enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("MUTSU_BIND_LOCAL_SLOT").as_deref() != Ok("off"))
+}
+
+/// Whether a local's name is a plain `$` scalar of the routine: no sigil
+/// other than the implicit `$`, no twigil, not the topic, not qualified and
+/// not a compiler temporary.
+// Cost: O(n), n = chars of the name.
+fn plain_scalar_name(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_alphabetic() || c == '_')
+        && name != "_"
+        && !name.starts_with("__")
+        && !name.contains("::")
+}
+
+impl super::Compiler {
+    /// Replace the general bind just emitted for `target` (the six ops in the
+    /// module docs) with `BindLocalScalar`, when both names are plain,
+    /// untyped scalar locals that are not sigilless.
+    // Cost: O(1) plus the names' length.
+    pub(super) fn fuse_bind_local_scalar(&mut self, target: &str) {
+        if !enabled() {
+            return;
+        }
+        let n = self.code.ops.len();
+        if n < 6 {
+            return;
+        }
+        let [
+            OpCode::MarkScalarBindContext,
+            OpCode::MarkRebindContext,
+            OpCode::GetLocal(source),
+            OpCode::ContainerizePair,
+            OpCode::WrapVarRef { name_idx, slot },
+            OpCode::SetLocal(target_slot),
+        ] = &self.code.ops[n - 6..]
+        else {
+            return;
+        };
+        let (source, name_idx, target_slot) = (*source, *name_idx, *target_slot);
+        if *slot != source || source == target_slot {
+            return;
+        }
+        let Some(source_name) = self.code.locals.get(source as usize).cloned() else {
+            return;
+        };
+        let untyped = |c: &Self, name: &str| {
+            c.local_types
+                .get(name)
+                .is_none_or(|t| matches!(t.as_str(), "Any" | "Mu"))
+        };
+        if self
+            .code
+            .locals
+            .get(target_slot as usize)
+            .map(String::as_str)
+            != Some(target)
+            || !plain_scalar_name(target)
+            || !plain_scalar_name(&source_name)
+            || !untyped(self, target)
+            || !untyped(self, &source_name)
+            || self.sigilless_locals.contains(target)
+            || self.sigilless_locals.contains(source_name.as_str())
+        {
+            return;
+        }
+        // Overwrite the first op and drop the rest (`op_lines` stays in step);
+        // nothing jumps into the middle of a statement's own bind sequence.
+        self.code.ops[n - 6] = OpCode::BindLocalScalar {
+            target: target_slot,
+            source,
+            name_idx,
+        };
+        self.code.ops.truncate(n - 5);
+        self.code.op_lines.truncate(n - 5);
+    }
+}
