@@ -674,6 +674,29 @@ impl Interpreter {
                     {
                         return Err(RuntimeError::new(message));
                     }
+                    // #22737: an `augment grammar` may add regexes but not
+                    // redeclare one the grammar already has (rakudo:
+                    // "Package 'G' already has a regex 'TOP' ...").
+                    if let Stmt::TokenDecl {
+                        name: tok,
+                        multi: false,
+                        ..
+                    }
+                    | Stmt::RuleDecl {
+                        name: tok,
+                        multi: false,
+                        ..
+                    } = other
+                    {
+                        let tok = tok.resolve().to_string();
+                        let key = crate::runtime::dispatch_key::qualified_intern(name, &tok);
+                        if self.types.routines().token_defs.contains_key(&key) {
+                            return Err(RuntimeError::new(format!(
+                                "Package '{}' already has a regex '{}' (did you mean to declare a multi method?)",
+                                name, tok
+                            )));
+                        }
+                    }
                     let _ = self.eval_block_value(std::slice::from_ref(other));
                 }
             }
