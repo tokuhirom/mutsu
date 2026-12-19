@@ -643,6 +643,12 @@ impl Em<'_, '_> {
                     stack.pop()?;
                 }
                 OpCode::ContainerizePair | OpCode::WrapVarRef { .. } => {}
+                OpCode::BindLocalAggregate {
+                    target,
+                    source,
+                    name_idx,
+                    decont,
+                } => self.bind_aggregate_emit(i, *target, *source, (*name_idx, *decont))?,
                 OpCode::CallFunc { arity, .. } | OpCode::CallOnCodeVar { arity, .. } => {
                     // A direct call of the sub kernel the entry resolved into
                     // this call's slot; a bail in it bails this iteration.

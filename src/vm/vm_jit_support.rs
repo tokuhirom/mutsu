@@ -120,6 +120,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // like the six ops it replaces. Unlisted, every loop holding a
             // rebind left the JIT range at each iteration.
             | OpCode::BindLocalScalar { .. }
+            | OpCode::BindLocalAggregate { .. }
             | OpCode::BindLocalValue { .. }
             | OpCode::LetSave { .. }
             | OpCode::LetSaveElem { .. }

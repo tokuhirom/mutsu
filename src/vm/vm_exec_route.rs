@@ -421,6 +421,7 @@ impl Interpreter {
             | OpCode::AssignReadOnly
             | OpCode::BindCallerVar { .. }
             | OpCode::BindLocalScalar { .. }
+            | OpCode::BindLocalAggregate { .. }
             | OpCode::BindLocalValue { .. }
             | OpCode::BoxOuterRef { .. }
             | OpCode::CheckReadOnly(..)

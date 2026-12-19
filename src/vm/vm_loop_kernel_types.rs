@@ -431,6 +431,9 @@ pub(super) fn carried_slots(
     let mut obj_sites = Vec::new();
     // The slots of the constructions above (`ctor_site`), in region order.
     let mut virt_slots: Vec<u32> = Vec::new();
+    // `$t := @a` binds (ADR-9291 D7) and whether the region calls anything.
+    let mut binds: Vec<(usize, u32, u32)> = Vec::new();
+    let mut calls = false;
     for (start, end, _) in shape.segments() {
         let ops = code.ops.get(start..end)?;
         let mut k = 0;
@@ -444,6 +447,7 @@ pub(super) fn carried_slots(
             {
                 used.extend_from_slice(call.slots());
                 obj_sites.push(i as u32);
+                calls = true;
                 k = call.call_ip as usize + 1 - start;
                 continue;
             }
@@ -517,6 +521,7 @@ pub(super) fn carried_slots(
             // may scalar-replace (ADR-22416 D2); its class's `GetBareWord`
             // only feeds it.
             if let Some((_, slot)) = super::vm_loop_kernel_virt::ctor_site(code, i) {
+                calls = true;
                 virt_slots.push(slot);
                 obj_sites.push(i as u32);
                 continue;
@@ -528,8 +533,16 @@ pub(super) fn carried_slots(
                 && (matches!(code.ops[r], OpCode::GetLocal(s) if virt_slots.contains(&s))
                     || obj_sites.contains(&(r as u32)))
             {
+                calls = true;
                 obj_sites.push(i as u32);
                 continue;
+            }
+            if let Some((t, s)) = super::vm_loop_kernel_bind::bind_site(op) {
+                binds.push((i, t, s));
+                continue;
+            }
+            if matches!(op, OpCode::CallFunc { .. } | OpCode::CallOnCodeVar { .. }) {
+                calls = true;
             }
             match op {
                 OpCode::ForLoop(spec) => loop_vars.push(spec.param_local?),
@@ -704,6 +717,19 @@ pub(super) fn carried_slots(
         }
     }
     if named_store && upvalue_index {
+        return None;
+    }
+    let named: Vec<u32> = (used.iter().chain(&declared).chain(&loop_vars))
+        .chain(&ladder_slots)
+        .chain(&virt_slots)
+        .copied()
+        .chain(elems.iter().map(|e| e.slot))
+        .chain(shape.loop_var().and_then(|v| match v {
+            LoopVar::Slot(s) => Some(s),
+            _ => None,
+        }))
+        .collect();
+    if !super::vm_loop_kernel_bind::binds_admitted(code, &binds, calls, &named) {
         return None;
     }
     if elems.iter().any(|e| e.live) && !live_stores_end(code, shape, &elems) {

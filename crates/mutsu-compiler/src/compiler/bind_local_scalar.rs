@@ -40,7 +40,7 @@ impl super::Compiler {
         if !enabled() {
             return;
         }
-        if self.fuse_bind_local_value(target) {
+        if self.fuse_bind_local_value(target) || self.fuse_bind_local_aggregate(target) {
             return;
         }
         let n = self.code.ops.len();
@@ -94,6 +94,77 @@ impl super::Compiler {
         };
         self.code.ops.truncate(n - 5);
         self.code.op_lines.truncate(n - 5);
+    }
+
+    /// A bind to an aggregate variable (`$t := @a`, `$t := %h`): the general
+    /// bind is the six ops of `BindLocalScalar`, with a `Decont` after the
+    /// source load for an `@` source, which becomes `BindLocalAggregate`
+    /// when the target is a plain, untyped, non-sigilless scalar local and
+    /// the source a plain, untyped `@`/`%` local.
+    // Cost: O(1) plus the names' length.
+    fn fuse_bind_local_aggregate(&mut self, target: &str) -> bool {
+        let n = self.code.ops.len();
+        if n < 6 {
+            return false;
+        }
+        let decont = n >= 7 && matches!(self.code.ops[n - 4], OpCode::Decont);
+        let len = if decont { 7 } else { 6 };
+        let (head, tail) = self.code.ops[n - len..].split_at(3);
+        let [
+            OpCode::MarkScalarBindContext,
+            OpCode::MarkRebindContext,
+            OpCode::GetLocal(source),
+        ] = head
+        else {
+            return false;
+        };
+        let tail = if decont { &tail[1..] } else { tail };
+        let [
+            OpCode::ContainerizePair,
+            OpCode::WrapVarRef { name_idx, slot },
+            OpCode::SetLocal(target_slot),
+        ] = tail
+        else {
+            return false;
+        };
+        let (source, name_idx, target_slot) = (*source, *name_idx, *target_slot);
+        if *slot != source || source == target_slot {
+            return false;
+        }
+        let Some(source_name) = self.code.locals.get(source as usize).cloned() else {
+            return false;
+        };
+        let untyped = |c: &Self, name: &str| {
+            c.local_types
+                .get(name)
+                .is_none_or(|t| matches!(t.as_str(), "Any" | "Mu"))
+        };
+        let aggregate = source_name
+            .strip_prefix(['@', '%'])
+            .is_some_and(plain_scalar_name);
+        if self
+            .code
+            .locals
+            .get(target_slot as usize)
+            .map(String::as_str)
+            != Some(target)
+            || !plain_scalar_name(target)
+            || !aggregate
+            || !untyped(self, target)
+            || !untyped(self, &source_name)
+            || self.sigilless_locals.contains(target)
+        {
+            return false;
+        }
+        self.code.ops[n - len] = OpCode::BindLocalAggregate {
+            target: target_slot,
+            source,
+            name_idx,
+            decont,
+        };
+        self.code.ops.truncate(n - len + 1);
+        self.code.op_lines.truncate(n - len + 1);
+        true
     }
 
     /// A bind to a value (`$t := 5`, `$t := nqp::atpos(...)`): its store is

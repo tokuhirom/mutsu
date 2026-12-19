@@ -257,6 +257,7 @@ impl OpCode {
             | OpCode::BoolCoerce
             | OpCode::WrapVarRef { .. }
             | OpCode::BindLocalScalar { .. }
+            | OpCode::BindLocalAggregate { .. }
             | OpCode::BindLocalValue { .. }
             | OpCode::CaptureRwArgCell
             | OpCode::MarkReadonlyRwTail
