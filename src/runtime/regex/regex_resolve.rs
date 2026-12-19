@@ -182,7 +182,7 @@ impl Interpreter {
     /// candidate) across successive calls via `seen`, so an MRO walk merges
     /// proto candidates from every class while a same-identity redefinition in
     /// a more-derived class overrides its ancestor's.
-    fn collect_token_patterns_for_scope_dedup(
+    pub(super) fn collect_token_patterns_for_scope_dedup(
         &self,
         scope: &str,
         name: &str,
@@ -346,33 +346,21 @@ impl Interpreter {
     ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
         let mut out = Vec::new();
         if !pkg.is_empty() {
-            // Walk the MRO of pkg, merging proto candidates from every class:
-            // a derived grammar adding `rule statement:sym<repeat>` keeps the
-            // base grammar's candidates (advent2009-day24).
+            // A package with a base reuses the base's part of the walk
+            // (ADR-22723); debug builds check it against the full walk (D5).
+            out = match self.delegated_mro_walk(name, pkg) {
+                Some(delegated) => {
+                    debug_assert_eq!(
+                        delegated,
+                        self.full_mro_token_walk(name, pkg),
+                        "delegated resolution of <{name}> in {pkg} differs"
+                    );
+                    delegated
+                }
+                None => self.full_mro_token_walk(name, pkg),
+            };
             let mut seen: std::collections::HashSet<Option<String>> =
                 std::collections::HashSet::new();
-            let mut own = None;
-            for scope in self.types.mro_readonly(pkg.as_str()) {
-                if scope.as_str() != pkg.as_str() && own.is_none() {
-                    own = Some(out.len());
-                }
-                // The package's own body-lexical rule comes before its rules
-                // of that name (`crate::runtime::lexical_tokens`). A composed
-                // role's or a parent's lexical is not in scope of the other
-                // rules: their `<name>` reaches it through the bound reference
-                // (`bind_lexical_subrule_refs`), and only the fallback below.
-                if scope.as_str() == pkg.as_str()
-                    && crate::runtime::lexical_tokens::lexical_is_packages_own(&scope, name)
-                {
-                    self.collect_lexical_token_patterns(&scope, name, &mut out, &mut seen);
-                }
-                self.collect_token_patterns_for_scope_dedup(&scope, name, &mut out, &mut seen);
-            }
-            // Ancestors dispatch virtually; their declaration package stays put.
-            let own = own.unwrap_or(out.len());
-            for entry in out.iter_mut().skip(own) {
-                entry.1 = pkg;
-            }
             if !out.is_empty() {
                 return out;
             }

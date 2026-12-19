@@ -77,6 +77,7 @@ mod regex_qq_interp;
 pub(crate) mod regex_qq_token_scope;
 mod regex_arg_list_simple;
 mod regex_resolve;
+mod regex_resolve_delegate;
 mod regex_silent_action;
 mod regex_span_finish;
 pub(crate) use regex_span_finish::RegexCapturesRegexSpanFinishExt;
