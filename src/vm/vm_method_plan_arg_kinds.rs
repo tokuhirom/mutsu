@@ -95,6 +95,15 @@ pub(super) fn type_object_marker() -> Symbol {
     *MARKER.get_or_init(|| Symbol::intern("\u{0}type-object"))
 }
 
+/// The marker a qualified call's plan key carries (`vm_qualified_method_lane`),
+/// so it never shares a key with a plain call's plan.
+// Cost: O(1) after the first call.
+pub(super) fn qualified_call_marker() -> Symbol {
+    static MARKER: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+    // A NUL cannot occur in a Raku type name (see `container_arg_marker`).
+    *MARKER.get_or_init(|| Symbol::intern("\u{0}qualified"))
+}
+
 /// The marker a lane key carries for a shared-cell argument, one symbol per
 /// argument position (see [`Interpreter::plain_lane_arg_keys_into`]).
 // Cost: O(1) after the first call per position.

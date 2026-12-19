@@ -31,8 +31,11 @@
 //! unchanged: plain values, no named or spread arguments, no containers.
 //! It then runs the frame exactly as `dispatch_qualified_call` does: the
 //! qualifier's dispatch frame (deferral follows the qualifier's chain), the
-//! resolved body through `run_resolved_method_compiled_or_treewalk`, the
-//! attribute commit and the returned-Proxy fetch.
+//! resolved body, the attribute commit and the returned-Proxy fetch. The body
+//! runs through the method's call plan (`vm_method_call_plan`, the lean or
+//! slot frame a plain call replays), keyed by the argument types with a
+//! marker of its own; a method with no plan runs through
+//! `run_resolved_method_compiled_or_treewalk` as before.
 
 use super::*;
 
@@ -45,8 +48,10 @@ pub(crate) struct QualifiedMethodMemo {
     qualifier: String,
     /// The method name without the qualifier.
     actual: String,
+    /// `actual`, interned once.
+    actual_sym: Symbol,
     owner: Symbol,
-    def: crate::runtime::MethodDef,
+    def: std::sync::Arc<crate::runtime::MethodDef>,
 }
 
 impl Interpreter {
@@ -89,8 +94,9 @@ impl Interpreter {
                 written: written.to_string(),
                 qualifier: qualifier.to_string(),
                 actual: actual.to_string(),
+                actual_sym: Symbol::intern(actual),
                 owner,
-                def: def.clone(),
+                def: std::sync::Arc::new(def.clone()),
             }),
         );
     }
@@ -140,17 +146,28 @@ impl Interpreter {
         self.dispatch.call_arg_source_slots.clear();
         self.dispatch.set_pending_call_arg_sources(None);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "qualified-lane");
-        Some(self.run_qualified_method_memo(&memo, target, args))
+        Some(self.run_qualified_method_memo(&memo, name.sym, target, args))
     }
 
-    /// `dispatch_qualified_call`'s frame around the recorded method.
-    // Cost: the method body, plus O(1) frame bookkeeping.
+    /// `dispatch_qualified_call`'s frame around the recorded method: through
+    /// the method's call plan (`vm_method_call_plan`) when it has one for
+    /// these argument types, else through the resolved-method runner.
+    /// `called` is the name as called, qualifier included.
+    // Cost: the method body, plus O(a) to key the plan, a = arguments.
     fn run_qualified_method_memo(
         &mut self,
         memo: &QualifiedMethodMemo,
+        called: Symbol,
         target: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        let (target, args) = match self.qualified_method_plan(memo, called, &target, &args) {
+            Some(plan) => match self.replay_qualified_plan(memo, &plan, target, args) {
+                Ok(result) => return result,
+                Err(declined) => declined,
+            },
+            None => (target, args),
+        };
         let ValueView::Instance { attributes, .. } = target.view() else {
             return Err(RuntimeError::new(
                 "qualified method lane: receiver is not an instance",
@@ -167,7 +184,7 @@ impl Interpreter {
             &memo.qualifier,
             memo.owner.as_str(),
             &memo.actual,
-            memo.def.clone(),
+            (*memo.def).clone(),
             attributes.to_map(),
             args,
             Some(target.clone()),
@@ -178,6 +195,113 @@ impl Interpreter {
         self.dispatch.pop_method_samewith_context();
         let (result, updated) = run?;
         attributes.commit_attrs(updated);
+        self.fetch_qualified_proxy(memo, result, &attributes)
+    }
+
+    /// The call plan for this qualified call's argument types, decided once
+    /// per key and registry generation. The key is the plain lane's (receiver
+    /// class, method as called, argument type keys) plus a marker, so it
+    /// never meets a plain call's plan.
+    // Cost: O(a), a = arguments; O(p * a) once per key (the plan's gate).
+    fn qualified_method_plan(
+        &mut self,
+        memo: &QualifiedMethodMemo,
+        called: Symbol,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<std::sync::Arc<super::vm_method_call_plan::MethodCallPlan>> {
+        let class = target.as_instance()?.class_name;
+        let mut arg_keys = Vec::with_capacity(args.len() + 1);
+        if !args.is_empty() && !self.plain_lane_arg_keys_into(args, &mut arg_keys) {
+            return None;
+        }
+        arg_keys.push(super::vm_method_plan_arg_kinds::qualified_call_marker());
+        let key = (class, called, arg_keys);
+        if let Some(plan) = self.method_call_plan_lookup(&key) {
+            return plan;
+        }
+        let plan =
+            self.method_call_plan_for(memo.actual_sym, memo.owner, &memo.def, target, args);
+        self.store_method_call_plan(key, plan.clone());
+        plan
+    }
+
+    /// Run the call through `plan` inside the qualifier's dispatch frame, as
+    /// `replay_method_call_plan` runs a plain call. `Err` hands back the
+    /// receiver and arguments, unchanged, when a per-call check declines.
+    // Cost: the method body, plus O(a) per-call checks, a = arguments.
+    fn replay_qualified_plan(
+        &mut self,
+        memo: &QualifiedMethodMemo,
+        plan: &super::vm_method_call_plan::MethodCallPlan,
+        target: Value,
+        mut args: Vec<Value>,
+    ) -> Result<Result<Value, RuntimeError>, (Value, Vec<Value>)> {
+        let Some(peek) = target.as_instance() else {
+            return Err((target, args));
+        };
+        let (class_sym, attrs) = (peek.class_name, peek.attributes.clone());
+        if !self.method_call_plan_admits(plan, Some(&attrs), &mut args) {
+            return Err((target, args));
+        }
+        let mut lean_args = None;
+        let mut resume = None;
+        if let Some(result) = self.try_planned_method_kernel(
+            (plan, memo.actual_sym),
+            &target,
+            &args,
+            &mut lean_args,
+            &mut resume,
+        ) {
+            return Ok(result);
+        }
+        self.dispatch.method_dispatch_pure = false;
+        let pushed = match self.push_method_dispatch_frame(
+            &memo.qualifier,
+            &memo.actual,
+            &args,
+            target.clone(),
+            None,
+        ) {
+            Ok(pushed) => pushed,
+            Err(e) => return Ok(Err(e)),
+        };
+        if plan.named_slurpy {
+            self.promote_method_named_slurpy_args(&plan.def, &mut args);
+            lean_args = None;
+        }
+        let run = self.run_planned_method_frame(
+            (class_sym, memo.actual_sym),
+            plan,
+            Some(&attrs),
+            args,
+            target,
+            (lean_args, resume),
+        );
+        if pushed {
+            self.dispatch.pop_method_dispatch();
+        }
+        self.dispatch.pop_method_samewith_context();
+        let (result, reconciled) = match run {
+            Ok(done) => done,
+            Err(e) => return Ok(Err(e)),
+        };
+        // The live cell holds the body's writes; only a `:=`-adjusted
+        // snapshot is committed (`finish_compiled_method_mut_call`).
+        if let Some(map) = reconciled {
+            attrs.commit_attrs(map);
+        }
+        Ok(self.fetch_qualified_proxy(memo, result, &attrs))
+    }
+
+    /// `dispatch_qualified_call`'s fetch of a returned Proxy.
+    // Cost: O(1) unless the result is a Proxy to fetch.
+    fn fetch_qualified_proxy(
+        &mut self,
+        memo: &QualifiedMethodMemo,
+        result: Value,
+        attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
+    ) -> Result<Value, RuntimeError> {
         if result.is_proxy_value()
             && self.should_fetch_returned_proxy(&memo.qualifier, &memo.actual)
             && matches!(result.view(), ValueView::Proxy { .. })
