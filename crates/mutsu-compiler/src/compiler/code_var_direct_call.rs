@@ -14,10 +14,9 @@ use crate::symbol::Symbol;
 impl Compiler {
     /// Whether `&name(...)` here calls exactly what `name(...)` calls: `name`
     /// is a plain identifier this or an enclosing scope declares as a routine,
-    /// and no `my &name` binding, `&name` parameter, local slot or lexical
-    /// import that may bind `name` is visible.
-    // Cost: O(s + r + c), s = scope frames, r = active routine declarations,
-    // c = lexical import sets in scope.
+    /// no `my &name` binding, `&name` parameter or local slot is visible, and
+    /// no lexical import set is in scope.
+    // Cost: O(s + r), s = scope frames, r = active routine declarations.
     pub(super) fn code_var_call_is_direct(&mut self, name: &str) -> bool {
         if name.is_empty()
             || !name
@@ -36,9 +35,11 @@ impl Compiler {
         if self.reads_enclosing_lexsub(sym) {
             return false;
         }
-        // A block's `use` may bind the name over the routine (a `sub EXPORT`
-        // hook's routines are known only when it runs).
-        if self.lexical_import_chain_idx_where(sym, true).is_some() {
+        // A `use` in scope may bind the name over the routine (a `sub EXPORT`
+        // hook's routines are known only when it runs), and a by-name call
+        // under an import set does not link a block-declared routine to its
+        // activation the way the code-variable call does: keep that call.
+        if !self.lexical_import_chain.is_empty() {
             return false;
         }
         self.inherited_scope_routine_decls

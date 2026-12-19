@@ -7,8 +7,10 @@ call and dispatched it as a value, so it skipped the call-site caches, the
 light call lane and the loop kernel that a plain `g($x)` uses.
 
 The compiler now emits `&g(...)` as the same call as `g(...)` when `g` is a
-routine that this or an enclosing scope declares and no `my &g` binding,
-`&g` parameter or local slot is visible there. Both forms look up the same
+routine that this or an enclosing scope declares, no `my &g` binding,
+`&g` parameter or local slot is visible there, and no `use` import set is in
+scope. Names whose by-name call means something else (type coercers such as
+`Int(...)`, and built-in routines like `cas`) keep the code-variable call. Both forms look up the same
 lexical `&g` in Raku, so the result does not change.
 
 A loop of one million `&g($_)` calls takes 0.004 s instead of 1.77 s (rakudo
