@@ -246,7 +246,7 @@ impl Interpreter {
                     return;
                 };
                 let (mut keys, mut out) = (Vec::new(), Vec::new());
-                self.ltm_rank_proto(cands, chars, pos, &mut keys, &mut out);
+                self.ltm_rank_proto(cands, chars, pos, &mut keys, &mut out, None);
                 debug_assert!(
                     out.is_empty(),
                     "call plan of <{rule}> from {pkg} failed a call a candidate can begin"
