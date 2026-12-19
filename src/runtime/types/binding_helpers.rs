@@ -170,7 +170,14 @@ param_defs
                         .or_else(|| after_sigil.strip_prefix('*'))
                         .unwrap_or(after_sigil)
                 };
+                // A named alias (`:fb(:$functional-bounds)`) takes its inner
+                // parameter's name too.
                 bare == key
+                    || (pd.named_alias
+                        && pd
+                            .sub_signature
+                            .as_deref()
+                            .is_some_and(|inner| Self::named_arg_consumed(inner, key)))
             })
     }
 
