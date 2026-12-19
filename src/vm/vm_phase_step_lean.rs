@@ -224,7 +224,7 @@ impl Interpreter {
             slot_marks_params: false,
             attr_slots,
         };
-        let result = self.call_compiled_method_lean(&call, args.to_vec(), inv.clone());
+        let result = self.call_compiled_method_lean(&call, args.to_vec(), inv.clone(), None);
         let mut merged = saved_pending;
         for src in std::mem::take(&mut self.coherence.pending_rw_writeback_sources) {
             if !merged.contains(&src) {

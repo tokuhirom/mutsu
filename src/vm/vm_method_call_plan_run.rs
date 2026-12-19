@@ -70,8 +70,15 @@ impl Interpreter {
             return PlanReplay::Declined(target, args);
         }
         let mut lean_args = None;
-        if let Some(value) = self.try_planned_method_kernel(plan, &target, &args, &mut lean_args) {
-            return PlanReplay::Done(Ok(value));
+        let mut resume = None;
+        if let Some(result) = self.try_planned_method_kernel(
+            (plan, method_sym),
+            &target,
+            &args,
+            &mut lean_args,
+            &mut resume,
+        ) {
+            return PlanReplay::Done(result);
         }
         let def = &*plan.def;
         self.dispatch.method_dispatch_pure = false;
@@ -108,7 +115,7 @@ impl Interpreter {
             attrs_cell.as_ref(),
             args,
             target,
-            lean_args,
+            (lean_args, resume),
         );
         if pushed_dispatch {
             self.dispatch.pop_method_dispatch();
@@ -174,15 +181,22 @@ impl Interpreter {
     // Cost: O(1) beyond the kernel.
     pub(crate) fn try_planned_method_kernel(
         &mut self,
-        plan: &MethodCallPlan,
+        (plan, method_sym): (&MethodCallPlan, Symbol),
         target: &Value,
         args: &[Value],
         lean_args: &mut Option<bool>,
-    ) -> Option<Value> {
+        resume: &mut Option<super::vm_spec_run::SpecResume>,
+    ) -> Option<Result<Value, RuntimeError>> {
         let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
-            // The specializing tier's compiled body (ADR-22739 S2) for a
-            // plan with no kernel.
-            return self.try_planned_method_spec(plan, target, args, lean_args);
+            // The specializing tier's compiled body (ADR-22739) for a plan
+            // with no kernel: its result, or where it stopped for the frame.
+            return self.try_planned_method_spec(
+                (plan, method_sym),
+                target,
+                args,
+                lean_args,
+                resume,
+            );
         };
         if !(plan.lean && self.slot_frame_entry_ok(&plan.slot_atomic_names)) {
             return None;
@@ -197,7 +211,7 @@ impl Interpreter {
         let value = self.try_method_kernel(kernel, body, target, args)?;
         self.dispatch.discard_pending_call_arg_sources();
         self.coherence.pending_rw_writeback_sources.clear();
-        Some(value)
+        Some(Ok(value))
     }
 
     /// Enter the frame `plan` decided (slot, lean or fast binder) for one
@@ -213,7 +227,7 @@ impl Interpreter {
         attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
         args: Vec<Value>,
         target: Value,
-        lean_args: Option<bool>,
+        (lean_args, resume): (Option<bool>, Option<super::vm_spec_run::SpecResume>),
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         let owner = plan.owner;
         let def = &*plan.def;
@@ -271,10 +285,14 @@ impl Interpreter {
                     .slot_return_guard
                     .is_none_or(super::vm_method_slot_frame::slot_return_guard_ok)
             {
-                self.call_compiled_method_slot(&call, args, target)
+                self.call_compiled_method_slot(&call, args, target, resume)
             } else {
-                self.call_compiled_method_lean(&call, args, target)
+                self.call_compiled_method_lean(&call, args, target, resume)
             }
+        } else if resume.is_some() {
+            Err(RuntimeError::new(
+                "a specialized method stopped where no slot frame can continue it",
+            ))
         } else {
             self.call_compiled_method_fast(
                 class_sym.as_str(),

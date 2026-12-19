@@ -2,6 +2,7 @@
 //! tests and the stack effect of each op.
 
 use super::vm_spec_body::SOp;
+use super::*;
 use crate::symbol::Symbol;
 
 /// A zero-argument method name a built-in answers for every value
@@ -24,9 +25,15 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::SelfValue
         | SOp::Attr(_)
         | SOp::LocalGet(_) => (0, 1),
-        SOp::Accessor(..) | SOp::NoArrayShare | SOp::Decont | SOp::Not => (1, 1),
-        SOp::AttrStore(_) | SOp::LocalSet(_) | SOp::Pop | SOp::JumpIfFalse(_) | SOp::Ret => (1, 0),
+        SOp::Accessor(..) | SOp::NoArrayShare | SOp::Decont | SOp::Not | SOp::PosArg => (1, 1),
+        SOp::AttrStore(_)
+        | SOp::LocalSet(_)
+        | SOp::Pop
+        | SOp::Sink
+        | SOp::JumpIfFalse(_)
+        | SOp::Ret => (1, 0),
         SOp::Arith(_) | SOp::NumCmp(_) | SOp::StrEq(_) => (2, 1),
+        SOp::Call { arity, .. } => (usize::from(arity) + 1, 1),
         SOp::Dup => (1, 2),
         SOp::JumpIfTrue(_) => (1, 1),
         SOp::Jump(_) => (0, 0),
@@ -74,4 +81,69 @@ pub(super) fn nominal_return_spec(spec: &str) -> bool {
         && spec
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
+}
+
+/// What a method's return spec (`--> T`) asks of a compiled body's result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SpecReturn {
+    /// No return spec.
+    Plain,
+    /// `--> Nil`: the result is `Nil`, whatever the body's value.
+    Nil,
+    /// A nominal type, maybe with a smiley (`--> Node:D`): the frame's
+    /// check (`finalize_planned_return`) passes the value unchanged or
+    /// refuses it.
+    Checked,
+}
+
+/// The `Call` op of the method call at body op `at`: its method name as the
+/// call site keys it (`site_method_sym`, a private call's `!` included).
+// Cost: O(1).
+pub(super) fn call_op(
+    body: &CompiledCode,
+    at: usize,
+    name_idx: u32,
+    modifier_idx: Option<u32>,
+    arity: u32,
+) -> Option<SOp> {
+    let method = super::vm_method_site_ic_late::site_method_sym(body, name_idx, modifier_idx)?;
+    Some(SOp::Call {
+        at: u16::try_from(at).ok()?,
+        arity: u8::try_from(arity).ok()?,
+        method,
+    })
+}
+
+/// No op runs user code or makes a call: a pure leaf, which a call site may
+/// run off its operand stack without preparing a call
+/// (`try_method_site_ic_kernel`). Every op is listed, so an op that a later
+/// slice adds must decide here.
+// Cost: O(n), n = ops.
+pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
+    ops.iter().all(|op| match op {
+        SOp::Const(_)
+        | SOp::Nil
+        | SOp::Param(_)
+        | SOp::SelfValue
+        | SOp::Attr(_)
+        | SOp::Accessor(..)
+        | SOp::NoArrayShare
+        | SOp::AttrStore(_)
+        | SOp::LocalGet(_)
+        | SOp::LocalSet(_)
+        | SOp::Decont
+        | SOp::Arith(_)
+        | SOp::NumCmp(_)
+        | SOp::StrEq(_)
+        | SOp::Not
+        | SOp::Dup
+        | SOp::Pop
+        | SOp::JumpIfFalse(_)
+        | SOp::JumpIfTrue(_)
+        | SOp::Jump(_)
+        | SOp::Ret
+        | SOp::PosArg
+        | SOp::Sink => true,
+        SOp::Call { .. } => false,
+    })
 }
