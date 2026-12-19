@@ -103,6 +103,7 @@ impl Interpreter {
             return None;
         }
         // A small pure closure runs frameless, before any store commits.
+        #[cfg(feature = "jit")]
         if let Some(v) = self.try_spec_leaf_closure(&callable, stack.top(n)?) {
             stack.truncate(stack.len - n);
             stack.push(v)?;

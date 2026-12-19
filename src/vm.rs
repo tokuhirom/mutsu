@@ -776,6 +776,7 @@ mod vm_spec_exec_guard;
 mod vm_spec_exec_index;
 mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
+#[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
 mod vm_spec_ops;
 mod vm_spec_run;
