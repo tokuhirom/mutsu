@@ -24,6 +24,7 @@ impl Compiler {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'\'')
             || !name.as_bytes()[0].is_ascii_alphabetic() && name.as_bytes()[0] != b'_'
+            || Self::name_call_is_special(name)
             || self.local_map.contains_key(format!("&{name}").as_str())
             || self.amp_binding_state(name) != AmpBinding::None
         {
@@ -44,5 +45,20 @@ impl Compiler {
             .iter()
             .chain(self.scope_routine_decls.iter())
             .any(|&(_, decl)| decl == sym)
+    }
+
+    /// Whether a by-name call of `name` means something other than the
+    /// routine of the name: a type's coercer (`Int('42')`, any capitalized
+    /// name), a built-in routine or statement prefix whose call the compiler
+    /// rewrites (`cas`, `start`, `dd`, the `atomic-*` family), or an internal
+    /// name.
+    // Cost: O(len(name)), one hash probe each.
+    fn name_call_is_special(name: &str) -> bool {
+        name.as_bytes()[0].is_ascii_uppercase()
+            || name.starts_with("__")
+            || name.starts_with("atomic-")
+            || matches!(name, "cas" | "start" | "dd" | "EVAL" | "EVALFILE")
+            || crate::builtin_functions::is_builtin_function(name)
+            || crate::compile_shared::is_builtin_type(name)
     }
 }
