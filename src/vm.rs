@@ -283,6 +283,7 @@ mod vm_render_guards;
 mod vm_role_default_pun;
 mod vm_row_skip;
 mod vm_scalar_index_bind;
+mod vm_bind_local_scalar;
 mod vm_scalar_row_front;
 mod vm_seq_count_only;
 mod vm_str_coercion_lane;

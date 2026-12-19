@@ -4451,6 +4451,17 @@ pub enum OpCode {
         /// there and binds nothing by name. `None`: the env-held `$_`.
         topic_slot: Option<u32>,
     },
+    /// `$target := $source` between two plain, untyped scalar locals of the
+    /// routine (ADR-9291 D3): the fused form of `MarkScalarBindContext;
+    /// MarkRebindContext; GetLocal(source); ContainerizePair; WrapVarRef {
+    /// name_idx, slot: source }; SetLocal(target)`. Binds slot to slot when
+    /// neither slot has a name-based reader and the source already holds its
+    /// cell; otherwise runs those six ops. Stack: `[] -> []`.
+    BindLocalScalar {
+        target: u32,
+        source: u32,
+        name_idx: u32,
+    },
     /// The test of one clause of a flattened `when`/`default` ladder
     /// (ADR-22515 D2). Stack: `[matcher] -> [Bool]`. Smartmatches the topic
     /// held in `slot` against the matcher, as [`Self::When`] does, and pushes

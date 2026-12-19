@@ -1190,6 +1190,7 @@ mod nqp_object_forms;
 mod nqp_p6_forms;
 mod nqp_storage_adopt;
 mod nqp_typed_lowering;
+mod bind_local_scalar;
 mod numeric_operand_names;
 mod outer_ref;
 mod package_runtime_body;
