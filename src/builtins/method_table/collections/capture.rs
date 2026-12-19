@@ -151,6 +151,24 @@ fn push_flat(out: &mut Vec<Value>, value: Value) {
     }
 }
 
+/// Element `k` of [`values`]'s list, without building it; `None` past the
+/// end or for a value that is not a `Capture` or `Match`.
+// Cost: O(n), as `parts`.
+pub(crate) fn value_at(target: &Value, k: usize) -> Option<Value> {
+    let (positional, named) = parts(target)?;
+    let mut vals = Vec::with_capacity(k + 1);
+    for v in positional
+        .into_iter()
+        .chain(named.into_iter().map(|(_, v)| v))
+    {
+        push_flat(&mut vals, v);
+        if vals.len() > k {
+            return vals.into_iter().nth(k);
+        }
+    }
+    None
+}
+
 /// `.keys`: the positional indices, then the names.
 // Cost: O(n), n = positional plus named arguments.
 pub(crate) fn keys(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {

@@ -180,8 +180,10 @@ impl Interpreter {
         for (position, arg) in args.iter().enumerate() {
             // A named argument's value is keyed as a positional one is: its
             // cell and typed-container markers sit at the argument's position.
-            let arg = match arg.view() {
-                ValueView::Pair(_, value) if arg.is_string_pair_value() => value,
+            // The tag test first: `view()` of a lazy `Match` (an action's
+            // `$/`) would build its whole capture tree.
+            let arg = match arg.is_string_pair_value().then(|| arg.view()) {
+                Some(ValueView::Pair(_, value)) => value,
                 _ => arg,
             };
             // An `Array`/`Hash` is keyed by its type alone, so one whose gate

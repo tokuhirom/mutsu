@@ -125,6 +125,7 @@ macro_rules! loan_env {
     }};
 }
 
+mod vm_action_plan;
 mod vm_amp_var_scope;
 mod vm_arith_int_ops;
 mod vm_arith_ops;
@@ -760,6 +761,7 @@ mod vm_smartmatch_value_ops;
 mod vm_spec_body;
 mod vm_spec_body_shape;
 mod vm_spec_exec;
+mod vm_spec_exec_action;
 mod vm_spec_exec_guard;
 mod vm_spec_exec_new;
 mod vm_spec_run;

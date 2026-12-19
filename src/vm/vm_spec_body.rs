@@ -29,8 +29,8 @@ use super::vm_method_kernel_value::NumCmp;
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
 pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
 use super::vm_spec_body_shape::{
-    call_op, guard_op, is_builtin_answer, is_guard, local_index, nominal_return_spec, ops_are_leaf,
-    plain_scalar_name, stack_effect,
+    action_op, call_op, folds_into_make, guard_op, is_builtin_answer, is_guard, local_index,
+    match_value_at, nominal_return_spec, ops_are_leaf, plain_scalar_name, stack_effect,
 };
 use super::*;
 use crate::vm::vm_method_frame_plan::LocalInit;
@@ -126,6 +126,18 @@ pub(super) enum SOp {
     /// `Class.new(k => v, ...)` at body op `at`, every one of its `arity`
     /// arguments named, through the construction lanes (an effect).
     New { at: u16, arity: u8 },
+    /// `$<key>` (the constant `<key>`) on the body's `$/` parameter: the
+    /// match's named capture, as `GetCaptureVar` reads it.
+    Capture(u32),
+    /// `.made` of the top value, a `Match` whose class adds no `made`.
+    Made,
+    /// `make` of the top value at body op `at`: the `$/` parameter's
+    /// `.made` (an effect).
+    /// `make`; `chain` is the lexical-import chain its call site checks
+    /// first (`LexImportCall`), or `u32::MAX`.
+    Make { at: u16, chain: u32 },
+    /// `$/.values[k]` of the Match on top of the stack.
+    MatchValue(u16),
 }
 
 /// A compiled body and its bookkeeping.
@@ -168,6 +180,10 @@ pub(crate) struct SpecBody {
     pub(super) args_proved: AtomicBool,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
+    /// The routine-table and lexical-import generations, and the import
+    /// chain, under which a `Make` op found `make` to be the built-in
+    /// (`spec_make_is_builtin`).
+    pub(super) make_gate: [AtomicU64; 3],
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -252,6 +268,13 @@ impl SpecBody {
         }
         let plan = def.frame_plan(owner, cc);
         let inv_offset = usize::from(def.param_defs.iter().any(|pd| pd.is_invocant));
+        // An action's `method m($/)`: its one positional is `$/`.
+        let match_param = def
+            .param_defs
+            .iter()
+            .filter(|pd| !pd.is_invocant && !pd.named && !pd.slurpy && !pd.double_slurpy)
+            .map(|pd| pd.name.as_str())
+            .eq(["/"]);
         let mut ops: Vec<SOp> = Vec::with_capacity(n);
         let mut accessors: u16 = 0;
         let mut stored: Vec<u32> = Vec::new();
@@ -277,7 +300,10 @@ impl SpecBody {
                 return None;
             }
             let op = &body.ops[i];
+            // `$/.values[k]`: three body ops as one.
+            let fused = match_value_at(body, i, match_param);
             let s = match op {
+                _ if let Some(k) = fused => SOp::MatchValue(k),
                 OpCode::LoadConst(idx) => {
                     body.constants.get(*idx as usize)?;
                     SOp::Const(*idx)
@@ -440,6 +466,13 @@ impl SpecBody {
                 }
                 OpCode::Return if depth == 1 => SOp::Ret,
                 _ if let Some(s) = guard_op(body, op, i) => s,
+                _ if let Some(s) = action_op(body, op, (i, match_param)) => s,
+                // `make`'s argument marker: `make` binds its argument raw,
+                // and the value is all a compiled `Make` takes.
+                _ if folds_into_make(body, op, (i, match_param)) => {
+                    i += 1;
+                    continue;
+                }
                 _ => {
                     if super::vm_spec_tier::spec_tier_why() {
                         eprintln!("[mutsu spec-tier] declined at op {i}: {op:?}");
@@ -467,7 +500,7 @@ impl SpecBody {
             }
             ops.push(s);
             src_ip.push(at);
-            i += 1;
+            i += if fused.is_some() { 3 } else { 1 };
         }
         src_ip.push(u16::try_from(n).ok()?);
         start_of[n] = Some(u16::try_from(ops.len()).ok()?);
@@ -519,6 +552,7 @@ impl SpecBody {
             args_proved: AtomicBool::new(false),
             bail_streak: AtomicU32::new(0),
             disabled: AtomicBool::new(false),
+            make_gate: std::array::from_fn(|_| AtomicU64::new(u64::MAX)),
         })
     }
 

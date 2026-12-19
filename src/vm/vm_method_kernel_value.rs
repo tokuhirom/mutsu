@@ -61,10 +61,12 @@ impl KV {
             Some(KV::S(v.clone()))
         } else if v.is_nil() || v.type_object_shape().is_some() {
             Some(KV::U(v.clone()))
-        } else if v.plain_instance_class().is_some()
-            || v.is_package_value()
-            || matches!(v.view(), ValueView::Sub(_))
-        {
+        } else if v.plain_instance_class().is_some() || v.is_package_value() {
+            Some(KV::O(v.clone()))
+        } else if v.match_lazy_class_sym().is_some() {
+            // The view below would materialize a lazy Match's capture tree.
+            None
+        } else if matches!(v.view(), ValueView::Sub(_)) {
             Some(KV::O(v.clone()))
         } else {
             None

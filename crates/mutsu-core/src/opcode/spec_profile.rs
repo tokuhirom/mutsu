@@ -21,7 +21,7 @@ use crate::value::{Value, ValueView};
 /// Entries before a chunk starts recording (ADR-22739 D2).
 pub const RECORD_AFTER: u32 = 50;
 /// Entries at which a chunk is hot enough to compile; recording stops here.
-pub const SETTLE_AT: u32 = 1_000;
+pub const SETTLE_AT: u32 = 200;
 
 /// A recorded slot half that saw nothing yet.
 pub const KIND_EMPTY: u32 = 0;
@@ -60,6 +60,11 @@ pub fn observed_kind(v: &Value) -> u32 {
             KIND_OTHER
         }
     };
+    // A lazy Match answers its class from its node: the general view would
+    // materialize its whole capture tree (~5k Ir per grammar action call).
+    if let Some(class) = v.match_lazy_class_sym() {
+        return tagged(KIND_INSTANCE, class.id());
+    }
     match v.view() {
         ValueView::Int(_) => KIND_INT,
         ValueView::BigInt(_) => KIND_BIGINT,

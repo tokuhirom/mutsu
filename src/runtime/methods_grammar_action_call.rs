@@ -157,6 +157,9 @@ impl Interpreter {
         let Some(class) = crate::runtime::methods_grammar_action_walk::actions_class_sym(actions) else {
             return self.call_action_method(actions, method.as_str(), match_obj);
         };
+        if let Some(result) = self.try_action_method_plan(actions, (method, owner), def, match_obj) {
+            return result;
+        }
         self.dispatch_compiled_method(
             class,
             owner,
