@@ -169,7 +169,10 @@ impl Interpreter {
                 | KOp::New(..)
                 | KOp::AttrAccessor(..)
                 | KOp::AttrStore(_)
-                | KOp::MaxMin(_) => return None,
+                | KOp::MaxMin(_)
+                | KOp::Nil
+                | KOp::Ret
+                | KOp::Bail => return None,
             }
         }
         Some(stack[0])

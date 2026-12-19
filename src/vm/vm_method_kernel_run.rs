@@ -304,6 +304,12 @@ impl Interpreter {
                 KOp::Jump(t) => {
                     pc = usize::from(t);
                 }
+                KOp::Nil => {
+                    stack[sp] = KV::U(Value::NIL);
+                    sp += 1;
+                }
+                KOp::Ret => return Some(std::mem::replace(&mut stack[sp - 1], KV::I(0))),
+                KOp::Bail => return None,
                 KOp::PowConst(k) => {
                     stack[sp - 1] = kv::pow_const(&stack[sp - 1], k)?;
                 }

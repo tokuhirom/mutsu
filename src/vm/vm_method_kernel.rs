@@ -146,6 +146,13 @@ pub(super) enum KOp {
     /// Build the object of the kernel's construction at this index from the
     /// top `n` values, its named arguments (`vm_method_kernel_ctor`).
     New(u16, u8),
+    /// Push `Nil`.
+    Nil,
+    /// Return the top value (a `return` before the body's end).
+    Ret,
+    /// Give the call back to the frame: the body goes on past what the
+    /// kernel compiled (a guard kernel's end).
+    Bail,
 }
 
 /// A compiled method kernel and its bail bookkeeping.
@@ -179,6 +186,9 @@ pub(crate) struct MethodKernel {
     /// `KOp::MaxMin` of this kernel was proved to reach the core routine,
     /// or 0.
     pub(super) minmax_proved: std::sync::atomic::AtomicU64,
+    /// A guard kernel: only the body's leading `return`s are compiled, and
+    /// every path past them ends in `KOp::Bail` (`compile_guard`).
+    pub(super) guard: bool,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
 }
@@ -194,7 +204,40 @@ impl MethodKernel {
         body: &CompiledCode,
         owner: Symbol,
     ) -> Option<Self> {
-        Self::compile_with(def, cc, body, owner, false)
+        Self::compile_with(def, cc, body, owner, false, (usize::MAX, &mut 0))
+    }
+
+    /// The guard kernel of a body that [`Self::compile`] refuses at an op
+    /// after a `return`: the ops before that one, with every path that
+    /// reaches it ending in `KOp::Bail` (`return if $!cache.defined; ...`).
+    /// The compiled ops are pure reads, so a bail leaves the frame to run
+    /// the whole body from the state it was called in. `nil_return`: the
+    /// method's return spec is `Nil`, so every `return` must give `Nil`.
+    /// `None` when no `return` comes before the refused op.
+    // Cost: O(n), n = ops, at most twice, once per plan.
+    pub(crate) fn compile_guard(
+        def: &crate::runtime::MethodDef,
+        cc: &CompiledCode,
+        owner: Symbol,
+        nil_return: bool,
+    ) -> Option<Self> {
+        // A whole-body kernel is the slot frame's to decide
+        // (`vm_method_call_plan`), which refused this body.
+        let mut fail_at = 0usize;
+        if Self::compile_with(def, cc, cc, owner, false, (usize::MAX, &mut fail_at)).is_some() {
+            return None;
+        }
+        if fail_at == 0 || fail_at >= cc.ops.len() {
+            return None;
+        }
+        let k = Self::compile_with(def, cc, cc, owner, false, (fail_at, &mut 0))?;
+        // Each `return` of a `--> Nil` method gives the `Nil` before it.
+        let nil_ok = k
+            .ops
+            .windows(2)
+            .all(|w| !matches!(w[1], KOp::Ret) || matches!(w[0], KOp::Nil));
+        (k.guard && k.ops.iter().any(|o| matches!(o, KOp::Ret)) && (!nil_return || nil_ok))
+            .then_some(k)
     }
 
     /// The kernel of the construction phase step `def` (`BUILD`/`TWEAK`) of
@@ -208,9 +251,12 @@ impl MethodKernel {
         cc: &CompiledCode,
         owner: Symbol,
     ) -> Option<Self> {
-        Self::compile_with(def, cc, cc, owner, true).filter(|k| k.stores)
+        Self::compile_with(def, cc, cc, owner, true, (usize::MAX, &mut 0)).filter(|k| k.stores)
     }
 
+    /// `limit`: the body op the kernel ends at with a `KOp::Bail`, or past
+    /// the end (a whole-body kernel); `fail_at` is left at the op a refusal
+    /// came at.
     // Cost: O(n), n = ops.
     fn compile_with(
         def: &crate::runtime::MethodDef,
@@ -218,10 +264,13 @@ impl MethodKernel {
         body: &CompiledCode,
         owner: Symbol,
         phase_step: bool,
+        (limit, fail_at): (usize, &mut usize),
     ) -> Option<Self> {
-        if body.ops.is_empty() || body.ops.len() > MAX_KERNEL_OPS {
+        let n = body.ops.len().min(limit);
+        if n == 0 || n > MAX_KERNEL_OPS {
             return None;
         }
+        let guarded = n < body.ops.len();
         let plan = def.frame_plan(owner, cc);
         let inv_offset = usize::from(def.param_defs.iter().any(|pd| pd.is_invocant));
         let mut ops: Vec<KOp> = Vec::with_capacity(body.ops.len());
@@ -237,7 +286,6 @@ impl MethodKernel {
         // (stack depth at the read, name constant): nothing may take the
         // stack below such a depth but its `.new`.
         let mut bare: Vec<(usize, u32)> = Vec::new();
-        let n = body.ops.len();
         // Per body op, the kernel op it starts at (`None`: folded into the op
         // before it, so no jump may land there); `n` maps to the end.
         let mut kernel_at: Vec<Option<u16>> = vec![None; n + 1];
@@ -249,6 +297,7 @@ impl MethodKernel {
         let mut live = true;
         let mut i = 0usize;
         while i < n {
+            *fail_at = i;
             kernel_at[i] = Some(u16::try_from(ops.len()).ok()?);
             if !join_depths(&mut at_target, i, &mut depth, &mut live) {
                 return None;
@@ -325,7 +374,7 @@ impl MethodKernel {
                 OpCode::Dup => KOp::Dup,
                 OpCode::Pop => KOp::Pop,
                 OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) | OpCode::Jump(t) => {
-                    let t = super::vm_method_slot_frame::forward_target(*t, i, n)?;
+                    let t = super::vm_method_slot_frame::forward_target(*t, i, body.ops.len())?;
                     jumps.push((ops.len(), t));
                     match op {
                         OpCode::JumpIfFalse(_) => KOp::JumpIfFalse(0),
@@ -340,6 +389,16 @@ impl MethodKernel {
                     i += 1;
                     continue;
                 }
+                // `.defined` on a variable (`$!cache.defined`).
+                OpCode::CallMethodMut {
+                    name_idx,
+                    arity: 0,
+                    modifier_idx: None,
+                    quoted: false,
+                    arg_sources_idx: None,
+                    named_spec_idx: None,
+                    ..
+                } if body.const_sym(*name_idx) == crate::sym!("defined") => KOp::Defined,
                 OpCode::CallMethodMut { .. } => {
                     let keys = super::vm_method_kernel_ctor::ctor_call(body, i)?;
                     let arity = keys.len();
@@ -410,10 +469,13 @@ impl MethodKernel {
                     continue;
                 }
                 // Only as the body's last op: its value is the result.
-                OpCode::Return if i + 1 == n => {
+                OpCode::Return if i + 1 == n && !guarded => {
                     i += 1;
                     continue;
                 }
+                // A `return` with only its value on the stack.
+                OpCode::Return if !phase_step && depth == 1 => KOp::Ret,
+                OpCode::LoadNil => KOp::Nil,
                 _ => return None,
             };
             let (takes, gives) = stack_effect(k);
@@ -435,17 +497,29 @@ impl MethodKernel {
                         live = false;
                     }
                 }
+                KOp::Ret => live = false,
                 _ => {}
             }
             ops.push(k);
             i += 1;
         }
+        *fail_at = n;
         kernel_at[n] = Some(u16::try_from(ops.len()).ok()?);
-        if !join_depths(&mut at_target, n, &mut depth, &mut live) || !at_target.is_empty() {
+        if guarded {
+            // Everything from the limit on is the frame's: the jumps that
+            // land there (whatever depth they carry) and the fall-through
+            // end at the bail.
+            at_target.retain(|&(t, _)| t < n);
+            if !at_target.is_empty() {
+                return None;
+            }
+            ops.push(KOp::Bail);
+            depth = 1;
+        } else if !join_depths(&mut at_target, n, &mut depth, &mut live) || !at_target.is_empty() {
             return None;
         }
         for &(at, t) in &jumps {
-            let to = kernel_at[t]?;
+            let to = kernel_at[t.min(n)]?;
             ops[at] = match ops[at] {
                 KOp::JumpIfFalse(_) => KOp::JumpIfFalse(to),
                 KOp::JumpIfTrue(_) => KOp::JumpIfTrue(to),
@@ -518,6 +592,7 @@ impl MethodKernel {
             return None;
         }
         let numeric = super::vm_method_kernel_num::numeric_ops(&ops);
+        let guard = ops.iter().any(|k| matches!(k, KOp::Bail));
         Some(MethodKernel {
             stack_need: need as u8,
             ops: ops.into_boxed_slice(),
@@ -531,6 +606,7 @@ impl MethodKernel {
             stores,
             owner,
             minmax_proved: std::sync::atomic::AtomicU64::new(0),
+            guard,
             bail_streak: AtomicU32::new(0),
             disabled: AtomicBool::new(false),
         })
