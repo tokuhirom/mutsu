@@ -128,3 +128,46 @@ fn an_infix_chain_too_long_for_the_stack_is_a_diagnostic() {
         "{messages:?}"
     );
 }
+
+/// The constructs of #22772, one per line, as kfly8 reported them: rakudo
+/// 2026.11 parses each, so `parse` reports no diagnostics.
+#[test]
+fn rakudo_parse_parity_22772() {
+    const ROWS: &[&str] = &[
+        "given gather take 1 for 1 -> @c { say @c }",
+        "use Encode:from<Perl5> <encode decode>; say \"ok\"",
+        "use lib:from<Perl5>; say \"ok\"",
+        "given do 1 for 1 { .say }",
+        "while 1 -> $a, $b? { say $a; last }",
+        "my $n = 0; until $n -> $a, $b? { say $a; $n = 1 }",
+        "say 1 S&& 2",
+        "say 1 S... 2",
+        "say (* S&& 2)(1)",
+        "say (* S... 2)(1)",
+        "say (1 !or 0)",
+        "say (1 !xor 0)",
+        "say 1 X!and 2",
+        "say 1 X!&& 2",
+        "say 1 X!or 0",
+        "my $a = 4; $a %%= 2; say $a",
+        "my $a = 4; $a [%%]= 2; say $a",
+        "use v6.e.PREVIEW; say (for ^1 { last [9] })",
+        "use v6.e.PREVIEW; say (for ^1 { next [9] })",
+        "say keys -> { }",
+        "say values -> { }",
+        "say pairs -> { }",
+        "for ([[2],],) -> [[$b]] { say $b }",
+        "for 1 -> |c { say c[0] }",
+        "say (react { })",
+        "given 1 -> $x, $y? { say $x }",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}

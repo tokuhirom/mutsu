@@ -258,7 +258,7 @@ pub(crate) struct ResolutionCaches {
     /// waste once no new token has been registered since. Invalidated wholesale
     /// (by generation mismatch) rather than per-package, since a new token
     /// registration is rare and global.
-    pub(super) grammar_dynvar_decls_cache: HashMap<String, (u64, HashMap<String, Vec<String>>)>,
+    pub(super) grammar_dynvar_decls_cache: HashMap<String, (u64, crate::runtime::regex_grammar_state::RuleDynvarDecls)>,
     /// `(grammar, rule) -> the file the rule was declared in`
     /// (`Interpreter::rule_def_file_cached`), keyed by the `TOKEN_DEFS_GEN`
     /// generation it was computed under, like the table above.

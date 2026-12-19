@@ -29,6 +29,7 @@
 
 mod rx_atom;
 mod rx_call;
+mod rx_call_plan;
 mod rx_call_symbolic;
 mod rx_capture_ops;
 mod rx_compile;
@@ -422,6 +423,10 @@ pub(crate) struct RxProgram {
     /// when the body is parsed for a subrule call, which can come after the
     /// program was first compiled from the same pattern.
     pub(super) derived: std::sync::Arc<crate::runtime::regex_types::PatternDerived>,
+    /// The call-site id of atom 0 (ADR-22757 R1): atom `i`'s `Call` op keeps
+    /// its plan under id `call_site_base + i` (`rx_call_plan`). `u32::MAX`
+    /// for a program without calls, or when the ids ran out.
+    pub(super) call_site_base: u32,
 }
 
 impl RxProgram {

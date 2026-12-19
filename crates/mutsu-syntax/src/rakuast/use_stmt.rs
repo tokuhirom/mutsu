@@ -96,14 +96,41 @@ pub(super) fn view_use(
             .map(str::to_string),
         _ => None,
     };
-    let from_text = from_spelling;
-    let (arg, tags) = if from_text.is_some() {
-        (None, &[][..])
+    // `use Encode:from<Perl5> <encode decode>`: the parser keeps the
+    // language as a `from<LANG>` tag beside `from` and the argument as is.
+    let tagged_language = match tags {
+        [from, tagged] if from == "from" => tagged
+            .strip_prefix("from<")
+            .and_then(|rest| rest.strip_suffix('>'))
+            .map(str::to_string),
+        _ => None,
+    };
+    // `use lib:from<Perl5>`: a foreign-language `use` of a pragma's name is a
+    // module use, not the pragma.
+    let foreign_pragma = from_spelling.is_none()
+        && tagged_language.is_none()
+        && is_pragma_name(module)
+        && match (arg.map(Expr::peel_parens), tags) {
+            (Some(Expr::Literal(v)), [tag]) => {
+                tag == "from" && v.as_str().is_some_and(|text| !text.is_empty())
+            }
+            _ => false,
+        };
+    let (from_text, arg, tags) = if let Some(language) = tagged_language {
+        (Some(language), arg, &[][..])
+    } else if foreign_pragma {
+        let language = arg.map(Expr::peel_parens).and_then(|a| match a {
+            Expr::Literal(v) => v.as_str().map(str::to_string),
+            _ => None,
+        });
+        (language, None, &[][..])
+    } else if from_spelling.is_some() {
+        (from_spelling, None, &[][..])
     } else {
-        (arg, tags)
+        (None, arg, tags)
     };
     let argument = use_argument(names, arg, tags)?;
-    let mut node = if is_pragma_name(module) {
+    let mut node = if is_pragma_name(module) && from_text.is_none() {
         pragma_node(module)
     } else {
         RakuAstNode {
@@ -610,13 +637,18 @@ pub(super) fn lower_use(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
         _ => return Err(super::lower::unsupported(node)),
     };
     let (mut arg, mut tags) = lower_argument(names, node)?;
-    // `Foo:from<NQP>`: the parser keeps the language as an argument and a tag.
+    // `Foo:from<NQP>`: the parser keeps the language as an argument and a
+    // tag, or beside an argument as a `from<LANG>` tag.
     if let Some(language) = from_language(named_child(node, "module-name")?) {
-        if arg.is_some() || !tags.is_empty() {
+        if !tags.is_empty() {
             return Err(super::lower::unsupported(node));
         }
-        arg = Some(Expr::Literal(crate::ast::Literal::str(language)));
         tags.push("from".to_string());
+        if arg.is_some() {
+            tags.push(format!("from<{language}>"));
+        } else {
+            arg = Some(Expr::Literal(crate::ast::Literal::str(language)));
+        }
     }
     let (condition, if_imports) = lower_source_if(names, node)?;
     // `use newline :crlf` keeps its pair as the argument, where any other

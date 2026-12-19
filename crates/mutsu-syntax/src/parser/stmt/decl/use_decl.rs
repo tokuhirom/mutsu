@@ -340,6 +340,12 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
             };
             (r, arg, inline_proto)
         };
+    // `use Encode:from<Perl5> <encode decode>`: with the argument in its own
+    // place, the language is kept as a `from<LANG>` tag beside `from`, so
+    // the module name's colonpair survives into `.AST`.
+    if let (Some(language), Some(_)) = (from_language, &arg) {
+        use_tags.push(format!("from<{language}>"));
+    }
     let arg = match (from_language, arg) {
         (Some(language), None) => Some(Expr::Literal(crate::ast::Literal::str(
             language.to_string(),

@@ -50,6 +50,7 @@ mod regex_ltm_nfa_run;
 mod regex_ltm_nfa_scratch;
 mod regex_ltm_rank;
 mod regex_ltm_roots;
+pub(crate) mod regex_ltm_run_memo;
 mod regex_match_at;
 mod regex_match_atom_simple;
 mod regex_match_core;

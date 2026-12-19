@@ -15,6 +15,7 @@ pub fn or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             parse_word_logical_op(r)
         {
             let form = crate::parser::expr::operators::sequential_form(r);
+            let negated = r.starts_with('!');
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -33,12 +34,15 @@ pub fn or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                     assign_or_and_expr(r, mode)
                 }
             })?;
-            left = Expr::Binary {
-                left: Box::new(left),
-                op: op.token_kind(),
-                right: Box::new(right),
-                form,
-            };
+            left = crate::parser::expr::operators::negate_word_logical(
+                negated,
+                Expr::Binary {
+                    left: Box::new(left),
+                    op: op.token_kind(),
+                    right: Box::new(right),
+                    form,
+                },
+            );
             rest = r;
             continue;
         }
@@ -65,16 +69,20 @@ pub fn or_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> 
             parse_word_logical_op(r)
         {
             let form = crate::parser::expr::operators::sequential_form(r);
+            let negated = r.starts_with('!');
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = and_expr_no_assign_mode(r, mode)?;
-            left = Expr::Binary {
-                left: Box::new(left),
-                op: op.token_kind(),
-                right: Box::new(right),
-                form,
-            };
+            left = crate::parser::expr::operators::negate_word_logical(
+                negated,
+                Expr::Binary {
+                    left: Box::new(left),
+                    op: op.token_kind(),
+                    right: Box::new(right),
+                    form,
+                },
+            );
             rest = r;
             continue;
         }
@@ -127,16 +135,20 @@ fn and_chain_seeded(input: &str, seed: Expr) -> PResult<'_, Expr> {
             parse_word_logical_op(r)
         {
             let form = crate::parser::expr::operators::sequential_form(r);
+            let negated = r.starts_with('!');
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = wl_operand(r)?;
-            left = Expr::Binary {
-                left: Box::new(left),
-                op: op.token_kind(),
-                right: Box::new(right),
-                form,
-            };
+            left = crate::parser::expr::operators::negate_word_logical(
+                negated,
+                Expr::Binary {
+                    left: Box::new(left),
+                    op: op.token_kind(),
+                    right: Box::new(right),
+                    form,
+                },
+            );
             rest = r;
             continue;
         }
@@ -160,17 +172,21 @@ fn or_chain_continue(input: &str, left0: Expr) -> PResult<'_, Expr> {
             parse_word_logical_op(r)
         {
             let form = crate::parser::expr::operators::sequential_form(r);
+            let negated = r.starts_with('!');
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, first) = wl_operand(r)?;
             let (r, right) = and_chain_seeded(r, first)?;
-            left = Expr::Binary {
-                left: Box::new(left),
-                op: op.token_kind(),
-                right: Box::new(right),
-                form,
-            };
+            left = crate::parser::expr::operators::negate_word_logical(
+                negated,
+                Expr::Binary {
+                    left: Box::new(left),
+                    op: op.token_kind(),
+                    right: Box::new(right),
+                    form,
+                },
+            );
             rest = r;
             continue;
         }
@@ -198,6 +214,7 @@ pub fn and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             parse_word_logical_op(r)
         {
             let form = crate::parser::expr::operators::sequential_form(r);
+            let negated = r.starts_with('!');
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -216,12 +233,15 @@ pub fn and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                     list_infix_top(r, mode)
                 }
             })?;
-            left = Expr::Binary {
-                left: Box::new(left),
-                op: op.token_kind(),
-                right: Box::new(right),
-                form,
-            };
+            left = crate::parser::expr::operators::negate_word_logical(
+                negated,
+                Expr::Binary {
+                    left: Box::new(left),
+                    op: op.token_kind(),
+                    right: Box::new(right),
+                    form,
+                },
+            );
             rest = r;
             continue;
         }
@@ -245,16 +265,20 @@ pub fn and_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr>
             parse_word_logical_op(r)
         {
             let form = crate::parser::expr::operators::sequential_form(r);
+            let negated = r.starts_with('!');
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = not_expr_mode(r, mode)?;
-            left = Expr::Binary {
-                left: Box::new(left),
-                op: op.token_kind(),
-                right: Box::new(right),
-                form,
-            };
+            left = crate::parser::expr::operators::negate_word_logical(
+                negated,
+                Expr::Binary {
+                    left: Box::new(left),
+                    op: op.token_kind(),
+                    right: Box::new(right),
+                    form,
+                },
+            );
             rest = r;
             continue;
         }
