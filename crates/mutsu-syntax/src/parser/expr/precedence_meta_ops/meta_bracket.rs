@@ -380,10 +380,10 @@ fn cannot_meta_error(
     err
 }
 
-/// The iffy infixes a metaoperator may negate (`X!~~`, `Z!eq`).
+/// The iffy infixes a metaoperator may negate (`X!~~`, `Z!eq`, `X!and`).
 const NEGATABLE_META_BASES: &[&str] = &[
     "~~", "==", "===", "=:=", "<", ">", "<=", ">=", "eq", "ne", "lt", "gt", "le", "ge", "eqv",
-    "%%", "before", "after", "(elem)", "(cont)", "∈", "∋",
+    "%%", "before", "after", "(elem)", "(cont)", "∈", "∋", "&&", "||", "^^", "and", "or", "xor",
 ];
 
 /// Parse meta operator: R-, X+, Zcmp, R[+], Z[~], R[R[R-]], RR[R-], etc.
@@ -548,6 +548,17 @@ fn parse_meta_word_op(input: &str) -> Option<(String, usize)> {
 }
 
 pub fn strip_sequence_op(input: &str) -> Option<(&str, TokenKind, &str)> {
+    // The `S` (sequential) metaoperator over a sequence infix (`1 S... 2`)
+    // is that infix: mutsu never runs an infix in parallel.
+    if let Some(inner) = input.strip_prefix('S')
+        && inner.starts_with(['.', '…', '^'])
+    {
+        return strip_sequence_op_plain(inner);
+    }
+    strip_sequence_op_plain(input)
+}
+
+fn strip_sequence_op_plain(input: &str) -> Option<(&str, TokenKind, &str)> {
     // Left-exclusive sequence operators (`^...`, `^...^`) generate the same
     // series as `...`/`...^` but drop the first element. The `op_str` keeps its
     // leading `^` so the caller can wrap the result in `.skip(1)`; the returned
