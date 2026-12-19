@@ -413,6 +413,37 @@ impl<T: Trace + 'static> Gc<T> {
         }
     }
 
+    /// Keep this node for reuse instead of freeing it (ADR-22816): when this
+    /// is the node's only handle, no weak handle exists, no collect is in
+    /// progress and `retire` accepts the payload (and has released what it
+    /// must not keep), the node comes back as a [`SpareNode`]. Otherwise the
+    /// handle comes back untouched, for the caller to drop as usual.
+    ///
+    /// With no other handle and no weak handle nothing can observe the node
+    /// any more, so skipping `finalize` is sound for a payload whose
+    /// finalizer would do nothing; `retire` must refuse any other.
+    // Cost: O(1) (a relaxed load; a CAS when the node is unique) plus `retire`.
+    #[inline]
+    pub fn try_into_spare(
+        self,
+        retire: impl FnOnce(&mut T) -> bool,
+    ) -> Result<SpareNode<T>, Gc<T>> {
+        let mut this = ManuallyDrop::new(self);
+        // SAFETY: `this.inner` is taken exactly once, here, and `this` is
+        // never dropped (it is `ManuallyDrop`), so the `Arc` has one owner.
+        let mut inner = unsafe { ManuallyDrop::take(&mut this.inner) };
+        if Arc::strong_count(&inner) == 1
+            && !collecting()
+            && let Some(node) = Arc::get_mut(&mut inner)
+            && retire(node.value.get_mut())
+        {
+            return Ok(SpareNode(inner));
+        }
+        Err(Gc {
+            inner: ManuallyDrop::new(inner),
+        })
+    }
+
     /// A non-owning [`WeakGc`] handle to this node (the `Gc` analogue of
     /// `Arc::downgrade`), for `WeakSub`. A weak handle does not count
     /// toward the node staying alive, so a reference made weak (rather than a
@@ -647,6 +678,30 @@ impl<T: Trace + 'static> Clone for Gc<T> {
         // a wrong reclaim.
         Gc {
             inner: ManuallyDrop::new(Arc::clone(&self.inner)),
+        }
+    }
+}
+
+/// A dead node kept for reuse (ADR-22816): its allocation, with no handle
+/// and no weak handle left, so nothing but its holder can reach it. Dropping
+/// it frees the node as the last `Gc` drop would have.
+pub struct SpareNode<T: Trace + 'static>(Arc<GcBox<T>>);
+
+impl<T: Trace + 'static> SpareNode<T> {
+    /// Bring the node back to life as a new object: the header is reset to a
+    /// fresh node's and `revive` rewrites the payload in place.
+    // Cost: O(1) plus `revive`.
+    #[inline]
+    pub fn revive(self, revive: impl FnOnce(&mut T)) -> Gc<T> {
+        let ptr = Arc::as_ptr(&self.0) as *mut GcBox<T>;
+        // SAFETY: a `SpareNode` is the node's only owner and no weak handle
+        // exists (`try_into_spare` checked both with `Arc::get_mut`, and
+        // neither can be created without a handle), so this `&mut` is unique.
+        let node = unsafe { &mut *ptr };
+        node.header = GcHeader::fresh();
+        revive(node.value.get_mut());
+        Gc {
+            inner: ManuallyDrop::new(self.0),
         }
     }
 }
