@@ -11,7 +11,7 @@ use Test;
 
 plan 7;
 
-my $fixture = $?FILE.IO.parent(2).add('fixtures/bind-local-scalar-shapes.raku').Str;
+my $fixture = $?FILE.IO.parent(3).add('fixtures/bind-local-scalar-shapes.raku').Str;
 ok $fixture.IO.e, "fixture is where this test expects it ($fixture)";
 
 sub transcript(%extra-env, *@flags) {
