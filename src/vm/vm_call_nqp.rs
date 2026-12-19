@@ -399,7 +399,7 @@ impl Interpreter {
             )
         });
         let result = if Some(id) == null_id && arity == 0 {
-            Value::NIL
+            crate::runtime::nqp_hash_key::vm_null()
         } else if Some(id) == eqaddr_id && arity == 2 {
             let n = self.stack.len();
             let (a, b) = (&self.stack[n - 2], &self.stack[n - 1]);

@@ -134,10 +134,11 @@ impl Interpreter {
                     None => Ok(boxed),
                 }
             }
-            // The VM-level null. mutsu has one absent value, so `null_s` and
-            // `null` are both Nil.
+            // The VM-level null: `VMNull` (see `nqp_hash_key::vm_null`).
+            // `null_s` stays Nil: a `str` slot has no null (TODO below).
             // Cost: O(1).
-            "null_s" | "null" => Ok(Value::NIL),
+            "null_s" => Ok(Value::NIL),
+            "null" => Ok(crate::runtime::nqp_hash_key::vm_null()),
             // TODO: compile a real null-string sentinel. MoarVM's `null_s` is
             // DISTINCT from the empty string, and the distinction is load-
             // bearing for the idiom this exists to serve: a `str` attribute is
@@ -153,7 +154,7 @@ impl Interpreter {
                 let null = if op == "isnull_s" {
                     v.is_nil() || matches!(v.view(), ValueView::Str(s) if s.is_empty())
                 } else {
-                    v.is_nil()
+                    crate::runtime::nqp_hash_key::is_nqp_null(&v)
                 };
                 Ok(Value::int(null as i64))
             }
