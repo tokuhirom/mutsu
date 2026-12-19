@@ -104,7 +104,43 @@ fn uax29_grapheme_end(chars: &[char], pos: usize) -> usize {
 /// Whether `c` extends the preceding grapheme. Most Extend characters are
 /// Unicode marks; the General_Category exceptions include U+FF9E/U+FF9F and
 /// emoji modifiers, so ask the Grapheme_Cluster_Break table for those too.
+// Cost: O(1); a hit in the per-thread memo is a load and a compare.
 pub fn is_grapheme_extend(c: char) -> bool {
+    // Nothing below U+0300 extends a cluster (the first Extend codepoint is
+    // U+0300 COMBINING GRAVE ACCENT; U+00AD and the modifier letters are
+    // `Control` / `Other` in UAX #29).
+    if (c as u32) < 0x300 {
+        return false;
+    }
+    // A scan asks this for every character after a candidate position, and
+    // a text uses few distinct codepoints, so remember recent answers: the
+    // two table lookups below cost about forty instructions per call (Armenian
+    // bench: 1.9M calls).
+    let slot = (c as usize) & (EXTEND_MEMO_SLOTS - 1);
+    if let Some(hit) = EXTEND_MEMO.with(|m| {
+        let (code, answer) = m[slot].get();
+        (code == c as u32).then_some(answer)
+    }) {
+        return hit;
+    }
+    let answer = is_grapheme_extend_uncached(c);
+    EXTEND_MEMO.with(|m| m[slot].set((c as u32, answer)));
+    answer
+}
+
+/// Slots of [`EXTEND_MEMO`], a power of two.
+const EXTEND_MEMO_SLOTS: usize = 256;
+
+thread_local! {
+    /// Direct-mapped `codepoint -> is_grapheme_extend` memo; an empty slot
+    /// holds codepoint 0, which the `< 0x300` test answers before a lookup.
+    static EXTEND_MEMO: [std::cell::Cell<(u32, bool)>; EXTEND_MEMO_SLOTS] =
+        const { [const { std::cell::Cell::new((0, false)) }; EXTEND_MEMO_SLOTS] };
+}
+
+/// [`is_grapheme_extend`] without the memo.
+// Cost: O(log n), n = the Unicode table sizes.
+fn is_grapheme_extend_uncached(c: char) -> bool {
     if is_combining_mark(c) {
         return true;
     }
@@ -117,4 +153,32 @@ pub fn is_grapheme_extend(c: char) -> bool {
         return crate::grapheme_break::is_extend(c);
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_below_u0300_extends_a_cluster() {
+        for c in (0..0x300u32).filter_map(char::from_u32) {
+            assert!(!is_grapheme_extend_uncached(c), "U+{:04X}", c as u32);
+        }
+    }
+
+    #[test]
+    fn memo_agrees_with_the_tables() {
+        // Twice over a range wider than the memo, so slots are reused.
+        for _ in 0..2 {
+            for code in 0x300..0x3000u32 {
+                if let Some(c) = char::from_u32(code) {
+                    assert_eq!(
+                        is_grapheme_extend(c),
+                        is_grapheme_extend_uncached(c),
+                        "U+{code:04X}"
+                    );
+                }
+            }
+        }
+    }
 }
