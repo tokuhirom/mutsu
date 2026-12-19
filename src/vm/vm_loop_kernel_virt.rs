@@ -117,6 +117,7 @@ impl Interpreter {
         }
         let inlines = self.loop_obj_inlines(code, sites, carried, &virts)?;
         let calls = self.loop_obj_calls(code, sites, &virts, spec_epoch)?;
+        let writes = self.nqp_attr_writes(code, sites, carried)?;
         let guard = ObjGuard {
             method_generation: self.types.registry().method_generation,
             write_generation: self.types.registry_write_generation(),
@@ -126,6 +127,7 @@ impl Interpreter {
             inlines: inlines.into(),
             virts: virts.into(),
             calls: calls.into(),
+            writes: writes.into(),
         };
         Some((objs, guard, memos))
     }
@@ -271,18 +273,23 @@ impl Walk<'_> {
             // Its whole borrowed shape, which no jump may enter, pushes its
             // result.
             let call_ip = inline.call_ip as usize;
-            if incoming.range(i + 1..=call_ip).next().is_some() {
+            if incoming.range(i + 1..=call_ip).next().is_some() || !self.nqp_read_ok(&inline.ops) {
                 return None;
             }
             // A scalar-replaced operand holds this iteration's object, and
             // each read of it finds a lane of the kind the program was
             // resolved with.
-            let shape = self.code.borrow_call_site(i)?;
-            if shape
-                .slots()
-                .iter()
-                .any(|s| objs.virt_of(*s).is_some() && !self.live.contains(s))
-            {
+            // An nqp attribute read has no borrowed shape; its receiver is
+            // a carried object, never a scalar-replaced one (ADR-9291 K1).
+            if let Some(shape) = self.code.borrow_call_site(i) {
+                if shape
+                    .slots()
+                    .iter()
+                    .any(|s| objs.virt_of(*s).is_some() && !self.live.contains(s))
+                {
+                    return None;
+                }
+            } else if super::vm_loop_kernel_nqp_attr::nqp_obj_site(self.code, i).is_none() {
                 return None;
             }
             for op in inline.ops.iter() {

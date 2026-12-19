@@ -9,13 +9,14 @@ instruction's self cost to its 64-byte line, and count the lines that hold
 50%, 90% and 99% of all executed instructions.
 
     scripts/footprint.py measure BIN [WORKLOAD...]   # print the numbers as JSON
-    scripts/footprint.py check BIN                   # compare with the baseline
+    scripts/footprint.py check BIN [--main-result=F] [--out=F]   # compare with the limit
     scripts/footprint.py parse CALLGRIND.OUT         # numbers for an existing profile
     scripts/footprint.py --self-test                 # parser self-test (make checks)
 
-The ratchet is the 90% line count of each workload in benchmarks/footprint/,
-against `benchmarks/footprint/baseline.json`. `check` fails when a workload
-grows past baseline * (1 + threshold). A change that grows it on purpose raises
+The ratchet is the 90% line count of each workload in benchmarks/footprint/.
+`check` fails when a workload grows past (1 + threshold) times the larger of
+its committed baseline (`benchmarks/footprint/baseline.json`) and the latest
+measurement of `main` (CI caches it). A change that grows it on purpose raises
 that workload's baseline in the same PR and says why; nothing has to lower it.
 The binary is a plain `cargo build --release` (not PGO): the ratchet measures
 the layout the source gives, which is what new tiers and fallbacks change.
@@ -132,23 +133,41 @@ def measure(binary: str, names) -> dict:
     return {os.path.basename(w): measure_one(binary, w) for w in workloads(names)}
 
 
-def check(binary: str) -> int:
+def check(binary: str, main_result: str | None = None, out: str | None = None) -> int:
+    """Measure `binary` and compare each workload's lines90 with its limit.
+
+    The reference is the larger of the committed baseline and, when given, the
+    latest measurement of `main` (`main_result`, a JSON file `measure` wrote).
+    Comparing with `main` keeps unrelated layout drift from accumulating
+    against a fixed number; the committed baseline is where a PR that grows
+    the footprint on purpose raises the bar.
+    """
     with open(BASELINE, encoding="utf-8") as fh:
         baseline = json.load(fh)
     threshold = baseline["threshold"]
+    main = {}
+    if main_result and os.path.exists(main_result):
+        with open(main_result, encoding="utf-8") as fh:
+            main = json.load(fh)
     result = measure(binary, [])
+    if out:
+        with open(out, "w", encoding="utf-8") as fh:
+            json.dump(result, fh, indent=1, sort_keys=True)
     failed = False
     for name, got in sorted(result.items()):
-        base = baseline["lines90"].get(name)
+        committed = baseline["lines90"].get(name)
+        on_main = (main.get(name) or {}).get("lines90")
         line = (f"{name}: lines90 {got['lines90']} (50%: {got['lines50']}, 99%: {got['lines99']}, "
                 f"{got['lines_touched']} touched, {got['ir'] / 1e9:.3f}G Ir)")
-        if base is None:
+        if committed is None:
             print(f"{line}; no baseline -- add it to {os.path.relpath(BASELINE, REPO)}")
             failed = True
             continue
-        limit = base * (1 + threshold)
+        ref = max(committed, on_main or 0)
+        limit = ref * (1 + threshold)
         verdict = "ok" if got["lines90"] <= limit else "GREW"
-        print(f"{line}; baseline {base}, limit {limit:.0f}: {verdict}")
+        print(f"{line}; baseline {committed}, main {on_main if on_main else '-'}, "
+              f"limit {limit:.0f}: {verdict}")
         if verdict != "ok":
             failed = True
     if failed:
@@ -196,8 +215,9 @@ def main(argv) -> int:
     if len(argv) >= 3 and argv[1] == "measure":
         print(json.dumps(measure(argv[2], argv[3:]), indent=1, sort_keys=True))
         return 0
-    if len(argv) == 3 and argv[1] == "check":
-        return check(argv[2])
+    if len(argv) >= 3 and argv[1] == "check":
+        opts = dict(arg.split("=", 1) for arg in argv[3:] if arg.startswith("--"))
+        return check(argv[2], opts.get("--main-result"), opts.get("--out"))
     if len(argv) == 3 and argv[1] == "parse":
         with open(argv[2], encoding="utf-8", errors="replace") as fh:
             print(json.dumps(parse(line.rstrip("\n") for line in fh), sort_keys=True))

@@ -42,6 +42,7 @@ pub(super) fn clty(k: K) -> types::Type {
         | K::InlineStr(_)
         | K::StrAttr(_)
         | K::VirtRef(_)
+        | K::ObjRef(_)
         | K::VTemp(_) => types::I64,
     }
 }
@@ -88,6 +89,9 @@ pub(super) struct Em<'f, 'c> {
     pub(super) strv: super::vm_loop_kernel_strv::StrvTyped,
     /// The memo of each loop-invariant `Str` comparison, by its ip.
     pub(super) cmp_memo: BTreeMap<u32, Variable>,
+    /// Each `ObjPrograms::writes` entry's buffered value word and flag
+    /// (ADR-9291 K2).
+    pub(super) nqp_writes: Vec<(Variable, Variable)>,
 }
 
 impl Em<'_, '_> {
@@ -294,6 +298,10 @@ impl Em<'_, '_> {
                 i = next;
                 continue;
             }
+            if let Some(next) = self.nqp_write_emit(i, &mut stack)? {
+                i = next;
+                continue;
+            }
             if let Some(next) = self.obj_emit(i, &mut stack)? {
                 i = next;
                 continue;
@@ -449,7 +457,7 @@ impl Em<'_, '_> {
                 OpCode::SinkPopAssign => {
                     stack.pop()?;
                 }
-                OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..) => {
+                OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..) | OpCode::SinkPopCall(_) => {
                     stack.pop()?;
                 }
                 OpCode::PreIncrementIndex(_, Some(slot), false)

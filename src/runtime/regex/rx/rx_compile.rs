@@ -100,7 +100,13 @@ pub(in crate::runtime::regex) fn compile(pattern: &RegexPattern) -> Result<RxPro
     let ascii = (0..c.atoms.len())
         .map(|_| std::sync::OnceLock::new())
         .collect();
+    let call_site_base = if c.has_call {
+        super::rx_call_plan::allocate_sites(c.atoms.len())
+    } else {
+        u32::MAX
+    };
     Ok(RxProgram {
+        call_site_base,
         ops: c.ops,
         atoms: c.atoms,
         atom_ic: c.atom_ic,

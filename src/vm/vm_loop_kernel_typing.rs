@@ -59,6 +59,9 @@ pub(super) struct Typed {
     /// The lane kinds of each virtual temporary, by the index of the call in
     /// `ObjPrograms::calls` that builds it (ADR-22539 D1).
     pub(super) temp_lanes: BTreeMap<u32, Vec<SlotKind>>,
+    /// The `ObjPrograms::writes` the region's binds use, in walk order
+    /// (ADR-9291 K2).
+    pub(super) nqp_written: Vec<u32>,
 }
 
 pub(super) struct Walk<'c> {
@@ -139,6 +142,11 @@ impl Walk<'_> {
             }
             // A call on a virtual receiver (ADR-22539).
             if let Some(next) = self.call_step(i, &mut stack, &incoming)? {
+                i = next;
+                continue;
+            }
+            // A native attribute bind or its receiver (ADR-9291 K2).
+            if let Some(next) = self.nqp_write_step(i, &mut stack)? {
                 i = next;
                 continue;
             }
@@ -326,7 +334,7 @@ impl Walk<'_> {
                     }
                     stack.push(K::Sunk);
                 }
-                OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..) => {
+                OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..) | OpCode::SinkPopCall(_) => {
                     let k = stack.pop()?;
                     if k != K::Sunk && !k.numeric() {
                         return None;
@@ -652,6 +660,7 @@ pub(super) fn type_region(
             virt_decls: Vec::new(),
             strv: super::vm_loop_kernel_strv::StrvTyped::new(carried),
             temp_lanes: BTreeMap::new(),
+            nqp_written: Vec::new(),
         },
         loop_vars: Vec::new(),
         declared: Vec::new(),

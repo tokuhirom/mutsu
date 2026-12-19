@@ -76,8 +76,14 @@ impl super::Compiler {
         let [a, b] = args else {
             return None;
         };
-        let has_var =
-            matches!(a.peel_parens(), Expr::Var(_)) || matches!(b.peel_parens(), Expr::Var(_));
+        // A native attribute read is not a constant either (ADR-9291 K2:
+        // `nqp::add_i(nqp::getattr_i(...), 1)`).
+        let varying = |e: &Expr| match e.peel_parens() {
+            Expr::Var(_) => true,
+            Expr::Call { name, args, .. } => name.as_str() == "nqp::getattr_i" && args.len() == 3,
+            _ => false,
+        };
+        let has_var = varying(a) || varying(b);
         (has_var && self.is_signed_native_operand(a) && self.is_signed_native_operand(b))
             .then(|| (a.clone(), b.clone()))
     }

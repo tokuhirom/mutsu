@@ -837,15 +837,18 @@ impl Interpreter {
                 }
             }
             // The positional parameters take the positional arguments in
-            // order; a named argument (a `Pair`) binds by name.
-            let mut positional_of: Vec<Option<usize>> = vec![None; method_def.param_defs.len()];
-            let mut next_positional = 0usize;
-            for (idx, pd) in method_def.param_defs.iter().enumerate() {
-                if !pd.is_invocant && !pd.slurpy && !pd.named {
-                    positional_of[idx] = Some(next_positional);
-                    next_positional += 1;
-                }
-            }
+            // order; a named argument (a `Pair`) binds by name. Parameter
+            // `idx` takes the positional argument numbered by the positional
+            // parameters before it (counted per call: no allocation, #22743).
+            let positional_of = |idx: usize| {
+                let pd = method_def.param_defs.get(idx)?;
+                (!pd.is_invocant && !pd.slurpy && !pd.named).then(|| {
+                    method_def.param_defs[..idx]
+                        .iter()
+                        .filter(|pd| !pd.is_invocant && !pd.slurpy && !pd.named)
+                        .count()
+                })
+            };
             // Each parameter seeds exactly one slot (`slot_frame_body_ok`), so
             // its argument is moved into it rather than cloned and dropped.
             let mut args: Vec<Value> = if !args.iter().any(Value::is_string_pair_value) {
@@ -864,10 +867,7 @@ impl Interpreter {
                         .find(|(i, _)| *i == idx)
                         .map(|(_, v)| std::mem::replace(v, Value::NIL))
                         .unwrap_or(Value::NIL),
-                    _ => positional_of
-                        .get(idx)
-                        .copied()
-                        .flatten()
+                    _ => positional_of(idx)
                         .and_then(|pos| args.get_mut(pos))
                         .map(|v| {
                             this.itemize_method_param(
