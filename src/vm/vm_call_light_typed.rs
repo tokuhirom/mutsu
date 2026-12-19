@@ -260,7 +260,12 @@ impl Interpreter {
                         positional_idx += 1;
                     }
                     if positional_idx < args.len() {
-                        let val = deref_arg(&args[positional_idx]).clone();
+                        // Decont as the positional-light binder does: an
+                        // `is rw` routine's result arrives as its
+                        // `ContainerRef` cell (#22826).
+                        let val =
+                            crate::vm::vm_call_light::arg_binding_value(&args[positional_idx])
+                                .into_owned();
                         positional_idx += 1;
                         // The declared constraint, or the `Any` an untyped
                         // routine parameter or an `Any $x` requires (#10878).

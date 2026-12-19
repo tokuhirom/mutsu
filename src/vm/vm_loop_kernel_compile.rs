@@ -375,8 +375,14 @@ fn build(
     let cmp_memo = super::vm_loop_kernel_strv_cmp::cmp_memo(&mut b, code, shape, &typed.strv);
     let nqp_writes =
         super::vm_loop_kernel_nqp_commit::declare_write_vars(&mut b, &typed.objs.writes);
+    let nqp_defer = if super::vm_loop_kernel_nqp_commit::defer_writes(code, shape, &typed.objs) {
+        super::vm_loop_kernel_nqp_commit::declare_defer_vars(&mut b, typed.objs.writes.len())
+    } else {
+        Vec::new()
+    };
     let nqp_hash_bufs =
         super::vm_loop_kernel_nqp_hash_emit::declare_hash_vars(&mut b, typed.hash.writes.len());
+    let val_memo = super::vm_loop_kernel_val::val_memo_ok(&mut b, code, shape, typed);
     let header = b.create_block();
     let bail = b.create_block();
     let exit = b.create_block();
@@ -428,6 +434,8 @@ fn build(
         strv: typed.strv.clone(),
         cmp_memo,
         nqp_writes,
+        nqp_defer,
+        val_memo,
         t_hash: typed.hash.clone(),
         nqp_hash_bufs,
     };
@@ -531,6 +539,7 @@ fn build(
             word += 1;
         }
     }
+    super::vm_loop_kernel_nqp_commit::store_deferred(&mut em.b, &em.nqp_defer, buf);
     let ok = em.b.ins().iconst(types::I32, 0);
     em.b.ins().return_(&[ok]);
 
@@ -547,6 +556,7 @@ fn build(
     // The `nqp::create` objects' snapshots, where the exit stores lanes.
     let lanes_base = decls_base + decl_kinds.iter().map(|k| words(*k)).sum::<usize>();
     super::vm_loop_kernel_nqp_virt::store_snapshots(&mut em.b, typed, &nqp_snaps, buf, lanes_base);
+    super::vm_loop_kernel_nqp_commit::store_deferred(&mut em.b, &em.nqp_defer, buf);
     let one = em.b.ins().iconst(types::I32, 1);
     em.b.ins().return_(&[one]);
 

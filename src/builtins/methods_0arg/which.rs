@@ -459,8 +459,10 @@ pub(crate) fn which_of(target: &Value) -> Value {
 /// An `ObjAt` (or `ValueObjAt`) carrying the identity text `text`.
 // Cost: O(1) (one instance allocation).
 fn objat_instance(text: Value, is_value_type: bool) -> Value {
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("WHICH".to_string(), text);
+    // Keyed by the interned name directly: a `String`-keyed map would
+    // allocate the key and a hash table, then intern it again.
+    let mut attrs = crate::value::AttrMap::with_capacity(1);
+    attrs.insert(crate::sym!("WHICH"), text);
     let objat_class = if is_value_type {
         crate::sym!("ValueObjAt")
     } else {

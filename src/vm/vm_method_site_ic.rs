@@ -254,8 +254,21 @@ impl Interpreter {
         // `vm_method_site_ic_proxy`) can hit: refuse every other call before
         // hashing the site.
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
+        // A `CallMethod` receiver that is an element container holding an
+        // instance (`@a.tail.m`, `@a[0].m`) is decontainerized by the full
+        // path before dispatch (`decont_itemized_instance_receiver`, the
+        // `ContainerRef` arm of `exec_call_method_op_impl`): the hit sees the
+        // instance, and a miss puts the container back.
+        let mut held = None;
         if !self.stack[target_idx].is_instance_value() && !self.stack[target_idx].is_proxy_value() {
-            return None;
+            if mutating {
+                return None;
+            }
+            let inner = super::vm_method_site_ic_proxy::site_ic_contained_instance(
+                &self.stack[target_idx],
+                method,
+            )?;
+            held = Some(std::mem::replace(&mut self.stack[target_idx], inner));
         }
         // An optional call (`.?name`) keeps its miss rule on a hit: a
         // method-not-found for this receiver answers `Nil`, exactly as the
@@ -265,6 +278,8 @@ impl Interpreter {
         let hit = self.method_site_ic_hit(code, ip, key, (method, arity, mutating));
         if hit.is_some() {
             self.caches.method_site_ic_site = None;
+        } else if let Some(container) = held {
+            self.stack[target_idx] = container;
         }
         match (hit, optional_receiver) {
             (Some(Err(e)), Some(receiver))

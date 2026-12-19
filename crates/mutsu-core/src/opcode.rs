@@ -9201,6 +9201,12 @@ pub struct CompiledCode {
     /// it calls (ADR-19820 §5.5, `Interpreter::code_reaches_await`); settled
     /// once final.
     pub task_park_reach: std::sync::OnceLock<bool>,
+    /// Memo of the native rw map's body classification for a block with
+    /// this code (`vm_native_map::native_rw_map_block_shape`): `None` when the
+    /// body escapes the native loop, else whether it writes its topic. A
+    /// function of the body alone, so each `.map` over a fresh closure of the
+    /// same block reads it instead of walking the body again.
+    pub native_rw_map_body: std::sync::OnceLock<Option<bool>>,
     /// Memo of [`Self::capture_hidden_set`].
     pub capture_hidden_set: std::sync::OnceLock<Option<Arc<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built list of the env keys a closure capture probes by name
@@ -10209,6 +10215,7 @@ impl CompiledCode {
             light_closure_shape: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
+            native_rw_map_body: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             body_name_tokens: std::sync::OnceLock::new(),

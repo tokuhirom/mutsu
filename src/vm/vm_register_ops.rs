@@ -1102,6 +1102,16 @@ impl Interpreter {
             if self.capture_aliases_outer_variable(code, *sym, env) {
                 continue;
             }
+            // A `:=` bind to an element (`my $x := @src[$i]`) holds the
+            // element's own container, which no other local holds: the
+            // binding is that container, so a later store into the element
+            // reaches the closure (#22828). A cell some other local also holds
+            // (`my $x := $i` of a loop parameter) still freezes.
+            if code.scalar_bind_locals.contains(sym)
+                && self.capture_binds_unowned_cell(code, *sym, env)
+            {
+                continue;
+            }
             // Deep-deref: the per-iteration binding can nest (`$in`'s own cell
             // wrapping the element cell, plus prior iterations' wrappers).
             let mut v = env.get_sym(*sym).cloned().unwrap();
@@ -1123,6 +1133,24 @@ impl Interpreter {
                 *slot = Some(v);
             }
         }
+    }
+
+    /// Whether `sym`'s captured `ContainerRef` is held by no local slot other
+    /// than `sym`'s own: a container the binding reached through an element
+    /// or an attribute, not another variable's cell.
+    // Cost: O(l), l = the frame's locals.
+    fn capture_binds_unowned_cell(&self, code: &CompiledCode, sym: Symbol, env: &Env) -> bool {
+        let Some(held) = env.get_sym(sym) else {
+            return false;
+        };
+        if !held.is_container_ref() {
+            return false;
+        }
+        let bits = held.nanbox_bits();
+        !self.locals.iter().enumerate().any(|(idx, local)| {
+            local.nanbox_bits() == bits
+                && code.locals_sym.get(idx).is_none_or(|&owner| owner != sym)
+        })
     }
 
     /// Whether the captured `sym` holds a cell another variable of the

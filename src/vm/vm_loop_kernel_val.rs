@@ -407,6 +407,16 @@ impl Em<'_, '_> {
                 (i64::from(h), u64::from(c))
             }
         };
+        // A loop-invariant `getattr` / `atkey` (see [`val_memo_ok`]) runs
+        // once per run.
+        let memo = self.val_memo.get(&unit.op_ip).copied();
+        let after = memo.map(|done| {
+            let (call_blk, after) = (self.b.create_block(), self.b.create_block());
+            let d = self.b.use_var(done);
+            self.b.ins().brif(d, after, &[], call_blk, &[]);
+            self.b.switch_to_block(call_blk);
+            (done, after)
+        });
         let cell =
             self.b
                 .create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
@@ -428,6 +438,122 @@ impl Em<'_, '_> {
         );
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);
+        if let Some((done, after)) = after {
+            let one = self.b.ins().iconst(types::I64, 1);
+            self.b.def_var(done, one);
+            self.b.ins().jump(after, &[]);
+            self.b.switch_to_block(after);
+        }
         Some(Some(i + unit.len))
     }
+}
+
+/// The `getattr` and `atkey` value-slot stores of the region whose answer
+/// cannot change
+/// while the kernel runs, by producer ip, each with a "computed this run"
+/// variable (0 at the start). The receiver is a local the region names
+/// nowhere else (`val_unit`), so it holds one object for the whole run (an
+/// `atkey`'s hash local is stored into nowhere in the region); the
+/// region is call-free (a value slot needs that), and here also makes no
+/// store an attribute, array, hash or binding could see: no call op, no
+/// attribute bind, no element store, no nqp op but `hash` / `atkey`, no
+/// `:=`, and no object program but reads. The attribute then holds the same
+/// value at every iteration, and the lane already holds it after the first.
+// Cost: O(i), i = region ops (compile time).
+pub(super) fn val_memo_ok(
+    b: &mut cranelift_frontend::FunctionBuilder<'_>,
+    code: &CompiledCode,
+    shape: &super::vm_loop_kernel_types::LoopShape,
+    typed: &super::vm_loop_kernel_typing::Typed,
+) -> std::collections::BTreeMap<usize, cranelift_frontend::Variable> {
+    let mut out = std::collections::BTreeMap::new();
+    let objs = &typed.objs;
+    if !(objs.virts.is_empty()
+        && objs.calls.is_empty()
+        && objs.writes.is_empty()
+        && objs.nqp_virts.is_empty()
+        && typed.hash.writes.is_empty())
+    {
+        return out;
+    }
+    // Each candidate's producer ip and, for an `atkey`, its hash's local.
+    let mut units: Vec<(usize, Option<u32>)> = Vec::new();
+    let mut stored: Vec<u32> = Vec::new();
+    for (start, end, _) in shape.segments() {
+        let mut i = start;
+        while i < end {
+            if let Some(u) = val_unit(code, i) {
+                stored.push(u.slot);
+            }
+            if let Some(u) = val_unit(code, i).filter(|u| {
+                u.producer == ValProducer::GetAttr && typed.strv.slot_lanes.contains_key(&u.slot)
+            }) {
+                units.push((u.op_ip, None));
+                i += u.len;
+                continue;
+            }
+            // `GetLocal(h); LoadConst(key); atkey; CheckReadOnly; SetLocal`:
+            // the hash `h` must hold one storage for the run (checked below).
+            if let (Some(OpCode::GetLocal(h)), Some(OpCode::LoadConst(_)), Some(u)) =
+                (code.ops.get(i), code.ops.get(i + 1), val_unit(code, i + 2))
+                && u.producer == ValProducer::AtKey
+                && typed.strv.slot_lanes.contains_key(&u.slot)
+            {
+                stored.push(u.slot);
+                units.push((u.op_ip, Some(*h)));
+                i += 2 + u.len;
+                continue;
+            }
+            if super::vm_loop_kernel_bind::bind_site(code, i).is_some() {
+                return out;
+            }
+            let pure = match &code.ops[i] {
+                OpCode::NqpAttrC(site) => {
+                    site.site.kind == crate::runtime::nqp_attr::NqpAttrSiteKind::Get
+                }
+                OpCode::NqpOp { id, .. } => matches!(
+                    crate::runtime::nqp_op_ids::nqp_op_name(*id),
+                    "hash" | "atkey" | "existskey"
+                ),
+                OpCode::SetLocal(s)
+                | OpCode::SetLocalRaw(s)
+                | OpCode::SetLocalDecl { slot: s, .. } => {
+                    stored.push(*s);
+                    true
+                }
+                OpCode::CallTrir { .. }
+                | OpCode::CallDefined
+                | OpCode::CallFunc { .. }
+                | OpCode::CallFuncNamed { .. }
+                | OpCode::CallMethod { .. }
+                | OpCode::CallMethodMut { .. }
+                | OpCode::CallMethodDynamic { .. }
+                | OpCode::CallMethodDynamicMut { .. }
+                | OpCode::CallOnValue { .. }
+                | OpCode::CallOnCodeVar { .. }
+                | OpCode::IndexAssignLocal { .. }
+                | OpCode::DeleteIndexNamed(..)
+                | OpCode::PreIncrementIndex(..)
+                | OpCode::PreDecrementIndex(..)
+                | OpCode::PostIncrementIndex(..)
+                | OpCode::PostDecrementIndex(..)
+                | OpCode::ArrayPush { .. } => false,
+                _ => true,
+            };
+            if !pure {
+                return out;
+            }
+            i += 1;
+        }
+    }
+    for (ip, hash) in units {
+        if hash.is_some_and(|h| stored.contains(&h)) {
+            continue;
+        }
+        let v = b.declare_var(types::I64);
+        let zero = b.ins().iconst(types::I64, 0);
+        b.def_var(v, zero);
+        out.insert(ip, v);
+    }
+    out
 }

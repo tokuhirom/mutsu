@@ -129,13 +129,14 @@ pub(crate) fn lean_frame_eligible_with(
         // finalize reads no capture or owner scope (#18267). Nor does a
         // builtin value type nothing in the owner's scope renames (`--> Str`):
         // its check is `type_matches_value` on the type's own name, as for a
-        // lean parameter. Nor does a user class nothing renames
+        // lean parameter; a builtin aggregate or code type (`--> Map:D`)
+        // likewise (`lean_return_type_ok`). Nor does a user class nothing renames
         // (`--> Node`), admitted as a lean parameter's type is: the finalize
         // passes an instance of exactly that class and hands anything else
         // to the full return check (`lean_user_class_return`).
         && def.return_type.as_deref().is_none_or(|spec| {
             matches!(spec, "Nil" | "True" | "False" | "Empty")
-                || ((lean_type_ok(spec)
+                || ((super::vm_method_lean_shapes::lean_return_type_ok(spec)
                     || super::vm_method_lean_return::lean_user_class_return(interp, spec))
                     && interp.resolve_method_type_name(owner_name, spec) == spec)
         })
@@ -392,7 +393,7 @@ impl Interpreter {
                     .dispatch
                     .take_implicit_self_invocant_arrival_sym(method_sym, pd)
                     .unwrap_or_else(|| base.clone());
-                param_values.push((param_name.as_str(), param_syms[idx], invocant));
+                param_values.push_at(idx, (param_name.as_str(), param_syms[idx], invocant));
                 continue;
             }
             if pd.is_some_and(|pd| pd.slurpy) {
@@ -415,7 +416,7 @@ impl Interpreter {
                             hint: attr_slots,
                         }),
                 );
-                param_values.push((param_name.as_str(), param_syms[idx], val));
+                param_values.push_at(idx, (param_name.as_str(), param_syms[idx], val));
                 continue;
             }
             // Positional parameters take the positional arguments in order;
@@ -436,7 +437,7 @@ impl Interpreter {
                 } else {
                     self.itemize_method_param(method_def, idx, val)
                 };
-                param_values.push((param_name.as_str(), param_syms[idx], val));
+                param_values.push_at(idx, (param_name.as_str(), param_syms[idx], val));
             }
         }
         drop(args);
@@ -484,15 +485,23 @@ impl Interpreter {
                 let init = match *init {
                     LocalInit::Param(idx) => {
                         let idx = idx as usize;
-                        let by_index = at_own_index(&param_values, idx);
+                        let tracked = param_values.position_of(idx);
+                        let pos = match tracked {
+                            Some(pos) => pos,
+                            None => at_own_index(&param_values, idx).then_some(idx),
+                        };
                         // The last slot of its parameter takes the bound
                         // value itself; nothing reads it after the seeding.
-                        if by_index && plan.param_last[i] {
-                            self.locals[i] = param_values.take_value(idx);
+                        if let Some(pos) = pos
+                            && plan.param_last[i]
+                        {
+                            self.locals[i] = param_values.take_value(pos);
                             continue;
                         }
-                        let bound = if by_index {
-                            Some(&param_values[idx].2)
+                        let bound = if let Some(pos) = pos {
+                            Some(&param_values[pos].2)
+                        } else if tracked.is_some() {
+                            None
                         } else {
                             // A named alias's inner local is found under
                             // its parameter's name (`MethodFramePlan::build`).
