@@ -239,7 +239,11 @@ impl Interpreter {
             SOp::Nil => stack.push(Value::NIL)?,
             SOp::Param(i) => {
                 let arg = run.args.get(usize::from(i))?;
-                if arg.is_inert_scalar_store_payload() || arg.plain_instance_class().is_some() {
+                // A Match (an action's `$/`) binds as itself.
+                if arg.is_inert_scalar_store_payload()
+                    || arg.plain_instance_class().is_some()
+                    || arg.is_match_instance()
+                {
                     stack.push(arg.clone())?;
                 } else {
                     // Bound as the frame binds it (a list in its
@@ -355,14 +359,14 @@ impl Interpreter {
                 stack.pop()?;
             }
             SOp::JumpIfFalse(t) => {
-                let truth = self.kernel_truthy(&KV::of(stack.peek(0)?)?)?;
+                let truth = self.spec_truthy(stack.peek(0)?)?;
                 stack.pop()?;
                 if !truth {
                     return Some(Step::Jump(t));
                 }
             }
             SOp::JumpIfTrue(t) => {
-                if self.kernel_truthy(&KV::of(stack.peek(0)?)?)? {
+                if self.spec_truthy(stack.peek(0)?)? {
                     return Some(Step::Jump(t));
                 }
             }
@@ -370,6 +374,21 @@ impl Interpreter {
             SOp::Ret => return Some(Step::Ret(stack.pop()?)),
             SOp::Call { at, arity, method } => {
                 return self.spec_call(run, (at, arity, method), stack, stores, effected);
+            }
+            SOp::Capture(idx) => {
+                let v = self.spec_capture(run, idx)?;
+                stack.push(v)?;
+            }
+            SOp::MatchValue(k) => {
+                let v = self.spec_match_value(stack.peek(0)?, k)?;
+                stack.set_top(v)?;
+            }
+            SOp::Made => {
+                let v = self.spec_made(stack.peek(0)?)?;
+                stack.set_top(v)?;
+            }
+            SOp::Make { at, chain } => {
+                return self.spec_make(run, (at, chain), stack, stores, effected);
             }
             SOp::New { at, arity } => {
                 return self.spec_new(run, (at, arity), stack, stores, effected);

@@ -11,7 +11,7 @@ use crate::symbol::Symbol;
 pub(super) fn is_builtin_answer(name: Symbol) -> bool {
     crate::sym_in!(
         name,
-        "sqrt" | "defined" | "VAR" | "WHAT" | "Bool" | "Str" | "gist"
+        "sqrt" | "defined" | "VAR" | "WHAT" | "Bool" | "Str" | "gist" | "made" | "ast"
     )
 }
 
@@ -25,14 +25,18 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::SelfValue
         | SOp::Attr(_)
         | SOp::LocalGet(_)
-        | SOp::BareWord(_) => (0, 1),
+        | SOp::BareWord(_)
+        | SOp::Capture(_) => (0, 1),
         SOp::Accessor(..)
+        | SOp::MatchValue(_)
         | SOp::NoArrayShare
         | SOp::Decont
         | SOp::Not
         | SOp::PosArg
         | SOp::RoCell(_)
-        | SOp::Defined => (1, 1),
+        | SOp::Defined
+        | SOp::Made
+        | SOp::Make { .. } => (1, 1),
         SOp::NoRwBind => (0, 0),
         SOp::AttrStore(_)
         | SOp::LocalSet(_)
@@ -157,8 +161,11 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::RoCell(_)
         | SOp::NoRwBind
         | SOp::BareWord(_)
-        | SOp::Defined => true,
-        SOp::Call { .. } | SOp::CallValue { .. } | SOp::New { .. } => false,
+        | SOp::Defined
+        | SOp::Capture(_)
+        | SOp::Made
+        | SOp::MatchValue(_) => true,
+        SOp::Call { .. } | SOp::CallValue { .. } | SOp::New { .. } | SOp::Make { .. } => false,
     })
 }
 
@@ -185,6 +192,10 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::NoRwBind
             | SOp::BareWord(_)
             | SOp::Defined
+            | SOp::Capture(_)
+            | SOp::Made
+            | SOp::MatchValue(_)
+            | SOp::Make { .. }
     )
 }
 
@@ -262,4 +273,108 @@ fn arg_sources_inert(body: &CompiledCode, idx: u32) -> bool {
         .get(idx as usize)
         .and_then(|c| c.as_list_items())
         .is_some_and(|items| items.iter().all(|v| v.as_bool() == Some(false)))
+}
+
+/// The ops of a grammar action's body (`method m($/)`, `match_param`):
+/// `$<key>`, `.made` and `make`. `None` for any other op.
+// Cost: O(1).
+pub(super) fn action_op(
+    body: &CompiledCode,
+    op: &OpCode,
+    (at, match_param): (usize, bool),
+) -> Option<SOp> {
+    Some(match op {
+        OpCode::GetCaptureVar(idx)
+            if match_param
+                && crate::vm::vm_value_helpers::const_str(body, *idx)
+                    .strip_prefix('<')
+                    .is_some_and(|k| k.ends_with('>')) =>
+        {
+            SOp::Capture(*idx)
+        }
+        OpCode::CallMethod {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+        }
+        | OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+            named_spec_idx: None,
+            ..
+        } if crate::sym_in!(body.const_sym(*name_idx), "made" | "ast") => SOp::Made,
+        OpCode::CallFunc {
+            name_idx,
+            arity: 1,
+            arg_sources_idx: None,
+            ..
+        } if match_param && body.const_sym(*name_idx) == crate::sym!("make") => SOp::Make {
+            at: u16::try_from(at).ok()?,
+            chain: match at.checked_sub(1).and_then(|p| body.ops.get(p)) {
+                Some(OpCode::LexImportCall { chain_idx }) => *chain_idx,
+                _ => u32::MAX,
+            },
+        },
+        _ => return None,
+    })
+}
+
+/// `k` when body ops `at..at + 3` are `.values[k]` with a literal `k`
+/// (`$/.values[0].made` in grammar actions), in a body taking `$/`.
+// Cost: O(1).
+pub(super) fn match_value_at(body: &CompiledCode, at: usize, match_param: bool) -> Option<u16> {
+    if !match_param {
+        return None;
+    }
+    let [
+        OpCode::CallMethod {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+        },
+        OpCode::LoadConst(k),
+        OpCode::IndexInvocantRef {
+            is_positional: true,
+            vivify: false,
+            slice_cells: false,
+            cell: false,
+        },
+    ] = body.ops.get(at..at + 3)?
+    else {
+        return None;
+    };
+    if body.const_sym(*name_idx) != crate::sym!("values") {
+        return None;
+    }
+    u16::try_from(body.constants.get(*k as usize)?.as_int()?).ok()
+}
+
+/// `make`'s rw-argument marker (`MarkRwArgRefContext` naming `make`), or
+/// the lexical-import probe before a compiled `make` call (the `Make` op
+/// checks the chain itself).
+// Cost: O(1).
+pub(super) fn folds_into_make(
+    body: &CompiledCode,
+    op: &OpCode,
+    (at, match_param): (usize, bool),
+) -> bool {
+    match op {
+        OpCode::MarkRwArgRefContext {
+            callee_idx,
+            positional: 0,
+        } => body.const_sym(*callee_idx) == crate::sym!("make"),
+        OpCode::LexImportCall { .. } => body
+            .ops
+            .get(at + 1)
+            .and_then(|next| action_op(body, next, (at + 1, match_param)))
+            .is_some_and(|s| matches!(s, SOp::Make { .. })),
+        _ => false,
+    }
 }

@@ -52,7 +52,7 @@ impl Interpreter {
     ///
     /// Cost: O(1) average for a Match: one `AT-KEY` override probe and one
     /// named-capture map probe.
-    fn match_capture_at_key(&mut self, topic: Value, key: &str) -> Value {
+    pub(super) fn match_capture_at_key(&mut self, topic: Value, key: &str) -> Value {
         // A lazy Match names its dispatch class without a `view()`, which
         // would materialize every capture (#12917).
         let overridden = if topic.is_lazy_match_value() {
