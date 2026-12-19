@@ -22,6 +22,10 @@ pub(super) struct MethodBodyFrame<'a> {
     pub(super) saved_stack_depth: usize,
     /// The `let`/`temp` journal length at body entry.
     pub(super) let_mark: usize,
+    /// The op the body starts at: 0, or where a compiled body of the
+    /// specializing tier left off (ADR-22739 D4), with its value stack
+    /// already pushed above `saved_stack_depth`.
+    pub(super) start_ip: usize,
 }
 
 /// How a method body run ended.
@@ -57,6 +61,7 @@ impl Interpreter {
             method_callable_id,
             saved_stack_depth,
             let_mark,
+            start_ip,
         } = frame;
         // ADR-19820 §5: a method a parkable frame calls may join the chain
         // of parkable frames (`vm_task_park`); a resumed one continues where
@@ -64,6 +69,9 @@ impl Interpreter {
         let task_claim = self.claim_method_frame(method_params, method_code, cc, saved_stack_depth);
         let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
         let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
+        if start_ip != 0 {
+            ip = start_ip;
+        }
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
         let mut explicit_origin = crate::value::ReturnOrigin::Routine;

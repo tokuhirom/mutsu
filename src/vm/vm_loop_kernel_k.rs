@@ -67,6 +67,13 @@ pub(super) enum K {
     /// built (ADR-22539 D1): only the call the entry resolved on it
     /// consumes it.
     VTemp(u32),
+    /// A read of the carried `nqp::hash()` storage in local `slot` as the
+    /// receiver of a constant-key hash op (ADR-9291 K4): only that op
+    /// consumes it.
+    HashRef(u32),
+    /// The id of a key chosen between two `Str` constants
+    /// (`nqp::if(c, 'a', 'b')`, ADR-9291 K4): only a `bindkey` consumes it.
+    HashKey,
 }
 
 impl K {
@@ -109,6 +116,8 @@ impl K {
             | K::StrAttr(_)
             | K::VirtRef(_)
             | K::ObjRef(_)
+            | K::HashRef(_)
+            | K::HashKey
             | K::VTemp(_) => None,
         }
     }
@@ -132,6 +141,8 @@ pub(super) fn k_is_pending(k: &K) -> bool {
         k,
         K::Arr(_)
             | K::ObjRef(_)
+            | K::HashRef(_)
+            | K::HashKey
             | K::Row(_)
             | K::StrConst(_)
             | K::IntKey(_)

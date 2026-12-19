@@ -68,4 +68,5 @@ static COMPILE_HOOKS: crate::compile_hooks::CompileHooks = crate::compile_hooks:
         }
     },
     fold_negate: |v| crate::builtins::arith_negate(v).ok(),
+    loop_kernels: || cfg!(feature = "jit"),
 };

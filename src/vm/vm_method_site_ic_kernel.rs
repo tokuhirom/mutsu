@@ -116,12 +116,28 @@ impl Interpreter {
         {
             return None;
         }
+        let method = match code.ops.get(ip)? {
+            OpCode::CallMethod {
+                name_idx,
+                modifier_idx,
+                ..
+            }
+            | OpCode::CallMethodMut {
+                name_idx,
+                modifier_idx,
+                ..
+            } => super::vm_method_site_ic_late::site_method_sym(code, *name_idx, *modifier_idx)?,
+            _ => return None,
+        };
         // Lent out for the attempt, as for a kernel.
         let stack = std::mem::take(&mut self.stack);
         let (target, args) = stack[target_idx..].split_first()?;
-        let value = self.try_planned_method_spec(plan, target, args, &mut None);
+        let value =
+            self.try_planned_method_spec((plan, method), target, args, &mut None, &mut None);
         self.stack = stack;
-        let value = value?;
+        // A leaf body makes no call, so it neither fails nor stops: its run
+        // gives a value or bails with nothing changed.
+        let value = value?.ok()?;
         self.finish_method_site_ic_kernel(code, ip, target_idx, value);
         Some(())
     }

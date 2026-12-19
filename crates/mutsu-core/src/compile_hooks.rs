@@ -26,6 +26,9 @@ pub struct CompileHooks {
     pub fold_binary: fn(FoldOp, Value, Value) -> Option<Value>,
     /// Numeric negation of a constant, as `-` runs it.
     pub fold_negate: fn(Value) -> Option<Value>,
+    /// Whether this build runs loop kernels (the `jit` feature), which a
+    /// routine's TRIR compile leaves some loops to (ADR-9291 K4).
+    pub loop_kernels: fn() -> bool,
 }
 
 static HOOKS: std::sync::OnceLock<&'static CompileHooks> = std::sync::OnceLock::new();
@@ -40,6 +43,12 @@ pub fn install(hooks: &'static CompileHooks) {
 // Cost: what the operator costs on its operands.
 pub fn fold_binary(op: FoldOp, l: Value, r: Value) -> Option<Value> {
     HOOKS.get().and_then(|h| (h.fold_binary)(op, l, r))
+}
+
+/// [`CompileHooks::loop_kernels`]; `false` before the runtime installed it.
+// Cost: O(1).
+pub fn loop_kernels() -> bool {
+    HOOKS.get().is_some_and(|h| (h.loop_kernels)())
 }
 
 /// [`CompileHooks::fold_negate`]; `None` before the runtime installed it.

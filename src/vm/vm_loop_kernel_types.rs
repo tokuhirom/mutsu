@@ -447,10 +447,33 @@ pub(super) fn carried_slots(
                 k = call.call_ip as usize + 1 - start;
                 continue;
             }
+            // A constant-key `nqp::bindkey` / `existskey` / `atkey` (ADR-9291
+            // K4): resolved at entry against the carried hash; its receiver
+            // `GetLocal` is an ordinary read here.
+            if super::vm_loop_kernel_nqp_hash::nqp_hash_op(code, i).is_some() {
+                obj_sites.push(i as u32);
+                continue;
+            }
+            // `nqp::add_i` / `sub_i` / `mul_i` over a hash read: typed only
+            // in a region that has hash ops (`nqp_hash_step`).
+            if super::vm_loop_kernel_nqp_hash::nqp_int_op(code, i).is_some() {
+                continue;
+            }
             // `nqp::bindattr_i` / `_n` (ADR-9291 K2): resolved at entry; its
             // receiver `GetLocal` is an ordinary read here.
-            if super::vm_loop_kernel_nqp_write::nqp_attr_bind_site(code, i).is_some() {
+            if super::vm_loop_kernel_nqp_write::nqp_bind_site_conv(code, i).is_some() {
                 obj_sites.push(i as u32);
+                continue;
+            }
+            // `$x := nqp::create(C)` (ADR-9291 K3): resolved at entry.
+            if let Some((s, len)) = super::vm_loop_kernel_nqp_virt::nqp_create_site_len(code, i)
+                && i + len <= end
+                && !array_slot(s)
+                && !hash_slot(s)
+            {
+                used.push(s);
+                obj_sites.push(i as u32);
+                k = i + len - start;
                 continue;
             }
             // `nqp::getattr_i` / `_n` on a carried object (ADR-9291 K1).

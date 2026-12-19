@@ -62,6 +62,11 @@ pub(super) struct Typed {
     /// The `ObjPrograms::writes` the region's binds use, in walk order
     /// (ADR-9291 K2).
     pub(super) nqp_written: Vec<u32>,
+    /// The lanes of `nqp::create` objects bound so far in the iteration, as
+    /// (slot, lane) (ADR-9291 K3).
+    pub(super) nqp_virt_bound: Vec<(u32, usize)>,
+    /// The constant-key hash ops (ADR-9291 K4).
+    pub(super) hash: super::vm_loop_kernel_nqp_hash_emit::HashTyped,
 }
 
 pub(super) struct Walk<'c> {
@@ -142,6 +147,11 @@ impl Walk<'_> {
             }
             // A call on a virtual receiver (ADR-22539).
             if let Some(next) = self.call_step(i, &mut stack, &incoming)? {
+                i = next;
+                continue;
+            }
+            // A constant-key nqp hash op or its operands (ADR-9291 K4).
+            if let Some(next) = self.nqp_hash_step(i, &mut stack)? {
                 i = next;
                 continue;
             }
@@ -661,6 +671,8 @@ pub(super) fn type_region(
             strv: super::vm_loop_kernel_strv::StrvTyped::new(carried),
             temp_lanes: BTreeMap::new(),
             nqp_written: Vec::new(),
+            nqp_virt_bound: Vec::new(),
+            hash: Default::default(),
         },
         loop_vars: Vec::new(),
         declared: Vec::new(),

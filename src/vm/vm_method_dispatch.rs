@@ -2479,6 +2479,7 @@ impl Interpreter {
                     method_callable_id,
                     saved_stack_depth,
                     let_mark,
+                    start_ip: 0,
                 },
             ),
             Err(error) => super::vm_method_body_run::MethodBodyOutcome {

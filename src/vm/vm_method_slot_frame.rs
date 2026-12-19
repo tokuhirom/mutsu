@@ -750,10 +750,11 @@ impl Interpreter {
         call: &super::vm_method_lean_frame::LeanMethodCall<'_>,
         args: Vec<Value>,
         base: Value,
+        resume: Option<super::vm_spec_run::SpecResume>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         let unit = self.io.unit_of_source_sym(call.cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
-        let result = self.call_compiled_method_slot_in_unit(call, args, base);
+        let result = self.call_compiled_method_slot_in_unit(call, args, base, resume);
         self.current_unit = saved_unit;
         result
     }
@@ -763,10 +764,11 @@ impl Interpreter {
         call: &super::vm_method_lean_frame::LeanMethodCall<'_>,
         args: Vec<Value>,
         base: Value,
+        resume: Option<super::vm_spec_run::SpecResume>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         crate::guard_native_stack!(
             self,
-            self.call_compiled_method_slot_in_unit(call, args, base)
+            self.call_compiled_method_slot_in_unit(call, args, base, resume)
         );
         let &super::vm_method_lean_frame::LeanMethodCall {
             owner_sym,
@@ -900,6 +902,10 @@ impl Interpreter {
                 self.locals[i] = value;
             }
         }
+        // A compiled body that stopped part-way (ADR-22739 D4) hands over
+        // its `my` values and value stack; the body continues at its op.
+        let start_ip =
+            super::vm_spec_run::apply_spec_resume(self, call.slot_body.unwrap_or(cc), resume);
 
         let method_callable_id = crate::value::next_instance_id();
         self.push_method_routine_with_location(
@@ -939,6 +945,7 @@ impl Interpreter {
                 method_callable_id,
                 saved_stack_depth,
                 let_mark,
+                start_ip,
             },
         );
         self.module.lexical_fatal_mode = saved_lexical_fatal_mode;

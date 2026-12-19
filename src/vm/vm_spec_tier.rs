@@ -31,6 +31,24 @@ pub(crate) fn spec_tier_enabled() -> bool {
         && *ENABLED.get_or_init(|| spec_tier_from_env(std::env::var("MUTSU_SPEC_TIER").ok()))
 }
 
+/// `MUTSU_SPEC_TIER=why`: the tier is on and reports each body it declines
+/// to compile, with the op that stopped it, on stderr.
+// Cost: O(1) after the first call.
+pub(crate) fn spec_tier_why() -> bool {
+    static WHY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WHY.get_or_init(|| {
+        std::env::var("MUTSU_SPEC_TIER").is_ok_and(|v| v.eq_ignore_ascii_case("why"))
+    })
+}
+
+/// `MUTSU_SPEC_STRESS=1` (ADR-22739 D7): a compiled body stops right after
+/// its first effect, so every run that calls continues on a frame.
+// Cost: O(1) after the first call.
+pub(crate) fn spec_stress() -> bool {
+    static STRESS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *STRESS.get_or_init(|| std::env::var("MUTSU_SPEC_STRESS").is_ok_and(|v| v == "1"))
+}
+
 /// The `MUTSU_SPEC_TIER` value's meaning: on unless it says `off` or `0`.
 /// An unrecognized value warns once and keeps the default.
 // Cost: O(1).
@@ -38,7 +56,9 @@ fn spec_tier_from_env(value: Option<String>) -> bool {
     match value.as_deref() {
         None => true,
         Some(v) if v == "0" || v.eq_ignore_ascii_case("off") => false,
-        Some(v) if v == "1" || v.eq_ignore_ascii_case("on") => true,
+        Some(v) if v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("why") => {
+            true
+        }
         Some(other) => {
             eprintln!(
                 "[mutsu spec-tier] warning: unrecognized MUTSU_SPEC_TIER={other:?}, defaulting to on"

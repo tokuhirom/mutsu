@@ -498,7 +498,9 @@ impl Interpreter {
             // (`C.new(k => e, ...)` reads the class by name): its kernel runs
             // the construction as the site's memo builds it.
             // Or one whose leading `return if ...` the kernel answers, the
-            // frame running the rest (`MethodKernel::compile_guard`).
+            // frame running the rest (`MethodKernel::compile_guard`). Or one
+            // the slot frame refuses for an `@!a.elems` read, which the
+            // kernel answers from the attribute cell (`KOp::AttrElems`).
             (None, true)
                 if lean
                     && (gate.can_skip_merge || gate.merge_is_name_carry_only)
@@ -507,7 +509,7 @@ impl Interpreter {
                 use super::vm_method_kernel::MethodKernel;
                 let kernel = match def.return_type.as_deref() {
                     None => MethodKernel::compile(def, cc, cc, owner)
-                        .filter(|k| !k.ctors.is_empty())
+                        .filter(|k| !k.ctors.is_empty() || k.reads_attr_aggregates())
                         .or_else(|| MethodKernel::compile_guard(def, cc, owner, false)),
                     Some("Nil") => MethodKernel::compile_guard(def, cc, owner, true),
                     Some(_) => None,

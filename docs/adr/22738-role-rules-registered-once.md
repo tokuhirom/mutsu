@@ -1,6 +1,6 @@
 # ADR-22738: A role's rules are registered once, under the role that declares them
 
-- **Status**: Accepted (tokuhirom, 2026-12-19)
+- **Status**: Accepted (tokuhirom, 2026-12-19); stopped at stage 1 by D8's stop rule (§6)
 - Date: 2026-12-19
 - Issue: [#22738](https://github.com/tokuhirom/mutsu/issues/22738), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's Armenian benchmark).
@@ -188,3 +188,35 @@ remaining per-composition work (module role bodies that are not rules).
 - Whether `augment` of a role after composition (rare) must update every composer's view; today
   it re-runs nothing for existing composers either.
 - Whether D1's exclusion of conditionally declared rules matters for any ecosystem dist.
+
+## 6. Stage 1 measured, and stopped (2026-12-19)
+
+D1-D3 with D6 were implemented (branch `perf/22738-role-rules-shared`, commit `43386d1f51`, not
+merged): a parent role's composer-independent rules registered once under the role, each composer
+recording the roles it reaches, and the rule walks expanding a scope list with those roles.
+Callgrind, warm, against the same main:
+
+| | before | after | change |
+|---|---|---|---|
+| `det.raku` | 1.610G | 1.520G | -5.5% |
+| `fixed.raku` | 2.275G | 2.229G | -2.0% |
+| rule registrations (`det.raku`) | 5,219 | 2,384 | |
+| role body runs (incl.) | 155M | 113M | |
+| `:my $*x` table rebuild | 46M | 21M | |
+| left-call graph (`left_cone_is_acyclic`) | 18M | 18M | |
+| NFA builds (`NfaBuilder::build`) | 101M | 103M | |
+
+`det.raku` fell short of the -8% stop rule, so stage 1 is not merged. The registrations and
+role body runs went as §1.2 expected, but the left-call graph and the NFA builds did not move.
+(§1.2's 57M for the left-call graph counted callgrind's recursive cycles; measured from outside
+the cycle it is 18M.) Both are keyed by the dispatch package (and the token
+generation), not by the declaring scope: a mixin's walk still analyses every reachable base rule
+again, in the mixin's package, because a callee may resolve differently there (a language role
+overrides rules the base rules call). Holding those analyses per declaring role would need their
+results to be independent of the callee resolution, which they are not; a per-pattern memo keyed
+by the callees' answers was tried for the left-call graph under ADR-22704 and was slower.
+
+#22773 is fixed separately, without sharing: a parent role's plain rule is not registered over a
+rule the composer already holds (`src/runtime/role_ancestor_rules.rs`), which keeps the nearer
+role's rule as rakudo does.
+

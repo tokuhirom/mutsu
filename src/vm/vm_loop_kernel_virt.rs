@@ -115,9 +115,14 @@ impl Interpreter {
             virts.push(virt);
             memos.push(memo);
         }
+        // `$x := nqp::create(C)` objects (ADR-9291 K3), after the
+        // constructions so that `memos` keeps their positions.
+        let (nqp_lanes, nqp_virts) = self.loop_nqp_virts(code, sites, carried)?;
+        virts.extend(nqp_lanes);
         let inlines = self.loop_obj_inlines(code, sites, carried, &virts)?;
         let calls = self.loop_obj_calls(code, sites, &virts, spec_epoch)?;
-        let writes = self.nqp_attr_writes(code, sites, carried)?;
+        let writes = self.nqp_attr_writes(code, sites, carried, &virts)?;
+        let hash_slots = self.loop_nqp_hashes(code, sites, carried)?;
         let guard = ObjGuard {
             method_generation: self.types.registry().method_generation,
             write_generation: self.types.registry_write_generation(),
@@ -128,6 +133,8 @@ impl Interpreter {
             virts: virts.into(),
             calls: calls.into(),
             writes: writes.into(),
+            nqp_virts: nqp_virts.into(),
+            hash_slots: hash_slots.into(),
         };
         Some((objs, guard, memos))
     }
@@ -273,7 +280,10 @@ impl Walk<'_> {
             // Its whole borrowed shape, which no jump may enter, pushes its
             // result.
             let call_ip = inline.call_ip as usize;
-            if incoming.range(i + 1..=call_ip).next().is_some() || !self.nqp_read_ok(&inline.ops) {
+            if incoming.range(i + 1..=call_ip).next().is_some()
+                || !self.nqp_read_ok(&inline.ops)
+                || !self.nqp_virt_read_ok(i, &inline.ops)
+            {
                 return None;
             }
             // A scalar-replaced operand holds this iteration's object, and
