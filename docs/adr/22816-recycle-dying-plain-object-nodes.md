@@ -1,6 +1,6 @@
 # ADR-22816: Recycle a dying plain object's node through a per-thread free list
 
-- **Status**: Proposed
+- **Status**: Accepted (tokuhirom, 2026-12-20)
 - Date: 2026-12-20
 - Issue: [#22816](https://github.com/tokuhirom/mutsu/issues/22816) (instance creation and drop cost)
 - Related: [ADR-19510](19510-an-instance-is-one-allocation.md) (an object is one GC node with
