@@ -43,7 +43,9 @@ impl TrirCompiler<'_> {
             return false;
         }
         let o = op.to_string();
-        self.note_decline(|| format!("nqp::{o} with a constant key in a loop runs as a loop kernel"));
+        self.note_decline(|| {
+            format!("nqp::{o} with a constant key in a loop runs as a loop kernel")
+        });
         true
     }
 }

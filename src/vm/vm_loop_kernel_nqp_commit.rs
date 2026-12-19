@@ -184,11 +184,9 @@ impl super::vm_loop_kernel_emit::Em<'_, '_> {
         num: bool,
         checked: bool,
     ) {
-        let out = self.b.create_sized_stack_slot(StackSlotData::new(
-            StackSlotKind::ExplicitSlot,
-            8,
-            3,
-        ));
+        let out =
+            self.b
+                .create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
         let word = self.b.use_var(var);
         self.b.ins().stack_store(self.ptr, word, out, 0);
         let out_addr = self.b.ins().stack_addr(self.ptr, out, 0);

@@ -88,13 +88,12 @@ pub(super) fn canon_key(code: &CompiledCode, c: u32) -> Option<u32> {
 // Cost: O(c), c = constants of the chunk.
 pub(super) fn key_select(code: &CompiledCode, i: usize) -> Option<(u32, u32, usize)> {
     let ops = &code.ops;
-    let (
-        OpCode::JumpIfFalse(t),
-        OpCode::LoadConst(a),
-        OpCode::Jump(j),
-        OpCode::LoadConst(b),
-    ) = (ops.get(i)?, ops.get(i + 1)?, ops.get(i + 2)?, ops.get(i + 3)?)
-    else {
+    let (OpCode::JumpIfFalse(t), OpCode::LoadConst(a), OpCode::Jump(j), OpCode::LoadConst(b)) = (
+        ops.get(i)?,
+        ops.get(i + 1)?,
+        ops.get(i + 2)?,
+        ops.get(i + 3)?,
+    ) else {
         return None;
     };
     if *t as usize != i + 3 || *j as usize != i + 4 {

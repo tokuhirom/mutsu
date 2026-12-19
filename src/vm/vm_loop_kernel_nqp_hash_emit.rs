@@ -268,11 +268,9 @@ impl super::vm_loop_kernel_emit::Em<'_, '_> {
             self.b.ins().jump(join, &[answer.into()]);
             self.b.switch_to_block(miss_blk);
         }
-        let out = self.b.create_sized_stack_slot(StackSlotData::new(
-            StackSlotKind::ExplicitSlot,
-            8,
-            3,
-        ));
+        let out =
+            self.b
+                .create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
         let out_addr = self.b.ins().stack_addr(self.ptr, out, 0);
         let (interp, _) = self.elem_ptrs();
         let slot_v = self.b.ins().iconst(types::I32, i64::from(slot));
