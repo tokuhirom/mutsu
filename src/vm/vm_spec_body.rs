@@ -26,15 +26,17 @@
 //! runs the frame (a tuple miss, not a deopt).
 
 use super::vm_method_kernel_value::NumCmp;
+use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
 use super::vm_spec_body_loop::{MAX_SPEC_LOOPS, SpecLoop, for_loop_shape, loop_param_local_ok};
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
 pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
 use super::vm_spec_body_shape::{
     action_op, call_op, folds_into_make, guard_op, is_builtin_answer, is_guard, local_index,
-    match_value_at, nominal_return_spec, ops_are_leaf, plain_scalar_name, stack_effect,
+    match_value_at, ops_are_leaf, plain_scalar_name, stack_effect,
 };
 use super::vm_spec_body_typed::{
-    TypedScope, array_decl_slot, deopt_join, typed_decl_slot, typed_op,
+    transparent_block,
+    TypedScope, deopt_join, local_decl, typed_op,
 };
 use super::vm_spec_ops::MAX_SPEC_OPS;
 pub(super) use super::vm_spec_ops::{
@@ -58,17 +60,7 @@ impl SpecBody {
         args: &[Value],
     ) -> Option<Self> {
         let n = body.ops.len();
-        let ret = match def.return_type.as_deref() {
-            None => SpecReturn::Plain,
-            Some("Nil") => SpecReturn::Nil,
-            Some(spec) if nominal_return_spec(spec) => SpecReturn::Checked,
-            Some(spec) => {
-                if super::vm_spec_tier::spec_tier_why() {
-                    eprintln!("[mutsu spec-tier] declined: return type {spec}");
-                }
-                return None;
-            }
-        };
+        let ret = spec_return_of(def)?;
         if n == 0 || n > MAX_SPEC_OPS {
             if super::vm_spec_tier::spec_tier_why() {
                 eprintln!("[mutsu spec-tier] declined: {n} ops");
@@ -130,37 +122,21 @@ impl SpecBody {
             let mut deopt_skip = 0usize;
             let s = match op {
                 _ if let Some(k) = fused => SOp::MatchValue(k),
-                // `my T $x`: its declaration ops fold away.
-                OpCode::SetVarDynamic {
-                    type_follows: true, ..
-                } if declared.len() < MAX_SPEC_LOCALS
-                    && let Some(slot) = typed_decl_slot(body, i)
-                    && !declared.contains(&slot)
-                    && matches!(
-                        plan.locals.get(slot as usize),
-                        Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
-                    ) =>
-                {
-                    declared.push(slot);
-                    typed.push(slot);
-                    typed_decls.push(u16::try_from(i + 1).ok()?);
-                    i += 2;
-                    continue;
-                }
-                // `my @x`.
+                // `my T $x` (its declaration ops fold away) and `my @x`.
                 OpCode::SetVarDynamic { .. }
                     if declared.len() < MAX_SPEC_LOCALS
-                        && let Some(slot) = array_decl_slot(body, i)
-                        && !declared.contains(&slot)
-                        && matches!(
-                            plan.locals.get(slot as usize),
-                            Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
-                        ) =>
+                        && let Some((slot, array)) = local_decl(body, i, &plan.locals)
+                        && !declared.contains(&slot) =>
                 {
                     declared.push(slot);
                     typed.push(slot);
-                    arrays.push(slot);
-                    i += 1;
+                    if array {
+                        arrays.push(slot);
+                        i += 1;
+                    } else {
+                        typed_decls.push(u16::try_from(i + 1).ok()?);
+                        i += 2;
+                    }
                     continue;
                 }
                 _ if let Some((s, w)) = typed_op(
@@ -252,7 +228,7 @@ impl SpecBody {
                     && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>
                 {
                     accessors += 1;
-                    SOp::Accessor(body.const_sym(*name_idx), accessors - 1)
+                    SOp::Accessor(body.const_sym(*name_idx), accessors - 1, at)
                 }
                 // The same on a variable (`$!right.rank` in the method's own
                 // code): a generated accessor writes nothing back.
@@ -268,7 +244,7 @@ impl SpecBody {
                     && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>
                 {
                     accessors += 1;
-                    SOp::Accessor(body.const_sym(*name_idx), accessors - 1)
+                    SOp::Accessor(body.const_sym(*name_idx), accessors - 1, at)
                 }
                 // `my $x`: a plain scalar of this body, no type, no dynamic
                 // name. Nothing outside the body can name it (a body admits
@@ -358,6 +334,16 @@ impl SpecBody {
                     }
                     _ => return None,
                 },
+                // A branch's block scope (`if c { my $x; ... }`): its `my`
+                // scalars are the run's own locals like any other, so the
+                // scope has nothing to set up or take back, unless it
+                // declares a routine or `state` or can take a `succeed`.
+                OpCode::BlockLocalScope { body_end, .. }
+                    if open_loop.is_none() && transparent_block(body, i, *body_end as usize) =>
+                {
+                    i += 1;
+                    continue;
+                }
                 OpCode::DerefContainer => SOp::Decont,
                 OpCode::Add => SOp::Arith(b'+'),
                 OpCode::Sub => SOp::Arith(b'-'),
@@ -475,26 +461,8 @@ impl SpecBody {
             }
             return None;
         }
-        for &(at, t) in &jumps {
-            let to = start_of[t]?;
-            ops[at] = match ops[at] {
-                SOp::ForStart { l, .. } => SOp::ForStart { l, end: to },
-                SOp::JumpIfFalse(_) => SOp::JumpIfFalse(to),
-                SOp::JumpIfTrue(_) => SOp::JumpIfTrue(to),
-                _ => SOp::Jump(to),
-            };
-        }
-        let has_calls = ops.iter().any(|s| {
-            matches!(
-                s,
-                SOp::Call { .. }
-                    | SOp::CallValue { .. }
-                    | SOp::CallAttrCode { .. }
-                    | SOp::New { .. }
-                    | SOp::AttrPush(_)
-                    | SOp::AttrClear(_)
-            )
-        });
+        patch_jumps(&mut ops, &jumps, &start_of)?;
+        let has_calls = ops_have_calls(&ops);
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
         let returns_self = jumps.is_empty()
             && match ops.as_slice() {

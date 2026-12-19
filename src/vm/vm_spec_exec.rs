@@ -11,98 +11,11 @@
 
 use super::vm_method_kernel_run::AccessorRead;
 use super::vm_method_kernel_value::{self as kv, KV};
-use super::vm_spec_body::{MAX_SPEC_LOCALS, MAX_SPEC_STACK, SOp, SpecBody};
+use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
 use super::vm_spec_body_loop::LoopRun;
 use super::vm_spec_run::{SpecResume, SpecStores};
+pub(super) use super::vm_spec_stack::SpecStack;
 use super::*;
-
-/// The operand stack of one run: a fixed array, as a body's depth is
-/// bounded at compile time (`MAX_SPEC_STACK`), so a run allocates nothing.
-/// Slots past `len` hold `Nil`, which owns nothing: only the live prefix is
-/// dropped (`Drop`), not the whole array.
-pub(super) struct SpecStack {
-    pub(super) len: usize,
-    items: std::mem::ManuallyDrop<[Value; MAX_SPEC_STACK]>,
-}
-
-impl Drop for SpecStack {
-    // Cost: O(len).
-    fn drop(&mut self) {
-        let len = self.len;
-        for v in self.items.iter_mut().take(len) {
-            *v = Value::NIL;
-        }
-    }
-}
-
-impl SpecStack {
-    // Cost: O(1).
-    fn new() -> Self {
-        Self {
-            len: 0,
-            items: std::mem::ManuallyDrop::new(std::array::from_fn(|_| Value::NIL)),
-        }
-    }
-
-    // Cost: O(1).
-    pub(super) fn push(&mut self, v: Value) -> Option<()> {
-        *self.items.get_mut(self.len)? = v;
-        self.len += 1;
-        Some(())
-    }
-
-    // Cost: O(1).
-    pub(super) fn pop(&mut self) -> Option<Value> {
-        self.len = self.len.checked_sub(1)?;
-        Some(std::mem::replace(&mut self.items[self.len], Value::NIL))
-    }
-
-    /// The value `n` below the top (0: the top).
-    // Cost: O(1).
-    pub(super) fn peek(&self, n: usize) -> Option<&Value> {
-        self.items.get(self.len.checked_sub(n + 1)?)
-    }
-
-    /// The top `n` values, bottom first.
-    // Cost: O(1).
-    pub(super) fn top(&self, n: usize) -> Option<&[Value]> {
-        self.items.get(self.len.checked_sub(n)?..self.len)
-    }
-
-    /// Replace the top value.
-    // Cost: O(1).
-    pub(super) fn set_top(&mut self, v: Value) -> Option<()> {
-        *self.items.get_mut(self.len.checked_sub(1)?)? = v;
-        Some(())
-    }
-
-    /// Pop the top `n` values, bottom first.
-    // Cost: O(n).
-    pub(super) fn pop_n(&mut self, n: usize) -> Option<Vec<Value>> {
-        let from = self.len.checked_sub(n)?;
-        let out = self.items[from..self.len]
-            .iter_mut()
-            .map(|v| std::mem::replace(v, Value::NIL))
-            .collect();
-        self.len = from;
-        Some(out)
-    }
-
-    /// The live values, bottom first, for a frame that continues the body.
-    // Cost: O(len).
-    /// Drop the values above depth `n`.
-    // Cost: O(k), k = values dropped.
-    pub(super) fn truncate(&mut self, n: usize) {
-        while self.len > n {
-            self.len -= 1;
-            self.items[self.len] = Value::NIL;
-        }
-    }
-
-    fn take_all(&mut self) -> Vec<Value> {
-        self.pop_n(self.len).unwrap_or_default()
-    }
-}
 
 /// What one run is over.
 pub(super) struct SpecRun<'a> {
@@ -323,11 +236,25 @@ impl Interpreter {
                 };
                 stack.push(v)?;
             }
-            SOp::Accessor(name, memo) => {
+            SOp::Accessor(name, memo, at) => {
                 let target = stack.peek(0)?;
+                // `.elems` of a built-in Hash, or of an Array with no lazy
+                // tail.
+                if name == crate::sym!("elems")
+                    && let Some(n) = builtin_elems(target)
+                {
+                    stack.set_top(Value::int(n))?;
+                    return Some(Step::Next);
+                }
                 let read = self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name);
                 match read {
                     AccessorRead::Value(v) => stack.set_top(v.into_value())?,
+                    // A user method of no arguments (`.clone`): its call,
+                    // where the body may make one (a leaf body runs where no
+                    // call is prepared).
+                    AccessorRead::NotHeld if run.spec.has_calls && !run.spec.leaf => {
+                        return self.spec_call(run, (at, 0, name), stack, stores, effected);
+                    }
                     AccessorRead::NotHeld => return None,
                     // Not a kernel value (a `List`, an `Array`): the lane's
                     // own read, which answers any value it holds.
@@ -407,7 +334,13 @@ impl Interpreter {
                 if crate::runtime::find_method_intercept::any_user_find_method() {
                     return None;
                 }
-                let t = self.spec_truthy(stack.peek(0)?)?;
+                let v = stack.peek(0)?;
+                // A built-in Hash or Array is true when it holds anything.
+                let t = if matches!(v.view(), ValueView::Hash(_)) || v.as_array().is_some() {
+                    v.truthy()
+                } else {
+                    self.spec_truthy(v)?
+                };
                 stack.set_top(Value::truth(t))?;
             }
             SOp::Dup => {
@@ -514,4 +447,17 @@ impl Interpreter {
         }
         Some(Step::Next)
     }
+}
+
+/// The element count of a built-in Hash, or of an Array with no lazy tail.
+// Cost: O(1).
+fn builtin_elems(v: &Value) -> Option<i64> {
+    if let ValueView::Hash(items) = v.view() {
+        return i64::try_from(items.len()).ok();
+    }
+    let (items, _) = v.as_array()?;
+    if items.is_lazy() {
+        return None;
+    }
+    i64::try_from(items.len()).ok()
 }

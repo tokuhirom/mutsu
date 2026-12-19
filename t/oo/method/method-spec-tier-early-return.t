@@ -3,12 +3,13 @@ use Test;
 # Shapes the specializing tier (ADR-22739) compiles in a method that returns
 # early: `so`/`not so` of an object or a type object, `return` inside a branch (the jump past
 # the other branch is never reached), a typed `my` of a class, `Class.new`
-# with no arguments, and a statement after the branches that the frame
-# finishes (`die` with an interpolated message). Each method runs past the
+# with no arguments, a statement after the branches that the frame finishes
+# (`die` with an interpolated message), a branch block declaring `my`, the
+# truth and `.elems` of a Hash, and a user method of no arguments. Each method runs past the
 # settle point (called in sink position, as the tier is entered there); the
 # results must be those of its frame.
 
-plan 7;
+plan 10;
 
 my constant N = 1500;
 
@@ -58,3 +59,28 @@ for ^N {
 }
 is $err, 'keys differ: x vs y', 'the statement after the branches runs';
 is $p.made, 7 * N, 'the failing calls counted too';
+
+class Bag2 {
+    has %.items;
+    has $.count = 0;
+    method size() { %!items.elems }
+    method tally($other) {
+        if not so $other.items {
+            return self;
+        } else {
+            my $n = $other.items.elems + self.size;
+            my $m = $n * 2;
+            $!count = $!count + $m;
+        }
+        self
+    }
+}
+
+my $b = Bag2.new(items => { a => 1, b => 2 });
+my $empty = Bag2.new;
+$b.tally($empty) for ^N;
+is $b.count, 0, 'an empty Hash is false';
+$b.tally($b) for ^N;
+is $b.count, 8 * N, 'the block declares `my` and calls a user method';
+is $b.size, 2, 'the user method answers';
+
