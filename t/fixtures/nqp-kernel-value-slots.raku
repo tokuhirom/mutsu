@@ -220,3 +220,19 @@ sub get-written(int $n) {
 }
 $r = get-written(1000) for ^20;
 say $r;
+
+# The hash an `atkey` reads replaced later in the same loop: the next
+# iteration's read must see the new (empty) hash.
+sub atkey-replaced(int $n) {
+    my int $i = 0;
+    my $t;
+    my $h = nqp::hash();
+    nqp::bindkey(nqp::decont($h), 'k', 'v');
+    nqp::while(nqp::islt_i($i, $n), nqp::stmts(
+        ($t = nqp::atkey(nqp::decont($h), 'k')),
+        ($h = nqp::hash()),
+        ($i = nqp::add_i($i, 1))));
+    "$tag {nqp::isnull(nqp::decont($t)) ?? 'null' !! $t}"
+}
+$r = atkey-replaced(1000) for ^20;
+say $r;
