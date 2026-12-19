@@ -382,6 +382,7 @@ fn build(
     };
     let nqp_hash_bufs =
         super::vm_loop_kernel_nqp_hash_emit::declare_hash_vars(&mut b, typed.hash.writes.len());
+    let val_memo = super::vm_loop_kernel_val::val_memo_ok(&mut b, code, shape, typed);
     let header = b.create_block();
     let bail = b.create_block();
     let exit = b.create_block();
@@ -434,6 +435,7 @@ fn build(
         cmp_memo,
         nqp_writes,
         nqp_defer,
+        val_memo,
         t_hash: typed.hash.clone(),
         nqp_hash_bufs,
     };
