@@ -4,7 +4,7 @@ use Test;
 # binds on the light call paths: the type is still checked, and multi
 # dispatch on it still picks the right candidate.
 
-plan 13;
+plan 15;
 
 proto sub numerical(Numeric:D $n, |) {*}
 multi sub numerical(Numeric:D $n, Num) { $n.Num }
@@ -36,3 +36,12 @@ is (^5).map({ two(~$_, 'b') }).join, 'okokokokok', '... repeatedly';
 my $n = 1;
 throws-like { two('a', $n) }, X::TypeCheck::Binding::Parameter,
     'the second nameless parameter is checked too';
+
+# A user type that `is Int` (NativeCall's `native size_t is Int`) satisfies
+# a nameless or named Int parameter, as an object and as a type object.
+class MyInt is Int {}
+sub g(Int, $y) { 'g' ~ $y }
+my $t = MyInt;
+is (^3).map({ g($t, $_) }).join, 'g0g1g2', 'a user Int subtype type object binds a nameless Int';
+sub h(Int $x, $y) { $x.^name }
+is (^3).map({ h($t, $_) }).join(','), 'MyInt,MyInt,MyInt', '... and a named Int';
