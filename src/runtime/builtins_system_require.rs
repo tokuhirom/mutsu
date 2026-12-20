@@ -82,14 +82,12 @@ impl Interpreter {
         crate::parser::set_parser_module_unit(saved_module_unit);
         crate::parser::set_parser_source_file(saved_source_file);
         crate::parser::clear_parser_lib_paths();
-        // See the parallel comment in `run_modules::parse_module_source`: the
-        // tagged form is used for immediate deduplicated emission, the
-        // flattened form for the on-disk cache entry.
+        // See the parallel comment in `run_modules::parse_module_source`:
+        // warnings are emitted now and not cached (#22945).
         let tagged_warnings = crate::parser::take_parse_warnings();
         let (type_names, enum_type_names, enum_value_names) = crate::parser::cached_type_names();
         let effects = crate::precomp::ParseEffects {
             language_version: crate::parser::current_language_version(),
-            warnings: tagged_warnings.iter().map(|(_, m)| m.clone()).collect(),
             type_names,
             enum_type_names,
             enum_value_names,
@@ -136,10 +134,6 @@ impl Interpreter {
                     &unit.effects.type_names,
                     &unit.effects.enum_type_names,
                     &unit.effects.enum_value_names,
-                );
-                self.emit_parse_warnings_for_file(
-                    &path.to_string_lossy(),
-                    unit.effects.warnings.iter().cloned(),
                 );
                 unit.stmts
             } else {

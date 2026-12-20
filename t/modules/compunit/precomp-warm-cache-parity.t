@@ -6,8 +6,10 @@ use Test;
 # hit fails to reproduce turns into a bug that only shows up on the *second* run
 # of a program -- invisible to CI, whose runners always start cold.
 #
-# So the contract this pins is simply: running the same program twice, the
-# second time with a warm cache, must produce byte-identical output.
+# So the contract this pins: running the same program twice, the second time
+# with a warm cache, must produce byte-identical stdout. Stderr differs on
+# purpose: like rakudo, a module's compile-time worries are reported by the
+# compile that produced the cache, and a load from the cache is silent (#22945).
 #
 # The probe module (t/lib/PrecompRevisionProbe.rakumod) exercises the two
 # effects measured to matter:
@@ -15,8 +17,8 @@ use Test;
 #     mainline. 6.e puts the sign before the radix prefix (`-0x100`); 6.d gives
 #     `0x-100`. Without the replay the warm run compiled it under the importer's
 #     revision and printed `0x-100`.
-#   - it declares a duplicated `is export` trait, so its parse emits a warning.
-#     Without the replay the warning appeared on the cold run and vanished after.
+#   - it declares a duplicated `is export` trait, so its parse emits a warning,
+#     which only the cold run (the compile) reports.
 
 plan 5;
 
@@ -54,8 +56,8 @@ ok %warm<out>.contains('-0x100'),
     'the warm run still reports the 6.e revision (replayed from the cache)';
 ok %cold<err>.contains('Duplicate'),
     'cold run reports the parse warning';
-is %warm<err>, %cold<err>,
-    'stderr is identical with a warm cache';
+nok %warm<err>.contains('Duplicate'),
+    'a warm run does not repeat the compile-time warning (as rakudo)';
 
 END {
     # `run` may still hold the directory; ignore a failed cleanup.

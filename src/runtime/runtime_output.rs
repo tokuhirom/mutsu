@@ -221,18 +221,6 @@ impl Interpreter {
         }
     }
 
-    /// Emit a batch of *untagged* parse warnings (plain message strings,
-    /// e.g. `precomp::ParseEffects::warnings` replayed from the on-disk
-    /// cache, which does not persist the origin-file tag) against a single
-    /// known origin file. See `emit_parse_warnings`.
-    pub(crate) fn emit_parse_warnings_for_file<I>(&mut self, file: &str, warnings: I)
-    where
-        I: IntoIterator<Item = String>,
-    {
-        let file = Some(file.to_string());
-        self.emit_parse_warnings(warnings.into_iter().map(|w| (file.clone(), w)));
-    }
-
     pub(crate) fn write_warn_to_stderr(&mut self, message: &str) {
         // Rakudo appends the warn location ("  in sub foo at file line N") to
         // every warning. Skip when the message already carries location lines
