@@ -411,27 +411,20 @@ impl Interpreter {
     /// `declares_routines` the routine registry is put back afterwards, so the
     /// next call (or another callback declaring a same-named routine) is not a
     /// redeclaration.
+    ///
+    /// `seed` starts the body's topic slot (`InlineLoopPlan::topic_slot`) and
+    /// `params` its slot-bound parameters (`InlineLoopPlan::param_slots`).
     // Cost: the body, plus O(1) for the registry snapshot when `declares_routines`.
-    pub(super) fn run_loop_body(
-        &mut self,
-        code: &CompiledCode,
-        compiled_fns: &CompiledFns,
-        declares_routines: bool,
-    ) -> Result<(), RuntimeError> {
-        self.run_loop_body_seeded(code, compiled_fns, declares_routines, None)
-    }
-
-    /// [`Self::run_loop_body`] with the body's topic slot seeded (see
-    /// `InlineLoopPlan::topic_slot`).
     pub(super) fn run_loop_body_seeded(
         &mut self,
         code: &CompiledCode,
         compiled_fns: &CompiledFns,
         declares_routines: bool,
         seed: Option<(usize, Value)>,
+        params: &mut Vec<(usize, Value)>,
     ) -> Result<(), RuntimeError> {
         let snapshot = declares_routines.then(|| self.snapshot_routine_registry());
-        let result = self.run_reuse_seeded(code, compiled_fns, seed);
+        let result = self.run_reuse_seeded(code, compiled_fns, seed, params);
         if let Some(snapshot) = snapshot {
             self.restore_routine_registry(snapshot);
         }
@@ -494,6 +487,8 @@ impl Interpreter {
         compiler.unit_tail_on_stack = true;
         if topic_slot_candidate(data) {
             compiler.seed_topic_local();
+        } else if super::map_grep_param_slots::slot_bindable_params(data) {
+            compiler.seed_param_locals(&data.params);
         }
         if let Some(origin) = data.compiled_code.as_deref() {
             compiler.seed_fatalize_calls(origin.fatalize_calls);
@@ -908,6 +903,10 @@ impl Interpreter {
                     });
                 let mut i = 0usize;
                 let mut by_last = false;
+                // Parameters the body reads only through its slots (#22907):
+                // seeded there instead of bound in the env by name.
+                let param_slots = plan.param_slots.as_deref();
+                let mut param_seeds: Vec<(usize, Value)> = Vec::new();
                 while !src.satisfied(produced, produced_base) && src.has(i + 1) {
                     if arity > 1 && !src.has(i + arity) {
                         return Err(RuntimeError::new(format!(
@@ -953,7 +952,9 @@ impl Interpreter {
                                 };
                                 // An env-free body reads its topic -- which
                                 // this `$_` parameter is -- from its slot.
-                                if !topic_env_free {
+                                if let Some(slots) = param_slots {
+                                    param_seeds.push((slots[0], bound));
+                                } else if !topic_env_free {
                                     vm.env_mut()
                                         .insert_sym_noting(plan.param_syms[assumed_count], bound);
                                 }
@@ -992,10 +993,14 @@ impl Interpreter {
                                         }
                                         None => item,
                                     };
-                                    vm.env_mut().insert_sym_noting(
-                                        plan.param_syms[assumed_count + idx],
-                                        bound,
-                                    );
+                                    if let Some(slots) = param_slots {
+                                        param_seeds.push((slots[idx], bound));
+                                    } else {
+                                        vm.env_mut().insert_sym_noting(
+                                            plan.param_syms[assumed_count + idx],
+                                            bound,
+                                        );
+                                    }
                                 }
                             }
                         }
@@ -1024,7 +1029,19 @@ impl Interpreter {
                         guard
                     });
                     let seed = topic_slot.zip(seed_topic.clone());
-                    match vm.run_loop_body_seeded(code, compiled_fns, declares_routines, seed) {
+                    // A short last group leaves a parameter unseeded.
+                    if param_seeds.len() < param_slots.map_or(0, <[usize]>::len) {
+                        vm.param_seeds_from_env(&plan, &mut param_seeds);
+                    }
+                    let run = vm.run_loop_body_seeded(
+                        code,
+                        compiled_fns,
+                        declares_routines,
+                        seed,
+                        &mut param_seeds,
+                    );
+                    param_seeds.clear();
+                    match run {
                         Ok(()) => {
                             let val = vm
                                 .last_stack_value()
@@ -1363,7 +1380,15 @@ impl Interpreter {
                         crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
                     vm.lexicals.mark_placeholder_params_readonly(&data.params);
                     set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
-                    match vm.run_loop_body(code, compiled_fns, declares_routines) {
+                    let mut param_seeds = Vec::new();
+                    vm.param_seeds_from_env(&plan, &mut param_seeds);
+                    match vm.run_loop_body_seeded(
+                        code,
+                        compiled_fns,
+                        declares_routines,
+                        None,
+                        &mut param_seeds,
+                    ) {
                         Ok(()) => {
                             let pred = vm
                                 .last_stack_value()

@@ -21,6 +21,7 @@ mod block_phaser_table;
 mod map_grep_loop_phasers;
 pub(crate) mod map_grep_plan;
 mod map_grep_plan_shared;
+mod map_grep_param_slots;
 mod method_type_decls;
 mod native_io_special;
 pub(crate) mod native_methods;

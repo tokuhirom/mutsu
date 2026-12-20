@@ -1296,6 +1296,12 @@ pub mod wk {
         /// `Compiler::seed_topic_local`). Not `_`: the env's `_` keeps the
         /// caller's topic, and the slot does not mirror it.
         loop_topic => "__mutsu_loop_topic";
+        /// The hidden locals an inline map/grep body reads its plain `$name`
+        /// parameters through when the loop seeds them per element (#22907,
+        /// `Compiler::seed_param_locals`), one per parameter in order. Not the
+        /// parameters' own names: the env keeps whatever those name around the
+        /// loop, and by-name resolvers must not pair them with these slots.
+        loop_param => "__mutsu_loop_param";
         /// The hidden local a slot-closed `given`/`with` body reads its topic
         /// `$_` through (ADR-19613, `compiler::given_topic_slot`). Not `_`:
         /// the env's `_` keeps the enclosing topic, and by-name resolvers of

@@ -404,6 +404,7 @@ impl Interpreter {
             })
             .flatten();
         let topic_env_free = topic_slot.is_some() && code_reads_topic_only_from_slot(&code);
+        let param_slots = super::map_grep_param_slots::slot_bound_param_slots(data, &code);
         InlineLoopPlan {
             kind,
             origin,
@@ -435,6 +436,7 @@ impl Interpreter {
                 .unwrap_or_default(),
             temporaries,
             captures,
+            param_slots,
         }
     }
 

@@ -777,6 +777,7 @@ mod vm_spec_body_typed;
 mod vm_spec_exec;
 mod vm_spec_exec_action;
 mod vm_spec_exec_agg;
+mod vm_spec_exec_attr_hash;
 mod vm_spec_exec_call;
 mod vm_spec_exec_guard;
 mod vm_spec_exec_index;
