@@ -693,31 +693,16 @@ impl Interpreter {
             }
             // Non-Associative values: coerce to Map
             ValueView::Array(items, _) => {
-                let hash = self.build_hash_from_items_warning(items.iter().cloned().collect())?;
-                let info = crate::runtime::ContainerTypeInfo {
-                    value_type: String::new(),
-                    key_type: None,
-                    declared_type: Some("Map".to_string()),
-                };
-                Ok(self.tag_container_metadata(hash, info))
+                let hash = self.constant_map_from_items(items.iter().cloned().collect())?;
+                Ok(hash)
             }
             ValueView::Seq(items) => {
-                let hash = self.build_hash_from_items_warning(items.iter().cloned().collect())?;
-                let info = crate::runtime::ContainerTypeInfo {
-                    value_type: String::new(),
-                    key_type: None,
-                    declared_type: Some("Map".to_string()),
-                };
-                Ok(self.tag_container_metadata(hash, info))
+                let hash = self.constant_map_from_items(items.iter().cloned().collect())?;
+                Ok(hash)
             }
             ValueView::Slip(items) => {
-                let hash = self.build_hash_from_items_warning(items.iter().cloned().collect())?;
-                let info = crate::runtime::ContainerTypeInfo {
-                    value_type: String::new(),
-                    key_type: None,
-                    declared_type: Some("Map".to_string()),
-                };
-                Ok(self.tag_container_metadata(hash, info))
+                let hash = self.constant_map_from_items(items.iter().cloned().collect())?;
+                Ok(hash)
             }
             // A lazy sequence (`constant %h = gather { take ... }`) must be
             // reified before it can be split into key/value pairs — the same
@@ -727,27 +712,34 @@ impl Interpreter {
             // element(s)" even when the gather yields several pairs).
             ValueView::LazyList(list) => {
                 let items = self.force_lazy_list_vm(&list)?;
-                let hash = self.build_hash_from_items_warning(items)?;
-                let info = crate::runtime::ContainerTypeInfo {
-                    value_type: String::new(),
-                    key_type: None,
-                    declared_type: Some("Map".to_string()),
-                };
-                Ok(self.tag_container_metadata(hash, info))
+                let hash = self.constant_map_from_items(items)?;
+                Ok(hash)
             }
             _ => {
                 // For other types (Int, Str, etc.), coerce to Map via
                 // build_hash_from_items which raises X::Hash::Store::OddNumber
                 // for odd element counts (e.g., `constant %h = 42`).
-                let hash = self.build_hash_from_items_warning(vec![value])?;
-                let info = crate::runtime::ContainerTypeInfo {
-                    value_type: String::new(),
-                    key_type: None,
-                    declared_type: Some("Map".to_string()),
-                };
-                Ok(self.tag_container_metadata(hash, info))
+                let hash = self.constant_map_from_items(vec![value])?;
+                Ok(hash)
             }
         }
+    }
+
+    /// Build the `Map` a `constant %x = <list>` declares: the pairs fold
+    /// like a Hash store (odd-count and type-object-key errors included),
+    /// then the values lose the Scalar containers a Hash store gives them,
+    /// since a Map's values are bare (rakudo: `my constant %C = (k => (1,2),
+    /// j => 3); %C.raku` is `Map.new((:j(3),:k((1, 2))))`).
+    /// Cost: O(e) over the pairs, as `.Map` on the same list.
+    fn constant_map_from_items(&mut self, items: Vec<Value>) -> Result<Value, RuntimeError> {
+        let hash = self.build_hash_from_items_warning(items)?;
+        let hash = crate::builtins::map_hash_coerce::to_map(hash)?;
+        let info = crate::runtime::ContainerTypeInfo {
+            value_type: String::new(),
+            key_type: None,
+            declared_type: Some("Map".to_string()),
+        };
+        Ok(self.tag_container_metadata(hash, info))
     }
 
     pub(crate) fn mix_assignment_weight(
