@@ -824,6 +824,13 @@ pub(crate) struct ResolutionCaches {
     /// gave, cleared by the `~~` type lane before a full match
     /// (`instance_smartmatch_memo`).
     pub(crate) type_lane_witness: Option<(Symbol, bool)>,
+    /// The type object `Interpreter::builtin_list_against_user_class` last
+    /// judged, with the registry declaration generation and its verdict.
+    pub(crate) list_vs_user_class: Option<(crate::value::Value, u64, Option<bool>)>,
+    /// The receiver class and mixin type object
+    /// `Interpreter::instance_of_own_mixin_type` last judged, with the
+    /// registry declaration generation and its verdict.
+    pub(crate) own_mixin_type: Option<(Symbol, crate::value::Value, u64, Option<bool>)>,
     /// What a method call on a class injects for the class-body statics it
     /// sees, by class (`Interpreter::inject_class_body_statics`, #17335).
     pub(crate) class_body_statics_plans: crate::runtime::class_body_statics_plan::Plans,

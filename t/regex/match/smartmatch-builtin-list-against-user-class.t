@@ -4,7 +4,7 @@ use NativeCall;
 # A built-in Array or List matched against a class the program or a module
 # registered: False, unless something in the protocol answers first.
 
-plan 18;
+plan 20;
 
 class Plain { }
 class Picky { method ACCEPTS($x) { True } }
@@ -47,3 +47,10 @@ ok (@typed ~~ Array[Int]), 'a typed Array still matches its parameterized type';
 
 my $got = (^4).map({ @a ~~ CArray[num64] || @a ~~ Plain }).List;
 is-deeply $got, (False, False, False, False), 'inside a loop body';
+
+# The verdict is remembered for the type judged last: alternating types
+# must not reuse each other's answer.
+my $alt = (^6).map({ $_ %% 2 ?? (@a ~~ Plain) !! (@a ~~ Picky) }).List;
+is-deeply $alt, (False, True, False, True, False, True), 'alternating type objects';
+my $par = (^4).map({ $_ %% 2 ?? (@a ~~ CArray[num64]) !! (@a ~~ CArray[num32]) }).List;
+is-deeply $par, (False, False, False, False), 'alternating parameterizations';

@@ -60,6 +60,14 @@ impl Interpreter {
         if !self.carray_elems_is_pinned(class) {
             return None;
         }
+        // A managed array: the length the `nqp::elems` op reads, without the
+        // op lookup (an unmanaged view keeps the op and its error).
+        if crate::runtime::CArrayView::of(receiver).is_none()
+            && let Some((_, attributes)) = crate::value::value_buf::buf_target(receiver)
+            && let Some(len) = crate::value::value_buf::buf_len(&attributes)
+        {
+            return Some(Ok(Value::int(len as i64)));
+        }
         let id = crate::nqp_op_ids::nqp_op_id("elems")?;
         Some(self.dispatch_nqp_op_by_id(id, std::slice::from_ref(receiver)))
     }

@@ -199,6 +199,17 @@ impl Interpreter {
         Some((ty, settled))
     }
 
+    /// The type [`Self::parameterize_by_user_metamethod`] built for the
+    /// `Index` operands on the stack top (`[.., base, arg]`), when both are
+    /// type objects and that pair was parameterized before. `None` touches
+    /// nothing.
+    // Cost: O(1) expected: two tag reads and one hash probe.
+    pub(crate) fn remembered_type_parameterization(&self) -> Option<Value> {
+        let [base, arg] = self.stack.last_chunk::<2>()?;
+        let key = (base.package_symbol()?, arg.package_symbol()?);
+        self.caches.meta_parameterized_by_sym.get(&key).cloned()
+    }
+
     /// `base[args]` for a `base` whose metaclass is its own `method
     /// ^parameterize`. A parameterization by type objects only is one type:
     /// Rakudo resolves `C[T]` written in the source once, at compile time

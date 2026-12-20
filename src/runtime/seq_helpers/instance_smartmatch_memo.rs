@@ -49,13 +49,35 @@ impl Interpreter {
     /// `Some(true)`, the answer of the protocol's arm for that shape, when no
     /// earlier arm can answer (the type composes no `ACCEPTS`). `None`
     /// otherwise.
-    // Cost: O(1) expected: a header read, the composition's `ACCEPTS` probe
-    // and `mixin_class_of_type_object`'s word cache.
-    pub(crate) fn instance_of_own_mixin_type(&self, left: &Value, right: &Value) -> Option<bool> {
+    // Cost: O(1): a header read, a generation read and a word compare when
+    // the pair is the one judged last; else also the composition's `ACCEPTS`
+    // probe and `mixin_class_of_type_object`'s word cache.
+    pub(crate) fn instance_of_own_mixin_type(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Option<bool> {
         if !right.is_mixin_value() {
             return None;
         }
         let class = left.plain_instance_class()?;
+        // The verdict reads the class name and the registry's roles alone.
+        let generation = self.types.registry_decl_generation();
+        if let Some((seen_class, seen, at, verdict)) = &self.caches.own_mixin_type
+            && *seen_class == class
+            && *at == generation
+            && seen.nanbox_bits() == right.nanbox_bits()
+        {
+            return *verdict;
+        }
+        let verdict = self.own_mixin_type_verdict(class, right);
+        self.caches.own_mixin_type = Some((class, right.clone(), generation, verdict));
+        verdict
+    }
+
+    // Cost: O(1) expected: the composition's `ACCEPTS` probe and
+    // `mixin_class_of_type_object`'s word cache.
+    fn own_mixin_type_verdict(&self, class: Symbol, right: &Value) -> Option<bool> {
         if !class.as_str().contains("+{") || self.types.mixin_composes_method(right, "ACCEPTS") {
             return None;
         }
@@ -71,17 +93,41 @@ impl Interpreter {
     /// answer otherwise when the class and its mixin composition carry no
     /// `ACCEPTS` and no class configures a `type_check`. `None` for anything
     /// else (a role, a core class, a subset or an enum).
-    // Cost: O(1) expected: tag reads, four registry probes and the `ACCEPTS`
-    // lookups on the class (and on the mixin composition for `C[T]`).
+    // Cost: O(1): a generation read and a word compare when `right` is the
+    // type judged last; else tag reads, four registry probes and the
+    // `ACCEPTS` lookups on the class (and on the mixin composition for `C[T]`).
     pub(crate) fn builtin_list_against_user_class(
         &mut self,
         left: &Value,
         right: &Value,
     ) -> Option<bool> {
         left.as_array()?;
+        // An `IterationBuffer` reads as a list here but is an instance of
+        // its registered class.
+        if left.is_iteration_buffer_view() {
+            return None;
+        }
         if !self.types.class_type_checks.is_empty() {
             return None;
         }
+        // The verdict reads the registry alone (classes, roles, subsets,
+        // enums, declared methods), never the routine tables.
+        let generation = self.types.registry_decl_generation();
+        if let Some((seen, at, verdict)) = &self.caches.list_vs_user_class
+            && *at == generation
+            && seen.nanbox_bits() == right.nanbox_bits()
+        {
+            return *verdict;
+        }
+        let verdict = self.list_against_user_class_verdict(right);
+        self.caches.list_vs_user_class = Some((right.clone(), generation, verdict));
+        verdict
+    }
+
+    /// [`Self::builtin_list_against_user_class`]'s verdict for the type
+    /// object `right`, unremembered.
+    // Cost: O(1) expected: as above.
+    fn list_against_user_class_verdict(&mut self, right: &Value) -> Option<bool> {
         let (sym, mixin) = match right.package_symbol() {
             Some(sym) => (sym, false),
             None if right.is_mixin_value() => {

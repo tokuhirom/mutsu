@@ -841,6 +841,14 @@ impl Interpreter {
         // any early return, so the suppression covers exactly this dispatch and
         // never leaks onto a later, unrelated subscript.
         let core_subscript_call = std::mem::take(&mut self.dispatch.skip_postcircumfix_overload);
+        // `C[T]` with both operands type objects, parameterized before by the
+        // class's `^parameterize` (`CArray[num64]`): the type it built, as the
+        // `^parameterize` arm below answers from the same memo.
+        if is_positional && let Some(ty) = self.remembered_type_parameterization() {
+            self.stack.truncate(self.stack.len() - 2);
+            self.stack.push(ty);
+            return Ok(());
+        }
         let mut index = self.stack.pop().unwrap();
         // Aggregate parameters bind their elements through shared scalar cells.
         // A cell can therefore reach a later subscript as the index itself
