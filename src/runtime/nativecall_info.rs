@@ -265,13 +265,6 @@ pub(crate) fn load_callsite(key: CallsiteKey) -> Option<Arc<NativeCallSpec>> {
     table.get(&key).cloned()
 }
 
-/// Whether `key` has a built call.
-// Cost: O(1) expected, one locked hash probe.
-pub(crate) fn has_callsite(key: CallsiteKey) -> bool {
-    let table = callsites().lock().unwrap_or_else(|e| e.into_inner());
-    table.contains_key(&key)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
