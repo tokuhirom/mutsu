@@ -13,8 +13,32 @@ use rustc_hash::FxHashMap;
 type Table = FxHashMap<Symbol, Value>;
 
 /// A lazily allocated `Symbol -> Value` table.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(super) struct ExtraMap(Option<Box<Table>>);
+
+/// Prints the entries sorted by key, so two equal maps print the same
+/// whatever their hash order (the compiler's byte-parity tests compare
+/// `Debug` dumps of constants holding objects; #22869).
+impl std::fmt::Debug for ExtraMap {
+    // Cost: O(e log e), e = entries; debug output only.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            None => f.write_str("ExtraMap(None)"),
+            Some(table) => {
+                let mut entries: Vec<(String, &Value)> =
+                    table.iter().map(|(k, v)| (format!("{k:?}"), v)).collect();
+                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                f.write_str("ExtraMap(Some(")?;
+                let mut map = f.debug_map();
+                for (k, v) in &entries {
+                    map.key(&format_args!("{k}")).value(v);
+                }
+                map.finish()?;
+                f.write_str("))")
+            }
+        }
+    }
+}
 
 impl Clone for ExtraMap {
     // Cost: O(1) when empty; O(e) otherwise, e = entries.
