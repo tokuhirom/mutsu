@@ -272,12 +272,14 @@ impl Interpreter {
                 Some("Mu") => true,
                 Some(tc) if lean_type_ok(tc) => self.type_matches_value(tc, a),
                 // A user class (admitted by `lean_frame_eligible`): an instance
-                // of exactly that class passes. Anything else -- a subclass
-                // instance, the type object, a junction -- goes to the general
-                // binder, which decides it in full.
-                Some(tc) => a
-                    .as_instance()
-                    .is_some_and(|instance| instance.class_name.as_str() == tc),
+                // of exactly that class, or its type object (a nominal type
+                // with no smiley accepts it, and binds it as it is), passes.
+                // Anything else -- a subclass instance, a junction -- goes to
+                // the general binder, which decides it in full.
+                Some(tc) => match a.as_instance() {
+                    Some(instance) => instance.class_name.as_str() == tc,
+                    None => matches!(a.view(), ValueView::Package(p) if p.as_str() == tc),
+                },
             }
         })
     }

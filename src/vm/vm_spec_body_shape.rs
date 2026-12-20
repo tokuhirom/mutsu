@@ -49,7 +49,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Defined
         | SOp::Made
         | SOp::Make { .. } => (1, 1),
-        SOp::NoRwBind => (0, 0),
+        SOp::NoRwBind(_) | SOp::NoAttrRw => (0, 0),
         SOp::AttrStore(_)
         | SOp::LocalSet(_)
         | SOp::Pop
@@ -238,8 +238,9 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
                     )
             ) =>
         {
-            SOp::NoRwBind
+            SOp::NoRwBind(u16::try_from(at).ok()?)
         }
+        OpCode::ResolveAttrRwCandidate(_) => SOp::NoAttrRw,
         OpCode::GetBareWord(idx) => {
             body.constants.get(*idx as usize)?;
             SOp::BareWord(*idx)

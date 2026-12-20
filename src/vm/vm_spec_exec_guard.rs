@@ -13,7 +13,7 @@ use super::vm_spec_run::SpecStores;
 use super::*;
 
 impl Interpreter {
-    /// Run the guard `op` (`RoCell`, `NoRwBind`, `BareWord`, `Defined`) on
+    /// Run the guard `op` (`RoCell`, `NoRwBind`, `NoAttrRw`, `BareWord`, `Defined`) on
     /// `stack`; `None` when it does not hold, with the stack untouched.
     // Cost: O(1) (`RoCell`'s answer is memoized per registry generation).
     pub(super) fn spec_guard(
@@ -29,10 +29,35 @@ impl Interpreter {
                     return None;
                 }
             }
-            SOp::NoRwBind => {
-                // Set-only: once a method binds a positional to a container,
-                // the marker's MRO walk is the frame's to make.
+            SOp::NoRwBind(at) => {
+                // The frame's gate (`rw_arg_callee_binds_container`): behind
+                // the program-wide filter, the callee's candidates along its
+                // invocant's MRO. One that binds the caller's container needs
+                // the frame's container request.
                 if self.types.registry().any_container_binding_method_param {
+                    let OpCode::MarkRwArgRefContextCallee(mark) = body.ops.get(usize::from(at))?
+                    else {
+                        return None;
+                    };
+                    let crate::opcode::RwArgCallee::Method { name_idx } = mark.callee else {
+                        return None;
+                    };
+                    let invocant = stack
+                        .peek(usize::try_from(mark.stack_offset).ok()? + 1)?
+                        .clone();
+                    if self.method_binds_container_at(
+                        &invocant,
+                        body.const_sym(name_idx),
+                        usize::try_from(mark.positional).ok()?,
+                    ) {
+                        return None;
+                    }
+                }
+            }
+            // The request a `NoRwBind` guard upstream would have refused;
+            // with none, the plain value stays (`exec_resolve_attr_rw_candidate_op`).
+            SOp::NoAttrRw => {
+                if self.accessor_ref().get() {
                     return None;
                 }
             }
@@ -165,7 +190,10 @@ impl Interpreter {
             arg.view(),
             ValueView::Array(
                 _,
-                crate::value::ArrayKind::List | crate::value::ArrayKind::Array
+                crate::value::ArrayKind::List
+                    | crate::value::ArrayKind::Array
+                    | crate::value::ArrayKind::ItemList
+                    | crate::value::ArrayKind::ItemArray
             )
         ) {
             return None;

@@ -37,7 +37,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::PosArg
         | SOp::Sink
         | SOp::RoCell(_)
-        | SOp::NoRwBind
+        | SOp::NoRwBind(_)
+        | SOp::NoAttrRw
         | SOp::BareWord(_)
         | SOp::Defined
         | SOp::Capture(_)
@@ -102,7 +103,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::PosArg
             | SOp::Sink
             | SOp::RoCell(_)
-            | SOp::NoRwBind
+            | SOp::NoRwBind(_)
+            | SOp::NoAttrRw
             | SOp::BareWord(_)
             | SOp::Defined
             | SOp::Capture(_)
