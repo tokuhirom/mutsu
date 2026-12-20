@@ -1,6 +1,7 @@
 pub mod arg_descriptor;
 mod attribute_decl;
 mod borrow_call_sites;
+mod capture_free_closure;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod named_fast;
@@ -9190,6 +9191,12 @@ pub struct CompiledCode {
     /// Lazily-built: every name this chunk can look up in its env by name,
     /// for [`Self::mentions_name_memo`] (`None` when it cannot be bounded).
     pub mentioned_name_set: std::sync::OnceLock<Option<rustc_hash::FxHashSet<Symbol>>>,
+    /// Lazily-built: whether the body reads nothing through its captured env
+    /// ([`Self::capture_free_closure`], #22833).
+    pub capture_free_closure_memo: std::sync::OnceLock<bool>,
+    /// The inline map/grep plans shared by every closure of a capture-free
+    /// body (#22833), by `crate::map_grep_plan_data::shared_plan_index`.
+    pub shared_inline_plans: crate::map_grep_plan_data::SharedInlinePlans,
     /// Whether the light closure call can run this body, and what it needs
     /// (#8335, `light_closure_shape`); settled on the first call.
     pub light_closure_shape:
@@ -10227,6 +10234,8 @@ impl CompiledCode {
             free_var_sym_set: std::sync::OnceLock::new(),
             local_sym_set: std::sync::OnceLock::new(),
             mentioned_name_set: std::sync::OnceLock::new(),
+            capture_free_closure_memo: std::sync::OnceLock::new(),
+            shared_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),

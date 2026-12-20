@@ -191,13 +191,19 @@ impl Interpreter {
         if let Some(plan) = self.cached_inline_loop_plan(data, kind, slot) {
             return plan;
         }
-        let origin = sub_origin(data);
         let lexically_in_routine = !self.routine_stack.is_empty();
-        let mut plan = self.build_inline_loop_plan(data, kind, origin, lexically_in_routine);
         let site_decided = data
             .compiled_code
             .as_ref()
             .is_some_and(|cc| cc.topic_site_decided);
+        // Every closure of a capture-free body has the same plan (#22833).
+        if let Some(plan) =
+            self.shared_inline_loop_plan(data, kind, slot, lexically_in_routine, site_decided)
+        {
+            return plan;
+        }
+        let mut plan =
+            self.build_inline_loop_plan(data, kind, sub_origin(data), lexically_in_routine);
         plan.topic_per_element =
             slot.immutable_source && !plan.keeps_outer_topic && !site_decided;
         let plan = Arc::new(plan);
@@ -217,14 +223,22 @@ impl Interpreter {
         slot: &MapGrepPlanSlot,
     ) -> Option<Arc<InlineLoopPlan>> {
         let plan = slot.inline.as_ref()?;
-        (plan.origin == sub_origin(data)
+        let same_callback = if plan.origin == 0 {
+            data.compiled_code
+                .as_ref()
+                .is_some_and(|cc| Arc::as_ptr(cc) as usize == plan.shared_code)
+                && super::map_grep_plan_shared::shares_inline_plan(data)
+        } else {
+            plan.origin == sub_origin(data)
+        };
+        (same_callback
             && plan.kind == kind
             && plan.lexically_in_routine != self.routine_stack.is_empty())
         .then(|| plan.clone())
     }
 
     // Cost: see `inline_loop_plan`.
-    fn build_inline_loop_plan(
+    pub(super) fn build_inline_loop_plan(
         &mut self,
         data: &SubData,
         kind: InlineLoopKind,
@@ -393,6 +407,7 @@ impl Interpreter {
         InlineLoopPlan {
             kind,
             origin,
+            shared_code: 0,
             lexically_in_routine,
             code,
             fns,
