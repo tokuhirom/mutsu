@@ -85,6 +85,13 @@ pub struct InlineLoopPlan {
     /// before the capture merge, restored afterwards.
     pub temporaries: Vec<Symbol>,
     pub captures: Vec<CaptureKey>,
+    /// The body's local slot for each of the callback's parameters, when the
+    /// loop seeds them there instead of binding them in the env by name
+    /// (#22907, ADR-22833 D4): see `slot_bound_param_slots`. The names stay
+    /// in `temporaries`, so a by-name write a call makes for one of them (a
+    /// mutating method rebinding its receiver) lands in the consuming frame's
+    /// overlay and is put back when the loop ends.
+    pub param_slots: Option<Box<[usize]>>,
 }
 
 /// Where a deferred `.map`/`.grep` keeps what it computed about its callback
