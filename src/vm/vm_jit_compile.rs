@@ -357,6 +357,9 @@ fn build_in(
     // under an armed profiler, whose per-line hooks sit between ops.
     let batch_runs = tier == Tier::Fast && !poll_with_code;
     let mut run_until = start;
+    // A computed element bind declaration waiting for its subscript
+    // (`computed_element_bind_decl_at`): (declaration, subscript).
+    let mut computed_elem_decl: Option<(usize, usize)> = None;
     for (i, op) in code.ops[start..end]
         .iter()
         .enumerate()
@@ -419,6 +422,32 @@ fn build_in(
         }
         if dump.on() {
             b.set_srcloc(cranelift_codegen::ir::SourceLoc::new(i as u32));
+        }
+        if let Some(tail) =
+            super::vm_jit_bind_decl_step::computed_element_bind_decl_at(code, i, end, |t| {
+                block_at.contains_key(&t)
+            })
+        {
+            // `my $x := @a[EXPR]` with a short pure key (#22399): the
+            // declaration waits for the subscript, where one shim stands for
+            // both; the key ops between compile as usual.
+            computed_elem_decl = Some((i, tail));
+            continue;
+        }
+        if let Some((decl, tail)) = computed_elem_decl
+            && i == tail
+        {
+            computed_elem_decl = None;
+            let opidx = b.ins().iconst(types::I32, decl as i64);
+            let status = call_helper(
+                &mut b,
+                sigs.s_call,
+                super::vm_jit_bind_decl_step::computed_element_bind_decl as *const () as usize,
+                &[interp, codep, opidx, fnsp],
+            )?;
+            check_status(&mut b, status);
+            run_until = i + super::vm_jit_bind_decl_step::COMPUTED_ELEMENT_TAIL_LEN;
+            continue;
         }
         if let Some((shim, len)) =
             super::vm_jit_bind_decl_step::fused_bind_decl_at(code, i, end, |t| {
