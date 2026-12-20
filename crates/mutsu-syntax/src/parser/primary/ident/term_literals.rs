@@ -741,7 +741,8 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             let operand_start = r;
             let (r, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r)?;
             // A same-line modifier is part of the phaser's statement (#18510).
-            let (r, stmt) = crate::parser::stmt::modifier::prefix_operand_statement(operand_start, r, expr)?;
+            let (r, stmt) =
+                crate::parser::stmt::modifier::prefix_operand_statement(operand_start, r, expr)?;
             return Ok((
                 r,
                 Expr::spelled(

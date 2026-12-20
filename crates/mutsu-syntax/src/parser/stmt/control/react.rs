@@ -35,7 +35,8 @@ pub fn react_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, expr) = expression(rest)?;
     // A same-line modifier is part of the statement (`react foo if $c`),
     // as for every statement prefix (#18801).
-    let (rest, stmt) = crate::parser::stmt::modifier::prefix_operand_statement(operand_start, rest, expr)?;
+    let (rest, stmt) =
+        crate::parser::stmt::modifier::prefix_operand_statement(operand_start, rest, expr)?;
     Ok((
         rest,
         Stmt::React {
