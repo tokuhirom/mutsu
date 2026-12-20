@@ -156,6 +156,31 @@ impl Interpreter {
             {
                 return Ok(target);
             }
+            // An `@`/`%` name bound to something that is not a real Array/Hash
+            // (`sub q(@c)` given a List or a Seq, `my @r := 1..3`,
+            // `my %m := Map.new(...)`) has no Array/Hash container of its
+            // own: raku's `.VAR` is the bound object, so `.VAR.^name` is
+            // `List`/`Range`/`Map` (#22906).
+            if target_var.starts_with('@') || target_var.starts_with('%') {
+                let bound_not_container = target.with_deref(|v| match v.view() {
+                    ValueView::Array(_, kind) => !kind.is_real_array(),
+                    ValueView::Seq(_)
+                    | ValueView::Range(..)
+                    | ValueView::RangeExcl(..)
+                    | ValueView::RangeExclStart(..)
+                    | ValueView::RangeExclBoth(..)
+                    | ValueView::GenericRange { .. } => true,
+                    ValueView::Hash(data) => {
+                        Self::hashdata_type_info(&data)
+                            .and_then(|info| info.declared_type)
+                            .is_some_and(|dt| dt == "Map")
+                    }
+                    _ => false,
+                });
+                if bound_not_container {
+                    return Ok(target);
+                }
+            }
             // A `@`/`%` variable's `.VAR.name` is its container's descriptor
             // name, not the variable's syntactic one: the declaration that
             // named the container (`my @x`, `state @x`, an attribute), however
