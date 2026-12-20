@@ -35,6 +35,11 @@ pub enum AttrStoreKind {
     CoreNum,
     /// `Bool`.
     CoreBool,
+    /// Any other nominal type name (a class or role, `Foo::Bar`), with no
+    /// smiley, `where` or `is Type`: whether a value matches needs the
+    /// interpreter's type check, so [`Self::accepts`] says no, but a caller
+    /// that made that check may store a plain object as is.
+    Nominal,
     /// An untyped `@` attribute with no `where`, smiley, `is Type`, shape or
     /// `is default`: a whole-container assignment (`@!x = ...`) stores the new
     /// contents into the container the slot holds
@@ -63,6 +68,7 @@ impl AttrStoreKind {
             Some("Str") => Self::CoreStr,
             Some("Num") => Self::CoreNum,
             Some("Bool") => Self::CoreBool,
+            Some(name) if is_nominal_spelling(name) => Self::Nominal,
             Some(_) => Self::Decline,
         }
     }
@@ -82,7 +88,7 @@ impl AttrStoreKind {
     // Cost: O(1).
     pub fn accepts(self, value: &Value) -> bool {
         match self {
-            Self::Decline | Self::PlainArray | Self::PlainHash => false,
+            Self::Decline | Self::PlainArray | Self::PlainHash | Self::Nominal => false,
             Self::Untyped => true,
             Self::NativeInt => matches!(value.view(), ValueView::Int(_)),
             Self::NativeStr | Self::CoreStr => value.is_str_value(),
@@ -91,4 +97,20 @@ impl AttrStoreKind {
             Self::CoreBool => matches!(value.view(), ValueView::Bool(_)),
         }
     }
+}
+
+/// Identifier characters and `::` separators only (no smiley, no type
+/// arguments, no type capture), not a pinned `CORE::` spelling.
+// Cost: O(|name|).
+fn is_nominal_spelling(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with("CORE::")
+        && name.split("::").all(|part| {
+            part.chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
+                && part
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'')
+        })
 }

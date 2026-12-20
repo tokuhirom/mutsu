@@ -371,7 +371,9 @@ impl Interpreter {
                 self.types.record_build_attr_write(&attributes, key);
                 true
             }
-            Err(_) => false,
+            Err(value) => self
+                .spec_store_typed_object(body, receiver, idx, (layout_id, slot), value)
+                .is_ok(),
         }
     }
 
@@ -402,7 +404,9 @@ impl Interpreter {
                     self.types.record_build_attr_write(&attributes, key);
                     true
                 }
-                Err(_) => false,
+                Err(value) => self
+                    .spec_store_typed_object(body, receiver, idx, (layout_id, slot), value)
+                    .is_ok(),
             };
         }
         let mut layout = None;

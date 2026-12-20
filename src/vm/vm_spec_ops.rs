@@ -232,9 +232,13 @@ pub(super) enum SOp {
     /// `ReadonlyParamCellTyped` of the type named by this constant: a no-op
     /// while the type does not itemize its parameters, else a failure.
     RoCell(u32),
-    /// `MarkRwArgRefContextCallee` of a method callee: a no-op while no
-    /// method of the program binds a positional to the caller's container.
-    NoRwBind,
+    /// `MarkRwArgRefContextCallee` (at body op `at`) of a method callee: a
+    /// no-op while no candidate of the callee's name in its invocant's MRO
+    /// binds this positional to the caller's container.
+    NoRwBind(u16),
+    /// `ResolveAttrRwCandidate`: a no-op while no container was requested
+    /// for the argument (the frame then leaves the plain value in place).
+    NoAttrRw,
     /// The bare word of this constant, as the site's type-object memo
     /// answers it here; a failure on a miss.
     BareWord(u32),
