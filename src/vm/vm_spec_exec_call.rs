@@ -24,6 +24,9 @@ impl Interpreter {
             Some(peek) => peek.class_name,
             None => match stack.peek(n)?.view() {
                 ValueView::Package(name) => name,
+                ValueView::Hash(_) | ValueView::Array(..) if n <= 1 => {
+                    return self.spec_call_builtin_value(run, (at, n), stack, stores, effected);
+                }
                 _ => return None,
             },
         };
@@ -220,5 +223,69 @@ impl Interpreter {
                     && !pd.traits.iter().any(|t| t == "rw" || t == "raw")
             })
         })
+    }
+
+    /// A method call of at most one positional argument on a built-in Hash
+    /// or Array (`.keys` of an accessor's Hash, `.push` of a Pair): the frame's own call-site handler
+    /// (`exec_call_method_site`) runs it off the interpreter stack, as the
+    /// frame would, so every dispatch layer (an augmented `Hash`, a role
+    /// mixed into the value) answers as there. Only a plain `CallMethod`
+    /// (no modifier, no argument sources, no target local) qualifies: such
+    /// a site reads nothing of the frame but its operands.
+    // Cost: the call site's own, plus O(1).
+    fn spec_call_builtin_value(
+        &mut self,
+        run: &SpecRun<'_>,
+        (at, n): (u16, usize),
+        stack: &mut SpecStack,
+        stores: &mut SpecStores,
+        effected: &mut bool,
+    ) -> Option<Step> {
+        let ip = usize::from(at);
+        if !matches!(
+            run.body.ops.get(ip)?,
+            OpCode::CallMethod {
+                arity,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+                ..
+            } if *arity as usize == n
+        ) {
+            return None;
+        }
+        // A positional argument the frame would pass as it is: a value
+        // or a positional Pair, never a named one or a container.
+        if stack.top(n)?.iter().any(|a| {
+            a.is_string_pair_value()
+                || !(a.is_inert_scalar_store_payload()
+                    || a.plain_instance_class().is_some()
+                    || matches!(a.view(), ValueView::ValuePair(..)))
+        }) {
+            return None;
+        }
+        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+            return None;
+        }
+        *effected = true;
+        let base = self.stack.len();
+        let args = stack.pop_n(n)?;
+        self.stack.push(stack.pop()?);
+        self.stack.extend(args);
+        self.sync_source_line(run.body, ip);
+        if let Err(e) = self.exec_call_method_site(run.body, ip) {
+            self.stack.truncate(base);
+            return Some(Step::Err(self.method_call_failed(run.body, ip, e)));
+        }
+        self.hllize_method_return();
+        let v = self.stack.pop().unwrap_or(Value::NIL);
+        self.stack.truncate(base);
+        stack.push(v)?;
+        if !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
+        {
+            return Some(Step::Drain);
+        }
+        Some(Step::Next)
     }
 }

@@ -250,6 +250,15 @@ impl Interpreter {
                     stack.set_top(Value::int(n))?;
                     return Some(Step::Next);
                 }
+                // A method of a built-in Hash or Array (`.keys`): its call,
+                // where the body may make one.
+                if run.spec.has_calls
+                    && !run.spec.leaf
+                    && target.as_instance().is_none()
+                    && matches!(target.view(), ValueView::Hash(_) | ValueView::Array(..))
+                {
+                    return self.spec_call(run, (at, 0, name), stack, stores, effected);
+                }
                 let read = self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name);
                 match read {
                     AccessorRead::Value(v) => stack.set_top(v.into_value())?,
@@ -267,6 +276,44 @@ impl Interpreter {
                         stack.set_top(v)?;
                     }
                 }
+            }
+            SOp::AggAccessor(name, memo) => {
+                let target = stack.peek(0)?;
+                target.as_instance()?;
+                let v =
+                    match self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name) {
+                        AccessorRead::Value(v) => v.into_value(),
+                        AccessorRead::NotHeld => return None,
+                        AccessorRead::Bail => {
+                            self.spec_accessor_any(&run.spec.accessor_slots, memo, target)?
+                        }
+                    };
+                let plain = match v.view() {
+                    ValueView::Hash(h) => !h.composition.is_composed(),
+                    ValueView::Array(a, crate::value::ArrayKind::Array) => {
+                        !a.composition.is_composed()
+                    }
+                    _ => false,
+                };
+                if !plain {
+                    return None;
+                }
+                stack.set_top(v)?;
+            }
+            SOp::SubscriptAdverb => {
+                if self.dispatch.skip_postcircumfix_overload
+                    || self.user_subscript_routine_may_answer(false)
+                    || !matches!(stack.peek(4)?.view(), ValueView::Hash(_))
+                {
+                    return None;
+                }
+                let r = self.builtin_subscript_adverb(stack.top(5)?);
+                let v = match r {
+                    Ok(v) => v,
+                    Err(e) => return Some(Step::Err(e)),
+                };
+                stack.truncate(stack.len - 5);
+                stack.push(v)?;
             }
             SOp::NoArrayShare => {
                 if !stack.peek(0)?.is_never_array_share_source() {
@@ -353,15 +400,30 @@ impl Interpreter {
             SOp::Pop => {
                 stack.pop()?;
             }
+            SOp::AccessorElemStore(at) => {
+                return self.spec_accessor_elem_store(run, at, stack, stores, effected);
+            }
             SOp::PosArg => {
-                if stack.peek(0)?.is_any_pair_value() {
-                    return None;
+                // As the frame's `ContainerizePair`: a Pair is passed as a
+                // positional value.
+                let top = stack.peek(0)?;
+                if top.is_any_pair_value()
+                    && let ValueView::Pair(k, v) = top.view()
+                {
+                    let p = Value::value_pair(Value::str(k.clone()), v.clone());
+                    stack.set_top(p)?;
                 }
             }
             SOp::Sink => {
                 let v = stack.peek(0)?;
                 let plain = v.is_payload_free_word()
                     || v.is_inert_scalar_store_payload()
+                    // A plain Array or Hash sinks to nothing (`exec_sink_pop_op`).
+                    || match v.view() {
+                        ValueView::Array(node, _) => !node.composition.is_composed(),
+                        ValueView::Hash(node) => !node.composition.is_composed(),
+                        _ => false,
+                    }
                     || v.plain_instance_class().is_some_and(|cn| {
                         cn != crate::sym!("Failure")
                             && !self.has_user_method_sym(cn.as_str(), crate::sym!("sink"))
@@ -391,6 +453,20 @@ impl Interpreter {
             SOp::Capture(idx) => {
                 let v = self.spec_capture(run, idx)?;
                 stack.push(v)?;
+            }
+            SOp::VarTarget => {
+                stack.peek(0)?.plain_instance_class()?;
+            }
+            SOp::IndexArgKey if self.types.registry().any_container_binding_method_param => {
+                return None;
+            }
+            SOp::IndexArgKey => {
+                let [target, index] = stack.top(2)? else {
+                    return None;
+                };
+                let v = self.spec_index_arg_key(target, index)?;
+                stack.pop()?;
+                stack.set_top(v)?;
             }
             SOp::Index | SOp::IndexKey => {
                 let [target, index] = stack.top(2)? else {

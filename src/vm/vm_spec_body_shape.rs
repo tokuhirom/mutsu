@@ -68,6 +68,11 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         // The callee is the receiver's attribute, not a stack value.
         SOp::CallAttrCode { arity, .. } => (usize::from(arity), 1),
         SOp::Dup => (1, 2),
+        SOp::AccessorElemStore(_) => (5, 1),
+        SOp::VarTarget => (1, 1),
+        SOp::SubscriptAdverb => (5, 1),
+        SOp::AggAccessor(..) => (1, 1),
+        SOp::IndexArgKey => (2, 1),
         SOp::ForStart { .. } => (1, 0),
         SOp::ForNext { .. } => (0, 0),
         SOp::JumpIfTrue(_) => (1, 1),
@@ -210,6 +215,9 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::MatchValue(_)
         | SOp::Index
         | SOp::IndexKey
+        | SOp::SubscriptAdverb
+        | SOp::IndexArgKey
+        | SOp::VarTarget
         | SOp::ExistsKey(_)
         | SOp::TypeCheck { .. }
         | SOp::TypeMatch { .. }
@@ -227,6 +235,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Make { .. }
         | SOp::AttrPush(_)
         | SOp::AttrClear(_)
+        | SOp::AccessorElemStore(_)
+        | SOp::AggAccessor(..)
         // A leaf body runs where no frame continues it mid-loop.
         | SOp::ForStart { .. }
         | SOp::ForNext { .. } => false,
@@ -264,6 +274,10 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::MatchValue(_)
             | SOp::Index
             | SOp::IndexKey
+            | SOp::SubscriptAdverb
+            | SOp::AggAccessor(..)
+            | SOp::IndexArgKey
+            | SOp::VarTarget
             | SOp::ExistsKey(_)
             | SOp::Make { .. }
             | SOp::TypeCheck { .. }
@@ -304,6 +318,40 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
         OpCode::GetBareWord(idx) => {
             body.constants.get(*idx as usize)?;
             SOp::BareWord(*idx)
+        }
+        OpCode::CallFunc {
+            name_idx,
+            arity: 5,
+            arg_sources_idx: None,
+            ..
+        } if body.const_sym(*name_idx).as_str() == "__mutsu_subscript_adverb"
+            && subscript_adverb_read_only(body, at) =>
+        {
+            SOp::SubscriptAdverb
+        }
+        OpCode::IndexArgRef(m)
+            if !m.is_positional
+                && matches!(
+                    m.mark.callee,
+                    crate::opcode::RwArgCallee::Method { name_idx }
+                        if !matches!(
+                            crate::vm::vm_value_helpers::const_str(body, name_idx),
+                            "BIND-POS" | "BIND-KEY" | "int-bounds"
+                        )
+                ) =>
+        {
+            SOp::IndexArgKey
+        }
+        // The VarRef of `$v.acc{$k} = e`'s target, followed by the
+        // accessor's name: only the element store's call consumes it.
+        OpCode::WrapVarRef { .. }
+            if matches!(
+                body.ops.get(at + 1..at + 3),
+                Some([OpCode::LoadConst(c), OpCode::ContainerizePair])
+                    if body.constants.get(*c as usize).is_some_and(|v| v.is_str_value())
+            ) =>
+        {
+            SOp::VarTarget
         }
         OpCode::CallMethod {
             name_idx,
@@ -485,4 +533,28 @@ pub(super) fn folds_into_make(
             .is_some_and(|s| matches!(s, SOp::Make { .. })),
         _ => false,
     }
+}
+
+/// Whether the five operands before the `__mutsu_subscript_adverb` call at
+/// `at` end in a constant read-only adverb (`p`, `k`, `v`, `kv`), no
+/// second adverb (`Nil`) and the associative marker, each pushed by its own
+/// constant op and `ContainerizePair`.
+// Cost: O(1).
+fn subscript_adverb_read_only(body: &CompiledCode, at: usize) -> bool {
+    let Some(from) = at.checked_sub(6) else {
+        return false;
+    };
+    let const_str = |op: &OpCode| match op {
+        OpCode::LoadConst(c) => body
+            .constants
+            .get(*c as usize)
+            .and_then(|v| v.is_str_value().then(|| v.to_string_value())),
+        _ => None,
+    };
+    matches!(
+        body.ops.get(from..at),
+        Some([mode, OpCode::ContainerizePair, OpCode::LoadNil, OpCode::ContainerizePair, marker, OpCode::ContainerizePair])
+            if const_str(mode).is_some_and(|m| matches!(m.as_str(), "p" | "k" | "v" | "kv"))
+                && const_str(marker).as_deref() == Some(crate::ast::SUBSCRIPT_ASSOCIATIVE_MARKER)
+    )
 }
