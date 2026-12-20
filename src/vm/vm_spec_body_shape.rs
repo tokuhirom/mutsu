@@ -76,7 +76,10 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::ForStart { .. } => (1, 0),
         SOp::ForNext { .. } => (0, 0),
         SOp::JumpIfTrue(_) => (1, 1),
-        SOp::Jump(_) => (0, 0),
+        SOp::Jump(_) | SOp::NoOpImport { .. } => (0, 0),
+        SOp::NamedPair | SOp::PairOf { .. } => (2, 1),
+        SOp::FromEnd { .. } => (1, 1),
+        SOp::HashDecl(_) => (1, 0),
     }
 }
 
@@ -144,6 +147,7 @@ pub(crate) enum SpecReturn {
 // Cost: O(a), a = arguments.
 pub(super) fn spec_ctor_site(body: &CompiledCode, at: usize) -> bool {
     super::vm_method_kernel_ctor::ctor_call(body, at).is_some()
+        || mixed_ctor_site(body, at)
         || matches!(
             body.ops.get(at),
             Some(OpCode::CallMethodMut {
@@ -156,6 +160,32 @@ pub(super) fn spec_ctor_site(body: &CompiledCode, at: usize) -> bool {
                 ..
             }) if body.const_sym(*name_idx) == crate::symbol::wk::new_method()
         )
+}
+
+/// `Class.new(...)` whose arguments are all named, some out of band (the
+/// site's named-argument spec) and the rest Pairs on the stack
+/// (`key => @a[*-1]`, `MakeNamedArg`): `SOp::New` checks the rest at run
+/// time.
+// Cost: O(a), a = arguments.
+fn mixed_ctor_site(body: &CompiledCode, at: usize) -> bool {
+    let Some(&OpCode::CallMethodMut {
+        name_idx,
+        arity,
+        target_slot: None,
+        modifier_idx: None,
+        quoted: false,
+        named_spec_idx: Some(spec_idx),
+        ..
+    }) = body.ops.get(at)
+    else {
+        return false;
+    };
+    body.const_sym(name_idx) == crate::symbol::wk::new_method()
+        && arity as usize <= super::vm_method_kernel_ctor::MAX_CTOR_ARGS
+        && body
+            .named_arg_specs
+            .get(spec_idx as usize)
+            .is_some_and(|spec| spec.entries.iter().all(|e| e.pos < arity))
 }
 
 pub(super) fn call_op(
@@ -171,126 +201,6 @@ pub(super) fn call_op(
         arity: u8::try_from(arity).ok()?,
         method,
     })
-}
-
-/// No op runs user code or makes a call: a pure leaf, which a call site may
-/// run off its operand stack without preparing a call
-/// (`try_method_site_ic_kernel`). Every op is listed, so an op that a later
-/// slice adds must decide here.
-// Cost: O(n), n = ops.
-pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
-    ops.iter().all(|op| match op {
-        SOp::Const(_)
-        | SOp::Nil
-        | SOp::Bool(_)
-        | SOp::Param(_)
-        | SOp::Named(_)
-        | SOp::SelfValue
-        | SOp::Attr(_)
-        | SOp::Accessor(..)
-        | SOp::NoArrayShare
-        | SOp::AttrStore(_)
-        | SOp::LocalGet(_)
-        | SOp::LocalSet(_)
-        | SOp::Decont
-        | SOp::Arith(_)
-        | SOp::NumCmp(_)
-        | SOp::StrEq(_)
-        | SOp::Not
-        | SOp::Truthy
-        | SOp::Dup
-        | SOp::Pop
-        | SOp::JumpIfFalse(_)
-        | SOp::JumpIfTrue(_)
-        | SOp::Jump(_)
-        | SOp::Ret
-        | SOp::PosArg
-        | SOp::Sink
-        | SOp::RoCell(_)
-        | SOp::NoRwBind
-        | SOp::BareWord(_)
-        | SOp::Defined
-        | SOp::Capture(_)
-        | SOp::Made
-        | SOp::MatchValue(_)
-        | SOp::Index
-        | SOp::IndexKey
-        | SOp::SubscriptAdverb(_)
-        | SOp::IndexArgKey
-        | SOp::VarTarget
-        | SOp::ExistsKey(_)
-        | SOp::TypeCheck { .. }
-        | SOp::TypeMatch { .. }
-        | SOp::AttrElems(_)
-        | SOp::NumMethod(_)
-        | SOp::LocalMeta(..)
-        | SOp::ArrayDecl(_)
-        | SOp::Unscalar
-        | SOp::MatchNums { .. }
-        | SOp::Deopt => true,
-        SOp::Call { .. }
-        | SOp::CallValue { .. }
-        | SOp::CallAttrCode { .. }
-        | SOp::New { .. }
-        | SOp::Make { .. }
-        | SOp::AttrPush(_)
-        | SOp::AttrClear(_)
-        | SOp::AccessorElemStore(_)
-        | SOp::AggAccessor(..)
-        // A leaf body runs where no frame continues it mid-loop.
-        | SOp::ForStart { .. }
-        | SOp::ForNext { .. } => false,
-    })
-}
-
-/// An op that may bail or stop the run: a guard (ADR-22739 D3).
-// Cost: O(1).
-pub(super) fn is_guard(s: SOp) -> bool {
-    matches!(
-        s,
-        SOp::Attr(_)
-            | SOp::Named(_)
-            | SOp::Accessor(..)
-            | SOp::NoArrayShare
-            | SOp::Arith(_)
-            | SOp::NumCmp(_)
-            | SOp::StrEq(_)
-            | SOp::Not
-            | SOp::Truthy
-            | SOp::JumpIfFalse(_)
-            | SOp::JumpIfTrue(_)
-            | SOp::Call { .. }
-            | SOp::CallValue { .. }
-            | SOp::CallAttrCode { .. }
-            | SOp::New { .. }
-            | SOp::PosArg
-            | SOp::Sink
-            | SOp::RoCell(_)
-            | SOp::NoRwBind
-            | SOp::BareWord(_)
-            | SOp::Defined
-            | SOp::Capture(_)
-            | SOp::Made
-            | SOp::MatchValue(_)
-            | SOp::Index
-            | SOp::IndexKey
-            | SOp::SubscriptAdverb(_)
-            | SOp::AggAccessor(..)
-            | SOp::IndexArgKey
-            | SOp::VarTarget
-            | SOp::ExistsKey(_)
-            | SOp::Make { .. }
-            | SOp::TypeCheck { .. }
-            | SOp::TypeMatch { .. }
-            | SOp::AttrElems(_)
-            | SOp::NumMethod(_)
-            | SOp::LocalMeta(..)
-            | SOp::Deopt
-            | SOp::AttrPush(_)
-            | SOp::AttrClear(_)
-            | SOp::ArrayDecl(_)
-            | SOp::MatchNums { .. }
-    )
 }
 
 /// The S3 ops past the call ops: guards a body passes while the program
@@ -369,18 +279,12 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
             named_spec_idx: None,
             ..
         } if body.const_sym(*name_idx) == crate::sym!("defined") => SOp::Defined,
-        OpCode::CallMethodMut {
-            arity,
-            arg_sources_idx,
-            ..
-        } if spec_ctor_site(body, at)
-            && arg_sources_idx.is_none_or(|idx| arg_sources_inert(body, idx)) =>
-        {
-            SOp::New {
-                at: u16::try_from(at).ok()?,
-                arity: u8::try_from(*arity).ok()?,
-            }
-        }
+        // (A site whose arguments' sources are not inert takes only the
+        // Pair-free lane, which runs no user code: `spec_new`.)
+        OpCode::CallMethodMut { arity, .. } if spec_ctor_site(body, at) => SOp::New {
+            at: u16::try_from(at).ok()?,
+            arity: u8::try_from(*arity).ok()?,
+        },
         OpCode::Index {
             is_positional: true,
         } => SOp::Index,
@@ -424,7 +328,7 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
 /// The argument-source constant `idx` of `body` names no variable: every
 /// argument is a value, so a construction has no caller variable to bind.
 // Cost: O(a), a = arguments.
-fn arg_sources_inert(body: &CompiledCode, idx: u32) -> bool {
+pub(super) fn arg_sources_inert(body: &CompiledCode, idx: u32) -> bool {
     body.constants
         .get(idx as usize)
         .and_then(|c| c.as_list_items())

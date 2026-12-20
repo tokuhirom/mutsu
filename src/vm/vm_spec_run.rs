@@ -211,8 +211,12 @@ impl Interpreter {
                 return Some(Err(e));
             }
             RunEnd::Bail | RunEnd::Stop(_) => {
-                // The stress mode stops every run on purpose: it never gives up.
-                if !super::vm_spec_tier::spec_stress()
+                // A stop hands the frame the work done so far, so the run was
+                // progress, not waste: only a bail (a rerun from the start)
+                // counts toward giving up. The stress mode stops every run on
+                // purpose.
+                if matches!(end, RunEnd::Bail)
+                    && !super::vm_spec_tier::spec_stress()
                     && spec.bail_streak.fetch_add(1, Relaxed) + 1 >= MAX_SPEC_BAIL_STREAK
                 {
                     spec.disabled.store(true, Relaxed);

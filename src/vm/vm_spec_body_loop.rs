@@ -37,18 +37,37 @@ pub(crate) struct SpecLoop {
     /// The compiled op its body starts at, and its `ForNext`.
     pub(super) first: u16,
     pub(super) next: u16,
-    /// Over a Hash's keys (else over `^$n`).
-    pub(super) keys: bool,
+    /// What the loop runs over.
+    pub(super) source: LoopSource,
+}
+
+/// What a compiled loop runs over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LoopSource {
+    /// `^$n`: a counter.
+    Range,
+    /// `%h.keys`: the Hash's keys.
+    Keys,
+    /// `@l.reverse`: a plain List's or Array's values, last first.
+    Reversed,
+}
+
+impl LoopSource {
+    /// The loop runs over items taken when it starts (not a counter).
+    // Cost: O(1).
+    pub(super) fn items(self) -> bool {
+        self != LoopSource::Range
+    }
 }
 
 /// The `ForLoop` at `at + 1` of a body, when the source before it is
-/// `UptoRange` or a plain `.keys` call, and the loop binds one plain scalar
-/// parameter in a local and nothing else: `(parameter local, RestoreForParam
-/// ip, over keys)`.
+/// `UptoRange` or a plain `.keys` or `.reverse` call, and the loop binds one
+/// plain scalar parameter in a local and nothing else: `(parameter local,
+/// RestoreForParam ip, source)`.
 // Cost: O(1).
-pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize, bool)> {
-    let keys = match body.ops.get(at)? {
-        OpCode::UptoRange => false,
+pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize, LoopSource)> {
+    let source = match body.ops.get(at)? {
+        OpCode::UptoRange => LoopSource::Range,
         OpCode::CallMethod {
             name_idx,
             arity: 0,
@@ -64,7 +83,11 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usi
             arg_sources_idx: None,
             named_spec_idx: None,
             ..
-        } if body.const_sym(*name_idx) == crate::sym!("keys") => true,
+        } => match body.const_sym(*name_idx) {
+            m if m == crate::sym!("keys") => LoopSource::Keys,
+            m if m == crate::sym!("reverse") => LoopSource::Reversed,
+            _ => return None,
+        },
         _ => return None,
     };
     let Some(OpCode::ForLoop(spec)) = body.ops.get(at + 1) else {
@@ -109,7 +132,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usi
     name.chars()
         .next()
         .is_some_and(|c| c.is_alphabetic() || c == '_')
-        .then_some((param, end, keys))
+        .then_some((param, end, source))
 }
 
 /// Whether the parameter's local `slot` is one the frame plan seeds with
@@ -144,7 +167,7 @@ impl Interpreter {
         }
         let (current, end_val) = lr.counters[usize::from(l)];
         let code_id = run_body.ops.as_ptr() as usize;
-        let state = if lp.keys {
+        let state = if lp.source.items() {
             // The iteration at `current` resumes (`next_index`), as the
             // frame's own loop records a body that stopped mid-iteration.
             crate::value::ForLoopResumeState::List {
@@ -178,7 +201,7 @@ impl Interpreter {
 pub(super) struct LoopRun {
     /// Per loop, its counter and the range's end (the keys' count).
     pub(super) counters: [(i64, i64); MAX_SPEC_LOOPS],
-    /// Per loop over keys, the keys.
+    /// Per loop over items (keys, a reversed list), the items.
     items: [Vec<Value>; MAX_SPEC_LOOPS],
     /// The loop running now (a body nests none).
     pub(super) active: Option<u8>,
@@ -223,7 +246,7 @@ impl LoopRun {
         let (cur, end) = self.counters.get_mut(usize::from(l))?;
         *cur += 1;
         if *cur < *end {
-            let v = if lp.keys {
+            let v = if lp.source.items() {
                 self.items[usize::from(l)]
                     .get(usize::try_from(*cur).ok()?)?
                     .clone()
@@ -279,8 +302,13 @@ impl Interpreter {
             return None;
         }
         let lp = spec.loops.get(usize::from(l))?;
-        let (first, end) = if lp.keys {
-            let keys = self.spec_loop_keys(stack.peek(0)?)?;
+        let (first, end) = if lp.source.items() {
+            let keys = match lp.source {
+                super::vm_spec_body_loop::LoopSource::Keys => {
+                    self.spec_loop_keys(stack.peek(0)?)?
+                }
+                _ => self.spec_loop_reversed(stack.peek(0)?)?,
+            };
             let n = i64::try_from(keys.len()).ok()?;
             let first = keys.first().cloned();
             lr.items[usize::from(l)] = keys;
@@ -319,5 +347,38 @@ impl Interpreter {
             return None;
         }
         Some(crate::value::list_gen_mappy::mappy_snapshot(hash, false))
+    }
+
+    /// The values `for @l.reverse` runs over, as the built-in `reverse`
+    /// hands them to the frame's loop: a plain eager List or Array (no
+    /// composed role, no shape, no hole) whose `reverse` no user changed.
+    /// `None` for anything else.
+    // Cost: O(k), k = items.
+    fn spec_loop_reversed(&mut self, list: &Value) -> Option<Vec<Value>> {
+        if crate::runtime::find_method_intercept::any_user_find_method() {
+            return None;
+        }
+        let ValueView::Array(items, kind) = list.view() else {
+            return None;
+        };
+        if kind.is_lazy()
+            || items.is_lazy()
+            || crate::value::shaped_array::is_shaped_array(list)
+            || items.composition.is_composed()
+        {
+            return None;
+        }
+        if self.types.wrap_chains_may_reach(list)
+            || self.native_lever_a_user_override_sym(list, crate::sym!("reverse"))
+        {
+            return None;
+        }
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, list);
+        let plain = |e: &Value| e.is_inert_scalar_store_payload() && !e.is_nil();
+        if !items.iter().all(plain) {
+            return None;
+        }
+        Some(items.iter().rev().cloned().collect())
     }
 }
