@@ -4,7 +4,7 @@ use Test;
 # parameters and `is copy` are chosen once per argument-type key; the subset's
 # value check still runs on every call.
 
-plan 24;
+plan 28;
 
 subset Small of Int where * < 10;
 
@@ -57,3 +57,14 @@ for ^2 {
     is n(:degree(-3), :arg(1e0)), 'int -3 1', "alias spelling refuses (pass $_)";
 }
 is n(:d(1), :d(-1), :x(0e0)), 'int -1 0', 'the last of two same-named arguments is checked';
+
+# An omitted optional subset parameter checks its implicit default (the
+# refinee type object), so a predicate that rejects it skips the candidate.
+subset Ex of Str where { .defined && $_ eq 'x' };
+proto sub o(|) {*}
+multi sub o(Ex :$s, :$k is copy) { 'subset' }
+multi sub o(:$k) { 'plain' }
+for ^2 {
+    is o(:k(1)), 'plain', "omitted subset named falls through (pass $_)";
+    is o(:s<x>, :k(1)), 'subset', "passed subset named matches (pass $_)";
+}

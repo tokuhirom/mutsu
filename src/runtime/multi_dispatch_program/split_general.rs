@@ -84,10 +84,10 @@ impl Interpreter {
             .ok()?;
         let mut checks = Vec::with_capacity(relaxed.len());
         for (param_idx, arg_idx) in relaxed {
-            // A parameter this call does not supply runs no check.
-            let Some(arg_idx) = arg_idx else {
-                continue;
-            };
+            // An omitted parameter binds its default (or the implicit
+            // nominal type object), which the general binder checks against
+            // the subset: leave such a key to it.
+            let arg_idx = arg_idx?;
             let tc = def.param_defs[param_idx].type_constraint.as_deref()?;
             let arg = check_operand(&args[arg_idx]);
             let (base, smiley) = crate::runtime::types::strip_type_smiley(tc);
