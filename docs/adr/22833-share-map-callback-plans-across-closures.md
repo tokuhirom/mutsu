@@ -1,6 +1,6 @@
 # ADR-22833: Cut a small `.map`'s fixed cost: shared plans, memoized captures, one-allocation Seqs, slot-bound params
 
-- **Status**: Accepted (tokuhirom, 2026-12-20)
+- **Status**: Accepted (tokuhirom, 2026-12-20); Amendment 1 Proposed (2026-12-20)
 - **Date**: 2026-12-20
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22833](https://github.com/tokuhirom/mutsu/issues/22833)
@@ -176,3 +176,105 @@ inline-loop callback, `for` bodies taking the inline path included. On Anton's 1
   and its identity is the key.
 - **Compile `X.map(*.m).join` to a fused loop**: changes the interleaving of the callback's and
   `.Str`'s side effects, which is observable for user types.
+
+## Amendment 1 (2026-12-20): key the shared plan on the capture's shape, drop D2
+
+### What the measurement showed
+
+Before implementing D1 and D2, I measured the shape they were meant for: a callback created inside a
+method that is called many times (the 1D/nD pattern):
+
+```raku
+method ev(@a) { @a.kv.map(-> $i, $p { $i + $p * $!k }).sum }
+```
+
+On the release profiling build (callgrind slope, N = 2000 vs 6000), one `ev` call costs 76.2k Ir. The
+same body without the `$!k` capture costs 63.8k. Inside the 76.2k:
+
+| part | Ir per call |
+| --- | --- |
+| `build_closure` (all) | 7.7k |
+| of which `capture_closure_env` | 3.8k (`layered_capture` 3.3k) |
+| `build_inline_loop_plan` (all) | 5.0k |
+| of which the capture walk (`for_each_capture_entry_sparse`) | 3.4k |
+| `enter` + `leave_inline_loop_env` | 4.0k |
+
+Every call of `ev` runs in a new frame, so its tiers are new allocations.
+
+- **D2** reuses a capture while the *same* frame's tiers are unchanged. Here that never happens: the
+  frame is different on every call, so D2 never hits.
+- **D1**'s per-capture half is keyed on the capture `Env`'s identity, which only D2 would have made
+  stable. Without D2 it never hits either.
+
+The two decisions only pay off for a closure created repeatedly in one long-lived frame (a `while`
+loop in the mainline), which is not where the time goes.
+
+### A1. The per-capture half is keyed on the capture's shape
+
+What the per-capture half of a plan (`captures`, `block_authoritative`) reads from a capture depends
+only on these inputs:
+
+- the keys of the capture's own overlay (`Env::inner`), and for each of them whether its value is a
+  `ContainerRef` (`capture_wins_over_caller` reads nothing else from the value);
+- the tombstones of the overlay;
+- the fallback layers. A layer is a shared, immutable `Arc` (the tier's memoized system names, its
+  `hidden` set and its `above_base` flag), so its pointer stands for its contents;
+- the dynamic base (`dyn_base`, or the global base);
+- the closure's `authoritative_captures` and `own_cell_captures`;
+- the static inputs D1 already lists (`CompiledCode`, loop kind, `lexically_in_routine`,
+  `topic_per_element`).
+
+Two closures created by two calls of `ev` agree on all of these. The overlay holds the same names
+(`self`, `$_`, `$/`, the free variables), the frame tier's names come from the same declaration, and
+the layers are the same `Arc`s. The program scope's layer stays shared as long as the program scope
+writes no system name, which is the condition the existing `capture_sys` memo already relies on.
+
+- `CaptureShape` is a value built by the capture view: the overlay's keys, each with its
+  `ContainerRef` bit, sorted by symbol id; the tombstones; and the layers and base as `Arc` clones.
+  It holds the layer `Arc`s, not their addresses, so an address cannot be reused while the memo
+  lives. Building it is O(own keys + layers), a few entries, with no walk of any layer's index.
+- The block's `CompiledCode` keeps a small memo (at most 4 entries, replaced in LRU order) from
+  `(static key, CaptureShape, authoritative, own cells)` to `Arc<InlineLoopPlan>`. This is the same
+  table as PR 22896's `shared_inline_plans`, widened to carry a shape. A hit returns the plan with no
+  capture walk.
+- The memo covers only a closure whose captured env is a capture view (`fallback` set, no `parent`).
+  That is every closure from `layered_capture`. A flat or reflective capture builds its plan as
+  today.
+- Values are never part of the plan. The loop still installs the capture's *values* from the
+  closure's own env each time (`enter_inline_loop_env`), so sharing the plan shares no value.
+
+Expected: the plan drops from 5.0k to about 0.5k (the shape build and one compare), so about
+4.5k of the 76.2k (-6%).
+
+### A2. D2 is withdrawn
+
+No variant of D2 hits in the measured shape, because the capture's *values* (`self`) differ on
+every call. The capture itself (3.8k) stays. Cutting it would need a capture that is not a copy at
+all, such as linking the closure to the creating frame's activation, which is a different design.
+
+### A3. D5 for the shape key
+
+- `MUTSU_MAP_PLAN_SHARE=off` (D5) also turns the shape memo off.
+- In debug builds every shape hit also builds the per-capture half afresh and asserts that its
+  `captures` and `block_authoritative` equal the memoized plan's. This is the same check D5 already
+  gives D1.
+- A fixture exercises the cases where the memo must not reuse a plan: one call where a captured
+  name is a `ContainerRef` (`is rw` / a cell) and one where it is a plain value; a captured name
+  that shadows an outer system name; and a closure created at program scope next to the same body
+  created in a routine.
+
+### A4. #22907 is the next step, not a deferral
+
+D4's blocker is structural. `CallMethodMut` on a slot-bound target reads and compares the env
+binding by name around the call (`attr_container_op_prologue` / epilogue). That affects every inline
+loop and every lean frame that would like to keep parameters slot-only, not only `.map`. Once A1
+lands, I will design and implement #22907: a slot-only write-back for a `CallMethodMut` whose target
+is a slot-bound parameter, followed by D4 on top of it. It gets its own amendment if it turns out to
+need a design decision.
+
+### Risks
+
+- A stale plan if a shape input is missed. The debug cross-check (A3) runs on every hit in the whole
+  debug test suite, which is where a missing input would show.
+- Memory: each memo entry holds its layer `Arc`s alive. The memo is bounded at 4 entries per block,
+  and those layers are the system-name memos of tiers that were alive when it was built.
