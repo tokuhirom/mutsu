@@ -52,6 +52,10 @@ pub(super) fn run_end(
         && !super::vm_push_s_lexfree::push_s_lexfree_shape(code, j)
         // A fused bind-declaration statement keeps its own shim (#17874).
         && super::vm_jit_bind_decl_step::fused_bind_decl_at(code, j, end, &is_target).is_none()
+        // So does a computed one, at its declaration and its subscript.
+        && super::vm_jit_bind_decl_step::computed_element_bind_decl_at(code, j, end, &is_target)
+            .is_none()
+        && !super::vm_jit_bind_decl_step::computed_element_tail_at(code, j, end, &is_target)
     {
         j += 1;
     }
