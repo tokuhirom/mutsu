@@ -37,6 +37,14 @@ pub struct LightClosureShape {
     /// the call reaches by index alone: not a `multi` family's dispatcher,
     /// which the call re-resolves by name (`family_dispatcher_is_current`).
     pub code_var_upvalues: Box<[(u32, u32)]>,
+    /// The 0-argument method calls on a parameter (`$^a.tail`), as
+    /// `(slot, ip)` of the `CallMethodMut` right after the parameter's
+    /// `GetLocal`. The general call path reads and writes the receiver's
+    /// variable by name, which the light frame does not hold, so the light
+    /// call admits each only when the site's memoized pure row answers it
+    /// for that argument (`Interpreter::list_row_front_row`), which the
+    /// call then runs through (`try_list_row_front`).
+    pub param_method_sites: Box<[(u32, u32)]>,
 }
 
 impl LightClosureShape {
@@ -88,6 +96,7 @@ impl LightClosureShape {
         let mut deferred_slots = 0u64;
         let mut bare_words = Vec::new();
         let mut code_var_upvalues = Vec::new();
+        let mut param_method_sites = Vec::new();
         let mut lexical_call = |name_idx: u32| -> bool {
             match cc.lexical_routine_at(name_idx) {
                 Some(r) => {
@@ -99,7 +108,7 @@ impl LightClosureShape {
                 None => false,
             }
         };
-        for op in &cc.ops {
+        for (ip, op) in cc.ops.iter().enumerate() {
             match op {
                 OpCode::GetUpvalue { index, .. }
                 | OpCode::IndexUpvalue { index, .. }
@@ -159,6 +168,22 @@ impl LightClosureShape {
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
                     _ => return None,
                 },
+                OpCode::CallMethodMut {
+                    name_idx,
+                    arity: 0,
+                    target_slot: Some(slot),
+                    modifier_idx: None,
+                    quoted: false,
+                    arg_sources_idx: None,
+                    named_spec_idx: None,
+                    ..
+                } if (*slot as usize) < cc.locals.len()
+                    && ip > 0
+                    && matches!(cc.ops[ip - 1], OpCode::GetLocal(s) if s == *slot)
+                    && !cc.const_sym(*name_idx).with_str(|n| n == "VAR") =>
+                {
+                    param_method_sites.push((*slot, ip as u32));
+                }
                 op if Self::op_is_pure(op) => {}
                 _ => return None,
             }
@@ -172,6 +197,7 @@ impl LightClosureShape {
             deferred_slots,
             bare_words: bare_words.into_boxed_slice(),
             code_var_upvalues: code_var_upvalues.into_boxed_slice(),
+            param_method_sites: param_method_sites.into_boxed_slice(),
         })
     }
 

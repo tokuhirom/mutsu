@@ -307,6 +307,10 @@ impl Interpreter {
         if let Some(result) = self.try_scalar_row_front(code, ip) {
             return result;
         }
+        // The same for a list held in a scalar (`$l.tail`; `vm_list_row_front`).
+        if let Some(result) = self.try_list_row_front(code, ip) {
+            return result;
+        }
         // Out-of-band named values take their Pairs, and lazy `:$var`
         // arguments are resolved, before anything reads the arguments
         // (`vm_method_named_args`; `vm_lazy_named_args`, #19384).

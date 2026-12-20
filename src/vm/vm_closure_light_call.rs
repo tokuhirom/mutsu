@@ -294,6 +294,16 @@ impl Interpreter {
                 return None;
             }
         }
+        // A `$^a.tail` call runs through the site's memoized pure row
+        // (`vm_list_row_front`): the general call path reads the receiver's
+        // variable by name, which the light frame does not hold.
+        for &(slot, ip) in shape.param_method_sites.iter() {
+            let arg = args.get(slot as usize)?;
+            if !arg.is_array_view_value() || self.list_row_front_row(cc, ip as usize, arg).is_none()
+            {
+                return None;
+            }
+        }
         if !(shape.lexical_calls.is_empty() || self.light_lexical_calls_resolve(shape)) {
             return None;
         }
@@ -379,8 +389,9 @@ impl Interpreter {
             // pointy block does.
             LightBind::Def(params) => {
                 params.iter().zip(args).all(|(p, a)| {
-                    light_def_arg_is_plain_value(a)
-                        || (!p.implicit_any() && light_def_arg_is_object(a))
+                    p.nominal().is_none_or(|n| n.admits(a))
+                        && (light_def_arg_is_plain_value(a)
+                            || (!p.implicit_any() && light_def_arg_is_object(a)))
                 }) && !(sources_any
                     && params
                         .iter()

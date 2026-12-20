@@ -167,6 +167,12 @@ pub struct LightDefParam {
     /// so the only thing the general binder does for it beyond an untyped
     /// parameter is record the `Mu` container constraint.
     mu_typed: bool,
+    /// Declared with a core scalar type (`Str $x`, `Int $x`, `Num $x`): the
+    /// light binds take only an argument that is exactly a plain value of
+    /// that type (`CoreNominal::admits`), which the general binder's type
+    /// check would pass unchanged; anything else (a subclass, an allomorph,
+    /// a `Bool` for `Int`, a type object) declines to the general binder.
+    nominal: Option<CoreNominal>,
     /// An untyped routine parameter: the general binder checks its argument
     /// against the implicit `Any`. A block parameter defaults to `Mu` and is
     /// not checked, as is a declared `Mu $x`.
@@ -205,6 +211,57 @@ impl LightDefParam {
     pub fn implicit_any(&self) -> bool {
         self.implicit_any
     }
+
+    pub fn nominal(&self) -> Option<CoreNominal> {
+        self.nominal
+    }
+}
+
+/// A core scalar type a light-bound parameter may declare
+/// ([`LightDefParam::nominal`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoreNominal {
+    Str,
+    Int,
+    Num,
+}
+
+impl CoreNominal {
+    /// The type a constraint spelling names, when it is one of these.
+    // Cost: O(1).
+    fn of(spelling: &str) -> Option<Self> {
+        match spelling {
+            "Str" => Some(Self::Str),
+            "Int" => Some(Self::Int),
+            "Num" => Some(Self::Num),
+            _ => None,
+        }
+    }
+
+    /// The constraint's spelling, as the general binder records it.
+    // Cost: O(1).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Str => "Str",
+            Self::Int => "Int",
+            Self::Num => "Num",
+        }
+    }
+
+    /// Whether `arg` is a plain value of exactly this type: one the type
+    /// check passes with nothing to coerce, autothread or report.
+    // Cost: O(1).
+    pub fn admits(self, arg: &crate::value::Value) -> bool {
+        use crate::value::ValueView;
+        if arg.is_varref() {
+            return false;
+        }
+        match self {
+            Self::Str => matches!(arg.view(), ValueView::Str(_)),
+            Self::Int => matches!(arg.view(), ValueView::Int(_) | ValueView::BigInt(_)),
+            Self::Num => matches!(arg.view(), ValueView::Num(_)),
+        }
+    }
 }
 
 pub fn light_def_params(param_defs: &[ParamDef]) -> Option<Box<[LightDefParam]>> {
@@ -222,7 +279,8 @@ fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
     // it is binding an untyped parameter plus recording its constraint
     // (`LightDefParam::mu_typed`).
     let mu_typed = pd.type_constraint.as_deref() == Some("Mu");
-    if !plain_positional_shape(pd, mu_typed)
+    let nominal = pd.type_constraint.as_deref().and_then(CoreNominal::of);
+    if !plain_positional_shape(pd, mu_typed || nominal.is_some())
         || !is_plain_scalar_param_name(&pd.name)
         || pd.declares_self_lexical()
     {
@@ -232,13 +290,16 @@ fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
     Some(LightDefParam {
         sym: Symbol::intern(&pd.name),
         bind: scalar_param_bind(pd),
-        readonly: if is_raw {
+        // A core scalar type relates to no Iterable, so the general binder
+        // binds the value itself, not a readonly Scalar (#20128).
+        readonly: if is_raw || nominal.is_some() {
             ReadonlyKind::Immutable
         } else {
             ReadonlyKind::Alias
         },
         mu_typed,
-        implicit_any: !mu_typed && !pd.block_param,
+        nominal,
+        implicit_any: !mu_typed && nominal.is_none() && !pd.block_param,
     })
 }
 
