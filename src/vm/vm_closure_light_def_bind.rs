@@ -59,6 +59,9 @@ impl Interpreter {
             return false;
         }
         for (param, arg) in params.iter().zip(args) {
+            if param.nominal().is_some_and(|n| !n.admits(arg)) {
+                return false;
+            }
             if !light_def_arg_is_plain_value(arg)
                 && !(light_def_arg_is_object(arg)
                     && (!param.implicit_any() || self.light_arg_is_any(arg)))
@@ -115,6 +118,9 @@ impl Interpreter {
                 // `bind_param_type_constraint_sym(.., Some("Mu"))`, as the
                 // general binder records it for a declared `Mu $x`.
                 self.bind_param_type_constraint_sym(&pd.name, param.sym(), Some("Mu"));
+            } else if let Some(nominal) = param.nominal() {
+                // The same for `Str $x` / `Int $x` / `Num $x`.
+                self.bind_param_type_constraint_sym(&pd.name, param.sym(), Some(nominal.name()));
             } else if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(param.sym()) {
                 self.env_mut()
                     .remove_sym(crate::runtime::runtime_var_meta::type_meta_key_for_sym(
