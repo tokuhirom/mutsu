@@ -218,7 +218,7 @@ const CARRAY_CLASS: &str = "NativeCall::Types::CArray";
 
 /// The typed roles `CArray.^parameterize` mixes in (`NativeCall/Types.rakumod`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TypedCArrayRole {
+pub(crate) enum TypedCArrayRole {
     Int,
     UInt,
     Num,
@@ -286,7 +286,7 @@ impl Interpreter {
             return None;
         };
         let kind = self
-            .types.typed_carray_role_of(class_name, crate::sym!("AT-POS"))?
+            .typed_carray_role(class_name, crate::sym!("AT-POS"))?
             .read_kind()?;
         let dispatcher = self.lexical_operator_dispatcher("postcircumfix:<[ ]>")?;
         if !subscript_family_is_pinned(dispatcher) {
@@ -298,6 +298,25 @@ impl Interpreter {
             crate::runtime::nqp_backing::resolve_index(pos, len)
                 .map(|i| crate::runtime::native_pos_ref::native_pos_ref(target.clone(), i as i64, kind)),
         )
+    }
+
+    /// [`TypeState::typed_carray_role_of`], remembered per (class, method)
+    /// for the registry write generation: a store or read runs it on every
+    /// element, and the answer changes only when a class gains a method.
+    // Cost: O(1) expected, one generation read and one hash probe; a miss is
+    // `typed_carray_role_of`'s.
+    fn typed_carray_role(&mut self, class: Symbol, method: Symbol) -> Option<TypedCArrayRole> {
+        let generation = self.types.registry_write_generation();
+        if let Some(&(seen, role)) = self.caches.typed_carray_roles.get(&(class, method))
+            && seen == generation
+        {
+            return role;
+        }
+        let role = self.types.typed_carray_role_of(class, method);
+        self.caches
+            .typed_carray_roles
+            .insert((class, method), (generation, role));
+        role
     }
 
 
@@ -322,7 +341,7 @@ impl Interpreter {
             return None;
         }
         let class = Symbol::intern(&self.types.mixin_class_of_type_object(receiver)?);
-        self.types.typed_carray_role_of(class, crate::sym!("AT-POS"))?;
+        self.typed_carray_role(class, crate::sym!("AT-POS"))?;
         let new = crate::sym!("new");
         let mro = self.types.class_mro(class.as_str());
         let owner = mro
@@ -366,7 +385,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
-        let role = self.types.typed_carray_role_of(class_name, crate::sym!("ASSIGN-POS"))?;
+        let role = self.typed_carray_role(class_name, crate::sym!("ASSIGN-POS"))?;
         let value = value.deref_container();
         let op = match (role, value.view()) {
             (TypedCArrayRole::Int, ValueView::Int(_)) => "bindpos_i",
