@@ -37,7 +37,12 @@ impl Interpreter {
                 OpCode::LexImportCall { chain_idx },
                 OpCode::GetBareWord(name_idx),
             ] => self.smartmatch_rhs_word_type(code, *name_idx, Some(*chain_idx)),
-            [rest @ .., OpCode::Index { is_positional: true }] => {
+            [
+                rest @ ..,
+                OpCode::Index {
+                    is_positional: true,
+                },
+            ] => {
                 // `C[T]`: each name a bare word (behind its import chain),
                 // then the subscript (behind the operator's import probe).
                 let rest = match rest {
@@ -241,14 +246,19 @@ impl Interpreter {
     }
 }
 
+/// A bare word's name constant and the import chain it is probed through.
+type BareWordSite = (u32, Option<u32>);
+
 /// A bare word at the head of `ops`, with the import chain it is probed
 /// through: `(name constant, chain)` and the ops after it.
 // Cost: O(1).
-fn bare_word_prefix(ops: &[OpCode]) -> Option<((u32, Option<u32>), &[OpCode])> {
+fn bare_word_prefix(ops: &[OpCode]) -> Option<(BareWordSite, &[OpCode])> {
     match ops {
-        [OpCode::LexImportCall { chain_idx }, OpCode::GetBareWord(name), rest @ ..] => {
-            Some(((*name, Some(*chain_idx)), rest))
-        }
+        [
+            OpCode::LexImportCall { chain_idx },
+            OpCode::GetBareWord(name),
+            rest @ ..,
+        ] => Some(((*name, Some(*chain_idx)), rest)),
         [OpCode::GetBareWord(name), rest @ ..] => Some(((*name, None), rest)),
         _ => None,
     }

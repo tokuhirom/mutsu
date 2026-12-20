@@ -34,6 +34,10 @@ struct Entry {
 
 type Word = Mutex<Option<Entry>>;
 
+/// What an operator site remembered binding it: `(generation, chain,
+/// dispatcher)`.
+type DispatcherWord = Mutex<Option<(u64, u32, Value)>>;
+
 /// What an operator site remembered: no import set of the chain bound a
 /// dispatcher for the operator under this generation.
 ///
@@ -94,7 +98,7 @@ pub struct LexImportSiteCaches {
     absent: OnceLock<Box<[AbsentWord]>>,
     /// Per operator constant, the dispatcher an import set of the chain
     /// bound for it: `(generation, chain, dispatcher)`.
-    dispatchers: OnceLock<Box<[Mutex<Option<(u64, u32, Value)>>]>>,
+    dispatchers: OnceLock<Box<[DispatcherWord]>>,
 }
 
 impl Clone for LexImportSiteCaches {
