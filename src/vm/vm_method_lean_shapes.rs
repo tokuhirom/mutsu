@@ -180,7 +180,10 @@ pub(super) fn lean_plain_named_ok(
             .starts_with(['@', '%', '&', '!', '.', '^', ':', '$'])
         && crate::value::attr_twigil_base(&pd.name).is_none()
         && Interpreter::named_param_fast_match_key(pd) == Some(pd.name.as_str())
-        && !pd.required
+        // A required one (`:$x!`) too: `lean_args_ok` admits a call only
+        // when it supplies the key (`named_param_fast_eligible`), and the
+        // general binder raises the error for one that does not.
+        && !(pd.required && pd.default.is_some())
         && !pd.declares_self_lexical()
         && !pd.slurpy
         && !pd.double_slurpy

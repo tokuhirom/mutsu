@@ -25,8 +25,9 @@ impl Interpreter {
     /// operator `name_idx` that one of the import sets of chain `chain_idx`
     /// binds, or as it is when none binds them. Returns the ip after that op.
     // Cost: O(1) when no import set binds an operator or this site already
-    // found the operator unbound (this import-set generation); else an O(c)
-    // probe, c = enclosing `use`-blocks; plus the op at ip + 1.
+    // found the operator unbound or its dispatcher (this import-set
+    // generation); else an O(c) probe, c = enclosing `use`-blocks; plus the op
+    // at ip + 1.
     pub(super) fn exec_lex_import_builtin_op_site(
         &mut self,
         code: &CompiledCode,
@@ -45,18 +46,40 @@ impl Interpreter {
         let generation = self.module.lexical_imports.generation();
         let memoizable = self.module.builtin_op_fallback_depth == 0;
         let name = code.const_sym(name_idx);
-        let dispatcher = code
-            .lexical_import_chains
-            .get(chain_idx as usize)
-            .and_then(|chain| self.lexical_import_operator_binding(chain, name))
-            .and_then(|binding| match binding {
-                crate::runtime::lexical_imports::LexicalImport::Code(value)
-                    if crate::runtime::lexical_imports::is_builtin_operator_dispatcher(&value) =>
-                {
-                    Some(value)
-                }
-                _ => None,
-            });
+        // The dispatcher this site found last, while no import set changed.
+        let remembered = code.lex_import_sites.operator_dispatcher(
+            sites,
+            name_idx as usize,
+            generation,
+            chain_idx,
+        );
+        let dispatcher = remembered.clone().or_else(|| {
+            code.lexical_import_chains
+                .get(chain_idx as usize)
+                .and_then(|chain| self.lexical_import_operator_binding(chain, name))
+                .and_then(|binding| match binding {
+                    crate::runtime::lexical_imports::LexicalImport::Code(value)
+                        if crate::runtime::lexical_imports::is_builtin_operator_dispatcher(
+                            &value,
+                        ) =>
+                    {
+                        Some(value)
+                    }
+                    _ => None,
+                })
+        });
+        if memoizable
+            && remembered.is_none()
+            && let Some(dispatcher) = &dispatcher
+        {
+            code.lex_import_sites.remember_operator_dispatcher(
+                sites,
+                name_idx as usize,
+                generation,
+                chain_idx,
+                dispatcher.clone(),
+            );
+        }
         let mut next_ip = ip + 1;
         let Some(dispatcher) = dispatcher else {
             if memoizable {

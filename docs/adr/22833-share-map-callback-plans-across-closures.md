@@ -1,0 +1,178 @@
+# ADR-22833: Cut a small `.map`'s fixed cost: shared plans, memoized captures, one-allocation Seqs, slot-bound params
+
+- **Status**: Accepted (tokuhirom, 2026-12-20)
+- **Date**: 2026-12-20
+- **Deciders**: tokuhirom, Claude
+- **Issue**: [#22833](https://github.com/tokuhirom/mutsu/issues/22833)
+
+## 1. Context
+
+`small-list.map(BLOCK).join` (or `.sum`, `.list`, a `for` over it) is everywhere in Raku code. A
+deferred `.map` over a two-element array costs mutsu about 36k instructions more than making the
+two calls by hand. On this box that is ~5.9 µs per `.map`. rakupp takes ~2.1 µs and rakudo
+~1.7 µs (this box runs about 2x slower than when the issue was filed, for every implementation).
+#22833's close condition is a `.map` overhead of at most 2x rakupp, which here means ≤ 4.2 µs:
+the overhead must lose about 29%, roughly 10.5k Ir.
+
+Two slices are in: PR 22837 (seq flags, `native_rw_map_body` memo, `ObjAt` attr map) and
+PR 22881 (callback check in place, `===` same-word shortcut). A third, PR 22896, landed while this
+ADR was in review: a closure whose body and parameters read nothing through its captured env
+(`*.WHICH`, `* * 2`, `-> $x { $x + 1 }`) is built with an empty env, and every closure of such a
+body shares one inline map plan kept on the body's chunk. It takes ~7k off the repro
+(`@a.map(*.WHICH).join` 49.6k -> 42.6k per iteration). The rest has no single lump.
+Callgrind on `@a.map(*.WHICH).join` minus the hand-written form, profiling build, slope N=1000 vs
+6000:
+
+The table below was measured before PR 22896. Its first and third rows are what that PR removed
+for a capture-free callback; they remain as they are for a callback that captures something
+(`-> $x { $x + $offset }`).
+
+| Per `.map` | Ir | Where |
+| --- | --- | --- |
+| Callback closure, built per evaluation of `*.WHICH` | ~5.6k + 1.5k drop | `exec_make_lambda_op` -> `build_closure`; `capture_closure_env` -> `Env::layered_capture` 3.6k |
+| Seq structure | ~4k | `SeqBody` -> `Arc<SeqCore>` -> `Generations` (a graveyard `Vec<Arc<Generation>>` under a `Mutex`) -> `Arc<Generation>`, built and dropped |
+| Inline loop plan, rebuilt for every Seq | ~3.2k | `inline_loop_plan`; ~2k of it is the capture walk |
+| Per-pull env work | ~3k | the callback's parameter and `$_` bound by name: `Tier::insert` (with a map allocation in a fresh tier), `enter/leave_inline_loop_env` save/restore |
+| `.join` consuming the Seq | ~6k | `consume_seq_for_call`, `try_native_method` -> `join_items` |
+
+Each row is ordinary machinery doing its job in a general way. Together they are the gap.
+
+## 2. Decision
+
+Four changes, landed as four slices. Each is measured on the #22833 repro, and each keeps a
+runtime switch and a debug cross-check where it caches anything.
+
+### D1. A capturing callback's inline plan is shared across the closures of one block
+
+PR 22896 already shares one plan per body for capture-free closures (`SharedInlinePlans`). This
+decision extends the sharing to closures that capture, which need the per-capture half below.
+
+`InlineLoopPlan` lives in the Seq's own `MapGrepPlanSlot`, keyed by the callback's `SubData`
+address. A block evaluated in a loop is a new closure each time, so the plan is never found again.
+
+- The static half (compiled body and fns, `param_syms`, `temporaries`, the topic analysis) is
+  memoized on the block's `CompiledCode` by `(kind, lexically_in_routine)`. Its inputs never
+  change once the code is built.
+- The per-capture half (`captures`, `block_authoritative`) reads only the closure capture's keys,
+  the static free-variable set, and whether each value is a `ContainerRef`. A capture made by
+  `layered_capture` is a small `own` map plus shared immutable `Arc<CaptureSys>` layers. D2 below
+  makes captures of one site in one unchanged frame the *same* `Env`, so the per-capture half is
+  cached by that `Env`'s identity: one pointer compare, with no shape hashing.
+
+Saves ~2.8k.
+
+### D2. A closure creation site reuses its last capture while the creating frame is unchanged
+
+A capture-free closure no longer captures at all (PR 22896), so this applies only to a closure
+that does capture.
+
+`capture_closure_env` rebuilds the same `Env` for every evaluation of a block in a loop: the same
+probed free variables, the same narrow tiers and the same layer memos. The capture's *values* can
+only differ if a tier on the creating chain was written in between, and free variables held in
+slots are overlaid afterwards by `finish_closure_capture`, which keeps running per creation.
+
+- Every `Tier` gets a `version: u64`, bumped by each mutator. Every write already goes through
+  `Tier`'s methods, because they invalidate the `capture_sys` memo the same way; the version bump
+  goes beside that invalidation. A test enumerates the mutators.
+- The creation site (the `MakeLambda` / `MakeBlockClosure` / `MakeAnonSub` op's `CompiledCode`
+  slot) keeps its last capture with the chain it was taken from: each tier's pointer and version.
+  While they match, the site hands out a clone of that `Env`, which is an `Arc` bump since the
+  capture is copy-on-write (`Env::cow_mut`). Otherwise it captures afresh and replaces the memo.
+- Only for the `layered_capture` path. The reflective whole-env capture, an `EVAL` unit's capture
+  and the tombstone fallback are unchanged.
+- The closure object itself is still new each time (`[===]` of three `*.WHICH` from a loop is
+  False in rakudo too).
+
+Saves ~2.8k of the 3.6k capture.
+
+### D3. A Seq built by `.map` is one allocation until it gets a second generation
+
+A deferred Seq allocates the `SeqBody`, an `Arc<SeqCore>`, a graveyard `Vec` and an
+`Arc<Generation>`, and frees them all again. The graveyard exists so that a Seq re-reified
+concurrently keeps earlier generations alive for readers still holding them. Almost every Seq only
+ever has one generation.
+
+- `Generations` holds its first generation inline. The graveyard `Vec` and the `Arc<Generation>`
+  are made only when a second generation is installed, at which point the inline one moves into
+  the graveyard as today. `live` points at the inline slot until then. That pointer is stable,
+  because `SeqCore` is behind its `Arc` and does not move.
+- The memory-safety argument of the graveyard is unchanged: a generation is freed only with its
+  `SeqCore`. The inline generation lives exactly as long as the core, as the first graveyard entry
+  does today.
+
+Saves ~2.5k.
+
+### D4. Inline-loop parameters bind to the body's slots, not by name
+
+A `topic_env_free` plan already seeds `$_` into a local slot and binds nothing by name. The
+callback's own positional parameters (`*.WHICH`'s `$_`-less param, `-> $x { ... }`) still go
+through `env.insert_sym` per element, and `enter/leave_inline_loop_env` saves and restores them
+by name.
+
+- The compiler already gives each parameter a local slot. When the body reads a parameter only
+  through its slot (the same analysis as `code_reads_topic_only_from_slot`: no by-name read, no
+  closure over it, no `EVAL`/`CALLER`/`OUTER` reach), the plan marks it `slot_bound`. The loop
+  seeds the slot and leaves the name out of `temporaries`.
+
+Saves ~2.5k (the `Tier::insert` with its map allocation, and the save/restore pair).
+
+### D5. Debug cross-checks and switches
+
+- D1: a debug build also builds the plan the old way on every cache hit and compares the fields
+  (`debug_assert!`, not `panic!`, per the panic-surface ratchet).
+- D2: a debug build also captures afresh on every memo hit and compares keys and values (`===`).
+- D4 is a static analysis: its fixture is a set of bodies that read a parameter every by-name way
+  (`EVAL '$x'`, `&?BLOCK`, a nested closure), each checked against rakudo.
+- `MUTSU_MAP_PLAN_SHARE=off` turns off D1, and `MUTSU_CAPTURE_MEMO=off` turns off D2. Each is
+  read once per process.
+
+## 3. Expected gain
+
+| Slice | Ir saved per `.map`, capture-free callback (repro) | capturing callback |
+| --- | --- | --- |
+| PR 22896 (done) | ~7k | 0 |
+| D1 shared plan | 0 (done by PR 22896) | ~2.8k |
+| D2 capture memo | 0 (no capture left) | ~2.8k |
+| D3 one-allocation Seq | ~2.5k | ~2.5k |
+| D4 slot-bound params | ~2.5k | ~2.5k |
+| Total | ~12k of ~36k overhead | ~10.6k |
+
+For the repro (a capture-free `*.WHICH`), PR 22896 plus D3 and D4 is ~12k, a third of the
+overhead, past the ~10.5k the close condition needs with a small margin. D1 and D2 do not move
+the repro any more; they bring the same saving to callbacks that capture, which are as common in
+real code. So the slices land in the order D3, D4, then D1 and D2. The Ir-to-wall mapping is estimated: the saved work is mostly allocation
+and hash-map traffic, which costs more per instruction than average, so wall should drop at
+least in proportion. If the measured overhead is still above 2x rakupp after D4, the next item is
+the `.join` consume path (~6k, `consume_seq_for_call` and the generic native-method dispatch),
+recorded on #22833.
+
+D2 and D4 reach beyond `.map`. D2 applies to every closure created in a loop (callbacks passed to
+`sort`, `first`, `grep`, user higher-order routines, `start` blocks). D4 applies to every
+inline-loop callback, `for` bodies taking the inline path included. On Anton's 1D-integrals the
+`.map`/`.kv.map` lines are ~5% of the run, so the direct effect there is ~1-2%.
+
+## 4. Risks
+
+- **D2 is the risky part**: a memo hit after a write the version did not see would hand a closure
+  a stale captured value. That is a wrong-answer bug. The mutator enumeration test, the debug
+  cross-check on every hit across the whole test suite, and the switch are there for it. A
+  write that bypasses `Tier`'s methods would already break the `capture_sys` memo today, so D2
+  adds no new class of hazard. It does make an existing one more visible.
+- **D3** changes a memory-safety-sensitive structure (generations read without a lock).
+  The invariant it relies on (the inline generation dies with the core) is the one the graveyard
+  states today. It gets a loom-free concurrency test: re-reify from two threads while a reader
+  holds the first generation.
+- **D1** stale plan: guarded by the D5 cross-check and switch.
+- **D4** misclassifying a parameter as slot-only: guarded by the fixture; the analysis reuses the
+  topic one, which has run since #19323.
+
+## 5. Alternatives considered
+
+- **Reuse the closure object at its creation site while nothing else holds it** (strong count 1):
+  saves the `SubData` build too, but the `$/` capture and per-frame state of a block make the
+  soundness argument much larger than D2's, for ~2k more.
+- **Cache the plan by a hashed shape token of the capture** (the first draft of this ADR): needed
+  hashing on every lookup and a second invariant. With D2 the capture `Env` itself is stable,
+  and its identity is the key.
+- **Compile `X.map(*.m).join` to a fused loop**: changes the interleaving of the callback's and
+  `.Str`'s side effects, which is observable for user types.
