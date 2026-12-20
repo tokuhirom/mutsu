@@ -207,6 +207,10 @@ impl Interpreter {
                 self.remembered_scalar_type_match(&left, ty)
                     .or_else(|| self.remembered_instance_type_match(&left, ty))
             });
+        let answered = match answered {
+            Some(answer) => Some(answer),
+            None => self.builtin_list_against_user_class(&left, &right),
+        };
         let out = match answered {
             Some(matched) if !may_fetch => {
                 self.stack.push(Value::truth(matched != negate));
@@ -293,12 +297,24 @@ fn bare_word_prefix(ops: &[OpCode]) -> Option<(BareWordSite, &[OpCode])> {
 /// to a lexical term (`my constant CArray = NativeCall::Types::CArray`,
 /// compiled to `GetGlobal`): the term's value, when it is a type object
 /// held directly (no container, no Proxy that would run code).
-// Cost: O(1) expected, a term-table and an `env` probe.
+// Cost: O(1) expected: a term-table and an `env` probe, then on a miss the
+// chain's package, unit-lexical and `env` probes.
 fn global_type_term(interp: &Interpreter, code: &CompiledCode, name_idx: u32) -> Option<Value> {
     let sym = code.const_sym(name_idx);
     // Read through the shared cell a captured term is boxed into, as
-    // `constraint_type_value` does.
-    let value = interp.type_name_binding_sym(sym.as_str(), sym)?;
+    // `constraint_type_value` does. A term a module routine reads from its
+    // own compunit (the module's `use NativeCall` imports `CArray` there) is
+    // in none of those stores while an importer runs the routine: `GetGlobal`
+    // finds it further down its chain (`get_global_chain_value`), whose
+    // read-only stores are asked here in the same order.
+    let value = interp.type_name_binding_sym(sym.as_str(), sym).or_else(|| {
+        let name = sym.as_str();
+        interp
+            .escaping_our_read(name)
+            .or_else(|| interp.eval_unit_package_capture(name))
+            .or_else(|| interp.package_scope_lexical_in(code, name))
+            .or_else(|| interp.get_env_with_main_alias_sym(name, sym))
+    })?;
     let value = if value.is_container_ref() {
         value.deref_container()
     } else {

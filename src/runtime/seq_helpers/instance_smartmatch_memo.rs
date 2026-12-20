@@ -63,6 +63,59 @@ impl Interpreter {
         (made == class.as_str()).then_some(true)
     }
 
+    /// `@list ~~ C` / `@list ~~ C[T]` for a built-in `Array` or `List` value
+    /// against a class the program (or a module) registered: `Some(false)`.
+    /// A built-in list is an instance of no registered class (a subclass of
+    /// `Array` makes instances of its own, which are not built-in lists), so
+    /// the protocol's nominal arm answers `False`, and no earlier arm can
+    /// answer otherwise when the class and its mixin composition carry no
+    /// `ACCEPTS` and no class configures a `type_check`. `None` for anything
+    /// else (a role, a core class, a subset or an enum).
+    // Cost: O(1) expected: tag reads, four registry probes and the `ACCEPTS`
+    // lookups on the class (and on the mixin composition for `C[T]`).
+    pub(crate) fn builtin_list_against_user_class(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Option<bool> {
+        left.as_array()?;
+        if !self.types.class_type_checks.is_empty() {
+            return None;
+        }
+        let (sym, mixin) = match right.package_symbol() {
+            Some(sym) => (sym, false),
+            None if right.is_mixin_value() => {
+                let (inner, _) = crate::value::peel_mixins(right);
+                (inner.package_symbol()?, true)
+            }
+            None => return None,
+        };
+        let name = sym.as_str();
+        let base = name
+            .strip_suffix(":D")
+            .or_else(|| name.strip_suffix(":U"))
+            .unwrap_or(name);
+        if Self::is_builtin_type(base) {
+            return None;
+        }
+        {
+            let registry = self.types.registry();
+            if !registry.classes.contains_key(base)
+                || registry.roles.contains_key(base)
+                || registry.subsets.contains_key(base)
+                || registry.enum_types.contains_key(base)
+            {
+                return None;
+            }
+        }
+        if self.has_user_method_of(Symbol::intern(base), crate::symbol::wk::accepts_method())
+            || (mixin && self.types.mixin_composes_method(right, "ACCEPTS"))
+        {
+            return None;
+        }
+        Some(false)
+    }
+
     /// Clear the witness the protocol's nominal type arm leaves, before the
     /// lane runs a full match it may want to remember.
     // Cost: O(1).
