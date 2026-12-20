@@ -84,6 +84,7 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
                 | SOp::New { .. }
                 | SOp::AttrPush(_)
                 | SOp::AttrClear(_)
+                | SOp::AttrHashAssign(_)
         )
     })
 }

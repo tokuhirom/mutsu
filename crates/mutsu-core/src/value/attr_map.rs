@@ -805,6 +805,13 @@ impl AttrMap {
         }
     }
 
+    /// Whether any slot carries a detach mark (see
+    /// [`Self::take_detach_on_store`]), leaving the marks as they are.
+    // Cost: O(1).
+    pub fn any_detach_on_store(&self) -> bool {
+        self.detach.any()
+    }
+
     /// Clear `key`'s detach mark and say whether it was set: when it was, a
     /// whole assignment stores a fresh container instead of refilling the
     /// shared one.

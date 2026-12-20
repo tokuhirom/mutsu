@@ -70,6 +70,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Make { .. }
         | SOp::AttrPush(_)
         | SOp::AttrClear(_)
+        | SOp::AttrHashAssign(_)
         | SOp::AccessorElemStore(_)
         | SOp::AggAccessor(..)
         // A leaf body runs where no frame continues it mid-loop.
@@ -123,6 +124,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Deopt
             | SOp::AttrPush(_)
             | SOp::AttrClear(_)
+            | SOp::AttrHashAssign(_)
             | SOp::ArrayDecl(_)
             | SOp::MatchNums { .. }
             | SOp::NamedPair

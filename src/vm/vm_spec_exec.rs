@@ -564,6 +564,9 @@ impl Interpreter {
             SOp::AttrPush(_) | SOp::AttrClear(_) => {
                 self.spec_attr_array_op(run, op, stack, stores, effected)?;
             }
+            SOp::AttrHashAssign(k) => {
+                self.spec_attr_hash_assign(run, k, stack, stores, effected)?
+            }
             SOp::RoCell(_) | SOp::NoRwBind | SOp::BareWord(_) | SOp::Defined => {
                 self.spec_guard(run.body, op, stack)?;
             }
