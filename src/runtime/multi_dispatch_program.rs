@@ -28,6 +28,8 @@ use super::multi_rank::MultiRank;
 use crate::predicate_shape::{IntCompareOp, TopicIntCompare};
 use super::*;
 
+mod split_general;
+
 /// A value-dependent check left for call time, against argument `arg`.
 enum ValueCheck {
     /// The argument must match a type whose match reads its value (a
@@ -169,6 +171,16 @@ impl Interpreter {
                     nominal_ok,
                     checks: Vec::new(),
                 });
+            } else if allow_general
+                && let Some((nominal_ok, checks)) = self.split_general_step(args, def, site)
+            {
+                has_general_steps = true;
+                steps.push(ProgramStep {
+                    key: entry.key,
+                    def: def.clone(),
+                    nominal_ok,
+                    checks,
+                });
             } else {
                 return None;
             }
@@ -189,50 +201,57 @@ impl Interpreter {
     // Cost: O(p), p = parameters.
     fn verdict_is_key_decided(&self, def: &FunctionDef) -> bool {
         !def.param_defs.is_empty()
-            && def.param_defs.iter().all(|pd| {
-                // An untyped slurpy (`*@pos`, `*%h`, `**@a`, `+@a`) accepts
-                // whatever arguments are left, whatever their values: its
-                // verdict depends only on how many there are, which the key
-                // records (upstream NativeCall's `postcircumfix:<[ ]>(CArray:D
-                // \array, *@pos)`).
-                if (pd.slurpy || pd.double_slurpy || pd.is_variadic())
-                    && pd.where_constraint.is_none()
-                    && pd.sub_signature.is_none()
-                    && pd.type_constraint.is_none()
-                    && pd.type_capture.is_none()
-                    && pd.no_traits()
-                {
-                    return true;
-                }
-                pd.where_constraint.is_none()
-                    && pd.literal_value.is_none()
-                    && pd.code_signature.is_none()
-                    && pd.outer_sub_signature.is_none()
-                    && (pd.sub_signature.is_none() || pd.named_alias)
-                    && pd.type_capture.is_none()
-                    && pd.shape_constraints.is_none()
-                    && !pd.is_variadic()
-                    && !pd.slurpy
-                    && !pd.double_slurpy
-                    && pd.no_traits()
-                    // `Int @a` checks the array's declared element type,
-                    // which the type key does not record; an untyped `@a` /
-                    // `%h` asks only whether the argument's type does
-                    // Positional / Associative.
-                    && !(pd.name.starts_with(['@', '%']) && pd.type_constraint.is_some())
-                    && !(pd.name.starts_with('&') && pd.type_constraint.is_some())
-                    && pd.type_constraint.as_deref().is_none_or(|tc| {
-                        // The cache key records Array, not its element type:
-                        // Positional[Int] may bind for one Array and fail for
-                        // another with the same key. A native `array[T]` is
-                        // keyed by its own declared type
-                        // (`multi_arg_type_keys`), so its verdict is the
-                        // key's (Array::Sorted::Util's `array[str] $a`
-                        // candidates, #15786).
-                        (!tc.contains('[') || is_native_array_constraint(tc))
-                            && !self.type_constraint_is_value_dependent(tc)
-                            && self.try_resolved_type_capture_name(tc).is_none()
-                    })
+            && def
+                .param_defs
+                .iter()
+                .all(|pd| self.param_verdict_is_key_decided(pd))
+    }
+
+    /// One parameter of [`Self::verdict_is_key_decided`].
+    // Cost: O(1) plus one type-constraint classification.
+    fn param_verdict_is_key_decided(&self, pd: &ParamDef) -> bool {
+        // An untyped slurpy (`*@pos`, `*%h`, `**@a`, `+@a`) accepts
+        // whatever arguments are left, whatever their values: its
+        // verdict depends only on how many there are, which the key
+        // records (upstream NativeCall's `postcircumfix:<[ ]>(CArray:D
+        // \array, *@pos)`).
+        if (pd.slurpy || pd.double_slurpy || pd.is_variadic())
+            && pd.where_constraint.is_none()
+            && pd.sub_signature.is_none()
+            && pd.type_constraint.is_none()
+            && pd.type_capture.is_none()
+            && pd.no_traits()
+        {
+            return true;
+        }
+        pd.where_constraint.is_none()
+            && pd.literal_value.is_none()
+            && pd.code_signature.is_none()
+            && pd.outer_sub_signature.is_none()
+            && (pd.sub_signature.is_none() || pd.named_alias)
+            && pd.type_capture.is_none()
+            && pd.shape_constraints.is_none()
+            && !pd.is_variadic()
+            && !pd.slurpy
+            && !pd.double_slurpy
+            && match_neutral_traits(pd)
+            // `Int @a` checks the array's declared element type,
+            // which the type key does not record; an untyped `@a` /
+            // `%h` asks only whether the argument's type does
+            // Positional / Associative.
+            && !(pd.name.starts_with(['@', '%']) && pd.type_constraint.is_some())
+            && !(pd.name.starts_with('&') && pd.type_constraint.is_some())
+            && pd.type_constraint.as_deref().is_none_or(|tc| {
+                // The cache key records Array, not its element type:
+                // Positional[Int] may bind for one Array and fail for
+                // another with the same key. A native `array[T]` is
+                // keyed by its own declared type
+                // (`multi_arg_type_keys`), so its verdict is the
+                // key's (Array::Sorted::Util's `array[str] $a`
+                // candidates, #15786).
+                (!tc.contains('[') || is_native_array_constraint(tc))
+                    && !self.type_constraint_is_value_dependent(tc)
+                    && self.try_resolved_type_capture_name(tc).is_none()
             })
     }
 
@@ -418,15 +437,13 @@ impl Interpreter {
         for check in checks {
             match check {
                 ValueCheck::Type { arg, constraint } => {
-                    let value =
-                        crate::runtime::types::unwrap_varref_value_for_dispatch(&args[*arg]);
+                    let value = split_general::check_operand(&args[*arg]);
                     if !self.type_matches_value_checked(constraint, &value)? {
                         return Ok(false);
                     }
                 }
                 ValueCheck::Where { arg, param } => {
-                    let value =
-                        crate::runtime::types::unwrap_varref_value_for_dispatch(&args[*arg]);
+                    let value = split_general::check_operand(&args[*arg]);
                     if !self.simple_where_holds(&param_defs[*param], value) {
                         return Ok(false);
                     }
@@ -436,8 +453,7 @@ impl Interpreter {
                     cmp,
                     constraint,
                 } => {
-                    let value =
-                        crate::runtime::types::unwrap_varref_value_for_dispatch(&args[*arg]);
+                    let value = split_general::check_operand(&args[*arg]);
                     let holds = match self.topic_int_compare_holds(*cmp, &value) {
                         Some(holds) => holds,
                         None => self.type_matches_value_checked(constraint, &value)?,
@@ -569,4 +585,11 @@ fn is_simple_stage_param(pd: &ParamDef) -> bool {
         }
         None => Interpreter::is_simple_positional_param(pd),
     }
+}
+
+/// Whether `pd`'s traits leave the match alone: none, or only `is copy`,
+/// which changes what the body binds, not which arguments are accepted.
+// Cost: O(t), t = traits.
+fn match_neutral_traits(pd: &ParamDef) -> bool {
+    pd.no_traits() || (!pd.does_target && pd.traits.iter().all(|t| t == "copy"))
 }

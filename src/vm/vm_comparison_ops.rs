@@ -363,6 +363,8 @@ impl Interpreter {
             match (l.view(), r.view()) {
                 (ValueView::Int(a), ValueView::Int(b)) => return Ok(Value::truth(a == b)),
                 (ValueView::Num(a), ValueView::Num(b)) => return Ok(Value::truth(a == b)),
+                (ValueView::Num(a), ValueView::Int(b)) => return Ok(Value::truth(a == b as f64)),
+                (ValueView::Int(a), ValueView::Num(b)) => return Ok(Value::truth(a as f64 == b)),
                 _ => {}
             }
         }
@@ -608,6 +610,11 @@ impl Interpreter {
         {
             return Ok(Value::truth(a < b));
         }
+        // A Num against an Int compares as two Nums, as the numeric bridge
+        // would.
+        if !has_override && let Some((a, b)) = num_int_pair(&left, &right) {
+            return Ok(Value::truth(a < b));
+        }
         // A container operand holding a plain number (a parameter returned
         // bare, #17094) reads through and takes the fast paths above.
         if left.is_container_ref() || right.is_container_ref() {
@@ -649,6 +656,11 @@ impl Interpreter {
             && let ValueView::Num(a) = left.view()
             && let ValueView::Num(b) = right.view()
         {
+            return Ok(Value::truth(a <= b));
+        }
+        // A Num against an Int compares as two Nums, as the numeric bridge
+        // would.
+        if !has_override && let Some((a, b)) = num_int_pair(&left, &right) {
             return Ok(Value::truth(a <= b));
         }
         // A container operand holding a plain number (a parameter returned
@@ -694,6 +706,11 @@ impl Interpreter {
         {
             return Ok(Value::truth(a > b));
         }
+        // A Num against an Int compares as two Nums, as the numeric bridge
+        // would.
+        if !has_override && let Some((a, b)) = num_int_pair(&left, &right) {
+            return Ok(Value::truth(a > b));
+        }
         // A container operand holding a plain number (a parameter returned
         // bare, #17094) reads through and takes the fast paths above.
         if left.is_container_ref() || right.is_container_ref() {
@@ -735,6 +752,11 @@ impl Interpreter {
             && let ValueView::Num(a) = left.view()
             && let ValueView::Num(b) = right.view()
         {
+            return Ok(Value::truth(a >= b));
+        }
+        // A Num against an Int compares as two Nums, as the numeric bridge
+        // would.
+        if !has_override && let Some((a, b)) = num_int_pair(&left, &right) {
             return Ok(Value::truth(a >= b));
         }
         // A container operand holding a plain number (a parameter returned
@@ -902,4 +924,15 @@ fn range_numeric_len(v: &Value) -> Option<Value> {
             | ValueView::GenericRange { .. }
     )
     .then(|| Value::int(crate::runtime::utils::list_items_len(v) as i64))
+}
+
+/// A plain `Num` and a plain `Int` operand, in order, as two `f64`s: the
+/// comparison the numeric bridge reaches for that pair, without it.
+// Cost: O(1).
+fn num_int_pair(left: &Value, right: &Value) -> Option<(f64, f64)> {
+    match (left.view(), right.view()) {
+        (ValueView::Num(a), ValueView::Int(b)) => Some((a, b as f64)),
+        (ValueView::Int(a), ValueView::Num(b)) => Some((a as f64, b)),
+        _ => None,
+    }
 }
