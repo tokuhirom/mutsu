@@ -230,22 +230,24 @@ impl SpecBody {
                 },
                 // `$o.children.push: ...`: the accessor's own Hash or Array.
                 OpCode::MarkAccessorRefContext
-                    if let Some(OpCode::CallMethodMut {
-                        name_idx,
-                        arity: 0,
-                        modifier_idx: None,
-                        quoted: false,
-                        arg_sources_idx: None,
-                        named_spec_idx: None,
-                        ..
-                    }
-                    | OpCode::CallMethod {
-                        name_idx,
-                        arity: 0,
-                        modifier_idx: None,
-                        quoted: false,
-                        arg_sources_idx: None,
-                    }) = body.ops.get(i + 1)
+                    if let Some(
+                        OpCode::CallMethodMut {
+                            name_idx,
+                            arity: 0,
+                            modifier_idx: None,
+                            quoted: false,
+                            arg_sources_idx: None,
+                            named_spec_idx: None,
+                            ..
+                        }
+                        | OpCode::CallMethod {
+                            name_idx,
+                            arity: 0,
+                            modifier_idx: None,
+                            quoted: false,
+                            arg_sources_idx: None,
+                        },
+                    ) = body.ops.get(i + 1)
                         && !is_builtin_answer(body.const_sym(*name_idx)) =>
                 {
                     width = 2;
@@ -344,10 +346,8 @@ impl SpecBody {
                     SOp::Sink
                 }
                 OpCode::CallFunc {
-                    name_idx,
-                    arity: 5,
-                    ..
-                } if body.const_sym(*name_idx).as_str() == "__mutsu_index_assign_method_lvalue" => {
+                    name_idx, arity: 5, ..
+                } if body.const_sym(*name_idx).as_str() == crate::lvalue_call::INDEX_ASSIGN_METHOD => {
                     SOp::AccessorElemStore(u16::try_from(i).ok()?)
                 }
                 OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,

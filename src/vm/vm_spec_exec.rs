@@ -280,14 +280,14 @@ impl Interpreter {
             SOp::AggAccessor(name, memo) => {
                 let target = stack.peek(0)?;
                 target.as_instance()?;
-                let v = match self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name)
-                {
-                    AccessorRead::Value(v) => v.into_value(),
-                    AccessorRead::NotHeld => return None,
-                    AccessorRead::Bail => {
-                        self.spec_accessor_any(&run.spec.accessor_slots, memo, target)?
-                    }
-                };
+                let v =
+                    match self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name) {
+                        AccessorRead::Value(v) => v.into_value(),
+                        AccessorRead::NotHeld => return None,
+                        AccessorRead::Bail => {
+                            self.spec_accessor_any(&run.spec.accessor_slots, memo, target)?
+                        }
+                    };
                 let plain = match v.view() {
                     ValueView::Hash(h) => !h.composition.is_composed(),
                     ValueView::Array(a, crate::value::ArrayKind::Array) => {

@@ -545,9 +545,10 @@ fn subscript_adverb_read_only(body: &CompiledCode, at: usize) -> bool {
         return false;
     };
     let const_str = |op: &OpCode| match op {
-        OpCode::LoadConst(c) => body.constants.get(*c as usize).and_then(|v| {
-            v.is_str_value().then(|| v.to_string_value())
-        }),
+        OpCode::LoadConst(c) => body
+            .constants
+            .get(*c as usize)
+            .and_then(|v| v.is_str_value().then(|| v.to_string_value())),
         _ => None,
     };
     matches!(
