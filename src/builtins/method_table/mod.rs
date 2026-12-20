@@ -50,6 +50,7 @@ pub(crate) mod allomorph;
 pub(crate) mod carried_state;
 mod collections;
 pub(crate) use collections::capture::value_at as capture_value_at;
+pub(crate) use collections::positional::list as positional_list;
 mod ctors_mop;
 mod dispatch;
 pub(crate) mod distribution_resource;

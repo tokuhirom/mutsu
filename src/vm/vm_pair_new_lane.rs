@@ -1,0 +1,81 @@
+//! `Pair.new(key, value)` on the built-in `Pair` type object.
+//!
+//! The general `CallMethod` / `CallMethodMut` path reached the native `Pair`
+//! constructor (`build_native_pair_value`) only after the plain-method lane
+//! key, the native method probe, the Seq / lazy / storage-delegate receiver
+//! gates and the compiled-method dispatch had each declined the type object
+//! (~25k instructions per call; `Math::SparseMatrix::CSR.rules` builds one
+//! `Pair` per stored value). This lane answers the plain two-positional form
+//! directly, for the same arguments that constructor would see.
+
+use super::*;
+
+impl Interpreter {
+    /// `Pair.new(k, v)` with the receiver and both arguments on the stack top,
+    /// answered as the native constructor would. Declines unless the receiver
+    /// is the built-in `Pair` (no user class of that name, no user or
+    /// augmented `new`, no `.wrap` of a `new`, no user `^find_method`), and
+    /// unless both arguments are plain values: a built-in scalar or a
+    /// non-lazy, non-itemized `Array` / `List`. A variable reference (the
+    /// value container `Pair.new` binds), a `Pair` (a named argument), a
+    /// `Seq`, a `Junction` or anything else keeps the general path, which
+    /// reads, binds or rejects it.
+    // Cost: O(1) to decide; one `Pair` allocation.
+    pub(super) fn try_pair_new_lane(
+        &mut self,
+        method_sym: crate::symbol::Symbol,
+        arity: u32,
+        modifier: bool,
+        quoted: bool,
+        arg_sources_idx: Option<u32>,
+    ) -> Option<Result<(), RuntimeError>> {
+        if arity != 2
+            || modifier
+            || quoted
+            || arg_sources_idx.is_some()
+            || method_sym != crate::symbol::wk::new_method()
+            || self.accessor_ref().get()
+        {
+            return None;
+        }
+        let target_idx = self.stack.len().checked_sub(3)?;
+        if self.stack[target_idx].package_symbol() != Some(crate::sym!("Pair")) {
+            return None;
+        }
+        if !self.stack[target_idx + 1..].iter().all(plain_pair_part) {
+            return None;
+        }
+        if crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.registry().method_name_ever_wrapped("new")
+            || self.types.user_declared_classes.contains("Pair")
+            || self.has_user_method_sym("Pair", crate::symbol::wk::new_method())
+        {
+            return None;
+        }
+        let value = self.stack.pop()?;
+        let key = self.stack.pop()?;
+        self.stack.pop();
+        // The bookkeeping the full path's argument decode performs for a call
+        // without argument sources.
+        self.dispatch.call_arg_source_slots.clear();
+        self.dispatch.set_pending_call_arg_sources(None);
+        self.dispatch.method_dispatch_pure = true;
+        // ADR-0021 I2: a data constructor's result is positional-flavour.
+        self.stack.push(Value::value_pair(key, value));
+        Some(Ok(()))
+    }
+}
+
+/// Whether `value` reaches the native `Pair` constructor unchanged from the
+/// general path: a built-in scalar, or a plain (non-lazy, non-shaped,
+/// non-itemized) `Array` / `List`.
+// Cost: O(1).
+fn plain_pair_part(value: &Value) -> bool {
+    if value.is_builtin_scalar() {
+        return true;
+    }
+    matches!(
+        value.view(),
+        ValueView::Array(_, kind) if matches!(kind, ArrayKind::Array | ArrayKind::List)
+    )
+}

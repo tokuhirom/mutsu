@@ -550,6 +550,16 @@ impl Interpreter {
                 return Ok(());
             }
         }
+        // `Pair.new(k, v)` on the built-in `Pair` (`vm_pair_new_lane`).
+        if let Some(result) = self.try_pair_new_lane(
+            name.sym,
+            arity,
+            modifier_idx.is_some(),
+            quoted,
+            arg_sources_idx,
+        ) {
+            return result;
+        }
         // `.elems` / `.end` on an array (`$i < @ch.elems` in a C-style loop
         // condition), or `.head` / `.tail` (`@!stack.tail`): the same native
         // answer the general path's probe gives,

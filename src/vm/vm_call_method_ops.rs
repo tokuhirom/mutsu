@@ -433,6 +433,16 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
+        // `Pair.new(k, v)` on the built-in `Pair` (`vm_pair_new_lane`).
+        if let Some(result) = self.try_pair_new_lane(
+            name.sym,
+            arity,
+            modifier_idx.is_some(),
+            quoted,
+            arg_sources_idx,
+        ) {
+            return result;
+        }
         // `.elems` / `.end` on an array or hash the previous expression
         // produced (`$node.children.elems`), or its `.head` / `.tail`: see
         // `try_array_count_lane`.
