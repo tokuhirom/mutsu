@@ -122,7 +122,7 @@ fn plain_array(
 /// from an itemized one.
 // Cost: O(1), the backing positional storage is shared; O(e), e = elements,
 // for a native array.
-pub(super) fn list(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(crate) fn list(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if !args.is_empty() {
         return None;
     }

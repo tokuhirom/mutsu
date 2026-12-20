@@ -291,6 +291,7 @@ pub(crate) mod vm_named_param_bind;
 mod vm_nqp_hash_key_ops;
 mod vm_nqp_istype_site;
 mod vm_operator_values;
+mod vm_pair_new_lane;
 pub(crate) mod vm_phase_step_kernel;
 pub(crate) mod vm_phase_step_lean;
 mod vm_protocol_verdicts;

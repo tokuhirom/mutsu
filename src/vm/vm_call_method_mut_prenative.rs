@@ -191,9 +191,11 @@ impl Interpreter {
     }
 
     /// `.elems` / `.end` on an `Array` or `Hash` value, and `.head` / `.tail`
-    /// without arguments on an `Array` value (the stack top), answered by the
-    /// native method the general `CallMethodMut` / `CallMethod` path would
-    /// reach for it.
+    /// / `.list` without arguments on an `Array` value (the stack top),
+    /// answered by the native method the general `CallMethodMut` /
+    /// `CallMethod` path would reach for it. `.list` is the method an
+    /// `@.attr` reading compiles to (`self.attr.list`): the full path probed
+    /// a dozen receiver kinds before answering it (~13k instructions).
     ///
     /// Every branch between that opcode's top and its native probe is keyed on
     /// an argument, a modifier, a method name other than these four, or a
@@ -212,7 +214,8 @@ impl Interpreter {
         method: &str,
         method_sym: crate::symbol::Symbol,
     ) -> Option<Result<Value, RuntimeError>> {
-        let end_read = matches!(method, "head" | "tail");
+        let list_view = method == "list";
+        let end_read = list_view || matches!(method, "head" | "tail");
         if !(end_read || matches!(method, "elems" | "end"))
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
@@ -238,7 +241,11 @@ impl Interpreter {
         if self.native_lever_a_user_override_sym(&target, method_sym) {
             return None;
         }
-        let native_result = self.try_native_method(&target, method_sym, &[])?;
+        let native_result = if list_view {
+            crate::builtins::method_table::positional_list(&target, &[])?
+        } else {
+            self.try_native_method(&target, method_sym, &[])?
+        };
         self.dispatch.method_dispatch_pure = true;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "native");
         Some(native_result)
