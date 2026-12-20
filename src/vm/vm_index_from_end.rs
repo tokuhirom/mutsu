@@ -30,20 +30,20 @@ impl Interpreter {
         ip: usize,
         (idx, cc_idx): (u32, Option<u32>),
     ) -> Result<bool, RuntimeError> {
+        // Only the subscript ops that read the element as a value: the
+        // location-producing forms (`IndexAutovivifyLazyTerminal`, a cell- or
+        // vivify-wanting `IndexInvocantRef`) resolve an `Int` index to a
+        // container where they resolve a WhateverCode to a plain read.
         match code.ops.get(ip + 1) {
-            Some(
-                OpCode::Index {
-                    is_positional: true,
-                }
-                | OpCode::IndexAutovivifyLazyTerminal {
-                    is_positional: true,
-                    ..
-                }
-                | OpCode::IndexInvocantRef {
-                    is_positional: true,
-                    ..
-                },
-            ) => {}
+            Some(OpCode::Index {
+                is_positional: true,
+            }) => {}
+            Some(OpCode::IndexInvocantRef {
+                is_positional: true,
+                vivify: false,
+                slice_cells: false,
+                cell: false,
+            }) if !crate::runtime::raw_invocant::any_raw_invocant_method_possible() => {}
             _ => return Ok(false),
         }
         let Some((k, upto)) = whatever_minus_const(code, idx, cc_idx) else {
@@ -66,7 +66,14 @@ impl Interpreter {
         if kind.is_lazy() || items.is_lazy() {
             return Ok(false);
         }
-        let Some(i) = (items.len() as i64).checked_sub(k).filter(|i| *i >= 0) else {
+        // Another thread's `push`/`shift` can be restructuring the node; read
+        // its length under its stripe, as the element read does (ADR-0068).
+        let len = {
+            let _structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+            items.len()
+        };
+        let Some(i) = (len as i64).checked_sub(k).filter(|i| *i >= 0) else {
             return Ok(false);
         };
         self.stack.push(Value::int(i));
