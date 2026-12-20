@@ -455,9 +455,7 @@ impl Interpreter {
                 stack.push(v)?;
             }
             SOp::VarTarget => {
-                if stack.peek(0)?.plain_instance_class().is_none() {
-                    return None;
-                }
+                stack.peek(0)?.plain_instance_class()?;
             }
             SOp::IndexArgKey if self.types.registry().any_container_binding_method_param => {
                 return None;

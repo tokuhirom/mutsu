@@ -347,7 +347,9 @@ impl SpecBody {
                 }
                 OpCode::CallFunc {
                     name_idx, arity: 5, ..
-                } if body.const_sym(*name_idx).as_str() == crate::lvalue_call::INDEX_ASSIGN_METHOD => {
+                } if body.const_sym(*name_idx).as_str()
+                    == crate::lvalue_call::INDEX_ASSIGN_METHOD =>
+                {
                     SOp::AccessorElemStore(u16::try_from(i).ok()?)
                 }
                 OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,
