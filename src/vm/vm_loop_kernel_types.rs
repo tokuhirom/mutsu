@@ -372,7 +372,9 @@ fn live_stores_end(code: &CompiledCode, shape: &LoopShape, elems: &[ElemSlot]) -
 
 /// What `carried_slots` finds: the carried slots, the element locals, the
 /// object sites and the value slots (ADR-9291 D9).
-pub(super) type CarriedRegion = (Vec<u32>, Vec<ElemSlot>, Vec<u32>, Vec<u32>);
+/// The carried slots, the element slots, the object sites, the value slots
+/// and the alias binds (`vm_loop_kernel_bind::alias_binds`).
+pub(super) type CarriedRegion = (Vec<u32>, Vec<ElemSlot>, Vec<u32>, Vec<u32>, Vec<(u32, u32)>);
 
 /// The slots a region reads or writes that it does not declare and that are
 /// not its loop variable: the frame state the kernel carries in and out.
@@ -424,6 +426,9 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
     // the run, so the exit writeback (which skips an unchanged word) never
     // stores into it, and its constraint has nothing to check.
     let mut written = Vec::new();
+    // The plain `GetLocal` reads, by ip: an alias bind's target may be read
+    // only this way (`vm_loop_kernel_bind::alias_binds`).
+    let mut plain_reads: Vec<(usize, u32)> = Vec::new();
     // A named element store next to a captured array's read: the rerun of a
     // bailed iteration would read what the first run stored.
     let (mut named_store, mut upvalue_index) = (false, false);
@@ -653,7 +658,10 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
                     used.push(*s);
                     written.push(*s);
                 }
-                OpCode::GetLocal(s) => used.push(*s),
+                OpCode::GetLocal(s) => {
+                    used.push(*s);
+                    plain_reads.push((i, *s));
+                }
                 // `eq` / `ne` / `lt` / `gt` / `le` / `ge` of `Str` value slots
                 // (ADR-22513 D2).
                 OpCode::StrEqLocalConst { slot, .. } => used.push(*slot),
@@ -766,7 +774,28 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
             _ => None,
         }))
         .collect();
-    if !super::vm_loop_kernel_bind::binds_admitted(code, &binds, calls, &named) {
+    // `my $y := $i` / `$y := $i` whose target the region only reads after
+    // it (#22399): the target reads the source's lane, so it is neither
+    // carried nor a use that keeps the bind from running once.
+    let not_aliased: Vec<u32> = (declared.iter().chain(&loop_vars))
+        .chain(&ladder_slots)
+        .chain(&virt_slots)
+        .copied()
+        .chain(elems.iter().map(|e| e.slot))
+        .collect();
+    let aliases = super::vm_loop_kernel_bind::alias_binds(
+        code,
+        &shape.segments(),
+        &binds,
+        (&used, &plain_reads, &written),
+        &not_aliased,
+    );
+    used.retain(|s| !aliases.iter().any(|a| a.0 == *s));
+    let named: Vec<u32> = named
+        .into_iter()
+        .filter(|s| !aliases.iter().any(|a| a.0 == *s))
+        .collect();
+    if !super::vm_loop_kernel_bind::binds_admitted(code, &binds, calls, &named, &aliases) {
         return None;
     }
     if elems.iter().any(|e| e.live) && !live_stores_end(code, shape, &elems) {
@@ -808,5 +837,5 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
     if !out.iter().filter(|s| written.contains(s)).all(writable) || !declared.iter().all(untyped) {
         return None;
     }
-    Some((out, elems, obj_sites, vals))
+    Some((out, elems, obj_sites, vals, aliases))
 }

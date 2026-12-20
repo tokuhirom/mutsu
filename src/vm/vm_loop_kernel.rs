@@ -107,9 +107,9 @@ impl Interpreter {
                 Some(k) => k,
                 None => {
                     let region = carried_slots(code, &shape)
-                        .filter(|(c, e, _, _)| c.len() <= MAX_CARRIED && e.len() <= MAX_ELEMS);
+                        .filter(|(c, e, ..)| c.len() <= MAX_CARRIED && e.len() <= MAX_ELEMS);
                     let (carried, elems, obj_sites, vals) = match region {
-                        Some((c, e, o, v)) => (Some(c.into()), e.into(), o.into(), v.into()),
+                        Some((c, e, o, v, _)) => (Some(c.into()), e.into(), o.into(), v.into()),
                         None => (
                             None,
                             Vec::new().into(),

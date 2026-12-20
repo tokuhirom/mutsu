@@ -109,6 +109,7 @@ pub(super) fn binds_admitted(
     binds: &[(usize, u32, u32)],
     calls: bool,
     used: &[u32],
+    aliases: &[(u32, u32)],
 ) -> bool {
     // Two binds of one target (`$t := @a` in one branch, `$t := @b` in the
     // other) each change what the other wrote: neither is settled.
@@ -116,11 +117,86 @@ pub(super) fn binds_admitted(
     binds.is_empty()
         || (!calls
             && binds.iter().all(|&(ip, t, s)| {
-                !used.contains(&t)
-                    && !used.contains(&s)
+                // An alias bind's source is a lane the region uses, and its
+                // target's reads are that lane's (`alias_binds`).
+                (aliases.contains(&(t, s)) || (!used.contains(&t) && !used.contains(&s)))
                     && one_target(t)
                     && (bind_index(code, ip) as usize) < MAX_BIND_SITES
             }))
+}
+
+/// The binds of a region whose target is an alias of its source's lane
+/// (#22399): `my $y := $i` ([`decl_bind_at`]) or `$y := $i`
+/// (`BindLocalScalar` of a local), with `$i` a scalar the region may read and
+/// write, where every other use of `$y` in the region is a plain `GetLocal`
+/// (`used` holds one entry per use, `plain_reads` the plain reads by ip)
+/// after the bind in its segment, and the bind comes before any jump of that
+/// segment. `excluded` are the slots the region declares, iterates or
+/// subscripts; `written` the ones it stores into (the source may be one).
+///
+/// After the bind both slots hold one container, so a read of `$y` is a
+/// read of `$i`: the kernel reads `$i`'s lane for it, and runs the bind once
+/// per run (its first iteration reaches it before any read of `$y`). The
+/// exit's writeback of `$i` stores through the shared container, which is
+/// `$y`'s too.
+// Cost: O(b * (u + n)), b = binds, u = uses, n = ops of a segment.
+pub(super) fn alias_binds(
+    code: &CompiledCode,
+    segments: &[(usize, usize, usize)],
+    binds: &[(usize, u32, u32)],
+    (used, plain_reads, written): (&[u32], &[(usize, u32)], &[u32]),
+    excluded: &[u32],
+) -> Vec<(u32, u32)> {
+    let mut out = Vec::new();
+    for &(ip, t, s) in binds {
+        let scalar = match code.ops.get(ip) {
+            Some(OpCode::BindLocalScalar {
+                lex_free: false, ..
+            }) => true,
+            Some(OpCode::SetVarDynamic { .. }) => decl_bind_at(code, ip).is_some(),
+            _ => false,
+        };
+        let uses = |x: u32| used.iter().filter(|&&u| u == x).count();
+        let Some(&(seg_start, seg_end, _)) = segments.iter().find(|&&(a, e, _)| a <= ip && ip < e)
+        else {
+            continue;
+        };
+        let straight = code.ops[seg_start..ip].iter().all(|op| {
+            !matches!(
+                op,
+                OpCode::Jump(_)
+                    | OpCode::JumpIfFalse(_)
+                    | OpCode::JumpIfTrue(_)
+                    | OpCode::JumpIfNotNil(_)
+                    | OpCode::WhileLoop { .. }
+                    | OpCode::ForLoop(_)
+                    | OpCode::GivenEnter { .. }
+            )
+        });
+        let reads: Vec<usize> = plain_reads
+            .iter()
+            .filter(|r| r.1 == t)
+            .map(|r| r.0)
+            .collect();
+        if scalar
+            && s != t
+            && (uses(t) > 0 || uses(s) > 0)
+            && straight
+            && !excluded.contains(&t)
+            && !written.contains(&t)
+            && !excluded.contains(&s)
+            && uses(t) == reads.len()
+            && reads.iter().all(|&r| ip < r && r < seg_end)
+            // Neither end is another bind's: a rebound source or a chain
+            // of aliases moves what the lane stands for.
+            && binds.iter().all(|b| b.0 == ip || (b.1 != t && b.1 != s && b.2 != t))
+            && !super::vm_kernel_elem::kernel_elem_slot_ok(code, s)
+            && !super::vm_kernel_hash::kernel_hash_slot_ok(code, s)
+        {
+            out.push((t, s));
+        }
+    }
+    out
 }
 
 /// The bit of the bind at `ip` in `LoopCtx::binds_done`: the binds of the
