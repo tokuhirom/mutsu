@@ -48,7 +48,17 @@ impl Interpreter {
                 continue;
             };
             let attr = &plan.class_attrs[i];
+            let native = plan.attr_constraints[i]
+                .as_deref()
+                .filter(|_| attr.sigil == '$')
+                .and_then(NativeKind::of);
+            // A `%` attribute of a plain nominal element type
+            // (`has Node %.children`): the general path's typed-container
+            // finalization runs per call (`finalize_typed_container_attr`).
+            let elem_typed =
+                attr.sigil == '%' && plan.attr_constraints[i].as_deref().is_some_and(plain_elem_type);
             let typed = match plan.attr_constraints[i].as_deref() {
+                Some(_) if native.is_some() || elem_typed => false,
                 None => false,
                 Some(_) if attr.sigil != '$' => return None,
                 Some(tc)
@@ -61,12 +71,19 @@ impl Interpreter {
                 }
                 Some(_) => true,
             };
-            if !typed && self.attr_store_has_constraint(cn, &attr.name) {
+            if !typed
+                && native.is_none()
+                && !elem_typed
+                && self.attr_store_has_constraint(cn, &attr.name)
+            {
                 return None;
             }
             // A smiley on an `@`/`%` attribute constrains its elements: the
             // general path's.
             let definite = definite_of(attr);
+            if native.is_some() && definite.is_some() {
+                return None;
+            }
             if definite.is_some() && attr.sigil != '$' {
                 return None;
             }
@@ -86,11 +103,14 @@ impl Interpreter {
                     typed,
                     memo,
                     definite,
+                    native,
+                    elem_typed,
                 },
             });
         }
         let mut template = AttrMap::with_layout(plan.layout.clone());
         let mut fresh = Vec::new();
+        let mut fresh_typed = Vec::new();
         for (i, (attr, &sym)) in plan.class_attrs.iter().zip(plan.attr_syms.iter()).enumerate() {
             if provided[i] {
                 continue;
@@ -111,6 +131,13 @@ impl Interpreter {
                 return None;
             }
             match &attr.default {
+                None if attr.sigil == '%'
+                    && plan.attr_constraints[i]
+                        .as_deref()
+                        .is_some_and(plain_elem_type) =>
+                {
+                    fresh_typed.push((i as u32, kernel_slot(plan, sym)));
+                }
                 None if attr.sigil == '@' || attr.sigil == '%' => {
                     if plan.attr_constraints[i].is_some() {
                         return None;
@@ -176,6 +203,7 @@ impl Interpreter {
             steps: steps.into_boxed_slice(),
             template,
             fresh: fresh.into_boxed_slice(),
+            fresh_typed: fresh_typed.into_boxed_slice(),
         })
     }
 
@@ -187,4 +215,14 @@ fn kernel_slot(plan: &NativeCtorPlan, sym: Symbol) -> Option<u32> {
     plan.layout
         .slot_of(sym)
         .and_then(|slot| u32::try_from(slot).ok())
+}
+
+/// Whether a `%` attribute's element type is a plain nominal name the kernel
+/// leaves to `finalize_typed_container_attr`: no parameterization, coercion,
+/// object-hash key type, smiley or native type.
+// Cost: O(|tc|).
+fn plain_elem_type(tc: &str) -> bool {
+    !tc.contains(['[', '(', '{'])
+        && crate::runtime::types::strip_type_smiley(tc).1.is_none()
+        && crate::runtime::methods_object::native_scalar_default(tc).is_none()
 }

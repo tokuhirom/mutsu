@@ -49,6 +49,8 @@ pub(crate) use super::ctor_kernel_args::KernelArgs;
 use crate::value::AttrMap;
 
 mod build;
+mod typed_stores;
+use typed_stores::NativeKind;
 
 /// Where one named argument of a kernel's key set goes.
 #[derive(Clone, Copy)]
@@ -80,6 +82,14 @@ struct StoreCheck {
     /// The attribute's definedness smiley: `Some(true)` for `:D` (a defined
     /// value), `Some(false)` for `:U` (a type object).
     definite: Option<bool>,
+    /// A native `str`/`num`/`int` attribute: only a plain value of exactly
+    /// the matching kind is stored here (as it is); any other value is the
+    /// general path's to coerce or refuse.
+    native: Option<NativeKind>,
+    /// A `%` attribute with a nominal element type: the provided hash is
+    /// copied, checked and tagged as the general path does
+    /// (`finalize_typed_container_attr`).
+    elem_typed: bool,
 }
 
 /// An attribute no argument provides that each instance gets its own empty
@@ -97,6 +107,11 @@ pub(crate) struct CtorKernel {
     template: AttrMap,
     /// Attributes each instance gets its own empty container for.
     fresh: Box<[FreshAttr]>,
+    /// `%` attributes with a nominal element type no argument provides: each
+    /// instance gets its own empty hash, finalized as the general path
+    /// finalizes it (`finalize_typed_container_attr`): attribute index and
+    /// slot in the template's layout.
+    fresh_typed: Box<[(u32, Option<u32>)]>,
 }
 
 impl CtorKernel {
@@ -123,6 +138,9 @@ impl CtorKernel {
         order: &ArgOrder,
         n: usize,
     ) -> Option<Box<[u32]>> {
+        if !self.fresh_typed.is_empty() {
+            return None;
+        }
         (0..n)
             .map(|pos| match *self.steps.get(*order.get(pos)? as usize)? {
                 ArgStep::Store {
@@ -133,6 +151,8 @@ impl CtorKernel {
                         StoreCheck {
                             typed: false,
                             definite: None,
+                            native: None,
+                            elem_typed: false,
                             ..
                         },
                     ..
@@ -261,6 +281,7 @@ impl Interpreter {
             };
         }
         seed_fresh_attrs(plan, kernel, &mut attrs);
+        self.seed_fresh_typed_hashes(plan, kernel, &mut attrs)?;
         let inv = Value::make_instance(class_name, attrs);
         if plan.has_tweak
             && let KernelArgs::Pairs(pairs) = args
@@ -334,6 +355,15 @@ impl Interpreter {
         check: StoreCheck,
     ) -> Option<Value> {
         let value = args.value(pos)?;
+        if let Some(kind) = check.native {
+            // A variable's container (`:$value`) stores what it holds.
+            let value = if value.is_container_ref() && !value.is_proxy_value() {
+                value.deref_container()
+            } else {
+                value
+            };
+            return kind.admits(&value).then_some(value);
+        }
         if sigil == '$' && value.is_builtin_scalar() {
             if check.definite == Some(false) {
                 return None;
@@ -368,6 +398,14 @@ impl Interpreter {
         }
         if !self.ctor_kernel_type_ok(plan, attr_idx, check, &value) {
             return None;
+        }
+        if check.elem_typed {
+            let tc = plan.attr_constraints[attr_idx as usize].as_deref()?;
+            let name = &plan.class_attrs[attr_idx as usize].name;
+            // A failing element is the general path's error to raise.
+            return self
+                .finalize_typed_container_attr(name, sigil, tc, value)
+                .ok();
         }
         Some(if sigil == '$' {
             Self::itemize_attr_store_value('$', value)
