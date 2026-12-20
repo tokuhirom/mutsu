@@ -108,6 +108,9 @@ pub(crate) enum MemoCheck {
     /// Whether a type object matches the core `Any`, keyed by the type's
     /// storage name (an untyped parameter handed `Any`, a class: #17376).
     CoreAnyTypeObject,
+    /// An `Accepts` answer for an instance that the `~~` type lane may give
+    /// before the smartmatch protocol runs (`instance_smartmatch_memo`).
+    InstanceSmartmatch,
 }
 
 /// `caches.class_straight_front`'s key: class, method, whether the receiver
@@ -813,6 +816,10 @@ pub(crate) struct ResolutionCaches {
         u64,
         rustc_hash::FxHashMap<(Symbol, Symbol, MemoCheck), bool>,
     ),
+    /// The type and answer the smartmatch protocol's nominal type arm last
+    /// gave, cleared by the `~~` type lane before a full match
+    /// (`instance_smartmatch_memo`).
+    pub(crate) type_lane_witness: Option<(Symbol, bool)>,
     /// What a method call on a class injects for the class-body statics it
     /// sees, by class (`Interpreter::inject_class_body_statics`, #17335).
     pub(crate) class_body_statics_plans: crate::runtime::class_body_statics_plan::Plans,

@@ -33,6 +33,13 @@ impl Interpreter {
     ) -> Option<Value> {
         match code.ops.get(rhs_start..rhs_end)? {
             [OpCode::GetBareWord(name_idx)] => self.smartmatch_rhs_word_type(code, *name_idx, None),
+            // A type name the compiler resolved to a lexical term (an
+            // imported `CArray`): reading it runs no code.
+            [OpCode::GetGlobal(name_idx)] if code.const_sym(*name_idx).with_str(is_term_name) => {
+                global_type_term(self, code, *name_idx)
+            }
+            // The same term the compiler gave a local slot.
+            [OpCode::GetLocal(slot)] => self.local_type_term(code, *slot),
             [
                 OpCode::LexImportCall { chain_idx },
                 OpCode::GetBareWord(name_idx),
@@ -57,6 +64,9 @@ impl Interpreter {
                     [OpCode::GetGlobal(name), rest @ ..] => {
                         (global_type_term(self, code, *name)?, rest)
                     }
+                    [OpCode::GetLocal(slot), rest @ ..] => {
+                        (self.local_type_term(code, *slot)?, rest)
+                    }
                     _ => {
                         let ((name, chain), rest) = bare_word_prefix(rest)?;
                         (self.smartmatch_rhs_word_type(code, name, chain)?, rest)
@@ -71,6 +81,19 @@ impl Interpreter {
             }
             _ => None,
         }
+    }
+
+    /// The type object a sigilless term's local slot `slot` holds, when
+    /// `GetLocal` would push exactly that word (no cell, no Proxy to FETCH).
+    // Cost: O(1).
+    fn local_type_term(&self, code: &CompiledCode, slot: u32) -> Option<Value> {
+        let idx = slot as usize;
+        if !code.locals.get(idx).is_some_and(|name| is_term_name(name)) {
+            return None;
+        }
+        let value = self.get_local_fast_slot(code, idx)?;
+        (value.is_plain_local_read() && matches!(value.view(), ValueView::Package(_)))
+            .then(|| value.clone())
     }
 
     /// `C[T]` on the right of a match, both bare type names: the type an
@@ -112,7 +135,10 @@ impl Interpreter {
                 let chain = code.lexical_import_chains.get(chain_idx as usize)?;
                 let (bound, tables_only) = self.lexical_import_binds_bare_word(chain, name);
                 if bound {
-                    return None;
+                    // A term a `sub EXPORT` hook bound to a type object
+                    // (NativeCall's `CArray`) is pushed as it is: no code runs.
+                    let term = self.lexical_import_hook_term(chain, name)?;
+                    return matches!(term.view(), ValueView::Package(_)).then_some(term);
                 }
                 if tables_only {
                     code.bareword_sites.remember_lexical_import_miss(
@@ -124,26 +150,12 @@ impl Interpreter {
                 }
             }
         }
-        // The conditions `exec_get_bare_word_op` serves its memo under.
-        let generation = self.types.registry_write_generation();
-        let (value, context) =
-            code.bareword_sites
-                .cached(code.constants.len(), name_idx as usize, generation)?;
-        if context.is_some_and(|context| context != self.running_package_context()) {
-            return None;
-        }
-        // Only a type object: a memoized constant term (a `Regex`, say)
-        // takes the general op, whose match may bind `$/`.
-        let env_ok = match value.view() {
-            // A block's lexical type the site saw while the block ran is no
-            // answer once the block has exited (#18217).
-            ValueView::Package(sym) => {
-                self.env_leaves_type_name_as(name, sym)
-                    && self.lexical_memo_still_in_scope(code, name, sym)
-            }
-            _ => false,
-        };
-        (env_ok && self.bare_name_visible_here(name)).then_some(value)
+        // What `exec_get_bare_word_op` serves from its memo, under its own
+        // conditions (a block's lexical type is no answer once the block has
+        // exited, #18217). Only a type object: a memoized constant term (a
+        // `Regex`, say) takes the general op, whose match may bind `$/`.
+        let value = self.bare_word_memo_answer(code, name_idx)?;
+        matches!(value.view(), ValueView::Package(_)).then_some(value)
     }
 
     /// Run the `SmartMatchExpr` at `*ip` through the type lane (see the module
@@ -189,10 +201,11 @@ impl Interpreter {
         // below to write back.
         let answered = self
             .direct_native_lhs_match(lhs_var, boxed_native, native_declared, &left, &right)
+            .or_else(|| self.instance_of_own_mixin_type(&left, &right))
             .or_else(|| {
-                right
-                    .package_symbol()
-                    .and_then(|ty| self.remembered_scalar_type_match(&left, ty))
+                let ty = right.package_symbol()?;
+                self.remembered_scalar_type_match(&left, ty)
+                    .or_else(|| self.remembered_instance_type_match(&left, ty))
             });
         let out = match answered {
             Some(matched) if !may_fetch => {
@@ -203,8 +216,9 @@ impl Interpreter {
             Some(matched) => Value::truth(matched != negate),
             None => {
                 let type_name = right.package_symbol();
-                let left_for_memo =
-                    (type_name.is_some() && left.is_builtin_scalar()).then(|| left.clone());
+                let left_for_memo = type_name.is_some().then(|| left.clone());
+                let right_for_memo = right.clone();
+                self.arm_type_lane_witness();
                 let out = self.eval_smartmatch_with_junctions_ex(
                     left,
                     right,
@@ -212,7 +226,18 @@ impl Interpreter {
                     rhs_is_match_regex,
                 )?;
                 if let (Some(type_name), Some(left)) = (type_name, left_for_memo) {
-                    self.remember_scalar_type_match(&left, type_name);
+                    if left.is_builtin_scalar() {
+                        self.remember_scalar_type_match(&left, type_name);
+                    } else {
+                        // `!~~` negated the protocol's answer.
+                        let matched = out.truthy() != negate;
+                        self.remember_instance_type_match(
+                            &left,
+                            &right_for_memo,
+                            type_name,
+                            matched,
+                        );
+                    }
                 }
                 out
             }
@@ -280,4 +305,14 @@ fn global_type_term(interp: &Interpreter, code: &CompiledCode, name_idx: u32) ->
         value
     };
     matches!(value.view(), ValueView::Package(_)).then_some(value)
+}
+
+/// Whether `name` spells a sigilless term (`CArray`, `Foo::Bar`; a local
+/// slot names one `\CArray`), not a variable.
+// Cost: O(1).
+fn is_term_name(name: &str) -> bool {
+    let name = name.strip_prefix('\\').unwrap_or(name);
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_alphabetic() || c == '_')
 }

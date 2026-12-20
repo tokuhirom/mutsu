@@ -174,11 +174,12 @@ impl Interpreter {
         // subclass, a typed `Pointer[T]`, a CStruct/CUnion/CArray class.
         let ret_type_name = type_operand_name(&rettype);
         if spec.ret == crate::runtime::nativecall::CType::Pointer {
+            let spec = std::sync::Arc::make_mut(&mut spec);
             spec.ret_struct = ret_type_name
                 .as_deref()
                 .filter(|n| crate::runtime::cstruct_layout::short_base_name(n) != "Pointer")
                 .map(str::to_string);
-            self.resolve_native_ret_struct(&mut spec);
+            self.resolve_native_ret_struct(spec);
         }
         let call_args: Vec<Value> = match operand(args, 2).view() {
             ValueView::Array(items, _) => items.iter().cloned().collect(),

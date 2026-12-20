@@ -123,6 +123,10 @@ pub struct NativeCallSpec {
     /// function pointer obtained at runtime (`dlsym`) into something callable —
     /// there is no symbol name to look up, only the address.
     pub entry: Option<usize>,
+    /// The entry point `library`/`symbol` resolved to on the first call,
+    /// shared by every copy of this descriptor. A library stays loaded for
+    /// the process (`load_library_cached`), so the address stays valid.
+    pub resolved_entry: std::sync::Arc<std::sync::OnceLock<usize>>,
 }
 
 /// Candidate OS library file names for a `is native(<arg>)` argument, applying
@@ -300,16 +304,15 @@ pub(crate) fn load_library_cached(
 ) -> Result<(&'static libloading::Library, &'static str), RuntimeError> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<String, &'static libloading::Library>>> = OnceLock::new();
+    type Loaded = (&'static libloading::Library, &'static str);
+    static CACHE: OnceLock<Mutex<HashMap<String, Loaded>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let mut guard = cache.lock().unwrap();
 
     let mut last_err = String::new();
     for cand in candidates {
-        if let Some(lib) = guard.get(cand) {
-            // Leak the key string too so the returned name is `'static`.
-            let name: &'static str = Box::leak(cand.clone().into_boxed_str());
-            return Ok((lib, name));
+        if let Some(&loaded) = guard.get(cand) {
+            return Ok(loaded);
         }
         // SAFETY: dlopen of a user-named shared library is inherently unsafe (we
         // trust the declared signature). This is the documented NativeCall
@@ -317,8 +320,10 @@ pub(crate) fn load_library_cached(
         match unsafe { libloading::Library::new(cand) } {
             Ok(l) => {
                 let leaked: &'static libloading::Library = Box::leak(Box::new(l));
-                guard.insert(cand.clone(), leaked);
+                // The name is leaked once per loaded library, so the
+                // returned name is `'static`.
                 let name: &'static str = Box::leak(cand.clone().into_boxed_str());
+                guard.insert(cand.clone(), (leaked, name));
                 return Ok((leaked, name));
             }
             Err(e) => last_err = format!("{cand}: {e}"),
@@ -423,9 +428,12 @@ pub fn call_native_with_out_args(
                 "NativeCall: cannot call through a NULL function pointer",
             ));
         }
+        None if let Some(&addr) = spec.resolved_entry.get() => addr as *const std::ffi::c_void,
         None => {
             let (lib, lib_name) = load_declared_library(&spec.library)?;
-            unsafe {
+            // SAFETY: looking a symbol up in a library loaded for the process
+            // lifetime; the address is only called through the declared signature.
+            let addr = unsafe {
                 let sym: libloading::Symbol<*const std::ffi::c_void> =
                     lib.get(spec.symbol.as_bytes()).map_err(|e| {
                         RuntimeError::new(format!(
@@ -435,7 +443,9 @@ pub fn call_native_with_out_args(
                     })?;
                 // The symbol's address IS the function entry point.
                 *sym.into_raw()
-            }
+            };
+            let _ = spec.resolved_entry.set(addr as usize);
+            addr
         }
     };
 
