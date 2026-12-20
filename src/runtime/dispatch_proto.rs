@@ -186,8 +186,6 @@ impl Interpreter {
         if def.empty_sig && !args.is_empty() {
             return Err(Self::reject_args_for_empty_sig(args));
         }
-        let saved_env = self.env.clone();
-        let saved_readonly = self.lexicals.enter_readonly_frame();
         // A `{*}`-only proto never binds its own signature: Rakudo hands the
         // arguments straight to the candidates (#13250).
         // Rakudo still rejects a call whose arguments are ALL literals at
@@ -199,6 +197,14 @@ impl Interpreter {
         let only_star = !all_literal
             && (def.body.is_empty()
                 || super::dispatch_proto_rewrite::is_only_star_block(&def.body));
+        if only_star
+            && let Some(result) =
+                self.try_call_only_star_proto_frameless(proto_name, def, args, site)
+        {
+            return result;
+        }
+        let saved_env = self.env.clone();
+        let saved_readonly = self.lexicals.enter_readonly_frame();
         let (bind_defs, bind_params): (&[ParamDef], &[String]) = if only_star {
             (&[], &[])
         } else {
