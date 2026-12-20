@@ -179,6 +179,12 @@ pub(crate) struct ResolutionCaches {
     /// names, so a run-time `CArray[num64]` builds no string key.
     pub(crate) meta_parameterized_by_sym:
         rustc_hash::FxHashMap<(crate::symbol::Symbol, crate::symbol::Symbol), Value>,
+    /// `Interpreter::typed_carray_role`'s answers per (class, method), each
+    /// with the registry write generation it was read under.
+    pub(crate) typed_carray_roles: rustc_hash::FxHashMap<
+        (crate::symbol::Symbol, crate::symbol::Symbol),
+        (u64, Option<crate::runtime::nativecall_intrinsic::TypedCArrayRole>),
+    >,
     /// See `CarrierCompileCache`: reuses `eval_block_value_inner`'s carrier
     /// compile across repeated calls to the same `SubData` id instead of
     /// recompiling its AST every time. Opt-in per call site via

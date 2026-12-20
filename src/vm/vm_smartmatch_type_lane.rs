@@ -31,14 +31,66 @@ impl Interpreter {
         rhs_start: usize,
         rhs_end: usize,
     ) -> Option<Value> {
-        let (name_idx, chain_idx) = match code.ops.get(rhs_start..rhs_end)? {
-            [OpCode::GetBareWord(name_idx)] => (*name_idx, None),
+        match code.ops.get(rhs_start..rhs_end)? {
+            [OpCode::GetBareWord(name_idx)] => self.smartmatch_rhs_word_type(code, *name_idx, None),
             [
                 OpCode::LexImportCall { chain_idx },
                 OpCode::GetBareWord(name_idx),
-            ] => (*name_idx, Some(*chain_idx)),
-            _ => return None,
-        };
+            ] => self.smartmatch_rhs_word_type(code, *name_idx, Some(*chain_idx)),
+            [rest @ .., OpCode::Index { is_positional: true }] => {
+                // `C[T]`: each name a bare word (behind its import chain),
+                // then the subscript (behind the operator's import probe).
+                let rest = match rest {
+                    [words @ .., OpCode::LexImportBuiltinOp { name_idx, .. }]
+                        if code.const_sym(*name_idx).as_str() == "postcircumfix:<[ ]>" =>
+                    {
+                        words
+                    }
+                    words => words,
+                };
+                let (base, rest) = match rest {
+                    [OpCode::GetGlobal(name), rest @ ..] => {
+                        (global_type_term(self, code, *name)?, rest)
+                    }
+                    _ => {
+                        let ((name, chain), rest) = bare_word_prefix(rest)?;
+                        (self.smartmatch_rhs_word_type(code, name, chain)?, rest)
+                    }
+                };
+                let ((arg, arg_chain), rest) = bare_word_prefix(rest)?;
+                if !rest.is_empty() {
+                    return None;
+                }
+                let arg = self.smartmatch_rhs_word_type(code, arg, arg_chain)?;
+                self.smartmatch_rhs_parameterized_type(&base, &arg)
+            }
+            _ => None,
+        }
+    }
+
+    /// `C[T]` on the right of a match, both bare type names: the type an
+    /// earlier evaluation of the same parameterization built through `C`'s
+    /// own `^parameterize` (`CArray[num64]`, #21074 Find-clusters). Rakudo
+    /// resolves such a typename once, at compile time, and never dispatches
+    /// it to a `postcircumfix:<[ ]>` candidate in scope, so a remembered
+    /// type is the answer; a parameterization not seen yet takes the general
+    /// op, which remembers it.
+    // Cost: O(1) expected, one hash probe.
+    fn smartmatch_rhs_parameterized_type(&self, base: &Value, arg: &Value) -> Option<Value> {
+        let key = (base.package_symbol()?, arg.package_symbol()?);
+        self.caches.meta_parameterized_by_sym.get(&key).cloned()
+    }
+
+    /// The type object the bare word constant `name_idx` (behind lexical
+    /// import chain `chain_idx`, if any) evaluates to at this site, when it
+    /// is a type name that resolves without running code.
+    // Cost: as `smartmatch_rhs_type`.
+    fn smartmatch_rhs_word_type(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        chain_idx: Option<u32>,
+    ) -> Option<Value> {
         let name = code.const_sym(name_idx);
         // `LexImportCall` runs a routine (a bare word with no arguments) or
         // pushes a hook-bound term when one of the chain's import sets binds
@@ -187,4 +239,35 @@ impl Interpreter {
         *ip = rhs_end;
         Ok(true)
     }
+}
+
+/// A bare word at the head of `ops`, with the import chain it is probed
+/// through: `(name constant, chain)` and the ops after it.
+// Cost: O(1).
+fn bare_word_prefix(ops: &[OpCode]) -> Option<((u32, Option<u32>), &[OpCode])> {
+    match ops {
+        [OpCode::LexImportCall { chain_idx }, OpCode::GetBareWord(name), rest @ ..] => {
+            Some(((*name, Some(*chain_idx)), rest))
+        }
+        [OpCode::GetBareWord(name), rest @ ..] => Some(((*name, None), rest)),
+        _ => None,
+    }
+}
+
+/// The type a parameterization's base names when the compiler resolved it
+/// to a lexical term (`my constant CArray = NativeCall::Types::CArray`,
+/// compiled to `GetGlobal`): the term's value, when it is a type object
+/// held directly (no container, no Proxy that would run code).
+// Cost: O(1) expected, a term-table and an `env` probe.
+fn global_type_term(interp: &Interpreter, code: &CompiledCode, name_idx: u32) -> Option<Value> {
+    let sym = code.const_sym(name_idx);
+    // Read through the shared cell a captured term is boxed into, as
+    // `constraint_type_value` does.
+    let value = interp.type_name_binding_sym(sym.as_str(), sym)?;
+    let value = if value.is_container_ref() {
+        value.deref_container()
+    } else {
+        value
+    };
+    matches!(value.view(), ValueView::Package(_)).then_some(value)
 }

@@ -20,6 +20,7 @@
 //! memoized is decided by the reader (`exec_lex_import_call_site`).
 
 use crate::ast::FunctionDef;
+use crate::value::Value;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -91,6 +92,9 @@ impl AbsentWord {
 pub struct LexImportSiteCaches {
     words: OnceLock<Box<[Word]>>,
     absent: OnceLock<Box<[AbsentWord]>>,
+    /// Per operator constant, the dispatcher an import set of the chain
+    /// bound for it: `(generation, chain, dispatcher)`.
+    dispatchers: OnceLock<Box<[Mutex<Option<(u64, u32, Value)>>]>>,
 }
 
 impl Clone for LexImportSiteCaches {
@@ -143,6 +147,47 @@ impl LexImportSiteCaches {
     ) {
         if let Some(word) = self.absent_words(sites).get(idx) {
             word.store(generation, chain_idx);
+        }
+    }
+
+    /// The dispatcher remembered for operator constant `idx` read through
+    /// `chain_idx` under `generation`, if any.
+    // Cost: O(1), one uncontended lock and a `Value` clone.
+    #[inline]
+    pub fn operator_dispatcher(
+        &self,
+        sites: usize,
+        idx: usize,
+        generation: u64,
+        chain_idx: u32,
+    ) -> Option<Value> {
+        let words = self.dispatchers.get()?;
+        match &*words.get(idx)?.lock().ok()? {
+            Some((g, c, v)) if *g == generation && *c == chain_idx && words.len() == sites => {
+                Some(v.clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// Remember `dispatcher` as what binds operator constant `idx` through
+    /// `chain_idx` under `generation` (read before the lookup it records).
+    // Cost: O(1), one uncontended lock; the first call allocates O(sites).
+    pub fn remember_operator_dispatcher(
+        &self,
+        sites: usize,
+        idx: usize,
+        generation: u64,
+        chain_idx: u32,
+        dispatcher: Value,
+    ) {
+        let words = self
+            .dispatchers
+            .get_or_init(|| (0..sites).map(|_| Mutex::new(None)).collect());
+        if let Some(word) = words.get(idx)
+            && let Ok(mut w) = word.lock()
+        {
+            *w = Some((generation, chain_idx, dispatcher));
         }
     }
 
