@@ -202,6 +202,13 @@ impl Interpreter {
         {
             return plan;
         }
+        // Closures of one body that capture the same shape share a plan
+        // (ADR-22833 Amendment 1).
+        if let Some(plan) =
+            self.shape_inline_loop_plan(data, kind, slot, lexically_in_routine, site_decided)
+        {
+            return plan;
+        }
         let mut plan =
             self.build_inline_loop_plan(data, kind, sub_origin(data), lexically_in_routine);
         plan.topic_per_element =

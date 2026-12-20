@@ -9197,6 +9197,9 @@ pub struct CompiledCode {
     /// The inline map/grep plans shared by every closure of a capture-free
     /// body (#22833), by `crate::map_grep_plan_data::shared_plan_index`.
     pub shared_inline_plans: crate::map_grep_plan_data::SharedInlinePlans,
+    /// The inline map/grep plans of a capturing closure of this body, keyed
+    /// on its capture's shape (ADR-22833 Amendment 1, A1).
+    pub shape_inline_plans: crate::map_grep_plan_data::ShapeInlinePlans,
     /// Whether the light closure call can run this body, and what it needs
     /// (#8335, `light_closure_shape`); settled on the first call.
     pub light_closure_shape:
@@ -10236,6 +10239,7 @@ impl CompiledCode {
             mentioned_name_set: std::sync::OnceLock::new(),
             capture_free_closure_memo: std::sync::OnceLock::new(),
             shared_inline_plans: Default::default(),
+            shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),

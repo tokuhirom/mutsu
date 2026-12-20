@@ -62,4 +62,94 @@ impl Interpreter {
         slot.inline = Some(plan.clone());
         Some(plan)
     }
+
+    /// The plan for a capturing closure `data` in loop `kind`, shared with
+    /// every closure of its body whose capture has the same shape (ADR-22833
+    /// Amendment 1, A1), stored in `slot`; `None` when the capture is not a
+    /// layered closure capture or the memo is off (`MUTSU_MAP_PLAN_SHARE=off`).
+    ///
+    /// A shape plan has `origin` and `shared_code` both `0`, so the slot cache
+    /// never answers with it for another callback: every `.map` asks the memo.
+    // Cost: O(s), s = the capture's shape size (see `Env::capture_shape`), on
+    // a hit; one plan build otherwise.
+    pub(super) fn shape_inline_loop_plan(
+        &mut self,
+        data: &SubData,
+        kind: InlineLoopKind,
+        slot: &mut MapGrepPlanSlot,
+        lexically_in_routine: bool,
+        site_decided: bool,
+    ) -> Option<Arc<InlineLoopPlan>> {
+        if !shape_plans_enabled()
+            || !data.assumed_positional.is_empty()
+            || !data.assumed_named.is_empty()
+        {
+            return None;
+        }
+        let cc = data.compiled_code.as_ref()?;
+        let shape = data.env.capture_shape()?;
+        let keeps_outer_topic = super::resolution_map_grep::block_keeps_outer_topic(data);
+        let per_element = slot.immutable_source && !keeps_outer_topic && !site_decided;
+        let key = crate::map_grep_plan_data::ShapePlanKey {
+            index: crate::map_grep_plan_data::shared_plan_index(
+                kind,
+                lexically_in_routine,
+                per_element,
+            ),
+            shape,
+            authoritative: data.authoritative_captures.clone(),
+            own_cells: data.own_cell_captures.clone(),
+        };
+        let plan = match cc.shape_inline_plans.get(&key) {
+            Some(plan) => {
+                #[cfg(debug_assertions)]
+                self.debug_check_shape_plan(data, kind, lexically_in_routine, &plan);
+                plan
+            }
+            None => {
+                let mut plan = self.build_inline_loop_plan(data, kind, 0, lexically_in_routine);
+                plan.topic_per_element = per_element;
+                let plan = Arc::new(plan);
+                cc.shape_inline_plans.insert(key, plan.clone());
+                plan
+            }
+        };
+        slot.inline = Some(plan.clone());
+        Some(plan)
+    }
+
+    /// Build `data`'s plan afresh and check that the memoized `plan` agrees
+    /// with it on everything the capture decides (A3): a missed shape input
+    /// shows here, on every hit in a debug build.
+    // Cost: one plan build.
+    #[cfg(debug_assertions)]
+    fn debug_check_shape_plan(
+        &mut self,
+        data: &SubData,
+        kind: InlineLoopKind,
+        lexically_in_routine: bool,
+        plan: &InlineLoopPlan,
+    ) {
+        let fresh = self.build_inline_loop_plan(data, kind, 0, lexically_in_routine);
+        let keys = |p: &InlineLoopPlan| -> Vec<(Symbol, bool, bool)> {
+            p.captures
+                .iter()
+                .map(|c| (c.name, c.overwrites, c.is_temporary))
+                .collect()
+        };
+        debug_assert!(
+            keys(&fresh) == keys(plan)
+                && fresh.block_authoritative == plan.block_authoritative
+                && fresh.temporaries == plan.temporaries,
+            "a capture-shape plan disagrees with a fresh build (ADR-22833 A1)"
+        );
+    }
+}
+
+/// Whether the capture-shape plan memo is on: `MUTSU_MAP_PLAN_SHARE=off`
+/// turns it off (ADR-22833 D5 / Amendment 1 A3).
+// Cost: O(1) after the first call.
+fn shape_plans_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("MUTSU_MAP_PLAN_SHARE").map_or(true, |v| v != "off"))
 }

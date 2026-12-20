@@ -176,3 +176,58 @@ impl SharedInlinePlans {
         slots[index].get_or_init(build).clone()
     }
 }
+
+/// What, beside the block itself, a plan keyed on its capture's shape was
+/// built from (ADR-22833 Amendment 1, A1).
+#[derive(PartialEq)]
+pub struct ShapePlanKey {
+    /// [`shared_plan_index`]: the loop kind, compile context and topic mode.
+    pub index: usize,
+    pub shape: crate::env::CaptureShape,
+    pub authoritative: Vec<Symbol>,
+    pub own_cells: Vec<Symbol>,
+}
+
+/// How many shapes a block keeps plans for.
+const SHAPE_PLANS: usize = 4;
+
+/// The inline map/grep plans of a capturing block, keyed on the shape of the
+/// closure's capture (ADR-22833 Amendment 1, A1): two closures created by two
+/// calls of one routine capture the same shape, so they share a plan. At most
+/// [`SHAPE_PLANS`] entries, most recently used first.
+#[derive(Default)]
+pub struct ShapeInlinePlans(std::sync::Mutex<Vec<(ShapePlanKey, Arc<InlineLoopPlan>)>>);
+
+impl Clone for ShapeInlinePlans {
+    // A copied chunk starts without plans, as `SharedInlinePlans` does.
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for ShapeInlinePlans {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ShapeInlinePlans")
+    }
+}
+
+impl ShapeInlinePlans {
+    /// The plan kept for `key`, moved to the front.
+    // Cost: O(SHAPE_PLANS * s), s = the size of a shape (a handful).
+    pub fn get(&self, key: &ShapePlanKey) -> Option<Arc<InlineLoopPlan>> {
+        let mut entries = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let pos = entries.iter().position(|(k, _)| k == key)?;
+        let entry = entries.remove(pos);
+        let plan = entry.1.clone();
+        entries.insert(0, entry);
+        Some(plan)
+    }
+
+    /// Keep `plan` for `key`, dropping the least recently used entry when full.
+    // Cost: O(SHAPE_PLANS).
+    pub fn insert(&self, key: ShapePlanKey, plan: Arc<InlineLoopPlan>) {
+        let mut entries = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        entries.truncate(SHAPE_PLANS - 1);
+        entries.insert(0, (key, plan));
+    }
+}
