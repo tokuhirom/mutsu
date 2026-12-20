@@ -113,7 +113,9 @@ impl Interpreter {
         {
             return None;
         }
-        let v = self.types.get_class_level_attr(class.as_str(), name.as_str())?;
+        let v = self
+            .types
+            .get_class_level_attr(class.as_str(), name.as_str())?;
         (v.is_inert_scalar_store_payload() && !v.is_nil()).then_some(v)
     }
 
