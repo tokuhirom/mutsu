@@ -268,8 +268,12 @@ impl Interpreter {
             // synchronously executing this `{*}` dispatch.
             unsafe { &*(self.current_code as *const CompiledCode) }
         });
-        let (args, rw_sources) = match self
-            .resolve_proto_function(&proto_name)
+        // A `{*}`-only proto that bound no parameters (`bodyless`) has no
+        // current rw parameter to rebuild from: the call site's own argument
+        // sources, still pending, name the caller's variables (#22901).
+        let (args, rw_sources) = match (!bodyless)
+            .then(|| self.resolve_proto_function(&proto_name))
+            .flatten()
             .and_then(|proto| self.proto_rw_redispatch_args(&proto.param_defs, &args, proto_body_code))
         {
             Some((rebuilt, sources)) => (rebuilt, Some(sources)),
@@ -371,7 +375,18 @@ impl Interpreter {
         site: &CallSite,
     ) -> Vec<Arc<FunctionDef>> {
         let arity = args.iter().filter(|v| !v.is_string_pair_value()).count();
-        let search_pkgs = self.bare_name_packages();
+        let base_keys = self.fn_keys_for_base(name);
+        // A qualified proto (`our proto kind` reached as `KO::kind`, the name an
+        // importer of the `is export` proto calls) keeps its candidates under
+        // its own package, `KO::kind/<arity>…`: search that package for the
+        // last segment, not every bare-name package for the whole spelling,
+        // which matched nothing and left `callsame` without a dispatcher
+        // (#22901).
+        let (search_pkgs, name) =
+            match crate::qualified::split_qualified(crate::symbol::Symbol::intern(name)) {
+                Some((pkg, short)) => (vec![pkg.as_str().to_string()], short.as_str()),
+                None => (self.bare_name_packages(), name),
+            };
         let typed_prefixes: Vec<String> = search_pkgs
             .iter()
             .map(|pkg| format!("{}::{}/{}:", pkg, name, arity))
@@ -385,7 +400,6 @@ impl Interpreter {
         // Every key either pattern can match shares `name`'s base name, so the
         // walk runs over the base-name index (`fn_keys_for_base`) rather than
         // the whole functions map (#17553).
-        let base_keys = self.fn_keys_for_base(name);
         let mut candidates: Vec<(String, Arc<FunctionDef>)> = Vec::new();
         let registry = self.types.routines();
         for key in base_keys.iter() {
