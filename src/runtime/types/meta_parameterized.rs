@@ -330,6 +330,6 @@ impl Interpreter {
         let ValueView::Mixin(inner, mixins) = ty.view() else {
             return Ok(None);
         };
-        self.mixin_type_object_class(&inner, &mixins)
+        self.mixin_type_object_class(inner, mixins)
     }
 }
