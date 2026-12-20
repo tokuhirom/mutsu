@@ -73,6 +73,8 @@ pub(crate) struct SpecBody {
     pub(super) typed_decls: Box<[u16]>,
     /// Bit `k`: the body's `my` `k` is an `@` (an empty Array until stored).
     pub(super) array_locals: u8,
+    /// Bit `k`: the body's `my` `k` is a `%` (an empty Hash until stored).
+    pub(super) hash_locals: u8,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -299,4 +301,26 @@ pub(super) enum SOp {
     MatchNums { at: u16, negate: bool },
     /// `Decont`: strip one `Scalar` from the top value.
     Unscalar,
+    /// `key => v` as a named argument (`MakeNamedArg`, neither readonly nor
+    /// lazy) of a value that is no variable reference: the named Pair
+    /// (`vm_spec_exec_make`).
+    NamedPair,
+    /// `@a[*-k]` (`upto` false: the element) or `@a[^(*-k)]` (`upto`: the
+    /// List of the elements before it) of a plain eager Array, as the
+    /// subscript reads the WhateverCode's answer (`MakeLambda`, maybe a
+    /// `LexImportBuiltinOp`, then the subscript op).
+    /// `at` is the `MakeLambda`.
+    FromEnd { k: u16, upto: bool, at: u16 },
+    /// `LexImportBuiltinOp` of constant `name` under import chain `chain`:
+    /// nothing while it binds no operator (`spec_no_op_import`), else a
+    /// failure.
+    NoOpImport { chain: u32, name: u32 },
+    /// `k => $v` (`WrapVarRef` of the body's `my` just read, maybe a
+    /// `LexImportInfix` of constant `name` under import chain `chain`, else
+    /// `u32::MAX`, then `MakePair`) that a hash declaration or a `push`
+    /// copies: the Pair of the key and the value.
+    PairOf { chain: u32, name: u32 },
+    /// `my %h = e` into the body's `my` `k`: a fresh Hash of the Pairs on
+    /// top of the stack.
+    HashDecl(u8),
 }
