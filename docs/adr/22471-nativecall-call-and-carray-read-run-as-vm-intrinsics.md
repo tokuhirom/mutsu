@@ -336,7 +336,7 @@ S1 and S2 alone gave −17% and −10% on the same two scripts.
 
 ## Amendment 2 (2026-12-20): `.elems` on a `CArray`
 
-- **Status**: Proposed (2026-12-20)
+- **Status**: Accepted (2026-12-20, by tokuhirom, as proposed)
 - **Why**: after S1-S3, Find-clusters (`srand(7)`) still takes 15.4 s against rakudo's 9.0 s
   and rakupp's 7.0 s. Its hot routine is `euclidean-distance` of
   Math::DistanceFunctions::Native. With two `CArray[num64]` arguments, one call costs ~158k
