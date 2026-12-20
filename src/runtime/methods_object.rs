@@ -440,15 +440,25 @@ impl Interpreter {
                                     .is_some_and(|(base, _)| registry.roles.contains_key(base))))
                     })
                 };
-            // Does any `is default(...)` element default exist keyed by this
-            // class? `apply_container_attribute_defaults` looks defaults up by
-            // the receiver class name only, so a key with a matching class is
-            // the exact necessary-and-sufficient condition for it to do work.
+            // Does an `@`/`%` attribute carry an `is default(...)` element
+            // default keyed by this class? `apply_container_attribute_defaults`
+            // walks exactly these attributes and looks each default up by the
+            // receiver class name, so this is the necessary-and-sufficient
+            // condition for it to do work. A scalar attribute's default
+            // (`has Bool $.x is default(False)`) lives in the same table but is
+            // never touched there.
             let registry = self.types.registry();
-            let has_container_defaults = registry.class_attribute_defaults.has_class(cn_resolved)
-                || registry
-                    .class_attribute_default_exprs
-                    .has_class(cn_resolved);
+            let has_container_defaults = class_attrs.iter().any(|a| {
+                matches!(a.sigil, '@' | '%')
+                    && (registry
+                        .class_attribute_defaults
+                        .get(cn_resolved, &a.name)
+                        .is_some()
+                        || registry
+                            .class_attribute_default_exprs
+                            .get(cn_resolved, &a.name)
+                            .is_some())
+            });
             drop(registry);
             (
                 class_attrs,
