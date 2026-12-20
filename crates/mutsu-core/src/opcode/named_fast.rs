@@ -17,6 +17,10 @@ pub struct NamedFast {
 /// `None` when the fast path cannot serve `pd`, else its constant default.
 // Cost: O(1).
 pub fn named_fast_fill(pd: &crate::ast::ParamDef) -> Option<Option<crate::value::Value>> {
+    // A required parameter keeps the light named-call plan's own handling.
+    if pd.required {
+        return None;
+    }
     let plan = NamedFast::of_param(pd)?;
     // The light named-call plan checks a supplied value against the whole
     // spelling, smiley included (`light_type_check_by_name`), but binds an
@@ -60,7 +64,9 @@ impl NamedFast {
     // Cost: O(1).
     pub fn binds_type_object_when_omitted(&self, pd: &crate::ast::ParamDef) -> bool {
         use crate::opcode::{FastParamCheck, FastParamType};
-        pd.default.is_none()
+        // A required one (`:$x!`) is an error when omitted.
+        !pd.required
+            && pd.default.is_none()
             && match self.check {
                 FastParamCheck::Unconstrained | FastParamCheck::RequiresAny => true,
                 // `of_param` never plans one; refuse in the safe direction.
@@ -81,7 +87,7 @@ impl NamedFast {
             || pd.onearg
             || pd.sigilless
             || pd.is_invocant
-            || pd.required
+            || (pd.required && pd.default.is_some())
             || pd.where_constraint.is_some()
             || pd.sub_signature.is_some()
             || pd.outer_sub_signature.is_some()
