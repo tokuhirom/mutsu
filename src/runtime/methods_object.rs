@@ -20,7 +20,6 @@ impl Interpreter {
         self.is_native_default_constructible_with(cn_resolved, false)
     }
 
-
     /// [`Self::is_native_default_constructible`], optionally disregarding user
     /// `new` candidates: with `allow_user_new`, a class qualifies when the
     /// default constructor is the one that runs once no user `new` candidate
@@ -113,7 +112,8 @@ impl Interpreter {
         {
             let registry = self.types.registry();
             if self
-                .types.mro_readonly(cn_resolved)
+                .types
+                .mro_readonly(cn_resolved)
                 .iter()
                 .any(|cls| registry.user_method_overloads(cls, "bless").is_some())
             {
@@ -276,10 +276,6 @@ impl Interpreter {
         has_attribute || is_exception || all_user_declared
     }
 
-
-
-
-
     /// True if any class in `cn`'s MRO declares a `BUILD` or `TWEAK` submethod.
     /// The native construction path (`build_native_default_instance`) runs those
     /// phases via `run_build_phase`/`run_tweak_phase`, and such a submethod body
@@ -327,9 +323,7 @@ impl Interpreter {
         // it is kept here instead, valid while the name stays unregistered
         // (Red's `ValueObjAt.new` rebuilt it on every call, ~4k Ir).
         let builtin_ctor = !registered && super::native_ctor::has_native_ctor(cn_resolved);
-        if builtin_ctor
-            && let Some(plan) = self.caches.native_ctor_plan_builtin.get(&class_name)
-        {
+        if builtin_ctor && let Some(plan) = self.caches.native_ctor_plan_builtin.get(&class_name) {
             return plan.clone();
         }
         let eligible = self.is_native_default_constructible(cn_resolved);
@@ -441,23 +435,25 @@ impl Interpreter {
                     })
                 };
             // Does an `@`/`%` attribute carry an `is default(...)` element
-            // default keyed by this class? `apply_container_attribute_defaults`
-            // walks exactly these attributes and looks each default up by the
-            // receiver class name, so this is the necessary-and-sufficient
-            // condition for it to do work. A scalar attribute's default
+            // default? `apply_container_attribute_defaults` walks exactly these
+            // attributes and looks each default up under the class of the MRO
+            // that declared it (an ancestor's included, #22886), so this is
+            // the condition for it to do work. A scalar attribute's default
             // (`has Bool $.x is default(False)`) lives in the same table but is
             // never touched there.
             let registry = self.types.registry();
             let has_container_defaults = class_attrs.iter().any(|a| {
                 matches!(a.sigil, '@' | '%')
-                    && (registry
-                        .class_attribute_defaults
-                        .get(cn_resolved, &a.name)
-                        .is_some()
-                        || registry
-                            .class_attribute_default_exprs
-                            .get(cn_resolved, &a.name)
-                            .is_some())
+                    && mro.iter().any(|cls| {
+                        registry
+                            .class_attribute_defaults
+                            .get(cls.as_str(), &a.name)
+                            .is_some()
+                            || registry
+                                .class_attribute_default_exprs
+                                .get(cls.as_str(), &a.name)
+                                .is_some()
+                    })
             });
             drop(registry);
             (
@@ -502,7 +498,8 @@ impl Interpreter {
             class_attrs
                 .iter()
                 .filter_map(|a| {
-                    self.types.attribute_is_type_in_mro(cn_resolved, &a.name)
+                    self.types
+                        .attribute_is_type_in_mro(cn_resolved, &a.name)
                         .map(|t| (a.name.clone(), t))
                 })
                 .collect::<HashMap<String, String>>(),
@@ -653,7 +650,19 @@ impl Interpreter {
             .any(|tc| self.types.constraint_is_user_subset(tc));
         let new_skips_phases = (has_build || has_tweak)
             && self.types.class_mro(cn_resolved).iter().any(|c| {
-                crate::sym_in!(*c, "Hash" | "Map" | "Array" | "List" | "Set" | "Bag" | "Mix" | "SetHash" | "BagHash" | "MixHash")
+                crate::sym_in!(
+                    *c,
+                    "Hash"
+                        | "Map"
+                        | "Array"
+                        | "List"
+                        | "Set"
+                        | "Bag"
+                        | "Mix"
+                        | "SetHash"
+                        | "BagHash"
+                        | "MixHash"
+                )
             });
         let deferred_seeds = (0..class_attrs.len())
             .map(|_| std::sync::OnceLock::new())
@@ -666,7 +675,8 @@ impl Interpreter {
             .collect();
         let has_build_overrides = registered
             && self
-                .types.registry()
+                .types
+                .registry()
                 .attribute_build_overrides
                 .keys()
                 .any(|(owner, _)| owner == cn_resolved);
@@ -750,7 +760,8 @@ impl Interpreter {
             // (rakudo's BUILDPLAN finds it on every class of the MRO), so it
             // takes over this layer's attributes as well (#21182).
             let has_own_build = self
-                .types.registry()
+                .types
+                .registry()
                 .user_method_overloads(cls, "BUILD")
                 .is_some()
                 || !self
@@ -831,7 +842,10 @@ impl Interpreter {
         // A `Proxy` named argument is FETCHed as it lands in the attribute's
         // Scalar (ADR-0040 §9); the builder reads plain values.
         let fetched;
-        let args = if args.iter().any(crate::runtime::proxy_store::arg_carries_store_proxy) {
+        let args = if args
+            .iter()
+            .any(crate::runtime::proxy_store::arg_carries_store_proxy)
+        {
             match self.fetch_bound_ctor_proxy_args(args, &plan) {
                 Ok(v) => {
                     fetched = v;
@@ -923,8 +937,6 @@ impl Interpreter {
                 .resolve_method_with_owner_invocant(cn, "new", args, &Value::package(class_name))?
                 .is_none())
     }
-
-
 
     /// Coerce a provided constructor value to an `is Type` container attribute
     /// (`has @.a is Buf` / `has %.h is BagHash` / `has @.x is Array[Int]`). A
@@ -1023,11 +1035,13 @@ impl Interpreter {
                 },
             );
             Ok(arr)
-        } else if let Some(base) = if crate::runtime::methods_quanthash_ctor::is_quanthash_ctor_type(type_name) {
-            Some(type_name)
-        } else {
-            self.quanthash_base_kind(type_name)
-        } {
+        } else if let Some(base) =
+            if crate::runtime::methods_quanthash_ctor::is_quanthash_ctor_type(type_name) {
+                Some(type_name)
+            } else {
+                self.quanthash_base_kind(type_name)
+            }
+        {
             // An `is BagHash` attribute is a coercion boundary, not a call to
             // `BagHash.new`: the latter treats a supplied Hash's pairs as
             // elements, while the attribute trait treats its values as bag
@@ -1072,7 +1086,8 @@ impl Interpreter {
             let items = match value.view() {
                 ValueView::Array(items, _) => items.clone(),
                 _ => {
-                    let coerced = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, '@');
+                    let coerced =
+                        crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, '@');
                     match coerced.view() {
                         ValueView::Array(items, _) => items.clone(),
                         _ => crate::gc::Gc::new(crate::value::ArrayData::new(vec![coerced])),
@@ -1153,8 +1168,8 @@ pub(crate) fn is_native_coercion_ctor_constraint(tc: &str) -> bool {
 /// caller can distinguish a native scalar constraint from a class one.
 pub(crate) fn native_scalar_default(tc: &str) -> Option<Value> {
     match tc {
-        "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8" | "uint16"
-        | "uint32" | "uint64" | "byte" | "atomicint" => Some(Value::int(0)),
+        "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8" | "uint16" | "uint32"
+        | "uint64" | "byte" | "atomicint" => Some(Value::int(0)),
         "num" | "num32" | "num64" => Some(Value::num(0.0)),
         "str" => Some(Value::str(String::new())),
         _ => None,
