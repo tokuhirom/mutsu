@@ -225,7 +225,10 @@ mod tests {
         let shape = a.capture_shape().unwrap();
         assert!(!shape.matches(&capture(&[("x", Value::int(1))], &other)));
         assert!(!shape.matches(&capture(&[("y", Value::int(1))], &layer)));
-        assert!(!shape.matches(&capture(&[("x", Value::int(1)), ("y", Value::int(1))], &layer)));
+        assert!(!shape.matches(&capture(
+            &[("x", Value::int(1)), ("y", Value::int(1))],
+            &layer
+        )));
     }
 
     #[test]
