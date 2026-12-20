@@ -81,11 +81,7 @@ impl Interpreter {
 /// one-parameter WhateverCode whose whole body is `param - k` for an `Int`
 /// literal `k`, or `^(param - k)` (`upto`).
 // Cost: O(1).
-fn whatever_minus_const(
-    code: &CompiledCode,
-    idx: u32,
-    cc_idx: Option<u32>,
-) -> Option<(i64, bool)> {
+fn whatever_minus_const(code: &CompiledCode, idx: u32, cc_idx: Option<u32>) -> Option<(i64, bool)> {
     let Some(crate::ast::Stmt::SubDecl { params, .. }) = code.stmt_pool.get(idx as usize) else {
         return None;
     };
