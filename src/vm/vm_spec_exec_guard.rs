@@ -101,15 +101,17 @@ impl Interpreter {
     }
 
     /// The plan of the plain-method lane for a call of `method` on an
-    /// instance of `class` with `args`, under the gates the lane's early
-    /// form asks (`try_plain_method_early_lane`); `None` when the lane holds
-    /// no plan for these argument keys.
+    /// instance of `class` (its type object with `type_object`) with `args`,
+    /// under the gates the lane's early form asks
+    /// (`try_plain_method_early_lane`); `None` when the lane holds no plan
+    /// for these argument keys.
     // Cost: O(a) to key the arguments, a = arguments.
     pub(super) fn spec_call_plan_by_keys(
         &mut self,
         class: Symbol,
         method: Symbol,
         args: &[Value],
+        type_object: bool,
     ) -> Option<std::sync::Arc<super::vm_method_call_plan::MethodCallPlan>> {
         if self.caches.plain_method_lane.is_empty()
             || !self.method_site_ic_gates_clear()
@@ -129,6 +131,9 @@ impl Interpreter {
         let mut keys = std::mem::take(&mut self.caches.plain_method_lane_scratch);
         keys.clear();
         let plan = if self.plain_lane_arg_keys_into(args, &mut keys) {
+            if type_object {
+                keys.push(super::vm_method_call_plan::type_object_marker());
+            }
             let key = (class, method, keys);
             let plan = if self.caches.plain_method_lane.contains(&key) {
                 self.method_call_plan_lookup(&key).flatten()

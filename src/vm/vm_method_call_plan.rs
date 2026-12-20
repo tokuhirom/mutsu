@@ -361,9 +361,11 @@ impl Interpreter {
         // smiley or `is rw` candidate; `multi_dispatch_type_cacheable`), which
         // is also the condition under which the dispatch tail memoizes its
         // resolution (ADR-15737 D1b).
-        // A container or Proxy argument's lane key does not change with what
-        // it holds (a FETCH may answer a different type on every call), so
-        // the winner would not be a function of the key.
+        // A Proxy argument's lane key does not change with what it holds (a
+        // FETCH may answer a different type on every call), so the winner
+        // would not be a function of the key. A plain shared cell keys by its
+        // contents (`multi_arg_type_keys_impl`) behind its position marker,
+        // and every replay re-keys it, so its winner is.
         // A multi whose winner also depends on `where` clauses is planned
         // under the guard of the outcomes that chose it
         // (`vm_method_call_plan_where`).
@@ -371,7 +373,7 @@ impl Interpreter {
         let multi_unplannable = def.is_multi
             && (args
                 .iter()
-                .any(|a| a.is_container_ref() || super::vm_call_helpers::bound_proxy(a).is_some())
+                .any(|a| super::vm_call_helpers::bound_proxy(a).is_some())
                 || match target.view() {
                     ValueView::Instance { class_name, .. } => {
                         !self.multi_dispatch_type_cacheable(
@@ -385,6 +387,15 @@ impl Interpreter {
                             where_guard.is_none()
                         }
                     }
+                    // A type object resolves its multi as an instance of the
+                    // class does; its plans key apart (`type_object_marker`).
+                    // A `where` family is left to the full path.
+                    ValueView::Package(class_name) => !self.multi_dispatch_type_cacheable(
+                        class_name,
+                        method_sym,
+                        class_name.as_str(),
+                        method,
+                    ),
                     _ => true,
                 });
         if method == "new"
