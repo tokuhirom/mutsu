@@ -333,3 +333,44 @@ two runs each):
 | Find-clusters (`srand(7)` prepended) | 54.0 s | 38.0 s (−30%) |
 
 S1 and S2 alone gave −17% and −10% on the same two scripts.
+
+## Amendment 2 (2026-12-20): `.elems` on a `CArray`
+
+- **Status**: Proposed (2026-12-20)
+- **Why**: after S1-S3, Find-clusters (`srand(7)`) still takes 15.4 s against rakudo's 9.0 s
+  and rakupp's 7.0 s. Its hot routine is `euclidean-distance` of
+  Math::DistanceFunctions::Native. With two `CArray[num64]` arguments, one call costs ~158k
+  instructions in mutsu (17.6 µs) against 1.6 µs in rakudo. Three of those calls are
+  `$v.elems` on a `CArray` (`$v1.elems == $v2.elems`, then the length argument), and each is
+  ~23k: a full method frame for the pinned `method elems(::?CLASS:D:) { nqp::elems(self) }`
+  of `CArray`, whose body then walks `nqp::elems`'s queue, iteration-buffer and backing-array
+  probes before it reaches the C array. Those three calls are ~69k of the ~158k.
+
+### D7. `.elems` on a `CArray` instance
+
+A method call `.elems` with no arguments answers `nqp::elems(self)` directly when **all** of
+these hold:
+
+1. The receiver is a concrete instance (an object of `CArray`, `CArray[T]` or a typed
+   parameterization; a type object goes the general way, which raises upstream's error).
+2. The first class in the receiver's MRO that declares `elems` is the pinned `Types.rakumod`
+   `CArray` class, and every one of its `elems` candidates comes from the pinned file (the D6
+   check, applied to `elems`). A user subclass with its own `elems`, an `.^add_method('elems',
+   ...)` and an `augment` take the general path.
+
+The intrinsic runs the same Rust function as `nqp::elems` on CArray storage, with the same
+operand, so its answer is the method's.
+
+### Guards, pins and parity
+
+As D5 and D6: D2's `Types.rakumod` pin, checked at each call (the class check is remembered for
+the registry write generation, like D5's role check), off with `MUTSU_NATIVECALL_INTRINSICS=0`,
+the vendored file verbatim. A `t/nativecall/` test compares with raku and with the switch off:
+`.elems` of an empty, a filled and a grown `CArray[num64]`, a `CArray[Str]`, a `CArray[int32]`,
+a subclass with its own `elems`, and `.elems` on the type object (an error).
+
+### Expected gain
+
+Per call ~23k to ~1k. `euclidean-distance` on two `CArray[num64]`: ~158k to ~95k with the other
+fixes of the same branch (the `~~` type lane memo, the native entry resolved once), which need no
+amendment. About 60 lines of Rust.
