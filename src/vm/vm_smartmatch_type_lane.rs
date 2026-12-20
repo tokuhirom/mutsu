@@ -127,26 +127,12 @@ impl Interpreter {
                 }
             }
         }
-        // The conditions `exec_get_bare_word_op` serves its memo under.
-        let generation = self.types.registry_write_generation();
-        let (value, context) =
-            code.bareword_sites
-                .cached(code.constants.len(), name_idx as usize, generation)?;
-        if context.is_some_and(|context| context != self.running_package_context()) {
-            return None;
-        }
-        // Only a type object: a memoized constant term (a `Regex`, say)
-        // takes the general op, whose match may bind `$/`.
-        let env_ok = match value.view() {
-            // A block's lexical type the site saw while the block ran is no
-            // answer once the block has exited (#18217).
-            ValueView::Package(sym) => {
-                self.env_leaves_type_name_as(name, sym)
-                    && self.lexical_memo_still_in_scope(code, name, sym)
-            }
-            _ => false,
-        };
-        (env_ok && self.bare_name_visible_here(name)).then_some(value)
+        // What `exec_get_bare_word_op` serves from its memo, under its own
+        // conditions (a block's lexical type is no answer once the block has
+        // exited, #18217). Only a type object: a memoized constant term (a
+        // `Regex`, say) takes the general op, whose match may bind `$/`.
+        let value = self.bare_word_memo_answer(code, name_idx)?;
+        matches!(value.view(), ValueView::Package(_)).then_some(value)
     }
 
     /// Run the `SmartMatchExpr` at `*ip` through the type lane (see the module
