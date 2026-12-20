@@ -79,6 +79,11 @@ impl Interpreter {
         right: &Value,
     ) -> Option<bool> {
         left.as_array()?;
+        // An `IterationBuffer` reads as a list here but is an instance of
+        // its registered class.
+        if left.is_iteration_buffer_view() {
+            return None;
+        }
         if !self.types.class_type_checks.is_empty() {
             return None;
         }

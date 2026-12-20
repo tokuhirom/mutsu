@@ -4,7 +4,7 @@ use NativeCall;
 # A built-in Array or List matched against a class the program or a module
 # registered: False, unless something in the protocol answers first.
 
-plan 18;
+plan 19;
 
 class Plain { }
 class Picky { method ACCEPTS($x) { True } }
@@ -47,3 +47,8 @@ ok (@typed ~~ Array[Int]), 'a typed Array still matches its parameterized type';
 
 my $got = (^4).map({ @a ~~ CArray[num64] || @a ~~ Plain }).List;
 is-deeply $got, (False, False, False, False), 'inside a loop body';
+
+use nqp;
+my $buf := IterationBuffer.new;
+$buf.push(1);
+ok $buf ~~ IterationBuffer, 'an IterationBuffer is an instance of its class';
