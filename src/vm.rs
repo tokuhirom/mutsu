@@ -775,6 +775,7 @@ mod vm_spec_exec_agg;
 mod vm_spec_exec_call;
 mod vm_spec_exec_guard;
 mod vm_spec_exec_index;
+mod vm_spec_exec_named;
 mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
 #[cfg(feature = "jit")]

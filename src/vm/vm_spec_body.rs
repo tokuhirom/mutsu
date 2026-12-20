@@ -202,10 +202,18 @@ impl SpecBody {
                     SOp::Const(*idx)
                 }
                 OpCode::LoadNil => SOp::Nil,
+                OpCode::LoadTrue => SOp::Bool(true),
+                OpCode::LoadFalse => SOp::Bool(false),
                 OpCode::GetLocal(idx) if declared.contains(idx) => {
                     SOp::LocalGet(local_index(&declared, *idx)?)
                 }
                 OpCode::GetLocal(idx) => match plan.locals.get(*idx as usize)? {
+                    LocalInit::Param(p) if def.param_defs.get(*p as usize)?.named => {
+                        if !super::vm_spec_exec_named::spec_named_param_ok(def, *p as usize) {
+                            return None;
+                        }
+                        SOp::Named(u16::try_from(*p).ok()?)
+                    }
                     LocalInit::Param(p) => {
                         SOp::Param(u16::try_from((*p as usize).checked_sub(inv_offset)?).ok()?)
                     }
@@ -288,10 +296,11 @@ impl SpecBody {
                     target_slot,
                     modifier_idx,
                     quoted: false,
-                    named_spec_idx: None,
                     ..
                 } if (*arity > 0 || modifier_idx.is_some())
-                    && target_slot.is_none_or(|t| body.local_attr_key(t as usize).is_none()) =>
+                    && target_slot.is_none_or(|t| body.local_attr_key(t as usize).is_none())
+                    // `Type.new(...)` is the construction lane's (`SOp::New`).
+                    && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>
                 {
                     call_op(body, i, *name_idx, *modifier_idx, *arity)?
                 }
@@ -301,7 +310,9 @@ impl SpecBody {
                     modifier_idx,
                     quoted: false,
                     ..
-                } if *arity > 0 || modifier_idx.is_some() => {
+                } if (*arity > 0 || modifier_idx.is_some())
+                    && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>
+                {
                     call_op(body, i, *name_idx, *modifier_idx, *arity)?
                 }
                 OpCode::ContainerizePair => SOp::PosArg,

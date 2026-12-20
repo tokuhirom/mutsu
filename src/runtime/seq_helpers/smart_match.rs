@@ -430,6 +430,11 @@ impl Interpreter {
         // (`roast/S12-enums/misc.t`'s `throws-like ..., type =>
         // Direction` under `MUTSU_REAL_TEST=1`).
         if self.types.registry().enum_types.contains_key(base_type) {
+            // A mixin answers as the value it wraps (`(b but R) ~~ E`).
+            let left = match left.view() {
+                ValueView::Mixin(inner, _) => inner,
+                _ => left,
+            };
             let enum_match = matches!(
                 left.view(),
                 ValueView::Enum { enum_type, .. } if enum_type.as_str() == base_type

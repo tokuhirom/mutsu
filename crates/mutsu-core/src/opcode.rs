@@ -10846,6 +10846,45 @@ impl CompiledCode {
     /// attribute, a dynamic or a special variable). See
     /// [`Self::may_capture_outer_vars`].
     // Cost: O(n), n = ops.
+    /// Whether this chunk builds a closure (a nested sub, pointy block or
+    /// block closure), reaches a routine by name (a call, `&name`, a bare
+    /// word, a lexical-import site) other than the dispatch keywords that
+    /// work on the running dispatch frame, or has a constant naming `name`
+    /// (bare or as `&name`): any of these could reach a routine through a
+    /// name its declaring scope answers rather than the running frame.
+    // Cost: O(ops + constants).
+    pub fn makes_closure_or_names(&self, name: &str) -> bool {
+        const DISPATCH_KEYWORDS: [&str; 6] = [
+            "callsame", "nextsame", "callwith", "nextwith", "samewith", "lastcall",
+        ];
+        let by_name = |idx: u32| {
+            !matches!(self.constants.get(idx as usize).map(Value::view),
+                Some(ValueView::Str(s)) if DISPATCH_KEYWORDS.contains(&s.as_str()))
+        };
+        self.ops.iter().any(|op| match op {
+            OpCode::MakeAnonSub(..)
+            | OpCode::MakeAnonSubParams(..)
+            | OpCode::MakeLambda(..)
+            | OpCode::MakeBlockClosure(..)
+            | OpCode::LexImportCall { .. }
+            | OpCode::LexImportInfix { .. }
+            | OpCode::LexImportMeta { .. }
+            | OpCode::LexImportBuiltinOp { .. }
+            | OpCode::CallFuncNamed { .. }
+            | OpCode::InfixFunc { .. }
+            | OpCode::GetCodeVar(_)
+            | OpCode::GetBareWord(_)
+            | OpCode::GetBareWordOverScalar(_) => true,
+            OpCode::CallFunc { name_idx, .. } | OpCode::CallOnCodeVar { name_idx, .. } => {
+                by_name(*name_idx)
+            }
+            _ => false,
+        }) || self.constants.iter().any(|c| {
+            matches!(c.view(), ValueView::Str(s)
+                if s.as_str() == name || s.as_str().strip_prefix('&') == Some(name))
+        })
+    }
+
     pub fn reads_outer_vars(&self) -> bool {
         let locals_set: std::collections::HashSet<&str> =
             self.locals.iter().map(|s| s.as_str()).collect();
@@ -17208,6 +17247,9 @@ pub struct CompiledFunction {
     pub light_signature_cache: std::sync::OnceLock<bool>,
     /// Memoized [`CompiledCode::reads_outer_vars`] of [`Self::code`].
     pub outer_var_reads_cache: std::sync::OnceLock<bool>,
+    /// Memoized [`CompiledCode::makes_closure_or_names`] of [`Self::code`]
+    /// for this routine's own name.
+    pub names_self_or_closes_cache: std::sync::OnceLock<bool>,
 }
 
 impl CompiledFunction {
@@ -17904,6 +17946,7 @@ mod compiled_fns_identity {
             package_routine_scoped_cache: std::sync::OnceLock::new(),
             light_signature_cache: std::sync::OnceLock::new(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
+            names_self_or_closes_cache: std::sync::OnceLock::new(),
         }
     }
 

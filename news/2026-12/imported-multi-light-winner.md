@@ -1,9 +1,15 @@
-# An imported multi family's winner takes the light call path
+# Imported multi subs bind their winner on the light path
 
-The winner of a multi family imported from a module (`use Mod; f(...)` where
-`Mod` exports a `proto` and `multi`s) always bound its arguments with the
-general binder; only an operator family's winner took the light bind. A
-settled loaded module's routine now takes it too (#22860).
+A call to a multi sub imported from a `unit module` (`use Mod; f(...)`) goes through the
+module's dispatcher value. Its winner always ran through the general closure call and the
+general binder, while the same call made inside the module took the light bind. The winner
+now takes the light bind too, when it is declared at a unit's top level and its body builds
+no closure and reaches no routine by name (bar `callsame` and kin), so nothing the general
+call's captured env would answer is read. Its unit must be the current one or a settled
+loaded module. Winners that call a routine, read a module lexical, close over a method's
+`self`, or are wrapped keep the general call.
 
-For Math::NIntegrate's `numerical($n, Num)` called from the importing script,
-a call went from about 46,500 to 27,800 instructions.
+Anton's 1D-integrals benchmark calls `numerical(1 / $point, ...)` from
+Math::NIntegrate::Utilities on every integrand evaluation. That call drops from 44.8k to
+26.2k instructions (3.8 µs wall, from 4.9 µs), against 22.9k for the same call made inside
+the module (#22860).

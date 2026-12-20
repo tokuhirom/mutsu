@@ -349,25 +349,25 @@ impl Interpreter {
             return None;
         };
         let cf = data.compiled_routine.clone()?;
-        // Only a body that reads no variable of its declaring scope by name,
-        // which the general call's captured env would answer and the light
-        // bind's caller env might not.
-        if *cf
-            .outer_var_reads_cache
-            .get_or_init(|| cf.code.reads_outer_vars())
+        // Only an operator family: its body reaches the family through the
+        // operator's lexical import chain, never by a name the candidate's
+        // own env binds (an escaped `&b` calling `b(...)`), and only a body
+        // that reads no variable of its declaring scope by name, which the
+        // general call's captured env would answer and the light bind's
+        // caller env might not.
+        // A plain family (#22860) qualifies too when its body can reach the
+        // family by no name at all: it builds no closure and reaches no
+        // routine by name (bar the dispatch keywords), so the `&<family>` the general
+        // call binds into the candidate's env is never read. Its unit must
+        // be one the light paths already run (this unit or a settled loaded
+        // module), as for a by-name call.
+        if !data.name.as_str().contains(":<") && !self.captured_plain_winner_light_ok(&data, &cf)
         {
             return None;
         }
-        // An operator family's body reaches the family through the operator's
-        // lexical import chain, never by a name the candidate's own env binds
-        // (an escaped `&b` calling `b(...)`). Any other family runs light only
-        // as a settled loaded module's own routine (#22860): the light entry
-        // enters the module's unit, where the family's name reaches the same
-        // candidates a call from the module itself reaches.
-        if !data.name.as_str().contains(":<")
-            && !self
-                .module
-                .unit_is_settled_loaded_module(self.io.unit_of_source_sym(cf.source_file_sym()))
+        if *cf
+            .outer_var_reads_cache
+            .get_or_init(|| cf.code.reads_outer_vars())
         {
             return None;
         }
@@ -393,6 +393,34 @@ impl Interpreter {
         Some(self.call_compiled_function_positional_light_verified(
             &cf, args, fns, (name, name_sym), None,
             &crate::runtime::call_site::CallSite::none()))
+    }
+
+    /// Whether a non-operator family's winner `data` (compiled body `cf`)
+    /// may take the light bind: it is declared at a unit's top level, its
+    /// body builds no closure and reaches no routine by name, and its unit is
+    /// this one or a settled loaded module.
+    // Cost: O(1) after the body scan is memoized on `cf`.
+    fn captured_plain_winner_light_ok(
+        &self,
+        data: &crate::value::SubData,
+        cf: &crate::opcode::CompiledFunction,
+    ) -> bool {
+        let name = data.name;
+        // A candidate declared inside a routine closes over that routine's
+        // frame (`self` of a method, its lexicals), and a CORE routine over
+        // the setting's lexical helpers: only the general call's captured
+        // env answers those.
+        if name.with_str(str::is_empty)
+            || cf.package_is_routine_scoped()
+            || data.env.get(crate::meta_ns::CORE_ROUTINE_KEY).is_some()
+            || *cf
+                .names_self_or_closes_cache
+                .get_or_init(|| name.with_str(|n| cf.code.makes_closure_or_names(n)))
+        {
+            return false;
+        }
+        let unit = self.io.unit_of_source_sym(cf.source_file_sym());
+        unit == self.current_unit || self.module.unit_is_settled_loaded_module(unit)
     }
 
     /// Whether the innermost samewith context re-dispatches through a multi
