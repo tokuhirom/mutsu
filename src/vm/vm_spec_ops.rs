@@ -9,7 +9,7 @@ use crate::symbol::Symbol;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
 /// The longest body S2 compiles.
-pub(super) const MAX_SPEC_OPS: usize = 256;
+pub(super) const MAX_SPEC_OPS: usize = 1024;
 /// The deepest value stack a compiled body may need.
 pub(super) const MAX_SPEC_STACK: usize = 16;
 /// The most `my` scalars a body may declare.
@@ -212,8 +212,10 @@ pub(super) enum SOp {
     /// value, a plain object; anything else leaves the op to the frame.
     VarTarget,
     /// `%h{$k}:p` (`:k`, `:v`, `:kv`) on a Hash (`__mutsu_subscript_adverb`,
-    /// five arguments, a constant read-only adverb): the builtin's own read.
-    SubscriptAdverb,
+    /// five arguments, a constant read-only adverb; `true`: a sixth, the
+    /// lexical-import chain marker of a scope with `use`s): the builtin's own
+    /// read.
+    SubscriptAdverb(bool),
     /// `MarkAccessorRefContext` with the generated accessor call after it
     /// (`$o.children.push: ...`): the accessor's value, which must be the
     /// attribute's Hash or Array itself (no container promotion applies).

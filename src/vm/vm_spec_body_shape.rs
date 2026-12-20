@@ -70,7 +70,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::Dup => (1, 2),
         SOp::AccessorElemStore(_) => (5, 1),
         SOp::VarTarget => (1, 1),
-        SOp::SubscriptAdverb => (5, 1),
+        SOp::SubscriptAdverb(lexchain) => (5 + usize::from(lexchain), 1),
         SOp::AggAccessor(..) => (1, 1),
         SOp::IndexArgKey => (2, 1),
         SOp::ForStart { .. } => (1, 0),
@@ -215,7 +215,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::MatchValue(_)
         | SOp::Index
         | SOp::IndexKey
-        | SOp::SubscriptAdverb
+        | SOp::SubscriptAdverb(_)
         | SOp::IndexArgKey
         | SOp::VarTarget
         | SOp::ExistsKey(_)
@@ -274,7 +274,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::MatchValue(_)
             | SOp::Index
             | SOp::IndexKey
-            | SOp::SubscriptAdverb
+            | SOp::SubscriptAdverb(_)
             | SOp::AggAccessor(..)
             | SOp::IndexArgKey
             | SOp::VarTarget
@@ -321,13 +321,13 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
         }
         OpCode::CallFunc {
             name_idx,
-            arity: 5,
+            arity: arity @ (5 | 6),
             arg_sources_idx: None,
             ..
         } if body.const_sym(*name_idx).as_str() == "__mutsu_subscript_adverb"
-            && subscript_adverb_read_only(body, at) =>
+            && super::vm_spec_body_typed::subscript_adverb_read_only(body, at, *arity == 6) =>
         {
-            SOp::SubscriptAdverb
+            SOp::SubscriptAdverb(*arity == 6)
         }
         OpCode::IndexArgRef(m)
             if !m.is_positional
@@ -533,28 +533,4 @@ pub(super) fn folds_into_make(
             .is_some_and(|s| matches!(s, SOp::Make { .. })),
         _ => false,
     }
-}
-
-/// Whether the five operands before the `__mutsu_subscript_adverb` call at
-/// `at` end in a constant read-only adverb (`p`, `k`, `v`, `kv`), no
-/// second adverb (`Nil`) and the associative marker, each pushed by its own
-/// constant op and `ContainerizePair`.
-// Cost: O(1).
-fn subscript_adverb_read_only(body: &CompiledCode, at: usize) -> bool {
-    let Some(from) = at.checked_sub(6) else {
-        return false;
-    };
-    let const_str = |op: &OpCode| match op {
-        OpCode::LoadConst(c) => body
-            .constants
-            .get(*c as usize)
-            .and_then(|v| v.is_str_value().then(|| v.to_string_value())),
-        _ => None,
-    };
-    matches!(
-        body.ops.get(from..at),
-        Some([mode, OpCode::ContainerizePair, OpCode::LoadNil, OpCode::ContainerizePair, marker, OpCode::ContainerizePair])
-            if const_str(mode).is_some_and(|m| matches!(m.as_str(), "p" | "k" | "v" | "kv"))
-                && const_str(marker).as_deref() == Some(crate::ast::SUBSCRIPT_ASSOCIATIVE_MARKER)
-    )
 }
