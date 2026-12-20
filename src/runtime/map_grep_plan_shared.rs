@@ -138,11 +138,17 @@ impl Interpreter {
         plan: &InlineLoopPlan,
     ) {
         let fresh = self.build_inline_loop_plan(data, kind, 0, lexically_in_routine);
+        // Compared as a set: a plan lists its captures in the env's
+        // iteration order, which two captures of one shape need not share
+        // (#22931), and each capture is installed and restored on its own.
         let keys = |p: &InlineLoopPlan| -> Vec<(Symbol, bool, bool)> {
-            p.captures
+            let mut keys: Vec<(Symbol, bool, bool)> = p
+                .captures
                 .iter()
                 .map(|c| (c.name, c.overwrites, c.is_temporary))
-                .collect()
+                .collect();
+            keys.sort_unstable_by_key(|(name, _, _)| name.id());
+            keys
         };
         debug_assert!(
             keys(&fresh) == keys(plan)
