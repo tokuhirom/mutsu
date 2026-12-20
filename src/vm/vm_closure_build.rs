@@ -262,13 +262,7 @@ impl Interpreter {
         code: &CompiledCode,
         compiled_code: &Option<std::sync::Arc<CompiledCode>>,
         capture_match_var: bool,
-    ) -> (
-        Vec<Symbol>,
-        Vec<Symbol>,
-        Vec<Symbol>,
-        Vec<Option<Value>>,
-        crate::env::Env,
-    ) {
+    ) -> CapturedParts {
         // A block closes over its creator's topic binding. Share its container
         // so later assignments are visible in either direction. Blocks with
         // their own `$_` parameter (including WhateverCode) own that binding.
@@ -278,19 +272,19 @@ impl Interpreter {
             self.topic_container_cell();
         }
         if capture_match_var {
-            self.capture_block_match_var(code, &compiled_code);
+            self.capture_block_match_var(code, compiled_code);
         }
-        self.box_captured_lexicals(code, &compiled_code);
+        self.box_captured_lexicals(code, compiled_code);
         if compiled_code
             .as_ref()
             .is_some_and(|cc| cc.is_supply_block_body)
         {
-            self.box_supply_container_captures(code, &compiled_code);
+            self.box_supply_container_captures(code, compiled_code);
         }
-        let owned_captures = self.compute_owned_captures(&compiled_code);
+        let owned_captures = self.compute_owned_captures(compiled_code);
         let (authoritative_captures, own_cell_captures) =
-            self.compute_authoritative_captures(code, &compiled_code);
-        let mut upvalues = self.capture_upvalues(code, &compiled_code);
+            self.compute_authoritative_captures(code, compiled_code);
+        let mut upvalues = self.capture_upvalues(code, compiled_code);
         let lexsub_bindings = match &compiled_code {
             Some(cc) if !cc.lexsub_refs.is_empty() => {
                 self.bind_lexsub_upvalues(code, cc, &mut upvalues)
@@ -298,7 +292,7 @@ impl Interpreter {
             _ => Vec::new(),
         };
         // Upvalue snapshot (single-store Slice E); see `capture_closure_env`.
-        let mut env = self.capture_closure_env(code, &compiled_code);
+        let mut env = self.capture_closure_env(code, compiled_code);
         for (sym, val) in lexsub_bindings {
             env.insert_sym(sym, val);
         }
