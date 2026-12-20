@@ -135,7 +135,9 @@ pub struct MapGrepPlanSlot {
 /// The shared plans of one capture-free closure body: one per
 /// [`shared_plan_index`].
 #[derive(Default)]
-pub struct SharedInlinePlans(std::sync::OnceLock<Box<[std::sync::OnceLock<Arc<InlineLoopPlan>>; 16]>>);
+pub struct SharedInlinePlans(
+    std::sync::OnceLock<Box<[std::sync::OnceLock<Arc<InlineLoopPlan>>; 16]>>,
+);
 
 impl Clone for SharedInlinePlans {
     // A copied chunk starts without plans: they name the original's address.

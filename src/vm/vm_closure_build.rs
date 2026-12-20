@@ -60,6 +60,16 @@ pub(super) struct ClosureSpec<'a> {
     pub(super) freeze_readonly_captures: bool,
 }
 
+/// What [`Interpreter::capture_closure_parts`] takes from the creating scope:
+/// owned, authoritative and own-cell captures, upvalues and the env.
+type CapturedParts = (
+    Vec<Symbol>,
+    Vec<Symbol>,
+    Vec<Symbol>,
+    Vec<Option<Value>>,
+    crate::env::Env,
+);
+
 impl Interpreter {
     /// Build the closure value for pool slot `idx` of `code`, compiled as
     /// `cc_idx`. Does not push it.
@@ -97,7 +107,13 @@ impl Interpreter {
             .is_some_and(|cc| cc.capture_free_closure());
         let (owned_captures, authoritative_captures, own_cell_captures, mut upvalues, mut env) =
             if capture_free {
-                (Vec::new(), Vec::new(), Vec::new(), Vec::new(), crate::env::Env::new())
+                (
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    crate::env::Env::new(),
+                )
             } else {
                 self.capture_closure_parts(code, &compiled_code, spec.capture_match_var)
             };
@@ -241,13 +257,18 @@ impl Interpreter {
     /// The creator-dependent parts of a closure: its owned and authoritative
     /// captures, its upvalues and its captured env.
     // Cost: O(c + t), c = captured names, t = the creating frame's narrow tiers.
-    #[allow(clippy::type_complexity)]
     fn capture_closure_parts(
         &mut self,
         code: &CompiledCode,
         compiled_code: &Option<std::sync::Arc<CompiledCode>>,
         capture_match_var: bool,
-    ) -> (Vec<Symbol>, Vec<Symbol>, Vec<Symbol>, Vec<Option<Value>>, crate::env::Env) {
+    ) -> (
+        Vec<Symbol>,
+        Vec<Symbol>,
+        Vec<Symbol>,
+        Vec<Option<Value>>,
+        crate::env::Env,
+    ) {
         // A block closes over its creator's topic binding. Share its container
         // so later assignments are visible in either direction. Blocks with
         // their own `$_` parameter (including WhateverCode) own that binding.
@@ -292,7 +313,13 @@ impl Interpreter {
                 env.insert(Self::CAPTURED_ROUTINE_KEY.to_string(), routine);
             }
         }
-        (owned_captures, authoritative_captures, own_cell_captures, upvalues, env)
+        (
+            owned_captures,
+            authoritative_captures,
+            own_cell_captures,
+            upvalues,
+            env,
+        )
     }
 
     /// A bare block is not a routine boundary: its `$/` and `$!` belong to
