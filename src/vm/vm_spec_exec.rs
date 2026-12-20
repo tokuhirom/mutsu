@@ -63,6 +63,8 @@ impl Interpreter {
         let mut locals: [Value; MAX_SPEC_LOCALS] = std::array::from_fn(|i| {
             if spec.array_locals & (1 << i) != 0 {
                 Value::real_array(Vec::new())
+            } else if spec.hash_locals & (1 << i) != 0 {
+                Value::hash(crate::value::HashData::default())
             } else if i < usize::from(spec.locals) {
                 Value::package(crate::symbol::wk::any())
             } else {
@@ -129,7 +131,10 @@ impl Interpreter {
                 }
                 None => {
                     if super::vm_spec_tier::spec_tier_why() {
-                        eprintln!("[mutsu spec-tier] stopped at op {pc}: {op:?}");
+                        eprintln!(
+                            "[mutsu spec-tier] stopped at op {pc} of {}{:?}: {op:?}",
+                            run.plan.owner, run.plan.def.params
+                        );
                     }
                     break;
                 }
@@ -532,6 +537,19 @@ impl Interpreter {
             }
             SOp::ArrayDecl(k) => {
                 let v = self.spec_array_decl(run, k, stack.peek(0)?)?;
+                stack.pop()?;
+                *locals.get_mut(usize::from(k))? = v;
+            }
+            SOp::NamedPair => Self::spec_named_pair(stack)?,
+            SOp::FromEnd { k, upto, at } => self.spec_from_end(run.body, stack, (k, upto, at))?,
+            SOp::NoOpImport { chain, name } => {
+                if !self.spec_no_op_import(run.body, (chain, name)) {
+                    return None;
+                }
+            }
+            SOp::PairOf { chain, name } => self.spec_pair_of(run.body, stack, (chain, name))?,
+            SOp::HashDecl(k) => {
+                let v = self.spec_hash_decl(run, k, stack.peek(0)?)?;
                 stack.pop()?;
                 *locals.get_mut(usize::from(k))? = v;
             }

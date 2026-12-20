@@ -76,7 +76,10 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::ForStart { .. } => (1, 0),
         SOp::ForNext { .. } => (0, 0),
         SOp::JumpIfTrue(_) => (1, 1),
-        SOp::Jump(_) => (0, 0),
+        SOp::Jump(_) | SOp::NoOpImport { .. } => (0, 0),
+        SOp::NamedPair | SOp::PairOf { .. } => (2, 1),
+        SOp::FromEnd { .. } => (1, 1),
+        SOp::HashDecl(_) => (1, 0),
     }
 }
 
@@ -144,6 +147,7 @@ pub(crate) enum SpecReturn {
 // Cost: O(a), a = arguments.
 pub(super) fn spec_ctor_site(body: &CompiledCode, at: usize) -> bool {
     super::vm_method_kernel_ctor::ctor_call(body, at).is_some()
+        || mixed_ctor_site(body, at)
         || matches!(
             body.ops.get(at),
             Some(OpCode::CallMethodMut {
@@ -156,6 +160,32 @@ pub(super) fn spec_ctor_site(body: &CompiledCode, at: usize) -> bool {
                 ..
             }) if body.const_sym(*name_idx) == crate::symbol::wk::new_method()
         )
+}
+
+/// `Class.new(...)` whose arguments are all named, some out of band (the
+/// site's named-argument spec) and the rest Pairs on the stack
+/// (`key => @a[*-1]`, `MakeNamedArg`): `SOp::New` checks the rest at run
+/// time.
+// Cost: O(a), a = arguments.
+fn mixed_ctor_site(body: &CompiledCode, at: usize) -> bool {
+    let Some(&OpCode::CallMethodMut {
+        name_idx,
+        arity,
+        target_slot: None,
+        modifier_idx: None,
+        quoted: false,
+        named_spec_idx: Some(spec_idx),
+        ..
+    }) = body.ops.get(at)
+    else {
+        return false;
+    };
+    body.const_sym(name_idx) == crate::symbol::wk::new_method()
+        && arity as usize <= super::vm_method_kernel_ctor::MAX_CTOR_ARGS
+        && body
+            .named_arg_specs
+            .get(spec_idx as usize)
+            .is_some_and(|spec| spec.entries.iter().all(|e| e.pos < arity))
 }
 
 pub(super) fn call_op(
@@ -227,6 +257,11 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::ArrayDecl(_)
         | SOp::Unscalar
         | SOp::MatchNums { .. }
+        | SOp::NamedPair
+        | SOp::FromEnd { .. }
+        | SOp::NoOpImport { .. }
+        | SOp::PairOf { .. }
+        | SOp::HashDecl(_)
         | SOp::Deopt => true,
         SOp::Call { .. }
         | SOp::CallValue { .. }
@@ -290,6 +325,11 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::AttrClear(_)
             | SOp::ArrayDecl(_)
             | SOp::MatchNums { .. }
+            | SOp::NamedPair
+            | SOp::FromEnd { .. }
+            | SOp::NoOpImport { .. }
+            | SOp::PairOf { .. }
+            | SOp::HashDecl(_)
     )
 }
 
@@ -369,13 +409,9 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
             named_spec_idx: None,
             ..
         } if body.const_sym(*name_idx) == crate::sym!("defined") => SOp::Defined,
-        OpCode::CallMethodMut {
-            arity,
-            arg_sources_idx,
-            ..
-        } if spec_ctor_site(body, at)
-            && arg_sources_idx.is_none_or(|idx| arg_sources_inert(body, idx)) =>
-        {
+        // (A site whose arguments' sources are not inert takes only the
+        // Pair-free lane, which runs no user code: `spec_new`.)
+        OpCode::CallMethodMut { arity, .. } if spec_ctor_site(body, at) => {
             SOp::New {
                 at: u16::try_from(at).ok()?,
                 arity: u8::try_from(*arity).ok()?,
@@ -424,7 +460,7 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
 /// The argument-source constant `idx` of `body` names no variable: every
 /// argument is a value, so a construction has no caller variable to bind.
 // Cost: O(a), a = arguments.
-fn arg_sources_inert(body: &CompiledCode, idx: u32) -> bool {
+pub(super) fn arg_sources_inert(body: &CompiledCode, idx: u32) -> bool {
     body.constants
         .get(idx as usize)
         .and_then(|c| c.as_list_items())

@@ -99,6 +99,7 @@ impl SpecBody {
         let mut memos: u16 = 0;
         let mut typed_decls: Vec<u16> = Vec::new();
         let mut arrays: Vec<u32> = Vec::new();
+        let mut hashes: Vec<u32> = Vec::new();
         let mut i = 0usize;
         while i < n {
             start_of[i] = Some(u16::try_from(ops.len()).ok()?);
@@ -121,6 +122,23 @@ impl SpecBody {
             let mut deopt_skip = 0usize;
             let s = match op {
                 _ if let Some(k) = fused => SOp::MatchValue(k),
+                // The block-entry registration of a later `my T $x` that this
+                // body declares itself (`local_decl`): only a by-name reader
+                // could see it, and a frame that continues the body registers
+                // the constraint (`SpecResume`).
+                OpCode::SetVarTypeHoisted {
+                    name_idx,
+                    scoped: true,
+                    ..
+                } if super::vm_spec_body_typed::hoisted_decl_in_body(
+                    body,
+                    (i, *name_idx),
+                    &plan.locals,
+                ) =>
+                {
+                    i += 1;
+                    continue;
+                }
                 // `my T $x` (its declaration ops fold away) and `my @x`.
                 OpCode::SetVarDynamic { .. }
                     if declared.len() < MAX_SPEC_LOCALS
@@ -137,6 +155,31 @@ impl SpecBody {
                         i += 2;
                     }
                     continue;
+                }
+                // `my %h` (its store is `HashDecl`).
+                OpCode::SetVarDynamic { .. }
+                    if declared.len() < MAX_SPEC_LOCALS
+                        && let Some(slot) =
+                            super::vm_spec_body_make::hash_decl_slot(body, i, &plan.locals)
+                        && !declared.contains(&slot) =>
+                {
+                    declared.push(slot);
+                    typed.push(slot);
+                    hashes.push(slot);
+                    i += 1;
+                    continue;
+                }
+                _ if let Some((s, w)) = super::vm_spec_body_make::make_op(
+                    body,
+                    i,
+                    &super::vm_spec_body_make::MakeScope {
+                        declared: &declared,
+                        hashes: &hashes,
+                    },
+                ) =>
+                {
+                    width = w;
+                    s
                 }
                 _ if let Some((s, w)) = typed_op(
                     body,
@@ -160,7 +203,7 @@ impl SpecBody {
                         && !skip.contains(&i)
                         && loops.len() < MAX_SPEC_LOOPS
                         && declared.len() < MAX_SPEC_LOCALS
-                        && let Some((param, end, keys)) = for_loop_shape(body, i)
+                        && let Some((param, end, source)) = for_loop_shape(body, i)
                         && loop_param_local_ok(&plan.locals, param)
                         && !declared.contains(&param)
                         && !at_target.iter().any(|(t, _)| *t > i && *t <= end) =>
@@ -174,7 +217,7 @@ impl SpecBody {
                         depth: u8::try_from(depth.checked_sub(1)?).ok()?,
                         first: u16::try_from(ops.len() + 1).ok()?,
                         next: 0,
-                        keys,
+                        source,
                     });
                     open_loop = Some((l, end));
                     *in_loop = Some(i);
@@ -545,6 +588,10 @@ impl SpecBody {
             kind_memos: (0..memos).map(|_| AtomicU64::new(0)).collect(),
             typed_decls: typed_decls.into_boxed_slice(),
             array_locals: arrays
+                .iter()
+                .filter_map(|s| local_index(&declared, *s))
+                .fold(0u8, |m, k| m | (1 << k)),
+            hash_locals: hashes
                 .iter()
                 .filter_map(|s| local_index(&declared, *s))
                 .fold(0u8, |m, k| m | (1 << k)),

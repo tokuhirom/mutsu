@@ -1,0 +1,198 @@
+//! The compile side of `vm_spec_exec_make`: the body ops of a method that
+//! builds objects from a list (ML::TriesWithFrequencies' `make`), as one
+//! compiled op each.
+
+use super::vm_spec_body::SOp;
+use super::vm_spec_body_shape::local_index;
+use super::*;
+
+/// What the compiler knows of the body's `my` variables while it compiles
+/// one op.
+pub(super) struct MakeScope<'a> {
+    /// The local slots of the body's `my` variables.
+    pub(super) declared: &'a [u32],
+    /// The declared `%` slots.
+    pub(super) hashes: &'a [u32],
+}
+
+/// The compiled op of body op `at` and the number of body ops it covers,
+/// for the ops this module adds; `None` for any other op.
+// Cost: O(1).
+pub(super) fn make_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Option<(SOp, usize)> {
+    let ops = &body.ops;
+    Some(match ops.get(at)? {
+        OpCode::MakeNamedArg {
+            readonly: false,
+            lazy: false,
+        } => (SOp::NamedPair, 1),
+        OpCode::LexImportBuiltinOp {
+            chain_idx,
+            name_idx,
+        } => (
+            SOp::NoOpImport {
+                chain: *chain_idx,
+                name: *name_idx,
+            },
+            1,
+        ),
+        OpCode::MakeLambda(idx, cc_idx, true) => {
+            let (k, upto) = super::vm_index_from_end::whatever_minus_const(body, *idx, *cc_idx)?;
+            let k = u16::try_from(k).ok()?;
+            let mut j = at + 1;
+            if matches!(ops.get(j), Some(OpCode::LexImportBuiltinOp { .. })) {
+                j += 1;
+            }
+            let after = ops.get(j + 1);
+            let ok = match ops.get(j)? {
+                OpCode::Index {
+                    is_positional: true,
+                }
+                | OpCode::IndexInvocantRef {
+                    is_positional: true,
+                    vivify: false,
+                    slice_cells: false,
+                    cell: false,
+                } => !upto || reverse_call(body, after),
+                // The named argument's value (`key => @chars[*-1]`): the
+                // subscript reads a WhateverCode index as a plain element.
+                OpCode::IndexAutovivifyLazyTerminal {
+                    is_positional: true,
+                    raw_list_elem: false,
+                } => {
+                    !upto
+                        && matches!(
+                            after,
+                            Some(OpCode::MakeNamedArg {
+                                readonly: false,
+                                lazy: false
+                            })
+                        )
+                }
+                _ => false,
+            };
+            if !ok {
+                return None;
+            }
+            let at16 = u16::try_from(at).ok()?;
+            (SOp::FromEnd { k, upto, at: at16 }, j + 1 - at)
+        }
+        // `k => $v` copied into a hash declaration or a `push`.
+        OpCode::WrapVarRef { slot, .. }
+            if at > 0
+                && matches!(ops.get(at - 1), Some(OpCode::GetLocal(s)) if s == slot)
+                && sc.declared.contains(slot) =>
+        {
+            let mut j = at + 1;
+            let (chain, name) = match ops.get(j) {
+                Some(OpCode::LexImportInfix {
+                    chain_idx,
+                    name_idx,
+                }) if crate::vm::vm_value_helpers::const_str(body, *name_idx) == "infix:<=>>" => {
+                    j += 1;
+                    (*chain_idx, *name_idx)
+                }
+                _ => (u32::MAX, 0),
+            };
+            if !matches!(ops.get(j), Some(OpCode::MakePair)) {
+                return None;
+            }
+            let copied = match (ops.get(j + 1), ops.get(j + 2), ops.get(j + 3)) {
+                (
+                    Some(OpCode::ContainerizePair),
+                    Some(OpCode::SetLocalDecl {
+                        slot: h,
+                        typechecked: false,
+                        ..
+                    }),
+                    _,
+                ) => sc.hashes.contains(h),
+                (
+                    Some(OpCode::ContainerizePair),
+                    Some(OpCode::ContainerizePair),
+                    Some(OpCode::CallMethod {
+                        name_idx,
+                        arity: 1,
+                        modifier_idx: None,
+                        quoted: false,
+                        arg_sources_idx: None,
+                    }),
+                ) => body.const_sym(*name_idx) == crate::sym!("push"),
+                _ => false,
+            };
+            if !copied {
+                return None;
+            }
+            (SOp::PairOf { chain, name }, j + 1 - at)
+        }
+        OpCode::SetLocalDecl {
+            slot,
+            typechecked: false,
+            ..
+        } if sc.hashes.contains(slot) => (SOp::HashDecl(local_index(sc.declared, *slot)?), 1),
+        _ => return None,
+    })
+}
+
+/// `.reverse` with no argument (a loop's source).
+// Cost: O(1).
+fn reverse_call(body: &CompiledCode, op: Option<&OpCode>) -> bool {
+    matches!(
+        op,
+        Some(
+            OpCode::CallMethod {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+            } | OpCode::CallMethodMut {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+                named_spec_idx: None,
+                ..
+            }
+        ) if body.const_sym(*name_idx) == crate::sym!("reverse")
+    )
+}
+
+/// The local slot `my %h` declares at body op `at` (its `SetVarDynamic`)
+/// when its `my %h = e` store can be the tier's own (`SOp::HashDecl`): an
+/// untyped plain `%` lexical the static half of the declaration lane admits
+/// (`ENV_FREE_DECL_HASH`) and nothing reads by name.
+// Cost: O(1).
+pub(super) fn hash_decl_slot(
+    body: &CompiledCode,
+    at: usize,
+    locals: &[crate::vm::vm_method_frame_plan::LocalInit],
+) -> Option<u32> {
+    use crate::vm::vm_method_frame_plan::LocalInit;
+    let OpCode::SetVarDynamic {
+        dynamic: false,
+        local_slot: Some(slot),
+        type_follows: false,
+        bind_declaration: false,
+        shadows_by_name: false,
+        ..
+    } = body.ops.get(at)?
+    else {
+        return None;
+    };
+    let idx = *slot as usize;
+    let flags = body.env_free_decl_static(idx);
+    (body.locals.get(idx)?.starts_with('%')
+        && body
+            .binding_descs
+            .get(idx)
+            .is_some_and(|d| d.flags.simple_hash_local())
+        && body.declared_constraint(idx) == crate::binding_desc::DeclaredConstraint::Untyped
+        && flags & crate::opcode::ENV_FREE_DECL_HASH != 0
+        && flags & crate::opcode::ENV_FREE_DECL_HASH_SYNCED == 0
+        && matches!(
+            locals.get(idx),
+            Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
+        ))
+    .then_some(*slot)
+}

@@ -1,0 +1,164 @@
+//! The ops of a constructor-building method body in a compiled body
+//! (ADR-22739 S3), as ML::TriesWithFrequencies' `make` spells them: named
+//! Pairs, `@chars[*-1]` and `@chars[^(*-1)]`, `my %h = k => $v` and the
+//! import checks of a scope with `use`s (`vm_spec_body_make`).
+
+use super::vm_spec_exec::{SpecRun, SpecStack};
+use super::*;
+
+impl Interpreter {
+    /// `key => v` as `MakeNamedArg` builds it for a value that is no
+    /// variable reference (`exec_make_named_arg_op`). `None` for a
+    /// `VarRef`, whose cell only the frame captures.
+    // Cost: O(1).
+    pub(super) fn spec_named_pair(stack: &mut SpecStack) -> Option<()> {
+        if stack.peek(0)?.is_varref() {
+            return None;
+        }
+        let right = stack.pop()?;
+        let left = stack.pop()?.deitemize_element();
+        let pair = match left.view() {
+            ValueView::Str(_) => Value::pair_str_key(&left, right),
+            _ => Value::value_pair(left, right),
+        };
+        stack.push(pair)
+    }
+
+    /// `@a[*-k]` / `@a[^(*-k)]` of the plain eager Array on top of the stack:
+    /// the element at `len - k`, or the List of the elements before it, as
+    /// the subscript reads the WhateverCode's answer
+    /// (`try_index_from_end`). `None` for anything else.
+    // Cost: O(1) for the element; O(len) for the List.
+    pub(super) fn spec_from_end(
+        &self,
+        body: &CompiledCode,
+        stack: &mut SpecStack,
+        (k, upto, at): (u16, bool, u16),
+    ) -> Option<()> {
+        let at = usize::from(at);
+        let mut index_at = at + 1;
+        if let Some(&OpCode::LexImportBuiltinOp {
+            chain_idx,
+            name_idx,
+        }) = body.ops.get(index_at)
+        {
+            if !self.spec_no_op_import(body, (chain_idx, name_idx)) {
+                return None;
+            }
+            index_at += 1;
+        }
+        if (matches!(body.ops.get(index_at), Some(OpCode::IndexInvocantRef { .. }))
+            && crate::runtime::raw_invocant::any_raw_invocant_method_possible())
+            || !self.dispatch.lexical_operator_scopes.is_empty()
+            || !self.dispatch.user_declared_infix_ops.is_empty()
+            || self.dispatch.skip_postcircumfix_overload
+        {
+            return None;
+        }
+        let target = stack.peek(0)?;
+        if target.is_lazy_match_value() || crate::value::shaped_array::is_shaped_array(target) {
+            return None;
+        }
+        let ValueView::Array(items, kind) = target.view() else {
+            return None;
+        };
+        if kind.is_lazy() || items.is_lazy() {
+            return None;
+        }
+        if self.user_subscript_routine_may_answer(true)
+            && self.plain_list_skips_user_subscript(target) != Some(true)
+        {
+            return None;
+        }
+        let value = {
+            let _structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+            let i = items.len().checked_sub(usize::from(k))?;
+            if upto {
+                let plain = |e: &Value| e.is_inert_scalar_store_payload() && !e.is_nil();
+                let head = items.get(..i)?;
+                if !head.iter().all(plain) {
+                    return None;
+                }
+                Value::array(head.to_vec())
+            } else {
+                items.plain_positional_read(kind, i64::try_from(i).ok()?)?
+            }
+        };
+        stack.set_top(value)
+    }
+
+    /// `LexImportBuiltinOp` of constant `name` under import chain `chain`
+    /// finds no operator: no import set binds one, or the site's memo knows
+    /// this chain binds none (`exec_lex_import_builtin_op_site`).
+    // Cost: O(1).
+    pub(super) fn spec_no_op_import(&self, body: &CompiledCode, (chain, name): (u32, u32)) -> bool {
+        !crate::runtime::lexical_operator_import_flag::operator_import_possible()
+            || self.module.lex_import_site_known_absent(body, chain, name)
+    }
+
+    /// `k => $v` that a hash declaration or a `push` copies: the Pair of the
+    /// key and the value, while the import chain binds no `infix:<=>>`
+    /// (`chain` is `u32::MAX` without the check).
+    // Cost: O(c), c = the chain's import sets.
+    pub(super) fn spec_pair_of(
+        &self,
+        body: &CompiledCode,
+        stack: &mut SpecStack,
+        (chain, name): (u32, u32),
+    ) -> Option<()> {
+        if chain != u32::MAX {
+            let chain = body.lexical_import_chains.get(chain as usize)?;
+            if self.module.lexical_import_binding(chain, body.const_sym(name)).is_some() {
+                return None;
+            }
+        }
+        let [left, right] = stack.top(2)? else {
+            return None;
+        };
+        if !matches!(left.view(), ValueView::Str(_)) || !plain_value(right) {
+            return None;
+        }
+        let right = stack.pop()?;
+        let left = stack.pop()?;
+        stack.push(Value::value_pair(left, right))
+    }
+
+    /// `my %h = k => v` into the body's `my` `k`: a fresh Hash of the Pair
+    /// on top of the stack, a `Str` key and a plain value, as the frame's
+    /// declaration lane stores it (`exec_set_local_decl_hash_fast`).
+    // Cost: O(1).
+    pub(super) fn spec_hash_decl(&self, run: &SpecRun<'_>, k: u8, v: &Value) -> Option<Value> {
+        let slot = *run.spec.local_slots.get(usize::from(k))? as usize;
+        let name = run.body.locals.get(slot)?;
+        let sym = run.body.locals_sym.get(slot).copied()?;
+        let bits = run.body.env_free_decl_static(slot);
+        if bits & crate::opcode::ENV_FREE_DECL_HASH == 0
+            || !self.env_free_name_checks(
+                run.body,
+                name,
+                slot,
+                (bits & crate::opcode::ENV_FREE_DECL_LEAN_TERM != 0, false),
+            )
+            || (crate::symbol::maybe_env_key(sym) && self.env().contains_key_sym(sym))
+        {
+            return None;
+        }
+        let (ValueView::Pair(_, value) | ValueView::ValuePair(_, value)) = v.view() else {
+            return None;
+        };
+        if !plain_value(value) {
+            return None;
+        }
+        let mut hash = crate::runtime::utils::coerce_to_hash(v.clone());
+        hash.stamp_descriptor_name(name);
+        Some(hash)
+    }
+}
+
+/// A value a `$` scalar or a Hash entry store keeps exactly as it is: a
+/// plain value or a plain object, not `Nil`.
+// Cost: O(1).
+fn plain_value(v: &Value) -> bool {
+    (v.is_inert_scalar_store_payload() || v.is_inert_instance_store_payload()) && !v.is_nil()
+}

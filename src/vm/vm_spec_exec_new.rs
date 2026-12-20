@@ -28,7 +28,12 @@ impl Interpreter {
     ) -> Option<Step> {
         let n = usize::from(arity);
         let body = run.body;
-        let OpCode::CallMethodMut { named_spec_idx, .. } = *body.ops.get(usize::from(at))? else {
+        let OpCode::CallMethodMut {
+            named_spec_idx,
+            arg_sources_idx,
+            ..
+        } = *body.ops.get(usize::from(at))?
+        else {
             return None;
         };
         // `Class.new` has no named-argument spec: no keys, no entries.
@@ -59,21 +64,56 @@ impl Interpreter {
         *effected = true;
         self.sync_source_line(body, usize::from(at));
         let values = stack.top(n)?;
+        // Some arguments are Pairs on the stack (`key => @a[*-1]`): their
+        // keys join the spec's, by position.
+        let mixed = entries.len() != n;
+        let (keys, values): (std::borrow::Cow<'_, [Symbol]>, std::borrow::Cow<'_, [Value]>) =
+            if mixed {
+                let mut ks = Vec::with_capacity(n);
+                let mut vs = Vec::with_capacity(n);
+                for (p, v) in values.iter().enumerate() {
+                    match entries.iter().find(|e| e.pos as usize == p) {
+                        Some(e) => {
+                            ks.push(e.sym);
+                            vs.push(v.clone());
+                        }
+                        None => {
+                            let ValueView::Pair(k, pv) = v.view() else {
+                                return None;
+                            };
+                            ks.push(Symbol::intern(k));
+                            vs.push(pv.clone());
+                        }
+                    }
+                }
+                (ks.into(), vs.into())
+            } else {
+                (keys.into(), values.into())
+            };
         let mut answer = self.try_ctor_lane_kv_at_site(
             super::vm_method_site_ic::site_key(body, usize::from(at)),
             class,
-            keys,
-            values,
+            &keys,
+            &values,
             false,
         );
         if answer.is_none() {
-            let pairs: Vec<Value> = entries
+            let pairs: Vec<Value> = keys
                 .iter()
-                .zip(values)
-                .map(|(e, v)| Value::pair_str_key(&body.constants[e.key_idx as usize], v.clone()))
+                .zip(values.iter())
+                .map(|(k, v)| Value::pair_str_key(&Value::str(k.as_str().to_string()), v.clone()))
                 .collect();
             let scan = crate::vm::vm_ctor_arg_scan::ctor_early_args_scan(&pairs, false)?;
-            if scan.may_hold_lazy || !self.ctor_lane_hit(class) {
+            if scan.may_hold_lazy {
+                return None;
+            }
+            let plan = self.ctor_lane_hit_plan(class)?;
+            // A BUILD or TWEAK could bind an argument's source, a caller's
+            // variable by name: only the frame has them.
+            if (plan.has_build || plan.has_tweak)
+                && arg_sources_idx
+                    .is_some_and(|idx| !super::vm_spec_body_shape::arg_sources_inert(body, idx))
+            {
                 return None;
             }
             self.caches.ctor_lane_candidate = None;

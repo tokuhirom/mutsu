@@ -80,6 +80,40 @@ pub(super) fn typed_decl_slot(body: &CompiledCode, at: usize) -> Option<u32> {
     .then_some(*slot)
 }
 
+/// The type constant of the body's `my T $x` in local `slot`: the
+/// `TypeCheck` its declaration's store runs. `None` for any other local.
+// Cost: O(n), n = body ops.
+fn scalar_decl_type(body: &CompiledCode, sc: &TypedScope<'_>, slot: u32) -> Option<u32> {
+    if !sc.typed.contains(&slot) || sc.arrays.contains(&slot) {
+        return None;
+    }
+    body.ops.windows(2).find_map(|w| match w {
+        [
+            OpCode::TypeCheck(tc, Some(_), true, false),
+            OpCode::SetLocalDecl {
+                slot: s,
+                typechecked: true,
+                ..
+            },
+        ] if *s == slot => Some(*tc),
+        _ => None,
+    })
+}
+
+/// Whether the `SetVarTypeHoisted` of `name_idx` at `at` hoists a `my T $x`
+/// declared later in `body` as a body local (`local_decl`).
+// Cost: O(n), n = body ops after `at`.
+pub(super) fn hoisted_decl_in_body(
+    body: &CompiledCode,
+    (at, name_idx): (usize, u32),
+    locals: &[crate::vm::vm_method_frame_plan::LocalInit],
+) -> bool {
+    body.ops.iter().enumerate().skip(at + 1).any(|(j, op)| {
+        matches!(op, OpCode::SetVarDynamic { name_idx: n, .. } if *n == name_idx)
+            && matches!(local_decl(body, j, locals), Some((_, false)))
+    })
+}
+
 /// The slot a `my T $x` (`typed_decl_slot`, `false`) or `my @x`
 /// (`array_decl_slot`, `true`) declaration at `at` declares, when the frame
 /// plan starts that slot empty.
@@ -177,6 +211,22 @@ pub(super) fn typed_op(
             typechecked: true,
             ..
         } if sc.typed.contains(slot) => (SOp::LocalSet(local_index(sc.declared, *slot)?), 1),
+        // `$x = e` on a `my T $x` of the body: the declaration's check, then
+        // the store (the readonly check of a `my` never fails).
+        OpCode::CheckReadOnly(_)
+            if let Some(OpCode::SetLocal(idx)) = next
+                && let Some(tc) = scalar_decl_type(body, sc, *idx) =>
+        {
+            let memo = sc.next_memo()?;
+            (SOp::TypeCheck { tc, memo }, 1)
+        }
+        OpCode::SetLocal(idx)
+            if at > 0
+                && matches!(body.ops.get(at - 1), Some(OpCode::CheckReadOnly(_)))
+                && scalar_decl_type(body, sc, *idx).is_some() =>
+        {
+            (SOp::LocalSet(local_index(sc.declared, *idx)?), 1)
+        }
         OpCode::SetLocalDecl {
             slot,
             typechecked: false,
