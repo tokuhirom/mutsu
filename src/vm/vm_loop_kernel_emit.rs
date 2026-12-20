@@ -306,9 +306,9 @@ impl Em<'_, '_> {
                 i += 1;
                 continue;
             }
-            if super::vm_loop_kernel_bind::decl_bind_at(self.code, i).is_some() {
+            if let Some(len) = super::vm_loop_kernel_bind::decl_bind_len(self.code, i) {
                 self.bind_once_emit(i)?;
-                i += super::vm_loop_kernel_bind::DECL_BIND_LEN;
+                i += len;
                 continue;
             }
             if let Some(next) = self.val_emit(i, &mut stack)? {

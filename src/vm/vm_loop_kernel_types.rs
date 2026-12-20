@@ -575,8 +575,8 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
             if let Some((t, s)) = super::vm_loop_kernel_bind::bind_site(code, i) {
                 binds.push((i, t, s));
                 // A `my $x := $u` statement is one bind (ADR-9291 D11).
-                if super::vm_loop_kernel_bind::decl_bind_at(code, i).is_some() {
-                    k += super::vm_loop_kernel_bind::DECL_BIND_LEN - 1;
+                if let Some(len) = super::vm_loop_kernel_bind::decl_bind_len(code, i) {
+                    k += len - 1;
                 }
                 continue;
             }
