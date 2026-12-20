@@ -78,6 +78,12 @@ fn sorted_syms(it: impl Iterator<Item = Symbol>) -> Box<[Symbol]> {
 }
 
 impl Env {
+    /// Whether this env is a layered closure capture, which has a shape.
+    // Cost: O(1).
+    pub fn has_capture_shape(&self) -> bool {
+        self.fallback.is_some() && self.parent.is_none()
+    }
+
     /// The shape of this env when it is a layered closure capture (a capture
     /// fallback and no parent chain); `None` for any other env.
     // Cost: O(k log k + l * h), k = the overlay's own keys, l = fallback
@@ -120,6 +126,60 @@ impl Env {
     }
 }
 
+/// Whether the live set `live` holds exactly the sorted names `recorded`.
+// Cost: O(n log n), n = names (a handful).
+fn same_names<'a>(recorded: &[Symbol], len: usize, live: impl Iterator<Item = &'a Symbol>) -> bool {
+    recorded.len() == len
+        && live
+            .into_iter()
+            .all(|k| recorded.binary_search_by_key(&k.id(), Symbol::id).is_ok())
+}
+
+impl CaptureShape {
+    /// Whether `env`'s shape is this one, compared against the live env
+    /// without building a second shape (a lookup must cost less than the
+    /// plan build it saves).
+    // Cost: O(k log k + l * h log h), see [`Env::capture_shape`].
+    pub fn matches(&self, env: &Env) -> bool {
+        let Some(fallback) = env.fallback.as_ref() else {
+            return false;
+        };
+        if env.parent.is_some() || env.inner.len() != self.own.len() {
+            return false;
+        }
+        let own_ok = env.inner.iter().all(|(k, v)| {
+            self.own
+                .binary_search_by_key(&k.id(), |(s, _)| s.id())
+                .is_ok_and(|i| self.own[i].1 == v.is_container_ref())
+        });
+        if !own_ok {
+            return false;
+        }
+        let tombs_ok = match &env.tombstones {
+            Some(t) => same_names(&self.tombstones, t.len(), t.iter()),
+            None => self.tombstones.is_empty(),
+        };
+        let base_ok = match (&self.base, &env.dyn_base) {
+            (None, None) => true,
+            (Some(w), Some(a)) => std::ptr::eq(w.as_ptr(), Arc::as_ptr(a)),
+            _ => false,
+        };
+        let layers = fallback.layers();
+        tombs_ok
+            && base_ok
+            && layers.len() == self.layers.len()
+            && layers.iter().zip(self.layers.iter()).all(|(live, rec)| {
+                std::ptr::eq(rec.tier.as_ptr(), Arc::as_ptr(&live.tier))
+                    && rec.shared == live.shared
+                    && rec.above_base == live.above_base
+                    && match &live.hidden {
+                        Some(h) => same_names(&rec.hidden, h.len(), h.iter()),
+                        None => rec.hidden.is_empty(),
+                    }
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,7 +206,7 @@ mod tests {
         let a = capture(&[("x", Value::int(1)), ("self", Value::int(2))], &layer);
         let b = capture(&[("self", Value::int(7)), ("x", Value::int(9))], &layer);
         assert_eq!(a.capture_shape(), b.capture_shape());
-        assert!(a.capture_shape().is_some());
+        assert!(a.capture_shape().unwrap().matches(&b));
     }
 
     #[test]
@@ -162,6 +222,10 @@ mod tests {
             a.capture_shape(),
             capture(&[("y", Value::int(1))], &layer).capture_shape()
         );
+        let shape = a.capture_shape().unwrap();
+        assert!(!shape.matches(&capture(&[("x", Value::int(1))], &other)));
+        assert!(!shape.matches(&capture(&[("y", Value::int(1))], &layer)));
+        assert!(!shape.matches(&capture(&[("x", Value::int(1)), ("y", Value::int(1))], &layer)));
     }
 
     #[test]

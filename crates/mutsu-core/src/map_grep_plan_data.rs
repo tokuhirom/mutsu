@@ -179,7 +179,6 @@ impl SharedInlinePlans {
 
 /// What, beside the block itself, a plan keyed on its capture's shape was
 /// built from (ADR-22833 Amendment 1, A1).
-#[derive(PartialEq)]
 pub struct ShapePlanKey {
     /// [`shared_plan_index`]: the loop kind, compile context and topic mode.
     pub index: usize,
@@ -212,11 +211,11 @@ impl std::fmt::Debug for ShapeInlinePlans {
 }
 
 impl ShapeInlinePlans {
-    /// The plan kept for `key`, moved to the front.
-    // Cost: O(SHAPE_PLANS * s), s = the size of a shape (a handful).
-    pub fn get(&self, key: &ShapePlanKey) -> Option<Arc<InlineLoopPlan>> {
+    /// The plan of the first entry whose key `matches`, moved to the front.
+    // Cost: O(SHAPE_PLANS) calls of `matches`.
+    pub fn find(&self, matches: impl Fn(&ShapePlanKey) -> bool) -> Option<Arc<InlineLoopPlan>> {
         let mut entries = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let pos = entries.iter().position(|(k, _)| k == key)?;
+        let pos = entries.iter().position(|(k, _)| matches(k))?;
         let entry = entries.remove(pos);
         let plan = entry.1.clone();
         entries.insert(0, entry);

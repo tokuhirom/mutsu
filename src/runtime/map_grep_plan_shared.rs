@@ -87,29 +87,36 @@ impl Interpreter {
             return None;
         }
         let cc = data.compiled_code.as_ref()?;
-        let shape = data.env.capture_shape()?;
+        if !data.env.has_capture_shape() {
+            return None;
+        }
         let keeps_outer_topic = super::resolution_map_grep::block_keeps_outer_topic(data);
         let per_element = slot.immutable_source && !keeps_outer_topic && !site_decided;
-        let key = crate::map_grep_plan_data::ShapePlanKey {
-            index: crate::map_grep_plan_data::shared_plan_index(
-                kind,
-                lexically_in_routine,
-                per_element,
-            ),
-            shape,
-            authoritative: data.authoritative_captures.clone(),
-            own_cells: data.own_cell_captures.clone(),
-        };
-        let plan = match cc.shape_inline_plans.get(&key) {
+        let index =
+            crate::map_grep_plan_data::shared_plan_index(kind, lexically_in_routine, per_element);
+        let hit = cc.shape_inline_plans.find(|key| {
+            key.index == index
+                && key.authoritative == data.authoritative_captures
+                && key.own_cells == data.own_cell_captures
+                && key.shape.matches(&data.env)
+        });
+        let plan = match hit {
             Some(plan) => {
                 #[cfg(debug_assertions)]
                 self.debug_check_shape_plan(data, kind, lexically_in_routine, &plan);
                 plan
             }
             None => {
+                let shape = data.env.capture_shape()?;
                 let mut plan = self.build_inline_loop_plan(data, kind, 0, lexically_in_routine);
                 plan.topic_per_element = per_element;
                 let plan = Arc::new(plan);
+                let key = crate::map_grep_plan_data::ShapePlanKey {
+                    index,
+                    shape,
+                    authoritative: data.authoritative_captures.clone(),
+                    own_cells: data.own_cell_captures.clone(),
+                };
                 cc.shape_inline_plans.insert(key, plan.clone());
                 plan
             }
