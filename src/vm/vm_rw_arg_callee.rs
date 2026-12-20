@@ -249,7 +249,7 @@ impl Interpreter {
     /// typed `multi` candidate could not be selected yet. Over-approximating
     /// within the receiver's own MRO is the safe direction (the consumer is
     /// narrow — see this module's header).
-    fn method_binds_container_at(
+    pub(super) fn method_binds_container_at(
         &mut self,
         invocant: &Value,
         name: Symbol,

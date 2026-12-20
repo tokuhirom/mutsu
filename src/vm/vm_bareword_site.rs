@@ -445,8 +445,16 @@ impl Interpreter {
         };
         leaves && {
             // `get_sym` asks the never-an-env-key filter itself, but only after
-            // probing the running frame's overlay.
-            !crate::symbol::maybe_env_key(term_key) || self.env().get_sym(term_key).is_none()
+            // probing the running frame's overlay. A term binding of the very
+            // type (an exported class's `\Name`, as a module's export
+            // installs it) answers the type too.
+            !crate::symbol::maybe_env_key(term_key)
+                || match self.env().get_sym(term_key) {
+                    None => true,
+                    Some(v) => {
+                        matches!(v.view(), ValueView::Package(p) if p == name || p == resolved)
+                    }
+                }
         }
     }
 
