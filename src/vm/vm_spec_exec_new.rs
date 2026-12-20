@@ -42,8 +42,8 @@ impl Interpreter {
                 let spec = body.named_arg_specs.get(spec_idx as usize)?;
                 (&spec.keys, &spec.entries)
             }
-            None if n == 0 => (&[], &[]),
-            None => return None,
+            // (With arguments, all of them are Pairs on the stack.)
+            None => (&[], &[]),
         };
         let ValueView::Package(class) = stack.peek(n)?.view() else {
             return None;

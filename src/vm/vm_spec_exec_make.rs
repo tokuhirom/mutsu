@@ -99,6 +99,24 @@ impl Interpreter {
             || self.module.lex_import_site_known_absent(body, chain, name)
     }
 
+    /// `$o.x` of a plain object whose class (or an ancestor) declares
+    /// `my $.x` / `our $.x` and no method or public attribute `x`: the
+    /// class-scoped attribute's value, as the instance fallback reads it
+    /// (`dispatch_instance_and_fallback`). `None` otherwise.
+    // Cost: O(d), d = MRO depth.
+    pub(super) fn spec_class_scoped_read(&mut self, target: &Value, name: Symbol) -> Option<Value> {
+        let class = target.plain_instance_class()?;
+        if crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.registry().method_sym_ever_wrapped(name)
+            || self.has_user_method_memo(class, name)
+            || self.has_public_accessor_memo(class, name)
+        {
+            return None;
+        }
+        let v = self.types.get_class_level_attr(class.as_str(), name.as_str())?;
+        (v.is_inert_scalar_store_payload() && !v.is_nil()).then_some(v)
+    }
+
     /// `k => $v` that a hash declaration or a `push` copies: the Pair of the
     /// key and the value, while the import chain binds no `infix:<=>>`
     /// (`chain` is `u32::MAX` without the check).
