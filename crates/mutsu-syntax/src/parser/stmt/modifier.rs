@@ -139,17 +139,31 @@ pub fn leading_modifier_keyword(input: &str) -> Option<&'static str> {
 }
 
 /// A statement prefix's operand (`quietly say 1`, `once say 1`, `eager @a`)
-/// with the statement modifier that follows it on the same line: the prefix
-/// takes a statement, so `once say 1 if $c` is `once (say 1 if $c)`, as in
-/// rakudo (#18510). `Err(expr)` gives the operand back when no modifier
-/// follows; a modifier on a later line starts a statement of its own.
-// Cost: O(n), n = length of the modifier parsed.
-pub fn prefix_operand_statement(input: &str, expr: Expr) -> PResult<'_, Result<Stmt, Expr>> {
-    let same_line = ws(input).is_ok_and(|(after, _)| {
-        !input[..input.len() - after.len()].contains(['\n', '\r'])
-            && leading_modifier_keyword(after).is_some()
+/// with the statement modifier that follows it: the prefix takes a
+/// statement, so `once say 1 if $c` is `once (say 1 if $c)`, as in rakudo
+/// (#18510). `Err(expr)` gives the operand back when no modifier follows.
+/// `start` is where the operand begins. A line break before the modifier
+/// does not end the statement (`given gather take 1⏎for 1 { .say }` is one
+/// topic, #22871) unless the operand ends in a block's `}`, as everywhere
+/// in Raku; when `input` is not a tail of `start` (a heredoc rewrote the
+/// buffer) the modifier must stay on the operand's line.
+// Cost: O(n), n = length of the operand and the modifier parsed.
+pub fn prefix_operand_statement<'a>(
+    start: &str,
+    input: &'a str,
+    expr: Expr,
+) -> PResult<'a, Result<Stmt, Expr>> {
+    let takes_modifier = ws(input).is_ok_and(|(after, _)| {
+        if leading_modifier_keyword(after).is_none() {
+            return false;
+        }
+        if !input[..input.len() - after.len()].contains(['\n', '\r']) {
+            return true;
+        }
+        crate::parser::expr::consumed_span(start, input)
+            .is_some_and(|operand| !operand.trim_end().ends_with('}'))
     });
-    if !same_line {
+    if !takes_modifier {
         return Ok((input, Err(expr)));
     }
     let outer = BLOCK_MAY_FOLLOW_MODIFIER.with(|c| c.replace(true));
@@ -178,8 +192,8 @@ fn block_may_follow_modifier() -> bool {
 /// a `do` statement (its value, `Empty` when the condition fails), or the
 /// operand itself.
 // Cost: as `prefix_operand_statement`.
-pub fn prefix_operand_expr(input: &str, expr: Expr) -> PResult<'_, Expr> {
-    let (rest, operand) = prefix_operand_statement(input, expr)?;
+pub fn prefix_operand_expr<'a>(start: &str, input: &'a str, expr: Expr) -> PResult<'a, Expr> {
+    let (rest, operand) = prefix_operand_statement(start, input, expr)?;
     let expr = match operand {
         Ok(stmt) => Expr::DoStmt(Box::new(stmt)),
         Err(expr) => expr,

@@ -546,6 +546,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         if let Ok((r2, stmt)) = crate::parser::stmt::lazy_for_stmt_pub(r) {
             return Ok((r2, Expr::DoStmt(Box::new(stmt))));
         }
+        let operand_start = r;
         let (r, expr) = parse_prefix_listop_operand(r)?;
         // `lazy BLOCK` RUNS the block (raku: `lazy { say "run"; 1,2,3 }` prints
         // `run` at once) and marks its *result* lazy, so the block is re-hosted
@@ -568,7 +569,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
             },
             other => other,
         };
-        let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(r, expr)?;
+        let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?;
         return Ok((
             r,
             Expr::MethodCall {
@@ -597,8 +598,9 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         if let Ok((r2, stmt)) = crate::parser::stmt::hyper_for_stmt_pub(r) {
             return Ok((r2, Expr::DoStmt(Box::new(stmt))));
         }
+        let operand_start = r;
         let (r, expr) = parse_prefix_listop_operand(r)?;
-        let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(r, expr)?;
+        let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?;
         return Ok((
             r,
             Expr::MethodCall {
@@ -627,8 +629,9 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         if let Ok((r2, stmt)) = crate::parser::stmt::race_for_stmt_pub(r) {
             return Ok((r2, Expr::DoStmt(Box::new(stmt))));
         }
+        let operand_start = r;
         let (r, expr) = parse_prefix_listop_operand(r)?;
-        let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(r, expr)?;
+        let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?;
         return Ok((
             r,
             Expr::MethodCall {
@@ -653,8 +656,9 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     {
         let r = &input[5..];
         let (r, _) = ws(r)?;
+        let operand_start = r;
         let (r, expr) = parse_prefix_listop_operand(r)?;
-        let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(r, expr)?;
+        let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?;
         return Ok((r, Expr::Eager(Box::new(expr))));
     }
     // ^expr — upto operator: ^5 means 0..^5

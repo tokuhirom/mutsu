@@ -738,9 +738,10 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         } else {
             // The phaser covers the whole comma list, a sequence included
             // (`(1, once 2 ... 5)` holds `(2 3 4 5)` as one element).
+            let operand_start = r;
             let (r, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r)?;
             // A same-line modifier is part of the phaser's statement (#18510).
-            let (r, stmt) = crate::parser::stmt::modifier::prefix_operand_statement(r, expr)?;
+            let (r, stmt) = crate::parser::stmt::modifier::prefix_operand_statement(operand_start, r, expr)?;
             return Ok((
                 r,
                 Expr::spelled(

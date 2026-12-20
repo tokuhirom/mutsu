@@ -31,10 +31,11 @@ pub fn react_stmt(input: &str) -> PResult<'_, Stmt> {
     // `sub foo { whenever ... }; react foo` parse at all — the actual
     // "whenever outside react/supply scope" compile error is diagnosed by the
     // post-parse whenever-scope check, matching rakudo.
+    let operand_start = rest;
     let (rest, expr) = expression(rest)?;
     // A same-line modifier is part of the statement (`react foo if $c`),
     // as for every statement prefix (#18801).
-    let (rest, stmt) = crate::parser::stmt::modifier::prefix_operand_statement(rest, expr)?;
+    let (rest, stmt) = crate::parser::stmt::modifier::prefix_operand_statement(operand_start, rest, expr)?;
     Ok((
         rest,
         Stmt::React {
