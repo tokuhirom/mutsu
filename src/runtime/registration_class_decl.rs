@@ -169,6 +169,18 @@ impl Interpreter {
         // taken for an `is WC` pun and its stubs demand the class's own
         // methods (#21442).
         let does_parents: Vec<String> = does_parents.iter().map(resolve_header_parent).collect();
+        // `is C[T]` of a class `C` whose `^parameterize` mixes a role in
+        // (NativeCall's `CArray[int32]`): the parent is the class that mixin
+        // type object constructs, which carries the role's methods (#22932).
+        let parents: Vec<String> = parents
+            .into_iter()
+            .map(|p| {
+                if does_parents.contains(&p) {
+                    return Ok(p);
+                }
+                Ok(self.meta_parameterized_parent_class(&p)?.unwrap_or(p))
+            })
+            .collect::<Result<_, RuntimeError>>()?;
         // A stub's `does` roles wait for the real declaration (#21790): a role
         // may itself still be a stub there, and the real `class C { }`, which
         // names no role, still does them. A role with pre-evaluated bracket

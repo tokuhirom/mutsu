@@ -145,6 +145,11 @@ impl Interpreter {
                         }),
                     );
                 }
+                if let Some(inst) = target.as_instance() {
+                    return Some(Err(
+                        crate::runtime::nqp_repr_check::no_positional_operations(inst.class_name),
+                    ));
+                }
                 let ValueView::Array(arr, _) = target.view() else {
                     return Some(Err(RuntimeError::new(format!(
                         "nqp::{op}: {} does not support positional references",

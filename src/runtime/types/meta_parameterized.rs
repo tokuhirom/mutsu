@@ -286,6 +286,37 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
     }
 }
 
+impl Interpreter {
+    /// The registered class an `is C[T]` parent denotes when `C` is a class
+    /// whose `^parameterize` returns a mixin type object (NativeCall's
+    /// `CArray[int32]` is `CArray` with `IntTypedCArray[int32]` mixed in):
+    /// the class that type object constructs, so a subclass inherits the
+    /// role's methods as rakudo's does (#22932). `None` for any other parent.
+    // Cost: O(n) to split the spelling, n = its chars; the meta-method and
+    // the mixin class's composition run once per spelling.
+    pub(crate) fn meta_parameterized_parent_class(
+        &mut self,
+        parent: &str,
+    ) -> Result<Option<String>, RuntimeError> {
+        let Some((base, _)) = split_parameterization(parent) else {
+            return Ok(None);
+        };
+        {
+            let registry = self.types.registry();
+            if !registry.classes.contains_key(base) || registry.roles.contains_key(base) {
+                return Ok(None);
+            }
+        }
+        let Some(ty) = self.meta_parameterized_type(parent) else {
+            return Ok(None);
+        };
+        let ValueView::Mixin(inner, mixins) = ty.view() else {
+            return Ok(None);
+        };
+        self.mixin_type_object_class(inner, mixins)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::split_parameterization;

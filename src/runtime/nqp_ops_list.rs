@@ -129,6 +129,13 @@ impl Interpreter {
         {
             return Ok(r);
         }
+        // An object of a class with no positional REPR (P6opaque): rakudo's
+        // own refusal (#22932).
+        if let Some(inst) = target.deref_container().as_instance() {
+            return Err(crate::runtime::nqp_repr_check::no_positional_operations(
+                inst.class_name,
+            ));
+        }
         Err(RuntimeError::new(format!(
             "nqp::{op}: expected a list, IterationBuffer or Buf/Blob, got {}",
             crate::runtime::value_type_name(target)

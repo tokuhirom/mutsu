@@ -218,3 +218,14 @@ fn check(need: Need, args: &[Value]) -> Result<(), RuntimeError> {
         },
     }
 }
+
+/// Rakudo's refusal of a positional op on an object whose REPR has no
+/// positional storage (a P6opaque instance): `This type (C) does not support
+/// positional operations` (#22932).
+// Cost: O(1).
+pub(crate) fn no_positional_operations(class: crate::symbol::Symbol) -> RuntimeError {
+    RuntimeError::new(format!(
+        "This type ({}) does not support positional operations",
+        crate::value::user_facing_type_name(class.as_str())
+    ))
+}

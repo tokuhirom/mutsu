@@ -587,14 +587,27 @@ impl Interpreter {
                     // rather than a buf payload, and a `Uni` answers with its
                     // codepoints, so ask the shared accessor before falling
                     // back to the buf length.
-                    _ => crate::runtime::nqp_ops_list::nqp_elems_len_of(&v)
-                        .or_else(|| match v.view() {
-                            ValueView::Instance { attributes, .. } => {
-                                value_buf::buf_len(&attributes)
-                            }
-                            _ => None,
-                        })
-                        .unwrap_or(0) as i64,
+                    _ => {
+                        let len = crate::runtime::nqp_ops_list::nqp_elems_len_of(&v).or_else(
+                            || match v.view() {
+                                ValueView::Instance { attributes, .. } => {
+                                    value_buf::buf_len(&attributes)
+                                }
+                                _ => None,
+                            },
+                        );
+                        // An object with no element storage (a P6opaque
+                        // instance) has no elems in rakudo (#22932).
+                        if len.is_none()
+                            && let Some(inst) = v.as_instance()
+                        {
+                            return Some(Err(RuntimeError::new(format!(
+                                "This type ({}) does not support elems",
+                                crate::value::user_facing_type_name(inst.class_name.as_str())
+                            ))));
+                        }
+                        len.unwrap_or(0) as i64
+                    }
                 };
                 Ok(Value::int(n))
             }
