@@ -443,6 +443,7 @@ impl Interpreter {
         });
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),
+            light_call_memo: Default::default(),
             source_file: def.source_file.clone(),
             params: def.params.clone(),
             param_defs: def.param_defs.clone(),

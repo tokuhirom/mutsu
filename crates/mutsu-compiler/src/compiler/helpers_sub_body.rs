@@ -777,6 +777,7 @@ impl Compiler {
         });
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(sub_compiler.code),
+            light_call_memo: Default::default(),
             source_file: None,
             params: params.to_vec().into(),
             param_defs: param_defs.to_vec().into(),
