@@ -273,6 +273,21 @@ impl crate::runtime::type_state::TypeState {
                 .is_some_and(|tc| self.constraint_is_user_subset(tc))
     }
 
+    /// Whether matching arguments against `params` runs no user code, so the
+    /// match can neither die nor have an effect: no `where`, sub-signature,
+    /// default, user `subset` or coercion type.
+    // Cost: O(p), p = parameters (one registry lookup each).
+    pub(crate) fn proto_signature_runs_no_code(&self, params: &[ParamDef]) -> bool {
+        params.iter().all(|pd| {
+            pd.where_constraint.is_none()
+                && pd.sub_signature.is_none()
+                && pd.default.is_none()
+                && pd.type_constraint.as_deref().is_none_or(|tc| {
+                    !tc.contains('(') && !self.constraint_is_user_subset(tc)
+                })
+        })
+    }
+
     /// Whether a parameter type constraint is a plain user `subset` name,
     /// optionally with a smiley (`P`, `P:D`). Parameterized and coercion
     /// spellings are not: their check is more than the subset's predicate.
