@@ -138,7 +138,7 @@ impl Interpreter {
 
     // Cost: O(1), as `env_free_decl_slot`.
     #[inline]
-    fn env_free_slot(
+    pub(super) fn env_free_slot(
         &self,
         code: &CompiledCode,
         name: &str,

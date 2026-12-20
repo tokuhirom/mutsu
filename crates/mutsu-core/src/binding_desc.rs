@@ -27,25 +27,27 @@ use crate::symbol::Symbol;
 /// the life of the slot.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
-pub struct BindingFlags(u8);
+pub struct BindingFlags(u16);
 
 impl BindingFlags {
     /// See [`BindingFlags::plain_local`].
-    const PLAIN_LOCAL: u8 = 0b01;
+    const PLAIN_LOCAL: u16 = 0b01;
     /// See [`BindingFlags::simple_scalar_local`].
-    const SIMPLE_SCALAR_LOCAL: u8 = 0b10;
+    const SIMPLE_SCALAR_LOCAL: u16 = 0b10;
     /// See [`BindingFlags::readonly_term`].
-    const READONLY_TERM: u8 = 0b100;
+    const READONLY_TERM: u16 = 0b100;
     /// See [`BindingFlags::readonly_term`].
-    const OTHER_TERM_DECL: u8 = 0b1000;
+    const OTHER_TERM_DECL: u16 = 0b1000;
     /// See [`BindingFlags::bound_expr_term`].
-    const BOUND_EXPR_TERM: u8 = 0b1_0000;
+    const BOUND_EXPR_TERM: u16 = 0b1_0000;
     /// See [`BindingFlags::readonly_loop_param`].
-    const READONLY_LOOP_PARAM: u8 = 0b10_0000;
+    const READONLY_LOOP_PARAM: u16 = 0b10_0000;
     /// See [`BindingFlags::named_by_stashed_body`].
-    const NAMED_BY_STASHED_BODY: u8 = 0b100_0000;
+    const NAMED_BY_STASHED_BODY: u16 = 0b100_0000;
     /// See [`BindingFlags::simple_array_local`].
-    const SIMPLE_ARRAY_LOCAL: u8 = 0b1000_0000;
+    const SIMPLE_ARRAY_LOCAL: u16 = 0b1000_0000;
+    /// See [`BindingFlags::simple_hash_local`].
+    const SIMPLE_HASH_LOCAL: u16 = 0b1_0000_0000;
 
     #[inline]
     pub fn new(plain_local: bool, simple_scalar_local: bool) -> Self {
@@ -72,6 +74,20 @@ impl BindingFlags {
     #[inline]
     pub fn simple_array_local(self) -> bool {
         self.0 & Self::SIMPLE_ARRAY_LOCAL != 0
+    }
+
+    /// Mark the slot as a plain `%` lexical (see [`Self::simple_hash_local`]).
+    #[inline]
+    pub fn note_simple_hash_local(&mut self) {
+        self.0 |= Self::SIMPLE_HASH_LOCAL;
+    }
+
+    /// True if the slot's name is a plain `%` lexical, as
+    /// [`Self::simple_array_local`] for `@`. The `my %h = <pairs>`
+    /// declaration lane (`vm_decl_hash_lane.rs`) serves only such a slot.
+    #[inline]
+    pub fn simple_hash_local(self) -> bool {
+        self.0 & Self::SIMPLE_HASH_LOCAL != 0
     }
 
     /// True if the slot's name is a *plain lexical* — see

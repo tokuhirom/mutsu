@@ -12,7 +12,7 @@ mod class_body_free_vars;
 mod control_reflection;
 mod env_free_decl_slots;
 pub use env_free_decl_slots::{
-    ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_LEAN_BOUND,
+    ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_HASH, ENV_FREE_DECL_HASH_SYNCED, ENV_FREE_DECL_LEAN_BOUND,
     ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
 };
 mod fixed_container_locals;
