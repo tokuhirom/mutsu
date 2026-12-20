@@ -270,6 +270,12 @@ impl Interpreter {
                     // A user method of no arguments (`.clone`): its call,
                     // where the body may make one (a leaf body runs where no
                     // call is prepared).
+                    // A class-scoped attribute's accessor (`my $.x`).
+                    AccessorRead::NotHeld
+                        if let Some(v) = self.spec_class_scoped_read(stack.peek(0)?, name) =>
+                    {
+                        stack.set_top(v)?;
+                    }
                     AccessorRead::NotHeld if run.spec.has_calls && !run.spec.leaf => {
                         return self.spec_call(run, (at, 0, name), stack, stores, effected);
                     }
