@@ -490,9 +490,9 @@ impl Interpreter {
                     // Missing required named param => runtime X::AdHoc.
                     let err = RuntimeError::typed_msg(
                         "X::AdHoc",
-                        format!(
-                            "Required named parameter '{}' not passed",
-                            cf.param_defs[i].name.trim_start_matches(['@', '%', '&'])
+                        crate::runtime::types::missing_required_named_message(
+                            &cf.param_defs[i],
+                            &cf.param_defs,
                         ),
                     );
                     bind_err = Some(self.enhance_binding_error_at_site(
