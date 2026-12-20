@@ -338,6 +338,11 @@ impl Interpreter {
         right: &Value,
         bigint_counts: bool,
     ) -> crate::value::RatOverflowScope {
+        // An operation with a `Num` operand yields a `Num`, never a Rat that
+        // could overflow, so `$*RAT-OVERFLOW` is not read for it.
+        if matches!(left.view(), ValueView::Num(_)) || matches!(right.view(), ValueView::Num(_)) {
+            return crate::value::RatOverflowScope::set(false);
+        }
         let is_big_int = |v: &Value| bigint_counts && matches!(v.view(), ValueView::BigInt(_));
         fn is_plain_rat_family(v: &Value) -> bool {
             match v.view() {
