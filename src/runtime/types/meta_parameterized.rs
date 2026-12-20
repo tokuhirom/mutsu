@@ -299,7 +299,7 @@ impl Interpreter {
         parent: &str,
     ) -> Result<Option<String>, RuntimeError> {
         let Some((base, _)) = split_parameterization(parent) else {
-            return Ok(None);
+            return self.constant_mixin_parent_class(parent);
         };
         {
             let registry = self.types.registry();
@@ -311,6 +311,33 @@ impl Interpreter {
             return Ok(None);
         };
         let ValueView::Mixin(inner, mixins) = ty.view() else {
+            return Ok(None);
+        };
+        self.mixin_type_object_class(inner, mixins)
+    }
+}
+
+impl Interpreter {
+    /// The class an `is T` parent denotes when `T` is no registered type
+    /// but a constant bound to a mixin type object (`constant T =
+    /// Foo.^mixin(R)`): the class that type object constructs, `Foo+{R}`
+    /// (#22942). `None` for any other parent.
+    // Cost: O(1) probes; composing the mixin class runs once per type.
+    fn constant_mixin_parent_class(&mut self, parent: &str) -> Result<Option<String>, RuntimeError> {
+        {
+            let registry = self.types.registry();
+            if registry.classes.contains_key(parent)
+                || registry.roles.contains_key(parent)
+                || registry.enum_types.contains_key(parent)
+            {
+                return Ok(None);
+            }
+        }
+        let sigilless = format!("\\{parent}");
+        let Some(value) = self.env.get(parent).or_else(|| self.env.get(&sigilless)).cloned() else {
+            return Ok(None);
+        };
+        let ValueView::Mixin(inner, mixins) = value.view() else {
             return Ok(None);
         };
         self.mixin_type_object_class(inner, mixins)
