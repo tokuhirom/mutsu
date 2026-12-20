@@ -268,7 +268,9 @@ impl Interpreter {
             let ValueView::Pair(key, val) = arg.unwrap_varref().view() else {
                 return false;
             };
-            if !matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+            if !matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
+                || crate::vm::vm_light_aggregate_params::named_container_arg_shared_as_is(val)
+            {
                 return false;
             }
             let has_container_source = sources
@@ -971,7 +973,9 @@ pub(super) fn call_shares_container_into_named_scalar_param(
         let ValueView::Pair(key, val) = arg.unwrap_varref().view() else {
             return false;
         };
-        if !matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+        if !matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
+            || crate::vm::vm_light_aggregate_params::named_container_arg_shared_as_is(val)
+        {
             return false;
         }
         let has_container_source = sources
