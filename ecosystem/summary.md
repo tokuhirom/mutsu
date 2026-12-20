@@ -7,8 +7,8 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.9%** (1361/1362) |
-| file parity | 100.0% (5353/5354) |
+| **dist parity** (published headline) | **99.9%** (1364/1365) |
+| file parity | 99.9% (5362/5367) |
 | assertion parity | 100.0% |
 | accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 17 |
@@ -16,8 +16,8 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `green` | 1361 |
-| `no_baseline` | 336 |
+| `green` | 1364 |
+| `no_baseline` | 334 |
 | `partial` | 1 |
 | out of scope (`exclude.txt`, any status) | 17 |
 
@@ -30,7 +30,7 @@ distributions whose new release is not green. Every failing
 distribution, regressed or not, also has an `eco-sweep` issue
 (scripts/ecosystem-sweep-issues.py).
 
-- `BDD::Behave` 0.9.6: green → partial (1 file lost parity: `t/parallel/discovery-subprocess.rakutest`)
+_None._
 
 ## Distributions
 
@@ -205,13 +205,13 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Backtrace::Files` | 0.0.4 | green | 3/3 |
 | `Badger` | 1.2.0 | green | 4/4 |
 | `Base64::Native` | 0.0.11 | no_baseline | — |
-| `BDD::Behave` | 0.9.6 | partial | 155/156 |
+| `BDD::Behave` | 0.9.6 | green | 156/156 |
 | `BDD::Behave::Playwright` | 0.9.2 | green | 3/3 |
 | `Bench` | 0.2.1 | green | 2/2 |
 | `Benchmark` | 2.1 | green | 2/2 |
 | `Benchy` | 1.001001 | green | 1/1 |
 | `Bencode` | 0.2 | green | 1/1 |
-| `BigRoot` | 0.1.1 | green | 2/2 |
+| `BigRoot` | 0.1.1 | green | 3/3 |
 | `Bin::Utils` | 0.0.2 | green | 3/3 |
 | `BinaryHeap` | 2.1.3 | green | 6/6 |
 | `bird` | 0.1.11 | green | 1/1 |
@@ -276,7 +276,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Compress::Zlib` | 2.0.0 | green | 4/4 |
 | `Compress::Zlib::Raw` | 2.0.0 | green | 2/2 |
 | `CompUnit::Util` | 0.7.0 | green | 8/8 |
-| `Concurrent::BoundedChannel` | 0.4.1 | no_baseline | — |
+| `Concurrent::BoundedChannel` | 0.4.1 | green | 1/1 |
 | `Concurrent::Iterator` | 1.1 | green | 3/3 |
 | `Concurrent::PChannel` | 0.0.4 | no_baseline | — |
 | `Concurrent::PriorityQueue` | 0.0.2 | green | 2/2 |
@@ -982,7 +982,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Math::Libgsl::Eigensystem` | 0.0.3 | green | 1/1 |
 | `Math::Libgsl::Elementary` | 0.0.5 | no_baseline | — |
 | `Math::Libgsl::Function` | 0.0.3 | green | 1/1 |
-| `Math::Libgsl::Histogram` | 0.1.1 | green | 1/1 |
+| `Math::Libgsl::Histogram` | 0.1.2 | green | 1/1 |
 | `Math::Libgsl::Interpolation` | 0.1.1 | green | 1/1 |
 | `Math::Libgsl::LinearAlgebra` | 0.0.4 | green | 1/1 |
 | `Math::Libgsl::Matrix` | 0.6.4 | green | 1/1 |
@@ -1031,7 +1031,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
 | `MCP::Server::Tool::Web` | 0.1.2 | green | 4/4 |
 | `MeCab` | 0.0.19 | no_baseline | — |
-| `Memoize` | 0.0.11 | green | 1/1 |
+| `Memoize` | 0.0.11 | green | 2/2 |
 | `Menu::Simple` | 0.17 | green | 4/4 |
 | `MergeOrderedSeqs` | 0.0.2 | green | 1/1 |
 | `MermaidJS::Grammar` | 0.0.2 | green | 1/1 |
@@ -1096,6 +1096,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `NativeHelpers::Blob` | 0.1.13 | green | 3/3 |
 | `NativeLibs` | 0.0.9 | green | 4/4 |
 | `Needle::Compile` | 0.0.13 | green | 4/4 |
+| `NepaliDateTime` | 0.06 | partial | 3/8 |
 | `Net::BGP` | 0.9.0 | green | 22/22 |
 | `Net::DNS` | 1.4 | green | 6/6 |
 | `Net::Ethereum` | 0.0.186 | green | 14/14 |
@@ -1219,7 +1220,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `PDF::Document` | 0.0.10 | no_baseline | — |
 | `PDF::Extract` | 0.0.4 | no_baseline | — |
 | `PDF::Font::Loader` | 0.8.15 | green | 4/4 |
-| `PDF::Font::Loader::CSS` | 0.0.1 | no_baseline | — |
+| `PDF::Font::Loader::CSS` | 0.0.1 | green | 1/1 |
 | `PDF::Font::Loader::HarfBuzz` | 0.0.2 | no_baseline | — |
 | `PDF::Grammar` | 0.3.6 | green | 10/10 |
 | `PDF::ISO_32000` | 0.0.13 | green | 2/2 |
@@ -1520,7 +1521,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Terminal::Getpass` | 0.0.11 | green | 1/1 |
 | `Terminal::Graphing::BarChart` | 2.0.0 | green | 2/2 |
 | `Terminal::LineEditor` | 0.0.23 | green | 6/6 |
-| `Terminal::MultiProgress` | 0.0.4 | green | 6/6 |
+| `Terminal::MultiProgress` | 0.0.4 | green | 7/7 |
 | `Terminal::Print` | 0.978 | green | 1/1 |
 | `Terminal::QuickCharts` | 0.0.2 | green | 6/6 |
 | `Terminal::ReadKey` | 0.0.2 | green | 1/1 |
@@ -1542,7 +1543,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Test::Grammar` | 0.0.1 | green | 4/4 |
 | `Test::HTTP::Server` | 0.5.2 | green | 2/2 |
 | `Test::IO::Socket::Async` | 0.3 | green | 1/1 |
-| `Test::Laws` | 0.0.2 | green | 1/1 |
+| `Test::Laws` | 0.0.4 | green | 1/1 |
 | `Test::META` | 0.0.20 | green | 3/3 |
 | `Test::Mock` | 1.8 | green | 10/10 |
 | `Test::NoTabs` | 0.1 | green | 1/1 |

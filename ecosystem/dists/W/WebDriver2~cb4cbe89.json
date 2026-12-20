@@ -28,7 +28,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.05,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -38,7 +38,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 2.12,
+        "secs": 1.96,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -52,7 +52,7 @@
         "nok": 6,
         "ok": 8,
         "plan": 14,
-        "secs": 73.05,
+        "secs": 64.36,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -62,11 +62,11 @@
       "cmp": "no_baseline",
       "path": "t/01-basic-wait/base-wait.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/H9xy2n3XzF: Read-only file system",
+        "first_failure": "Failed to open file /tmp/Fmpbt__V25: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 5.04,
+        "secs": 4.14,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -76,11 +76,11 @@
       "cmp": "no_baseline",
       "path": "t/01-basic-wait/basic-wait.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/RQFTg4TD93: Read-only file system",
+        "first_failure": "Failed to open file /tmp/WTyntsPrZ1: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 5.15,
+        "secs": 4.05,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -122,7 +122,7 @@
     "date": "2026-12-20",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "9b0753f7",
+    "mutsu_commit": "7faff1bc",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

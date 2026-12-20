@@ -18,11 +18,11 @@
       "cmp": "no_baseline",
       "path": "t/00-use.rakutest",
       "raku": {
-        "first_failure": "Math::Libgsl::Histogram module can be use-d ok",
-        "nok": 4,
-        "ok": 1,
+        "first_failure": "Math::Libgsl::Raw::Histogram module can be use-d ok",
+        "nok": 5,
+        "ok": 0,
         "plan": 5,
-        "secs": 3.2,
+        "secs": 3.95,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -32,11 +32,11 @@
       "cmp": "no_baseline",
       "path": "t/01-raw-1d.rakutest",
       "raku": {
-        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-Histogram-0.1.1/t/01-raw-1d.rakutest:5]",
+        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-Histogram-0.1.2/t/01-raw-1d.rakutest:5]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.75,
+        "secs": 0.56,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -46,11 +46,11 @@
       "cmp": "no_baseline",
       "path": "t/02-raw-2d.rakutest",
       "raku": {
-        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-Histogram-0.1.1/t/02-raw-2d.rakutest:5]",
+        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-Histogram-0.1.2/t/02-raw-2d.rakutest:5]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.68,
+        "secs": 0.7,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -64,7 +64,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.08,
+        "secs": 1.09,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -78,7 +78,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.25,
+        "secs": 1.08,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -92,7 +92,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.5,
+        "secs": 0.94,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -106,7 +106,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.23,
+        "secs": 1.01,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -118,7 +118,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.2,
+        "secs": 0.1,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -128,7 +128,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.68,
+        "secs": 0.54,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -140,14 +140,14 @@
     "Math::Libgsl::Histogram2D": "raku_also_fails",
     "Math::Libgsl::Histogram2D::PDF": "raku_also_fails",
     "Math::Libgsl::Histogram::PDF": "raku_also_fails",
-    "Math::Libgsl::Raw::Histogram": "ok"
+    "Math::Libgsl::Raw::Histogram": "raku_also_fails"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-20",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "9b0753f7",
+    "mutsu_commit": "7faff1bc",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -156,7 +156,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/M/AT/MATH_LIBGSL_HISTOGRAM/f140a8a3c0e25add058b903178a37dbbf216b226.tar.gz"
+    "url": "https://360.zef.pm/M/AT/MATH_LIBGSL_HISTOGRAM/c7dc3df49bb5f47e1251bb63d9cfb5678d990526.tar.gz"
   },
   "status": "green",
   "totals": {
@@ -166,5 +166,5 @@
     "parity_files": 1,
     "regressed_files": 0
   },
-  "version": "0.1.1"
+  "version": "0.1.2"
 }
