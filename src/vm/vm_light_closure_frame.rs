@@ -23,7 +23,7 @@ impl Interpreter {
     /// code it calls unwinds through it as through a full-path frame (#17497).
     /// A no-op for a body that needs no frame of its own and for an anonymous
     /// routine.
-    // Cost: O(1) (one callable-id lookup).
+    // Cost: O(1) (one callable-id lookup; the short name is memoized per symbol).
     pub(super) fn name_light_closure_frame(
         &mut self,
         cf: &CompiledFunction,
@@ -32,9 +32,12 @@ impl Interpreter {
         if !light_body_needs_own_frame(cf) || func_name_sym.with_str(str::is_empty) {
             return;
         }
+        // A qualified call (`R::a(...)`) arrives under its spelled name; the
+        // routine is registered under its own short name in its package.
+        let short_name_sym = crate::qualified::last_segment(func_name_sym);
         let callable_key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(
             cf.package_sym(),
-            func_name_sym,
+            short_name_sym,
         );
         let callable_id = self.registration_callable_id(callable_key).unwrap_or(0);
         if callable_id != 0 {
