@@ -4,7 +4,7 @@ use Test;
 # parameters and `is copy` are chosen once per argument-type key; the subset's
 # value check still runs on every call.
 
-plan 24;
+plan 32;
 
 subset Small of Int where * < 10;
 
@@ -58,3 +58,16 @@ for ^2 {
 }
 is n(:d(1), :d(-1), :x(0e0)), 'int -1 0', 'the last of two same-named arguments is checked';
 
+
+# A positional-subset candidate called with named arguments only lacks its
+# required positionals: it fails nominally, and the named candidate's own
+# subset is still checked per call (Math::Splines' b-spline-basis-value).
+proto sub bv(|) {*}
+multi sub bv(UInt:D $d, Numeric:D $x, :$k is copy = Whatever) { "pos $d $x" }
+multi sub bv(UInt:D :degree(:$d)!, :$k is copy = Whatever, Numeric:D :arg(:argument(:$x))!) { "named $d $x" }
+for ^2 {
+    is bv(:d(3), :x(0.5e0), :k(1)), 'named 3 0.5', "named call picks the named candidate (pass $_)";
+    is bv(3, 0.5e0), 'pos 3 0.5', "positional call picks the positional candidate (pass $_)";
+    throws-like { bv(:d(-3), :x(0.5e0)) }, X::Multi::NoMatch, "named UInt still refuses (pass $_)";
+    throws-like { bv(-3, 0.5e0) }, X::Multi::NoMatch, "positional UInt still refuses (pass $_)";
+}
