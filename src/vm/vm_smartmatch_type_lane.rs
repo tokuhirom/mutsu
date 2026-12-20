@@ -307,14 +307,16 @@ fn global_type_term(interp: &Interpreter, code: &CompiledCode, name_idx: u32) ->
     // in none of those stores while an importer runs the routine: `GetGlobal`
     // finds it further down its chain (`get_global_chain_value`), whose
     // read-only stores are asked here in the same order.
-    let value = interp.type_name_binding_sym(sym.as_str(), sym).or_else(|| {
-        let name = sym.as_str();
-        interp
-            .escaping_our_read(name)
-            .or_else(|| interp.eval_unit_package_capture(name))
-            .or_else(|| interp.package_scope_lexical_in(code, name))
-            .or_else(|| interp.get_env_with_main_alias_sym(name, sym))
-    })?;
+    let value = interp
+        .type_name_binding_sym(sym.as_str(), sym)
+        .or_else(|| {
+            let name = sym.as_str();
+            interp
+                .escaping_our_read(name)
+                .or_else(|| interp.eval_unit_package_capture(name))
+                .or_else(|| interp.package_scope_lexical_in(code, name))
+                .or_else(|| interp.get_env_with_main_alias_sym(name, sym))
+        })?;
     let value = if value.is_container_ref() {
         value.deref_container()
     } else {
