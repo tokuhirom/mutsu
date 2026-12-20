@@ -315,6 +315,11 @@ impl Interpreter {
             }
             return Err(self.multi_no_match_error(&proto_name, &args));
         };
+        let args = match self.try_call_proto_winner_compiled(&proto_name, &def, args, had_rw_sources)
+        {
+            Ok(result) => return result,
+            Err(args) => args,
+        };
         // Set up multi dispatch stack so nextsame/nextwith can walk through
         // remaining candidates when called inside a proto-dispatched multi sub.
         // Get candidates in dispatch order (same sorting as resolve_function_with_types)
@@ -440,8 +445,7 @@ impl Interpreter {
         site: &CallSite,
     ) -> Resolved {
         if crate::qualified::is_qualified_str(name) {
-            let candidates = self.qualified_multi_candidates(name);
-            return self.choose_best_matching_candidate(name, arg_values, candidates, site);
+            return self.resolve_qualified_proto_winner_memoized(name, arg_values, site);
         }
         self.resolve_proto_winner_memoized(name, arg_values, site)
     }

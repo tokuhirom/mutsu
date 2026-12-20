@@ -4133,7 +4133,7 @@ pub(super) fn def_is_otf_compilable(def: &crate::ast::FunctionDef) -> bool {
 /// single module/dynamic subs, the name-cache is also safe — see
 /// `def_is_otf_compilable_module_single`, which carries extra body/signature
 /// gates those subs need.)
-pub(super) fn def_is_otf_compilable_multi_candidate(def: &crate::ast::FunctionDef) -> bool {
+pub(crate) fn def_is_otf_compilable_multi_candidate(def: &crate::ast::FunctionDef) -> bool {
     // `code_signature` params (`&cb:(Int)`) are allowed: the multi resolver
     // already picked this candidate by matching the callback's signature, so
     // the compiled binding only binds the callable (byte-identical). Defaults

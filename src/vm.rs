@@ -148,6 +148,7 @@ mod vm_activation_closure_capture;
 mod vm_call_exec_ops;
 mod vm_call_fast;
 mod vm_call_func_ops;
+pub(crate) use vm_call_func_ops::def_is_otf_compilable_multi_candidate;
 mod vm_call_helpers;
 mod vm_call_lexical_override;
 mod vm_call_light;
