@@ -27,6 +27,16 @@ impl NanBox {
         }
     }
 
+    /// The word of a fresh object node: [`Self::from_repr`]'s `Instance`
+    /// arm without the dispatch over every variant (#22816).
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn from_instance(
+        attributes: crate::gc::Gc<crate::value::InstanceAttrs>,
+    ) -> NanBox {
+        NanBox(pack_gc(Kind::Instance, attributes))
+    }
+
     pub(in crate::value) fn from_repr(repr: ValueRepr) -> NanBox {
         let word = match repr {
             ValueRepr::Int(v) => {

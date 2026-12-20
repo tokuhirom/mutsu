@@ -127,7 +127,7 @@ impl Clone for InstanceAttrs {
 /// on its first test at death.
 // Cost: O(1) (one atomic load).
 #[inline]
-fn destroy_applies_at_birth(queue_destroy: bool) -> bool {
+pub(super) fn destroy_applies_at_birth(queue_destroy: bool) -> bool {
     queue_destroy && super::any_destroy_method_declared()
 }
 

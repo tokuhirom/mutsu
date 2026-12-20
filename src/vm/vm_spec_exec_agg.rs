@@ -106,7 +106,8 @@ impl Interpreter {
     /// the call at body op `at` (its aggregate parameters name their
     /// containers after them) but nothing else: no container parameter, and
     /// sources that are plain variables (`arg_sources_plain_locals`). The
-    /// body passes no sources; a `my @x` container is already named.
+    /// body passes no sources; a `my @x` container is already named. A
+    /// call whose arguments name no source at all binds as the frame's.
     // Cost: O(a), a = arguments.
     pub(super) fn spec_arg_sources_ok(
         &self,
@@ -125,6 +126,9 @@ impl Interpreter {
                     ..
                 },
             ) => *idx,
+            // No argument names a source: the frame's call passes none
+            // either.
+            Some(OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. }) => return plan.lean,
             _ => return false,
         };
         plan.lean && !plan.container_params && arg_sources_plain_locals(body, idx)

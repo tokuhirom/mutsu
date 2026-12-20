@@ -290,7 +290,7 @@ impl Interpreter {
     }
 
 
-    pub(super) fn builtin_subscript_adverb(
+    pub(crate) fn builtin_subscript_adverb(
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {

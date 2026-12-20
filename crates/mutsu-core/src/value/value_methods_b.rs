@@ -885,14 +885,14 @@ impl Value {
     #[inline]
     pub fn make_instance(class_name: Symbol, attributes: impl Into<AttrMap>) -> Self {
         let id = next_instance_id();
-        let attributes = attributes.into();
-        Value::from_repr(ValueRepr::Instance {
-            class_name,
-            attributes: crate::gc::Gc::new_with(|| {
-                InstanceAttrs::new_fresh(class_name, attributes, id)
-            }),
-            id,
-        })
+        let attributes =
+            match super::instance_recycle::revive_with(class_name, attributes.into(), id) {
+                Ok(node) => return Value(nanbox::NanBox::from_instance(node)),
+                Err(attributes) => attributes,
+            };
+        Value(nanbox::NanBox::from_instance(crate::gc::Gc::new_with(
+            || InstanceAttrs::new_fresh(class_name, attributes, id),
+        )))
     }
 
     /// [`Self::make_instance`] with a copy of `template` as the attributes,
@@ -902,13 +902,13 @@ impl Value {
     #[inline]
     pub fn make_instance_from_template(class_name: Symbol, template: &AttrMap) -> Self {
         let id = next_instance_id();
-        Value::from_repr(ValueRepr::Instance {
-            class_name,
-            attributes: crate::gc::Gc::new_with(|| {
-                InstanceAttrs::new_fresh(class_name, template.clone(), id)
-            }),
-            id,
-        })
+        if let Some(node) = super::instance_recycle::revive_from_template(class_name, template, id)
+        {
+            return Value(nanbox::NanBox::from_instance(node));
+        }
+        Value(nanbox::NanBox::from_instance(crate::gc::Gc::new_with(
+            || InstanceAttrs::new_fresh(class_name, template.clone(), id),
+        )))
     }
 
     /// [`Self::make_instance`] for an object whose `source` attributes are

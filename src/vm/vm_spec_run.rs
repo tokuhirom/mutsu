@@ -117,8 +117,10 @@ impl Interpreter {
             Some(slot_body) if plan.slot_replay.is_none() => slot_body,
             _ => cc,
         };
+        // A method the slot frame runs is entered (and counted) as its slot
+        // body, a copy with its own feedback state.
         #[cfg(feature = "jit")]
-        let settled = cc.jit.spec.settled();
+        let settled = cc.jit.spec.settled() || body_code.jit.spec.settled();
         #[cfg(not(feature = "jit"))]
         let settled = false;
         let spec = match plan.spec.get() {

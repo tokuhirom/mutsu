@@ -9,12 +9,24 @@ use super::*;
 impl Interpreter {
     /// `target[index]` when the frame's `Index` would take its plain-array
     /// fast path (`index_fast_path_element`): an `Int` into a plain
-    /// `List`/`Array`, with no user `postcircumfix:<[ ]>` that may answer.
-    /// `None` otherwise.
+    /// `List`/`Array`, or (`!is_positional`) a key the plain Hash holds,
+    /// with no user `postcircumfix:<[ ]>`/`<{ }>` that may answer. `None`
+    /// otherwise.
     // Cost: O(1).
-    pub(super) fn spec_index(&self, target: &Value, index: &Value) -> Option<Value> {
+    pub(super) fn spec_index(
+        &self,
+        target: &Value,
+        index: &Value,
+        is_positional: bool,
+    ) -> Option<Value> {
         if self.dispatch.skip_postcircumfix_overload {
             return None;
+        }
+        if !is_positional {
+            // `%h{$k}`: the frame's fast read (`index_fast_path_element`),
+            // which no user `postcircumfix:<{ }>` may outrank.
+            let elem = super::vm_var_index_ops::hash_fast_path_element(target, index)?;
+            return (!self.user_subscript_routine_may_answer(false)).then_some(elem);
         }
         let elem = Self::plain_positional_element(target, index)?;
         if self.user_subscript_routine_may_answer(true)
@@ -23,6 +35,72 @@ impl Interpreter {
             return None;
         }
         Some(elem)
+    }
+
+    /// `target{index}:exists` for a plain Hash (no composed role, no
+    /// shape, no key type) and a `Str` (or decimal `Int`) key, with no user
+    /// `postcircumfix:<{ }>` that may answer: the key is absent, or present
+    /// with an ordinary value (`plain_key_read`). `None` otherwise (a bound
+    /// entry cell, a proxy, any other target or key): the frame answers.
+    // Cost: O(1) expected (one hash probe).
+    pub(super) fn spec_exists_key(&self, target: &Value, index: &Value) -> Option<bool> {
+        if self.dispatch.skip_postcircumfix_overload
+            || self.user_subscript_routine_may_answer(false)
+        {
+            return None;
+        }
+        let ValueView::Hash(map) = target.view() else {
+            return None;
+        };
+        if map.composition.is_composed()
+            || map.key_type.is_some()
+            || map.has_typed_keys()
+            || crate::value::shaped_hash::shaped_hash_dims(target).is_some()
+        {
+            return None;
+        }
+        super::vm_decimal_key::with_plain_key_text(index, |key| match map.get(key) {
+            None => Some(false),
+            // An element in its own container (a typed Hash's store).
+            Some(e) if e.is_container_ref() => Some(true),
+            Some(_) => map.plain_key_read(key).map(|_| true),
+        })
+    }
+
+    /// `target{index}` passed to a method's readonly parameter
+    /// (`IndexArgRef`, no method binding a positional to its caller's
+    /// container): the element's value, also when it sits in its own
+    /// container (a typed Hash's element), which the binder reads through.
+    /// `None` for anything [`Self::spec_index`] and that case do not cover.
+    // Cost: O(1) expected (one hash probe).
+    pub(super) fn spec_index_arg_key(&self, target: &Value, index: &Value) -> Option<Value> {
+        if let Some(v) = self.spec_index(target, index, false) {
+            return Some(v);
+        }
+        if self.dispatch.skip_postcircumfix_overload
+            || self.user_subscript_routine_may_answer(false)
+        {
+            return None;
+        }
+        let ValueView::Hash(map) = target.view() else {
+            return None;
+        };
+        if map.composition.is_composed()
+            || map.key_type.is_some()
+            || map.has_typed_keys()
+            || crate::value::shaped_hash::shaped_hash_dims(target).is_some()
+            || crate::value::container_lock::multi_mutator_threads_live()
+        {
+            return None;
+        }
+        super::vm_decimal_key::with_plain_key_text(index, |key| {
+            let e = map.get(key)?;
+            if !e.is_container_ref() {
+                return None;
+            }
+            let v = e.deref_container();
+            (v.is_inert_scalar_store_payload() || v.plain_instance_class().is_some()).then_some(v)
+        })
     }
 
     /// The value a plain `@x` parameter (`light_aggregate_sigil`) binds for
@@ -140,6 +218,38 @@ impl Interpreter {
         {
             return Some(Step::Drain);
         }
+        Some(Step::Next)
+    }
+
+    /// `$o.acc{$k} = v` by the general path's own lane
+    /// (`try_accessor_hash_elem_store_lane`): a Str key into a plain public
+    /// `%` attribute's Hash through its generated accessor, the value type
+    /// checked. The body's stores commit first, as before a call: the
+    /// receiver may be `$o`. `None` (the frame's call) for any other shape,
+    /// with the five operands left on the stack.
+    // Cost: O(1) expected, plus the lane's accessor and type checks.
+    pub(super) fn spec_accessor_elem_store(
+        &mut self,
+        run: &SpecRun<'_>,
+        at: u16,
+        stack: &mut SpecStack,
+        stores: &mut SpecStores,
+        effected: &mut bool,
+    ) -> Option<Step> {
+        if self.io.is_thread_clone() || self.dispatch.any_routine_rewrapped() {
+            return None;
+        }
+        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+            return None;
+        }
+        *effected = true;
+        self.sync_source_line(run.body, usize::from(at));
+        let stored = match self.try_accessor_hash_elem_store_lane(stack.top(5)?)? {
+            Ok(v) => v,
+            Err(e) => return Some(Step::Err(e)),
+        };
+        stack.truncate(stack.len - 5);
+        stack.push(stored)?;
         Some(Step::Next)
     }
 }

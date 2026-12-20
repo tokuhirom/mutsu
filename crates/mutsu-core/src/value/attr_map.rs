@@ -477,6 +477,40 @@ impl<'a> AttrEntry<'a> {
 }
 
 impl AttrMap {
+    /// Release this map's values for a dying object whose node is kept for
+    /// reuse (ADR-22816 D1/D2), answering the layout key its node is filed
+    /// under. `None`, with nothing released, unless the map has a layout,
+    /// inline slots and no undeclared attribute.
+    // Cost: O(slots).
+    pub(super) fn retire_for_reuse(&mut self) -> Option<usize> {
+        let key = Arc::as_ptr(self.layout.as_ref()?) as usize;
+        if !self.extra.is_empty() || !self.slots.release_inline_values() {
+            return None;
+        }
+        Some(key)
+    }
+
+    /// The layout key [`Self::retire_for_reuse`] files a node under, for a
+    /// template whose nodes may be reused: `None` for one that could not be.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn reuse_key(&self) -> Option<usize> {
+        let layout = self.layout.as_ref()?;
+        (self.extra.is_empty() && matches!(self.slots, super::attr_slots::SlotBuf::Inline { .. }))
+            .then_some(Arc::as_ptr(layout) as usize)
+    }
+
+    /// Make a retired map (same layout as `template`, every slot `None`) a
+    /// copy of `template` (ADR-22816 D4).
+    // Cost: O(slots).
+    #[inline]
+    pub(super) fn refill_from(&mut self, template: &AttrMap) {
+        debug_assert_eq!(self.reuse_key(), template.reuse_key());
+        self.slots.refill_inline_from(&template.slots);
+        self.pristine = template.pristine.clone();
+        self.detach = template.detach.clone();
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

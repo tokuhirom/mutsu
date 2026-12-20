@@ -39,7 +39,7 @@ pub use collect::collect_cycles;
 #[cfg(test)]
 pub use gc_ptr::drain_candidates;
 pub use gc_ptr::{
-    ContainerMakeMut, ErasedGc, Gc, GcBox, Trace, WeakGc, enter_mutator_worker,
+    ContainerMakeMut, ErasedGc, Gc, GcBox, SpareNode, Trace, WeakGc, enter_mutator_worker,
     exit_mutator_worker, gc_contents_mut, gc_enabled,
 };
 pub use interpreter_thread::register_interpreter_thread;

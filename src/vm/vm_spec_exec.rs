@@ -159,22 +159,17 @@ impl Interpreter {
     ) -> SpecResume {
         let stop_ip = ip;
         let mut items = stack.take_all();
-        let active: &[u8] = match &lr.active {
-            Some(l) => std::slice::from_ref(l),
-            None => &[],
-        };
-        let (ip, for_resume) =
-            match Self::spec_loop_resume(run.body, &run.spec.loops, &lr.counters, active, ip) {
-                Some((mut state, loop_ip, depth)) if depth <= items.len() => {
-                    if let crate::value::ForLoopResumeState::IntRange { body_stack, .. } =
-                        &mut state
-                    {
-                        *body_stack = items.split_off(depth);
-                    }
-                    (loop_ip, Some(state))
+        let (ip, for_resume) = match Self::spec_loop_resume(run.body, &run.spec.loops, lr, ip) {
+            Some((mut state, loop_ip, depth)) if depth <= items.len() => {
+                if let crate::value::ForLoopResumeState::IntRange { body_stack, .. }
+                | crate::value::ForLoopResumeState::List { body_stack, .. } = &mut state
+                {
+                    *body_stack = items.split_off(depth);
                 }
-                _ => (ip, None),
-            };
+                (loop_ip, Some(state))
+            }
+            _ => (ip, None),
+        };
         SpecResume {
             ip,
             for_resume,
@@ -211,8 +206,15 @@ impl Interpreter {
         match op {
             SOp::Const(idx) => stack.push(body.constants.get(idx as usize)?.clone())?,
             SOp::Nil => stack.push(Value::NIL)?,
+            SOp::Bool(b) => stack.push(Value::truth(b))?,
             SOp::Param(i) => {
-                let arg = run.args.get(usize::from(i))?;
+                // A named argument written before this positional one
+                // (`m(:f, $x)`) shifts it: the frame finds it.
+                let i_args = run.args.get(..=usize::from(i))?;
+                if i_args.iter().any(Value::is_string_pair_value) {
+                    return None;
+                }
+                let arg = i_args.last()?;
                 // A Match (an action's `$/`) binds as itself.
                 if let Some(v) = self.spec_aggregate_param(run.plan.def.as_ref(), i, arg) {
                     stack.push(v)?;
@@ -228,6 +230,7 @@ impl Interpreter {
                     stack.push(v)?;
                 }
             }
+            SOp::Named(idx) => stack.push(self.spec_named_param(run, usize::from(idx))?)?,
             SOp::SelfValue => stack.push(run.receiver.clone())?,
             SOp::Attr(idx) => {
                 let v = match stores.get(idx) {
@@ -241,10 +244,20 @@ impl Interpreter {
                 // `.elems` of a built-in Hash, or of an Array with no lazy
                 // tail.
                 if name == crate::sym!("elems")
-                    && let Some(n) = builtin_elems(target)
+                    && !crate::runtime::find_method_intercept::any_user_find_method()
+                    && let Some(n) = self.builtin_aggregate_len(target, name)
                 {
                     stack.set_top(Value::int(n))?;
                     return Some(Step::Next);
+                }
+                // A method of a built-in Hash or Array (`.keys`): its call,
+                // where the body may make one.
+                if run.spec.has_calls
+                    && !run.spec.leaf
+                    && target.as_instance().is_none()
+                    && matches!(target.view(), ValueView::Hash(_) | ValueView::Array(..))
+                {
+                    return self.spec_call(run, (at, 0, name), stack, stores, effected);
                 }
                 let read = self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name);
                 match read {
@@ -263,6 +276,44 @@ impl Interpreter {
                         stack.set_top(v)?;
                     }
                 }
+            }
+            SOp::AggAccessor(name, memo) => {
+                let target = stack.peek(0)?;
+                target.as_instance()?;
+                let v =
+                    match self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name) {
+                        AccessorRead::Value(v) => v.into_value(),
+                        AccessorRead::NotHeld => return None,
+                        AccessorRead::Bail => {
+                            self.spec_accessor_any(&run.spec.accessor_slots, memo, target)?
+                        }
+                    };
+                let plain = match v.view() {
+                    ValueView::Hash(h) => !h.composition.is_composed(),
+                    ValueView::Array(a, crate::value::ArrayKind::Array) => {
+                        !a.composition.is_composed()
+                    }
+                    _ => false,
+                };
+                if !plain {
+                    return None;
+                }
+                stack.set_top(v)?;
+            }
+            SOp::SubscriptAdverb => {
+                if self.dispatch.skip_postcircumfix_overload
+                    || self.user_subscript_routine_may_answer(false)
+                    || !matches!(stack.peek(4)?.view(), ValueView::Hash(_))
+                {
+                    return None;
+                }
+                let r = self.builtin_subscript_adverb(stack.top(5)?);
+                let v = match r {
+                    Ok(v) => v,
+                    Err(e) => return Some(Step::Err(e)),
+                };
+                stack.truncate(stack.len - 5);
+                stack.push(v)?;
             }
             SOp::NoArrayShare => {
                 if !stack.peek(0)?.is_never_array_share_source() {
@@ -336,10 +387,9 @@ impl Interpreter {
                 }
                 let v = stack.peek(0)?;
                 // A built-in Hash or Array is true when it holds anything.
-                let t = if matches!(v.view(), ValueView::Hash(_)) || v.as_array().is_some() {
-                    v.truthy()
-                } else {
-                    self.spec_truthy(v)?
+                let t = match self.builtin_aggregate_len(v, crate::sym!("Bool")) {
+                    Some(n) => n > 0,
+                    None => self.spec_truthy(v)?,
                 };
                 stack.set_top(Value::truth(t))?;
             }
@@ -350,15 +400,30 @@ impl Interpreter {
             SOp::Pop => {
                 stack.pop()?;
             }
+            SOp::AccessorElemStore(at) => {
+                return self.spec_accessor_elem_store(run, at, stack, stores, effected);
+            }
             SOp::PosArg => {
-                if stack.peek(0)?.is_any_pair_value() {
-                    return None;
+                // As the frame's `ContainerizePair`: a Pair is passed as a
+                // positional value.
+                let top = stack.peek(0)?;
+                if top.is_any_pair_value()
+                    && let ValueView::Pair(k, v) = top.view()
+                {
+                    let p = Value::value_pair(Value::str(k.clone()), v.clone());
+                    stack.set_top(p)?;
                 }
             }
             SOp::Sink => {
                 let v = stack.peek(0)?;
                 let plain = v.is_payload_free_word()
                     || v.is_inert_scalar_store_payload()
+                    // A plain Array or Hash sinks to nothing (`exec_sink_pop_op`).
+                    || match v.view() {
+                        ValueView::Array(node, _) => !node.composition.is_composed(),
+                        ValueView::Hash(node) => !node.composition.is_composed(),
+                        _ => false,
+                    }
                     || v.plain_instance_class().is_some_and(|cn| {
                         cn != crate::sym!("Failure")
                             && !self.has_user_method_sym(cn.as_str(), crate::sym!("sink"))
@@ -389,13 +454,35 @@ impl Interpreter {
                 let v = self.spec_capture(run, idx)?;
                 stack.push(v)?;
             }
-            SOp::Index => {
+            SOp::VarTarget => {
+                stack.peek(0)?.plain_instance_class()?;
+            }
+            SOp::IndexArgKey if self.types.registry().any_container_binding_method_param => {
+                return None;
+            }
+            SOp::IndexArgKey => {
                 let [target, index] = stack.top(2)? else {
                     return None;
                 };
-                let v = self.spec_index(target, index)?;
+                let v = self.spec_index_arg_key(target, index)?;
                 stack.pop()?;
                 stack.set_top(v)?;
+            }
+            SOp::Index | SOp::IndexKey => {
+                let [target, index] = stack.top(2)? else {
+                    return None;
+                };
+                let v = self.spec_index(target, index, matches!(op, SOp::Index))?;
+                stack.pop()?;
+                stack.set_top(v)?;
+            }
+            SOp::ExistsKey(negated) => {
+                let [target, index] = stack.top(2)? else {
+                    return None;
+                };
+                let exists = self.spec_exists_key(target, index)?;
+                stack.pop()?;
+                stack.set_top(Value::truth(exists != negated))?;
             }
             // Run by `run_spec_body` itself (they step its loop state).
             SOp::ForStart { .. } | SOp::ForNext { .. } => return None,
@@ -447,17 +534,4 @@ impl Interpreter {
         }
         Some(Step::Next)
     }
-}
-
-/// The element count of a built-in Hash, or of an Array with no lazy tail.
-// Cost: O(1).
-fn builtin_elems(v: &Value) -> Option<i64> {
-    if let ValueView::Hash(items) = v.view() {
-        return i64::try_from(items.len()).ok();
-    }
-    let (items, _) = v.as_array()?;
-    if items.is_lazy() {
-        return None;
-    }
-    i64::try_from(items.len()).ok()
 }

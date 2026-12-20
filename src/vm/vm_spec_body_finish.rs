@@ -2,8 +2,37 @@
 //! (`vm_spec_body`, ADR-22739): the return spec it checks, and the jump
 //! targets and call summary it fixes once every op is compiled.
 
-use super::vm_spec_body::SOp;
+use super::vm_spec_body::{SOp, SpecBody};
+use super::vm_spec_body_loop::MAX_SPEC_LOOPS;
 use super::vm_spec_body_shape::{SpecReturn, nominal_return_spec};
+use super::*;
+
+impl SpecBody {
+    /// The compiled body of the slot-frame method `def` (declared by `owner`,
+    /// compiled as `cc`) whose slot body is `body`, specialized for the
+    /// arguments `args` (`compile_once`). A loop whose body does not compile
+    /// is left to the frame (it continues the method from the loop op), and
+    /// the rest compiles again without it.
+    // Cost: O(n * l), n = body ops, l = loops left to the frame (at most
+    // `MAX_SPEC_LOOPS`), once per plan.
+    pub(super) fn compile(
+        def: &crate::runtime::MethodDef,
+        cc: &CompiledCode,
+        body: &CompiledCode,
+        owner: Symbol,
+        args: &[Value],
+    ) -> Option<Self> {
+        let mut skip: Vec<usize> = Vec::new();
+        loop {
+            let mut in_loop = None;
+            let compiled = Self::compile_once(def, (cc, body), owner, args, (&skip, &mut in_loop));
+            match in_loop {
+                Some(at) if compiled.is_none() && skip.len() < MAX_SPEC_LOOPS => skip.push(at),
+                _ => return compiled,
+            }
+        }
+    }
+}
 
 /// The return spec a compiled body checks for the method `def`; `None` when
 /// its return type is outside what the tier checks.
