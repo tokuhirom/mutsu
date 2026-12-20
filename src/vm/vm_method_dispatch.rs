@@ -437,9 +437,16 @@ impl Interpreter {
                                 let (base_type, _) =
                                     crate::runtime::types::strip_type_smiley(constraint);
                                 let should_be_concrete = constraint.ends_with(":D");
+                                // The invocant's own type: a subclass or a
+                                // mixin type object (`C.^mixin(R)` is
+                                // `C+{R}`) is not the declaring class.
+                                let got = self
+                                    .dispatch_caret_name(&base)
+                                    .map(|n| n.to_string_value())
+                                    .unwrap_or_else(|_| base_type.to_string());
                                 return Err(RuntimeError::parameter_invalid_concreteness(
                                     base_type,
-                                    base_type,
+                                    &got,
                                     method_name,
                                     &format!("${}", param_name),
                                     should_be_concrete,

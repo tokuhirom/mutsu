@@ -83,8 +83,18 @@ impl Interpreter {
             }
             // A role mixed into a built-in value (`42 but R`, `my @a is R`):
             // its own `augment`ed type comes first too.
-            ValueView::Mixin(..) => {
+            ValueView::Mixin(inner, _) => {
                 if self.native_lever_a_user_override_sym(target, method) {
+                    return Ok(true);
+                }
+                // A mixin type object (`C.^mixin(R)`, `CArray[num64]`) is
+                // its base class's type object first: a method the class
+                // declares takes the call from the built-in row, as on the
+                // bare type object (`CArray[num64].elems` dies with the
+                // `:D` invocant error, #22932).
+                if let ValueView::Package(class) = inner.view()
+                    && self.package_shadows_builtin(inner, class, method, args)?
+                {
                     return Ok(true);
                 }
             }
