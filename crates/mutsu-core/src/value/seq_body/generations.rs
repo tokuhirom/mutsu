@@ -15,7 +15,10 @@
 //! O(n^2) (#13023). A wholesale replacement ([`Generations::publish`]) also
 //! starts a new generation. Superseded generations stay in the append-only
 //! graveyard until the body itself is dropped, and `live` is swung to the
-//! newest. A reader loads `live` alone and never touches the graveyard's own
+//! newest. The first generation is stored inline in `first` rather than in
+//! the graveyard (ADR-22833 D3): almost every Seq only ever has one, and it
+//! then costs no `Arc` and no graveyard buffer. It is set once and lives as
+//! long as the store, as a first graveyard entry would. A reader loads `live` alone and never touches the graveyard's own
 //! `Vec`, whose buffer a later push may reallocate; that is what makes a read
 //! on one thread sound while another thread publishes.
 //!
@@ -33,7 +36,7 @@
 use super::{SeqCore, SeqState};
 use crate::value::Value;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
 /// One element buffer; see the module docs. The allocation is a `Vec<Value>`
@@ -111,9 +114,14 @@ impl Drop for Generation {
 
 /// Append-only store of a Seq body's generations; see the module docs.
 pub(super) struct Generations {
-    /// The newest generation, pointing into an `Arc` the graveyard owns, or
-    /// null while nothing was published yet (an unpulled deferred body).
+    /// The first generation, inline. Set once, under the graveyard lock
+    /// (or before the store is shared, in [`Generations::with`]).
+    first: OnceLock<Generation>,
+    /// The newest generation once there is more than one, pointing into an
+    /// `Arc` the graveyard owns; null while `first` (if set) is the newest.
+    /// Never points at `first`: the store moves when it is built.
     live: AtomicPtr<Generation>,
+    /// The second and later generations, in publishing order.
     graveyard: Mutex<Vec<Arc<Generation>>>,
 }
 
@@ -122,6 +130,7 @@ impl Generations {
     // Cost: O(1).
     pub(super) fn empty() -> Self {
         Generations {
+            first: OnceLock::new(),
             live: AtomicPtr::new(std::ptr::null_mut()),
             graveyard: Mutex::new(Vec::new()),
         }
@@ -130,9 +139,17 @@ impl Generations {
     /// A store whose first generation is `items`.
     // Cost: O(1).
     pub(super) fn with(items: Vec<Value>) -> Self {
-        let generations = Self::empty();
-        generations.publish(items);
-        generations
+        Generations {
+            first: OnceLock::from(Generation::from_vec(items)),
+            live: AtomicPtr::new(std::ptr::null_mut()),
+            graveyard: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// The newest generation, given the graveyard (held locked).
+    // Cost: O(1).
+    fn newest<'a>(&'a self, graveyard: &'a [Arc<Generation>]) -> Option<&'a Generation> {
+        graveyard.last().map(|g| &**g).or_else(|| self.first.get())
     }
 
     /// The newest generation's elements.
@@ -140,7 +157,9 @@ impl Generations {
     pub(super) fn live(&self) -> &[Value] {
         let ptr = self.live.load(Ordering::Acquire);
         if ptr.is_null() {
-            return &[];
+            // No second generation yet: `first`, if one was published. Its
+            // `OnceLock` read pairs with the set, so it is fully built.
+            return self.first.get().map_or(&[], Generation::items);
         }
         // SAFETY: `ptr` came from an `Arc` the graveyard keeps until `self` is
         // dropped, so it outlives the `&self` borrow this reference is tied
@@ -161,6 +180,11 @@ impl Generations {
     /// the last entry.
     // Cost: O(1) amortized.
     fn install(&self, graveyard: &mut Vec<Arc<Generation>>, generation: Generation) {
+        // The first generation goes inline; `live` stays null for it.
+        let generation = match self.first.set(generation) {
+            Ok(()) => return,
+            Err(generation) => generation,
+        };
         // An `Arc` (not the `Generation` itself) so the graveyard `Vec`
         // can reallocate without moving a generation `live` points at.
         let generation = Arc::new(generation);
@@ -186,14 +210,14 @@ impl Generations {
             return;
         }
         let mut graveyard = self.graveyard();
-        let items = match graveyard.last() {
+        let items = match self.newest(&graveyard) {
             Some(newest) => match newest.try_append(items) {
                 Ok(()) => return,
                 Err(items) => items,
             },
             None => items,
         };
-        let current = graveyard.last().map_or(&[][..], |g| g.items());
+        let current = self.newest(&graveyard).map_or(&[][..], |g| g.items());
         let cap = (current.len() + items.len()).max(current.len() * 2).max(8);
         let mut grown = Vec::with_capacity(cap);
         grown.extend_from_slice(current);
@@ -205,6 +229,9 @@ impl Generations {
     // Cost: O(g), g = elements over all generations.
     pub(super) fn for_each_value(&self, visit: &mut dyn FnMut(&Value)) {
         let graveyard = self.graveyard();
+        if let Some(first) = self.first.get() {
+            first.items().iter().for_each(&mut *visit);
+        }
         for generation in graveyard.iter() {
             generation.items().iter().for_each(&mut *visit);
         }
@@ -288,6 +315,50 @@ mod tests {
         // Doubling: 1000 one-element appends need about log2(1000) buffers,
         // not one per append (#13023).
         assert!(generations.graveyard().len() <= 10);
+    }
+
+    #[test]
+    fn a_single_generation_stays_inline_and_survives_a_second() {
+        let generations = Generations::empty();
+        generations.publish(vec![Value::int(1), Value::int(2)]);
+        assert!(generations.graveyard().is_empty(), "first generation is inline");
+        let first = generations.live();
+        generations.publish(vec![Value::int(3)]);
+        assert_eq!(first, &[Value::int(1), Value::int(2)], "earlier borrow intact");
+        assert_eq!(generations.live(), &[Value::int(3)]);
+        let mut seen = Vec::new();
+        generations.for_each_value(&mut |v| seen.push(v.clone()));
+        assert_eq!(seen.len(), 3, "tracing visits the inline generation too");
+        let moved = Generations::with(vec![Value::int(9)]);
+        let boxed = Box::new(moved);
+        assert_eq!(boxed.live(), &[Value::int(9)], "built inline, then moved");
+    }
+
+    /// ADR-22833 D3: two threads publish and append while a reader holds a
+    /// borrow of the inline first generation; the borrow stays intact.
+    #[test]
+    fn concurrent_publishers_leave_the_inline_borrow_intact() {
+        let generations = Generations::with(vec![Value::int(1), Value::int(2), Value::int(3)]);
+        let first = generations.live();
+        std::thread::scope(|scope| {
+            for t in 0..2i64 {
+                let generations = &generations;
+                scope.spawn(move || {
+                    for i in 0..200i64 {
+                        if i % 3 == 0 {
+                            generations.publish(vec![Value::int(t * 1000 + i)]);
+                        } else {
+                            generations.append(vec![Value::int(i)]);
+                        }
+                        assert!(!generations.live().is_empty());
+                    }
+                });
+            }
+            for _ in 0..200 {
+                assert_eq!(first, &[Value::int(1), Value::int(2), Value::int(3)]);
+            }
+        });
+        assert_eq!(first, &[Value::int(1), Value::int(2), Value::int(3)]);
     }
 
     #[test]
