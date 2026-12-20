@@ -90,50 +90,17 @@ impl Interpreter {
         let compiled_code = crate::vm::vm_register_ops::resolve_closure_code(code, cc_idx);
         self.lexicals
             .note_frame_lexical_closure_body(code, idx, &compiled_code);
-        // A block closes over its creator's topic binding. Share its container
-        // so later assignments are visible in either direction. Blocks with
-        // their own `$_` parameter (including WhateverCode) own that binding.
-        if compiled_code.as_ref().is_some_and(|cc| {
-            !cc.is_routine && cc.reads_topic && !cc.locals_sym.contains(&crate::symbol::wk::topic())
-        }) {
-            self.topic_container_cell();
-        }
-        if spec.capture_match_var {
-            self.capture_block_match_var(code, &compiled_code);
-        }
-        self.box_captured_lexicals(code, &compiled_code);
-        if compiled_code
+        // A body that reads nothing through its captured env (#22833) gets
+        // an empty one: the snapshot below would be unobservable.
+        let capture_free = compiled_code
             .as_ref()
-            .is_some_and(|cc| cc.is_supply_block_body)
-        {
-            self.box_supply_container_captures(code, &compiled_code);
-        }
-        let owned_captures = self.compute_owned_captures(&compiled_code);
-        let (authoritative_captures, own_cell_captures) =
-            self.compute_authoritative_captures(code, &compiled_code);
-        let mut upvalues = self.capture_upvalues(code, &compiled_code);
-        let lexsub_bindings = match &compiled_code {
-            Some(cc) if !cc.lexsub_refs.is_empty() => {
-                self.bind_lexsub_upvalues(code, cc, &mut upvalues)
-            }
-            _ => Vec::new(),
-        };
-        // Upvalue snapshot (single-store Slice E); see `capture_closure_env`.
-        let mut env = self.capture_closure_env(code, &compiled_code);
-        for (sym, val) in lexsub_bindings {
-            env.insert_sym(sym, val);
-        }
-        // `&?ROUTINE` is a lexical: the closure means the routine it is
-        // written in, whenever and from wherever it runs.
-        if compiled_code
-            .as_ref()
-            .is_some_and(|cc| cc.reads_routine_magical)
-        {
-            let routine = self.enclosing_routine_value();
-            if !routine.is_nil() {
-                env.insert(Self::CAPTURED_ROUTINE_KEY.to_string(), routine);
-            }
-        }
+            .is_some_and(|cc| cc.capture_free_closure());
+        let (owned_captures, authoritative_captures, own_cell_captures, mut upvalues, mut env) =
+            if capture_free {
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new(), crate::env::Env::new())
+            } else {
+                self.capture_closure_parts(code, &compiled_code, spec.capture_match_var)
+            };
         if spec.freeze_readonly_captures {
             self.freeze_readonly_owned_captures(
                 code,
@@ -269,6 +236,63 @@ impl Interpreter {
             let _ = shared.set(sub.param_name_syms().clone());
         }
         Value::sub_value(sub)
+    }
+
+    /// The creator-dependent parts of a closure: its owned and authoritative
+    /// captures, its upvalues and its captured env.
+    // Cost: O(c + t), c = captured names, t = the creating frame's narrow tiers.
+    #[allow(clippy::type_complexity)]
+    fn capture_closure_parts(
+        &mut self,
+        code: &CompiledCode,
+        compiled_code: &Option<std::sync::Arc<CompiledCode>>,
+        capture_match_var: bool,
+    ) -> (Vec<Symbol>, Vec<Symbol>, Vec<Symbol>, Vec<Option<Value>>, crate::env::Env) {
+        // A block closes over its creator's topic binding. Share its container
+        // so later assignments are visible in either direction. Blocks with
+        // their own `$_` parameter (including WhateverCode) own that binding.
+        if compiled_code.as_ref().is_some_and(|cc| {
+            !cc.is_routine && cc.reads_topic && !cc.locals_sym.contains(&crate::symbol::wk::topic())
+        }) {
+            self.topic_container_cell();
+        }
+        if capture_match_var {
+            self.capture_block_match_var(code, &compiled_code);
+        }
+        self.box_captured_lexicals(code, &compiled_code);
+        if compiled_code
+            .as_ref()
+            .is_some_and(|cc| cc.is_supply_block_body)
+        {
+            self.box_supply_container_captures(code, &compiled_code);
+        }
+        let owned_captures = self.compute_owned_captures(&compiled_code);
+        let (authoritative_captures, own_cell_captures) =
+            self.compute_authoritative_captures(code, &compiled_code);
+        let mut upvalues = self.capture_upvalues(code, &compiled_code);
+        let lexsub_bindings = match &compiled_code {
+            Some(cc) if !cc.lexsub_refs.is_empty() => {
+                self.bind_lexsub_upvalues(code, cc, &mut upvalues)
+            }
+            _ => Vec::new(),
+        };
+        // Upvalue snapshot (single-store Slice E); see `capture_closure_env`.
+        let mut env = self.capture_closure_env(code, &compiled_code);
+        for (sym, val) in lexsub_bindings {
+            env.insert_sym(sym, val);
+        }
+        // `&?ROUTINE` is a lexical: the closure means the routine it is
+        // written in, whenever and from wherever it runs.
+        if compiled_code
+            .as_ref()
+            .is_some_and(|cc| cc.reads_routine_magical)
+        {
+            let routine = self.enclosing_routine_value();
+            if !routine.is_nil() {
+                env.insert(Self::CAPTURED_ROUTINE_KEY.to_string(), routine);
+            }
+        }
+        (owned_captures, authoritative_captures, own_cell_captures, upvalues, env)
     }
 
     /// A bare block is not a routine boundary: its `$/` and `$!` belong to

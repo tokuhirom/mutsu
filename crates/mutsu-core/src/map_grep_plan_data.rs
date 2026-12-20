@@ -38,7 +38,12 @@ pub struct InlineLoopPlan {
     pub kind: InlineLoopKind,
     /// Address of the callback's `SubData`. The Seq that owns the slot keeps
     /// the callback alive, so the address cannot be reused while the plan is.
+    /// `0` for a plan shared by every closure of a capture-free body, which
+    /// [`Self::shared_code`] names instead.
     pub origin: usize,
+    /// Address of the callback's `CompiledCode` for a shared plan, `0`
+    /// otherwise. The chunk holds the plan, so it outlives it.
+    pub shared_code: usize,
     pub lexically_in_routine: bool,
     /// The tail-normalized body, compiled (see `compile_loop_block_cached`).
     pub code: Arc<CompiledCode>,
@@ -125,4 +130,47 @@ pub struct MapGrepPlanSlot {
     /// (`dispatch_map_method`) and turned into
     /// `InlineLoopPlan::topic_per_element`.
     pub immutable_source: bool,
+}
+
+/// The shared plans of one capture-free closure body: one per
+/// [`shared_plan_index`].
+#[derive(Default)]
+pub struct SharedInlinePlans(std::sync::OnceLock<Box<[std::sync::OnceLock<Arc<InlineLoopPlan>>; 16]>>);
+
+impl Clone for SharedInlinePlans {
+    // A copied chunk starts without plans: they name the original's address.
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for SharedInlinePlans {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SharedInlinePlans")
+    }
+}
+
+/// The index of a shared plan: its kind, compile context and topic mode.
+// Cost: O(1).
+pub fn shared_plan_index(kind: InlineLoopKind, in_routine: bool, topic_per_element: bool) -> usize {
+    let k = match kind {
+        InlineLoopKind::Map => 0,
+        InlineLoopKind::MapRw => 1,
+        InlineLoopKind::Grep => 2,
+        InlineLoopKind::First => 3,
+    };
+    k * 4 + usize::from(in_routine) * 2 + usize::from(topic_per_element)
+}
+
+impl SharedInlinePlans {
+    /// The plan at `index`, or `build`'s, kept.
+    // Cost: O(1) on a hit; `build` otherwise.
+    pub fn get_or_build(
+        &self,
+        index: usize,
+        build: impl FnOnce() -> Arc<InlineLoopPlan>,
+    ) -> Arc<InlineLoopPlan> {
+        let slots = self.0.get_or_init(Default::default);
+        slots[index].get_or_init(build).clone()
+    }
 }
