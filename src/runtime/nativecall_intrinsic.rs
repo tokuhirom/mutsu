@@ -300,7 +300,7 @@ impl Interpreter {
         )
     }
 
-    /// [`TypeState::typed_carray_role_of`], remembered per (class, method)
+    /// `TypeState::typed_carray_role_of`, remembered per (class, method)
     /// for the registry write generation: a store or read runs it on every
     /// element, and the answer changes only when a class gains a method.
     // Cost: O(1) expected, one generation read and one hash probe; a miss is
