@@ -3,7 +3,7 @@ use Test;
 # A `:=` bind of a scalar the loop also reads and writes (#22399): the bound
 # name sees every later change of its source, inside the loop and after it.
 
-plan 12;
+plan 16;
 
 sub decl-read(int $n) {
     my int $i = 0;
@@ -112,3 +112,39 @@ sub for-loop(int $n) {
     $s
 }
 is for-loop(1000), (^1000).map({ $_ * ($_ - 1) div 2 }).sum, 'inside a for loop';
+
+sub sigilless-read(int $n) {
+    my int $i = 0;
+    my $x;
+    while $i < $n { my \y = $i; $x = y; $i = $i + 1 }
+    $x
+}
+is sigilless-read(1000), 999, 'my \y = $i reads the current $i';
+
+sub sigilless-late(int $n) {
+    my $i = 0;
+    my $s = 0;
+    while $i < $n { my \y = $i; $i = $i + 1; $s = $s + y }
+    $s
+}
+is sigilless-late(1000), (1..1000).sum, 'a sigilless name bound to a variable follows its later change';
+
+sub sigilless-write(int $n) {
+    my $i = 0;
+    my $c = 0;
+    while $i < $n { my \y = $i; y = y + 2; $c = $c + 1 }
+    ($i, $c)
+}
+is-deeply sigilless-write(2000), (2000, 1000), 'a store through a sigilless name moves its variable';
+
+sub sigilless-value(int $n) {
+    my $i = 0;
+    my $r = 0;
+    while $i < $n {
+        my \y = $i + 1;
+        $r++ unless try { y = 0; True };
+        $i = $i + 1;
+    }
+    $r
+}
+is sigilless-value(1000), 1000, 'a sigilless name of a value stays readonly';

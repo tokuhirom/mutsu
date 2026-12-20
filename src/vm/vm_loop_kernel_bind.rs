@@ -30,6 +30,7 @@ const BIND_AGGREGATE: u64 = 0;
 const BIND_SCALAR: u64 = 1;
 const BIND_CONST: u64 = 2;
 const BIND_DECL: u64 = 3;
+const BIND_SIGILLESS: u64 = 4;
 
 /// Ops of a `my $x := $u` statement ([`decl_bind_at`]).
 pub(super) const DECL_BIND_LEN: usize = 8;
@@ -72,6 +73,61 @@ pub(super) fn decl_bind_at(code: &CompiledCode, ip: usize) -> Option<(u32, u32)>
     .then_some((*dst, *src))
 }
 
+/// Ops of a `my \y = $u` statement ([`sigilless_bind_at`]).
+pub(super) const SIGILLESS_BIND_LEN: usize = 9;
+
+/// The target and source slots of a `my \y = $u` statement starting at `ip`
+/// (#22399): `SetVarDynamic { bind_declaration: true, local_slot: Some(y),
+/// .. }; GetLocal(u); ContainerizePair; WrapVarRef { slot: u };
+/// MarkSigillessBindSource; MarkBindContext; MarkConstantContext;
+/// SetLocalDecl { slot: y, .. }; MarkSigillessBind { .. }`. Like
+/// [`decl_bind_at`]'s statement it seats `$u`'s container in `y`, so a kernel
+/// runs it once per run (its writability verdict depends only on that
+/// container).
+// Cost: O(1).
+pub(super) fn sigilless_bind_at(code: &CompiledCode, ip: usize) -> Option<(u32, u32)> {
+    let [
+        OpCode::SetVarDynamic {
+            name_idx,
+            dynamic: false,
+            local_slot: Some(dst),
+            reset: crate::opcode::DeclReset::Fresh,
+            type_follows: false,
+            bind_declaration: true,
+            shadows_by_name: false,
+        },
+        OpCode::GetLocal(src),
+        OpCode::ContainerizePair,
+        OpCode::WrapVarRef { slot: wrap, .. },
+        OpCode::MarkSigillessBindSource,
+        OpCode::MarkBindContext,
+        OpCode::MarkConstantContext,
+        OpCode::SetLocalDecl { slot: store, .. },
+        OpCode::MarkSigillessBind { .. },
+    ] = code.ops.get(ip..ip + SIGILLESS_BIND_LEN)?
+    else {
+        return None;
+    };
+    (wrap == src
+        && store == dst
+        && src != dst
+        && code.locals_sym.get(*dst as usize).copied() == Some(code.const_sym(*name_idx)))
+    .then_some((*dst, *src))
+}
+
+/// How many ops the bind declaration statement at `ip` spans: `my $x := $u`
+/// ([`decl_bind_at`]) or `my \y = $u` ([`sigilless_bind_at`]).
+// Cost: O(1).
+pub(super) fn decl_bind_len(code: &CompiledCode, ip: usize) -> Option<usize> {
+    if decl_bind_at(code, ip).is_some() {
+        Some(DECL_BIND_LEN)
+    } else if sigilless_bind_at(code, ip).is_some() {
+        Some(SIGILLESS_BIND_LEN)
+    } else {
+        None
+    }
+}
+
 /// The target and source slots of the bind at `ip`, if it is one a kernel
 /// runs once (a constant bind names its target twice).
 // Cost: O(1).
@@ -83,7 +139,9 @@ pub(super) fn bind_site(code: &CompiledCode, ip: usize) -> Option<(u32, u32)> {
             target,
             marks_folded: true,
         } if bind_const(code, ip).is_some() => Some((*target, *target)),
-        OpCode::SetVarDynamic { .. } => decl_bind_at(code, ip),
+        OpCode::SetVarDynamic { .. } => {
+            decl_bind_at(code, ip).or_else(|| sigilless_bind_at(code, ip))
+        }
         _ => None,
     }
 }
@@ -153,7 +211,7 @@ pub(super) fn alias_binds(
             Some(OpCode::BindLocalScalar {
                 lex_free: false, ..
             }) => true,
-            Some(OpCode::SetVarDynamic { .. }) => decl_bind_at(code, ip).is_some(),
+            Some(OpCode::SetVarDynamic { .. }) => decl_bind_len(code, ip).is_some(),
             _ => false,
         };
         let uses = |x: u32| used.iter().filter(|&&u| u == x).count();
@@ -250,6 +308,31 @@ pub(super) unsafe extern "C" fn loop_bind_once(
             };
             interp.exec_bind_local_scalar_op(code, slot, a as u32, name_idx, lex_free, ip)
         }
+        BIND_SIGILLESS => {
+            // The statement's ip: the `b`-th bind site (found once per run).
+            // Its nine ops run as compiled; none calls anything.
+            let Some(ip) = (0..code.ops.len())
+                .filter(|&i| bind_site(code, i).is_some())
+                .nth(b as usize)
+            else {
+                return KERNEL_ELEM_DECLINE;
+            };
+            let fns = crate::opcode::CompiledFns::default();
+            let mut r = Ok(());
+            for at in ip..ip + SIGILLESS_BIND_LEN {
+                let mut next = at;
+                r = interp.exec_one_single(
+                    code,
+                    &mut next,
+                    &fns,
+                    crate::vm::vm_poll::DispatchPolls::enter(code),
+                );
+                if r.is_err() || next != at + 1 {
+                    return KERNEL_ELEM_DECLINE;
+                }
+            }
+            r
+        }
         BIND_DECL => {
             // The statement's ip: the `b`-th bind site (found once per run).
             let Some(ip) = (0..code.ops.len())
@@ -308,10 +391,13 @@ impl super::vm_loop_kernel_emit::Em<'_, '_> {
             OpCode::BindLocalValue { target, .. } => {
                 (*target, bind_const(self.code, ip)?, BIND_CONST << 33)
             }
-            OpCode::SetVarDynamic { .. } => {
-                let (dst, src) = decl_bind_at(self.code, ip)?;
-                (dst, src, BIND_DECL << 33)
-            }
+            OpCode::SetVarDynamic { .. } => match decl_bind_at(self.code, ip) {
+                Some((dst, src)) => (dst, src, BIND_DECL << 33),
+                None => {
+                    let (dst, src) = sigilless_bind_at(self.code, ip)?;
+                    (dst, src, BIND_SIGILLESS << 33)
+                }
+            },
             _ => return None,
         };
         let k = bind_index(self.code, ip);
