@@ -108,8 +108,19 @@ impl Value {
             } => {
                 // Every enum value does the `Enumeration` role, and a numeric
                 // or stringy one its marker role too.
-                return type_name == "Enumeration"
+                // And every enum value is a `Mu` and an `Any` (a mixin of
+                // one, `a but R`, asks here for a `Mu $v` parameter: #22877).
+                // Its enum's MRO runs through the base type (`E.^mro` is
+                // `(E Int Cool Any Mu)` for `enum E <a b>`).
+                return matches!(type_name, "Enumeration" | "Any" | "Mu")
                     || value.marker_role() == Some(type_name)
+                    || match value {
+                        crate::value::EnumValue::Int(_) => matches!(type_name, "Int" | "Cool"),
+                        crate::value::EnumValue::Str(_) => matches!(type_name, "Str" | "Cool"),
+                        crate::value::EnumValue::Generic(v) => {
+                            v.isa_or_does_check(type_name, allow_roles)
+                        }
+                    }
                     || enum_type.as_str() == type_name;
             }
             ValueView::Sub(data) => match data.env.get("__mutsu_callable_type").map(Value::view) {
