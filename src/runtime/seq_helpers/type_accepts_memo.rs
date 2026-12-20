@@ -69,7 +69,8 @@ impl Interpreter {
         if let Some(hit) = self.remembered_type_check(&key) {
             return hit;
         }
-        if !self.nominal_memo_type_admitted(type_name, false) {
+        // Every receiver the memo keys is definite, so `T:D` answers as `T`.
+        if !self.nominal_memo_type_admitted(type_name, true) {
             return self.type_object_accepts_uncached(left, type_name);
         }
         self.memoized_instance_type_check(key, |vm| {
@@ -339,7 +340,7 @@ impl Interpreter {
     /// `Capture` is keyed by its kind alone. `None` for any other value.
     // Cost: O(1) for an instance; O(k log k) for a mixin, k = its markers
     // (sorted and interned into one key).
-    fn memo_receiver_key(&self, left: &Value) -> Option<Symbol> {
+    pub(super) fn memo_receiver_key(&self, left: &Value) -> Option<Symbol> {
         // A plain instance, the common receiver, reads its class from the
         // header (ADR-22594); a lazy Match keys nothing.
         if let Some(class_name) = left.plain_instance_class() {

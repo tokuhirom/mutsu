@@ -1750,7 +1750,9 @@ impl Interpreter {
                 matched
             }
             (_, ValueView::Package(type_name)) => {
-                self.type_object_accepts_resolved(left, type_name)
+                let matched = self.type_object_accepts_resolved(left, type_name);
+                self.note_type_lane_witness(left, type_name, matched);
+                matched
             }
             // Backward-compatibility: enum type objects may still arrive as Str values.
             (_, ValueView::Str(type_name))

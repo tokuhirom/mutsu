@@ -133,7 +133,9 @@ impl Interpreter {
         }
         // `$!call` built: what `nqp::unbox_i($!call)` answers.
         let callsite = self.box_target_operand("nativecall", routine.clone()).ok()?;
-        CallsiteKey::of(&callsite).and_then(nativecall_info::load_callsite)?;
+        if !CallsiteKey::of(&callsite).is_some_and(nativecall_info::has_callsite) {
+            return None;
+        }
         Some(self.nqp_nativecall(&[rettype, routine.clone(), Value::vm_array(args.to_vec())]))
     }
 

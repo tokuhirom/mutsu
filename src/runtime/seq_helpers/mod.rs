@@ -10,6 +10,7 @@ mod smart_match_nth;
 mod smart_match_regex_single;
 mod container_type_memo;
 mod type_accepts_memo;
+mod instance_smartmatch_memo;
 mod nominal_memo_admission;
 
 pub(crate) use smart_match::RegexClosureBinding;

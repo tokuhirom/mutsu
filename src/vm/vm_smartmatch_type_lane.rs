@@ -190,9 +190,9 @@ impl Interpreter {
         let answered = self
             .direct_native_lhs_match(lhs_var, boxed_native, native_declared, &left, &right)
             .or_else(|| {
-                right
-                    .package_symbol()
-                    .and_then(|ty| self.remembered_scalar_type_match(&left, ty))
+                let ty = right.package_symbol()?;
+                self.remembered_scalar_type_match(&left, ty)
+                    .or_else(|| self.remembered_instance_type_match(&left, ty))
             });
         let out = match answered {
             Some(matched) if !may_fetch => {
@@ -203,8 +203,9 @@ impl Interpreter {
             Some(matched) => Value::truth(matched != negate),
             None => {
                 let type_name = right.package_symbol();
-                let left_for_memo =
-                    (type_name.is_some() && left.is_builtin_scalar()).then(|| left.clone());
+                let left_for_memo = type_name.is_some().then(|| left.clone());
+                let right_for_memo = right.clone();
+                self.arm_type_lane_witness();
                 let out = self.eval_smartmatch_with_junctions_ex(
                     left,
                     right,
@@ -212,7 +213,13 @@ impl Interpreter {
                     rhs_is_match_regex,
                 )?;
                 if let (Some(type_name), Some(left)) = (type_name, left_for_memo) {
-                    self.remember_scalar_type_match(&left, type_name);
+                    if left.is_builtin_scalar() {
+                        self.remember_scalar_type_match(&left, type_name);
+                    } else {
+                        // `!~~` negated the protocol's answer.
+                        let matched = out.truthy() != negate;
+                        self.remember_instance_type_match(&left, &right_for_memo, type_name, matched);
+                    }
                 }
                 out
             }

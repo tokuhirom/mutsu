@@ -212,6 +212,7 @@ pub(crate) fn spec_from_info(
         // Filled in per call from `nqp::nativecall`'s `$rettype`.
         ret_struct: None,
         entry,
+        resolved_entry: Default::default(),
     })
 }
 
@@ -256,11 +257,19 @@ pub(crate) fn store_callsite(key: CallsiteKey, spec: NativeCallSpec) {
     table.insert(key, Arc::new(spec));
 }
 
-/// A copy of `key`'s built call, to be adjusted for one invocation.
-// Cost: O(p), p = parameters (the descriptor is cloned).
-pub(crate) fn load_callsite(key: CallsiteKey) -> Option<NativeCallSpec> {
+/// `key`'s built call, shared: a caller that adjusts it for one invocation
+/// copies it (`Arc::make_mut`).
+// Cost: O(1) expected, one locked hash probe.
+pub(crate) fn load_callsite(key: CallsiteKey) -> Option<Arc<NativeCallSpec>> {
     let table = callsites().lock().unwrap_or_else(|e| e.into_inner());
-    table.get(&key).map(|spec| NativeCallSpec::clone(spec))
+    table.get(&key).cloned()
+}
+
+/// Whether `key` has a built call.
+// Cost: O(1) expected, one locked hash probe.
+pub(crate) fn has_callsite(key: CallsiteKey) -> bool {
+    let table = callsites().lock().unwrap_or_else(|e| e.into_inner());
+    table.contains_key(&key)
 }
 
 #[cfg(test)]
