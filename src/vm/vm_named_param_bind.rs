@@ -63,8 +63,10 @@ impl Interpreter {
                 value
             }
         });
-        // `is copy`: the parameter's own container, detached from the
-        // argument (the gate admits no other trait, `named_traits_fast_ok`).
+        // `is copy`: the parameter's own container (the gate admits no other
+        // trait, `named_traits_fast_ok`). Only an `@`/`%` copy owns a fresh
+        // aggregate; a `$` copy is a fresh Scalar holding the same Array or
+        // Hash, as in rakudo (#22954).
         let bound = match bound {
             Some(value) if attributive.is_none() && pd.traits.iter().any(|t| t == "copy") => {
                 let value = crate::runtime::types::unwrap_varref_value(value);
@@ -72,7 +74,7 @@ impl Interpreter {
                     Some(sigil @ ('@' | '%')) => {
                         value.deitemize_for_sigil_bind().into_param_copy(sigil)
                     }
-                    _ => value.deref_container().detach_shared_container(),
+                    _ => value.deref_container(),
                 })
             }
             bound => bound,
