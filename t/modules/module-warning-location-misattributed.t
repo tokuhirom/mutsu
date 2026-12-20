@@ -18,6 +18,11 @@ use Test;
 plan 4;
 
 my $code = 'use ModuleParseWarningOnceFixture; say module-parse-warning-once-hello();';
+# A cache directory of our own: a load from a warm precompilation cache is
+# silent (as in rakudo, #22945), so the run must compile the module.
+my $cache = $*TMPDIR.add("mutsu-warning-location-{$*PID}");
+$cache.mkdir;
+%*ENV<XDG_CACHE_HOME> = $cache.Str;
 my $proc = run($*EXECUTABLE, '-I', 't/lib', '-e', $code, :out, :err);
 my $out = $proc.out.slurp(:close).trim;
 my $err = $proc.err.slurp(:close);
@@ -29,3 +34,15 @@ nok $err.contains('-e line 1'),
     'the warning does NOT misattribute the location to the importer\'s -e line 1';
 nok $err.contains("\n  in block <unit> at -e"),
     'no spurious current-execution backtrace is appended on top of the warning\'s own location';
+
+END {
+    # `run` may still hold the directory; ignore a failed cleanup.
+    try $cache.&rmtree if $cache.e;
+}
+
+sub rmtree(IO::Path $d) {
+    for $d.dir -> $e {
+        $e.d ?? rmtree($e) !! $e.unlink;
+    }
+    $d.rmdir;
+}
