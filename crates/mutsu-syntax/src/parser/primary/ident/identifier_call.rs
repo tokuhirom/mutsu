@@ -982,7 +982,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 }) && let Ok((r_expr, expr)) =
                     crate::parser::stmt::assign::parse_comma_or_expr(r)
                     && let Ok((r_mod, Ok(stmt))) =
-                        crate::parser::stmt::modifier::prefix_operand_statement(r_expr, expr)
+                        crate::parser::stmt::modifier::prefix_operand_statement(r, r_expr, expr)
                 {
                     return Ok((
                         r_mod,
@@ -1507,7 +1507,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             // leaves such a modifier unparsed, taking the `{` for a loop's.
             let modified = || {
                 let (r_expr, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r).ok()?;
-                match crate::parser::stmt::modifier::prefix_operand_statement(r_expr, expr) {
+                match crate::parser::stmt::modifier::prefix_operand_statement(r, r_expr, expr) {
                     Ok((r_after, Ok(stmt))) => Some((
                         r_after,
                         Expr::spelled(Expr::Gather(vec![stmt]), || Spelling::BareStatement),
@@ -1602,9 +1602,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let (r, expr) = if rest.starts_with('(') || r.starts_with('{') {
                 expression(r)?
             } else {
+                let operand_start = r;
                 let (r, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r)?;
                 // A same-line modifier is part of the prefix's statement (#18510).
-                crate::parser::stmt::modifier::prefix_operand_expr(r, expr)?
+                crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?
             };
             return Ok((
                 r,
@@ -1619,8 +1620,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let (r, _) = ws(rest)?;
             // sink expr — evaluate expression and discard result. The prefix
             // covers the whole comma list (`sink $i++, $i++` sinks both).
+            let operand_start = r;
             let (r, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r)?;
-            let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(r, expr)?;
+            let (r, expr) =
+                crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?;
             return Ok((
                 r,
                 Expr::Call {
