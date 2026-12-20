@@ -864,9 +864,19 @@ fn light_signature_static_ok(cf: &CompiledFunction, trust: LightBindTrust) -> bo
                 && (!pd.name.starts_with(['@', '%'])
                     || (i < 64 && cf.aggregate_positional_params & (1u64 << i) != 0))
                 // Exclude internal/anonymous params (__ANON_STATE#, __subsig__,
-                // etc.). A bare built-in type with no target (`sub f(Int)`)
-                // binds its placeholder slot like any scalar (#22860).
-                && (!pd.name.starts_with("__") || light_type_only_param_ok(pd))
+                // etc.), except a nameless parameter typed with a core type
+                // (`multi f(Numeric:D $n, Num)`): the general binder checks
+                // a resolvable constraint on it (`is_resolvable_type`),
+                // which a core name always is, and binds nothing a body can
+                // name, so the light bind's check and slot store match it.
+                && (!pd.name.starts_with("__")
+                    || (pd.is_type_only()
+                        && pd.type_constraint.as_deref().is_some_and(|tc| {
+                            crate::opcode::FastParamType::of(
+                                crate::opcode::TypeSmiley::split(tc).0,
+                            )
+                            .is_some()
+                        })))
                 // Exclude dynamic variable params ($*var)
                 && !pd.name.starts_with('*')
                 // Exclude $_ topic param (used implicitly by regex, ff, etc.)
@@ -931,23 +941,6 @@ pub(super) fn method_binds_seq_into_array_param(
 /// keep their sigil. Detect it by a leading identifier char, excluding the
 /// twigil/dynamic forms (`$!x` -> `"!x"`, `$*x` -> `"*x"`, `$.x` -> `".x"`)
 /// and the `$_` topic.
-/// Whether `pd` is a bare built-in type with no target (`multi f(Int)`):
-/// the parser's `__type_only__` placeholder under a type the fast check
-/// knows, with nothing else on it. Its argument is checked and bound to the
-/// placeholder's slot, which no code reads.
-// Cost: O(1).
-fn light_type_only_param_ok(pd: &crate::ast::ParamDef) -> bool {
-    pd.target == crate::ast::ParamTarget::TypeOnly
-        && pd.name == crate::ast::TYPE_ONLY_PARAM
-        && pd.default.is_none()
-        && pd.literal_value.is_none()
-        && !pd.optional_marker
-        && pd
-            .type_constraint
-            .as_deref()
-            .is_some_and(crate::vm::vm_call_light::is_fast_type_name)
-}
-
 pub(super) fn is_plain_scalar_param_name(name: &str) -> bool {
     name != "_"
         && name

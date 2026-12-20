@@ -1,10 +1,9 @@
-# Imported multi subs and bare-type parameters take the light call path
+# An imported multi family's winner takes the light call path
 
-A multi candidate with a bare type and no variable (`multi f(Int)`,
-`multi numerical(Numeric:D $n, Num)`) always bound its arguments with the
-general binder, and so did the winner of a multi family imported from a
-module. Both now take the light call path (#22860).
+The winner of a multi family imported from a module (`use Mod; f(...)` where
+`Mod` exports a `proto` and `multi`s) always bound its arguments with the
+general binder; only an operator family's winner took the light bind. A
+settled loaded module's routine now takes it too (#22860).
 
-For Math::NIntegrate's `numerical($n, Num)`, an imported call went from about
-46,500 to 27,800 instructions, and the same call made in the module's own file
-from about 29,000 to 12,200.
+For Math::NIntegrate's `numerical($n, Num)` called from the importing script,
+a call went from about 46,500 to 27,800 instructions.

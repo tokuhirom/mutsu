@@ -11,6 +11,11 @@
 //! than TRIR on that loop: the rule below is kept to the shape the kernel
 //! takes, a local receiver and a constant key, and to builds that have loop
 //! kernels (`compile_hooks::loop_kernels`).
+//!
+//! `nqp::create(C)` of a bareword class in an `nqp::` loop goes the same way:
+//! TRIR runs it as about 1,000 instructions per iteration (its op loop, the
+//! class operand, the create), the loop kernel as a value-slot producer or a
+//! scalar-replaced object (ADR-9291 K3, K7) at a fraction of that.
 
 use super::TrirCompiler;
 use crate::ast::{Expr, LitView};
@@ -29,10 +34,20 @@ fn constant_key(e: &Expr) -> bool {
 
 impl TrirCompiler<'_> {
     /// Decline the routine when the nqp op `op` with `args`, inside an
-    /// `nqp::` loop, is a constant-key hash op on a local (see the module
-    /// docs). `true` when it declined.
+    /// `nqp::` loop, is a constant-key hash op on a local or a create of a
+    /// bareword class (see the module docs). `true` when it declined.
     // Cost: O(1).
     pub(super) fn leaves_hash_loop_to_kernel(&mut self, op: &str, args: &[Expr]) -> bool {
+        if self.nqp_loop_depth > 0
+            && crate::compile_hooks::loop_kernels()
+            && op == "create"
+            && matches!(args, [Expr::BareWord(_)])
+        {
+            self.note_decline(|| {
+                "nqp::create of a class in a loop runs as a loop kernel".to_string()
+            });
+            return true;
+        }
         if self.nqp_loop_depth == 0
             || !crate::compile_hooks::loop_kernels()
             || !matches!(op, "bindkey" | "existskey" | "atkey")
