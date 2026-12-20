@@ -538,7 +538,9 @@ pub(super) fn is_light_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bo
                 // in `type_constraint` as `"::T"`; now it is its own field
                 // and the gate has to name it (#7984).
                 && pd.captured_type_name().is_none()
-                && pd.no_traits()
+                // A plain named `$` scalar may be `is copy`: the light bind
+                // gives it its own container (`light_named_copy_value`).
+                && (pd.no_traits() || light_named_copy_param(pd))
                 // An attributive parameter (`$!x`/`$.x`/`:$!x`, #8452)
                 // binds straight to `self`'s attribute cell, which only
                 // the general binder's post-bind mirror step performs
@@ -943,6 +945,17 @@ pub(super) fn method_binds_seq_into_array_param(
 /// keep their sigil. Detect it by a leading identifier char, excluding the
 /// twigil/dynamic forms (`$!x` -> `"!x"`, `$*x` -> `"*x"`, `$.x` -> `".x"`)
 /// and the `$_` topic.
+/// Whether named `pd` is a plain `$` scalar whose only trait is `is copy`,
+/// which the light named-call plan binds into a container of its own.
+// Cost: O(t), t = traits.
+pub(crate) fn light_named_copy_param(pd: &crate::ast::ParamDef) -> bool {
+    pd.named
+        && pd.sub_signature.is_none()
+        && pd.has_traits()
+        && named_traits_fast_ok(pd)
+        && is_plain_scalar_param_name(&pd.name)
+}
+
 pub(super) fn is_plain_scalar_param_name(name: &str) -> bool {
     name != "_"
         && name
