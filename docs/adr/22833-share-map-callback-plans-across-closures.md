@@ -166,6 +166,24 @@ inline-loop callback, `for` bodies taking the inline path included. On Anton's 1
 - **D4** misclassifying a parameter as slot-only: guarded by the fixture; the analysis reuses the
   topic one, which has run since #19323.
 
+## 4a. Implementation notes
+
+- **D3** landed with the first generation in a `OnceLock<Generation>` beside the graveyard.
+  `live` stays null while the inline generation is the newest, so no pointer ever points into the
+  store itself (it is built and then moved into `SeqCore`). Measured on the release profiling
+  build, `@a.map(*.WHICH).join` over two elements: 41.9k -> 41.6k Ir per call, malloc 1.02k -> 0.93k.
+  This is much smaller than the 2.5k estimated: an Array receiver takes the rw map loop, whose
+  result is collected eagerly, so most of these Seqs never got a second allocation to save.
+- **D4** is not implemented. The body of a realistic callback reads its parameters by name, not
+  only through the slot. For example `-> $i, $p { $p.WHICH }` compiles `$p.WHICH` to
+  `CallMethodMut` with `target_name_idx = "p"`, and its write-back prologue reads the env by
+  that name. A slot-only analysis therefore admits only arithmetic bodies such as
+  `-> $i, $p { $i + $p }`, which `topic_env_free` and the map kernels already cover. The
+  per-element env bind it would remove measures about 1.7k of 41.6k (`insert_sym`,
+  `Tier::insert`, `cow_mut`). To reach it, `CallMethodMut` would first need a slot-only
+  write-back for slot-bound targets. That is a separate change to the method-call path; record
+  it as a follow-up rather than widening this ADR (#22907).
+
 ## 5. Alternatives considered
 
 - **Reuse the closure object at its creation site while nothing else holds it** (strong count 1):
