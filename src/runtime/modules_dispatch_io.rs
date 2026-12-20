@@ -24,6 +24,8 @@ pub(crate) mod dispatch_key;
 mod dispatch_narrow;
 mod dispatch_proto;
 mod dispatch_proto_call;
+mod dispatch_proto_qualified;
+mod dispatch_proto_sub_light;
 mod dispatch_proto_candidates;
 mod dispatch_proto_dispatchee;
 mod dispatch_proto_rewrite;
