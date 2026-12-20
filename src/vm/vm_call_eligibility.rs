@@ -424,6 +424,14 @@ fn light_named_default_planned(cf: &CompiledFunction, i: usize, pd: &crate::ast:
 }
 
 fn is_plain_scalar_rename(pd: &crate::ast::ParamDef) -> bool {
+    plain_scalar_rename_chain(pd, false)
+}
+
+/// [`is_plain_scalar_rename`], except that the outermost parameter may carry
+/// a type when `outer_typed_ok`: the light named-call plan checks a supplied
+/// value against it (`NamedParamBind::typed`) before binding the leaves.
+// Cost: O(d), d = parameters in the rename chain.
+fn plain_scalar_rename_chain(pd: &crate::ast::ParamDef, outer_typed_ok: bool) -> bool {
     fn plain(p: &crate::ast::ParamDef) -> bool {
         p.type_constraint.is_none()
             && p.default.is_none()
@@ -439,7 +447,7 @@ fn is_plain_scalar_rename(pd: &crate::ast::ParamDef) -> bool {
             && p.outer_sub_signature.is_none()
     }
     pd.named_alias
-        && pd.type_constraint.is_none()
+        && (outer_typed_ok || pd.type_constraint.is_none())
         && pd.default.is_none()
         // `:x($r) ($a, $b)` also destructures the value.
         && pd.outer_sub_signature.is_none()
@@ -570,6 +578,9 @@ pub(super) fn is_light_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bo
                 (pd.type_constraint.is_none() || named_fast.is_some())
                     && (pd.sub_signature.is_none()
                         || is_plain_scalar_rename(pd)
+                        // A typed required rename (`UInt:D :degree(:$d)!`):
+                        // `named_fast` plans its type check.
+                        || (named_fast.is_some() && plain_scalar_rename_chain(pd, true))
                         || planned_default)
                     && !pd.name.starts_with(['@', '%', '&', '*'])
             } else {
