@@ -269,7 +269,7 @@ impl Interpreter {
                 return false;
             };
             if !matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
-                || crate::vm::vm_light_aggregate_params::named_container_arg_shared_as_is(&val)
+                || crate::vm::vm_light_aggregate_params::named_container_arg_shared_as_is(val)
             {
                 return false;
             }
@@ -974,7 +974,7 @@ pub(super) fn call_shares_container_into_named_scalar_param(
             return false;
         };
         if !matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
-            || crate::vm::vm_light_aggregate_params::named_container_arg_shared_as_is(&val)
+            || crate::vm::vm_light_aggregate_params::named_container_arg_shared_as_is(val)
         {
             return false;
         }
