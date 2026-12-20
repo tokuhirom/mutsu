@@ -16,6 +16,12 @@ plan 3;
 
 my $code = 'use ModuleParseWarningOnceFixture; say module-parse-warning-once-hello();';
 
+# A cache directory of our own, so the first run really is cold whatever the
+# developer's ~/.cache holds.
+my $cache = $*TMPDIR.add("mutsu-parse-warning-once-{$*PID}");
+$cache.mkdir;
+%*ENV<XDG_CACHE_HOME> = $cache.Str;
+
 sub run-fixture() {
     my $proc = run($*EXECUTABLE, '-I', 't/lib', '-e', $code, :out, :err);
     (
@@ -30,11 +36,22 @@ is +(%first<err>.comb(/'Duplicate' \s+ '\'is export\' trait'/)),
     1,
     q<the "Duplicate 'is export' trait" warning is printed exactly once (cold cache)>;
 
-# The precompilation cache replays a module's recorded parse warnings on a
-# hit (see precomp::ParseEffects); run a second, independent process so the
-# on-disk cache -- written by the first process above -- is warm, and check
-# the duplicate is not reintroduced by the replay path either.
+# Run a second, independent process so the on-disk cache -- written by the
+# first process above -- is warm. Like rakudo, a load from the cache does not
+# repeat the module's compile-time warnings (#22945).
 my %second = run-fixture();
 is +(%second<err>.comb(/'Duplicate' \s+ '\'is export\' trait'/)),
-    1,
-    q<...and still exactly once on a warm precompilation cache>;
+    0,
+    q<...and not repeated on a warm precompilation cache>;
+
+END {
+    # `run` may still hold the directory; ignore a failed cleanup.
+    try $cache.&rmtree if $cache.e;
+}
+
+sub rmtree(IO::Path $d) {
+    for $d.dir -> $e {
+        $e.d ?? rmtree($e) !! $e.unlink;
+    }
+    $d.rmdir;
+}

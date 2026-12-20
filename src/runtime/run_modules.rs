@@ -330,11 +330,7 @@ impl Interpreter {
     /// Replay the parser state a module's parse left behind (see
     /// `precomp::ParseEffects`), for a load that skips the parse.
     // Cost: O(e), e = size of the effects.
-    pub(super) fn replay_parse_effects(
-        &mut self,
-        source_path: &Path,
-        effects: &crate::precomp::ParseEffects,
-    ) {
+    pub(super) fn replay_parse_effects(&mut self, effects: &crate::precomp::ParseEffects) {
         crate::parser::set_current_language_version(&effects.language_version);
         crate::parser::replay_cached_type_names(
             &effects.type_names,
@@ -342,14 +338,9 @@ impl Interpreter {
             &effects.enum_value_names,
         );
         crate::parser::decl_doc::set_unit_docs(effects.decl_docs.clone());
-        // The on-disk cache entry stores plain warning text (no per-warning
-        // origin tag, see `precomp::ParseEffects`); every warning in this
-        // batch was raised while parsing exactly this module, so tag them
-        // all with `source_path` here instead.
-        self.emit_parse_warnings_for_file(
-            &source_path.to_string_lossy(),
-            effects.warnings.iter().cloned(),
-        );
+        // The parse's warnings are not replayed: as in rakudo, a module's
+        // compile-time worries are reported once, by the compile that
+        // produced the cache (#22945).
     }
 
     /// [`Self::parse_module_source`] for a module load that claimed `unit`
@@ -383,8 +374,7 @@ impl Interpreter {
         // Try loading from precompilation cache when eligible. A hit skips the
         // parse, so the parser state the parse would have left behind must be
         // replayed from the entry — otherwise the module's mainline runs under
-        // the *importer's* language revision and the module's warnings never
-        // appear. See `precomp::ParseEffects`.
+        // the *importer's* language revision. See `precomp::ParseEffects`.
         if precomp_eligible
             && let Some(unit) = crate::precomp::load_cached_unit(source_path, Some(&code))
             // A load that claimed a unit needs the AST its own session mints:
@@ -393,7 +383,7 @@ impl Interpreter {
             // compile of it would be cached with them. Re-parse instead.
             && (parse_session.is_none() || unit.effects.parse_session == parse_session)
         {
-            self.replay_parse_effects(source_path, &unit.effects);
+            self.replay_parse_effects(&unit.effects);
             let mut stmts = unit.stmts;
             // The cached tree holds a module `BEGIN` that ran at its parse
             // with an effect it cannot record as written: this load runs it
@@ -437,10 +427,8 @@ impl Interpreter {
         // Capture exactly what a later cache hit will have to replay, before
         // anything downstream can disturb it. `take_parse_warnings()` tags
         // each warning with its origin file (see `parser::add_parse_warning`)
-        // for immediate deduplicated emission below; the on-disk cache format
-        // (`ParseEffects::warnings`) only needs the message text, since a
-        // replay always tags the whole batch with `source_path` itself (see
-        // the cache-hit branch above).
+        // for the deduplicated emission below; warnings are not cached (a hit
+        // is silent, #22945).
         let tagged_warnings = crate::parser::take_parse_warnings();
         let (type_names, enum_type_names, enum_value_names) = crate::parser::cached_type_names();
         // The declarator docs stay published for the caller (the module's
@@ -449,7 +437,6 @@ impl Interpreter {
         crate::parser::decl_doc::set_unit_docs(decl_docs.clone());
         let effects = crate::precomp::ParseEffects {
             language_version: crate::parser::current_language_version(),
-            warnings: tagged_warnings.iter().map(|(_, m)| m.clone()).collect(),
             type_names,
             enum_type_names,
             enum_value_names,
@@ -887,7 +874,7 @@ impl Interpreter {
                         std::rc::Rc::from(tree.as_slice()),
                     );
                 }
-                self.replay_parse_effects(&source_path, &entry.effects);
+                self.replay_parse_effects(&entry.effects);
                 let ast = super::module_load_facts::ModuleAst::encoded(
                     entry.ast.clone(),
                     &entry.facts,

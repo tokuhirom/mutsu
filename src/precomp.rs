@@ -11,21 +11,23 @@
 //! depends on them behaved differently depending on whether the cache happened
 //! to be warm — the same program, two different results.
 //!
-//! Three such effects are proven and are therefore captured in the cache entry
+//! These effects are proven and are therefore captured in the cache entry
 //! (`ParseEffects`) and replayed on a hit:
 //!
 //! - **the language revision** the module's `use vX` selected. Without the
 //!   replay, code running while the module's mainline executes saw the
 //!   *importer's* revision (this made `roast/S14-roles/versioning.t` pass on a
 //!   cold cache and fail on every run after it).
-//! - **parse warnings**, which were emitted on the first run and then silently
-//!   vanished on every subsequent one.
 //! - **parser type facts**, including user types, enum types, and enum values.
 //!   The compiler consults these facts when classifying lowercase native aliases
 //!   and hyphenated qualified enum members, so omitting them made a warm cache
 //!   take a different compile path from a cold cache.
 //! - **declarator documentation** (`#|` / `#=`), which the parser attaches to
 //!   declarations (ADR-0136) and the module's `$=pod` / `.WHY` are built from.
+//!
+//! Parse warnings ("Potential difficulties") are deliberately *not* an entry:
+//! like rakudo, a module's compile-time worries are reported by the compile
+//! that produced the cache, and a load from the cache is silent (#22945).
 //!
 //! Anything new the parser starts recording in a thread-local must be added to
 //! `ParseEffects` too, or it becomes the next cache-state-dependent bug. A
@@ -95,8 +97,6 @@ pub(crate) struct ParseEffects {
     /// or the 6.d default. Replayed so the module's mainline runs under its own
     /// revision, exactly as it does on a cache miss.
     pub(crate) language_version: String,
-    /// Warnings the parse emitted, so a warm run reports them like a cold one.
-    pub(crate) warnings: Vec<String>,
     /// User type names registered by the parse. Cached AST compilation still
     /// consults this parser-side index for lowercase native aliases in return
     /// constraints and for ambiguous qualified enum members.
@@ -511,7 +511,6 @@ mod tests {
         let stmts = vec![Stmt::Say(vec![Expr::Literal(crate::ast::Literal::int(1))])];
         let effects = ParseEffects {
             language_version: "6.e".to_string(),
-            warnings: vec!["Potential difficulties:\n    Duplicate 'is export' trait".to_string()],
             type_names: vec!["time".to_string()],
             enum_type_names: vec!["RuleType".to_string()],
             enum_value_names: vec!["julian-day".to_string()],
