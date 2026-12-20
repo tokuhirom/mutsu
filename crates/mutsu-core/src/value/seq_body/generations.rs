@@ -321,10 +321,17 @@ mod tests {
     fn a_single_generation_stays_inline_and_survives_a_second() {
         let generations = Generations::empty();
         generations.publish(vec![Value::int(1), Value::int(2)]);
-        assert!(generations.graveyard().is_empty(), "first generation is inline");
+        assert!(
+            generations.graveyard().is_empty(),
+            "first generation is inline"
+        );
         let first = generations.live();
         generations.publish(vec![Value::int(3)]);
-        assert_eq!(first, &[Value::int(1), Value::int(2)], "earlier borrow intact");
+        assert_eq!(
+            first,
+            &[Value::int(1), Value::int(2)],
+            "earlier borrow intact"
+        );
         assert_eq!(generations.live(), &[Value::int(3)]);
         let mut seen = Vec::new();
         generations.for_each_value(&mut |v| seen.push(v.clone()));
