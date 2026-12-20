@@ -493,7 +493,28 @@ impl Interpreter {
         // of `user`.  Rebuild the plain hash from its typed pairs before
         // applying the destination value-type metadata.
         let value = if sigil == '%' && key_type.is_none() {
-            if let ValueView::Hash(map) = value.view() {
+            if let ValueView::Hash(map) = value.view()
+                && !map.has_typed_keys()
+            {
+                // A plain `Str`-keyed source: the rebuild below would store
+                // each value under its own key, so copy the map directly.
+                let existing_default = map.default.as_deref().cloned();
+                let mut copied = crate::value::ValueMap::default();
+                copied.reserve(map.len());
+                for (key, stored) in map.iter() {
+                    copied.insert(
+                        key.clone(),
+                        crate::runtime::utils::hash_stored_value(
+                            stored.deref_container(),
+                        ),
+                    );
+                }
+                let rebuilt = Value::hash(copied);
+                match existing_default {
+                    Some(default) => self.tag_container_default(rebuilt, default),
+                    None => rebuilt,
+                }
+            } else if let ValueView::Hash(map) = value.view() {
                 let existing_default = map.default.as_deref().cloned();
                 let pairs = map
                     .iter()

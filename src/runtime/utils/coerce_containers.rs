@@ -31,7 +31,7 @@ fn decay_nil_hash_value(v: Value) -> Value {
 /// so an aggregate stored as a hash value is one item and renders itemized
 /// (`%h<a>.raku` is `$[1, 2]`). Composed with the ADR-0049 `Nil` decay, which
 /// runs first (a decayed `Nil` becomes `Any`, which never itemizes).
-fn hash_stored_value(v: Value) -> Value {
+pub(crate) fn hash_stored_value(v: Value) -> Value {
     // Decontainerize first. Building a Hash from a list of Pairs is an
     // ASSIGNMENT of their values, not a bind — `%a = %reset.pairs` must copy
     // what `%reset`'s elements hold, never adopt the elements themselves. Since
