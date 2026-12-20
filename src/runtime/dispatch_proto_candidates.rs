@@ -84,6 +84,26 @@ impl Interpreter {
         &mut self,
         name: &str,
     ) -> Vec<Arc<FunctionDef>> {
+        // A qualified call (`J::kind(3)`, or an imported `our proto`, which the
+        // importer reaches as `KO::kind`) names its candidates' own package:
+        // they are keyed `J::kind/<arity>…`, which the per-package gather
+        // below (`<pkg>::J::kind/…`) never matches, so `callsame` found no
+        // dispatcher (#22901). Gather them the way the qualified call ranked
+        // them, one entry per candidate.
+        if crate::qualified::is_qualified_str(name) {
+            let mut seen_fps = Vec::new();
+            return self
+                .qualified_multi_candidates(name)
+                .into_iter()
+                .filter_map(|(_, def)| {
+                    let fp = def.body_fingerprint();
+                    (!seen_fps.contains(&fp)).then(|| {
+                        seen_fps.push(fp);
+                        def
+                    })
+                })
+                .collect();
+        }
         let keys = self.fn_keys_for_base(name);
         self.multi_candidates_over(name, Some(&keys))
     }
