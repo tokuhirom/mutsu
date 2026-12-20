@@ -479,6 +479,13 @@ impl Interpreter {
         if name.is_empty() {
             return None;
         }
+        // A qualified call (`R::a(...)`) names its frame by the spelled name;
+        // the routine is registered under its short name in its package.
+        if crate::qualified::is_qualified_str(name) {
+            let short = crate::qualified::last_segment(Symbol::intern(name));
+            let key = MetaNs::CallableId.key_pair_for_strs(package, short.as_str());
+            return self.registration_callable_id(key).map(|i| i as u64);
+        }
         let key = MetaNs::CallableId.key_pair_for_strs(package, name);
         self.registration_callable_id(key).map(|i| i as u64)
     }
