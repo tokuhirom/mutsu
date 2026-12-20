@@ -53,11 +53,11 @@ impl Interpreter {
         // lane's table, as the call's own full path would.
         let plan = match site_plan {
             Some(plan) => Self::pick_method_call_plan(&plan, args)?,
-            // (A type object keys apart from its instances: not here.)
-            None if stack.peek(n)?.as_instance().is_some() => {
-                self.spec_call_plan_by_keys(class_name, method, args)?
+            // A type object keys apart from its instances (`type_object_marker`).
+            None => {
+                let type_object = stack.peek(n)?.as_instance().is_none();
+                self.spec_call_plan_by_keys(class_name, method, args, type_object)?
             }
-            None => return None,
         };
         // A callee that reads its arguments' sources binds to the caller's
         // variables by name: only a frame has them.
