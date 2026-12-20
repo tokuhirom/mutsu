@@ -206,8 +206,15 @@ impl Interpreter {
         match op {
             SOp::Const(idx) => stack.push(body.constants.get(idx as usize)?.clone())?,
             SOp::Nil => stack.push(Value::NIL)?,
+            SOp::Bool(b) => stack.push(Value::truth(b))?,
             SOp::Param(i) => {
-                let arg = run.args.get(usize::from(i))?;
+                // A named argument written before this positional one
+                // (`m(:f, $x)`) shifts it: the frame finds it.
+                let i_args = run.args.get(..=usize::from(i))?;
+                if i_args.iter().any(Value::is_string_pair_value) {
+                    return None;
+                }
+                let arg = i_args.last()?;
                 // A Match (an action's `$/`) binds as itself.
                 if let Some(v) = self.spec_aggregate_param(run.plan.def.as_ref(), i, arg) {
                     stack.push(v)?;
@@ -223,6 +230,7 @@ impl Interpreter {
                     stack.push(v)?;
                 }
             }
+            SOp::Named(idx) => stack.push(self.spec_named_param(run, usize::from(idx))?)?,
             SOp::SelfValue => stack.push(run.receiver.clone())?,
             SOp::Attr(idx) => {
                 let v = match stores.get(idx) {

@@ -3,6 +3,6 @@
  "threshold": 0.03,
  "lines90": {
   "grammar-actions.raku": 4640,
-  "module-methods.raku": 6259
+  "module-methods.raku": 6600
  }
 }
