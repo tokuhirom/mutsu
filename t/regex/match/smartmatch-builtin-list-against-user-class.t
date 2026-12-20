@@ -4,7 +4,7 @@ use NativeCall;
 # A built-in Array or List matched against a class the program or a module
 # registered: False, unless something in the protocol answers first.
 
-plan 20;
+plan 21;
 
 class Plain { }
 class Picky { method ACCEPTS($x) { True } }
@@ -54,3 +54,8 @@ my $alt = (^6).map({ $_ %% 2 ?? (@a ~~ Plain) !! (@a ~~ Picky) }).List;
 is-deeply $alt, (False, True, False, True, False, True), 'alternating type objects';
 my $par = (^4).map({ $_ %% 2 ?? (@a ~~ CArray[num64]) !! (@a ~~ CArray[num32]) }).List;
 is-deeply $par, (False, False, False, False), 'alternating parameterizations';
+
+use nqp;
+my $buf := IterationBuffer.new;
+$buf.push(1);
+ok $buf ~~ IterationBuffer, 'an IterationBuffer is an instance of its class';
