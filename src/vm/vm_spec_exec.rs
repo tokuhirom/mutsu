@@ -300,19 +300,31 @@ impl Interpreter {
                 }
                 stack.set_top(v)?;
             }
-            SOp::SubscriptAdverb => {
+            SOp::SubscriptAdverb(lexchain) => {
+                let n = 5 + usize::from(lexchain);
+                // A lexically imported `postcircumfix:<{ }>` would run user
+                // code inside the builtin: the frame calls it.
                 if self.dispatch.skip_postcircumfix_overload
                     || self.user_subscript_routine_may_answer(false)
-                    || !matches!(stack.peek(4)?.view(), ValueView::Hash(_))
+                    || (lexchain && {
+                        let op = Symbol::intern(
+                            crate::lexical_builtin_op::postcircumfix_of_subscript(false),
+                        );
+                        self.dispatch
+                            .lexical_operator_scopes
+                            .iter()
+                            .any(|scope| scope.name == op)
+                    })
+                    || !matches!(stack.peek(n - 1)?.view(), ValueView::Hash(_))
                 {
                     return None;
                 }
-                let r = self.builtin_subscript_adverb(stack.top(5)?);
+                let r = self.builtin_subscript_adverb(stack.top(n)?);
                 let v = match r {
                     Ok(v) => v,
                     Err(e) => return Some(Step::Err(e)),
                 };
-                stack.truncate(stack.len - 5);
+                stack.truncate(stack.len - n);
                 stack.push(v)?;
             }
             SOp::NoArrayShare => {
