@@ -814,11 +814,19 @@ impl Interpreter {
                             .extend(kept);
                     }
                 }
+                // And its `our proto sub`s, as the scope restore of
+                // `restore_routine_registry` does (#13877): a module first
+                // `require`d inside this block keeps them (#22935).
+                let module_protos = self.module_protos_missing_from(&saved_proto_functions);
                 {
                     let mut reg = self.types.routines_mut();
                     reg.functions = saved_functions;
                     reg.proto_subs_restore(saved_proto_subs);
                     reg.proto_functions = saved_proto_functions;
+                    for (key, def) in module_protos {
+                        reg.proto_subs_insert(key.resolve());
+                        reg.proto_functions_mut().insert(key, def);
+                    }
                 }
                 // Invalidate name-keyed resolution caches.
                 self.invalidate_fn_resolution();
