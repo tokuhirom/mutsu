@@ -188,6 +188,10 @@ pub(crate) struct ResolutionCaches {
         (crate::symbol::Symbol, crate::symbol::Symbol),
         (u64, Option<crate::runtime::nativecall_intrinsic::TypedCArrayRole>),
     >,
+    /// `Interpreter::carray_elems_is_pinned`'s answers per receiver class
+    /// (ADR-22471 amendment 2, D7), each with its registry write generation.
+    pub(crate) carray_elems_pinned:
+        rustc_hash::FxHashMap<crate::symbol::Symbol, (u64, bool)>,
     /// See `CarrierCompileCache`: reuses `eval_block_value_inner`'s carrier
     /// compile across repeated calls to the same `SubData` id instead of
     /// recompiling its AST every time. Opt-in per call site via

@@ -494,6 +494,12 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
+        // `$c.elems` on a `CArray` (ADR-22471 amendment 2, D7).
+        if let Some(result) =
+            self.try_carray_elems_site(name.sym, arity, modifier_idx.is_some(), quoted)
+        {
+            return result;
+        }
         // `.Str` on a plain Str / Int (`vm_str_coercion_lane`).
         if let Some(result) =
             self.try_str_coercion_lane(name.sym, arity, modifier_idx, quoted, None)

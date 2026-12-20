@@ -220,6 +220,13 @@ impl Interpreter {
         }
         let name = self.perl_as_raku_name(name, modifier_idx, arity);
         let quoted = name.quoted;
+        // `$c.elems` on a `CArray` (ADR-22471 amendment 2, D7): ahead of the
+        // instance front, whose plain-method lane would run the method frame.
+        if let Some(result) =
+            self.try_carray_elems_site(name.sym, arity, modifier_idx.is_some(), quoted)
+        {
+            return result;
+        }
         // An ordinary instance receiver whose call the accessor or plain-method
         // lane answers skips the probes below (`vm_instance_method_front`).
         let front = self.try_instance_method_front(

@@ -161,7 +161,7 @@ pub(crate) const PINNED_NATIVECALL_TYPES_HASH: u64 = 0xf03f_2caa_dbb4_4062;
 /// asked and its answer are remembered: every typed role's `AT-POS` comes
 /// from the one file, so a read compares one string.
 // Cost: O(|path|) when it is the last path asked; else O(n), n = file size.
-fn is_pinned_nativecall_types_source(path: &str) -> bool {
+pub(crate) fn is_pinned_nativecall_types_source(path: &str) -> bool {
     thread_local! {
         static LAST: std::cell::RefCell<Option<(Box<str>, bool)>> =
             const { std::cell::RefCell::new(None) };
@@ -214,7 +214,7 @@ fn subscript_family_is_pinned(dispatcher: &Value) -> bool {
 }
 
 /// The `CArray` class of `NativeCall/Types.rakumod`.
-const CARRAY_CLASS: &str = "NativeCall::Types::CArray";
+pub(crate) const CARRAY_CLASS: &str = "NativeCall::Types::CArray";
 
 /// The typed roles `CArray.^parameterize` mixes in (`NativeCall/Types.rakumod`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
