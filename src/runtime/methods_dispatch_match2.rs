@@ -288,31 +288,16 @@ impl Interpreter {
         if let Some(func) = func {
         // Look through a role-mixed callable (`&foo but R1`) the same way
         // `call_sub_value` does when actually invoking it.
-        // Looked through by reference: a clone of the callback per `.map`
-        // only to inspect it cost a refcount round trip.
-        let callable = |v: &Value| {
-            matches!(
-                v.view(),
-                ValueView::Sub(_)
-                    | ValueView::Routine { .. }
-                    | ValueView::WeakSub(_)
-                    | ValueView::Regex(_)
-                    | ValueView::RegexWithAdverbs(_)
-                    | ValueView::Whatever
-            ) || matches!(v.view(), ValueView::Instance { class_name, .. }
-                if class_name.as_str() == "WhateverCode" || class_name.as_str() == "HyperWhateverCode")
-        };
-        let is_callable = match func.view() {
-            ValueView::Mixin(inner, _)
-                if matches!(
-                    inner.view(),
-                    ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::WeakSub(_)
-                ) =>
-            {
-                callable(inner)
-            }
-            _ => callable(func),
-        };
+        let unwrapped = Self::unwrap_callable_mixin(func.clone());
+        let is_callable = matches!(
+            unwrapped.view(),
+            ValueView::Sub(_)
+                | ValueView::Routine { .. }
+                | ValueView::WeakSub(_)
+                | ValueView::Regex(_)
+                | ValueView::RegexWithAdverbs(_)
+        ) || (matches!(unwrapped.view(), ValueView::Instance { class_name, .. } if class_name.as_str() == "WhateverCode" || class_name.as_str() == "HyperWhateverCode"))
+            || matches!(unwrapped.view(), ValueView::Whatever);
         if is_callable {
             return Ok(());
         }
