@@ -300,9 +300,10 @@ fn global_type_term(interp: &Interpreter, code: &CompiledCode, name_idx: u32) ->
     matches!(value.view(), ValueView::Package(_)).then_some(value)
 }
 
-/// Whether `name` spells a sigilless term (`CArray`, `Foo::Bar`), not a
-/// variable.
+/// Whether `name` spells a sigilless term (`CArray`, `Foo::Bar`; a local
+/// slot names one `\CArray`), not a variable.
 // Cost: O(1).
 fn is_term_name(name: &str) -> bool {
+    let name = name.strip_prefix('\\').unwrap_or(name);
     name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
 }
