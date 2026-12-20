@@ -776,6 +776,10 @@ impl Interpreter {
                 }
                 continue;
             }
+            if crate::vm::vm_call_eligibility::light_named_copy_param(pd) {
+                self.light_named_copy_unmark(cf, i);
+                continue;
+            }
             if !pd.name.is_empty()
                 && !pd.sigilless
                 && !pd.name.starts_with('!')
