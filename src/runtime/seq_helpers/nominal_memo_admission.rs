@@ -96,9 +96,10 @@ impl Interpreter {
         base_sym: Symbol,
         registered: bool,
     ) -> bool {
-        if self
-            .try_resolved_type_capture_name_known(base, registered)
-            .is_some()
+        if !self.registered_qualified_name_unresolvable(base, base_sym, registered)
+            && self
+                .try_resolved_type_capture_name_known(base, registered)
+                .is_some()
         {
             return false;
         }
@@ -224,3 +225,34 @@ impl Interpreter {
 
 /// The most spellings the admission table holds before it starts over.
 const NOMINAL_ADMISSION_CAP: usize = 4096;
+
+impl Interpreter {
+    /// Whether `base`, a registered package-qualified type name
+    /// (`ML::TriesWithFrequencies::Trieish`), is one that
+    /// `try_resolved_type_capture_name_known` answers `None` for without
+    /// asking: such a name is no alias (package aliases and module constants
+    /// are short names) and no parameterization, so only a bound `::T`
+    /// capture named by the whole name or by its first segment could rename
+    /// it. A class's methods check against their own qualified role names on
+    /// every call; the full resolution scanned the name three times for it.
+    // Cost: O(1) for the symbol's flag, plus O(n) in the name's length for
+    // the capture filter once any capture was bound.
+    fn registered_qualified_name_unresolvable(
+        &self,
+        base: &str,
+        base_sym: Symbol,
+        registered: bool,
+    ) -> bool {
+        if !registered || !crate::qualified::is_qualified(base_sym) || base.starts_with(':') {
+            return false;
+        }
+        if base.contains(['[', '(']) {
+            return false;
+        }
+        if !crate::runtime::types::any_type_capture_seen() {
+            return true;
+        }
+        let head = base.split_once(':').map_or(base, |(head, _)| head);
+        !self.has_type_capture_binding(base) && !self.has_type_capture_binding(head)
+    }
+}
