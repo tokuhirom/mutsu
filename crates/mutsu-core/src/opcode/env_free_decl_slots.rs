@@ -28,6 +28,12 @@ pub const ENV_FREE_DECL_ARRAY: u8 = 8;
 /// (`needs_env_sync`), so the lane writes that mirror as the general store
 /// does. Every other static check holds.
 pub const ENV_FREE_DECL_ARRAY_SYNCED: u8 = 16;
+/// [`ENV_FREE_DECL_ARRAY`] for a plain `%` lexical
+/// (`BindingFlags::simple_hash_local`), which only the `my %h = <pairs>`
+/// lane asks.
+pub const ENV_FREE_DECL_HASH: u8 = 32;
+/// [`ENV_FREE_DECL_ARRAY_SYNCED`] for [`ENV_FREE_DECL_HASH`].
+pub const ENV_FREE_DECL_HASH_SYNCED: u8 = 64;
 
 impl CompiledCode {
     /// The memoized static facts of slot `idx` for a non-`:=`-scalar
@@ -62,14 +68,19 @@ impl CompiledCode {
                 .binding_descs
                 .get(idx)
                 .is_some_and(|d| d.flags.simple_array_local());
-        if !lean_term && !array && self.simple_scalar_local_desc(idx).is_none() {
+        let hash = !lean_term
+            && self
+                .binding_descs
+                .get(idx)
+                .is_some_and(|d| d.flags.simple_hash_local());
+        if !lean_term && !array && !hash && self.simple_scalar_local_desc(idx).is_none() {
             return bits;
         }
         // Nothing reads the slot by name, and no sibling slot shares the name.
         // A plain `@` slot read by name is still served: its lane writes the
         // env mirror too (`ENV_FREE_DECL_ARRAY_SYNCED`).
         let synced = self.needs_env_sync.get(idx).copied().unwrap_or(true);
-        if (synced && !array) || self.dup_named_locals.get(idx).copied().unwrap_or(true) {
+        if (synced && !array && !hash) || self.dup_named_locals.get(idx).copied().unwrap_or(true) {
             return bits;
         }
         // The chunk-static half of `mirrors_all_params` (its process latch is
@@ -101,6 +112,8 @@ impl CompiledCode {
                 } else {
                     0
                 }
+        } else if hash {
+            ENV_FREE_DECL_HASH | if synced { ENV_FREE_DECL_HASH_SYNCED } else { 0 }
         } else {
             ENV_FREE_DECL_OK
         }

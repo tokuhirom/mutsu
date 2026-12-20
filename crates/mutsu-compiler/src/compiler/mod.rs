@@ -2984,6 +2984,9 @@ impl Compiler {
         if Self::is_simple_array_store_name(name) {
             flags.note_simple_array_local();
         }
+        if Self::is_simple_hash_store_name(name) {
+            flags.note_simple_hash_local();
+        }
         self.code
             .binding_descs
             .push(crate::binding_desc::BindingDesc::new(flags));
@@ -3020,6 +3023,12 @@ impl Compiler {
     /// user `Array`: its store keeps the source list's own itemization.
     pub fn is_simple_array_store_name(name: &str) -> bool {
         name.strip_prefix('@')
+            .is_some_and(|bare| !bare.starts_with("__") && Self::is_simple_scalar_store_name(bare))
+    }
+
+    /// [`Self::is_simple_array_store_name`] for a `%` lexical.
+    pub fn is_simple_hash_store_name(name: &str) -> bool {
+        name.strip_prefix('%')
             .is_some_and(|bare| !bare.starts_with("__") && Self::is_simple_scalar_store_name(bare))
     }
 
