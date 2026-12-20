@@ -47,8 +47,10 @@ impl Interpreter {
             }
             index_at += 1;
         }
-        if (matches!(body.ops.get(index_at), Some(OpCode::IndexInvocantRef { .. }))
-            && crate::runtime::raw_invocant::any_raw_invocant_method_possible())
+        if (matches!(
+            body.ops.get(index_at),
+            Some(OpCode::IndexInvocantRef { .. })
+        ) && crate::runtime::raw_invocant::any_raw_invocant_method_possible())
             || !self.dispatch.lexical_operator_scopes.is_empty()
             || !self.dispatch.user_declared_infix_ops.is_empty()
             || self.dispatch.skip_postcircumfix_overload
@@ -109,7 +111,11 @@ impl Interpreter {
     ) -> Option<()> {
         if chain != u32::MAX {
             let chain = body.lexical_import_chains.get(chain as usize)?;
-            if self.module.lexical_import_binding(chain, body.const_sym(name)).is_some() {
+            if self
+                .module
+                .lexical_import_binding(chain, body.const_sym(name))
+                .is_some()
+            {
                 return None;
             }
         }

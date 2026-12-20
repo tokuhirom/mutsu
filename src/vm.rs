@@ -768,6 +768,7 @@ mod vm_smartmatch_type_lane;
 mod vm_smartmatch_value_ops;
 mod vm_spec_body;
 mod vm_spec_body_finish;
+mod vm_spec_body_kinds;
 mod vm_spec_body_loop;
 mod vm_spec_body_make;
 mod vm_spec_body_shape;
@@ -778,8 +779,8 @@ mod vm_spec_exec_agg;
 mod vm_spec_exec_call;
 mod vm_spec_exec_guard;
 mod vm_spec_exec_index;
-mod vm_spec_exec_named;
 mod vm_spec_exec_make;
+mod vm_spec_exec_named;
 mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
 #[cfg(feature = "jit")]

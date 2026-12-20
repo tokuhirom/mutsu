@@ -304,7 +304,9 @@ impl Interpreter {
         let lp = spec.loops.get(usize::from(l))?;
         let (first, end) = if lp.source.items() {
             let keys = match lp.source {
-                super::vm_spec_body_loop::LoopSource::Keys => self.spec_loop_keys(stack.peek(0)?)?,
+                super::vm_spec_body_loop::LoopSource::Keys => {
+                    self.spec_loop_keys(stack.peek(0)?)?
+                }
                 _ => self.spec_loop_reversed(stack.peek(0)?)?,
             };
             let n = i64::try_from(keys.len()).ok()?;
@@ -371,7 +373,8 @@ impl Interpreter {
         {
             return None;
         }
-        let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, list);
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, list);
         let plain = |e: &Value| e.is_inert_scalar_store_payload() && !e.is_nil();
         if !items.iter().all(plain) {
             return None;

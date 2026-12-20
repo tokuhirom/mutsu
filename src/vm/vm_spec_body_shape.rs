@@ -203,136 +203,6 @@ pub(super) fn call_op(
     })
 }
 
-/// No op runs user code or makes a call: a pure leaf, which a call site may
-/// run off its operand stack without preparing a call
-/// (`try_method_site_ic_kernel`). Every op is listed, so an op that a later
-/// slice adds must decide here.
-// Cost: O(n), n = ops.
-pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
-    ops.iter().all(|op| match op {
-        SOp::Const(_)
-        | SOp::Nil
-        | SOp::Bool(_)
-        | SOp::Param(_)
-        | SOp::Named(_)
-        | SOp::SelfValue
-        | SOp::Attr(_)
-        | SOp::Accessor(..)
-        | SOp::NoArrayShare
-        | SOp::AttrStore(_)
-        | SOp::LocalGet(_)
-        | SOp::LocalSet(_)
-        | SOp::Decont
-        | SOp::Arith(_)
-        | SOp::NumCmp(_)
-        | SOp::StrEq(_)
-        | SOp::Not
-        | SOp::Truthy
-        | SOp::Dup
-        | SOp::Pop
-        | SOp::JumpIfFalse(_)
-        | SOp::JumpIfTrue(_)
-        | SOp::Jump(_)
-        | SOp::Ret
-        | SOp::PosArg
-        | SOp::Sink
-        | SOp::RoCell(_)
-        | SOp::NoRwBind
-        | SOp::BareWord(_)
-        | SOp::Defined
-        | SOp::Capture(_)
-        | SOp::Made
-        | SOp::MatchValue(_)
-        | SOp::Index
-        | SOp::IndexKey
-        | SOp::SubscriptAdverb(_)
-        | SOp::IndexArgKey
-        | SOp::VarTarget
-        | SOp::ExistsKey(_)
-        | SOp::TypeCheck { .. }
-        | SOp::TypeMatch { .. }
-        | SOp::AttrElems(_)
-        | SOp::NumMethod(_)
-        | SOp::LocalMeta(..)
-        | SOp::ArrayDecl(_)
-        | SOp::Unscalar
-        | SOp::MatchNums { .. }
-        | SOp::NamedPair
-        | SOp::FromEnd { .. }
-        | SOp::NoOpImport { .. }
-        | SOp::PairOf { .. }
-        | SOp::HashDecl(_)
-        | SOp::Deopt => true,
-        SOp::Call { .. }
-        | SOp::CallValue { .. }
-        | SOp::CallAttrCode { .. }
-        | SOp::New { .. }
-        | SOp::Make { .. }
-        | SOp::AttrPush(_)
-        | SOp::AttrClear(_)
-        | SOp::AccessorElemStore(_)
-        | SOp::AggAccessor(..)
-        // A leaf body runs where no frame continues it mid-loop.
-        | SOp::ForStart { .. }
-        | SOp::ForNext { .. } => false,
-    })
-}
-
-/// An op that may bail or stop the run: a guard (ADR-22739 D3).
-// Cost: O(1).
-pub(super) fn is_guard(s: SOp) -> bool {
-    matches!(
-        s,
-        SOp::Attr(_)
-            | SOp::Named(_)
-            | SOp::Accessor(..)
-            | SOp::NoArrayShare
-            | SOp::Arith(_)
-            | SOp::NumCmp(_)
-            | SOp::StrEq(_)
-            | SOp::Not
-            | SOp::Truthy
-            | SOp::JumpIfFalse(_)
-            | SOp::JumpIfTrue(_)
-            | SOp::Call { .. }
-            | SOp::CallValue { .. }
-            | SOp::CallAttrCode { .. }
-            | SOp::New { .. }
-            | SOp::PosArg
-            | SOp::Sink
-            | SOp::RoCell(_)
-            | SOp::NoRwBind
-            | SOp::BareWord(_)
-            | SOp::Defined
-            | SOp::Capture(_)
-            | SOp::Made
-            | SOp::MatchValue(_)
-            | SOp::Index
-            | SOp::IndexKey
-            | SOp::SubscriptAdverb(_)
-            | SOp::AggAccessor(..)
-            | SOp::IndexArgKey
-            | SOp::VarTarget
-            | SOp::ExistsKey(_)
-            | SOp::Make { .. }
-            | SOp::TypeCheck { .. }
-            | SOp::TypeMatch { .. }
-            | SOp::AttrElems(_)
-            | SOp::NumMethod(_)
-            | SOp::LocalMeta(..)
-            | SOp::Deopt
-            | SOp::AttrPush(_)
-            | SOp::AttrClear(_)
-            | SOp::ArrayDecl(_)
-            | SOp::MatchNums { .. }
-            | SOp::NamedPair
-            | SOp::FromEnd { .. }
-            | SOp::NoOpImport { .. }
-            | SOp::PairOf { .. }
-            | SOp::HashDecl(_)
-    )
-}
-
 /// The S3 ops past the call ops: guards a body passes while the program
 /// keeps the shape the body was compiled for, and calls of a code value.
 /// `None` for any other op.
@@ -411,12 +281,10 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
         } if body.const_sym(*name_idx) == crate::sym!("defined") => SOp::Defined,
         // (A site whose arguments' sources are not inert takes only the
         // Pair-free lane, which runs no user code: `spec_new`.)
-        OpCode::CallMethodMut { arity, .. } if spec_ctor_site(body, at) => {
-            SOp::New {
-                at: u16::try_from(at).ok()?,
-                arity: u8::try_from(*arity).ok()?,
-            }
-        }
+        OpCode::CallMethodMut { arity, .. } if spec_ctor_site(body, at) => SOp::New {
+            at: u16::try_from(at).ok()?,
+            arity: u8::try_from(*arity).ok()?,
+        },
         OpCode::Index {
             is_positional: true,
         } => SOp::Index,

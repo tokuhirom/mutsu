@@ -27,12 +27,13 @@
 
 use super::vm_method_kernel_value::NumCmp;
 use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
+use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
 use super::vm_spec_body_loop::{MAX_SPEC_LOOPS, SpecLoop, for_loop_shape, loop_param_local_ok};
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
 pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
 use super::vm_spec_body_shape::{
-    action_op, call_op, folds_into_make, guard_op, is_builtin_answer, is_guard, local_index,
-    match_value_at, ops_are_leaf, plain_scalar_name, stack_effect,
+    action_op, call_op, folds_into_make, guard_op, is_builtin_answer, local_index, match_value_at,
+    plain_scalar_name, stack_effect,
 };
 use super::vm_spec_body_typed::{TypedScope, deopt_join, local_decl, transparent_block, typed_op};
 use super::vm_spec_ops::MAX_SPEC_OPS;

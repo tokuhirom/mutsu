@@ -67,29 +67,31 @@ impl Interpreter {
         // Some arguments are Pairs on the stack (`key => @a[*-1]`): their
         // keys join the spec's, by position.
         let mixed = entries.len() != n;
-        let (keys, values): (std::borrow::Cow<'_, [Symbol]>, std::borrow::Cow<'_, [Value]>) =
-            if mixed {
-                let mut ks = Vec::with_capacity(n);
-                let mut vs = Vec::with_capacity(n);
-                for (p, v) in values.iter().enumerate() {
-                    match entries.iter().find(|e| e.pos as usize == p) {
-                        Some(e) => {
-                            ks.push(e.sym);
-                            vs.push(v.clone());
-                        }
-                        None => {
-                            let ValueView::Pair(k, pv) = v.view() else {
-                                return None;
-                            };
-                            ks.push(Symbol::intern(k));
-                            vs.push(pv.clone());
-                        }
+        let (keys, values): (
+            std::borrow::Cow<'_, [Symbol]>,
+            std::borrow::Cow<'_, [Value]>,
+        ) = if mixed {
+            let mut ks = Vec::with_capacity(n);
+            let mut vs = Vec::with_capacity(n);
+            for (p, v) in values.iter().enumerate() {
+                match entries.iter().find(|e| e.pos as usize == p) {
+                    Some(e) => {
+                        ks.push(e.sym);
+                        vs.push(v.clone());
+                    }
+                    None => {
+                        let ValueView::Pair(k, pv) = v.view() else {
+                            return None;
+                        };
+                        ks.push(Symbol::intern(k));
+                        vs.push(pv.clone());
                     }
                 }
-                (ks.into(), vs.into())
-            } else {
-                (keys.into(), values.into())
-            };
+            }
+            (ks.into(), vs.into())
+        } else {
+            (keys.into(), values.into())
+        };
         let mut answer = self.try_ctor_lane_kv_at_site(
             super::vm_method_site_ic::site_key(body, usize::from(at)),
             class,
