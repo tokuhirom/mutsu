@@ -878,6 +878,23 @@ impl ParamDef {
         &self.name
     }
 
+    /// The variable an aliased named parameter binds: `:a(:b(:$x))` and
+    /// `:a(:$x)` answer `$x`, `:a($)` the anonymous `$`. Every other
+    /// parameter answers itself. Rakudo names this leaf in binding errors.
+    // Cost: O(d), d = alias nesting depth.
+    pub fn alias_leaf(&self) -> &ParamDef {
+        if self.named_alias
+            && !self.name.starts_with(['$', '@', '%', '&'])
+            && let Some(alias) = self
+                .sub_signature
+                .as_ref()
+                .and_then(|aliases| aliases.iter().find(|a| !a.slurpy))
+        {
+            return alias.alias_leaf();
+        }
+        self
+    }
+
     /// Mark this param (and every nested sub-signature param) as belonging to
     /// a block, so an unpassed untyped optional seeds Mu instead of Any.
     pub fn mark_block_param(&mut self) {

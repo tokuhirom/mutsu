@@ -37,6 +37,9 @@ pub(crate) fn is_multidim_slice_cells(value: &crate::value::Value) -> bool {
 /// no sigil for a scalar (`x` for `$x`), so restore it; a name that already has
 /// one (`@a`, `%h`, `&c`) is left alone.
 pub(crate) fn param_display_name(pd: &crate::ast::ParamDef) -> String {
+    // An aliased named parameter (`:degree(:$d)`) is named for the variable
+    // it binds, as rakudo does (#22952).
+    let pd = pd.alias_leaf();
     // An anonymous parameter (`$`, `$?`, `@?`, `%?`) carries a synthetic parser
     // placeholder as its name. Rakudo names it `<anon>` in a binding error, so
     // leaking `$__ANON_OPTIONAL__` / `$__ANON_STATE#` into the message would
@@ -50,6 +53,43 @@ pub(crate) fn param_display_name(pd: &crate::ast::ParamDef) -> String {
     } else {
         format!("${}", pd.name)
     }
+}
+
+/// Rakudo's message for a required named parameter the call did not pass.
+///
+/// Rakudo has two binders and they word it differently. A signature with a
+/// parameter answering three or more names (`:a(:b(:$x))`) binds on the
+/// slow path, which reports the bound variable: "Required named argument
+/// 'x' not passed". Every other signature reports the parameter's first
+/// name: "Required named parameter 'degree' not passed" for
+/// `:degree(:$d)!` (#22952).
+// Cost: O(p·a), p = parameters, a = aliases per parameter.
+pub(crate) fn missing_required_named_message(
+    pd: &crate::ast::ParamDef,
+    param_defs: &[crate::ast::ParamDef],
+) -> String {
+    let slow_binder = param_defs
+        .iter()
+        .any(|p| p.named && p.named_external_keys().len() >= 3);
+    if slow_binder {
+        // `:d($)` has no variable to name; the slow binder names the key.
+        let leaf = pd.alias_leaf();
+        let name = if leaf.name.is_empty()
+            || crate::value::signature::is_anonymous_param_name(&leaf.name)
+        {
+            &pd.name
+        } else {
+            &leaf.name
+        };
+        return format!(
+            "Required named argument '{}' not passed",
+            name.trim_start_matches(['$', '@', '%', '&'])
+        );
+    }
+    format!(
+        "Required named parameter '{}' not passed",
+        pd.name.trim_start_matches(['@', '%', '&'])
+    )
 }
 
 /// The callee's pre-interned Symbol for parameter `idx`, when it handed one over
@@ -3214,10 +3254,7 @@ impl Interpreter {
                     // surfaces as X::AdHoc instead of the bare "Exception" default.
                     return Err(RuntimeError::typed_msg(
                         "X::AdHoc",
-                        format!(
-                            "Required named parameter '{}' not passed",
-                            pd.name.trim_start_matches(['@', '%', '&'])
-                        ),
+                        missing_required_named_message(pd, param_defs),
                     ));
                 } else if !found && !pd.name.is_empty() {
                     // An unsupplied optional named param binds its default (the
