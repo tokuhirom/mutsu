@@ -9214,6 +9214,9 @@ pub struct CompiledCode {
     /// instead of finding them by walking a tier -- see
     /// [`Self::capture_probe_keys`].
     pub capture_probe_keys: std::sync::OnceLock<Box<[Symbol]>>,
+    /// Memo of [`Self::declares_inner_routines`]: a function of the ops
+    /// alone, asked on every method call (`call_compiled_method_fast`).
+    pub declares_inner_routines_memo: std::sync::OnceLock<bool>,
     /// Memo of [`Self::body_name_tokens`] (`vm_role_binding_observers`).
     pub body_name_tokens: std::sync::OnceLock<Option<Box<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built enum-bare env keys (`enum_bare_key`) of
@@ -9532,7 +9535,15 @@ impl CompiledCode {
     /// value. Shared by `CompiledFunction::detect_inner_subs` (the sub/closure
     /// call paths) and method dispatch (`vm_method_dispatch.rs`), which has no
     /// `CompiledFunction` wrapper of its own to cache this on.
+    // Cost: O(ops) on the first call per code, O(1) after (memoized).
     pub fn declares_inner_routines(&self) -> bool {
+        *self
+            .declares_inner_routines_memo
+            .get_or_init(|| self.scan_declares_inner_routines())
+    }
+
+    // Cost: O(ops).
+    fn scan_declares_inner_routines(&self) -> bool {
         self.ops.iter().any(|op| match op {
             OpCode::RegisterDecl(idx) => match self.decl_plans.get(*idx as usize) {
                 // A frame-lexical routine (ADR-0113) never enters the
@@ -10222,6 +10233,7 @@ impl CompiledCode {
             native_rw_map_body: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
+            declares_inner_routines_memo: std::sync::OnceLock::new(),
             body_name_tokens: std::sync::OnceLock::new(),
             free_enum_bare_keys: std::sync::OnceLock::new(),
             smartmatch_rhs_names: std::sync::OnceLock::new(),
