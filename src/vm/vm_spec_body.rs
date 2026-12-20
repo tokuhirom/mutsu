@@ -228,6 +228,30 @@ impl SpecBody {
                     }
                     _ => return None,
                 },
+                // `$o.children.push: ...`: the accessor's own Hash or Array.
+                OpCode::MarkAccessorRefContext
+                    if let Some(OpCode::CallMethodMut {
+                        name_idx,
+                        arity: 0,
+                        modifier_idx: None,
+                        quoted: false,
+                        arg_sources_idx: None,
+                        named_spec_idx: None,
+                        ..
+                    }
+                    | OpCode::CallMethod {
+                        name_idx,
+                        arity: 0,
+                        modifier_idx: None,
+                        quoted: false,
+                        arg_sources_idx: None,
+                    }) = body.ops.get(i + 1)
+                        && !is_builtin_answer(body.const_sym(*name_idx)) =>
+                {
+                    width = 2;
+                    accessors += 1;
+                    SOp::AggAccessor(body.const_sym(*name_idx), accessors - 1)
+                }
                 // A generated accessor of the value just read
                 // (`$!right.rank`, `$other.x`, `self.x`).
                 OpCode::CallMethod {
@@ -298,7 +322,9 @@ impl SpecBody {
                     quoted: false,
                     ..
                 } if (*arity > 0 || modifier_idx.is_some())
-                    && target_slot.is_none_or(|t| body.local_attr_key(t as usize).is_none()) =>
+                    && target_slot.is_none_or(|t| body.local_attr_key(t as usize).is_none())
+                    // `Type.new(...)` is the construction lane's (`SOp::New`).
+                    && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>
                 {
                     call_op(body, i, *name_idx, *modifier_idx, *arity)?
                 }
@@ -308,11 +334,22 @@ impl SpecBody {
                     modifier_idx,
                     quoted: false,
                     ..
-                } if *arity > 0 || modifier_idx.is_some() => {
+                } if (*arity > 0 || modifier_idx.is_some())
+                    && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>
+                {
                     call_op(body, i, *name_idx, *modifier_idx, *arity)?
                 }
                 OpCode::ContainerizePair => SOp::PosArg,
-                OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..) => SOp::Sink,
+                OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..) | OpCode::SinkPopAssign => {
+                    SOp::Sink
+                }
+                OpCode::CallFunc {
+                    name_idx,
+                    arity: 5,
+                    ..
+                } if body.const_sym(*name_idx).as_str() == "__mutsu_index_assign_method_lvalue" => {
+                    SOp::AccessorElemStore(u16::try_from(i).ok()?)
+                }
                 OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,
                 // `$!a = e`: the readonly check of a private scalar attribute,
                 // which a method's own attributes never fail (`$!a` is

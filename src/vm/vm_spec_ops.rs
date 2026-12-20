@@ -202,6 +202,26 @@ pub(super) enum SOp {
     /// `ContainerizePair` before a positional argument: a no-op for any
     /// value but a `Pair`, which stops the run.
     PosArg,
+    /// `$o.acc{$k} = v` (`__mutsu_index_assign_method_lvalue`, five
+    /// arguments): the store into a public `%` attribute's Hash through its
+    /// generated accessor, by `try_accessor_hash_elem_store_lane`; body op
+    /// `at` is the call.
+    AccessorElemStore(u16),
+    /// The target variable of `$v.acc{$k} = e` (`WrapVarRef`, whose VarRef
+    /// only an element store through an accessor consumes): kept as its
+    /// value, a plain object; anything else leaves the op to the frame.
+    VarTarget,
+    /// `%h{$k}:p` (`:k`, `:v`, `:kv`) on a Hash (`__mutsu_subscript_adverb`,
+    /// five arguments, a constant read-only adverb): the builtin's own read.
+    SubscriptAdverb,
+    /// `MarkAccessorRefContext` with the generated accessor call after it
+    /// (`$o.children.push: ...`): the accessor's value, which must be the
+    /// attribute's Hash or Array itself (no container promotion applies).
+    AggAccessor(Symbol, u16),
+    /// `$h{$k}` passed to a method (`IndexArgRef`): the element's value, as
+    /// the frame reads it while no method binds a positional to its
+    /// caller's container.
+    IndexArgKey,
     /// A statement's value is sunk (`SinkPop*`): a plain value or an object
     /// whose class declares no `sink` and that is not a `Failure`.
     Sink,
