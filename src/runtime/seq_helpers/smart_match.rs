@@ -1678,12 +1678,20 @@ impl Interpreter {
             {
                 true
             }
-            (_, ValueView::Mixin(..)) if let Some(parts) = Self::mixin_type_object_parts(right) => {
-                // A parameterized role is matched with its arguments:
+            (_, ValueView::Mixin(base, mixins))
+                if Self::is_mixin_type_object(base.as_ref(), mixins) =>
+            {
+                // The base type first: a value that is not one (an `Array`
+                // asked `~~ CArray[num64]`) fails before the role list is
+                // built. A parameterized role is matched with its arguments:
                 // `C.^mixin(R[Str]).new` is not a `C.^mixin(R[Int])`.
-                parts
-                    .iter()
-                    .all(|part| self.smart_match_inner(left, part, err))
+                self.smart_match_inner(left, base.as_ref(), err)
+                    && Self::mixin_type_object_parts(right).is_some_and(|parts| {
+                        parts
+                            .iter()
+                            .skip(1)
+                            .all(|part| self.smart_match_inner(left, part, err))
+                    })
             }
             (_, ValueView::Mixin(pun_inner, pun_mixins))
                 if pun_mixins.keys().any(|k| k.starts_with("__mutsu_role__"))

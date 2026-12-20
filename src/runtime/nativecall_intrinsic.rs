@@ -375,6 +375,18 @@ impl Interpreter {
             (TypedCArrayRole::Object, _) => "bindpos",
             _ => return None,
         };
+        // A native element at a non-negative index of an owned CArray is
+        // what `nqp::bindpos_*` itself ends at (`nqp_backing::bind_elem`'s
+        // buffer arm, after checks the typed role already settles): write it
+        // straight into the element storage. A negative index, an unmanaged
+        // (cast) array and an object element take the op.
+        if op != "bindpos"
+            && pos >= 0
+            && let Some((_, attrs)) = crate::value::value_buf::buf_target(target)
+            && crate::value::value_buf::set_buf_elem(&attrs, pos as usize, &value).is_some()
+        {
+            return Some(Ok(value));
+        }
         Some(self.dispatch_nqp_op(op, &[target.clone(), Value::int(pos), value]))
     }
 }

@@ -213,6 +213,19 @@ impl Interpreter {
         base_ty: Value,
         type_args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // One type argument: a symbol-pair probe before any string key.
+        let sym_key = match (base_ty.view(), type_args.as_slice()) {
+            (ValueView::Package(base), [arg]) => match arg.view() {
+                ValueView::Package(arg) => Some((base, arg)),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(k) = &sym_key
+            && let Some(ty) = self.caches.meta_parameterized_by_sym.get(k)
+        {
+            return Ok(ty.clone());
+        }
         let key = parameterization_key(&base_ty, &type_args);
         if let Some(key) = &key
             && let Some(ty) = self.caches.meta_parameterized_types.get(key)
@@ -227,6 +240,9 @@ impl Interpreter {
             self.caches
                 .meta_parameterized_types
                 .insert(key, ty.clone());
+            if let Some(k) = sym_key {
+                self.caches.meta_parameterized_by_sym.insert(k, ty.clone());
+            }
         }
         Ok(ty)
     }

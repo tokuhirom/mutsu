@@ -14,6 +14,24 @@ impl Interpreter {
     /// for anything else, a role's pun (whose base is one of its own roles)
     /// included. Shared by smartmatch and `Mu.does` (#21438).
     // Cost: O(k log k), k = keys of the mixin map.
+    /// Whether a mixin of `base` with `mixins` is a mixin TYPE OBJECT, the
+    /// case [`Self::mixin_type_object_parts`] takes apart: a package base with
+    /// a mixed-in role other than itself.
+    // Cost: O(r), r = mixin entries.
+    pub(crate) fn is_mixin_type_object(
+        base: &Value,
+        mixins: &crate::value::MixinOverrides,
+    ) -> bool {
+        let ValueView::Package(name) = base.view() else {
+            return false;
+        };
+        let name = name.as_str();
+        mixins.keys().any(|k| {
+            k.strip_prefix("__mutsu_role__")
+                .is_some_and(|role| role != name)
+        })
+    }
+
     pub(crate) fn mixin_type_object_parts(value: &Value) -> Option<Vec<Value>> {
         let ValueView::Mixin(base, mixins) = value.view() else {
             return None;

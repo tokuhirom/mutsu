@@ -175,6 +175,10 @@ pub(crate) struct ResolutionCaches {
     /// at compile time; this keeps a parameter check from calling the
     /// meta-method on every call.
     pub(crate) meta_parameterized_types: HashMap<String, Value>,
+    /// The same answers for a one-argument `C[T]` keyed by the two type
+    /// names, so a run-time `CArray[num64]` builds no string key.
+    pub(crate) meta_parameterized_by_sym:
+        rustc_hash::FxHashMap<(crate::symbol::Symbol, crate::symbol::Symbol), Value>,
     /// See `CarrierCompileCache`: reuses `eval_block_value_inner`'s carrier
     /// compile across repeated calls to the same `SubData` id instead of
     /// recompiling its AST every time. Opt-in per call site via

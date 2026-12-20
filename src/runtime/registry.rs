@@ -254,6 +254,13 @@ pub(crate) struct Registry {
     /// re-verified against `classes`.
     pub(crate) mixin_display_index:
         std::sync::Arc<std::sync::Mutex<(u64, HashMap<String, String>)>>,
+    /// `mixin_class_of_type_object`'s answers by the type object's own word:
+    /// a `CArray[num64]` asked on every `.new` skips rendering its display
+    /// name. The entry keeps the type object alive, so its word cannot be
+    /// reused by another value; a hit is re-verified against `classes`.
+    pub(crate) mixin_class_by_type_object: std::sync::Arc<
+        std::sync::Mutex<rustc_hash::FxHashMap<u64, (crate::value::Value, String)>>,
+    >,
     /// The stash `nqp::setwho` gave a type object, by `who_override_key`:
     /// its `.WHO` answers that very object.
     pub(crate) who_overrides: Sharded<String, crate::value::Value>,
