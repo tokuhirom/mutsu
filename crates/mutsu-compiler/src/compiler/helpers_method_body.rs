@@ -331,6 +331,7 @@ impl Compiler {
         cc.package = Some(method_compiler.compile_time_package_sym());
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),
+            light_call_memo: Default::default(),
             source_file: None,
             params: method_params.into(),
             param_defs: effective_param_defs.into(),

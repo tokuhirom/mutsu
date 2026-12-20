@@ -473,7 +473,15 @@ fn plain_scalar_rename_chain(pd: &crate::ast::ParamDef, outer_typed_ok: bool) ->
 }
 
 pub(super) fn is_light_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bool {
-    !fn_name.is_empty()
+    // The verdict reads only `cf`'s compiled shape, so it is memoized on it;
+    // a multi winner reaches it on every call (`call_function_def_named`).
+    !fn_name.is_empty() && cf.light_call_memo.get_or_init(|| light_call_shape_eligible(cf))
+}
+
+/// [`is_light_call_eligible`] for a named routine, computed from `cf` alone.
+// Cost: O(p), p = parameters.
+fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
+    true
         // The return spec is finished by `light_finish_return`, which only
         // knows a fast type or a definite constant (as the positional-light
         // gate below).

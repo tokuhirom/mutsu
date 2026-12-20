@@ -5,6 +5,7 @@ mod capture_free_closure;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod named_fast;
+pub mod verdict_memo;
 mod owed_arg_sites;
 mod param_type_cache;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
@@ -17029,6 +17030,9 @@ impl ReturnSpecCache {
 #[derive(Debug, Clone)]
 pub struct CompiledFunction {
     pub code: Arc<CompiledCode>,
+    /// Whether the light named-call plan may bind this routine
+    /// (`is_light_call_eligible`), a function of its compiled shape alone.
+    pub light_call_memo: crate::opcode::verdict_memo::VerdictMemo,
     /// Source file the routine was declared in (None = main script); flows
     /// from `FunctionDef::source_file` for backtrace frame attribution.
     pub source_file: Option<String>,
@@ -17926,6 +17930,7 @@ mod compiled_fns_identity {
     fn dummy() -> CompiledFunction {
         CompiledFunction {
             code: Arc::new(CompiledCode::new()),
+            light_call_memo: Default::default(),
             source_file: None,
             params: Default::default(),
             param_defs: Default::default(),
