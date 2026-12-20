@@ -17,9 +17,18 @@ pub struct NamedFast {
 /// `None` when the fast path cannot serve `pd`, else its constant default.
 // Cost: O(1).
 pub fn named_fast_fill(pd: &crate::ast::ParamDef) -> Option<Option<crate::value::Value>> {
-    // A required parameter keeps the light named-call plan's own handling.
+    // A required parameter (`UInt:D :degree(:$d)!`) is never bound when
+    // omitted: the light named-call plan raises the missing-argument error
+    // itself, and checks a supplied value against the whole spelling, smiley
+    // and subset included (`light_type_check_by_name`). Its type therefore
+    // only has to be one that check serves; a plain rename's outer type is
+    // the one checked.
     if pd.required {
-        return None;
+        if pd.default.is_some() {
+            return None;
+        }
+        NamedFast::of_param_in(pd, true)?;
+        return Some(None);
     }
     let plan = NamedFast::of_param(pd)?;
     // The light named-call plan checks a supplied value against the whole
@@ -79,6 +88,14 @@ impl NamedFast {
 
     // Cost: O(1).
     pub fn of_param(pd: &crate::ast::ParamDef) -> Option<Self> {
+        Self::of_param_in(pd, false)
+    }
+
+    /// [`NamedFast::of_param`], also admitting a named alias's outer
+    /// parameter (`:degree(:$d)`) when `rename_ok`: its sub-signature is a
+    /// rename the light named-call plan binds itself.
+    // Cost: O(1).
+    fn of_param_in(pd: &crate::ast::ParamDef, rename_ok: bool) -> Option<Self> {
         use crate::opcode::{CompiledFunction, FastParamCheck};
         if !pd.named
             || pd.has_traits()
@@ -89,7 +106,7 @@ impl NamedFast {
             || pd.is_invocant
             || (pd.required && pd.default.is_some())
             || pd.where_constraint.is_some()
-            || pd.sub_signature.is_some()
+            || (pd.sub_signature.is_some() && !(rename_ok && pd.named_alias))
             || pd.outer_sub_signature.is_some()
             || pd.code_signature.is_some()
             || pd.literal_value.is_some()
