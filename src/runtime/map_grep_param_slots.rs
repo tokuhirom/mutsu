@@ -20,7 +20,7 @@ use crate::opcode::CompiledCode;
 use crate::value::SubData;
 
 /// Whether every one of `data`'s parameters is a plain positional `$name`
-/// that is not the topic: no type, no trait (`is rw`/`is copy`/`is raw`), no
+/// or `&name` that is not the topic: no type, no trait (`is rw`/`is copy`/`is raw`), no
 /// default, no `where`, no sub-signature, not slurpy or optional, not
 /// sigilless, and nothing supplied by `.assuming` -- and the body cannot reach
 /// one by name (`Compiler::loop_params_slot_closed`). The loop-body compile
@@ -32,8 +32,11 @@ pub(crate) fn slot_bindable_params(data: &SubData) -> bool {
         && data.assumed_positional.is_empty()
         && data.assumed_named.is_empty()
         && data.param_defs.iter().all(|pd| {
-            // A scalar parameter's name carries no sigil (`$p` is `p`).
-            !pd.name.starts_with(['@', '%', '&', '\\', '$'])
+            // A scalar parameter's name carries no sigil (`$p` is `p`); a
+            // plain `&f` (no sub-signature) is read through its slot by the
+            // body's `CallOnCodeVar` (`OpCode::CallOnCodeVar::local_slot`).
+            (!pd.name.starts_with(['@', '%', '&', '\\', '$'])
+                || (pd.name.starts_with('&') && pd.code_signature.is_none()))
                 && pd.name != "_"
                 && !pd.named
                 && !pd.optional_marker
@@ -73,6 +76,31 @@ pub(super) fn slot_bound_param_slots(data: &SubData, code: &CompiledCode) -> Opt
 }
 
 impl crate::runtime::Interpreter {
+    /// The implicit `Callable` constraint of an untyped `&name` loop
+    /// parameter, which the binder checks for a call (`(1, 2).map(-> $i, &f
+    /// { ... })` dies binding `2` to `&f`). Any other parameter passes.
+    // Cost: O(1) for a non-`&` parameter; one type match otherwise.
+    pub(super) fn check_amp_loop_param(
+        &mut self,
+        pd: &crate::ast::ParamDef,
+        val: &crate::value::Value,
+    ) -> Result<(), crate::value::RuntimeError> {
+        if !pd.name.starts_with('&')
+            || pd.type_constraint.is_some()
+            || pd.slurpy
+            || self.type_matches_value("Callable", val)
+        {
+            return Ok(());
+        }
+        Err(self
+            .typecheck_binding_parameter_failure(
+                &crate::runtime::types::param_display_name(pd),
+                "Callable",
+                val,
+            )
+            .with_parameter_object(pd, Some(&*self)))
+    }
+
     /// Seed `plan`'s slot-bound parameters (#22907) from their env bindings,
     /// for a loop that binds them by name (`.grep`, `.first`, an `is rw` map,
     /// or a short last group): the body reads them only from their hidden

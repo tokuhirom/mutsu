@@ -944,7 +944,10 @@ impl Interpreter {
                                 // below stays raw (implicit `$_` does not
                                 // itemize in raku).
                                 let bound = match data.param_defs.get(assumed_count) {
-                                    Some(pd) => vm.itemize_plain_scalar_param(pd, item.clone()),
+                                    Some(pd) => {
+                                        vm.check_amp_loop_param(pd, &item)?;
+                                        vm.itemize_plain_scalar_param(pd, item.clone())
+                                    }
                                     None if !p.starts_with(['@', '%', '&', '\\']) => {
                                         Self::itemize_scalar_store(p, item.clone())
                                     }
@@ -987,7 +990,10 @@ impl Interpreter {
                                 if i + idx < src.buf.len() {
                                     let item = src.buf[i + idx].clone();
                                     let bound = match data.param_defs.get(assumed_count + idx) {
-                                        Some(pd) => vm.itemize_plain_scalar_param(pd, item),
+                                        Some(pd) => {
+                                            vm.check_amp_loop_param(pd, &item)?;
+                                            vm.itemize_plain_scalar_param(pd, item)
+                                        }
                                         None if !p.starts_with(['@', '%', '&', '\\']) => {
                                             Self::itemize_scalar_store(p, item)
                                         }
