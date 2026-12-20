@@ -27,10 +27,12 @@ pub fn named_fast_fill(pd: &crate::ast::ParamDef) -> Option<Option<crate::value:
         if pd.default.is_some() {
             return None;
         }
-        NamedFast::of_param_in(pd, true)?;
+        NamedFast::of_param_in(pd, true, true)?;
         return Some(None);
     }
-    let plan = NamedFast::of_param(pd)?;
+    // `is copy` is the light plan's to bind (its own container), so it does
+    // not keep a parameter off it here.
+    let plan = NamedFast::of_param_in(pd, false, true)?;
     // The light named-call plan checks a supplied value against the whole
     // spelling, smiley included (`light_type_check_by_name`), but binds an
     // omitted one without a check: a `:D` parameter is served only with a
@@ -88,17 +90,22 @@ impl NamedFast {
 
     // Cost: O(1).
     pub fn of_param(pd: &crate::ast::ParamDef) -> Option<Self> {
-        Self::of_param_in(pd, false)
+        Self::of_param_in(pd, false, false)
     }
 
     /// [`NamedFast::of_param`], also admitting a named alias's outer
     /// parameter (`:degree(:$d)`) when `rename_ok`: its sub-signature is a
-    /// rename the light named-call plan binds itself.
-    // Cost: O(1).
-    fn of_param_in(pd: &crate::ast::ParamDef, rename_ok: bool) -> Option<Self> {
+    /// rename the light named-call plan binds itself; and an `is copy`
+    /// parameter when `copy_ok`.
+    // Cost: O(t), t = traits.
+    fn of_param_in(pd: &crate::ast::ParamDef, rename_ok: bool, copy_ok: bool) -> Option<Self> {
         use crate::opcode::{CompiledFunction, FastParamCheck};
         if !pd.named
-            || pd.has_traits()
+            || (pd.has_traits()
+                && !(copy_ok
+                    && !pd.does_target
+                    && pd.trait_args.is_empty()
+                    && pd.traits.iter().all(|t| t == "copy")))
             || pd.slurpy
             || pd.double_slurpy
             || pd.onearg
