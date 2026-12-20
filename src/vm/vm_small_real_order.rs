@@ -1,0 +1,32 @@
+//! The order of two plain real operands that the comparison operators can
+//! answer without the numeric bridge: a `Num` against an `Int`, and a `Rat`
+//! against an `Int` or another `Rat`.
+
+use crate::value::{Value, ValueView};
+use std::cmp::Ordering;
+
+/// The order of `left` and `right` when both are plain reals of a shape this
+/// answers directly: `Some(None)` is an unordered pair (a `NaN`), `None` a
+/// shape left to the general path.
+///
+/// A `Num` against an `Int` compares as two `Num`s, as the numeric bridge
+/// would. A `Rat` against an `Int` or a `Rat` compares exactly by
+/// cross-multiplying in `i128`, which cannot overflow for `i64` parts; a
+/// `Rat` with a zero denominator (`Inf`, `NaN` as a Rat) takes the general
+/// path.
+// Cost: O(1).
+pub(super) fn small_real_order(left: &Value, right: &Value) -> Option<Option<Ordering>> {
+    let cross = |an: i64, ad: i64, bn: i64, bd: i64| {
+        (an as i128 * bd as i128).cmp(&(bn as i128 * ad as i128))
+    };
+    match (left.view(), right.view()) {
+        (ValueView::Num(a), ValueView::Int(b)) => Some(a.partial_cmp(&(b as f64))),
+        (ValueView::Int(a), ValueView::Num(b)) => Some((a as f64).partial_cmp(&b)),
+        (ValueView::Rat(n, d), ValueView::Int(b)) if d > 0 => Some(Some(cross(n, d, b, 1))),
+        (ValueView::Int(a), ValueView::Rat(n, d)) if d > 0 => Some(Some(cross(a, 1, n, d))),
+        (ValueView::Rat(an, ad), ValueView::Rat(bn, bd)) if ad > 0 && bd > 0 => {
+            Some(Some(cross(an, ad, bn, bd)))
+        }
+        _ => None,
+    }
+}
