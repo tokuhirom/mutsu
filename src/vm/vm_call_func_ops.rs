@@ -2235,16 +2235,6 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
-        let own_private_attr = if name.starts_with('!')
-            && code.local_slots_of(name_sym).is_empty()
-            && code
-                .local_slots_of(crate::runtime::dispatch_key::amp_sym(name_sym))
-                .is_empty()
-        {
-            self.self_private_code_attr(&name).filter(|v| !v.is_nil())
-        } else {
-            None
-        };
         // A closure's read-only free `&name` is its captured binding: read it
         // by upvalue index rather than resolving the name through the running
         // frame's env chain (see `OpCode::CallOnCodeVar::upvalue`).
@@ -2257,6 +2247,19 @@ impl Interpreter {
                 .filter(|v| !v.is_nil()),
             CodeVarBinding::Upvalue(index) => self.code_var_upvalue(code, index, name_idx),
             CodeVarBinding::Bound(value) => Some(value),
+        };
+        // Only asked when nothing above answered: a `&!f` already read from
+        // its attribute cell arrives as `Bound`.
+        let own_private_attr = if captured.is_none()
+            && name.starts_with('!')
+            && code.local_slots_of(name_sym).is_empty()
+            && code
+                .local_slots_of(crate::runtime::dispatch_key::amp_sym(name_sym))
+                .is_empty()
+        {
+            self.self_private_code_attr(&name).filter(|v| !v.is_nil())
+        } else {
+            None
         };
         let mut target = match captured.or(own_private_attr) {
             Some(v) => v,

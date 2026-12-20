@@ -514,6 +514,7 @@ pub(super) fn spread_slip_args(
     out
 }
 
+// Cost: O(a + s), a = arguments, s = items of the slipped arguments.
 pub(super) fn spread_call_args_by_syntax(
     code: &CompiledCode,
     raw_args: Vec<Value>,
@@ -524,12 +525,22 @@ pub(super) fn spread_call_args_by_syntax(
         // No `|` argument recorded at this call site: nothing spreads.
         return (raw_args, decoded_sources);
     };
-    let mut args = Vec::with_capacity(raw_args.len());
-    let mut sources: Vec<Option<String>> = Vec::with_capacity(raw_args.len());
-    let mut has_source = false;
+    // Size the result once: each slipped Slip contributes its items.
+    let spread_len: usize = raw_args
+        .iter()
+        .enumerate()
+        .map(|(i, arg)| match arg.view() {
+            ValueView::Slip(items) if slip_at.contains(&i) => items.len(),
+            _ => 1,
+        })
+        .sum();
+    let mut args = Vec::with_capacity(spread_len);
+    // The per-argument source names exist only when a non-slipped argument
+    // names its source; a slipped item never does. Build them on demand so
+    // the common `f(|@a)` allocates nothing for them.
+    let mut sources: Option<Vec<Option<String>>> = None;
     for (i, arg) in raw_args.into_iter().enumerate() {
         if slip_at.contains(&i) {
-            let before = args.len();
             match arg.view() {
                 ValueView::Slip(items) => {
                     for item in items.iter() {
@@ -538,19 +549,30 @@ pub(super) fn spread_call_args_by_syntax(
                 }
                 _ => args.push(arg),
             }
-            sources.extend(std::iter::repeat_n(None, args.len() - before));
+            if let Some(sources) = sources.as_mut() {
+                sources.resize(args.len(), None);
+            }
         } else {
             let name = decoded_sources
                 .as_ref()
                 .and_then(|s| s.get(i))
                 .cloned()
                 .flatten();
-            has_source |= name.is_some();
+            if name.is_some() && sources.is_none() {
+                let mut fresh = Vec::with_capacity(spread_len);
+                fresh.resize(args.len(), None);
+                sources = Some(fresh);
+            }
             args.push(arg);
-            sources.push(name);
+            if let Some(sources) = sources.as_mut() {
+                sources.push(name);
+            }
         }
     }
-    (args, if has_source { Some(sources) } else { None })
+    if let Some(sources) = sources.as_mut() {
+        sources.resize(args.len(), None);
+    }
+    (args, sources)
 }
 
 /// Callees whose arguments are **containers by contract**, so the call-site
