@@ -1,6 +1,6 @@
 use Test;
 
-plan 19;
+plan 24;
 
 # An omitted optional parameter (no default) binds its implicit default: the
 # parameter's NOMINAL type object, which for a subset is the refinee (`Str`
@@ -40,6 +40,20 @@ multi m(S $s?) { "subset" }
 multi m(Int $i) { "int" }
 throws-like { m() }, X::Multi::NoMatch,
     'a multi candidate is not selected when its omitted subset param fails';
+
+# The named form falls through the same way (#22950).
+multi mn(S :$s, :$k) { "subset" }
+multi mn(:$k) { "plain" }
+is mn(:k(1)), "plain", 'a multi candidate is not selected when its omitted named subset param fails';
+is mn(:s<x>, :k(1)), "subset", 'the named subset candidate still wins when its argument is passed';
+multi mt(T :$t, :$k) { "subset" }
+multi mt(:$k) { "plain" }
+is mt(:k(1)), "subset", 'an omitted named subset param whose predicate accepts the default still matches';
+multi only-n(S :$s) { "only" }
+throws-like { only-n() }, X::Multi::NoMatch,
+    'no candidate matches when the only one has a failing omitted named subset param';
+class D { multi method m(S :$s) { "subset" }; multi method m() { "plain" } }
+is D.m, "plain", 'a multi method falls through an omitted named subset param too';
 
 # A predicate that accepts undefined values lets the call through, and the
 # parameter holds the refinee's type object.

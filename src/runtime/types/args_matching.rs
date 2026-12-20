@@ -1145,6 +1145,21 @@ impl Interpreter {
                 {
                     return Ok(false);
                 }
+                // Likewise its implicit default (the nominal type object, a
+                // subset's refinee) must satisfy a subset constraint: rakudo's
+                // trial bind fails, so the dispatcher falls through to the next
+                // candidate instead of dying at bind time (#22950). The
+                // positional form is checked where omitted positionals bind.
+                if arg_val.is_none()
+                    && pd.default.is_none()
+                    && !pd.sigil_carrying_name().starts_with(['@', '%', '&'])
+                    && pd.type_constraint.is_some()
+                {
+                    let value = self.omitted_optional_param_value(pd);
+                    if self.check_omitted_optional_value(pd, &value).is_err() {
+                        return Ok(false);
+                    }
+                }
 
                 // A named `::T` capture binds before a later parameter's `T`
                 // is checked, as a positional one does (#21757).
