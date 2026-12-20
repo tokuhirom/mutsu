@@ -1,4 +1,4 @@
-# ADR-22833: A `.map` callback's inline plan is shared across the closures of one block
+# ADR-22833: Cut a small `.map`'s fixed cost: shared plans, memoized captures, one-allocation Seqs, slot-bound params
 
 - **Status**: Proposed (2026-12-20)
 - **Date**: 2026-12-20
@@ -9,121 +9,153 @@
 
 `small-list.map(BLOCK).join` (or `.sum`, `.list`, a `for` over it) is everywhere in Raku code. A
 deferred `.map` over a two-element array costs mutsu about 36k instructions more than making the
-two calls by hand. On this box that is ~5.9 µs per `.map`, against ~2.1 µs for rakupp and
-~1.7 µs for rakudo. #22833's close condition is at most 2x rakupp.
+two calls by hand. On this box that is ~5.9 µs per `.map`. rakupp takes ~2.1 µs and rakudo
+~1.7 µs (this box runs about 2x slower than when the issue was filed, for every implementation).
+#22833's close condition is a `.map` overhead of at most 2x rakupp, which here means ≤ 4.2 µs:
+the overhead must lose about 29%, roughly 10.5k Ir.
 
 Two slices are in: PR 22837 (seq flags, `native_rw_map_body` memo, `ObjAt` attr map) and
-PR 22881 (callback check in place, `===` same-word shortcut). After them the overhead has no
-single lump. Callgrind on `@a.map(*.WHICH).join` minus the hand-written form, profiling build,
-slope N=1000 vs 6000:
+PR 22881 (callback check in place, `===` same-word shortcut). The rest has no single lump.
+Callgrind on `@a.map(*.WHICH).join` minus the hand-written form, profiling build, slope N=1000 vs
+6000:
 
 | Per `.map` | Ir | Where |
 | --- | --- | --- |
-| Inline loop plan, rebuilt for every Seq | ~3.2k | `inline_loop_plan` -> `build_inline_loop_plan`; ~2k of it is the capture walk (`mentions_name`, `droppable_subject`, `capture_wins_over_caller`) |
-| The callback closure, built per evaluation of `*.WHICH` | ~5.6k + 1.5k drop | `exec_make_lambda_op` -> `build_closure`; `capture_closure_env` / `Env::layered_capture` 3.6k |
-| Seq structure | ~4k | `SeqBody`, `SeqCore`, `Generation`, `SeqSource` Arcs built and dropped |
-| Per-pull env work | ~3k | `bind_loop_topic`, `enter/leave_inline_loop_env`, `Tier::insert` with a map allocation |
-| `.join` of two items | ~6k | `try_native_method` -> `join_items` |
+| Callback closure, built per evaluation of `*.WHICH` | ~5.6k + 1.5k drop | `exec_make_lambda_op` -> `build_closure`; `capture_closure_env` -> `Env::layered_capture` 3.6k |
+| Seq structure | ~4k | `SeqBody` -> `Arc<SeqCore>` -> `Generations` (a graveyard `Vec<Arc<Generation>>` under a `Mutex`) -> `Arc<Generation>`, built and dropped |
+| Inline loop plan, rebuilt for every Seq | ~3.2k | `inline_loop_plan`; ~2k of it is the capture walk |
+| Per-pull env work | ~3k | the callback's parameter and `$_` bound by name: `Tier::insert` (with a map allocation in a fresh tier), `enter/leave_inline_loop_env` save/restore |
+| `.join` consuming the Seq | ~6k | `consume_seq_for_call`, `try_native_method` -> `join_items` |
 
-The first row is pure waste. `InlineLoopPlan` lives in the Seq's own `MapGrepPlanSlot`, keyed by
-the address of the callback's `SubData` (`plan.origin`). A loop that evaluates `@a.map({ ... })`
-makes a new closure and a new Seq each time, so the plan is never found again, although the block
-and its surroundings are the same every time.
-
-What the plan holds splits in two:
-
-- **Static, a function of the block's compiled code**: the compiled body and fns
-  (`compile_loop_block_cached`, already cached by code), `param_syms`, `temporaries`,
-  `keeps_outer_topic`, `immutable_topic`, `topic_unobservable`, `topic_slot`, `topic_env_free`,
-  for a given `kind` and `lexically_in_routine`.
-- **Per capture**: `captures` (which captured names the loop installs into the consuming frame,
-  and whether each overwrites the caller's binding) and `block_authoritative`
-  (`frame_authoritative_set` over the closure's `authoritative_captures` / `own_cell_captures`).
-  These read the closure's captured `Env`: its keys, and for `overwrites` whether a value is a
-  `ContainerRef`.
-
-A closure's captured `Env` comes from `Env::layered_capture` (#9170): a small `own` map (probed
-free variables, the narrow top tiers) plus shared layers, each an `Arc<CaptureSys>` memoized per
-version of a wide tier's system names. Two closures made from one block in one frame, with no
-declaration in between, get the same layer `Arc`s and `own` maps with the same keys.
+Each row is ordinary machinery doing its job in a general way. Together they are the gap.
 
 ## 2. Decision
 
-### D1. The static half of the plan is cached on the block's compiled code
+Four changes, landed as four slices. Each is measured on the #22833 repro, and each keeps a
+runtime switch and a debug cross-check where it caches anything.
 
-`InlineLoopPlan` is split into `InlineLoopStatic` (the static fields above) and the per-capture
-part. `InlineLoopStatic` is memoized on the block's `CompiledCode` (the closure's `compiled_code`),
-keyed by `(kind, lexically_in_routine)`. Its inputs never change after the code is built, so the
-memo needs no invalidation. `topic_per_element`, which also depends on the source
-(`slot.immutable_source`), stays computed per Seq as today.
+### D1. A callback's inline plan is shared across the closures of one block
 
-### D2. The per-capture half is cached by the capture's shape
+`InlineLoopPlan` lives in the Seq's own `MapGrepPlanSlot`, keyed by the callback's `SubData`
+address. A block evaluated in a loop is a new closure each time, so the plan is never found again.
 
-`layered_capture` and `filtered_flat_capture` record a **shape token** on the `Env` they return.
-The token is a hash of the layer `Arc` pointers, each `own` key, and one bit per `own` value:
-whether it is a `ContainerRef`. Building it costs O(own keys + layers). Both are what the capture
-walk already visits, and `own` holds under 32 keys by construction. A capture built any other way
-(`clone_env`, the reflective whole-env capture, an `EVAL` unit's capture) has no token.
+- The static half (compiled body and fns, `param_syms`, `temporaries`, the topic analysis) is
+  memoized on the block's `CompiledCode` by `(kind, lexically_in_routine)`. Its inputs never
+  change once the code is built.
+- The per-capture half (`captures`, `block_authoritative`) reads only the closure capture's keys,
+  the static free-variable set, and whether each value is a `ContainerRef`. A capture made by
+  `layered_capture` is a small `own` map plus shared immutable `Arc<CaptureSys>` layers. D2 below
+  makes captures of one site in one unchanged frame the *same* `Env`, so the per-capture half is
+  cached by that `Env`'s identity: one pointer compare, with no shape hashing.
 
-The block's `CompiledCode` keeps a small most-recently-used cache, at most 4 entries:
-`(kind, lexically_in_routine, shape token, authoritative-set key) -> Arc<captures>`. The
-authoritative-set key is the closure's `authoritative_captures` / `own_cell_captures` sets, which
-are per closure but almost always empty. An empty pair is one key; any other pair skips the cache.
-`inline_loop_plan` assembles the plan from the D1 static half and the cached captures. On a miss,
-or for a closure with no token, it walks the capture as today and fills the cache.
+Saves ~2.8k.
 
-The plan also keeps `origin` as today, so a Seq's own slot still short-cuts every pull after the
-first.
+### D2. A closure creation site reuses its last capture while the creating frame is unchanged
 
-Why the token is enough: `captures` is computed from the capture's keys, the static
-`free_var_syms` set and the `ContainerRef`-ness of each value (`capture_wins_over_caller`). A
-shared layer is immutable once built (`CaptureSys::sys` is never written), so the same `Arc` means
-the same keys and the same values. The `own` keys and their `ContainerRef` bits are in the token
-directly. The walk never reads anything else from the capture.
+`capture_closure_env` rebuilds the same `Env` for every evaluation of a block in a loop: the same
+probed free variables, the same narrow tiers and the same layer memos. The capture's *values* can
+only differ if a tier on the creating chain was written in between, and free variables held in
+slots are overlaid afterwards by `finish_closure_capture`, which keeps running per creation.
 
-### D3. Debug cross-check and a switch
+- Every `Tier` gets a `version: u64`, bumped by each mutator. Every write already goes through
+  `Tier`'s methods, because they invalidate the `capture_sys` memo the same way; the version bump
+  goes beside that invalidation. A test enumerates the mutators.
+- The creation site (the `MakeLambda` / `MakeBlockClosure` / `MakeAnonSub` op's `CompiledCode`
+  slot) keeps its last capture with the chain it was taken from: each tier's pointer and version.
+  While they match, the site hands out a clone of that `Env`, which is an `Arc` bump since the
+  capture is copy-on-write (`Env::cow_mut`). Otherwise it captures afresh and replaces the memo.
+- Only for the `layered_capture` path. The reflective whole-env capture, an `EVAL` unit's capture
+  and the tombstone fallback are unchanged.
+- The closure object itself is still new each time (`[===]` of three `*.WHICH` from a loop is
+  False in rakudo too).
 
-- In a debug build every cache hit also builds the plan the old way and asserts the two are
-  equal, field by field (`debug_assert!`, not `panic!`, per the panic-surface ratchet).
-- `MUTSU_MAP_PLAN_SHARE=off` turns D1 and D2 off at runtime, read once per process.
+Saves ~2.8k of the 3.6k capture.
 
-### D4. Out of this ADR
+### D3. A Seq built by `.map` is one allocation until it gets a second generation
 
-- **Reusing the closure itself** (5.6k + 1.5k): a `*.WHICH` evaluated in a loop must still be a
-  new object (`[===]` of three such closures is False in rakudo). Building it more cheaply
-  (memoizing the `layered_capture` skeleton per creation site while the creating frame's tiers are
-  unchanged) is a separate design. It needs a mutation counter on `Tier` that every write path
-  honours, and that is where the risk sits. It gets its own ADR if D1 and D2 leave the issue short
-  of its close condition.
-- **Seq layout** (~4k): folding `SeqCore` / `Generation` into one allocation touches every Seq
-  consumer. That is a separate change.
+A deferred Seq allocates the `SeqBody`, an `Arc<SeqCore>`, a graveyard `Vec` and an
+`Arc<Generation>`, and frees them all again. The graveyard exists so that a Seq re-reified
+concurrently keeps earlier generations alive for readers still holding them. Almost every Seq only
+ever has one generation.
+
+- `Generations` holds its first generation inline. The graveyard `Vec` and the `Arc<Generation>`
+  are made only when a second generation is installed, at which point the inline one moves into
+  the graveyard as today. `live` points at the inline slot until then. That pointer is stable,
+  because `SeqCore` is behind its `Arc` and does not move.
+- The memory-safety argument of the graveyard is unchanged: a generation is freed only with its
+  `SeqCore`. The inline generation lives exactly as long as the core, as the first graveyard entry
+  does today.
+
+Saves ~2.5k.
+
+### D4. Inline-loop parameters bind to the body's slots, not by name
+
+A `topic_env_free` plan already seeds `$_` into a local slot and binds nothing by name. The
+callback's own positional parameters (`*.WHICH`'s `$_`-less param, `-> $x { ... }`) still go
+through `env.insert_sym` per element, and `enter/leave_inline_loop_env` saves and restores them
+by name.
+
+- The compiler already gives each parameter a local slot. When the body reads a parameter only
+  through its slot (the same analysis as `code_reads_topic_only_from_slot`: no by-name read, no
+  closure over it, no `EVAL`/`CALLER`/`OUTER` reach), the plan marks it `slot_bound`. The loop
+  seeds the slot and leaves the name out of `temporaries`.
+
+Saves ~2.5k (the `Tier::insert` with its map allocation, and the save/restore pair).
+
+### D5. Debug cross-checks and switches
+
+- D1: a debug build also builds the plan the old way on every cache hit and compares the fields
+  (`debug_assert!`, not `panic!`, per the panic-surface ratchet).
+- D2: a debug build also captures afresh on every memo hit and compares keys and values (`===`).
+- D4 is a static analysis: its fixture is a set of bodies that read a parameter every by-name way
+  (`EVAL '$x'`, `&?BLOCK`, a nested closure), each checked against rakudo.
+- `MUTSU_MAP_PLAN_SHARE=off` turns off D1, and `MUTSU_CAPTURE_MEMO=off` turns off D2. Each is
+  read once per process.
 
 ## 3. Expected gain
 
-Per `.map` on the repro: the plan goes from ~3.2k to the token hash plus a cache probe, ~0.4k.
-That is ~2.8k of ~48.6k per iteration (-6%), or ~8% of the `.map` overhead. On Anton's
-1D-integrals the `.map` lines are ~5% of the run, so the effect there is under 0.5%. The value is
-breadth: every `.map` / `.grep` / `.first` with a block evaluated more than once (a block inside
-a loop, a method called repeatedly) pays the plan once per block instead of once per call. The
-win grows with the block's capture: a block in a module that exports many names walks more keys
-per build today.
+| Slice | Ir saved per `.map` (repro) |
+| --- | --- |
+| D1 shared plan | ~2.8k |
+| D2 capture memo | ~2.8k |
+| D3 one-allocation Seq | ~2.5k |
+| D4 slot-bound params | ~2.5k |
+| Total | ~10.6k of ~36k overhead |
 
-This ADR alone does not meet #22833's close condition. D4's closure-creation work (~7k) and the
-Seq layout (~4k) are the larger remaining items.
+That is the ~29% the close condition needs, so the projection sits at its edge, not
+comfortably inside it. The Ir-to-wall mapping is estimated: the saved work is mostly allocation
+and hash-map traffic, which costs more per instruction than average, so wall should drop at
+least in proportion. If the measured overhead is still above 2x rakupp after D4, the next item is
+the `.join` consume path (~6k, `consume_seq_for_call` and the generic native-method dispatch),
+recorded on #22833.
+
+D2 and D4 reach beyond `.map`. D2 applies to every closure created in a loop (callbacks passed to
+`sort`, `first`, `grep`, user higher-order routines, `start` blocks). D4 applies to every
+inline-loop callback, `for` bodies taking the inline path included. On Anton's 1D-integrals the
+`.map`/`.kv.map` lines are ~5% of the run, so the direct effect there is ~1-2%.
 
 ## 4. Risks
 
-- **A stale cached plan** would bind or restore the wrong names around the callback body. That
-  would be a wrong-answer bug that shows up only when two closures of one block see different
-  captures under one token. D2 keys on everything the walk reads, the debug cross-check runs on
-  every hit across the whole test suite, and the switch turns it off.
-- **Memory**: at most 4 small entries per block that is used as an inline-loop callback.
+- **D2 is the risky part**: a memo hit after a write the version did not see would hand a closure
+  a stale captured value. That is a wrong-answer bug. The mutator enumeration test, the debug
+  cross-check on every hit across the whole test suite, and the switch are there for it. A
+  write that bypasses `Tier`'s methods would already break the `capture_sys` memo today, so D2
+  adds no new class of hazard. It does make an existing one more visible.
+- **D3** changes a memory-safety-sensitive structure (generations read without a lock).
+  The invariant it relies on (the inline generation dies with the core) is the one the graveyard
+  states today. It gets a loom-free concurrency test: re-reify from two threads while a reader
+  holds the first generation.
+- **D1** stale plan: guarded by the D5 cross-check and switch.
+- **D4** misclassifying a parameter as slot-only: guarded by the fixture; the analysis reuses the
+  topic one, which has run since #19323.
 
 ## 5. Alternatives considered
 
-- **Key the plan by the callback's `SubData` address** (today): misses for every new closure.
-- **Cache the whole plan on the `CompiledCode` with no shape key**: wrong when one block is
-  evaluated in two scopes with different visible names (a block in a routine called from two
-  modules' frames that declare different lexicals).
-- **Skip the plan for a body that mentions no outer name**: still needs the temporaries and topic
-  analysis, which is the static half. D1 caches that half anyway.
+- **Reuse the closure object at its creation site while nothing else holds it** (strong count 1):
+  saves the `SubData` build too, but the `$/` capture and per-frame state of a block make the
+  soundness argument much larger than D2's, for ~2k more.
+- **Cache the plan by a hashed shape token of the capture** (the first draft of this ADR): needed
+  hashing on every lookup and a second invariant. With D2 the capture `Env` itself is stable,
+  and its identity is the key.
+- **Compile `X.map(*.m).join` to a fused loop**: changes the interleaving of the callback's and
+  `.Str`'s side effects, which is observable for user types.
