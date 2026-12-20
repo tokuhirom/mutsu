@@ -14,7 +14,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.1,
+        "secs": 0.21,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -34,11 +34,11 @@
       "cmp": "no_baseline",
       "path": "t/01-pax.t",
       "raku": {
-        "first_failure": "Failed to open file /tmp/yilmpgkjewdzqhcxonva: Read-only file system",
+        "first_failure": "Failed to open file /tmp/rdkulpgwobcivyftnxje: Read-only file system",
         "nok": 0,
         "ok": 2,
         "plan": 5,
-        "secs": 0.58,
+        "secs": 0.77,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -48,11 +48,11 @@
       "cmp": "no_baseline",
       "path": "t/02-gittar.t",
       "raku": {
-        "first_failure": "Failed to open file /tmp/bahykpmwnxdtclfesrqv: Read-only file system",
+        "first_failure": "Failed to open file /tmp/nmqdwuykatcoxrjhzglf: Read-only file system",
         "nok": 0,
         "ok": 16,
         "plan": 33,
-        "secs": 1.11,
+        "secs": 1.18,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -64,7 +64,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.07,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -74,7 +74,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.57,
+        "secs": 0.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -84,11 +84,11 @@
       "cmp": "no_baseline",
       "path": "t/04-peek.t",
       "raku": {
-        "first_failure": "Failed to open file /tmp/mpyqtlvacbgneriozuhw: Read-only file system",
+        "first_failure": "Failed to open file /tmp/peonusjtgczbmqkrdxwh: Read-only file system",
         "nok": 0,
         "ok": 9,
         "plan": 18,
-        "secs": 1.16,
+        "secs": 1.19,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -98,11 +98,11 @@
       "cmp": "no_baseline",
       "path": "t/05-write-peek.t",
       "raku": {
-        "first_failure": "Failed to open file /tmp/piflhntavbqgwyozkcxm: Read-only file system",
+        "first_failure": "Failed to open file /tmp/mnawvkfcjoruzdispylh: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 9,
-        "secs": 1.03,
+        "secs": 1.09,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -116,10 +116,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-19",
+    "date": "2026-12-20",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e791c02c",
+    "mutsu_commit": "9b0753f7",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
