@@ -164,12 +164,34 @@ impl Interpreter {
     pub(crate) fn nqp_nativecall(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let rettype = operand(args, 0);
         let target = self.box_target_operand("nativecall", operand(args, 1))?;
-        let Some(mut spec) = CallsiteKey::of(&target).and_then(nativecall_info::load_callsite)
+        let Some(spec) = CallsiteKey::of(&target).and_then(nativecall_info::load_callsite)
         else {
             return Err(RuntimeError::new(
                 "nqp::nativecall: the callsite has not been built (nqp::buildnativecall)",
             ));
         };
+        let call_args: Vec<Value> = match operand(args, 2).view() {
+            ValueView::Array(items, _) => items.iter().cloned().collect(),
+            _ => {
+                return Err(RuntimeError::new(
+                    "nqp::nativecall expects its arguments as a list",
+                ));
+            }
+        };
+        self.nativecall_built(rettype, spec, &call_args)
+    }
+
+    /// The body of `nqp::nativecall` once its callsite is resolved: call
+    /// `spec` with `call_args` and box the result as `rettype` says. The
+    /// native-call intrinsic (ADR-22471 D1) enters here with the callsite it
+    /// already looked up.
+    // Cost: O(a) besides the FFI call, a = arguments.
+    pub(crate) fn nativecall_built(
+        &mut self,
+        rettype: Value,
+        mut spec: std::sync::Arc<crate::runtime::nativecall::NativeCallSpec>,
+        call_args: &[Value],
+    ) -> Result<Value, RuntimeError> {
         // A pointer-shaped return is boxed as `$rettype`: a `Pointer`
         // subclass, a typed `Pointer[T]`, a CStruct/CUnion/CArray class.
         let ret_type_name = type_operand_name(&rettype);
@@ -181,16 +203,8 @@ impl Interpreter {
                 .map(str::to_string);
             self.resolve_native_ret_struct(spec);
         }
-        let call_args: Vec<Value> = match operand(args, 2).view() {
-            ValueView::Array(items, _) => items.iter().cloned().collect(),
-            _ => {
-                return Err(RuntimeError::new(
-                    "nqp::nativecall expects its arguments as a list",
-                ));
-            }
-        };
         let (result, _out_args) =
-            crate::runtime::nativecall::call_native_with_out_args(self, &spec, &call_args)?;
+            crate::runtime::nativecall::call_native_with_out_args(self, &spec, call_args)?;
         // MoarVM answers a `void` function, and a NULL `char*`, with the
         // return type object itself (`Mu` for a routine with no `-->`).
         // A pointer return is boxed as `$rettype` itself when that is a

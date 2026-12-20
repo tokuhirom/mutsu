@@ -25,15 +25,18 @@ use super::*;
 impl Interpreter {
     /// Run a Method-object call on `invocant` through the receiver's plan when
     /// the plan's method is the object's own declaration (`obj_cell`, the
-    /// declaration cell the object carries, ADR-21055). `None` leaves the
-    /// call to the owner-bound path, untouched.
+    /// declaration cell the object carries, ADR-21055). A multi dispatcher's
+    /// object carries no cell (`obj_cell` is `None`): its caller has checked
+    /// that the object's owner is the receiver's own class, so the owner-bound
+    /// call `Owner::name` resolves exactly as the plain call does. `None`
+    /// leaves the call to the owner-bound path, untouched.
     // Cost: O(a) for the argument type keys, a = arguments; O(p * a) once per
     // key and registry generation to decide the plan; plus the call.
     pub(crate) fn try_method_object_call_plan(
         &mut self,
         owner: Symbol,
         method_sym: Symbol,
-        obj_cell: &crate::value::RoutineCell,
+        obj_cell: Option<&crate::value::RoutineCell>,
         invocant: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
@@ -62,7 +65,9 @@ impl Interpreter {
             Some(plan) => plan?,
             None => self.decide_method_object_plan(key, invocant, args)?,
         };
-        if plan.owner != owner || !plan.def.routine_cell.same(obj_cell) {
+        if let Some(obj_cell) = obj_cell
+            && (plan.owner != owner || !plan.def.routine_cell.same(obj_cell))
+        {
             return None;
         }
         match self.replay_method_call_plan(None, invocant.clone(), method_sym, &plan, args.to_vec())
