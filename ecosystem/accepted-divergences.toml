@@ -55,6 +55,17 @@ reason = """the test requires a `raku` executable in `$*EXECUTABLE.parent`; muts
 `raku` alias (user decision 2026-11-03, #15807)."""
 
 [[divergence]]
+dist = "BigRoot"
+file = "t/01-first-sqrt2-sqrt3-high-precision.rakutest"
+shape = { verdict = "fail", ok = 1, nok = 1, plan = 2, first_failure = "Cache works as expected" }
+issue = 22875
+reason = """the test times one 20,076-digit `newton's-sqrt(2)` and then asserts that 100 rounds \
+of two cached calls finish faster. The cache works on mutsu (a cached call is ~0.12 ms, rakudo \
+~0.18 ms), but mutsu computes the root itself in ~30 ms where rakudo takes ~0.7 s, so the two \
+timings are about equal and the comparison is a race. A test that assumes the big-number math \
+is slow, not a mutsu bug; not accommodated (user rule 2026-12-13; #22875)."""
+
+[[divergence]]
 dist = "Code::Coverage"
 file = "t/01-basic.rakutest"
 shape = { verdict = "fail", ok = 9, nok = 5, plan = 14, first_failure = "is the first coverage ok" }

@@ -755,9 +755,20 @@ impl Interpreter {
                         self.type_matches_value(name_sym.as_str(), &val)
                     } else if kind.interp_assisted()
                         || matches!(val.view(), ValueView::Instance { .. })
+                        // A native parameter refuses every type object.
+                        || (matches!(val.view(), ValueView::Package(_))
+                            && !matches!(
+                                kind,
+                                crate::opcode::FastParamType::NativeInt
+                                    | crate::opcode::FastParamType::NativeIntSized
+                                    | crate::opcode::FastParamType::NativeStr
+                                    | crate::opcode::FastParamType::NativeNum
+                            ))
                     {
                         // The type matcher needs `&mut self`; only a `UInt`
-                        // constraint or an object can reach it.
+                        // constraint, an object or a type object (a user
+                        // type that `is Int`, NativeCall's `size_t`) can
+                        // reach it.
                         let val = val.clone();
                         self.light_param_type_check(&val, kind, name_sym)
                     } else {

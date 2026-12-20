@@ -381,6 +381,7 @@ impl Compiler {
             package_routine_scoped_cache: std::sync::OnceLock::new(),
             light_signature_cache: std::sync::OnceLock::new(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
+            names_self_or_closes_cache: std::sync::OnceLock::new(),
         };
         cf.precompute_param_local_slots();
         cf.precompute_named_call_plan(crate::opcode::named_fast::named_fast_fill);

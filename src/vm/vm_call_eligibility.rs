@@ -863,8 +863,20 @@ fn light_signature_static_ok(cf: &CompiledFunction, trust: LightBindTrust) -> bo
                 // `positional_light_aggregate_args_admitted` gate refuses.
                 && (!pd.name.starts_with(['@', '%'])
                     || (i < 64 && cf.aggregate_positional_params & (1u64 << i) != 0))
-                // Exclude internal/anonymous params (__ANON_STATE#, __type_only__, etc.)
-                && !pd.name.starts_with("__")
+                // Exclude internal/anonymous params (__ANON_STATE#, __subsig__,
+                // etc.), except a nameless parameter typed with a core type
+                // (`multi f(Numeric:D $n, Num)`): the general binder checks
+                // a resolvable constraint on it (`is_resolvable_type`),
+                // which a core name always is, and binds nothing a body can
+                // name, so the light bind's check and slot store match it.
+                && (!pd.name.starts_with("__")
+                    || (pd.is_type_only()
+                        && pd.type_constraint.as_deref().is_some_and(|tc| {
+                            crate::opcode::FastParamType::of(
+                                crate::opcode::TypeSmiley::split(tc).0,
+                            )
+                            .is_some()
+                        })))
                 // Exclude dynamic variable params ($*var)
                 && !pd.name.starts_with('*')
                 // Exclude $_ topic param (used implicitly by regex, ff, etc.)
