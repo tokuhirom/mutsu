@@ -292,7 +292,9 @@ impl SpecBody {
                     quoted: false,
                     ..
                 } if (*arity > 0 || modifier_idx.is_some())
-                    && target_slot.is_none_or(|t| body.local_attr_key(t as usize).is_none()) =>
+                    && target_slot.is_none_or(|t| body.local_attr_key(t as usize).is_none())
+                    // `Type.new(...)` is the construction lane's (`SOp::New`).
+                    && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>
                 {
                     call_op(body, i, *name_idx, *modifier_idx, *arity)?
                 }
@@ -302,7 +304,9 @@ impl SpecBody {
                     modifier_idx,
                     quoted: false,
                     ..
-                } if *arity > 0 || modifier_idx.is_some() => {
+                } if (*arity > 0 || modifier_idx.is_some())
+                    && !super::vm_spec_body_shape::spec_ctor_site(body, i) =>
+                {
                     call_op(body, i, *name_idx, *modifier_idx, *arity)?
                 }
                 OpCode::ContainerizePair => SOp::PosArg,
