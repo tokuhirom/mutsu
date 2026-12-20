@@ -4,6 +4,7 @@ pub(crate) mod nativecall;
 #[cfg(feature = "libffi")]
 pub(crate) mod nativecall_callback;
 pub(crate) mod nativecall_cast;
+mod nativecall_elems_intrinsic;
 pub(crate) mod nativecall_global;
 pub(crate) mod nativecall_info;
 pub(crate) mod nativecall_intrinsic;
