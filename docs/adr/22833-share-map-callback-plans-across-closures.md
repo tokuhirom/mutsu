@@ -15,9 +15,17 @@ two calls by hand. On this box that is ~5.9 µs per `.map`. rakupp takes ~2.1 µ
 the overhead must lose about 29%, roughly 10.5k Ir.
 
 Two slices are in: PR 22837 (seq flags, `native_rw_map_body` memo, `ObjAt` attr map) and
-PR 22881 (callback check in place, `===` same-word shortcut). The rest has no single lump.
+PR 22881 (callback check in place, `===` same-word shortcut). A third, PR 22896, landed while this
+ADR was in review: a closure whose body and parameters read nothing through its captured env
+(`*.WHICH`, `* * 2`, `-> $x { $x + 1 }`) is built with an empty env, and every closure of such a
+body shares one inline map plan kept on the body's chunk. It takes ~7k off the repro
+(`@a.map(*.WHICH).join` 49.6k -> 42.6k per iteration). The rest has no single lump.
 Callgrind on `@a.map(*.WHICH).join` minus the hand-written form, profiling build, slope N=1000 vs
 6000:
+
+The table below was measured before PR 22896. Its first and third rows are what that PR removed
+for a capture-free callback; they remain as they are for a callback that captures something
+(`-> $x { $x + $offset }`).
 
 | Per `.map` | Ir | Where |
 | --- | --- | --- |
@@ -34,7 +42,10 @@ Each row is ordinary machinery doing its job in a general way. Together they are
 Four changes, landed as four slices. Each is measured on the #22833 repro, and each keeps a
 runtime switch and a debug cross-check where it caches anything.
 
-### D1. A callback's inline plan is shared across the closures of one block
+### D1. A capturing callback's inline plan is shared across the closures of one block
+
+PR 22896 already shares one plan per body for capture-free closures (`SharedInlinePlans`). This
+decision extends the sharing to closures that capture, which need the per-capture half below.
 
 `InlineLoopPlan` lives in the Seq's own `MapGrepPlanSlot`, keyed by the callback's `SubData`
 address. A block evaluated in a loop is a new closure each time, so the plan is never found again.
@@ -51,6 +62,9 @@ address. A block evaluated in a loop is a new closure each time, so the plan is 
 Saves ~2.8k.
 
 ### D2. A closure creation site reuses its last capture while the creating frame is unchanged
+
+A capture-free closure no longer captures at all (PR 22896), so this applies only to a closure
+that does capture.
 
 `capture_closure_env` rebuilds the same `Env` for every evaluation of a block in a loop: the same
 probed free variables, the same narrow tiers and the same layer memos. The capture's *values* can
@@ -114,16 +128,19 @@ Saves ~2.5k (the `Tier::insert` with its map allocation, and the save/restore pa
 
 ## 3. Expected gain
 
-| Slice | Ir saved per `.map` (repro) |
-| --- | --- |
-| D1 shared plan | ~2.8k |
-| D2 capture memo | ~2.8k |
-| D3 one-allocation Seq | ~2.5k |
-| D4 slot-bound params | ~2.5k |
-| Total | ~10.6k of ~36k overhead |
+| Slice | Ir saved per `.map`, capture-free callback (repro) | capturing callback |
+| --- | --- | --- |
+| PR 22896 (done) | ~7k | 0 |
+| D1 shared plan | 0 (done by PR 22896) | ~2.8k |
+| D2 capture memo | 0 (no capture left) | ~2.8k |
+| D3 one-allocation Seq | ~2.5k | ~2.5k |
+| D4 slot-bound params | ~2.5k | ~2.5k |
+| Total | ~12k of ~36k overhead | ~10.6k |
 
-That is the ~29% the close condition needs, so the projection sits at its edge, not
-comfortably inside it. The Ir-to-wall mapping is estimated: the saved work is mostly allocation
+For the repro (a capture-free `*.WHICH`), PR 22896 plus D3 and D4 is ~12k, a third of the
+overhead, past the ~10.5k the close condition needs with a small margin. D1 and D2 do not move
+the repro any more; they bring the same saving to callbacks that capture, which are as common in
+real code. So the slices land in the order D3, D4, then D1 and D2. The Ir-to-wall mapping is estimated: the saved work is mostly allocation
 and hash-map traffic, which costs more per instruction than average, so wall should drop at
 least in proportion. If the measured overhead is still above 2x rakupp after D4, the next item is
 the `.join` consume path (~6k, `consume_seq_for_call` and the generic native-method dispatch),
