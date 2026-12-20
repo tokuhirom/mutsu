@@ -260,6 +260,24 @@ pub(super) fn light_aggregate_arg_admitted(sigil: char, arg: &Value) -> bool {
     }
 }
 
+/// Whether a container passed by name (`f(k => @a)`) into a plain readonly
+/// scalar `$` named parameter is already shared by binding it as it is: an
+/// untyped `Array`/`Hash` the light binder admits
+/// ([`light_aggregate_arg_admitted`]) is the caller's own node, and an
+/// in-place store through the parameter reaches the caller with no shared-cell
+/// promotion or writeback (the binder skips both for the caller's own node,
+/// ADR-19693 stage 4). Typed containers keep the full binder, which carries
+/// their element constraint.
+// Cost: O(1).
+pub(super) fn named_container_arg_shared_as_is(val: &Value) -> bool {
+    let (sigil, typed) = match val.view() {
+        ValueView::Array(items, _) => ('@', items.has_type_meta()),
+        ValueView::Hash(items) => ('%', items.has_type_meta()),
+        _ => return false,
+    };
+    !typed && light_aggregate_arg_admitted(sigil, val)
+}
+
 /// The method-dispatch twin of
 /// [`positional_light_aggregate_args_admitted`]: true when every
 /// positional `@`/`%` parameter that would otherwise force the full binder
