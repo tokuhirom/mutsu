@@ -286,23 +286,6 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::split_parameterization;
-
-    #[test]
-    fn splits_top_level_arguments_only() {
-        assert_eq!(split_parameterization("C[Str]"), Some(("C", vec!["Str"])));
-        assert_eq!(
-            split_parameterization("M::C[int32, C[Str]]"),
-            Some(("M::C", vec!["int32", "C[Str]"]))
-        );
-        assert_eq!(split_parameterization("C"), None);
-        assert_eq!(split_parameterization("C[]"), None);
-        assert_eq!(split_parameterization("C[Str]:D"), None);
-    }
-}
-
 impl Interpreter {
     /// The registered class an `is C[T]` parent denotes when `C` is a class
     /// whose `^parameterize` returns a mixin type object (NativeCall's
@@ -331,5 +314,22 @@ impl Interpreter {
             return Ok(None);
         };
         self.mixin_type_object_class(inner, mixins)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_parameterization;
+
+    #[test]
+    fn splits_top_level_arguments_only() {
+        assert_eq!(split_parameterization("C[Str]"), Some(("C", vec!["Str"])));
+        assert_eq!(
+            split_parameterization("M::C[int32, C[Str]]"),
+            Some(("M::C", vec!["int32", "C[Str]"]))
+        );
+        assert_eq!(split_parameterization("C"), None);
+        assert_eq!(split_parameterization("C[]"), None);
+        assert_eq!(split_parameterization("C[Str]:D"), None);
     }
 }
