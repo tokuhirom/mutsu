@@ -337,7 +337,15 @@ impl Interpreter {
         let result = if def.body.is_empty()
             || super::dispatch_proto_rewrite::is_only_star_block(&def.body)
         {
-            // A bodyless or `{*}`-bodied proto dispatches implicitly.
+            // A bodyless or `{*}`-bodied proto dispatches implicitly. When it
+            // bound no signature of its own (`only_star`), no proto body runs
+            // either: `{*}` must not rebuild an `is rw` argument from a proto
+            // parameter that was never bound, but keep the call site's
+            // sources, so the candidate writes back to the caller's variable
+            // (#22901).
+            if only_star && let Some(frame) = self.dispatch.proto_dispatch_stack.last_mut() {
+                frame.bodyless = true;
+            }
             self.call_proto_dispatch()
         } else {
             self.eval_block_value(&def.body)

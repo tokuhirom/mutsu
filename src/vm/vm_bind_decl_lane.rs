@@ -552,19 +552,29 @@ impl Interpreter {
         // key of the subscript's kind.
         let aggregate = &self.locals[agg];
         let key = &code.constants[key_idx as usize];
-        let shape_ok = if is_positional {
-            matches!(aggregate.view(), ValueView::Array(_, kind) if !kind.is_itemized())
-                && matches!(key.view(), ValueView::Int(i) if i >= 0)
-        } else {
-            matches!(aggregate.view(), ValueView::Hash(_))
-                && !aggregate.hash_is_itemized()
-                && key.is_str_value()
-        };
-        if !shape_ok || !aggregate.is_plain_local_read() {
+        if !element_bind_shape_ok(aggregate, key, is_positional) {
             return Ok(ElementBindDecl::Declined);
         }
         self.stack.push(aggregate.clone());
         self.stack.push(key.clone());
+        self.seat_element_bind_decl(code, name_idx, dst, is_positional)
+    }
+
+    /// The fused element bind declaration's subscript and store, with the
+    /// aggregate and the key on the stack ([`element_bind_shape_ok`] holds
+    /// for them, and [`Self::bind_decl_target_ok`] for `dst`): the subscript
+    /// runs as `IndexAutovivifyLazyTerminal` does, and a plain element cell
+    /// is seated in `dst` after the declaration steps. Anything else is
+    /// left on the stack for the general ops ([`ElementBindDecl::IndexedOnly`]).
+    // Cost: O(1) plus the subscript's own cost.
+    #[cfg(feature = "jit")]
+    pub(super) fn seat_element_bind_decl(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        dst: usize,
+        is_positional: bool,
+    ) -> Result<ElementBindDecl, RuntimeError> {
         self.exec_index_autovivify_lazy_op_raw_list_elem(true, is_positional, true)?;
         // The element's own promoted cell: the binding. Anything else (a
         // deferred missing-key entry, an immutable element) is left on the
@@ -593,7 +603,12 @@ impl Interpreter {
     /// flavour, an untyped plain `$` scalar whose slot is its only home.
     // Cost: O(1).
     #[cfg(feature = "jit")]
-    fn bind_decl_target_ok(&self, code: &CompiledCode, dst: usize, name_idx: u32) -> bool {
+    pub(super) fn bind_decl_target_ok(
+        &self,
+        code: &CompiledCode,
+        dst: usize,
+        name_idx: u32,
+    ) -> bool {
         if dst >= self.locals.len()
             || !self.mark_ctx.store_flags_clear()
             || self.array_share_source_pending()
@@ -609,6 +624,23 @@ impl Interpreter {
             && self.env_free_bind_decl_slot(code, name, dst).is_some()
             && self.set_local_plain_cell_metadata_lanes_clear(code, dst, desc)
     }
+}
+
+/// Whether a fused element bind declaration takes `aggregate[key]`: an
+/// unitemized `Array` with a non-negative `Int` index, or an unitemized
+/// `Hash` with a `Str` key, the aggregate a plain local read.
+// Cost: O(1).
+#[cfg(feature = "jit")]
+pub(super) fn element_bind_shape_ok(aggregate: &Value, key: &Value, is_positional: bool) -> bool {
+    let shape_ok = if is_positional {
+        matches!(aggregate.view(), ValueView::Array(_, kind) if !kind.is_itemized())
+            && matches!(key.view(), ValueView::Int(i) if i >= 0)
+    } else {
+        matches!(aggregate.view(), ValueView::Hash(_))
+            && !aggregate.hash_is_itemized()
+            && key.is_str_value()
+    };
+    shape_ok && aggregate.is_plain_local_read()
 }
 
 /// What [`Interpreter::try_fused_element_bind_decl`] did.

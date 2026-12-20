@@ -174,18 +174,33 @@ fn mixed_ctor_site(body: &CompiledCode, at: usize) -> bool {
         target_slot: None,
         modifier_idx: None,
         quoted: false,
-        named_spec_idx: Some(spec_idx),
+        named_spec_idx,
         ..
     }) = body.ops.get(at)
     else {
         return false;
     };
-    body.const_sym(name_idx) == crate::symbol::wk::new_method()
-        && arity as usize <= super::vm_method_kernel_ctor::MAX_CTOR_ARGS
-        && body
+    let args_named = match named_spec_idx {
+        Some(spec_idx) => body
             .named_arg_specs
             .get(spec_idx as usize)
-            .is_some_and(|spec| spec.entries.iter().all(|e| e.pos < arity))
+            .is_some_and(|spec| spec.entries.iter().all(|e| e.pos < arity)),
+        // `Class.new(k => e)`: one argument, a named Pair.
+        None => {
+            arity == 1
+                && at > 0
+                && matches!(
+                    body.ops.get(at - 1),
+                    Some(OpCode::MakeNamedArg {
+                        readonly: false,
+                        lazy: false
+                    })
+                )
+        }
+    };
+    body.const_sym(name_idx) == crate::symbol::wk::new_method()
+        && arity as usize <= super::vm_method_kernel_ctor::MAX_CTOR_ARGS
+        && args_named
 }
 
 pub(super) fn call_op(

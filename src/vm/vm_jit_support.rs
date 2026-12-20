@@ -256,6 +256,10 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // every loop holding a value rebind ran interpreted (ADR-9291 K0).
             | OpCode::MarkRebindContext
             | OpCode::MarkVarDeclContext
+            // A sigilless or `constant` declaration's marker (`my \y = $i`):
+            // sets one flag and steps. Unlisted, every loop holding such a
+            // declaration ran interpreted (#22399).
+            | OpCode::MarkConstantContext
             | OpCode::MarkExplicitInitializerContext
             | OpCode::MarkShapedDeclContext
             | OpCode::StashVarDeclInit { .. }
