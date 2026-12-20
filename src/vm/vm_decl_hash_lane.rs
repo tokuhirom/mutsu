@@ -66,8 +66,7 @@ impl Interpreter {
         let Some(sym) = code.locals_sym.get(idx).copied() else {
             return false;
         };
-        let synced =
-            code.env_free_decl_static(idx) & crate::opcode::ENV_FREE_DECL_HASH_SYNCED != 0;
+        let synced = code.env_free_decl_static(idx) & crate::opcode::ENV_FREE_DECL_HASH_SYNCED != 0;
         if crate::symbol::maybe_env_key(sym)
             && if synced {
                 self.env()
@@ -109,16 +108,16 @@ impl Interpreter {
                         | ValueView::LazyThunk(..)
                         | ValueView::Slip(..)
                 )
-                || old_gc.as_ref().is_some_and(|old| {
-                    matches!(v.view(), ValueView::Hash(g) if crate::gc::Gc::ptr_eq(&g, old))
-                }))
+                || old_gc.as_ref().is_some_and(
+                    |old| matches!(v.view(), ValueView::Hash(g) if crate::gc::Gc::ptr_eq(&g, old)),
+                ))
         };
         // A Pair with a string key: `Pair` keeps the key as a string, and a
         // `ValuePair` (`$k => $v` with a computed key) holding a `Str` key is
         // the same entry to `coerce_to_hash`.
         let pair_ok = |p: &Value| match p.view() {
-            ValueView::Pair(_, v) => plain_value(&v),
-            ValueView::ValuePair(k, v) => matches!(k.view(), ValueView::Str(_)) && plain_value(&v),
+            ValueView::Pair(_, v) => plain_value(v),
+            ValueView::ValuePair(k, v) => matches!(k.view(), ValueView::Str(_)) && plain_value(v),
             _ => false,
         };
         let ok = match rhs.view() {
@@ -153,7 +152,12 @@ impl Interpreter {
     /// serves.
     // Cost: O(1), as `env_free_decl_slot`.
     #[inline]
-    fn env_free_hash_decl_slot(&self, code: &CompiledCode, name: &str, idx: usize) -> Option<usize> {
+    fn env_free_hash_decl_slot(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+        idx: usize,
+    ) -> Option<usize> {
         self.env_free_slot(
             code,
             name,

@@ -113,12 +113,7 @@ impl CompiledCode {
                     0
                 }
         } else if hash {
-            ENV_FREE_DECL_HASH
-                | if synced {
-                    ENV_FREE_DECL_HASH_SYNCED
-                } else {
-                    0
-                }
+            ENV_FREE_DECL_HASH | if synced { ENV_FREE_DECL_HASH_SYNCED } else { 0 }
         } else {
             ENV_FREE_DECL_OK
         }
