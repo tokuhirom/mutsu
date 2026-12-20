@@ -150,7 +150,7 @@ pub(super) fn check_operand(arg: &Value) -> Value {
     if arg.is_string_pair_value()
         && let ValueView::Pair(_, value) = arg.view()
     {
-        return crate::runtime::types::unwrap_varref_value_for_dispatch(&value);
+        return crate::runtime::types::unwrap_varref_value_for_dispatch(value);
     }
     arg
 }
