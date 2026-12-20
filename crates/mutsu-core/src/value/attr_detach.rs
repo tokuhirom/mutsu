@@ -58,6 +58,12 @@ impl DetachBits {
             && self.0.fetch_and(!mask, Ordering::Relaxed) & mask != 0
     }
 
+    /// Whether any slot's bit is set.
+    // Cost: O(1).
+    pub(super) fn any(&self) -> bool {
+        self.0.load(Ordering::Relaxed) != 0
+    }
+
     // Cost: O(1).
     pub(super) fn clear_all(&mut self) {
         *self.0.get_mut() = 0;
