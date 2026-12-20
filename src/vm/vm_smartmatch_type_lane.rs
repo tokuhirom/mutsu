@@ -33,6 +33,13 @@ impl Interpreter {
     ) -> Option<Value> {
         match code.ops.get(rhs_start..rhs_end)? {
             [OpCode::GetBareWord(name_idx)] => self.smartmatch_rhs_word_type(code, *name_idx, None),
+            // A type name the compiler resolved to a lexical term (an
+            // imported `CArray`): reading it runs no code.
+            [OpCode::GetGlobal(name_idx)] if code.const_sym(*name_idx).with_str(is_term_name) => {
+                global_type_term(self, code, *name_idx)
+            }
+            // The same term the compiler gave a local slot.
+            [OpCode::GetLocal(slot)] => self.local_type_term(code, *slot),
             [
                 OpCode::LexImportCall { chain_idx },
                 OpCode::GetBareWord(name_idx),
@@ -57,6 +64,7 @@ impl Interpreter {
                     [OpCode::GetGlobal(name), rest @ ..] => {
                         (global_type_term(self, code, *name)?, rest)
                     }
+                    [OpCode::GetLocal(slot), rest @ ..] => (self.local_type_term(code, *slot)?, rest),
                     _ => {
                         let ((name, chain), rest) = bare_word_prefix(rest)?;
                         (self.smartmatch_rhs_word_type(code, name, chain)?, rest)
@@ -71,6 +79,19 @@ impl Interpreter {
             }
             _ => None,
         }
+    }
+
+    /// The type object a sigilless term's local slot `slot` holds, when
+    /// `GetLocal` would push exactly that word (no cell, no Proxy to FETCH).
+    // Cost: O(1).
+    fn local_type_term(&self, code: &CompiledCode, slot: u32) -> Option<Value> {
+        let idx = slot as usize;
+        if !code.locals.get(idx).is_some_and(|name| is_term_name(name)) {
+            return None;
+        }
+        let value = self.get_local_fast_slot(code, idx)?;
+        (value.is_plain_local_read() && matches!(value.view(), ValueView::Package(_)))
+            .then(|| value.clone())
     }
 
     /// `C[T]` on the right of a match, both bare type names: the type an
@@ -277,4 +298,11 @@ fn global_type_term(interp: &Interpreter, code: &CompiledCode, name_idx: u32) ->
         value
     };
     matches!(value.view(), ValueView::Package(_)).then_some(value)
+}
+
+/// Whether `name` spells a sigilless term (`CArray`, `Foo::Bar`), not a
+/// variable.
+// Cost: O(1).
+fn is_term_name(name: &str) -> bool {
+    name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
 }
