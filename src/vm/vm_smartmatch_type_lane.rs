@@ -112,7 +112,10 @@ impl Interpreter {
                 let chain = code.lexical_import_chains.get(chain_idx as usize)?;
                 let (bound, tables_only) = self.lexical_import_binds_bare_word(chain, name);
                 if bound {
-                    return None;
+                    // A term a `sub EXPORT` hook bound to a type object
+                    // (NativeCall's `CArray`) is pushed as it is: no code runs.
+                    let term = self.lexical_import_hook_term(chain, name)?;
+                    return matches!(term.view(), ValueView::Package(_)).then_some(term);
                 }
                 if tables_only {
                     code.bareword_sites.remember_lexical_import_miss(
@@ -189,6 +192,7 @@ impl Interpreter {
         // below to write back.
         let answered = self
             .direct_native_lhs_match(lhs_var, boxed_native, native_declared, &left, &right)
+            .or_else(|| self.instance_of_own_mixin_type(&left, &right))
             .or_else(|| {
                 let ty = right.package_symbol()?;
                 self.remembered_scalar_type_match(&left, ty)

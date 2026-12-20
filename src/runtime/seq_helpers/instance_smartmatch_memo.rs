@@ -44,6 +44,25 @@ impl Interpreter {
         self.remembered_type_check(&(class, type_name, MemoCheck::InstanceSmartmatch))
     }
 
+    /// `$obj ~~ C[T]` where `$obj` is an instance of the very class the mixin
+    /// type object `right` creates its instances as (`CArray[num64].new`):
+    /// `Some(true)`, the answer of the protocol's arm for that shape, when no
+    /// earlier arm can answer (the type composes no `ACCEPTS`). `None`
+    /// otherwise.
+    // Cost: O(1) expected: a header read, the composition's `ACCEPTS` probe
+    // and `mixin_class_of_type_object`'s word cache.
+    pub(crate) fn instance_of_own_mixin_type(&self, left: &Value, right: &Value) -> Option<bool> {
+        if !right.is_mixin_value() {
+            return None;
+        }
+        let class = left.plain_instance_class()?;
+        if !class.as_str().contains("+{") || self.types.mixin_composes_method(right, "ACCEPTS") {
+            return None;
+        }
+        let made = self.types.mixin_class_of_type_object(right)?;
+        (made == class.as_str()).then_some(true)
+    }
+
     /// Clear the witness the protocol's nominal type arm leaves, before the
     /// lane runs a full match it may want to remember.
     // Cost: O(1).
