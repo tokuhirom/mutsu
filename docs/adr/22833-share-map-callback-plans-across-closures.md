@@ -1,6 +1,6 @@
 # ADR-22833: Cut a small `.map`'s fixed cost: shared plans, memoized captures, one-allocation Seqs, slot-bound params
 
-- **Status**: Proposed (2026-12-20)
+- **Status**: Accepted (tokuhirom, 2026-12-20)
 - **Date**: 2026-12-20
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22833](https://github.com/tokuhirom/mutsu/issues/22833)
