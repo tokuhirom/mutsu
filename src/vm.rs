@@ -707,6 +707,7 @@ mod vm_hash_key_user_str;
 mod vm_incdec_index_cells;
 mod vm_incdec_mixin_subscript;
 mod vm_index_capture;
+mod vm_index_from_end;
 mod vm_index_range_slice;
 mod vm_index_var_ref;
 mod vm_index_zero_chain;
