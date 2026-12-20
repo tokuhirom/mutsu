@@ -722,7 +722,7 @@ impl Interpreter {
         code: &CompiledCode,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        self.run_reuse_seeded(code, compiled_fns, None)
+        self.run_reuse_seeded(code, compiled_fns, None, &mut Vec::new())
     }
 
     /// [`Self::run_reuse`] with local slot `seed.0` started at `seed.1`
@@ -734,6 +734,7 @@ impl Interpreter {
         code: &CompiledCode,
         compiled_fns: &CompiledFns,
         mut seed: Option<(usize, Value)>,
+        params: &mut Vec<(usize, Value)>,
     ) -> Result<(), RuntimeError> {
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         validate_labels(code)?;
@@ -744,6 +745,9 @@ impl Interpreter {
         for (i, name) in code.locals.iter().enumerate() {
             if let Some((_, val)) = seed.take_if(|(slot, _)| *slot == i) {
                 self.locals[i] = val;
+            } else if let Some(pos) = params.iter().position(|(slot, _)| *slot == i) {
+                // A slot-bound parameter of an inline loop body (#22907).
+                self.locals[i] = params.swap_remove(pos).1;
             } else if code.locals_sym.get(i) == Some(&loop_topic) {
                 // An unseeded topic slot starts at the env's topic, the
                 // binding a `$_` read by name would have found.

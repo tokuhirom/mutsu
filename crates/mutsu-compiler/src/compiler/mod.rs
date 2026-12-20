@@ -1151,6 +1151,7 @@ mod helpers_method_body;
 mod inner_routine_escape;
 mod junction_arg;
 mod literal_index_assign;
+mod loop_param_slots;
 mod method_body_captures;
 mod pending_dynamics;
 pub mod readonly_return_params;
@@ -3452,6 +3453,27 @@ impl Compiler {
         // resolve to it through `local_map`.
         let slot = self.alloc_fresh_local(crate::symbol::wk::loop_topic().as_str());
         self.local_map.insert("_".to_string(), slot);
+    }
+
+    /// Give the chunk a hidden local slot for each of an inline map/grep
+    /// callback's plain scalar parameters (sigil-less names), in order, so the
+    /// body reads them with `GetLocal` instead of by name (#22907). The loop
+    /// seeds the slots with each group's elements and binds nothing in the
+    /// env, so only a body that cannot reach a parameter by name may take
+    /// them ([`Compiler::loop_params_slot_closed`]).
+    // Cost: O(p), p = parameters.
+    pub fn seed_param_locals(&mut self, names: &[String]) {
+        for name in names {
+            let slot = self.alloc_fresh_local(crate::symbol::wk::loop_param().as_str());
+            self.local_map.insert(name.clone(), slot);
+        }
+    }
+
+    /// Whether an inline loop body reads its parameters `names` only through
+    /// the compiler's slots (see `loop_param_slots.rs`).
+    // Cost: O(n * p), n = AST nodes of the body, p = parameters.
+    pub fn loop_params_slot_closed(body: &[Stmt], names: &[String]) -> bool {
+        loop_param_slots::loop_params_slot_closed(body, names)
     }
 
     pub fn seed_prebound_placeholders(&mut self, params: &[String]) {

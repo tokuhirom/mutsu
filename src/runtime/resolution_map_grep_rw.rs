@@ -478,7 +478,15 @@ impl Interpreter {
                         guard
                     });
                     let seed = topic_slot.zip(seed_topic.clone());
-                    match vm.run_loop_body_seeded(code, compiled_fns, declares_routines, seed) {
+                    let mut param_seeds = Vec::new();
+                        vm.param_seeds_from_env(&plan, &mut param_seeds);
+                        match vm.run_loop_body_seeded(
+                            code,
+                            compiled_fns,
+                            declares_routines,
+                            seed,
+                            &mut param_seeds,
+                        ) {
                         Ok(()) => {
                             let val = vm
                                 .last_stack_value()
