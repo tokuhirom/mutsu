@@ -64,7 +64,9 @@ impl Interpreter {
                     [OpCode::GetGlobal(name), rest @ ..] => {
                         (global_type_term(self, code, *name)?, rest)
                     }
-                    [OpCode::GetLocal(slot), rest @ ..] => (self.local_type_term(code, *slot)?, rest),
+                    [OpCode::GetLocal(slot), rest @ ..] => {
+                        (self.local_type_term(code, *slot)?, rest)
+                    }
                     _ => {
                         let ((name, chain), rest) = bare_word_prefix(rest)?;
                         (self.smartmatch_rhs_word_type(code, name, chain)?, rest)
@@ -229,7 +231,12 @@ impl Interpreter {
                     } else {
                         // `!~~` negated the protocol's answer.
                         let matched = out.truthy() != negate;
-                        self.remember_instance_type_match(&left, &right_for_memo, type_name, matched);
+                        self.remember_instance_type_match(
+                            &left,
+                            &right_for_memo,
+                            type_name,
+                            matched,
+                        );
                     }
                 }
                 out
@@ -305,5 +312,7 @@ fn global_type_term(interp: &Interpreter, code: &CompiledCode, name_idx: u32) ->
 // Cost: O(1).
 fn is_term_name(name: &str) -> bool {
     let name = name.strip_prefix('\\').unwrap_or(name);
-    name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_alphabetic() || c == '_')
 }
