@@ -510,6 +510,14 @@ fn raku_value_as_element(v: &Value) -> String {
         ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemSeq => {
             raku_value(&Value::seq_body(body.as_bare_seq_view()))
         }
+        // The same for a Seq-backed List (what an `@` parameter bound to a
+        // Seq holds, `Value::seq_list_view`): stored as an element it is
+        // itemized to `SeqView::ItemList`, and renders bare like a stored
+        // `List` (`sub g(@c) { my @y; @y.push: @c }; g((1,).Seq)` gives
+        // `[(1,),]`, #22902).
+        ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemList => {
+            raku_value(&Value::seq_body(body.as_list_view()))
+        }
         // A scalar-held Array/Hash subclass is expanded to a raw `.raku`
         // placeholder before the outer array is rendered. Real `@` elements
         // decontainerize that wrapper, just as they do for an itemized native
