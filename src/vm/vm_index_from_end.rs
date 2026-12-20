@@ -23,7 +23,10 @@ impl Interpreter {
     /// the op after it subscripts a plain array with it (`@a[*-k]`).
     /// `Ok(true)`: that value is pushed in place of the closure (one op, as
     /// every runner of a single op expects); `Ok(false)`: nothing changed.
+    // Kept out of line: the dispatch arm that asks it sits in the hot loop
+    // every op runs through (ADR-22730's footprint ratchet).
     // Cost: O(1) (O(1) Range build for `^(*-k)`).
+    #[inline(never)]
     pub(super) fn try_index_from_end(
         &mut self,
         code: &CompiledCode,
