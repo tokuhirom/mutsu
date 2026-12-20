@@ -327,6 +327,7 @@ impl Registry {
         let Registry {
             // A cache, re-verified against `classes` on every hit.
             mixin_display_index: _,
+            mixin_class_by_type_object: _,
             who_overrides,
             frozen_dispatchers,
             // Routine-local declarations and per-unit pragmas: not type state.

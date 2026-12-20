@@ -745,8 +745,35 @@ impl crate::runtime::type_state::TypeState {
         if !matches!(inner.as_ref().view(), ValueView::Package(_)) {
             return None;
         }
-        let display = crate::value::types::what_type_name(value);
         let registry = self.registry();
+        let word = value.nanbox_bits();
+        if let Some((_, key)) = registry
+            .mixin_class_by_type_object
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&word)
+            && registry.classes.contains_key(key.as_str())
+        {
+            return Some(key.clone());
+        }
+        let found = Self::mixin_class_by_display(&registry, value);
+        if let Some(key) = &found {
+            registry
+                .mixin_class_by_type_object
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(word, (value.clone(), key.clone()));
+        }
+        found
+    }
+
+    /// [`Self::mixin_class_of_type_object`] through the display-name index.
+    // Cost: O(n) to render the display name, n = its chars; the index as there.
+    fn mixin_class_by_display(
+        registry: &crate::runtime::registry::Registry,
+        value: &Value,
+    ) -> Option<String> {
+        let display = crate::value::types::what_type_name(value);
         // Cost: O(1) amortized: the display-name index is rebuilt (one scan of the
         // class table) only when the table's key set changed since it was built.
         let mut index = registry
