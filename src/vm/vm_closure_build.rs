@@ -102,9 +102,18 @@ impl Interpreter {
             .note_frame_lexical_closure_body(code, idx, &compiled_code);
         // A body that reads nothing through its captured env (#22833) gets
         // an empty one: the snapshot below would be unobservable.
+        // Its parameters name nothing either: a type, a `where`, a default
+        // or a sub-signature resolves in the creator's scope.
         let capture_free = compiled_code
             .as_ref()
-            .is_some_and(|cc| cc.capture_free_closure());
+            .is_some_and(|cc| cc.capture_free_closure())
+            && spec.signature.param_defs.iter().all(|pd| {
+                pd.type_constraint.is_none()
+                    && pd.where_constraint.is_none()
+                    && pd.default.is_none()
+                    && pd.sub_signature.is_none()
+                    && pd.outer_sub_signature.is_none()
+            });
         let (owned_captures, authoritative_captures, own_cell_captures, mut upvalues, mut env) =
             if capture_free {
                 (
