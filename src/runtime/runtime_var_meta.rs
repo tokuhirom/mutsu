@@ -647,11 +647,27 @@ impl Interpreter {
             return;
         }
         let class_attrs = self.types.collect_class_attributes(class_name);
+        let mro = self.types.class_mro(class_name);
         for attr in &class_attrs {
             if !matches!(attr.sigil, '@' | '%') {
                 continue;
             }
             let attr_name = &attr.name;
+            // The default is registered under the class that declared the
+            // attribute: the most derived class of the MRO declaring it
+            // (#22886: an inherited `has @.items is default(-1)`).
+            let owner = mro
+                .iter()
+                .find(|cls| {
+                    self.types.registry().classes.get(cls.as_str()).is_some_and(|def| {
+                        def.attributes
+                            .iter()
+                            .any(|a| a.name == *attr_name && a.sigil == attr.sigil)
+                    })
+                })
+                .copied()
+                .unwrap_or(class_sym);
+            let class_name = owner.as_str();
             let key = super::attribute_storage_key(&class_attrs, attr_name, attr.sigil);
             if !matches!(
                 attributes.get(key).map(Value::view),

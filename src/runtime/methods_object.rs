@@ -440,15 +440,15 @@ impl Interpreter {
                                     .is_some_and(|(base, _)| registry.roles.contains_key(base))))
                     })
                 };
-            // Does any `is default(...)` element default exist keyed by this
-            // class? `apply_container_attribute_defaults` looks defaults up by
-            // the receiver class name only, so a key with a matching class is
-            // the exact necessary-and-sufficient condition for it to do work.
+            // Does any `is default(...)` element default exist keyed by a
+            // class of the MRO? `apply_container_attribute_defaults` looks
+            // each default up under the class that declared the attribute, an
+            // ancestor's included (#22886).
             let registry = self.types.registry();
-            let has_container_defaults = registry.class_attribute_defaults.has_class(cn_resolved)
-                || registry
-                    .class_attribute_default_exprs
-                    .has_class(cn_resolved);
+            let has_container_defaults = mro.iter().any(|cls| {
+                registry.class_attribute_defaults.has_class(cls.as_str())
+                    || registry.class_attribute_default_exprs.has_class(cls.as_str())
+            });
             drop(registry);
             (
                 class_attrs,
