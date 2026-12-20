@@ -369,3 +369,41 @@ pub(super) fn transparent_block(body: &CompiledCode, at: usize, end: usize) -> b
             })
         })
 }
+
+/// Whether the five operands before the `__mutsu_subscript_adverb` call at
+/// `at` end in a constant read-only adverb (`p`, `k`, `v`, `kv`), no
+/// second adverb (`Nil`) and the associative marker, each pushed by its own
+/// constant op and `ContainerizePair`; with `lexchain`, followed by a sixth,
+/// the lexical-import chain marker (`__subscript_lexchain__N`).
+// Cost: O(1).
+pub(super) fn subscript_adverb_read_only(body: &CompiledCode, at: usize, lexchain: bool) -> bool {
+    let const_str = |op: &OpCode| match op {
+        OpCode::LoadConst(c) => body
+            .constants
+            .get(*c as usize)
+            .and_then(|v| v.is_str_value().then(|| v.to_string_value())),
+        _ => None,
+    };
+    let at = if lexchain {
+        let chain_ok = matches!(
+            at.checked_sub(2).and_then(|from| body.ops.get(from..at)),
+            Some([chain, OpCode::ContainerizePair])
+                if const_str(chain).is_some_and(|c| c.starts_with(crate::ast::SUBSCRIPT_LEXICAL_CHAIN_MARKER))
+        );
+        if !chain_ok {
+            return false;
+        }
+        at - 2
+    } else {
+        at
+    };
+    let Some(from) = at.checked_sub(6) else {
+        return false;
+    };
+    matches!(
+        body.ops.get(from..at),
+        Some([mode, OpCode::ContainerizePair, OpCode::LoadNil, OpCode::ContainerizePair, marker, OpCode::ContainerizePair])
+            if const_str(mode).is_some_and(|m| matches!(m.as_str(), "p" | "k" | "v" | "kv"))
+                && const_str(marker).as_deref() == Some(crate::ast::SUBSCRIPT_ASSOCIATIVE_MARKER)
+    )
+}

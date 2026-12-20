@@ -175,15 +175,19 @@ impl Interpreter {
     /// the class's, fixed until the registry is written.
     // Cost: O(1) hash probes and the env probe of the name.
     fn spec_plain_class_constraint(&self, constraint: &str) -> bool {
-        let root = match constraint.split_once(':') {
-            Some((root, "D" | "U" | "_")) => root,
-            Some(_) => return false,
-            None => constraint,
+        // A smiley is the text after the last single `:`; a package
+        // qualifier (`A::B`) is the only other place a `:` may appear.
+        let root = match constraint.rsplit_once(':') {
+            Some((root, "D" | "U" | "_")) if !root.ends_with(':') => root,
+            _ => constraint,
         };
         if root.is_empty()
+            || root.starts_with(':')
+            || root.ends_with(':')
+            || root.replace("::", "").contains(':')
             || root
                 .bytes()
-                .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '))
+                .any(|b| matches!(b, b'(' | b'[' | b'{' | b' '))
             || self.has_type_capture_binding(root)
             || self.types.package_type_aliases.contains_name(root)
             || self.types.registry().subsets.contains_key(root)
