@@ -22,6 +22,9 @@ use std::collections::BTreeMap;
 pub(super) struct Typed {
     /// The kind of every slot the region touches, by slot.
     pub(super) slot_kind: BTreeMap<u32, SlotKind>,
+    /// The alias binds' `(target, source)` (`vm_loop_kernel_bind::alias_binds`):
+    /// a read of the target is a read of the source's lane.
+    pub(super) aliases: Vec<(u32, u32)>,
     /// The declarations `(SetVarDynamic ip, slot)` of the outermost body, in
     /// region order (a nested loop's declarations are not replayed: they are
     /// out of scope once the region ends).
@@ -96,6 +99,7 @@ pub(super) struct Walk<'c> {
 
 impl Walk<'_> {
     fn readable(&self, s: u32) -> Option<SlotKind> {
+        let s = self.t.aliases.iter().find(|a| a.0 == s).map_or(s, |a| a.1);
         let k = *self.t.slot_kind.get(&s)?;
         // A carried object is read only by an inlined call (ADR-22416 D3).
         if matches!(
@@ -680,6 +684,9 @@ pub(super) fn type_region(
         },
         t: Typed {
             slot_kind: carried.iter().copied().collect(),
+            aliases: super::vm_loop_kernel_types::carried_slots(code, shape)
+                .map(|r| r.4)
+                .unwrap_or_default(),
             decls: Vec::new(),
             readonly_checks: Vec::new(),
             num_sites: Vec::new(),

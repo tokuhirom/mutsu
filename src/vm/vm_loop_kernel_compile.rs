@@ -340,6 +340,11 @@ fn build(
         b.def_var(v, init);
         vars.insert(slot, (v, k));
     }
+    // An alias bind's target reads its source's lane (#22399).
+    for &(t, src) in &typed.aliases {
+        let lane = *vars.get(&src)?;
+        vars.insert(t, lane);
+    }
     // The lanes of each scalar-replaced object (ADR-22416 D2).
     let mut virt_vars: std::collections::BTreeMap<u32, Vec<(Variable, K)>> = Default::default();
     for (&slot, kinds) in &typed.virt_lanes {
