@@ -7354,9 +7354,12 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(f * d + n + l), f = free vars, d = creating chain depth, n = entries of its narrow (< 32) top tiers, l = shared system-name layers (see capture_closure_env).
+            // `@a[*-k]` on a plain array skips the closure (vm_index_from_end.rs).
             OpCode::MakeLambda(idx, cc_idx, is_wc) => {
                 self.sync_source_line(code, *ip);
-                self.exec_make_lambda_op(code, *idx, *cc_idx, *is_wc)?;
+                if !(*is_wc && self.try_index_from_end(code, *ip, (*idx, *cc_idx))?) {
+                    self.exec_make_lambda_op(code, *idx, *cc_idx, *is_wc)?;
+                }
                 *ip += 1;
             }
             // Cost: O(n + t), n = key/constraint text and grown array slots, t = validation/coercion cost.
