@@ -294,10 +294,24 @@ impl Interpreter {
                         // Decont as the positional-light binder does: an
                         // `is rw` routine's result arrives as its
                         // `ContainerRef` cell (#22826).
-                        let val =
+                        let mut val =
                             crate::vm::vm_call_light::arg_binding_value(&args[positional_idx])
                                 .into_owned();
                         positional_idx += 1;
+                        // A `Proxy` argument (an `is rw` AT-KEY result) is read
+                        // through, as the general binder does for a parameter
+                        // that does not bind the caller's container (#22876).
+                        if !cf.param_defs[i].binds_caller_container()
+                            && let Some(proxy) = crate::vm::vm_call_helpers::bound_proxy(&val)
+                        {
+                            match self.auto_fetch_proxy(&proxy) {
+                                Ok(fetched) => val = fetched,
+                                Err(e) => {
+                                    bind_err = Some(e);
+                                    break 'bind;
+                                }
+                            }
+                        }
                         // The declared constraint, or the `Any` an untyped
                         // routine parameter or an `Any $x` requires (#10878).
                         let failed = match cf.param_defs[i].type_constraint.as_deref() {
