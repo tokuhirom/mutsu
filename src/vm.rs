@@ -304,6 +304,7 @@ mod vm_row_skip;
 mod vm_scalar_index_bind;
 mod vm_scalar_row_front;
 mod vm_seq_count_only;
+mod vm_small_real_order;
 mod vm_str_coercion_lane;
 mod vm_str_eq_local_const;
 mod vm_str_eval_method;
