@@ -29,7 +29,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 4,
-        "secs": 2.27,
+        "secs": 2.14,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -43,7 +43,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 1.07,
+        "secs": 0.96,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -53,11 +53,11 @@
       "cmp": "no_baseline",
       "path": "t/installed-resources.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/pw-checkout-2-30120' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/pw-checkout-2-509442' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 5,
-        "secs": 1.07,
+        "secs": 0.97,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -67,11 +67,11 @@
       "cmp": "no_baseline",
       "path": "t/launch-args.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/www-playwright-net-log-2-898903689782036893500000000' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/www-playwright-net-log-2-17978718994852623111000000000' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 1.05,
+        "secs": 1.03,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -85,7 +85,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 1.03,
+        "secs": 0.93,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -111,7 +111,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.11,
+        "secs": 0.1,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -121,7 +121,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.77,
+        "secs": 0.89,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -134,7 +134,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.51,
+        "secs": 0.67,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -158,11 +158,11 @@
       "cmp": "no_baseline",
       "path": "t/packaging.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/pw-pkg-2-145212' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/pw-pkg-2-197428' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 2,
         "plan": 6,
-        "secs": 1.0,
+        "secs": 0.87,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -176,7 +176,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 0.8,
+        "secs": 1.04,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -190,7 +190,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 4,
-        "secs": 0.95,
+        "secs": 0.97,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -200,11 +200,11 @@
       "cmp": "no_baseline",
       "path": "t/sidecar-config.rakutest",
       "raku": {
-        "first_failure": "Sidecar npm dependencies are missing under /home/runner/.cache/mutsu-ecosystem/run/ecosweep-ww2fg01d/dist/dist/resources/sidecar. Run bin/www-playwright-setup to install them.",
+        "first_failure": "Sidecar npm dependencies are missing under /home/runner/.cache/mutsu-ecosystem/run/ecosweep-3ah1i626/dist/dist/resources/sidecar. Run bin/www-playwright-setup to install them.",
         "nok": 0,
         "ok": 3,
         "plan": 5,
-        "secs": 1.08,
+        "secs": 0.95,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -214,11 +214,11 @@
       "cmp": "no_baseline",
       "path": "t/sidecar-exit.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/pw-exit-2-372199' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/pw-exit-2-379332' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 0.95,
+        "secs": 0.92,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -228,11 +228,11 @@
       "cmp": "no_baseline",
       "path": "t/sidecar-ping.rakutest",
       "raku": {
-        "first_failure": "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'playwright' imported from /home/runner/.cache/mutsu-ecosystem/run/ecosweep-ww2fg01d/dist/dist/resources/sidecar/sidecar.mjs",
+        "first_failure": "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'playwright' imported from /home/runner/.cache/mutsu-ecosystem/run/ecosweep-3ah1i626/dist/dist/resources/sidecar/sidecar.mjs",
         "nok": 0,
         "ok": 0,
         "plan": 3,
-        "secs": 2.97,
+        "secs": 5.03,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -244,7 +244,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.1,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -254,7 +254,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.8,
+        "secs": 0.76,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -264,11 +264,11 @@
       "cmp": "no_baseline",
       "path": "t/transport.rakutest",
       "raku": {
-        "first_failure": "Sidecar npm dependencies are missing under /home/runner/.cache/mutsu-ecosystem/run/ecosweep-ww2fg01d/dist/dist/resources/sidecar. Run bin/www-playwright-setup to install them.",
+        "first_failure": "Sidecar npm dependencies are missing under /home/runner/.cache/mutsu-ecosystem/run/ecosweep-3ah1i626/dist/dist/resources/sidecar. Run bin/www-playwright-setup to install them.",
         "nok": 0,
         "ok": 0,
         "plan": 3,
-        "secs": 0.82,
+        "secs": 0.9,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -286,10 +286,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "7faff1bc",
+    "mutsu_commit": "e0fa77a9",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
