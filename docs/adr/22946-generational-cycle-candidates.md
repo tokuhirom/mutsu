@@ -1,6 +1,6 @@
 # ADR-22946: The cycle collector scans each live candidate once per heap doubling, not once per collect
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-21, approved by the maintainer)
 - Date: 2026-12-21
 - Issue: [#22946](https://github.com/tokuhirom/mutsu/issues/22946) (also measured in
   [#22926](https://github.com/tokuhirom/mutsu/issues/22926))
