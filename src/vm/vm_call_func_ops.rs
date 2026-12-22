@@ -102,6 +102,7 @@ impl Interpreter {
             target: target as *const Arc<CompiledFunction> as usize,
             name: name_sym.id(),
             pkg: pkg_sym.id(),
+            ..crate::opcode::CallIcSlot::EMPTY
         };
     }
 
@@ -804,6 +805,14 @@ impl Interpreter {
                                 cur_pkg_sym,
                                 arity_usize - marker.is_some() as usize,
                             ) {
+                                if marker.is_none() && otf_hold.is_none() {
+                                    self.note_plain_call_verdict(
+                                        name_sym,
+                                        cur_pkg_sym,
+                                        fns_id,
+                                        crate::opcode::CallIcSlot::PLAIN_KERNEL,
+                                    );
+                                }
                                 self.stack.push(result);
                                 self.drain_and_reconcile_after_cached_call(code);
                                 return Ok(());
@@ -856,6 +865,14 @@ impl Interpreter {
                             if let Some(result) =
                                 self.try_call_trir(cf, start, Some(code), compiled_fns)
                             {
+                                if marker.is_none() && otf_hold.is_none() && result.is_ok() {
+                                    self.note_plain_call_verdict(
+                                        name_sym,
+                                        cur_pkg_sym,
+                                        fns_id,
+                                        crate::opcode::CallIcSlot::PLAIN_TRIR,
+                                    );
+                                }
                                 self.stack.push(result?);
                                 self.drain_and_reconcile_after_cached_call(code);
                                 return Ok(());
@@ -3999,7 +4016,7 @@ impl Interpreter {
 /// `ptr` must have been taken from `fns` while `fns.id()` had the value the
 /// caller compared against, and `fns` must not have been mutated since.
 #[inline]
-unsafe fn ic_target(
+pub(super) unsafe fn ic_target(
     _fns: &CompiledFns,
     ptr: *const Arc<CompiledFunction>,
 ) -> &Arc<CompiledFunction> {

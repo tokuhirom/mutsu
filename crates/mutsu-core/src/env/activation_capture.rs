@@ -104,6 +104,15 @@ impl Env {
         self.chain_has_static_link && self.linked_frame_activation_binds_routine(name)
     }
 
+    /// Whether the frame this env runs in may be linked to a declaring
+    /// activation at all: when not, [`Self::frame_activation_binds_routine`]
+    /// is false for every name, so a caller need not spell the name.
+    // Cost: O(1).
+    #[inline]
+    pub fn chain_has_static_link(&self) -> bool {
+        self.chain_has_static_link
+    }
+
     #[inline(never)]
     fn linked_frame_activation_binds_routine(&self, name: &str) -> bool {
         if suppressed() {
