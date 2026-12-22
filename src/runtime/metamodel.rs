@@ -980,7 +980,7 @@ impl crate::runtime::type_state::TypeState {
 
     /// Whether the (user) class of the installed HOW instance for `class_name`
     /// defines `method_name` anywhere in its MRO.
-    fn declare_how_has_user_method(&mut self, how_val: &Value, method_name: &str) -> bool {
+    pub(super) fn declare_how_has_user_method(&mut self, how_val: &Value, method_name: &str) -> bool {
         let ValueView::Instance {
             class_name: how_class,
             ..

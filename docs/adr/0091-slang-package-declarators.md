@@ -1,6 +1,7 @@
 # ADR-0091: A slang's `package_declarator:sym<...>` candidate is read as a declarator registration, not executed
 
-- Status: Accepted, implemented (2026-09-12)
+- Status: Accepted, implemented (2026-09-12); the role-kind, scope and
+  package-kind limits of §3 and §5 are gone (2026-12-23, §6)
 - Date: 2026-09-12
 - Deciders: tokuhirom, Claude
 - Extends: [ADR-0026](0026-slang-activation-architecture.md) (slang activation
@@ -186,3 +187,18 @@ falls back to it when the env lookup misses.
 - A candidate that declares a package kind mutsu has no declarator for
   (neither `class`-like nor `role`) is built as a class. No corpus module does
   this today.
+
+## 6. Update (2026-12-23, #9926)
+
+The three limits recorded above no longer hold:
+
+- A role-kind declarator's metaclass is attached to the individual role (the
+  group keeps `ParametricRoleGroupHOW`), and its overrides of `new_type`,
+  `add_role`, `add_parent`, `add_attribute`, the `add_method` family and
+  `compose` run once per declaration (`runtime::role_how_protocol`).
+- A declarator is visible in the block that imports it and nowhere else.
+- Module, package and grammar metaclasses declare those kinds of package.
+
+`t/oo/role/role-kind-declarator-how.t` pins this through `EXPORTHOW::DECLARE`.
+Rakudo 2026.11's default frontend no longer runs a slang's own
+`package_declarator:sym<...>` candidates; its older one still does.

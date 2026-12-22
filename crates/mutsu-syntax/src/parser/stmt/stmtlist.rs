@@ -651,52 +651,70 @@ fn stmt_list_inner(
                         || name.resolve().to_string(),
                         |package| format!("{package}::{}", name.resolve()),
                     );
-                    let first =
-                        lexical || action || super::simple::first_package_declaration(decl, &full);
-                    let declarative = !action
-                        && first
-                        && !super::simple::nested_parent_rebound(decl)
-                        && super::simple::composes_at_parse(decl);
-                    let composed = if action || declarative {
-                        // A declarative package needs none of the unit's
-                        // `use`s run again ahead of it: it names only core
-                        // types and packages composed already.
-                        let uses = if declarative {
-                            Vec::new()
-                        } else {
-                            super::simple::unit_parse_time_uses()
-                        };
-                        let role_index = if matches!(decl, Stmt::RoleDecl { .. }) {
-                            stmts
-                                .iter()
-                                .filter_map(crate::ast::package_header::declaration)
-                                .filter(|prior| {
-                                    matches!(prior, Stmt::RoleDecl { name: prior_name, .. } if prior_name == name)
-                                })
-                                .count()
-                        } else {
-                            0
-                        };
-                        crate::compile_time_loader::compose_package(
-                            decl,
-                            &uses,
-                            declarative,
-                            role_index,
-                        )
-                    } else if !action
-                        && first
-                        && !super::simple::nested_parent_rebound(decl)
-                        && let Some(runs) = super::simple::role_bodies_at_parse(decl)
-                        && let Some(replay) = super::simple::compose_with_role_bodies(decl, &runs)
-                    {
-                        compose_replay = replay;
-                        true
+                    // A statement replayed by a second parse of its block (a
+                    // bare block is first tried as a hash composer) declares
+                    // nothing again: what its first parse made of it stands.
+                    let prior = super::simple::compose_outcome(decl);
+                    let (composed, declarative) = if let Some(prior) = prior {
+                        compose_replay = prior.replay;
+                        (prior.composed, prior.declarative)
                     } else {
-                        false
+                        let first = lexical
+                            || action
+                            || super::simple::first_package_declaration(decl, &full);
+                        let declarative = !action
+                            && first
+                            && !super::simple::nested_parent_rebound(decl)
+                            && super::simple::composes_at_parse(decl);
+                        let composed = if action || declarative {
+                            // A declarative package needs none of the unit's
+                            // `use`s run again ahead of it: it names only core
+                            // types and packages composed already.
+                            let uses = if declarative {
+                                Vec::new()
+                            } else {
+                                super::simple::unit_parse_time_uses()
+                            };
+                            let role_index = if matches!(decl, Stmt::RoleDecl { .. }) {
+                                stmts
+                                    .iter()
+                                    .filter_map(crate::ast::package_header::declaration)
+                                    .filter(|prior| {
+                                        matches!(prior, Stmt::RoleDecl { name: prior_name, .. } if prior_name == name)
+                                    })
+                                    .count()
+                            } else {
+                                0
+                            };
+                            crate::compile_time_loader::compose_package(
+                                decl,
+                                &uses,
+                                declarative,
+                                role_index,
+                            )
+                        } else if !action
+                            && first
+                            && !super::simple::nested_parent_rebound(decl)
+                            && let Some(runs) = super::simple::role_bodies_at_parse(decl)
+                            && let Some(replay) =
+                                super::simple::compose_with_role_bodies(decl, &runs)
+                        {
+                            compose_replay = replay;
+                            true
+                        } else {
+                            false
+                        };
+                        if composed && declarative {
+                            super::simple::note_composed_role(decl, &full);
+                        }
+                        super::simple::note_compose_outcome(
+                            decl,
+                            composed,
+                            declarative,
+                            &compose_replay,
+                        );
+                        (composed, declarative)
                     };
-                    if composed && declarative {
-                        super::simple::note_composed_role(decl, &full);
-                    }
                     // The header's literal adverbs (`:ver<1.2>`) are the composed
                     // package's metadata from now on, as rakudo sets them at
                     // the declaration; the unit's setters write them again.
