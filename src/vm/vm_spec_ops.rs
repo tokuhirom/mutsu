@@ -167,6 +167,15 @@ impl SpecBody {
     }
 }
 
+/// Where an `AttrIndex` takes its index from.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum IndexFrom {
+    /// The body's `my` scalar.
+    Local(u8),
+    /// The body's constant.
+    Const(u16),
+}
+
 /// One op of a compiled body, over a value stack.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum SOp {
@@ -293,6 +302,11 @@ pub(super) enum SOp {
     Make { at: u16, chain: u32 },
     /// `$/.values[k]` of the Match on top of the stack.
     MatchValue(u16),
+    /// `@!a[i]`: `Attr(attr)`, the push of `from` and `Index` in one, reading
+    /// the element out of the attribute's own array (`spec_attr_index`), then
+    /// on past the two ops it stands for, which stay behind it. When it
+    /// cannot, it is `Attr(attr)` and those two run.
+    AttrIndex { attr: u32, from: IndexFrom },
     /// `@a[$i]`: an `Int` element read of a plain `List`/`Array`.
     Index,
     /// `%h{$k}`: an element read of a plain Hash that holds the key.

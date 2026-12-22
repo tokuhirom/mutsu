@@ -5,6 +5,7 @@
 use super::vm_spec_body::{SOp, SpecBody};
 use super::vm_spec_body_loop::MAX_SPEC_LOOPS;
 use super::vm_spec_body_shape::{SpecReturn, nominal_return_spec};
+use super::vm_spec_ops::IndexFrom;
 use super::*;
 
 impl SpecBody {
@@ -69,6 +70,27 @@ pub(super) fn patch_jumps(
         };
     }
     Some(())
+}
+
+/// Turn each `Attr`, index push, `Index` run into an `AttrIndex` in the
+/// place of the `Attr`. The other two ops stay, so no op moves, and a jump to
+/// one of them still finds it.
+// Cost: O(n), n = ops.
+pub(super) fn fuse_attr_index(ops: &mut [SOp]) {
+    for i in 0..ops.len().saturating_sub(2) {
+        let (SOp::Attr(attr), SOp::Index) = (ops[i], ops[i + 2]) else {
+            continue;
+        };
+        let from = match ops[i + 1] {
+            SOp::LocalGet(k) => IndexFrom::Local(k),
+            SOp::Const(c) => match u16::try_from(c) {
+                Ok(c) => IndexFrom::Const(c),
+                Err(_) => continue,
+            },
+            _ => continue,
+        };
+        ops[i] = SOp::AttrIndex { attr, from };
+    }
 }
 
 /// Whether a run of `ops` can reach an effect that leaves the body (a call,
