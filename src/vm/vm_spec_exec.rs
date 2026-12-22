@@ -227,9 +227,8 @@ impl Interpreter {
             SOp::ForNext { l, body } => {
                 #[cfg(feature = "jit")]
                 spec.count_native_iteration();
-                lr
-                .next(spec, (l, body, pc), locals)
-                .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?)))
+                lr.next(spec, (l, body, pc), locals)
+                    .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?)))
             }
             _ => self.spec_step(run, op, (stack, locals), stores, effected),
         }

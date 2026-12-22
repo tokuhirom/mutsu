@@ -16,7 +16,7 @@
 //! stress mode (`MUTSU_SPEC_STRESS=1`), whose per-op stop check
 //! lives in the Rust loop.
 
-use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
+use super::vm_spec_body::{MAX_SPEC_LOCALS, SpecBody};
 use super::vm_spec_body_loop::LoopRun;
 use super::vm_spec_exec::{SpecRun, SpecStack, Step};
 use super::vm_spec_run::SpecStores;
@@ -109,6 +109,15 @@ fn native_after_runs() -> Option<u32> {
 }
 
 impl SpecBody {
+    /// Count one iteration of a loop toward the body's lowering. A count
+    /// that races another thread's only delays it.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn count_native_iteration(&self) {
+        self.native_runs
+            .store(self.native_runs.load(Relaxed).saturating_add(1), Relaxed);
+    }
+
     /// The body's native entry once it has run often enough, compiling it on
     /// the run that reaches the count. `None`: not yet, or it cannot be
     /// lowered (then never).
