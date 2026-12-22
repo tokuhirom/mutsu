@@ -78,7 +78,11 @@ impl Interpreter {
         if !traits.iter().any(|(t, _)| !is_parser_marker(t)) {
             return Ok(());
         }
-        if !self.has_registry_or_lexical_trait_mod("trait_mod:<is>") {
+        if !traits
+            .iter()
+            .any(|(t, _)| crate::ast::routine_trait::will_phase(t).is_some())
+            && !self.has_registry_or_lexical_trait_mod("trait_mod:<is>")
+        {
             return Ok(());
         }
         let saved_package_var = self.bind_trait_package(pkg);
@@ -98,6 +102,35 @@ impl Interpreter {
         );
         self.restore_trait_package(saved_package_var);
         result
+    }
+
+    /// `will PHASE BLOCK` on a routine:
+    /// `trait_mod:<will>($routine, BLOCK, :PHASE)`. CORE has candidates for
+    /// attributes and variables only, so without a candidate of the program's
+    /// own the declaration fails, as in rakudo.
+    // Cost: O(c), c = `trait_mod:<will>` candidates, plus the handler's run.
+    pub(super) fn apply_routine_will_trait(
+        &mut self,
+        routine: Value,
+        block: Option<Value>,
+        phase: &str,
+        dynamics: &[(&str, &str)],
+    ) -> Result<(), RuntimeError> {
+        const HANDLER: &str = "trait_mod:<will>";
+        let mut args = vec![routine];
+        args.extend(block);
+        args.push(Value::pair(phase.to_string(), Value::TRUE));
+        if self.has_registry_or_lexical_trait_mod(HANDLER) || self.has_trait_mod_handler(HANDLER) {
+            match self.with_trait_dynamics(dynamics, |interp| {
+                interp.call_trait_mod_lexical_first(HANDLER, args)
+            }) {
+                Err(e) if e.is_multi_no_match() || Self::is_trait_mod_no_candidate(&e) => {}
+                other => return other.map(|_| ()),
+            }
+        }
+        Err(RuntimeError::new(format!(
+            "Cannot resolve caller trait_mod:<will>(Routine:D, Block:D, :{phase}); none of these signatures matches"
+        )))
     }
 
     /// Bind `$*PACKAGE` to the package `pkg` being declared, for a trait
@@ -295,6 +328,11 @@ impl Interpreter {
             } else {
                 None
             };
+            if let Some(phase) = crate::ast::routine_trait::will_phase(trait_name) {
+                let bindings = dynamics.bindings();
+                self.apply_routine_will_trait(sub_val.clone(), trait_arg_val, phase, &bindings)?;
+                continue;
+            }
             let type_obj = self.resolve_type_object(trait_name);
             let mut args = vec![sub_val.clone()];
             if let Some(type_val) = type_obj {

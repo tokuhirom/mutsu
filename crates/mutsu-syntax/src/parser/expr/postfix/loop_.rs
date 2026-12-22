@@ -1556,6 +1556,10 @@ fn postfix_expr_loop_from<'a>(
                             qualified.push_str(part);
                             r = r2;
                         } else {
+                            // `C.WHO::<a>`: a trailing `::` is an empty last
+                            // part, and the call is qualified by `WHO` (#22962).
+                            qualified.push_str("::");
+                            r = after_colons;
                             break;
                         }
                     }

@@ -246,8 +246,7 @@ impl Interpreter {
             &attrs,
             super::attr_build_defaults::AttrDeclScope::of(def),
         )?;
-        self.reify_list_attr_value(&value, sigil)?;
-        Ok(value)
+        self.list_attr_value(value, sigil)
     }
 
     /// Seed each `is default(...)` attribute of `class`'s MRO with its default,

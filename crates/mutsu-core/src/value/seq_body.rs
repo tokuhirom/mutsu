@@ -800,6 +800,33 @@ impl SeqBody {
         Ok(self.live_generation())
     }
 
+    /// Produce the elements without deciding what the read does to the Seq:
+    /// unlike [`SeqBody::reify`] this does not mark the body retained, so a
+    /// consumer that reads it next still consumes it. For an argument that must
+    /// hold its elements before the callee's pure code sees it.
+    // Cost: the pull of the source; O(1) once pulled.
+    pub fn pull(
+        &self,
+        pull: impl FnOnce(&SeqSource, &mut PullOut) -> Result<(), RuntimeError>,
+    ) -> Result<(), RuntimeError> {
+        if self.is_consumed() {
+            return Err(super::seq_consumed_error());
+        }
+        self.pull_and_store(pull)
+    }
+
+    /// Consume a body whose elements are already here, for a store that reads
+    /// them out of it next ([`SeqBody::live_generation`] keeps answering
+    /// them). A body that was cached, or read by a non-consuming touch, stays
+    /// readable, and one that still has to be pulled is left alone.
+    // Cost: O(1), one lock.
+    pub fn consume_pulled(&self) {
+        let mut state = self.lock_state();
+        if matches!(state.source, SeqSource::Reified) && !state.retained && !state.cache_requested {
+            state.source = SeqSource::Taken;
+        }
+    }
+
     /// rakudo's `.List`/`.list`/`.sort`/`.map`/`.iterator`/`.skip`/... (the
     /// whole of `method_table::seq_consumes`): produce the element vector,
     /// stealing the body's single read UNLESS it is exempt — `.cache` was

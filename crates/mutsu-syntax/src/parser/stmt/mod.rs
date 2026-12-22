@@ -64,13 +64,14 @@ pub(in crate::parser) use stmtlist::{stmt_list_pub, stmt_list_with_lines_pub};
 // original `pub(super)` visibility (consumed by `primary`/`expr`).
 pub(super) use pub_shims::{
     constant_decl_pub, default_stmt_pub, expr_position_method_decl_pub, for_stmt_pub,
-    given_stmt_pub, hyper_for_stmt_pub, ident_pub, if_stmt_pub, labeled_loop_stmt_pub,
-    lazy_for_stmt_pub, let_stmt_pub, loop_stmt_pub, my_decl_expr_pub, name_null_error_pub,
-    parse_arglist_pub, parse_extended_sub_name, parse_one_trait_pub, parse_param_list_pub,
-    parse_param_list_with_return_pub, parse_pointy_param_pub, parse_return_type_annotation_pub,
-    parse_sub_name_pub, parse_sub_traits_pub, proto_decl_pub, race_for_stmt_pub, repeat_stmt_pub,
-    statement_pub, sub_decl_body_pub, sub_decl_with_semicolon_mode_pub, temp_stmt_pub,
-    unless_stmt_pub, until_stmt_pub, when_stmt_pub, while_stmt_pub, with_stmt_pub,
+    given_stmt_pub, has_decl_pub, has_term_at_pub, hyper_for_stmt_pub, ident_pub, if_stmt_pub,
+    labeled_loop_stmt_pub, lazy_for_stmt_pub, let_stmt_pub, loop_stmt_pub, my_decl_expr_pub,
+    name_null_error_pub, parse_arglist_pub, parse_extended_sub_name, parse_one_trait_pub,
+    parse_param_list_pub, parse_param_list_with_return_pub, parse_pointy_param_pub,
+    parse_return_type_annotation_pub, parse_sub_name_pub, parse_sub_traits_pub, proto_decl_pub,
+    race_for_stmt_pub, repeat_stmt_pub, statement_pub, sub_decl_body_pub,
+    sub_decl_with_semicolon_mode_pub, temp_stmt_pub, unless_stmt_pub, until_stmt_pub,
+    when_stmt_pub, while_stmt_pub, with_stmt_pub,
 };
 
 thread_local! {
@@ -251,6 +252,10 @@ const STMT_PARSERS: &[GatedParser] = &[
 ];
 
 fn statement(input: &str) -> PResult<'_, Stmt> {
+    crate::parser::expr::precedence::brace_goal::as_statement(|| statement_inner(input))
+}
+
+fn statement_inner(input: &str) -> PResult<'_, Stmt> {
     let (input, _) = ws(input)?;
 
     // Rakudo accepts a leading pipe before a declaration, including the

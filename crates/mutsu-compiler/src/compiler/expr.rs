@@ -1448,7 +1448,15 @@ impl Compiler {
                 // frame may hold several same-named slots (see
                 // `OpCode::GetCodeVarLocal`).
                 match self.local_map.get(format!("&{name}").as_str()) {
-                    Some(&slot) => self.code.emit(OpCode::GetCodeVarLocal { name_idx, slot }),
+                    Some(&slot) => {
+                        self.code.emit(OpCode::GetCodeVarLocal { name_idx, slot });
+                    }
+                    // A bare `&` of the mainline, which has no implicit
+                    // `state` declaration, is evaluated once: it holds the
+                    // type object of an unset callable.
+                    None if crate::ast::anon_state::is_code(name) => {
+                        self.compile_expr(&Expr::BareWord("Callable".to_string()));
+                    }
                     None => {
                         self.note_unscoped_amp_read(name);
                         self.note_lexsub_code_var(name);
@@ -1460,9 +1468,9 @@ impl Compiler {
                         } else {
                             self.register_late_import_fallback(Symbol::intern(name));
                         }
-                        self.code.emit(OpCode::GetCodeVar(name_idx))
+                        self.code.emit(OpCode::GetCodeVar(name_idx));
                     }
-                };
+                }
             }
             // Hash literal
             Expr::Hash(pairs, _) => {

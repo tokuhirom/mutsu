@@ -968,7 +968,8 @@ impl Interpreter {
         if args.len() > 1 {
             return Ok(Value::array(args.to_vec()));
         }
-        Ok(Self::list_assign_rhs_value(v))
+        let v = self.own_seq_for_list_assign(v.clone())?;
+        Ok(Self::list_assign_rhs_value(&v))
     }
 
     /// The list a list-assigning declaration's staging array is assigned

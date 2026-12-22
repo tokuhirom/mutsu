@@ -106,6 +106,7 @@ impl Interpreter {
             ValueView::ContainerRef(_) => return Ok(false),
             _ => None,
         };
+        self.own_stack_top_seq_for_store('@')?;
         let Some(rhs) = self.stack.last() else {
             return Ok(false);
         };

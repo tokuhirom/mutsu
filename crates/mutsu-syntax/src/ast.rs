@@ -4252,7 +4252,10 @@ impl Expr {
         matches!(
             self,
             Expr::DoStmt(stmt) if match stmt.as_ref() {
-                Stmt::For { .. } | Stmt::If { .. } | Stmt::Given { .. } => true,
+                Stmt::For { .. }
+                | Stmt::If { .. }
+                | Stmt::Given { .. }
+                | Stmt::Whenever { .. } => true,
                 Stmt::Ast(node) => matches!(
                     node.as_ref(),
                     parsed::ParsedStmt::Conditional(_)

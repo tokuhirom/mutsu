@@ -75,7 +75,7 @@ impl Interpreter {
                     // it.
                     let assigned = match sigil {
                         Some(sigil @ ('@' | '%')) => {
-                            crate::runtime::methods_signature::coerce_attr_value_by_sigil(args[0].clone(), sigil)
+                            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(args[0].clone(), sigil)
                         }
                         _ => args[0].clone(),
                     };

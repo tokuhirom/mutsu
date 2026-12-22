@@ -341,7 +341,7 @@ impl Interpreter {
                             package: d.declaring_package.map(|p| p.as_str()),
                         },
                     )?;
-                    self.reify_list_attr_value(&val, d.sigil)?;
+                    let val = self.list_attr_value(val, d.sigil)?;
                     // The same memo condition as the native constructor's
                     // eager pass: a type object that passes the attribute's
                     // own type check.

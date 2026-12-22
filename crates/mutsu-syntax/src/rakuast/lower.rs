@@ -2257,6 +2257,11 @@ pub(super) fn routine_return_type(
                     }
                     return Err(unsupported(node));
                 }
+                RakuAstClass::TraitWill if is_traits.is_some() => {
+                    let (phase, block) = super::will_trait::lower(names, t)?;
+                    custom.push(crate::ast::routine_trait::will_entry(&phase, block));
+                    continue;
+                }
                 // A method's `handles TERM`: `routine_source::retain` keeps it.
                 RakuAstClass::TraitHandles if is_traits.is_some() => continue,
                 _ => return Err(unsupported(node)),
@@ -2464,7 +2469,9 @@ fn lower_parameter(
         // `Foo:D:` / `::?CLASS:U:`: the parser names a synthesized invocant
         // `self`.
         "self".to_string()
-    } else if let Some(type_capture) = &type_capture {
+    } else if let Some(type_capture) = &type_capture
+        && named_child(parameter, "sub-signature").is_err()
+    {
         form = ParamTarget::TypeCapture;
         format!("{}{type_capture}", crate::ast::TYPE_CAPTURE_PREFIX)
     } else if parameter.fields.iter().any(|f| f.name == Some("type"))
@@ -3322,6 +3329,8 @@ fn variable_spelling(node: &RakuAstNode) -> Result<String, ParseFailure> {
 pub fn call_name_str(node: &RakuAstNode) -> Result<String, ParseFailure> {
     match name_parts::name_shape(named_child(node, "name")?) {
         Some(NameShape::Identifier(name)) => Ok(name),
+        // `C.WHO::`: the parser keeps the trailing `::` in the method's name.
+        Some(NameShape::Stash(name)) if node.class == RakuAstClass::CallMethod => Ok(name),
         _ => Err(unsupported(node)),
     }
 }

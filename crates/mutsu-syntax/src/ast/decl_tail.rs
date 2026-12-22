@@ -13,6 +13,19 @@
 
 use super::{Expr, Stmt};
 
+/// What an attribute declaration evaluates to as the leading operand of its
+/// tail (`has $.v but True`): the class body has no instance to read it from.
+// Cost: O(1).
+pub fn attribute_seed() -> Expr {
+    Expr::Literal(super::Literal::NIL)
+}
+
+/// Whether `head` declares an attribute.
+// Cost: O(1).
+pub fn is_attribute(head: &Stmt) -> bool {
+    matches!(head, Stmt::HasDecl { .. })
+}
+
 /// `SyntheticBlock([head, Expr(tail)])`.
 // Cost: O(1).
 pub fn expand(head: Stmt, tail: Expr) -> Stmt {
@@ -21,7 +34,7 @@ pub fn expand(head: Stmt, tail: Expr) -> Stmt {
 
 /// Whether `head` is a declaration or assignment RakuAST can take as the
 /// leftmost operand of a loose tail: a variable declaration or assignment, a
-/// compound assignment of a variable, or a grouped declaration.
+/// compound assignment of a variable, an attribute, or a grouped declaration.
 // Cost: O(1).
 pub fn is_head(head: &Stmt) -> bool {
     // `my Int $c .= new(), 5` is a different split (`view_call_assign_list`).
@@ -30,8 +43,10 @@ pub fn is_head(head: &Stmt) -> bool {
     {
         return false;
     }
-    matches!(head, Stmt::VarDecl { .. } | Stmt::Assign { .. })
-        || head_name(head).is_some()
+    matches!(
+        head,
+        Stmt::VarDecl { .. } | Stmt::Assign { .. } | Stmt::HasDecl { .. }
+    ) || head_name(head).is_some()
         || signature_declaration(head).is_some()
 }
 

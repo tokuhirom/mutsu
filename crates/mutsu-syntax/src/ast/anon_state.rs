@@ -5,7 +5,8 @@
 //! `__ANON_STATE#PC_<id>__` below a routine body, where the block literal is
 //! cloned per call) and declares it as a `state` at the top of the enclosing
 //! block (`parser::stmt::simple::take_anon_state_decls`); a bare `@` is the
-//! minted `__ANON_ARRAY_<id>__` and a bare `%` the shared `__ANON_HASH__`.
+//! minted `__ANON_ARRAY_<id>__`, a bare `%` the shared `__ANON_HASH__` and a
+//! bare `&` the minted `__ANON_CODE_<id>__`.
 //!
 //! Rakudo has a node for each, `VarDeclaration::Anonymous`, and none of the
 //! declarations: this module says which names and which statements are the
@@ -22,8 +23,37 @@ const STATE_PREFIX: &str = "__ANON_STATE#";
 const STATE_PER_CALL_PREFIX: &str = "__ANON_STATE#PC_";
 const ARRAY_PREFIX: &str = "__ANON_ARRAY_";
 const HASH_PREFIX: &str = "__ANON_HASH_";
+const CODE_PREFIX: &str = "__ANON_CODE_";
 
 static HASH_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static CODE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A fresh name for a bare `&` (each occurrence is its own anonymous
+/// callable, #22962).
+// Cost: O(1).
+pub fn fresh_code_name() -> String {
+    let id = CODE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{CODE_PREFIX}{id}__")
+}
+
+/// Whether `name` (without its sigil) is a minted anonymous callable.
+// Cost: O(|name|).
+pub fn is_code(name: &str) -> bool {
+    is_minted(name, CODE_PREFIX)
+}
+
+/// Whether the variable `sigil` `name` is a bare `$`, `@`, `%` or `&`: the
+/// anonymous declaration itself.
+// Cost: O(|name|).
+pub fn is_anonymous(sigil: &str, name: &str) -> bool {
+    match sigil {
+        "$" => is_scalar(name),
+        "@" => is_array(name),
+        "%" => is_hash(name),
+        "&" => is_code(name),
+        _ => false,
+    }
+}
 
 /// A fresh name for a bare `%` (each occurrence is its own anonymous hash).
 // Cost: O(1).
@@ -111,11 +141,10 @@ pub fn is_implicit_decl(stmt: &Stmt) -> bool {
 /// scalar's bare name, or an array's / hash's with its sigil.
 // Cost: O(|name|).
 fn is_minted_declaration(name: &str) -> bool {
-    match name.strip_prefix('@') {
-        Some(rest) => is_minted(rest, ARRAY_PREFIX),
-        None => match name.strip_prefix('%') {
-            Some(rest) => is_minted(rest, HASH_PREFIX),
-            None => is_scalar(name),
-        },
+    match name.split_at_checked(1) {
+        Some(("@", rest)) => is_minted(rest, ARRAY_PREFIX),
+        Some(("%", rest)) => is_minted(rest, HASH_PREFIX),
+        Some(("&", rest)) => is_minted(rest, CODE_PREFIX),
+        _ => is_scalar(name),
     }
 }

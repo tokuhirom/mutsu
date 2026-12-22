@@ -532,9 +532,35 @@ fn rakudo_parse_parity_22962_part8() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// #22962 part 9: empty statements in a semilist, apostrophe identifiers that
-/// start with a term or prefix word, `do if` followed by an infix, and
-/// variable traits beside `is dynamic` / `will`.
+/// #22962 part 11: `will` on a routine, bare `&`, `has` and `whenever` as
+/// terms, `S,`, type captures with traits, and `infix:<{>`.
+#[test]
+fn rakudo_parse_parity_22962_part11() {
+    const ROWS: &[&str] = &[
+        "multi trait_mod:<will>(Routine:D $r, $block, :$prefix!) { }; sub s will prefix { \"p-\" } { \"m\" }",
+        "multi trait_mod:<will>(Routine:D $r, $block, :$prefix!) { }; class K { method m will prefix { \"p-\" } { \"m\" } }",
+        "class C { method m { C.WHO::<a> } }",
+        "{ say & }",
+        "class K { has $.v but True }",
+        "say 1 S, 2",
+        "class A { method a:x() { } }",
+        "role R[::T (Int)] { }",
+        "role R[::T is copy] { }",
+        "sub infix:<{>($a, $b) { }; say 1 { 2",
+        "react { (whenever 1 { }).close }",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// #22962 part 10: the rows first taken for non-bugs.
 #[test]
 fn rakudo_parse_parity_22962_part10() {
     const ROWS: &[&str] = &[
@@ -562,6 +588,9 @@ fn rakudo_parse_parity_22962_part10() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// #22962 part 9: empty statements in a semilist, apostrophe identifiers that
+/// start with a term or prefix word, `do if` followed by an infix, and
+/// variable traits beside `is dynamic` / `will`.
 #[test]
 fn rakudo_parse_parity_22962_part9() {
     const ROWS: &[&str] = &[
