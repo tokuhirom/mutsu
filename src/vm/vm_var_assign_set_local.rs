@@ -847,6 +847,10 @@ impl Interpreter {
         if self.exec_set_local_attr_array_fast(code, idx)? {
             return Ok(());
         }
+        // `@x = <list>` of an untyped lexical, see `vm_array_reassign_lane`.
+        if self.exec_set_local_array_reassign_fast(code, idx)? {
+            return Ok(());
+        }
         // The same for a plain `my $x = <scalar>` declaration whose slot is its
         // variable's only home (see `exec_set_local_decl_fast`).
         if self.exec_set_local_decl_fast(code, idx) {

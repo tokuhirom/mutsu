@@ -60,12 +60,15 @@ impl LoopSource {
     }
 }
 
-/// The `ForLoop` at `at + 1` of a body, when the source before it is
+/// The `ForLoop` after op `at` of a body, when the source before it is
 /// `UptoRange` or a plain `.keys` or `.reverse` call, and the loop binds one
 /// plain scalar parameter in a local and nothing else: `(parameter local,
-/// RestoreForParam ip, source)`.
+/// RestoreForParam ip, ForLoop ip, source)`.
 // Cost: O(1).
-pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize, LoopSource)> {
+pub(super) fn for_loop_shape(
+    body: &CompiledCode,
+    at: usize,
+) -> Option<(u32, usize, usize, LoopSource)> {
     let source = match body.ops.get(at)? {
         OpCode::UptoRange => LoopSource::Range,
         OpCode::CallMethod {
@@ -90,7 +93,15 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usi
         },
         _ => return None,
     };
-    let Some(OpCode::ForLoop(spec)) = body.ops.get(at + 1) else {
+    // `@a.reverse` tags `@a` as the loop's source, for a parameter that
+    // writes back to its elements; the shape below has none.
+    let tagged = source == LoopSource::Reversed
+        && matches!(
+            body.ops.get(at + 1),
+            Some(OpCode::TagContainerRefReversed(..))
+        );
+    let loop_at = at + 1 + usize::from(tagged);
+    let Some(OpCode::ForLoop(spec)) = body.ops.get(loop_at) else {
         return None;
     };
     let end = spec.body_end as usize;
@@ -132,7 +143,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usi
     name.chars()
         .next()
         .is_some_and(|c| c.is_alphabetic() || c == '_')
-        .then_some((param, end, source))
+        .then_some((param, end, loop_at, source))
 }
 
 /// Whether the parameter's local `slot` is one the frame plan seeds with
@@ -387,7 +398,10 @@ impl Interpreter {
         }
         let _structure =
             crate::value::container_lock::ContainerStructGuard::acquire_for(None, list);
-        let plain = |e: &Value| e.is_inert_scalar_store_payload() && !e.is_nil();
+        let plain = |e: &Value| {
+            (e.is_inert_scalar_store_payload() || e.is_inert_instance_store_payload())
+                && !e.is_nil()
+        };
         if !items.iter().all(plain) {
             return None;
         }

@@ -720,6 +720,14 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // `@!x = <list>` of an untyped attribute, see
+                // `vm_attr_array_store_lane`.
+                if matches!(code.ops[*ip], OpCode::SetGlobal(_))
+                    && self.exec_set_global_attr_array_fast(code, *name_idx)?
+                {
+                    *ip += 1;
+                    return Ok(());
+                }
                 let (raw_mode, constant_decl) = match code.ops[*ip] {
                     OpCode::SetGlobalRaw { constant, .. } => (true, constant),
                     _ => (false, false),
