@@ -34,7 +34,8 @@ use crate::token_kind::TokenKind;
 /// `body` cannot reach the parameters other than through their slots (see the
 /// module docs). `params` are the loop's parameter names as the parser spells
 /// them (`$k` is `"k"`), `params_def` their definitions.
-// Cost: O(n + p^2), n = AST nodes of the body, p = parameters.
+// Cost: O(n * p + p^2 + r^2), n = AST nodes of the body, p = parameters,
+// r = the calls and indexed operands in it.
 pub(super) fn multi_params_bind_in_slots(
     params: &[String],
     params_def: &[ParamDef],
@@ -51,7 +52,11 @@ pub(super) fn multi_params_bind_in_slots(
             return false;
         }
     }
-    let mut scan = SlotBindScan { params, ok: true };
+    let mut scan = SlotBindScan {
+        params,
+        ok: true,
+        allowed_reads: Vec::new(),
+    };
     for stmt in body {
         scan.visit_stmt(stmt);
         if !scan.ok {
@@ -111,6 +116,10 @@ fn reads_array_param(method: &str) -> bool {
 struct SlotBindScan<'p> {
     params: &'p [String],
     ok: bool,
+    /// The places seen so far where an `@` parameter may stand: a call's
+    /// argument, the invocant of a reading method, the array of an element
+    /// that is an operator's operand. Compared by address only.
+    allowed_reads: Vec<*const Expr>,
 }
 
 impl SlotBindScan<'_> {
@@ -124,15 +133,6 @@ impl SlotBindScan<'_> {
     fn is_array_param(&self, expr: &Expr) -> bool {
         matches!(expr, Expr::ArrayVar(name)
             if self.params.iter().any(|p| p.strip_prefix('@') == Some(name.as_str())))
-    }
-
-    /// Visit a call's argument or an operator's operand, where an `@`
-    /// parameter may stand whole.
-    // Cost: O(n), n = AST nodes of `expr`.
-    fn visit_operand(&mut self, expr: &Expr) {
-        if !self.is_array_param(expr) {
-            self.visit_expr(expr);
-        }
     }
 }
 
@@ -191,34 +191,33 @@ impl<'ast> Visit<'ast> for SlotBindScan<'_> {
                 target,
                 name,
                 args,
-                modifier: None,
+                modifier,
                 ..
-            } if self.is_array_param(target) && name.with_str(reads_array_param) => {
-                for arg in args {
-                    self.visit_operand(arg);
+            } => {
+                if modifier.is_none() && name.with_str(reads_array_param) {
+                    self.allowed_reads.push(&**target);
                 }
-            }
-            Expr::MethodCall { target, args, .. } => {
-                self.visit_expr(target);
-                for arg in args {
-                    self.visit_operand(arg);
-                }
+                self.allowed_reads
+                    .extend(args.iter().map(std::ptr::from_ref));
+                walk_expr(self, expr);
             }
             // A pair may hold its value's container.
             Expr::Binary {
                 left, op, right, ..
             } if !matches!(op, TokenKind::FatArrow) => {
                 for side in [left, right] {
-                    match &**side {
-                        Expr::Index { target, index, .. } if self.is_array_param(target) => {
-                            self.visit_expr(index)
-                        }
-                        side => self.visit_expr(side),
+                    if let Expr::Index { target, .. } = &**side {
+                        self.allowed_reads.push(&**target);
                     }
                 }
+                walk_expr(self, expr);
             }
-            // Any other use of an `@` parameter.
-            expr if self.is_array_param(expr) => self.ok = false,
+            expr if self.is_array_param(expr) => {
+                self.ok = self
+                    .allowed_reads
+                    .iter()
+                    .any(|&read| std::ptr::eq(read, expr));
+            }
             // Code created in the body captures by name; a regex can embed
             // code and interpolate by name; a symbolic lookup names a
             // variable at run time.
