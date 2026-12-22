@@ -61,6 +61,23 @@ impl Interpreter {
         fns_id: u64,
         kind: u8,
     ) {
+        // A name the ordinary path answers per site rather than per name is
+        // never plain: a qualified name's visibility depends on where the
+        // call is, and the other names are claimed by the probes ahead of
+        // the cache (`light_cache_callee` refuses the same set).
+        if crate::qualified::is_qualified(name)
+            || name.flags()
+                & (crate::symbol::flags::NQP_OP | crate::symbol::flags::NATIVE_ATOMIC_HELPER)
+                != 0
+            || name == crate::symbol::wk::callsame()
+            || name == crate::symbol::wk::nextsame()
+            || crate::runtime::native_increment_dispatch::IncrementOp::from_routine_name(
+                name.as_str(),
+            )
+            .is_some()
+        {
+            return;
+        }
         let world_gen = self.plain_call_world_gen();
         let slot = &mut self.call_ic[CallIcSlot::way(name)];
         if slot.epoch == self.pos_light_ic_epoch
