@@ -376,6 +376,13 @@ impl Interpreter {
         max_matches: Option<usize>,
         out: &mut PullOut,
     ) -> Result<usize, RuntimeError> {
+        if plan.topic_owner.is_none()
+            && let MapGrepMode::GrepArray(source)
+            | MapGrepMode::GrepArrayValues(source)
+            | MapGrepMode::MapRw(source) = mode
+        {
+            plan.topic_owner = array_topic_owner(source);
+        }
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
         // Same contract as `force_lazy_list_vm`: this force IS the
@@ -788,4 +795,16 @@ pub(super) fn map_group_size(func: Option<&Value>, mode: &MapGrepMode) -> usize 
             .max(1);
     }
     func.map_or(1, callback_positionals).max(1)
+}
+
+/// The name a warning gives an element of `source`: the variable the array was
+/// declared as, `element` for an array of no variable, `None` for a `List`,
+/// whose elements have no container.
+// Cost: O(n), n = length of the name.
+pub(crate) fn array_topic_owner(source: &Value) -> Option<std::sync::Arc<str>> {
+    let ValueView::Array(items, kind) = source.view() else {
+        return None;
+    };
+    kind.is_real_array()
+        .then(|| items.descriptor_name.as_deref().unwrap_or("element").into())
 }

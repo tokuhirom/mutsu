@@ -80,10 +80,7 @@ impl Interpreter {
         }) {
             return threaded;
         }
-        let sep = args
-            .first()
-            .map(|v| v.to_string_value())
-            .unwrap_or_default();
+        let sep = self.join_separator_text(args.first())?;
         // `join(sep, *@rest)` joins the flattened rest. Force any lazy lists
         // (join is eager over the flattened list) then run the single shared
         // `join_flat` helper — the same one the pure `native_function("join", ..)`
@@ -307,8 +304,36 @@ impl Interpreter {
                 }
                 Ok(None)
             }
+            ValueView::Package(_) | ValueView::Nil => self.undefined_element_str(value),
+            // A nested itemized list, hash or pair renders its own elements.
+            ValueView::Array(..)
+            | ValueView::Hash(_)
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+                if Self::list_str_needs_interpreter(value) =>
+            {
+                let resolved = self.resolve_list_element_stringifiers(value)?;
+                Ok(Some(Value::str(resolved.to_string_value())))
+            }
             _ => Ok(None),
         }
+    }
+
+    /// The separator of a `join` as text: an undefined one warns and is empty.
+    // Cost: as `undefined_element_str`.
+    pub(crate) fn join_separator_text(
+        &mut self,
+        separator: Option<&Value>,
+    ) -> Result<String, RuntimeError> {
+        let Some(separator) = separator else {
+            return Ok(String::new());
+        };
+        let separator = separator.deref_container();
+        let separator = separator.descalarize();
+        Ok(match self.undefined_element_str(separator)? {
+            Some(text) => text.to_string_value(),
+            None => separator.to_string_value(),
+        })
     }
 
     pub(super) fn builtin_list(&self, args: &[Value]) -> Result<Value, RuntimeError> {

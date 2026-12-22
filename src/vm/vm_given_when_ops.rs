@@ -79,7 +79,7 @@ impl Interpreter {
             self.set_var_type_constraint("_", None);
         }
         let saved_when = self.topic_state.when_matched();
-        let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_source = self.topic_state.take_topic_source();
         let saved_topic_rebound =
             std::mem::replace(&mut self.topic_state.given_topic_rebound, false);
         self.topic_state.given_topic_depth += 1;
@@ -98,6 +98,7 @@ impl Interpreter {
         // so `$_ = ...` (whole reassign) AND `.push` both propagate. Don't set
         // `topic_source_var` (that is for whole-variable writeback).
         let element_source = saved_element_source;
+        self.note_element_topic(&topic, element_source.as_ref());
         // A sigilless lexical is parsed as a bareword, so the compiler cannot
         // know whether its runtime binding is a writable container or a value.
         // Only a successfully captured source cell makes its topic writable.
@@ -291,7 +292,7 @@ impl Interpreter {
                     this.topic_state.topic_source_save_stack.pop().unwrap();
                 this.env_mut()
                     .insert_sym(crate::symbol::wk::topic(), saved_topic);
-                this.topic_state.topic_source_var = saved_source;
+                this.topic_state.restore_topic_source(saved_source);
             }
             this.topic_state
                 .given_pointy_topic_values
@@ -370,7 +371,8 @@ impl Interpreter {
                     this.update_local_if_exists(code, p, &Value::NIL);
                 }
             }
-            this.topic_state.topic_source_var = saved_topic_source.clone();
+            this.topic_state
+                .restore_topic_source(saved_topic_source.clone());
             this.topic_state.topic_container_source = saved_container_source.clone();
             // `element_source` is a one-shot signal set by `TagElementSource`
             // immediately before this `Given`, so consuming it must clear it (not
@@ -496,11 +498,12 @@ impl Interpreter {
         // dropping the signal is sufficient; it only scopes topic-source tags to
         // the body and is restored afterwards.
         let saved_container_ref = self.take_container_ref_for(code);
-        let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_source = self.topic_state.take_topic_source();
         let saved_topic_rebound =
             std::mem::replace(&mut self.topic_state.given_topic_rebound, false);
         self.topic_state.given_topic_depth += 1;
         let saved_source_for_restore = saved_topic_source.clone();
+        self.note_element_topic(&topic, element_source.as_ref());
         let saved_container_source = self.topic_state.topic_container_source.take();
         if let Some((src, _)) = &saved_container_ref
             && element_source.is_none()
@@ -593,7 +596,7 @@ impl Interpreter {
                 if let Some(slot) = topic_local_slot {
                     self.locals[slot] = saved_local_topic.unwrap_or(Value::NIL);
                 }
-                self.topic_state.topic_source_var = saved_topic_source;
+                self.topic_state.restore_topic_source(saved_topic_source);
                 self.topic_state.topic_container_source = saved_container_source;
                 self.topic_state.element_source = None;
                 self.topic_state.given_topic_rebound = saved_topic_rebound;
@@ -623,7 +626,7 @@ impl Interpreter {
         if let Some(slot) = topic_local_slot {
             self.locals[slot] = saved_local_topic.unwrap_or(Value::NIL);
         }
-        self.topic_state.topic_source_var = saved_topic_source;
+        self.topic_state.restore_topic_source(saved_topic_source);
         self.topic_state.topic_container_source = saved_container_source;
         self.topic_state.element_source = None;
         self.topic_state.given_topic_rebound = saved_topic_rebound;

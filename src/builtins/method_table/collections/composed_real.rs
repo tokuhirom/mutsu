@@ -352,9 +352,9 @@ fn undefined_numeric(
     target: &Value,
     class: &str,
 ) -> Result<Value, RuntimeError> {
-    let fresh = interp.call_method_with_values(target.clone(), "new", Vec::new())?;
     let message = interp.numeric_uninit_message(class);
-    interp.raise_resumable_warning(&message, fresh)
+    interp.raise_resumable_warning(&message, Value::NIL)?;
+    interp.call_method_with_values(target.clone(), "new", Vec::new())
 }
 
 /// `Numeric`'s answers written with an operator: `succ` is `self + 1`,

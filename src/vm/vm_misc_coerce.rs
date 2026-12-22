@@ -73,7 +73,7 @@ impl Interpreter {
                 }
             }
             let zero = Interpreter::type_object_numeric_zero(&cn);
-            let resumed = self.warn_type_object_numeric_context_resume(&cn, zero)?;
+            let resumed = self.numify_type_object(&cn, "Numeric", zero)?;
             self.stack.push(resumed);
             return Ok(());
         }

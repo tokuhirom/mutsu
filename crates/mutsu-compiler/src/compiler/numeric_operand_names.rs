@@ -4,6 +4,7 @@
 //! already decontainerized by the time the op sees it, so the name has to come
 //! from the source; see `CompiledCode::numeric_operand_names`.
 use super::*;
+use mutsu_core::operand_path::{self, OperandKey};
 
 impl Compiler {
     /// The rakudo spelling (`$x`, `$*x`, `$!x`) of a plain scalar variable
@@ -29,11 +30,13 @@ impl Compiler {
             return None;
         }
         if name == "_"
-            && self.local_map.get("_").is_some_and(|&slot| {
-                self.code.local_sym(slot as usize) == Some(crate::symbol::wk::loop_topic())
-            })
+            && let Some(&slot) = self.local_map.get("_")
+            && let Some(held) = self.code.local_sym(slot as usize)
+            && (held == crate::symbol::wk::loop_topic() || held == crate::symbol::wk::for_topic())
         {
-            return Some(Symbol::intern("\\_"));
+            return self
+                .loop_element_name(slot)
+                .or_else(|| Some(Symbol::intern(&operand_path::encode_topic(slot))));
         }
         if name == "_"
             && let Some(&slot) = self.local_map.get("_")
@@ -44,8 +47,8 @@ impl Compiler {
         // A block's own `$_` is its readonly parameter, unless the block
         // assigned it: only what the topic aliases names it.
         if name == "_"
-            && self.in_closure_body
-            && !self.local_map.contains_key("_")
+            && (self.inline_callback_topic
+                || (self.in_closure_body && !self.local_map.contains_key("_")))
             && !self.code.ops.iter().any(|op| {
                 matches!(op, OpCode::SetGlobal(idx)
                     if self.code.constants[*idx as usize].as_str() == Some("_"))
@@ -54,6 +57,23 @@ impl Compiler {
             return Some(Symbol::intern("\\_"));
         }
         Some(Symbol::intern(&format!("${name}")))
+    }
+
+    /// The element an enclosing `for @a[0]` binds to the topic in `topic_slot`.
+    // Cost: O(1) in a chunk without such a loop; O(d) otherwise, d = ops
+    // emitted since the loop was entered.
+    fn loop_element_name(&self, topic_slot: u32) -> Option<Symbol> {
+        if self.loop_element_names.is_empty() {
+            return None;
+        }
+        let enter = self.code.ops.iter().rposition(
+            |op| matches!(op, OpCode::ForLoop(spec) if spec.topic_local == Some(topic_slot)),
+        )?;
+        let OpCode::TagContainerRef(name_idx, _) = self.code.ops.get(enter.checked_sub(1)?)? else {
+            return None;
+        };
+        let source = self.code.constants.get(*name_idx as usize)?.as_str()?;
+        self.loop_element_names.get(source).copied()
     }
 
     /// The variable the slot-held topic of an enclosing `given` aliases
@@ -78,7 +98,7 @@ impl Compiler {
 
     /// The rakudo spelling of an interpolated part for the "Use of
     /// uninitialized value ... in string context" warning: `$x` for a scalar
-    /// variable, `%h{'k'}` / `@a[3]` for an element with a literal subscript.
+    /// variable, an encoded path for an element (`%h{'k'}`, `@a[$i]`).
     pub(super) fn interpolation_part_name(&self, part: &Expr) -> Option<Symbol> {
         match part {
             Expr::Var(_) => self.numeric_operand_name(part),
@@ -103,34 +123,7 @@ impl Compiler {
             Expr::CodeVar(name) if !name.contains("::") => {
                 Some(Symbol::intern(&format!("&{name}")))
             }
-            Expr::Index {
-                target,
-                index,
-                is_positional,
-                ..
-            } => {
-                let Expr::Literal(key) = index.as_ref() else {
-                    return None;
-                };
-                // `%.h` reads the attribute's own container, `%!h`.
-                let spelled = |name: &str| match name.strip_prefix('.') {
-                    Some(attribute) => format!("!{attribute}"),
-                    None => name.to_string(),
-                };
-                match (target.as_ref(), *is_positional) {
-                    (Expr::HashVar(name), false) => {
-                        let crate::ast::LitView::Str(key) = key.view() else {
-                            return None;
-                        };
-                        Some(Symbol::intern(&format!("%{}{{'{key}'}}", spelled(name))))
-                    }
-                    (Expr::ArrayVar(name), true) => {
-                        let i = key.as_int()?;
-                        Some(Symbol::intern(&format!("@{}[{i}]", spelled(name))))
-                    }
-                    _ => None,
-                }
-            }
+            Expr::Index { .. } => self.element_operand_path(part),
             _ => None,
         }
     }
@@ -149,6 +142,36 @@ impl Compiler {
         {
             let name = self.interpolation_part_name(receiver.peel_parens());
             self.code.note_interp_part_names(vec![name]);
+        }
+    }
+
+    /// [`Self::note_coercion_receiver`] for `@a>>.Str`: its receivers are the
+    /// elements of the array or hash variable `target`.
+    pub(super) fn note_hyper_coercion_receiver(
+        &mut self,
+        method: &str,
+        args: &[Expr],
+        target: &Expr,
+    ) {
+        let root = match target.peel_parens() {
+            Expr::ArrayVar(name) => Self::spelled_container('@', name),
+            Expr::HashVar(name) => Self::spelled_container('%', name),
+            _ => return,
+        };
+        if args.is_empty() && matches!(method, "Str" | "Stringy" | "Numeric" | "Int") {
+            let element = operand_path::encode(&root, &[(true, OperandKey::FromEnd)]);
+            self.code
+                .note_interp_part_names(vec![Some(Symbol::intern(&element))]);
+        }
+    }
+
+    /// The variable `name` of `sigil`; `%.h` reads the attribute's own
+    /// container, `%!h`.
+    // Cost: O(n), n = `name` length.
+    fn spelled_container(sigil: char, name: &str) -> String {
+        match name.strip_prefix('.') {
+            Some(attribute) => format!("{sigil}!{attribute}"),
+            None => format!("{sigil}{name}"),
         }
     }
 
@@ -183,5 +206,88 @@ impl Compiler {
             self.interpolation_part_name(right),
         ];
         self.code.note_numeric_operand_names(names);
+    }
+
+    /// The encoded path (`mutsu_core::operand_path`) of an element operand
+    /// whose variable and keys the source spells; `None` when a part of it is
+    /// computed.
+    // Cost: O(d), d = subscripts.
+    fn element_operand_path(&self, element: &Expr) -> Option<Symbol> {
+        let mut steps = Vec::new();
+        let mut at = element.peel_parens();
+        let root = loop {
+            match at {
+                Expr::Index {
+                    target,
+                    index,
+                    is_positional,
+                    ..
+                } => {
+                    steps.push((*is_positional, Self::element_operand_key(index)?));
+                    at = target.peel_parens();
+                }
+                Expr::ArrayVar(name) => break Self::spelled_container('@', name),
+                Expr::HashVar(name) => break Self::spelled_container('%', name),
+                Expr::Var(name) if !name.is_empty() && !name.contains("__") => {
+                    break name.clone();
+                }
+                _ => return None,
+            }
+        };
+        steps.reverse();
+        let steps: Vec<_> = steps
+            .iter()
+            .map(|(positional, key)| (*positional, key.borrowed()))
+            .collect();
+        Some(Symbol::intern(&operand_path::encode(&root, &steps)))
+    }
+
+    /// The key a subscript spells: a literal, a variable (plus or minus an
+    /// `Int`), or a place counted from the end.
+    // Cost: O(|key|).
+    fn element_operand_key(index: &Expr) -> Option<OwnedKey> {
+        match index.peel_parens() {
+            Expr::Literal(key) => {
+                let text = match key.view() {
+                    crate::ast::LitView::Str(text) => text.to_string(),
+                    _ => key.as_int()?.to_string(),
+                };
+                operand_path::encodes(&text).then_some(OwnedKey::Literal(text))
+            }
+            Expr::Var(name) => Some(OwnedKey::Variable(name.clone(), 0)),
+            Expr::Binary {
+                left, op, right, ..
+            } => {
+                let (Expr::Var(name), Expr::Literal(by)) = (left.as_ref(), right.as_ref()) else {
+                    return None;
+                };
+                let by = by.as_int()?;
+                match op {
+                    TokenKind::Plus => Some(OwnedKey::Variable(name.clone(), by)),
+                    TokenKind::Minus => Some(OwnedKey::Variable(name.clone(), by.checked_neg()?)),
+                    _ => None,
+                }
+            }
+            Expr::WhateverCurry(..) => Some(OwnedKey::FromEnd),
+            _ => None,
+        }
+    }
+}
+
+/// An [`OperandKey`] that owns its text.
+enum OwnedKey {
+    Literal(String),
+    Variable(String, i64),
+    FromEnd,
+}
+
+impl OwnedKey {
+    // Cost: O(1).
+    fn borrowed(&self) -> OperandKey<'_> {
+        match self {
+            OwnedKey::Literal(text) => OperandKey::Literal(text),
+            OwnedKey::Variable(name, offset) => OperandKey::Variable(name, *offset),
+            OwnedKey::FromEnd => OperandKey::FromEnd,
+        }
     }
 }

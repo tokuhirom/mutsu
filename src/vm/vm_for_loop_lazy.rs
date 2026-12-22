@@ -60,7 +60,7 @@ impl Interpreter {
         let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
         let chunk_mode = LoopItemSink::of(spec);
         let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
-        let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_source = self.topic_state.take_topic_source();
         let saved_topic_readonly = self.lexicals.readonly_kind_sym(topic_sym);
 
         // A multi-param loop binds through `$_`; the body's bind statements
@@ -363,7 +363,7 @@ impl Interpreter {
                                 self.lexicals.unmark_readonly_sym(sym);
                             }
                             self.lexicals.restore_topic_readonly(saved_topic_readonly);
-                            self.topic_state.topic_source_var = saved_topic_source;
+                            self.topic_state.restore_topic_source(saved_topic_source);
                             self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                             if let Some(entry) = saved_param {
                                 self.restore_saved_for_param(entry);
@@ -397,7 +397,7 @@ impl Interpreter {
             self.lexicals.unmark_readonly_sym(sym);
         }
         self.lexicals.restore_topic_readonly(saved_topic_readonly);
-        self.topic_state.topic_source_var = saved_topic_source;
+        self.topic_state.restore_topic_source(saved_topic_source);
         self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
         if let Some(entry) = saved_param {
             self.topic_state.for_param_restore_stack.push(entry);
@@ -445,7 +445,7 @@ impl Interpreter {
         let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
         let chunk_mode = LoopItemSink::of(spec);
         let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
-        let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_source = self.topic_state.take_topic_source();
         let mut collected = if spec.collect { Some(Vec::new()) } else { None };
         // ADR-0052 Slice 1: unconditional base, truncated after every iteration.
         let stack_base = self.stack.len();
@@ -617,7 +617,7 @@ impl Interpreter {
         {
             self.lexicals.unmark_readonly(name);
         }
-        self.topic_state.topic_source_var = saved_topic_source;
+        self.topic_state.restore_topic_source(saved_topic_source);
         self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
         if let Some(coll) = collected {
             self.stack.push(Value::array(coll));

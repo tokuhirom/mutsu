@@ -78,6 +78,8 @@ impl crate::Interpreter {
                 .is_some_and(|items| items.iter().any(Self::element_needs_interpreter)),
             // `Pair.Str` is `$!key.Str ~ "\t" ~ $!value.Str` (#21221).
             ValueView::Pair(..) | ValueView::ValuePair(..) => Self::pair_chain_needs_interpreter(value),
+            // `Hash.Str` is its pairs' `.Str`, a line each (#23062).
+            ValueView::Hash(map) => map.values().any(Self::element_needs_interpreter),
             _ => false,
         }
     }
@@ -138,10 +140,14 @@ impl crate::Interpreter {
         let item = item.descalarize();
         matches!(
             item.view(),
-            ValueView::Instance { .. } | ValueView::Mixin(..) | ValueView::Proxy { .. }
+            ValueView::Instance { .. }
+                | ValueView::Mixin(..)
+                | ValueView::Proxy { .. }
+                // A type object answers its class's own `Str`, or warns and
+                // is empty; `Nil` warns too (#23062).
+                | ValueView::Package(_)
+                | ValueView::Nil
         ) || Self::is_unrun_nested_seq(item)
-            || (matches!(item.view(), ValueView::Package(_))
-            && crate::runtime::find_method_intercept::any_user_find_method())
             || Self::list_str_needs_interpreter(item)
             // A `Pair`/`Hash` element holding a `Proxy` renders its FETCHed
             // value (#15772).
@@ -177,7 +183,18 @@ impl crate::Interpreter {
         self.reify_nested_map_grep_for_read(value)?;
         match value.view() {
             ValueView::Array(items, kind) => {
-                let resolved = self.resolve_elements(items.iter())?;
+                // rakudo warns once for the holes of a sparse array.
+                let mut hole_seen = false;
+                let mut resolved = Vec::with_capacity(items.len());
+                for (index, item) in items.iter().enumerate() {
+                    let hole = items.hole_at(index);
+                    if hole && hole_seen {
+                        resolved.push(Value::str(String::new()));
+                        continue;
+                    }
+                    hole_seen |= hole;
+                    resolved.append(&mut self.resolve_elements(std::iter::once(item))?);
+                }
                 Ok(Value::array_with_kind(
                     crate::gc::Gc::new(crate::value::ArrayData::new(resolved)),
                     kind,
@@ -192,6 +209,18 @@ impl crate::Interpreter {
                 Ok(Value::seq(self.resolve_elements(items.iter())?))
             }
             ValueView::Pair(..) | ValueView::ValuePair(..) => self.resolve_pair_chain_str(value),
+            ValueView::Hash(map) => {
+                let mut data = crate::value::HashData::clone(&map);
+                for item in data.map.values_mut() {
+                    // A `Nil` entry reads as the hash's default, `Any`.
+                    if item.is_nil() {
+                        *item = Value::package(crate::sym!("Any"));
+                    }
+                    let mut text = self.resolve_elements(std::iter::once(&*item))?;
+                    *item = text.remove(0);
+                }
+                Ok(Value::hash(data))
+            }
             _ => Ok(value.clone()),
         }
     }
@@ -268,6 +297,8 @@ impl crate::Interpreter {
             ) {
                 let s = self.call_method_with_values_unviewed(inner.clone(), "Str", vec![])?;
                 out.push(Value::str(crate::runtime::unbox_str_answer(&s)?));
+            } else if let Some(text) = self.undefined_element_str(inner)? {
+                out.push(text);
             } else if Self::list_str_needs_interpreter(&item) {
                 out.push(self.resolve_list_element_stringifiers(&item)?);
             } else if item.is_pair_or_hash_value() && Self::holds_nested_proxy(&item) {
@@ -277,5 +308,34 @@ impl crate::Interpreter {
             }
         }
         Ok(out)
+    }
+
+    /// The string an undefined element (or separator) of a stringified list
+    /// contributes: the `Str` its class declares, else a warning and what the
+    /// `CONTROL` handler resumes with. `None` for a defined value. The element
+    /// is reached through the list, so no variable is named.
+    // Cost: one `Str` dispatch or warning for an undefined value, else O(1).
+    pub(crate) fn undefined_element_str(
+        &mut self,
+        element: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        match element.view() {
+            ValueView::Nil => self
+                .raise_resumable_warning(
+                    "Use of Nil in string context",
+                    Value::str(String::new()),
+                )
+                .map(Some),
+            ValueView::Package(name) => {
+                let type_name = name.resolve();
+                if self.has_user_method(&type_name, "Str") {
+                    let text = self.call_method_with_values(element.clone(), "Str", vec![])?;
+                    return Ok(Some(Value::str(crate::runtime::unbox_str_answer(&text)?)));
+                }
+                self.warn_type_object_string_context_named(&type_name, None, false)
+                    .map(Some)
+            }
+            _ => Ok(None),
+        }
     }
 }
