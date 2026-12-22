@@ -59,11 +59,17 @@ pub(super) fn patch_jumps(
     ops: &mut [SOp],
     jumps: &[(usize, usize)],
     start_of: &[Option<u16>],
+    loops: &[super::vm_spec_body_loop::SpecLoop],
 ) -> Option<()> {
     for &(at, t) in jumps {
         let to = start_of[t]?;
         ops[at] = match ops[at] {
-            SOp::ForStart { l, .. } => SOp::ForStart { l, end: to },
+            SOp::ForStart { l, takes, .. } => SOp::ForStart {
+                l,
+                // The op at the loop's end starts with its `ForNext`.
+                end: to + u16::from(!loops.get(usize::from(l))?.restore),
+                takes,
+            },
             SOp::JumpIfFalse(_) => SOp::JumpIfFalse(to),
             SOp::JumpIfTrue(_) => SOp::JumpIfTrue(to),
             _ => SOp::Jump(to),
