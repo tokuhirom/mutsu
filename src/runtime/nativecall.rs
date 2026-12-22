@@ -458,9 +458,6 @@ pub fn call_native_with_out_args(
     // Arg indices whose `is rw Pointer` out-slot must be written back into the
     // caller's Pointer object after the call.
     let mut writebacks: Vec<usize> = Vec::new();
-    // Arg indices holding a numeric `CArray` whose C buffer must be copied back
-    // into the caller's Raku array after the call (an out-array fill).
-    let mut carray_writebacks: Vec<usize> = Vec::new();
 
     // Arg indices holding an `is rw` numeric out-slot whose value must be
     // decoded and written back into the caller's variable after the call.
@@ -546,11 +543,6 @@ pub fn call_native_with_out_args(
                     i + 1
                 )),
             })?;
-            // A numeric CArray is backed by C memory in Raku, so any write the
-            // callee performs must be reflected back into the caller's array.
-            if matches!(owner, ArgOwner::CArrayNum { .. }) {
-                carray_writebacks.push(i);
-            }
             (ty, owner)
         };
         arg_types.push(ty);
@@ -671,25 +663,6 @@ pub fn call_native_with_out_args(
     // only if C wrote through it.
     for owner in &owners {
         settle_grown_slot(owner);
-    }
-
-    // Copy each numeric CArray's (possibly callee-modified) C buffer back into
-    // the caller's Raku array, element by element, through the shared backing
-    // node so the mutation is visible at the call site.
-    for idx in carray_writebacks {
-        if let ArgOwner::CArrayNum { buf, elem, .. } = &owners[idx]
-            && let Some(arr) = resolve_array_value(&args[idx])
-        {
-            let sz = carray_elem_size(*elem);
-            arr.with_array_inplace(|data, _kind| {
-                data.rewrite_items_raw(|i, cell| {
-                    let off = i * sz;
-                    if off + sz <= buf.len() {
-                        *cell = decode_carray_elem(*elem, &buf[off..off + sz]);
-                    }
-                });
-            });
-        }
     }
 
     // A `Buf`/`Blob` out-buffer needs no writeback: C wrote into the object's
@@ -944,14 +917,6 @@ enum ArgOwner {
         slot: Box<usize>,
         slot_ptr: *mut std::ffi::c_void,
     },
-    /// A numeric `CArray[T]`: `buf` is the contiguous element buffer (heap, so
-    /// its address is stable across the move into `owners`); `data_ptr` is the
-    /// `T*` handed to libffi. `elem` is the element C type (for writeback).
-    CArrayNum {
-        buf: Vec<u8>,
-        data_ptr: *const std::ffi::c_void,
-        elem: CType,
-    },
     /// A `Blob` / `Buf` byte buffer (`void*`): `data_ptr` points straight at the
     /// Raku object's own element storage, so a callee that writes into it — an
     /// out-buffer such as `SSL_read` — is writing into the `Buf` itself and
@@ -971,16 +936,6 @@ enum ArgOwner {
         /// call (an out-parameter, #15985): after the call the slot stays only
         /// if C wrote an address through it.
         grown_slot: bool,
-    },
-    /// A `CArray[Str]` (`char**`): `strings` keeps the NUL-terminated buffers
-    /// alive, `ptrs` is the NULL-terminated `char*` array, `data_ptr` is the
-    /// `char**` handed to libffi (the address of the first `char*`).
-    CArrayStr {
-        #[allow(dead_code)]
-        strings: Vec<std::ffi::CString>,
-        #[allow(dead_code)]
-        ptrs: Vec<*const std::ffi::c_char>,
-        data_ptr: *const std::ffi::c_void,
     },
 }
 
@@ -1010,9 +965,7 @@ impl ArgOwner {
             ArgOwner::Ptr(p) => arg(p),
             ArgOwner::CStr(_, p) => arg(p),
             ArgOwner::OutPtr { slot_ptr, .. } => arg(slot_ptr),
-            ArgOwner::CArrayNum { data_ptr, .. } => arg(data_ptr),
             ArgOwner::BufBytes { data_ptr, .. } => arg(data_ptr),
-            ArgOwner::CArrayStr { data_ptr, .. } => arg(data_ptr),
         }
     }
 }
@@ -1087,28 +1040,6 @@ fn carray_elem_size(elem: CType) -> usize {
         | CType::Buf
         | CType::Void
         | CType::Callback => std::mem::size_of::<usize>(),
-    }
-}
-
-/// Encode one Raku value into `dst` (exactly `carray_elem_size(elem)` bytes) as
-/// a native-endian C scalar of the given element type.
-#[cfg(feature = "libffi")]
-fn encode_carray_elem(elem: CType, v: &Value, dst: &mut [u8]) {
-    let int = crate::runtime::to_int(v);
-    let num = crate::runtime::utils::to_float_value(v).unwrap_or(0.0);
-    match elem {
-        CType::I8 | CType::U8 => dst.copy_from_slice(&(int as u8).to_ne_bytes()),
-        CType::I16 | CType::U16 => dst.copy_from_slice(&(int as u16).to_ne_bytes()),
-        CType::I32 | CType::U32 => dst.copy_from_slice(&(int as u32).to_ne_bytes()),
-        CType::I64 | CType::U64 => dst.copy_from_slice(&(int as u64).to_ne_bytes()),
-        CType::F32 => dst.copy_from_slice(&(num as f32).to_ne_bytes()),
-        CType::F64 => dst.copy_from_slice(&num.to_ne_bytes()),
-        CType::Pointer
-        | CType::Str
-        | CType::CArray
-        | CType::Buf
-        | CType::Void
-        | CType::Callback => dst.copy_from_slice(&(int as usize).to_ne_bytes()),
     }
 }
 
@@ -1446,81 +1377,13 @@ fn marshal_carray_arg(
     if let Some(addr) = crate::runtime::unmanaged_carray_address(&resolve_arg(raw)) {
         return Ok((Type::pointer(), ArgOwner::Ptr(addr as *const std::ffi::c_void)));
     }
-    // Anything else that is defined is not an array C can be handed: refuse it
-    // (#11529). Building an empty per-call buffer for it instead passed C a
-    // dangling non-NULL pointer, and a callee that read through it crashed.
-    // Checked before the element type, which such an argument cannot supply.
-    let Some(arr) = resolve_array_value(raw) else {
-        return Err(not_representable("CArray", raw));
-    };
-    // An unparameterized `CArray` parameter carries no element type in the
-    // signature, so take it from the argument itself (`CArray[int32].new` tags
-    // the array with its element type).
-    let list = arr
-        .with_array_inplace(|data, _| data.items().to_vec())
-        .unwrap_or_default();
-    let elem = match ps.elem.or_else(|| carray_value_elem_type(raw)) {
-        Some(elem) => elem,
-        // An untyped `CArray.new` has neither elements nor an element type:
-        // its storage is empty, which C sees as NULL (as MoarVM's does).
-        None if list.is_empty() => return Ok((Type::pointer(), ArgOwner::Ptr(std::ptr::null()))),
-        None => return Err("CArray parameter is missing its element type".to_string().into()),
-    };
-
-    if elem == CType::Str {
-        let mut strings = Vec::with_capacity(list.len());
-        let mut ptrs: Vec<*const std::ffi::c_char> = Vec::with_capacity(list.len() + 1);
-        for item in &list {
-            // An undefined element (a `Str` type object / Nil) is a NULL
-            // `char*`, same as an undefined `Str` argument. Libpq's
-            // `PQconnectdbParams` key/value arrays are terminated exactly this
-            // way (`$keys[$i] = Str`); stringifying instead sent "(Str)" as a
-            // connection option.
-            let resolved = resolve_arg(item);
-            if !crate::runtime::types::value_is_defined(&resolved) {
-                ptrs.push(std::ptr::null());
-                continue;
-            }
-            let s = resolved.to_string_value();
-            let cstr = std::ffi::CString::new(s)
-                .map_err(|_| "CArray[Str] element contains an embedded NUL byte".to_string())?;
-            ptrs.push(cstr.as_ptr());
-            strings.push(cstr);
-        }
-        // C `char**` arrays are conventionally NULL-terminated.
-        ptrs.push(std::ptr::null());
-        let data_ptr = ptrs.as_ptr() as *const std::ffi::c_void;
-        return Ok((
-            Type::pointer(),
-            ArgOwner::CArrayStr {
-                strings,
-                ptrs,
-                data_ptr,
-            },
-        ));
-    }
-
-    let sz = carray_elem_size(elem);
-    let slots = list.len();
-    let mut buf = vec![0u8; slots * sz];
-    for (i, item) in list.iter().enumerate() {
-        encode_carray_elem(elem, item, &mut buf[i * sz..(i + 1) * sz]);
-    }
-    // An empty array is a NULL pointer, as MoarVM's empty storage is: an empty
-    // `Vec`'s pointer is dangling, not a valid address.
-    let data_ptr = if buf.is_empty() {
-        std::ptr::null()
-    } else {
-        buf.as_ptr() as *const std::ffi::c_void
-    };
-    Ok((
-        Type::pointer(),
-        ArgOwner::CArrayNum {
-            buf,
-            data_ptr,
-            elem,
-        },
-    ))
+    // Anything else that is defined is not a CArray: refuse it, as rakudo
+    // does (`Native call expected argument 1 with CArray representation, but
+    // got a P6opaque (Array)`). Building an empty per-call buffer for a
+    // non-array passed C a dangling non-NULL pointer (#11529), and a per-call
+    // `char**` built from a plain Array was freed when the call returned
+    // while C could keep it (#9938).
+    Err(not_representable("CArray", raw))
 }
 
 #[cfg(feature = "libffi")]
@@ -1633,23 +1496,17 @@ mod tests {
         }
     }
 
-    /// An undefined element of a `CArray[Str]` (`$a[$i] = Str`) is a NULL
-    /// `char*` — libpq's `PQconnectdbParams` key array is terminated this way.
+    /// A plain Raku Array is not a CArray: it is refused, as rakudo does,
+    /// rather than copied into a per-call `char**` that is freed when the
+    /// call returns while C may keep it (#9938).
     #[test]
-    fn undefined_carray_str_element_is_null() {
-        let arr = Value::array(vec![
-            Value::str("host".to_string()),
-            Value::package(crate::sym!("Str")),
-        ]);
-        let (_, owner) = marshal_carray_arg(&carray_spec(CType::Str), &arr).unwrap();
-        match owner {
-            ArgOwner::CArrayStr { ptrs, .. } => {
-                assert_eq!(ptrs.len(), 3, "two elements + terminator");
-                assert!(!ptrs[0].is_null(), "defined element is a real char*");
-                assert!(ptrs[1].is_null(), "type-object element is NULL");
-                assert!(ptrs[2].is_null(), "the array stays NULL-terminated");
+    fn plain_array_for_carray_param_is_refused() {
+        let arr = Value::array(vec![Value::str("host".to_string())]);
+        for elem in [CType::Str, CType::I32, CType::Pointer] {
+            match marshal_carray_arg(&carray_spec(elem), &arr) {
+                Err(MarshalError::Repr("CArray", got)) => assert_eq!(got, "Array"),
+                _ => panic!("expected a CArray representation refusal"),
             }
-            _ => panic!("expected ArgOwner::CArrayStr"),
         }
     }
 }
