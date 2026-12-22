@@ -36,14 +36,36 @@ pub(super) fn skip_body<'a>(body: &'a str, target: &str, margin: &str) -> PResul
     // that block's indentation.
     let mut open: Vec<&str> = vec![margin];
     let mut content_lines: Vec<&str> = Vec::new();
+    // A verbatim block nested in this one (`=begin code` in a `=begin pod`)
+    // and its indentation: up to its own `=end`, a directive is its text
+    // (`=end pod` in it does not close the pod, #22962).
+    let mut inner_verbatim: Option<(&str, &str)> = None;
     while !remaining.is_empty() {
         let line_end = remaining.find('\n').unwrap_or(remaining.len());
         let line = &remaining[..line_end];
         let next = remaining.get(line_end + 1..).unwrap_or_default();
-        if let Some((directive, directive_target)) = parse_pod_directive_line(line)
+        let directive = parse_pod_directive_line(line);
+        let indent = &line[..line.len() - line.trim_start().len()];
+        if let Some((inner, inner_indent)) = inner_verbatim {
+            if directive.is_some_and(|(d, t)| d == "end" && t == inner) && indent == inner_indent {
+                inner_verbatim = None;
+            }
+            if is_table && open.len() == 1 {
+                content_lines.push(line);
+            }
+            remaining = next;
+            continue;
+        }
+        if !verbatim
+            && let Some(("begin", inner)) = directive
+            && inner != target
+            && let Some(inner) = VERBATIM.iter().copied().find(|v| *v == inner)
+        {
+            inner_verbatim = Some((inner, indent));
+        }
+        if let Some((directive, directive_target)) = directive
             && directive_target == target
         {
-            let indent = &line[..line.len() - line.trim_start().len()];
             let innermost = open.last().copied().unwrap_or(margin);
             match directive {
                 "end" if indent == innermost => {
