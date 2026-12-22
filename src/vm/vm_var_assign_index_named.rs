@@ -4075,7 +4075,7 @@ impl Interpreter {
                     jv.as_ref().clone()
                 }
                 (ValueView::Junction { .. }, _) => vec![val.clone(); outer_keys.len()],
-                _ => self.assignment_rhs_values(&val)?,
+                _ => self.assignment_rhs_values_bounded(&val, outer_keys.len().max(1))?,
             };
             for (i, ok) in outer_keys.into_iter().enumerate() {
                 let v = vals.get(i).cloned().unwrap_or(Value::NIL);

@@ -278,8 +278,7 @@ impl Interpreter {
         let count = chain
             .iter()
             .filter(|t| {
-                crate::builtins::builtin_type_methods::builtin_type_method_names(t.as_str())
-                    .contains(&method)
+                crate::builtins::builtin_type_methods::builtin_level_declares(t.as_str(), method)
             })
             .count();
         count.max(1)
