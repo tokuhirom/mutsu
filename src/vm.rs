@@ -785,6 +785,8 @@ mod vm_spec_call_resolve;
 mod vm_spec_exec;
 #[cfg(feature = "jit")]
 mod vm_spec_native;
+#[cfg(feature = "jit")]
+mod vm_spec_native_ops;
 mod vm_spec_exec_action;
 mod vm_spec_exec_agg;
 mod vm_spec_exec_attr_hash;

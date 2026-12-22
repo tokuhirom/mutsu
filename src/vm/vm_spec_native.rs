@@ -11,18 +11,20 @@
 //! error, a drain, or an op that cannot run here) ends the native run and
 //! hands the step back to `run_spec_body`, which handles it as before.
 //!
-//! `MUTSU_SPEC_NATIVE=off` keeps every body on the Rust executor, and so
-//! does the stress mode (`MUTSU_SPEC_STRESS=1`), whose per-op stop check
+//! `MUTSU_SPEC_NATIVE=off` keeps every body on the Rust executor
+//! (`MUTSU_SPEC_NATIVE=<n>` lowers a body after `n` runs), and so does the
+//! stress mode (`MUTSU_SPEC_STRESS=1`), whose per-op stop check
 //! lives in the Rust loop.
 
 use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
 use super::vm_spec_body_loop::LoopRun;
+use super::vm_spec_native_ops::Emit;
 use super::vm_spec_exec::{SpecRun, SpecStack, Step};
 use super::vm_spec_run::SpecStores;
 use super::*;
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{
-    AbiParam, Block, InstBuilder, JumpTableData, MemFlagsData, Value as ClValue, types,
+    AbiParam, Block, InstBuilder, JumpTableData, MemFlagsData, types,
 };
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{Linkage, Module};
@@ -31,7 +33,8 @@ use std::sync::atomic::Ordering::Relaxed;
 /// Runs of a body before it is lowered.
 const NATIVE_AFTER_RUNS: u32 = 32;
 
-/// Statuses of [`spec_native_step`] and of the native function.
+/// Statuses of [`spec_native_step`] and of the native function. On
+/// `ST_NEXT` and `ST_JUMP` the pc to go on from is in `NativeCtx::jump`.
 const ST_NEXT: u32 = 0;
 const ST_JUMP: u32 = 1;
 const ST_EXIT: u32 = 2;
@@ -62,6 +65,9 @@ struct StepEnv<'a, 'r> {
     lr: &'a mut LoopRun,
     /// The op and step that ended the run.
     exit: Option<(usize, Option<Step>)>,
+    /// A panic an op raised, resumed on the Rust side of the native frame
+    /// (a panic must not unwind through it: `vm_jit_helpers`' boundary).
+    panic: Option<Box<dyn std::any::Any + Send>>,
 }
 
 /// How a native run ended.
@@ -72,13 +78,20 @@ pub(super) enum NativeExit {
     Step(usize, Option<Step>),
 }
 
-/// Whether bodies may be lowered at all.
+/// Runs of a body before it is lowered: `NATIVE_AFTER_RUNS`, or the count
+/// `MUTSU_SPEC_NATIVE=<n>` names; `None` when bodies are never lowered
+/// (`MUTSU_SPEC_NATIVE=off`, or the stress mode).
 // Cost: O(1) after the first call.
-fn native_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        !std::env::var("MUTSU_SPEC_NATIVE").is_ok_and(|v| v.eq_ignore_ascii_case("off"))
-    }) && !super::vm_spec_tier::spec_stress()
+fn native_after_runs() -> Option<u32> {
+    static AFTER: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    if super::vm_spec_tier::spec_stress() {
+        return None;
+    }
+    *AFTER.get_or_init(|| match std::env::var("MUTSU_SPEC_NATIVE") {
+        Ok(v) if v.eq_ignore_ascii_case("off") => None,
+        Ok(v) => Some(v.parse().unwrap_or(NATIVE_AFTER_RUNS)),
+        Err(_) => Some(NATIVE_AFTER_RUNS),
+    })
 }
 
 impl SpecBody {
@@ -90,7 +103,8 @@ impl SpecBody {
         if let Some(entry) = self.native.get() {
             return *entry;
         }
-        if !native_enabled() || self.native_runs.fetch_add(1, Relaxed) + 1 < NATIVE_AFTER_RUNS {
+        let after = native_after_runs()?;
+        if self.native_runs.fetch_add(1, Relaxed).saturating_add(1) < after {
             return None;
         }
         *self.native.get_or_init(|| lower(self, body))
@@ -117,6 +131,7 @@ pub(super) fn run_native(
         effected,
         lr,
         exit: None,
+        panic: None,
     };
     let mut ctx = NativeCtx {
         stack: stack as *mut SpecStack,
@@ -132,6 +147,9 @@ pub(super) fn run_native(
     // the shim reaches the rest through `env` (see `spec_native_step`).
     let f: extern "C" fn(*mut NativeCtx, u32) -> u32 = unsafe { std::mem::transmute(entry) };
     let status = f(&mut ctx, u32::try_from(pc).unwrap_or(u32::MAX));
+    if let Some(payload) = env.panic.take() {
+        std::panic::resume_unwind(payload);
+    }
     match (status, env.exit.take()) {
         (ST_EXIT, Some((at, step))) => NativeExit::Step(at, step),
         _ => NativeExit::OffEnd,
@@ -139,8 +157,8 @@ pub(super) fn run_native(
 }
 
 /// One op the native body does not emit: the executor's arm for op `pc`.
-/// `ST_NEXT`, `ST_JUMP` (target in `ctx.jump`) or `ST_EXIT` (the step in
-/// the env).
+/// `ST_NEXT` or `ST_JUMP` (the pc to go on from in `ctx.jump`), or
+/// `ST_EXIT` (the step in the env).
 // Cost: the op's executor arm.
 extern "C" fn spec_native_step(ctx: *mut NativeCtx, pc: u32) -> u32 {
     // SAFETY: `ctx` is the `NativeCtx` `run_native` built on its own stack
@@ -160,20 +178,36 @@ extern "C" fn spec_native_step(ctx: *mut NativeCtx, pc: u32) -> u32 {
         env.exit = Some((pc, None));
         return ST_EXIT;
     };
-    let step = env
-        .interp
-        .spec_one_op(env.run, op, pc, (stack, locals), env.stores, env.effected, env.lr);
-    match step {
-        Some(Step::Next) => ST_NEXT,
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        env.interp
+            .spec_one_op(env.run, op, pc, (stack, locals), env.stores, env.effected, env.lr)
+    }));
+    let step = match ran {
+        Ok(step) => step,
+        Err(payload) => {
+            env.panic = Some(payload);
+            env.exit = Some((pc, None));
+            return ST_EXIT;
+        }
+    };
+    // `Next` and `Jump` own nothing: settle them without the step's drop.
+    let status = match &step {
+        Some(Step::Next) => {
+            ctx.jump = pc as u64 + 1;
+            ST_NEXT
+        }
         Some(Step::Jump(t)) => {
-            ctx.jump = u64::from(t);
+            ctx.jump = u64::from(*t);
             ST_JUMP
         }
-        other => {
-            env.exit = Some((pc, other));
-            ST_EXIT
-        }
+        _ => ST_EXIT,
+    };
+    if status == ST_EXIT {
+        env.exit = Some((pc, step));
+    } else {
+        std::mem::forget(step);
     }
+    status
 }
 
 /// Lower `spec` (compiled from `body`). `None`: it has an op shape this
@@ -183,7 +217,34 @@ fn lower(spec: &SpecBody, body: &CompiledCode) -> Option<usize> {
     if spec.ops.is_empty() || spec.ops.len() > usize::from(u16::MAX) {
         return None;
     }
+    // A body whose ops mostly go back to the executor gains nothing from
+    // native control flow and pays a call per op: keep it on the executor.
+    let inline = spec.ops.iter().filter(|op| emits_inline(op, body)).count();
+    if inline * 2 < spec.ops.len() {
+        return None;
+    }
     super::vm_jit_compile::with_engine(|module, n| build(module, n, spec, body))
+}
+
+/// Whether `build` emits `op` itself (for some operand shapes).
+// Cost: O(1).
+fn emits_inline(op: &SOp, body: &CompiledCode) -> bool {
+    match *op {
+        SOp::Const(idx) => free_const_word(body, idx).is_some(),
+        SOp::LocalGet(k) | SOp::LocalSet(k) => usize::from(k) < MAX_SPEC_LOCALS,
+        SOp::Arith(sym) => matches!(sym, b'+' | b'-' | b'*'),
+        SOp::Jump(_)
+        | SOp::Nil
+        | SOp::Bool(_)
+        | SOp::Dup
+        | SOp::Pop
+        | SOp::Decont
+        | SOp::Not
+        | SOp::NumCmp(_)
+        | SOp::JumpIfFalse(_)
+        | SOp::JumpIfTrue(_) => true,
+        _ => false,
+    }
 }
 
 /// The word of constant `idx` when it owns nothing.
@@ -191,68 +252,6 @@ fn lower(spec: &SpecBody, body: &CompiledCode) -> Option<usize> {
 fn free_const_word(body: &CompiledCode, idx: u32) -> Option<u64> {
     let word = body.constants.get(idx as usize)?.nanbox_bits();
     crate::value::jit_words::is_refcount_free(word).then_some(word)
-}
-
-struct Emit {
-    ctxp: ClValue,
-    mf: MemFlagsData,
-    step_sig: cranelift_codegen::ir::SigRef,
-    ptr: types::Type,
-}
-
-impl Emit {
-    fn stack_base(&self, b: &mut FunctionBuilder) -> ClValue {
-        b.ins().load(self.ptr, self.mf, self.ctxp, CTX_STACK)
-    }
-
-    fn len(&self, b: &mut FunctionBuilder, base: ClValue) -> ClValue {
-        b.ins()
-            .load(types::I64, self.mf, base, SpecStack::LEN_OFFSET)
-    }
-
-    /// Address of stack item `idx` (a value) of the stack at `base`.
-    fn item_addr(&self, b: &mut FunctionBuilder, base: ClValue, idx: ClValue) -> ClValue {
-        let off = b.ins().ishl_imm_u(idx, 3);
-        let at = b.ins().iadd(base, off);
-        b.ins().iadd_imm_s(at, i64::from(SpecStack::ITEMS_OFFSET))
-    }
-
-    /// Push the word `w`: the slot past `len` holds `Nil`, which owns nothing.
-    fn push(&self, b: &mut FunctionBuilder, w: ClValue) {
-        let base = self.stack_base(b);
-        let len = self.len(b, base);
-        let at = self.item_addr(b, base, len);
-        b.ins().store(self.mf, w, at, 0);
-        let len = b.ins().iadd_imm_s(len, 1);
-        b.ins()
-            .store(self.mf, len, base, SpecStack::LEN_OFFSET);
-    }
-
-    /// Branch to `yes` when `word` owns nothing, else to `no`
-    /// (`TierB::branch_on_refcount_free`).
-    fn branch_free(&self, b: &mut FunctionBuilder, word: ClValue, yes: Block, no: Block) {
-        use crate::value::jit_words as w;
-        let page = b.ins().ushr_imm_u(word, i64::from(w::PAGE_SHIFT));
-        let page_rel = b.ins().iadd_imm_s(page, -(w::INT_PAGE as i64));
-        let int_or_num = b.ins().icmp_imm_s(
-            IntCC::UnsignedLessThanOrEqual,
-            page_rel,
-            (w::NUM_PAGE_MAX - w::INT_PAGE) as i64,
-        );
-        let kind_chk = b.create_block();
-        b.ins().brif(int_or_num, yes, &[], kind_chk, &[]);
-        b.switch_to_block(kind_chk);
-        let masked = b.ins().band_imm_u(word, w::KIND_MASK as i64);
-        let kind_rel = b
-            .ins()
-            .iadd_imm_s(masked, (w::BOOL_PATTERN as i64).wrapping_neg());
-        let inline_kind = b.ins().icmp_imm_s(
-            IntCC::UnsignedLessThanOrEqual,
-            kind_rel,
-            w::BOOL_PACKAGE_SPAN as i64,
-        );
-        b.ins().brif(inline_kind, yes, &[], no, &[]);
-    }
 }
 
 /// Build the native function for `spec`.
@@ -294,11 +293,13 @@ fn build(
     b.switch_to_block(entry);
     let ctxp = b.block_params(entry)[0];
     let start = b.block_params(entry)[1];
+    let mf = MemFlagsData::trusted();
     let e = Emit {
         ctxp,
-        mf: MemFlagsData::trusted(),
-        step_sig,
+        mf,
         ptr,
+        ctx_stack: CTX_STACK,
+        ctx_locals: CTX_LOCALS,
     };
     b.ins().jump(dispatch, &[start.into()]);
 
@@ -313,121 +314,71 @@ fn build(
     let jt = b.create_jump_table(JumpTableData::new(default, &calls));
     b.ins().br_table(target, jt);
 
-    // The shim for op `i`, then on to its successor, the shim's jump target
-    // or the exit.
-    let shim = |b: &mut FunctionBuilder, i: usize| {
-        let pc = b.ins().iconst(types::I32, i as i64);
-        let f = b
-            .ins()
-            .iconst(e.ptr, spec_native_step as *const () as usize as i64);
-        let call = b.ins().call_indirect(e.step_sig, f, &[e.ctxp, pc]);
-        let status = b.inst_results(call)[0];
-        let not_next = b.create_block();
-        let is_jump = b.create_block();
-        b.ins().brif(status, not_next, &[], at(i + 1), &[]);
-        b.switch_to_block(not_next);
-        let jump = b.ins().icmp_imm_s(IntCC::Equal, status, i64::from(ST_JUMP));
-        b.ins().brif(jump, is_jump, &[], exit, &[]);
-        b.switch_to_block(is_jump);
-        let t = b.ins().load(types::I32, e.mf, e.ctxp, CTX_JUMP);
-        b.ins().jump(dispatch, &[t.into()]);
-    };
-
+    // One shared block runs the executor's arm for op `pc` (its parameter)
+    // and continues at the pc the shim leaves in `ctx.jump`, or exits. A
+    // shared block keeps the code (and the compile) linear in the ops.
+    let slow_block = b.create_block();
+    b.append_block_param(slow_block, types::I32);
     for (i, op) in spec.ops.iter().enumerate() {
         b.switch_to_block(blocks[i]);
+        let next = at(i + 1);
+        // The op's way to the executor's arm, entered with the stack as
+        // the op found it.
+        let slow = b.create_block();
         match *op {
             SOp::Jump(t) => {
                 b.ins().jump(at(usize::from(t)), &[]);
             }
             SOp::Nil => {
                 let w = b.ins().iconst(types::I64, Value::NIL.nanbox_bits() as i64);
-                e.push(&mut b, w);
-                b.ins().jump(at(i + 1), &[]);
+                e.push(&mut b, w, next, slow);
             }
             SOp::Bool(t) => {
                 let w = b
                     .ins()
                     .iconst(types::I64, Value::truth(t).nanbox_bits() as i64);
-                e.push(&mut b, w);
-                b.ins().jump(at(i + 1), &[]);
+                e.push(&mut b, w, next, slow);
             }
             SOp::Const(idx) if let Some(word) = free_const_word(body, idx) => {
                 let w = b.ins().iconst(types::I64, word as i64);
-                e.push(&mut b, w);
-                b.ins().jump(at(i + 1), &[]);
+                e.push(&mut b, w, next, slow);
             }
             SOp::LocalGet(k) if usize::from(k) < MAX_SPEC_LOCALS => {
-                let locals = b.ins().load(ptr, e.mf, ctxp, CTX_LOCALS);
-                let word = b.ins().load(types::I64, e.mf, locals, i32::from(k) * 8);
-                let fast = b.create_block();
-                let slow = b.create_block();
-                e.branch_free(&mut b, word, fast, slow);
-                b.switch_to_block(fast);
-                e.push(&mut b, word);
-                b.ins().jump(at(i + 1), &[]);
-                b.switch_to_block(slow);
-                shim(&mut b, i);
+                e.local_get(&mut b, k, next, slow);
             }
-            SOp::Dup | SOp::Pop => {
-                let base = e.stack_base(&mut b);
-                let len = e.len(&mut b, base);
-                let fast = b.create_block();
-                let slow = b.create_block();
-                let has = b.create_block();
-                let empty = b.ins().icmp_imm_s(IntCC::Equal, len, 0);
-                b.ins().brif(empty, slow, &[], has, &[]);
-                b.switch_to_block(has);
-                let top = b.ins().iadd_imm_s(len, -1);
-                let top_at = e.item_addr(&mut b, base, top);
-                let word = b.ins().load(types::I64, e.mf, top_at, 0);
-                e.branch_free(&mut b, word, fast, slow);
-                b.switch_to_block(fast);
-                if matches!(op, SOp::Dup) {
-                    e.push(&mut b, word);
-                } else {
-                    let nil = b.ins().iconst(types::I64, Value::NIL.nanbox_bits() as i64);
-                    b.ins().store(e.mf, nil, top_at, 0);
-                    b.ins().store(e.mf, top, base, SpecStack::LEN_OFFSET);
-                }
-                b.ins().jump(at(i + 1), &[]);
-                b.switch_to_block(slow);
-                shim(&mut b, i);
+            SOp::LocalSet(k) if usize::from(k) < MAX_SPEC_LOCALS => {
+                e.local_set(&mut b, k, next, slow);
             }
-            // A branch on a `Bool` word; anything else asks the executor's
-            // truthiness. `JumpIfFalse` pops its operand, `JumpIfTrue` keeps it.
-            SOp::JumpIfFalse(t) | SOp::JumpIfTrue(t) => {
-                use crate::value::jit_words as w;
-                let base = e.stack_base(&mut b);
-                let len = e.len(&mut b, base);
-                let slow = b.create_block();
-                let has = b.create_block();
-                let is_bool = b.create_block();
-                let empty = b.ins().icmp_imm_s(IntCC::Equal, len, 0);
-                b.ins().brif(empty, slow, &[], has, &[]);
-                b.switch_to_block(has);
-                let top = b.ins().iadd_imm_s(len, -1);
-                let top_at = e.item_addr(&mut b, base, top);
-                let word = b.ins().load(types::I64, e.mf, top_at, 0);
-                let masked = b.ins().band_imm_u(word, w::KIND_MASK as i64);
-                let bool_word = b.ins().icmp_imm_s(IntCC::Equal, masked, w::BOOL_PATTERN as i64);
-                b.ins().brif(bool_word, is_bool, &[], slow, &[]);
-                b.switch_to_block(is_bool);
-                let truth = b.ins().icmp_imm_s(IntCC::Equal, word, w::TRUE_BITS as i64);
-                let taken = at(usize::from(t));
-                if matches!(op, SOp::JumpIfFalse(_)) {
-                    let nil = b.ins().iconst(types::I64, Value::NIL.nanbox_bits() as i64);
-                    b.ins().store(e.mf, nil, top_at, 0);
-                    b.ins().store(e.mf, top, base, SpecStack::LEN_OFFSET);
-                    b.ins().brif(truth, at(i + 1), &[], taken, &[]);
-                } else {
-                    b.ins().brif(truth, taken, &[], at(i + 1), &[]);
-                }
-                b.switch_to_block(slow);
-                shim(&mut b, i);
+            SOp::Dup => e.dup_pop(&mut b, true, next, slow),
+            SOp::Pop => e.dup_pop(&mut b, false, next, slow),
+            SOp::Decont => e.decont(&mut b, next, slow),
+            SOp::Not => e.not(&mut b, next, slow),
+            SOp::Arith(sym) => e.arith(&mut b, sym, next, slow),
+            SOp::NumCmp(cmp) => e.num_cmp(&mut b, cmp, next, slow),
+            SOp::JumpIfFalse(t) => e.branch(&mut b, true, (at(usize::from(t)), next), slow),
+            SOp::JumpIfTrue(t) => e.branch(&mut b, false, (at(usize::from(t)), next), slow),
+            _ => {
+                b.ins().jump(slow, &[]);
             }
-            _ => shim(&mut b, i),
         }
+        b.switch_to_block(slow);
+        let pc = b.ins().iconst(types::I32, i as i64);
+        b.ins().jump(slow_block, &[pc.into()]);
     }
+
+    b.switch_to_block(slow_block);
+    let pc = b.block_params(slow_block)[0];
+    let f = b
+        .ins()
+        .iconst(ptr, spec_native_step as *const () as usize as i64);
+    let call = b.ins().call_indirect(step_sig, f, &[ctxp, pc]);
+    let status = b.inst_results(call)[0];
+    let go_on = b.create_block();
+    let done = b.ins().icmp_imm_s(IntCC::Equal, status, i64::from(ST_EXIT));
+    b.ins().brif(done, exit, &[], go_on, &[]);
+    b.switch_to_block(go_on);
+    let t = b.ins().load(types::I32, mf, ctxp, CTX_JUMP);
+    b.ins().jump(dispatch, &[t.into()]);
 
     b.switch_to_block(off_end);
     let r = b.ins().iconst(types::I32, i64::from(ST_OFF_END));
