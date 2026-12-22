@@ -1058,8 +1058,11 @@ impl Interpreter {
             // `qualified` reconstructs the class's OWN full name and this loop
             // would "resolve" the attribute's `Supply` type constraint to the
             // enclosing class itself instead of the real core `Supply` type.
+            // A `my` type a method of the owner's package declared is that
+            // method's own, not a type of the package body (#22996).
             if !self.types.compound_name_segment_is_not_a_scope(qualified, pkg)
                 && let Some(key) = self.resolve_lexical_type_key(qualified)
+                && !self.types.registry().method_local_types.contains(&key)
             {
                 return key;
             }

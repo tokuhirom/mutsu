@@ -262,6 +262,9 @@ impl Interpreter {
         // mutsu has no scope-exit cleanup for `registry().classes`.
         if is_lexical {
             self.types.registry_mut().lexical_classes.insert(name.to_string());
+            if self.declared_in_method_of_its_package(name) {
+                self.types.registry_mut().method_local_types.insert(name.to_string());
+            }
         } else {
             self.types.registry_mut().lexical_classes.remove(name);
         }
@@ -668,5 +671,24 @@ impl crate::runtime::type_state::TypeState {
             does_parents.push(role);
         }
         (parents, does_parents, Cow::Owned(pre_args))
+    }
+}
+
+impl Interpreter {
+    /// Whether the lexical type `storage` is being declared by a method of
+    /// the package its name is under: the innermost routine running is a
+    /// method whose package is that package (#22996).
+    // Cost: O(r), r = frames on the routine stack.
+    fn declared_in_method_of_its_package(&self, storage: &str) -> bool {
+        let spelled = crate::value::user_facing_type_name(storage);
+        let Some(pkg) = crate::qualified::package_parent(crate::symbol::Symbol::intern(&spelled))
+        else {
+            return false;
+        };
+        self.routine_stack
+            .iter()
+            .rev()
+            .find(|f| !f.is_block)
+            .is_some_and(|f| f.is_method && f.package == pkg)
     }
 }
