@@ -218,6 +218,16 @@ impl Interpreter {
         {
             return Ok(());
         }
+        // A Range with a user-object endpoint answers through its elements,
+        // and no Range method writes its receiver back: run the call as
+        // `CallMethod` does (`$r.list` / `$r.elems` on a variable, #22966).
+        if modifier_idx.is_none()
+            && let Some(receiver_idx) = self.stack.len().checked_sub(arity as usize + 1)
+            && Self::is_object_endpoint_range(&self.stack[receiver_idx].deref_container())
+        {
+            self.stack[receiver_idx] = self.stack[receiver_idx].deref_container();
+            return self.exec_call_method_named_op(code, name, arity, None, arg_sources_idx);
+        }
         let name = self.perl_as_raku_name(name, modifier_idx, arity);
         let quoted = name.quoted;
         // `$c.elems` on a `CArray` (ADR-22471 amendment 2, D7): ahead of the

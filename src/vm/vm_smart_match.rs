@@ -876,6 +876,12 @@ impl Interpreter {
         {
             return accepted;
         }
+        // `Mu.ACCEPTS` is `===`, which a class that overrides `WHICH` gives
+        // value semantics: `D.new(1) ~~ D.new(1)` (NepaliDateTime, #22966).
+        // The pure arm compares by address.
+        if !right_has_user_accepts && let Some(identical) = self.user_which_identical(left, right) {
+            return identical;
+        }
         if right_has_user_accepts && !matches!(left.view(), ValueView::Junction { .. }) {
             match self.try_compiled_method_or_interpret(
                 right.clone(),

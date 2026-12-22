@@ -24,6 +24,19 @@ impl Interpreter {
                 || matches!(end.view(), ValueView::Instance { .. }))
     }
 
+    /// The Range with a user-object endpoint that `value` holds, seen
+    /// through a container or an item (`my $r = $a .. $b`); `None` for any
+    /// other value.
+    // Cost: O(1).
+    pub(crate) fn object_endpoint_range_in(value: &Value) -> Option<Value> {
+        let value = value.deref_container();
+        let inner = match value.view() {
+            ValueView::Scalar(inner) => inner.clone(),
+            _ => value,
+        };
+        Self::is_object_endpoint_range(&inner).then_some(inner)
+    }
+
     /// Whether `value` is an instance of a user class doing `Real`. A
     /// built-in class (`Duration`, `Date`) keeps the pure range paths.
     // Cost: O(r), r = roles of the class.
@@ -55,7 +68,7 @@ impl Interpreter {
             return Ok(None);
         };
         let Some(numeric) = self.object_endpoint_range_bridged(value)? else {
-            return Ok(None);
+            return self.succ_object_range_list(value);
         };
         let finite = match numeric.view() {
             ValueView::GenericRange {
@@ -77,6 +90,57 @@ impl Interpreter {
             && let Some(first) = items.first_mut()
         {
             *first = start.as_ref().clone();
+        }
+        Ok(Some(Value::array(items)))
+    }
+
+    /// The elements of a Range between two user objects that do not do
+    /// `Real`, as rakudo's generic Range iterator yields them: the start,
+    /// then `.succ` while the value is not `after` the end (`before` it, for
+    /// an excluded end). The core `cmp` those tests use compares such objects
+    /// by their string values, so the walk reads `.Str` of each element.
+    /// `None` unless both endpoints are user objects (NepaliDateTime's
+    /// `Date.new(...) .. Date.new(...)`, #22966).
+    // Cost: O(n) method calls, n = elements of the range (capped at
+    // `MAX_RANGE_EXPAND`, where rakudo would iterate forever).
+    fn succ_object_range_list(&mut self, value: &Value) -> Result<Option<Value>, RuntimeError> {
+        let ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } = value.view()
+        else {
+            return Ok(None);
+        };
+        let user_object = |v: &Value| {
+            matches!(v.view(), ValueView::Instance { class_name, .. }
+                if crate::builtin_types::catalog::builtin_type_info(class_name.as_str()).is_none())
+        };
+        if !user_object(start) || !user_object(end) {
+            return Ok(None);
+        }
+        let (start, end) = (start.as_ref().clone(), end.as_ref().clone());
+        let end_key = self.stringify_value(end)?;
+        let mut current = if excl_start {
+            self.try_compiled_method_or_interpret(start, "succ", vec![])?
+        } else {
+            start
+        };
+        let mut items = Vec::new();
+        while (items.len() as i64) < crate::value::to_list::MAX_RANGE_EXPAND {
+            let key = self.stringify_value(current.clone())?;
+            let within = if excl_end {
+                key < end_key
+            } else {
+                key <= end_key
+            };
+            if !within {
+                break;
+            }
+            let next = self.try_compiled_method_or_interpret(current.clone(), "succ", vec![])?;
+            items.push(current);
+            current = next;
         }
         Ok(Some(Value::array(items)))
     }

@@ -503,12 +503,21 @@ impl Interpreter {
                             publish_generated(cache, history, &mut published);
                             return Err(e);
                         }
-                        let reached_endpoint = state.endpoint.as_ref().is_some_and(|endpoint| {
-                            if let crate::value::ValueView::Package(type_name) = endpoint.view() {
-                                Self::seq_type_matches(&item, type_name.as_str())
-                            } else {
-                                Self::seq_values_equal(&item, endpoint)
-                            }
+                        // The end test is `~~`: an endpoint whose class
+                        // overrides `WHICH` matches by value (#22966).
+                        let which_reached = match state.endpoint.as_ref() {
+                            Some(endpoint) => self.user_which_identical(&item, endpoint),
+                            None => None,
+                        };
+                        let reached_endpoint = which_reached.unwrap_or_else(|| {
+                            state.endpoint.as_ref().is_some_and(|endpoint| {
+                                if let crate::value::ValueView::Package(type_name) = endpoint.view()
+                                {
+                                    Self::seq_type_matches(&item, type_name.as_str())
+                                } else {
+                                    Self::seq_values_equal(&item, endpoint)
+                                }
+                            })
                         });
                         if reached_endpoint {
                             if !state.exclude_endpoint {

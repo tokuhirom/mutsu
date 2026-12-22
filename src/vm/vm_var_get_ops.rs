@@ -1662,7 +1662,10 @@ impl Interpreter {
         }
         for candidate in self.running_package_candidates().into_iter().flatten() {
             let candidate_sym = crate::symbol::Symbol::intern(candidate);
-            for pkg in crate::qualified::package_ancestors(candidate_sym) {
+            // The scopes the package was really declared in: a compound-named
+            // `class N::DateTime` at file scope does not see `module N`'s
+            // `our constant DateTime` (NepaliDateTime, #22966).
+            for pkg in self.types.package_lookup_scopes(candidate_sym) {
                 if !crate::qualified::is_global_package(pkg)
                     && !crate::qualified::is_routine_scoped_package(pkg)
                     && let Some(v) =
