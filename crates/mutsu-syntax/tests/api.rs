@@ -508,3 +508,26 @@ fn rakudo_parse_parity_22962_part7() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// More rows of #22962 that rakudo 2026.11 parses (part 8): a hyper over
+/// `+<`, a DOC phaser as a value, apostrophes in attribute names, operator
+/// constants and `require … :from<…>`.
+#[test]
+fn rakudo_parse_parity_22962_part8() {
+    const ROWS: &[&str] = &[
+        "my @a; my @b; @a >>+<<< @b",
+        "my $a = DOC BEGIN { 1 }",
+        "class C { has $.a'b }",
+        "constant infix:<plus> = &infix:<+>",
+        "require Foo:from<Perl5>;",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
