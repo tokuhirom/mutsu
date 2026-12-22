@@ -86,8 +86,9 @@ impl Compiler {
             Expr::DoStmt(stmt) => match stmt.as_ref() {
                 Stmt::VarDecl { name, .. } => self.numeric_operand_name(&Expr::Var(name.clone())),
                 Stmt::Block(body) => match body.as_slice() {
-                    [Stmt::Expr(tail)] => self.interpolation_part_name(tail),
-                    [Stmt::SetLine(..), Stmt::Expr(tail)] => self.interpolation_part_name(tail),
+                    [Stmt::Expr(tail)] | [Stmt::SetLine(..), Stmt::Expr(tail)] => {
+                        self.numeric_operand_name(tail)
+                    }
                     _ => None,
                 },
                 _ => None,
