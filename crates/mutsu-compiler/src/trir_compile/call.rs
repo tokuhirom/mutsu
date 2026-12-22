@@ -52,6 +52,13 @@ impl TrirCompiler<'_> {
             self.note_decline(|| format!("{name} compiles against the calling frame"));
             return None;
         }
+        // `nextsame` / `nextwith` do not come back: the next candidate's value
+        // unwinds as this routine's own return, which the VM's call frame
+        // catches and a TRIR frame does not.
+        if matches!(name, "nextsame" | "nextwith") {
+            self.note_decline(|| format!("{name} returns from the calling frame"));
+            return None;
+        }
         // `$p.m(...) = v` on a read-only parameter: whether that is legal
         // depends on the method (`.substr-rw` needs the parameter's own
         // container and must die; an `is rw` accessor writes the object and
