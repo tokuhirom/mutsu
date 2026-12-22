@@ -5217,6 +5217,9 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         | RakuAstClass::StatementLoopRepeatUntil
         | RakuAstClass::StatementWhenever
         | RakuAstClass::StatementWhen
+        | RakuAstClass::StatementUse
+        | RakuAstClass::StatementNeed
+        | RakuAstClass::Pragma
         | RakuAstClass::StatementDefault => Ok(Expr::DoStmt(Box::new(lower_stmt(names, node)?))),
         // `nqp::const::NAME`: the constant as the bareword the parser keeps.
         RakuAstClass::NqpConst => match node.fields.first().map(|f| &f.value) {

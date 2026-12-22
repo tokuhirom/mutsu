@@ -1279,7 +1279,6 @@ impl Interpreter {
         // which a multi name never enters, so a plain sub pays nothing.
         if !skip_name_caches
             && !call_has_slip
-            && !call_has_named
             && self.try_multi_light_call(code, name_idx, arity, compiled_fns, site)?
         {
             return Ok(());
@@ -2812,6 +2811,14 @@ impl Interpreter {
                         site,
                     );
                 }
+                self.note_multi_named_light_call(
+                    (name, name_sym),
+                    &args,
+                    multi_def_memo.as_ref(),
+                    cf,
+                    compiled_fns,
+                    site,
+                );
                 self.dispatch.discard_pending_call_arg_sources();
                 // Hand over the winner this call already resolved (via
                 // `find_compiled_function_memo` above) instead of letting the
@@ -2969,12 +2976,13 @@ impl Interpreter {
                     // A proto whose parameters read a value keeps a gate of
                     // integer comparisons run per call; any other value-reading
                     // proto stays on this path.
-                    if !call_has_named
-                        && let Some(proto) = self.resolve_proto_function_memoized(name)
-                        && let Some(gate) = if self.def_has_value_dependent_param(&proto) {
-                            self.proto_gate(&args, &proto, site).map(Some)
-                        } else {
+                    if let Some(proto) = self.resolve_proto_function_memoized(name)
+                        && let Some(gate) = if !self.def_has_value_dependent_param(&proto) {
                             Some(None)
+                        } else if call_has_named {
+                            None
+                        } else {
+                            self.proto_gate(&args, &proto, site).map(Some)
                         }
                     {
                         let guard =
@@ -3080,16 +3088,14 @@ impl Interpreter {
                         // `def_is_otf_compilable_multi_candidate`.
                         && def_is_otf_compilable_multi_candidate(&def)
                     {
-                        if !call_has_named {
-                            self.note_multi_light_def_call(
-                                code,
-                                (name, name_sym),
-                                &args,
-                                &def,
-                                None,
-                                site,
-                            );
-                        }
+                        self.note_multi_light_def_call(
+                            code,
+                            (name, name_sym),
+                            &args,
+                            &def,
+                            None,
+                            site,
+                        );
                         let fetches_proxy = Self::def_fetches_returned_proxy(&def);
                         self.dispatch
                             .set_pending_call_arg_sources_shared(arg_sources.clone());

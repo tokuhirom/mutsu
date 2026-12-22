@@ -280,6 +280,17 @@ impl Interpreter {
         if let (ValueView::Int(a), ValueView::Int(b)) = (left.view(), right.view()) {
             return Ok(runtime::make_order(a.cmp(&b)));
         }
+        // A `Match` compares by the string it matched.
+        if left.is_match_instance() || right.is_match_instance() {
+            let matched = |v: Value| {
+                if v.is_match_instance() {
+                    Value::str(v.to_string_value())
+                } else {
+                    v
+                }
+            };
+            return self.cmp_value(matched(left), matched(right));
+        }
         // A `Real` against a `Code` object ties two of rakudo's candidates.
         if let Some(err) = crate::runtime::cmp_candidate_tie::cmp_candidate_tie(&left, &right) {
             return Err(err);

@@ -29,14 +29,21 @@ struct CallTouch {
 }
 
 /// Every call touch, registered by the owner a `Seq` resolves the method to.
-static CALL_TOUCHES: &[CallTouch] = &[CallTouch {
-    owner: "Seq",
-    name: "ACCEPTS",
-    touch: accepts,
-}];
+static CALL_TOUCHES: &[CallTouch] = &[
+    CallTouch {
+        owner: "Seq",
+        name: "ACCEPTS",
+        touch: accepts,
+    },
+    CallTouch {
+        owner: "Any",
+        name: "tree",
+        touch: tree,
+    },
+];
 
 /// The call touch `method` has on a `Seq` receiver, if any.
-// Cost: O(c), c = registered call touches (one), plus a memoized owner check.
+// Cost: O(c), c = registered call touches (two), plus a memoized owner check.
 pub(crate) fn call_touch_of(method: &str) -> Option<CallTouchFn> {
     CALL_TOUCHES
         .iter()
@@ -73,6 +80,26 @@ fn accepts(
         *topic = interp.reify_or_consume_seq_target(topic.clone(), "List")?;
     }
     Ok(Some("List"))
+}
+
+/// `Any.tree` consumes the receiver when it iterates it. `.tree(0)` is the
+/// receiver itself, and `.tree(&closure)` hands it to the closure, which
+/// decides (`*.elems` leaves it readable, `*.join` does not); with more
+/// closures the handler takes the elements. Those get the `Seq` untouched, as
+/// the `LAZY_OK` `cache` does.
+// Cost: O(1).
+fn tree(
+    _: &mut Interpreter,
+    _: &Value,
+    args: &mut [Value],
+) -> Result<Option<&'static str>, RuntimeError> {
+    let untouched = args.first().is_some_and(|spec| {
+        matches!(
+            spec.view(),
+            ValueView::Int(0) | ValueView::Sub(_) | ValueView::Array(..)
+        )
+    });
+    Ok(untouched.then_some("cache"))
 }
 
 /// Whether a nested read applies to `target` (always, or under a condition

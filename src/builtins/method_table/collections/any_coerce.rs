@@ -36,7 +36,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     any_row("Array", array, RowFlags::NONE),
     any_row("Slip", slip, RowFlags::NONE),
     // A new `Supply` has an identity of its own each time (`RANDOM`).
-    any_row("Supply", supply, RowFlags::RANDOM),
+    any_row("Supply", supply, RowFlags::RANDOM.or(RowFlags::CONSUMES)),
 ];
 
 /// `Mu.Capture`: an object's public attributes as named arguments, a list's

@@ -295,51 +295,50 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     }
 
     // Optional argument
-    let (rest, arg, inline_proto) =
-        if rest.starts_with(';') || rest.is_empty() || rest.starts_with('}') {
-            (rest, None, None)
-        } else if rest.starts_with('<') {
-            // Angle-bracket import list
-            let (r, expr) = super::super::super::primary::primary(rest)?;
-            (r, Some(expr), None)
-        } else {
-            // A `use` may carry a comma-separated argument list
-            // (`use RakudoPrereq v2021.04, 'too old', 'rakudo-only'`); each element
-            // is a separate positional argument to the module's `sub EXPORT`.
-            // `expression` stops at the comma (it is a statement-level list op), so
-            // collect the elements here and hand them on as an `ArrayLiteral`, which
-            // the compiler already flattens into positional `use` arguments.
-            // A colon pair among them (`use M Arg, :tag`) is a tag, as one
-            // before them is: only the positionals reach `sub EXPORT`.
-            let (mut r, (first, first_proto)) = parse_use_argument(rest)?;
-            let mut items = vec![first];
-            let mut inline_proto = first_proto;
-            loop {
-                let (after_ws, _) = ws(r)?;
-                let Some(after_comma) = after_ws.strip_prefix(',') else {
-                    break;
-                };
-                let (next, _) = ws(after_comma)?;
-                // A trailing comma (`use Foo 1, ;`) ends the list.
-                if next.is_empty() || next.starts_with(';') || next.starts_with('}') {
-                    r = next;
-                    break;
-                }
-                let (after_expr, (expr, proto)) = parse_use_argument(next)?;
-                items.push(expr);
-                if inline_proto.is_none() {
-                    inline_proto = proto;
-                }
-                r = after_expr;
-            }
-            split_use_argument_pairs(&mut items, &mut use_tags, module == "Test::More");
-            let arg = match items.len() {
-                0 => None,
-                1 => items.pop(),
-                _ => Some(Expr::ArrayLiteral(items)),
+    let (rest, arg, inline_proto) = if at_statement_end(rest) {
+        (rest, None, None)
+    } else if rest.starts_with('<') {
+        // Angle-bracket import list
+        let (r, expr) = super::super::super::primary::primary(rest)?;
+        (r, Some(expr), None)
+    } else {
+        // A `use` may carry a comma-separated argument list
+        // (`use RakudoPrereq v2021.04, 'too old', 'rakudo-only'`); each element
+        // is a separate positional argument to the module's `sub EXPORT`.
+        // `expression` stops at the comma (it is a statement-level list op), so
+        // collect the elements here and hand them on as an `ArrayLiteral`, which
+        // the compiler already flattens into positional `use` arguments.
+        // A colon pair among them (`use M Arg, :tag`) is a tag, as one
+        // before them is: only the positionals reach `sub EXPORT`.
+        let (mut r, (first, first_proto)) = parse_use_argument(rest)?;
+        let mut items = vec![first];
+        let mut inline_proto = first_proto;
+        loop {
+            let (after_ws, _) = ws(r)?;
+            let Some(after_comma) = after_ws.strip_prefix(',') else {
+                break;
             };
-            (r, arg, inline_proto)
+            let (next, _) = ws(after_comma)?;
+            // A trailing comma (`use Foo 1, ;`) ends the list.
+            if at_statement_end(next) {
+                r = next;
+                break;
+            }
+            let (after_expr, (expr, proto)) = parse_use_argument(next)?;
+            items.push(expr);
+            if inline_proto.is_none() {
+                inline_proto = proto;
+            }
+            r = after_expr;
+        }
+        split_use_argument_pairs(&mut items, &mut use_tags, module == "Test::More");
+        let arg = match items.len() {
+            0 => None,
+            1 => items.pop(),
+            _ => Some(Expr::ArrayLiteral(items)),
         };
+        (r, arg, inline_proto)
+    };
     // `use Encode:from<Perl5> <encode decode>`: with the argument in its own
     // place, the language is kept as a `from<LANG>` tag beside `from`, so
     // the module name's colonpair survives into `.AST`.
@@ -659,6 +658,14 @@ fn parse_use_argument<'a>(input: &'a str) -> PResult<'a, (Expr, Option<Stmt>)> {
     Ok((rest, (expr, None)))
 }
 
+/// Whether a `use` / `no` statement ends at `rest`: at its `;`, at the end of
+/// the source, or at the bracket that closes the block or the semilist it is
+/// in (`{ use Test }`, `(use Test)`).
+// Cost: O(1).
+fn at_statement_end(rest: &str) -> bool {
+    rest.is_empty() || rest.starts_with([';', '}', ')', ']'])
+}
+
 /// Parse `use <pragma_name> :D/:U/:_` pragma.
 /// Validates the argument and emits the Use statement.
 /// Shared implementation for both `use variables` and `use attributes`.
@@ -666,7 +673,7 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
     let rest = input;
 
     // No argument → X::Pragma::MustOneOf
-    if rest.starts_with(';') || rest.is_empty() || rest.starts_with('}') {
+    if at_statement_end(rest) {
         let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
             "name",
@@ -1000,7 +1007,7 @@ pub(in crate::parser::stmt) fn no_stmt(input: &str) -> PResult<'_, Stmt> {
         ));
     }
 
-    let (rest, arg) = if rest.starts_with(';') || rest.is_empty() || rest.starts_with('}') {
+    let (rest, arg) = if at_statement_end(rest) {
         (rest, None)
     } else if rest.starts_with('<') {
         let (r, expr) = super::super::super::primary::primary(rest)?;

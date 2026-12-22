@@ -851,10 +851,10 @@ pub(super) fn smiley_type_word_expr(names: &NameScope, name: &str) -> Option<Exp
 fn call_name(name: &str) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
-        class: if crate::qualified::is_qualified_str(name) {
-            RakuAstClass::CallName
-        } else {
+        class: if super::extended_name::is_plain(name) {
             RakuAstClass::CallNameWithoutParentheses
+        } else {
+            RakuAstClass::CallName
         },
         fields: vec![node_field(
             Some("name"),

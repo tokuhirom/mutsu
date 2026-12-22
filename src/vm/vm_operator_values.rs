@@ -244,13 +244,8 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        let blob_ord = Self::blob_ordering(&left, &right)?;
-        let (left, right) = self
-            .coerce_numeric_bridge_pair(left.clone(), right.clone())
-            .unwrap_or((left, right));
-        let ord = blob_ord.unwrap_or_else(|| {
-            crate::vm::vm_comparison_order_ops::spaceship_ordering(&left, &right)
-        });
+        let order = self.cmp_value(left, right)?;
+        let ord = crate::runtime::methods_collection_ops::sort::sort_result_to_ordering(&order);
         Ok(Value::truth(if is_before {
             ord == std::cmp::Ordering::Less
         } else {

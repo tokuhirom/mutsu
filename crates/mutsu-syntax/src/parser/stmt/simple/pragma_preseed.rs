@@ -67,6 +67,20 @@ pub fn is_user_declared_sub(name: &str) -> bool {
     })
 }
 
+/// Whether an enclosing scope declares a user sub with an extended name on
+/// `base` (`a:x<3>` on `a`).
+// Cost: O(u), u = user subs in scope.
+pub fn is_extended_user_sub_base(base: &str) -> bool {
+    SCOPES.with(|s| {
+        s.borrow().iter().rev().any(|scope| {
+            scope
+                .user_subs
+                .iter()
+                .any(|name| name.strip_prefix(base).is_some_and(|r| r.starts_with(':')))
+        })
+    })
+}
+
 /// Whether the open parser scopes declare the lexical `name`, as a slang
 /// action's `$*R.resolve-lexical` asks at parse time (ADR-21813 §2.2): a
 /// routine `&name`, a sigilless term or a variable. With `current_only`, only

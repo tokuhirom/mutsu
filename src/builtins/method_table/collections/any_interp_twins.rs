@@ -30,8 +30,46 @@ const TWIN_DECLARED: RowFlags = RowFlags::OWNER_ONLY
     .or(RowFlags::ANY_ARGS)
     .or(RowFlags::SLURPY)
     .or(RowFlags::TYPE_OBJECT_OK);
-/// `minpairs`/`maxpairs` take no argument.
+/// `minpairs`/`maxpairs(&by)` of a defined receiver.
+const PAIRS_BY: RowFlags = RowFlags::OWNER_ONLY
+    .or(RowFlags::ANY_ARGS)
+    .or(RowFlags::SLURPY)
+    .or(RowFlags::ANY_NAMED)
+    .or(RowFlags::CONSUMES);
+/// A `Setty`'s `minpairs`/`maxpairs` take no argument.
 const TWIN_NULLARY: RowFlags = RowFlags::OWNER_ONLY.or(RowFlags::TYPE_OBJECT_OK);
+
+/// `Any.minpairs(&by?)` / `maxpairs`. No candidate takes any other
+/// positional than one Callable.
+// Cost: see `Interpreter::dispatch_minmaxpairs`.
+fn minmaxpairs(
+    interp: &mut Interpreter,
+    target: Value,
+    method: &str,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    // Named arguments follow the positionals; the implicit `*%_` takes them.
+    let mut positional = args
+        .iter()
+        .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)));
+    let by = positional.next();
+    if positional.next().is_some() || by.is_some_and(|by| !is_callable(by)) {
+        return Some(Err(
+            crate::runtime::methods_signature_errors::builtin_method_no_match(
+                &target, method, args,
+            ),
+        ));
+    }
+    Some(interp.dispatch_minmaxpairs(target, method, by))
+}
+
+// Cost: O(1).
+fn is_callable(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
+    )
+}
 
 /// The `raku` twin of a collection owner: the receiver as it is (its
 /// itemization is part of the text), rendered with each leaf's own `raku`.
@@ -146,12 +184,12 @@ pub(super) static ROWS: &[MethodRow] = &[
     ),
     twin!("minmax", TWIN_DECLARED.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE), named: &["by"], |interp, target, args| interp
         .dispatch_minmax_method(target, "minmax", args)),
-    twin!("minpairs", TWIN_NULLARY, |interp, target, _args| Some(
-        interp.dispatch_minmaxpairs(target, "minpairs")
-    )),
-    twin!("maxpairs", TWIN_NULLARY, |interp, target, _args| Some(
-        interp.dispatch_minmaxpairs(target, "maxpairs")
-    )),
+    twin!("minpairs", PAIRS_BY, |interp, target, args| {
+        minmaxpairs(interp, target, "minpairs", &args)
+    }),
+    twin!("maxpairs", PAIRS_BY, |interp, target, args| {
+        minmaxpairs(interp, target, "maxpairs", &args)
+    }),
     twin!("sort", TWIN, |interp, target, args| Some(
         interp.dispatch_sort_method(target, args)
     )),
@@ -167,22 +205,22 @@ pub(super) static ROWS: &[MethodRow] = &[
         |interp, target, args| Some(interp.dispatch_sort_method(target, args))
     ),
     twin!("Set", "minpairs", TWIN_NULLARY, |interp, target, _args| {
-        Some(interp.dispatch_minmaxpairs(target, "minpairs"))
+        Some(interp.dispatch_minmaxpairs(target, "minpairs", None))
     }),
     twin!(
         "SetHash",
         "minpairs",
         TWIN_NULLARY,
-        |interp, target, _args| Some(interp.dispatch_minmaxpairs(target, "minpairs"))
+        |interp, target, _args| Some(interp.dispatch_minmaxpairs(target, "minpairs", None))
     ),
     twin!("Set", "maxpairs", TWIN_NULLARY, |interp, target, _args| {
-        Some(interp.dispatch_minmaxpairs(target, "maxpairs"))
+        Some(interp.dispatch_minmaxpairs(target, "maxpairs", None))
     }),
     twin!(
         "SetHash",
         "maxpairs",
         TWIN_NULLARY,
-        |interp, target, _args| Some(interp.dispatch_minmaxpairs(target, "maxpairs"))
+        |interp, target, _args| Some(interp.dispatch_minmaxpairs(target, "maxpairs", None))
     ),
     twin!("unique", TWIN_DECLARED.or(RowFlags::CONSUMES), named: &["as", "expires", "with"], |interp, target, args| Some(
         interp.dispatch_unique(target, &args)
