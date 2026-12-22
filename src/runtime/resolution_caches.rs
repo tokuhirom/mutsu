@@ -752,8 +752,10 @@ pub(crate) struct ResolutionCaches {
     pub(crate) multi_plan_light_cache: FamilyGenCache<FuncMultiResolveKey, Arc<MultiPlanLight>>,
     /// `(package, name)` of the value-dependent families the plan light path
     /// refused (no inline-checks program): their generic light calls skip
-    /// the per-call plan-key derivation (`note_multi_plan_light_call`).
-    pub(crate) multi_plan_light_refused: FamilyGenCache<(Symbol, Symbol), ()>,
+    /// the per-call plan-key derivation (`note_multi_plan_light_call`). The
+    /// flag tells calls with a named argument from the others, whose program
+    /// may exist where theirs does not.
+    pub(crate) multi_plan_light_refused: FamilyGenCache<(Symbol, Symbol, bool), ()>,
     /// Type-keyed dispatch plans for bare-name multi calls: the gathered,
     /// ranked candidate passes, so a value-dependent family (`where`,
     /// `subset`) re-runs only its bind checks per call (#9967,
