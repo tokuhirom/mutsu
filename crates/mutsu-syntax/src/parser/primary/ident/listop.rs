@@ -148,6 +148,13 @@ pub fn export_term_or_call(name: &str, call: Expr) -> Expr {
 /// Parse expression listop arguments: comma-separated full expressions.
 /// Stops at statement modifiers, semicolons, and closing brackets.
 pub fn parse_expr_listop_args(input: &str, name: String) -> PResult<'_, Expr> {
+    // The arguments end at a `{` (#22962).
+    crate::parser::expr::precedence::brace_goal::ending_at_brace(|| {
+        parse_expr_listop_args_inner(input, name)
+    })
+}
+
+fn parse_expr_listop_args_inner(input: &str, name: String) -> PResult<'_, Expr> {
     // Raku listop `slip ...` takes a single expression argument, which may
     // itself be a comma expression (e.g. `slip (2,3), 4`).
     if name == "slip" {
@@ -393,7 +400,8 @@ pub fn parse_listop_arg(input: &str) -> PResult<'_, Expr> {
         return Err(PError::expected("listop argument"));
     }
 
-    call_arg_expr(input)
+    // The arguments end at a `{` (#22962).
+    crate::parser::expr::precedence::brace_goal::ending_at_brace(|| call_arg_expr(input))
 }
 
 /// A colonpair that directly follows another argument with no comma between

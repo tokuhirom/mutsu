@@ -129,7 +129,7 @@ pub(in crate::parser) fn reject_loose_infix_after_arg(rest: &str) -> Result<(), 
 /// Semicolons act as list-associative separators: each `;`-delimited group
 /// is collected into an `Array` node, producing one arg per group.
 pub(in crate::parser) fn parse_call_arg_list(input: &str) -> PResult<'_, Vec<Expr>> {
-    parse_arg_list(input, true, true)
+    call_goal(|| parse_arg_list(input, true, true))
 }
 
 /// [`parse_call_arg_list`] for a short, bounded `input` (a regex subrule
@@ -142,11 +142,8 @@ pub(in crate::parser) fn parse_call_arg_list(input: &str) -> PResult<'_, Vec<Exp
 /// `input`, which is why only a bounded caller may use this.
 // Cost: O(n), n = length of `input`.
 pub(in crate::parser) fn parse_bounded_call_arg_list(input: &str) -> PResult<'_, Vec<Expr>> {
-    parse_arg_list(
-        input,
-        true,
-        input.contains("...") || input.contains('\u{2026}'),
-    )
+    let sequences = input.contains("...") || input.contains('\u{2026}');
+    call_goal(|| parse_arg_list(input, true, sequences))
 }
 
 /// The contents of a capture literal `\(...)`: an argument list in every
@@ -155,6 +152,12 @@ pub(in crate::parser) fn parse_bounded_call_arg_list(input: &str) -> PResult<'_,
 // Cost: O(n), n = length of the list.
 pub(in crate::parser) fn parse_capture_arg_list(input: &str) -> PResult<'_, Vec<Expr>> {
     parse_arg_list(input, false, true)
+}
+
+/// Run `parse` over a call's arguments, which end at a `{` (#22962).
+// Cost: O(1) besides `parse`.
+fn call_goal<T>(parse: impl FnOnce() -> T) -> T {
+    crate::parser::expr::precedence::brace_goal::ending_at_brace(parse)
 }
 
 /// [`parse_call_arg_list`]; `call` says whether the items end before a loose

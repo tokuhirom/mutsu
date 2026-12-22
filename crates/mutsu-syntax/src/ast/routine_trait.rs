@@ -13,6 +13,11 @@ pub enum RoutineTrait {
     Of(String),
     /// `handles TERM` on a method, with the term as written (`<a b>`, `*`).
     Handles(Expr),
+    /// `will PHASE BLOCK`, with the block as the closure the parser read.
+    Will {
+        phase: String,
+        block: Expr,
+    },
     /// `is TYPE`, `does ROLE` or `hides TYPE` on a class, role or grammar
     /// header: the type as written, bracketed arguments included
     /// (`R[Int]`), and the argument expressions the parser read from them.
@@ -38,6 +43,23 @@ pub enum TraitArgument {
     Words(String),
     ExportTags(Vec<String>),
     Operator(String),
+}
+
+/// What marks a routine's `custom_traits` entry as a `will` trait: the entry of
+/// `will prefix { … }` is `("will prefix", BLOCK)`. No `is` trait's name holds
+/// a space.
+const WILL_MARK: &str = "will ";
+
+/// The `custom_traits` entry of `will PHASE BLOCK`.
+// Cost: O(|phase|).
+pub fn will_entry(phase: &str, block: Expr) -> (String, Option<Expr>) {
+    (format!("{WILL_MARK}{phase}"), Some(block))
+}
+
+/// The phase of a `custom_traits` entry named `name` when it is a `will` trait.
+// Cost: O(1).
+pub fn will_phase(name: &str) -> Option<&str> {
+    name.strip_prefix(WILL_MARK)
 }
 
 /// Add a trait the parser has just read to the record being built.

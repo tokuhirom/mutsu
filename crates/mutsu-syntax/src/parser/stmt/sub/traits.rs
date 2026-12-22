@@ -394,6 +394,14 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             });
             continue;
         }
+        // `will prefix { ... }`: `trait_mod:<will>($routine, { ... }, :prefix)`
+        // (#22962).
+        if let Some((r_after, phase, block)) = routine_will_trait(r)? {
+            custom_traits.push(crate::ast::routine_trait::will_entry(&phase, block.clone()));
+            source_traits.push(RoutineTrait::Will { phase, block });
+            input = r_after;
+            continue;
+        }
         if let Some(r) = keyword("returns", r) {
             let (r, _) = ws(r)?;
             let (r, type_name) = parse_trait_type_name(r).map_err(|e| malformed_trait(e, r))?;
@@ -448,6 +456,27 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             },
         ));
     }
+}
+
+/// `will PHASE BLOCK` at `input`, with the block a plain or a pointy one.
+/// `None` when no `will` trait with its block starts there.
+// Cost: O(n), n = length of the trait.
+fn routine_will_trait(input: &str) -> Result<Option<(&str, String, crate::ast::Expr)>, PError> {
+    let Some(Ok((r, _))) = keyword("will", input).map(ws1) else {
+        return Ok(None);
+    };
+    let Ok((r, phase)) = ident(r) else {
+        return Ok(None);
+    };
+    let (r, _) = ws(r)?;
+    let (r, block) = if r.starts_with('{') {
+        crate::parser::primary::misc::block_or_hash_expr(r)?
+    } else if r.starts_with("->") {
+        crate::parser::primary::arrow_lambda_pub(r)?
+    } else {
+        return Ok(None);
+    };
+    Ok(Some((r, phase, block)))
 }
 
 /// Reject invocant markers (':') in non-method signatures (sub, pointy block).

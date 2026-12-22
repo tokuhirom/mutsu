@@ -543,6 +543,25 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             p.default = Some(default);
             return Ok((r, p));
         }
+        // `::T is copy`, `::T where { … }`: a bare capture's own traits and
+        // constraint (#22962).
+        if super::super::keyword("is", rest).is_some()
+            || super::super::keyword("where", rest).is_some()
+        {
+            let (r, (traits, trait_args)) = capture_traits(rest)?;
+            let mut p = ParamDef::bare_type_capture(&capture_name);
+            p.named = named;
+            p.slurpy = slurpy;
+            p.traits = traits;
+            p.trait_args = trait_args;
+            let Some(r_where) = super::super::keyword("where", r) else {
+                return Ok((r, p));
+            };
+            let (r_where, _) = ws(r_where)?;
+            let (r, constraint) = super::where_constraint::parse_where_constraint_expr(r_where)?;
+            p.where_constraint = Some(Box::new(constraint));
+            return Ok((r, p));
+        }
         // What can follow a BARE capture (`::Enum` with no variable of its
         // own): the end of the list, the next parameter, or the signature's
         // return constraint. `-->` belongs here for the same reason `)` does —

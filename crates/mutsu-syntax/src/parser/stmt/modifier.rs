@@ -112,7 +112,7 @@ fn check_two_terms_across_lines(cond_input: &str, r: &str) -> Result<(), PError>
     Ok(())
 }
 
-pub(super) fn is_stmt_modifier_keyword(input: &str) -> bool {
+pub(in crate::parser) fn is_stmt_modifier_keyword(input: &str) -> bool {
     leading_modifier_keyword(input).is_some()
 }
 

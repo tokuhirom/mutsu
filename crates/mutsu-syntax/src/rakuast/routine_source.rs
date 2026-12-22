@@ -148,6 +148,9 @@ pub(super) fn trait_node(
             class: RakuAstClass::TraitHandles,
             fields: vec![node_field(None, super::view::view_expr(names, term)?)],
         },
+        RoutineTrait::Will { phase, block } => {
+            super::will_trait::view_node(names, phase, Some(block))?
+        }
         RoutineTrait::Parent { kind, name, args } => {
             // `is NAME` names a parent only when NAME is a type; any other name
             // is a trait of the program's own, rendered by name.
@@ -308,6 +311,10 @@ pub(super) fn retain(
                 names,
                 named_child_or_positional(item)?,
             )?),
+            RakuAstClass::TraitWill => {
+                let (phase, block) = super::will_trait::lower(names, item)?;
+                RoutineTrait::Will { phase, block }
+            }
             RakuAstClass::TraitIs => {
                 if named_child(item, "type").is_ok() {
                     let (name, argument) = super::routine_traits::lower_custom(names, node, item)?

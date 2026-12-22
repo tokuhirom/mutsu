@@ -628,12 +628,33 @@ pub fn hash_var(input: &str) -> PResult<'_, Expr> {
     Ok((rest, Expr::HashVar(full_name)))
 }
 
+/// Whether `after`, what follows a `&`, ends the term there: a closer, a
+/// separator, an assignment, a statement modifier or the end of the input.
+// Cost: O(w), w = whitespace before the next token.
+fn bare_code_sigil_ends(after: &str) -> bool {
+    let Ok((next, _)) = crate::parser::helpers::ws(after) else {
+        return false;
+    };
+    next.is_empty()
+        || next.starts_with(['}', ';', ')', ',', ']', '='])
+        || (next.len() < after.len()
+            && crate::parser::stmt::modifier::is_stmt_modifier_keyword(next))
+}
+
 /// Parse a &code variable reference.
 /// Handles `&foo`, twigil forms `&?BLOCK`, operator references like `&infix:<+>`,
 /// package-qualified code refs like `&SETTING::OUTER::name`, and indirect package
 /// lookups like `&::($expr)::name` or `&CALLER::($expr)::name`.
 pub fn code_var(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '&')?;
+    // A bare `&` is an anonymous `state` callable, as a bare `$` is a scalar
+    // (`{ say & }` says `(Callable)`, #22962). A `&` with a term after it is the
+    // all-junction infix (`Int & Str`), whose left operand's parser may ask.
+    if bare_code_sigil_ends(input) {
+        let name = crate::ast::anon_state::fresh_code_name();
+        crate::parser::stmt::simple::record_anon_state_name(&format!("&{name}"));
+        return Ok((input, Expr::CodeVar(name)));
+    }
     // `&::f` / `&::Pkg::f`: the optional leading `::` names the same routine
     // as `&f` / `&Pkg::f` (#22962).
     let input = match input.strip_prefix("::") {

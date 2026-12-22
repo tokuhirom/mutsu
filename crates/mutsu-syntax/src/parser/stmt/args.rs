@@ -69,7 +69,7 @@ fn parse_semicolon_sliced_paren_args(input: &str) -> PResult<'_, Vec<CallArg>> {
 }
 
 pub(super) fn parse_stmt_call_args(input: &str) -> PResult<'_, Vec<CallArg>> {
-    parse_stmt_call_args_inner(input, true)
+    call_args_ending_at_brace(input, true)
 }
 
 /// Parse a call whose opening parenthesis is attached to the callable name.
@@ -77,7 +77,18 @@ pub(super) fn parse_stmt_call_args(input: &str) -> PResult<'_, Vec<CallArg>> {
 /// expression/statement, unlike the comma after a parenthesized first
 /// argument in listop syntax (`f (arg), extra`).
 pub(super) fn parse_stmt_call_args_paren(input: &str) -> PResult<'_, Vec<CallArg>> {
-    parse_stmt_call_args_inner(input, false)
+    call_args_ending_at_brace(input, false)
+}
+
+/// [`parse_stmt_call_args_inner`], whose arguments end at a `{` (#22962).
+// Cost: O(1) besides the arguments' parse.
+fn call_args_ending_at_brace(
+    input: &str,
+    allow_args_after_closing_paren: bool,
+) -> PResult<'_, Vec<CallArg>> {
+    crate::parser::expr::precedence::brace_goal::ending_at_brace(|| {
+        parse_stmt_call_args_inner(input, allow_args_after_closing_paren)
+    })
 }
 
 fn parse_stmt_call_args_inner(
@@ -253,6 +264,13 @@ fn is_bare_stmt_modifier(input: &str) -> bool {
 /// `(defined $f) and ($x = 1)`). Paren-call arguments (`parse_stmt_call_args`'
 /// `(`-branch) parse full expressions instead.
 pub(super) fn parse_remaining_call_args(input: &str) -> PResult<'_, Vec<CallArg>> {
+    // The arguments end at a `{` (#22962).
+    crate::parser::expr::precedence::brace_goal::ending_at_brace(|| {
+        parse_remaining_call_args_inner(input)
+    })
+}
+
+fn parse_remaining_call_args_inner(input: &str) -> PResult<'_, Vec<CallArg>> {
     let mut args = Vec::new();
     let (mut rest, first) = parse_single_call_arg_listop(input).map_err(|err| PError {
         messages: merge_expected_messages("expected first call argument", &err.messages),
