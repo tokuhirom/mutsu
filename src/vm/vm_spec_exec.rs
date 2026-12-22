@@ -12,7 +12,7 @@
 use super::vm_method_kernel_run::AccessorRead;
 use super::vm_method_kernel_value::{self as kv, KV};
 use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
-use super::vm_spec_body_loop::LoopRun;
+use super::vm_spec_loop_run::LoopRun;
 use super::vm_spec_ops::IndexFrom;
 use super::vm_spec_run::{SpecResume, SpecStores};
 pub(super) use super::vm_spec_stack::SpecStack;
@@ -221,9 +221,14 @@ impl Interpreter {
             op => op,
         };
         match op {
-            SOp::ForStart { l, end } => self
+            SOp::ForStart { l, end, .. } => self
                 .spec_for_start(spec, lr, (l, end, pc), stack, locals)
                 .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
+            SOp::ForLast(l) => {
+                let next = spec.loops.get(usize::from(l))?.next;
+                lr.leave();
+                Some(Step::Jump(next + 1))
+            }
             SOp::ForNext { l, body } => {
                 #[cfg(feature = "jit")]
                 spec.count_native_iteration();
@@ -248,17 +253,18 @@ impl Interpreter {
     ) -> SpecResume {
         let stop_ip = ip;
         let mut items = stack.take_all();
-        let (ip, for_resume) = match Self::spec_loop_resume(run.body, &run.spec.loops, lr, ip) {
-            Some((mut state, loop_ip, depth)) if depth <= items.len() => {
-                if let crate::value::ForLoopResumeState::IntRange { body_stack, .. }
-                | crate::value::ForLoopResumeState::List { body_stack, .. } = &mut state
-                {
-                    *body_stack = items.split_off(depth);
+        let (ip, for_resume) =
+            match Self::spec_loop_resume(run.body, &run.spec.loops, (locals.as_slice(), lr), ip) {
+                Some((mut state, loop_ip, depth)) if depth <= items.len() => {
+                    if let crate::value::ForLoopResumeState::IntRange { body_stack, .. }
+                    | crate::value::ForLoopResumeState::List { body_stack, .. } = &mut state
+                    {
+                        *body_stack = items.split_off(depth);
+                    }
+                    (loop_ip, Some(state))
                 }
-                (loop_ip, Some(state))
-            }
-            _ => (ip, None),
-        };
+                _ => (ip, None),
+            };
         SpecResume {
             ip,
             for_resume,
@@ -612,7 +618,10 @@ impl Interpreter {
                 stack.set_top(Value::truth(exists != negated))?;
             }
             // Run by `run_spec_body` itself (they step its loop state).
-            SOp::ForStart { .. } | SOp::ForNext { .. } | SOp::AttrIndex { .. } => return None,
+            SOp::ForStart { .. }
+            | SOp::ForNext { .. }
+            | SOp::ForLast(_)
+            | SOp::AttrIndex { .. } => return None,
             SOp::CallAttrCode { at, arity } => {
                 return self.spec_call_attr_code(run, (at, arity), stack, stores, effected);
             }

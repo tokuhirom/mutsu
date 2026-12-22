@@ -1827,6 +1827,7 @@ impl Interpreter {
                             self.async_state.gather_for_loop_resume =
                                 Some(crate::value::ForLoopResumeState::List {
                                     items: resume_items,
+                                    live: None,
                                     next_index: if nested.is_some() || resume_body_ip.is_some() {
                                         idx
                                     } else {
