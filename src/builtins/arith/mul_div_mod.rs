@@ -1,5 +1,6 @@
 //! Multiplication, division, and modulo arithmetic operators.
 
+use super::is_complex;
 use super::range::{mixin_range_arith, mixin_range_arith_val, range_divide, range_scale};
 use super::rat::{
     as_bigint, big_int_mul, float_mod_floor, is_fat_rat_like, make_fat_rat, needs_bigrat_path,
@@ -43,7 +44,12 @@ pub(crate) fn arith_mul(left: Value, right: Value) -> Value {
     {
         let (ar, ai) = crate::runtime::to_complex_parts(&l).unwrap_or((0.0, 0.0));
         let (br, bi) = crate::runtime::to_complex_parts(&r).unwrap_or((0.0, 0.0));
-        Value::complex(ar * br - ai * bi, ar * bi + ai * br)
+        // A `Real` factor scales both parts (`2 * <1-0i>` is `<2-0i>`).
+        match (is_complex(&l), is_complex(&r)) {
+            (true, false) => Value::complex(ar * br, ai * br),
+            (false, true) => Value::complex(ar * br, ar * bi),
+            _ => Value::complex(ar * br - ai * bi, ar * bi + ai * br),
+        }
     } else if let Some(product) = big_int_mul(&l, &r) {
         product
     } else if let (Some((an, ad)), Some((bn, bd))) = (to_big_rat_parts(&l), to_big_rat_parts(&r))
@@ -125,10 +131,14 @@ pub(crate) fn arith_div(left: Value, right: Value) -> Result<Value, RuntimeError
     {
         let (ar, ai) = crate::runtime::to_complex_parts(&l).unwrap_or((0.0, 0.0));
         let (br, bi) = crate::runtime::to_complex_parts(&r).unwrap_or((0.0, 0.0));
-        let denom = br * br + bi * bi;
-        if denom == 0.0 {
-            return Err(RuntimeError::numeric_divide_by_zero());
+        if !is_complex(&r) {
+            if br == 0.0 {
+                return Err(RuntimeError::numeric_divide_by_zero());
+            }
+            return Ok(Value::complex(ar / br, ai / br));
         }
+        // A zero `Complex` divisor gives `<NaN+NaN\i>`, not an exception.
+        let denom = br * br + bi * bi;
         Ok(Value::complex(
             (ar * br + ai * bi) / denom,
             (ai * br - ar * bi) / denom,
@@ -303,6 +313,17 @@ pub(crate) fn arith_mod(left: Value, right: Value) -> Result<Value, RuntimeError
         return Ok(make_duration_from_value(super::temporal::tai_rat(&modded)));
     }
     let (mut l, mut r) = crate::runtime::coerce_numeric(left, right);
+    // `%` works on `Real`s: a `Complex` operand is its `.Real`.
+    for operand in [&mut l, &mut r] {
+        if let ValueView::Complex(re, im) = operand.view() {
+            if im != 0.0 {
+                return Ok(crate::runtime::complex_real::not_real_failure(
+                    re, im, operand,
+                ));
+            }
+            *operand = Value::num(re);
+        }
+    }
     // Mixed Num/Rat modulo should use floating semantics; routing through
     // exact-rational reduction loses expected precision behavior for cases like
     // 1.01 % 0.2 (should be ~0.01).

@@ -54,12 +54,21 @@ pub(crate) fn join_needs_interpreter(v: &Value) -> bool {
             inner.is_proxy_value()
                 || matches!(
                     inner.view(),
-                    ValueView::Instance { .. } | ValueView::Mixin(..)
+                    ValueView::Instance { .. }
+                        | ValueView::Mixin(..)
+                        | ValueView::Package(_)
+                        | ValueView::Nil
                 )
         }
+        // An undefined element warns, or answers its class's own `Str`.
+        ValueView::Package(_) | ValueView::Nil => true,
         ValueView::Array(items, kind) if !kind.is_itemized() => {
             items.iter().any(join_needs_interpreter)
         }
+        ValueView::Array(..)
+        | ValueView::Hash(_)
+        | ValueView::Pair(..)
+        | ValueView::ValuePair(..) => crate::Interpreter::list_str_needs_interpreter(v),
         ValueView::Seq(items) => items.iter().any(join_needs_interpreter),
         ValueView::Slip(items) => items.iter().any(join_needs_interpreter),
         _ => false,

@@ -7,10 +7,19 @@ use super::Value;
 pub struct InlineGivenScope {
     pub slot: usize,
     pub stack_base: usize,
-    pub saved_topic_source: Option<String>,
+    pub saved_topic_source: TopicSource,
     pub saved_container_source: Option<String>,
     pub saved_when: bool,
     pub mirror: Option<Option<Value>>,
     /// The ip of a catching ladder's `GivenEnter` (ADR-22515 D4).
     pub ladder_ip: Option<u32>,
+}
+
+/// Where a topic comes from, saved while an inner topic hides it: the variable
+/// it aliases, and the name of the container it is an element of.
+#[doc(hidden)]
+#[derive(Clone, Debug, Default)]
+pub struct TopicSource {
+    pub var: Option<String>,
+    pub owner: Option<std::sync::Arc<str>>,
 }

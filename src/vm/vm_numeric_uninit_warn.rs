@@ -38,6 +38,24 @@ impl Interpreter {
         value: Value,
         side: usize,
     ) -> Result<Value, RuntimeError> {
+        if value.is_nil() {
+            return self.raise_resumable_warning("Use of Nil in numeric context", Value::int(0));
+        }
+        if !value.is_package_value() {
+            return Ok(value);
+        }
+        let var = self.numeric_operand_var_name(side);
+        self.warn_uninitialized_numeric(value, var)
+    }
+
+    /// [`Self::warn_uninitialized_numeric_operand`] for an operand whose name,
+    /// if it has one, the caller already knows.
+    // Cost: as `warn_uninitialized_numeric_operand`.
+    pub(crate) fn warn_uninitialized_numeric(
+        &mut self,
+        value: Value,
+        var: Option<String>,
+    ) -> Result<Value, RuntimeError> {
         let ValueView::Package(name) = value.view() else {
             return Ok(value);
         };
@@ -60,17 +78,36 @@ impl Interpreter {
                 Err(_) => Ok(value),
             };
         }
-        let var = self.numeric_operand_var_name(side);
+        let zero = Self::type_object_numeric_zero(&type_name);
+        self.warn_named_uninitialized_numeric(&type_name, var, zero)
+    }
+
+    /// The warning itself, resumed with `zero`.
+    // Cost: O(h), h = active CONTROL handlers.
+    pub(crate) fn warn_named_uninitialized_numeric(
+        &mut self,
+        type_name: &str,
+        var: Option<String>,
+        zero: Value,
+    ) -> Result<Value, RuntimeError> {
         let msg = format!(
             "Use of uninitialized value{} of type {} in numeric context",
             var.map(|v| format!(" {v}")).unwrap_or_default(),
-            crate::value::user_facing_type_name(&type_name),
+            crate::value::user_facing_type_name(type_name),
         );
         let caller_code = self.current_code;
-        let resumed =
-            self.raise_resumable_warning(&msg, Self::type_object_numeric_zero(&type_name))?;
+        let resumed = self.raise_resumable_warning(&msg, zero)?;
         self.reconcile_caller_after_internal_dispatch(caller_code);
         Ok(resumed)
+    }
+
+    /// The source names of both operands of the numeric op being executed.
+    // Cost: O(log n), n = named ops in the chunk.
+    pub(super) fn numeric_operand_var_names(&self) -> [Option<String>; 2] {
+        [
+            self.numeric_operand_var_name(0),
+            self.numeric_operand_var_name(1),
+        ]
     }
 
     /// The source name of operand `side` of the numeric op the interpreter
@@ -109,6 +146,17 @@ impl Interpreter {
         if code.interp_part_names.is_empty() || !self.names_type_object_operand(code, ip) {
             return body(self);
         }
+        self.at_operand_site(code, ip, body)
+    }
+
+    /// Run `body` with the op at `ip` noted as the site a warning names.
+    // Cost: O(1) over `body`.
+    pub(super) fn at_operand_site<T>(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        body: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let saved = std::mem::replace(
             &mut self.numeric_op_site,
             (code as *const CompiledCode as usize, ip),
@@ -174,8 +222,8 @@ impl Interpreter {
 
     /// The name rakudo's container descriptor gives the operand the source
     /// spells `name` (`$x`, `%h{'k'}`, `@a[3]`): the variable its container was
-    /// declared as, which an alias shares; the bare aggregate for an element
-    /// that exists; `None` for a name with no container behind it (a readonly
+    /// declared as, which an alias shares; the element of an encoded path (see
+    /// [`Self::element_operand_name`]); `None` for a name with no container behind it (a readonly
     /// parameter, `my $x := Int`).
     // Cost: O(d + a), d = depth of nested binding cells, a = alias chain length.
     pub(crate) fn named_operand_container(&self, name: crate::symbol::Symbol) -> Option<String> {
@@ -212,24 +260,21 @@ impl Interpreter {
             }
             return self.scalar_container_name(key, &self.current_scalar(key));
         }
-        let subscript = spelled.find(['{', '['])?;
-        let (aggregate, key) = spelled.split_at(subscript);
-        let exists = match self.current_scalar(aggregate).deref_container().view() {
-            ValueView::Hash(map) => key
-                .strip_prefix("{'")
-                .and_then(|key| key.strip_suffix("'}"))
-                .is_some_and(|key| map.contains_key(key)),
-            ValueView::Array(items, _) => key
-                .trim_matches(['[', ']'])
-                .parse::<usize>()
-                .is_ok_and(|at| at < items.len()),
-            _ => false,
-        };
-        Some(if exists { aggregate } else { spelled }.to_string())
+        if let Some(slot) = mutsu_core::operand_path::decode_topic(spelled) {
+            return self.topic_source_name().or_else(|| {
+                let topic = self.locals.get(slot)?;
+                self.scalar_container_name("_", topic)
+            });
+        }
+        self.element_operand_name(spelled)
     }
 
-    /// The variable the current topic aliases (`given $u`, `for $u`).
+    /// The container the current topic is an element of (`@a.map(...)`,
+    /// `given @a[0]`) or the variable it aliases (`given $u`, `for $u`).
     fn topic_source_name(&self) -> Option<String> {
+        if let Some(owner) = &self.topic_state.topic_owner {
+            return Some(owner.to_string());
+        }
         let source = self.topic_state.topic_source_var.as_deref()?;
         if source.starts_with("__") {
             return None;
@@ -255,7 +300,7 @@ impl Interpreter {
     }
 
     /// The value the running frame's variable `name` holds, its container kept.
-    fn current_scalar(&self, name: &str) -> Value {
+    pub(super) fn current_scalar(&self, name: &str) -> Value {
         if self.current_code != 0 {
             // SAFETY: as in `numeric_operand_var_name`.
             let code = unsafe { &*(self.current_code as *const CompiledCode) };

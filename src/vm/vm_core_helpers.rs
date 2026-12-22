@@ -294,4 +294,22 @@ impl crate::runtime::topic_state::TopicState {
     pub(crate) fn set_topic_source_var(&mut self, name: Option<String>) {
         self.topic_source_var = name;
     }
+
+    /// Hide where the current topic comes from while an inner topic is bound.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn take_topic_source(&mut self) -> crate::value::TopicSource {
+        crate::value::TopicSource {
+            var: self.topic_source_var.take(),
+            owner: self.topic_owner.take(),
+        }
+    }
+
+    /// Undo [`Self::take_topic_source`].
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn restore_topic_source(&mut self, saved: crate::value::TopicSource) {
+        self.topic_source_var = saved.var;
+        self.topic_owner = saved.owner;
+    }
 }

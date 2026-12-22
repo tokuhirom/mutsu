@@ -420,6 +420,11 @@ impl Interpreter {
         if let Some(result) = self.type_object_string_sub_gate(name_sym.as_str(), args) {
             return Some(result);
         }
+        // `floor(Int)`, `sin(Str)`: an undefined number is refused or warned
+        // about, never read as `0` (#23106).
+        if let Some(result) = self.undefined_numeric_sub_gate(name_sym.as_str(), args) {
+            return Some(result);
+        }
         // ADR-0058: `crate::builtins::native_function` is pure Rust that reads
         // its arguments' elements directly, so a still-deferred `.map` Seq has
         // to be pulled first (otherwise `join`/`say`/... read its empty seed).
@@ -442,6 +447,9 @@ impl Interpreter {
             return Some(Err(e));
         }
         if let Some(result) = self.try_native_attribute_trait(name_sym.as_str(), args) {
+            return Some(result);
+        }
+        if let Some(result) = self.undefined_sum_sub(name_sym, args) {
             return Some(result);
         }
         // `sum(\SELF)` is `SELF.sum`, and `Any.sum` folds over the invocant's

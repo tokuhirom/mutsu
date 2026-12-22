@@ -313,6 +313,7 @@ impl Interpreter {
                 vm.lexicals.state_scope_id.set(Some(vm.callable_state_scope(&data)));
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
+                vm.topic_state.topic_owner = slot.topic_owner.clone();
                 slot.take_first_phaser(src.has(1));
                 // A `NEXT` phaser fires after every iteration, including one
                 // ended by `next` (not by `last`).

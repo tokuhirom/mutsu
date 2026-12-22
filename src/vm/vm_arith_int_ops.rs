@@ -260,6 +260,7 @@ impl Interpreter {
             if let Some(result) = vm.try_user_infix("infix:<div>", &l, &r)? {
                 return Ok(result);
             }
+            let (l, r) = vm.defined_integer_operands("div", l, r)?;
             Ok(crate::builtins::int_div(&l, &r))
         })?;
         self.stack.push(result);
@@ -274,6 +275,7 @@ impl Interpreter {
             if let Some(result) = vm.try_user_infix("infix:<mod>", &l, &r)? {
                 return Ok(result);
             }
+            let (l, r) = vm.defined_integer_operands("mod", l, r)?;
             // `mod` is `%` on the operands' numeric values: floored for
             // integers, exact for rationals (`7.5 mod 2` is 1.5), with the same
             // `using %` Failure for a zero divisor; an `Int` over a non-`Int`
@@ -294,6 +296,7 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        let (left, right) = self.defined_integer_operands("gcd", left, right)?;
         self.stack.push(crate::builtins::int_gcd(&left, &right));
         Ok(())
     }
@@ -306,6 +309,7 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        let (left, right) = self.defined_integer_operands("lcm", left, right)?;
         self.stack.push(crate::builtins::int_lcm(&left, &right));
         Ok(())
     }

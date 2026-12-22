@@ -21,9 +21,9 @@ use crate::value::ValueMap;
 /// - the Real methods that numify their invocant (`abs`, `floor`, `ceiling`,
 ///   `round`, `truncate`, `sign`) treat Nil as the numeric zero: they warn and
 ///   resume with the method applied to 0 — which is 0 (an Int) for every one
-///   of these. (`sqrt`/`exp`/`log` are `Cool:D`-only and error on Nil:U; they
-///   stay in the callers' Nil-absorbing catch-all — matching raku's
-///   X::Multi::NoMatch is a separate follow-up.);
+///   of these. The other numeric methods (`sin`, `log2`, `is-prime`) warn and
+///   answer for `0` too; `sqrt`/`exp`/`log` are `Cool:D`-only and refuse
+///   `Nil` with X::Multi::NoMatch;
 /// - string coercion (`Str`/`Stringy`) warns "Use of Nil in string context"
 ///   and resumes with the empty string (`.gist` and `.raku` do NOT warn — they
 ///   render "Nil" and stay on normal dispatch); `join` does the same;
@@ -112,10 +112,42 @@ pub(crate) fn nil_predispatch_verdict(
                 Err(err) => NilPredispatchVerdict::Error(err),
             })
         }
-        "abs" | "floor" | "ceiling" | "round" | "truncate" | "sign" if no_args => {
+        "abs" | "floor" | "ceiling" | "round" | "truncate" | "sign" | "UInt" if no_args => {
             Some(NilPredispatchVerdict::Warn {
                 message: "Use of Nil in numeric context".into(),
                 resume: Value::int(0),
+            })
+        }
+        // `Any` declares the aggregates for a defined invocant only.
+        "sum" | "min" | "max" | "minmax" if no_args => Some(NilPredispatchVerdict::Error(
+            crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
+                method,
+                "Nil",
+                false,
+                "",
+                &[],
+            ),
+        )),
+        // `Cool` declares these for a defined invocant only.
+        "sqrt" | "exp" | "log" | "chr" => Some(NilPredispatchVerdict::Error(
+            crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
+                method,
+                "Nil",
+                false,
+                "",
+                &[],
+            ),
+        )),
+        // The rest of `Cool`'s numeric methods are `self.Numeric.METHOD`.
+        _ if no_args && crate::runtime::undefined_numeric::is_numeric_family(method) => {
+            let answer =
+                crate::runtime::undefined_numeric::answer_for_zero(&Value::int(0), method, args)?;
+            Some(match answer {
+                Ok(resume) => NilPredispatchVerdict::Warn {
+                    message: "Use of Nil in numeric context".into(),
+                    resume,
+                },
+                Err(err) => NilPredispatchVerdict::Error(err),
             })
         }
         "Stringy" if no_args => Some(NilPredispatchVerdict::Warn {

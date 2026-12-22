@@ -39,6 +39,11 @@ pub(crate) fn sqrt_real(x: f64) -> f64 {
     x.sqrt()
 }
 
+// Cost: O(1).
+fn is_complex(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Complex(..))
+}
+
 // Cost: O(1) for fixed-width numeric inputs; O(d) for BigRat, d = numerator
 // and denominator limb count, due to the conversion to f64.
 pub(crate) fn sqrt_numeric(value: &Value) -> Option<Value> {

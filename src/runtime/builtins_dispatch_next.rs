@@ -368,11 +368,7 @@ impl Interpreter {
             if self.types.registry().roles.contains_key(&name) {
                 Ok(Value::int(0))
             } else {
-                let msg = self.numeric_uninit_message(&name);
-                // Settled at the raise site -- see `raise_resumable_warning`: an
-                // unwinding `warn_signal_with_resume` would be applied as an
-                // explicit `return` by the enclosing routine boundary.
-                self.raise_resumable_warning(&msg, Value::int(0))
+                self.numify_type_object(&name, method, Value::int(0))
             }
         } else if matches!(method, "Numeric" | "Int" | "Real")
             && matches!(

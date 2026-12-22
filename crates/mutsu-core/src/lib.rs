@@ -123,6 +123,8 @@ pub mod opcode_param_fills;
 #[doc(hidden)]
 pub mod opcode_sites;
 #[doc(hidden)]
+pub mod operand_path;
+#[doc(hidden)]
 pub mod param_bind_shape;
 #[doc(hidden)]
 pub mod param_code;
