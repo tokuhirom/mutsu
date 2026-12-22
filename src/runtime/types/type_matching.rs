@@ -58,6 +58,29 @@ impl Interpreter {
         Value::package(Symbol::intern(trimmed))
     }
 
+    /// Whether the element type `actual` of a container is the type argument
+    /// `expected` a class was parameterized with: `Array[Int]` and `Array[Cool]`
+    /// are unrelated classes, and so are `Array[Int:D]` and `Array[Int]`.
+    // Cost: O(n), n = bytes of the names, plus one subtype walk each way.
+    fn type_argument_is(&self, actual: &str, expected: &str) -> bool {
+        actual == expected
+            || self.parametric_args_same(
+                &self.type_arg_value_from_name(actual),
+                &self.type_arg_value_from_name(expected),
+            )
+    }
+
+    /// Whether the element type `actual` conforms to `expected`, the argument
+    /// of a role (`Positional[Cool]`), which is covariant.
+    // Cost: O(d), d = depth of `actual`'s type hierarchy.
+    fn type_argument_conforms(&self, actual: &str, expected: &str) -> bool {
+        Self::type_matches(expected, actual)
+            || self.parametric_arg_subtypes(
+                &self.type_arg_value_from_name(actual),
+                &self.type_arg_value_from_name(expected),
+            )
+    }
+
 
 
 
@@ -1858,10 +1881,13 @@ impl Interpreter {
                         if let Some(metadata) = self.types.container_type_metadata(value)
                             && !metadata.value_type.is_empty()
                         {
+                            if base != "Positional" {
+                                return self.type_argument_is(&metadata.value_type, inner);
+                            }
                             let (mvt_base, _) = strip_type_smiley(&metadata.value_type);
-                            return Self::type_matches(inner_base, mvt_base)
-                                || inner_base == "Mu"
-                                || inner_base == "Any";
+                            return inner_base == "Mu"
+                                || inner_base == "Any"
+                                || self.type_argument_conforms(mvt_base, inner_base);
                         }
                         // An untyped Array/List is a distinct type from
                         // `Array[Int]`, however well its elements fit (#15336).
@@ -1898,11 +1924,22 @@ impl Interpreter {
                     if let ValueView::Hash(_) = value.view() {
                         // Check container type metadata first (typed hashes)
                         if let Some(metadata) = self.types.container_type_metadata(value) {
+                            if base == "Hash" {
+                                let value_ok = self.type_argument_is(&metadata.value_type, value_type);
+                                let key_ok = match (metadata.key_type.as_deref(), key_type) {
+                                    (Some(actual), Some(expected)) => {
+                                        self.type_argument_is(actual, expected)
+                                    }
+                                    (None, None) => true,
+                                    _ => false,
+                                };
+                                return value_ok && key_ok;
+                            }
                             let (vt_base, _) = strip_type_smiley(value_type);
                             let (mvt_base, _) = strip_type_smiley(&metadata.value_type);
-                            let value_ok = Self::type_matches(vt_base, mvt_base)
-                                || vt_base == "Mu"
-                                || vt_base == "Any";
+                            let value_ok = vt_base == "Mu"
+                                || vt_base == "Any"
+                                || self.type_argument_conforms(mvt_base, vt_base);
                             let key_ok = if let Some(kt) = key_type {
                                 let (kt_base, _) = strip_type_smiley(kt);
                                 if let Some(ref mkt) = metadata.key_type {
@@ -2126,12 +2163,19 @@ impl Interpreter {
                         .iter()
                         .map(|arg| self.type_arg_value_from_name(arg))
                         .collect::<Vec<_>>();
+                    // A class's arguments name one type (`Array[Int]` is no
+                    // `Array[Cool]`); a role's are covariant.
+                    let invariant = matches!(constraint_base.as_str(), "Array" | "Hash" | "array");
                     if actual_args.len() == expected_args.len()
                         && actual_args
                             .iter()
                             .zip(expected_args.iter())
                             .all(|(actual, expected)| {
-                                self.parametric_arg_subtypes(actual, expected)
+                                if invariant {
+                                    self.parametric_args_same(actual, expected)
+                                } else {
+                                    self.parametric_arg_subtypes(actual, expected)
+                                }
                             })
                     {
                         return true;

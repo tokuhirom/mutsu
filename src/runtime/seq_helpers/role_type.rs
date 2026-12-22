@@ -41,7 +41,9 @@ impl Interpreter {
                         }
                     }
                 }
-                false
+                // A subset is narrower than its base, and a class than the
+                // roles it does.
+                self.nominal_type_conforms(l_name, r_name)
             }
             // Both are parametric roles: recursively check
             (
@@ -73,6 +75,36 @@ impl Interpreter {
             }
             _ => lhs == rhs,
         }
+    }
+
+    /// Whether two type arguments are one type. A class is invariant in its
+    /// arguments (`Array[Int] ~~ Array[Cool]` is `False`), where a role is
+    /// covariant ([`Self::parametric_arg_subtypes`]).
+    // Cost: O(a * d), a = nested type arguments, d = depth of a type hierarchy.
+    pub(in crate::runtime) fn parametric_args_same(&self, lhs: &Value, rhs: &Value) -> bool {
+        if let (ValueView::Package(l), ValueView::Package(r)) = (lhs.view(), rhs.view()) {
+            // Everything conforms to `Any` and `Mu`, one to the other included.
+            let universal = |name: Symbol| matches!(name.as_str(), "Any" | "Mu");
+            if l == r || universal(l) || universal(r) {
+                return l == r;
+            }
+        }
+        if let (
+            ValueView::ParametricRole {
+                base_name: lb,
+                type_args: la,
+            },
+            ValueView::ParametricRole {
+                base_name: rb,
+                type_args: ra,
+            },
+        ) = (lhs.view(), rhs.view())
+        {
+            return lb == rb
+                && la.len() == ra.len()
+                && la.iter().zip(ra.iter()).all(|(l, r)| self.parametric_args_same(l, r));
+        }
+        self.parametric_arg_subtypes(lhs, rhs) && self.parametric_arg_subtypes(rhs, lhs)
     }
 }
 

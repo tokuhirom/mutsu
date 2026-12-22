@@ -225,6 +225,11 @@ impl Interpreter {
         {
             return true;
         }
+        // Rakudo's role type objects answer `True` to `~~ Cool`, whichever the
+        // role, so `Positional $a` is narrower than `Cool $a` (#23098).
+        if sup == crate::sym!("Cool") && sub.with_str(|sub| self.types.is_role_type_name(sub)) {
+            return true;
+        }
         sup.with_str(|sup| {
             self.type_hierarchy_distance(sup, &Value::package(sub)) < UNRELATED_DISTANCE
         })
