@@ -124,7 +124,7 @@ pub fn parse_token_like_name(input: &str) -> PResult<'_, String> {
             name.push_str(sym_adverb_inner(&r2[1..end]));
             name.push('>');
             r2 = &r2[end + 1..];
-        } else if r2.starts_with('(')
+        } else if r2.starts_with(['(', '['])
             && let Some((r3, text)) = crate::parser::stmt::sub::parse_colonpair_paren_value(r2)
         {
             // `token data:sym(NAWS)`: the compile-time value names the rule

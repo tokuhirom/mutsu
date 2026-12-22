@@ -23,11 +23,15 @@ use crate::ast_visit::{Visit, walk_expr};
 /// or an expression the compile-time run does not take.
 // Cost: O(n) besides a compile-time run of the value, n = the value's length.
 pub fn parse_colonpair_paren_value(input: &str) -> Option<(&str, String)> {
-    let inner = input.strip_prefix('(')?;
+    // `:sym["ab"]` names the rule as `:sym("ab")` does (#22962).
+    let (inner, close) = match input.strip_prefix('(') {
+        Some(inner) => (inner, ')'),
+        None => (input.strip_prefix('[')?, ']'),
+    };
     let (r, _) = ws(inner).ok()?;
     let (r, expr) = expression(r).ok()?;
     let (r, _) = ws(r).ok()?;
-    let rest = r.strip_prefix(')')?;
+    let rest = r.strip_prefix(close)?;
     let text = colonpair_value_text(expr)?;
     Some((rest, text))
 }
@@ -37,6 +41,11 @@ pub fn parse_colonpair_paren_value(input: &str) -> Option<(&str, String)> {
 fn colonpair_value_text(expr: Expr) -> Option<String> {
     match &expr {
         Expr::Literal(value) => return written_text(value),
+        // `:sym("a" ~ "b")`: a concatenation of literals.
+        Expr::Binary {
+            op: crate::token_kind::TokenKind::Tilde,
+            ..
+        } => return concatenated_literal_text(&expr),
         Expr::Host(value) => return value.object().name_text(),
         Expr::BareWord(name) => {
             if let Some(value) = crate::parser::stmt::simple::lookup_compile_time_constant(name) {
@@ -154,4 +163,33 @@ fn name_text(value: &crate::ast::Literal) -> Option<String> {
         Some(host) => host.object().name_text(),
         None => written_text(value),
     }
+}
+
+/// The text of a `~` chain of literals (`"a" ~ "b" ~ "c"`), read along its
+/// left spine; `None` when any operand is not a literal with a name text.
+// Cost: O(n), n = operands of the chain.
+fn concatenated_literal_text(expr: &Expr) -> Option<String> {
+    let mut parts = Vec::new();
+    let mut current = expr;
+    while let Expr::Binary {
+        left,
+        op: crate::token_kind::TokenKind::Tilde,
+        right,
+        ..
+    } = current
+    {
+        parts.push(right.as_ref());
+        current = left;
+    }
+    parts.push(current);
+    parts
+        .iter()
+        .rev()
+        .try_fold(String::new(), |mut text, part| match part {
+            Expr::Literal(value) => {
+                text.push_str(&written_text(value)?);
+                Some(text)
+            }
+            _ => None,
+        })
 }

@@ -55,6 +55,12 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
     {
         return Some((rest, "%%".to_string()));
     }
+    // `&f ∘= &g`: the assignment metaoperator over composition (#22962).
+    if let Some(rest) = input.strip_prefix("\u{2218}=")
+        && !rest.starts_with(['=', '>'])
+    {
+        return Some((rest, "o".to_string()));
+    }
     // Try word-like custom operators (alphabetic/underscore start)
     let mut chars = input.char_indices();
     let (_, first) = chars.next()?;

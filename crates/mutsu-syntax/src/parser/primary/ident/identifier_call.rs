@@ -826,6 +826,26 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 ));
             }
         }
+        // `(react for 1 { })`: the prefix over a loop or other control
+        // statement, as `do for` (#22962).
+        "react"
+            if ws1(rest).is_ok_and(|(r, _)| starts_with_control_statement(r))
+                && !crate::parser::stmt::simple::is_user_declared_sub("react") =>
+        {
+            let (r, _) = ws(rest)?;
+            let (r_after, stmt) = crate::parser::stmt::statement_pub(r)?;
+            let r_after = restore_statement_terminator(r, r_after);
+            return Ok((
+                r_after,
+                Expr::spelled(
+                    Expr::DoStmt(Box::new(Stmt::React {
+                        body: vec![stmt],
+                        blorst: true,
+                    })),
+                    || Spelling::BareStatement,
+                ),
+            ));
+        }
         "try" => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
@@ -923,7 +943,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // keyword on a later line opens a new one; only the same-line
                 // spelling is the Perl 5 `do BLOCK while ...` idiom.
                 let skipped = &r[..r.len() - r_ws.len()];
-                if !skipped.contains('\n') {
+                // Only a `do` that opens its statement is the idiom: rakudo
+                // takes `my $x = do { 1 } for 1` as the modifier (#22962).
+                if !skipped.contains('\n') && opens_statement(input) {
                     for kw in &["while", "until", "for", "given"] {
                         if keyword(kw, r_ws).is_some() {
                             return Err(PError::obsolete_at(
@@ -949,19 +971,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             }
             // do if/unless/given/for/while — wrap the control flow statement
             {
-                let is_ctrl = |s: &str| {
-                    for kw in &["if", "unless", "given", "for", "while", "until"] {
-                        if s.starts_with(kw)
-                            && !s.as_bytes().get(kw.len()).is_some_and(|&c| {
-                                c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
-                            })
-                        {
-                            return true;
-                        }
-                    }
-                    false
-                };
-                if is_ctrl(r)
+                if starts_with_control_statement(r)
                     && let Ok((r_after, stmt)) = crate::parser::stmt::statement_pub(r)
                 {
                     let r_after = restore_statement_terminator(r, r_after);
@@ -3253,4 +3263,35 @@ fn is_unshadowed_keyword(name: &str) -> bool {
     is_keyword(name)
         && !(matches!(name, "next" | "last" | "redo")
             && crate::parser::stmt::simple::is_user_declared_sub(name))
+}
+
+/// Whether `s` opens a control statement (`if`, `for`, ...) that a statement
+/// prefix in term position (`do for ...`, `react for ...`) takes whole.
+fn starts_with_control_statement(s: &str) -> bool {
+    ["if", "unless", "given", "for", "while", "until"]
+        .iter()
+        .any(|kw| {
+            s.starts_with(kw)
+                && !s
+                    .as_bytes()
+                    .get(kw.len())
+                    .is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        })
+}
+
+/// Whether `input` is at the start of a statement: nothing but blanks since
+/// the previous `;`, `{` or `}` (or the start of the unit). A position whose
+/// unit text is not known counts as a statement start.
+// Cost: O(p), p = the length of the unit text before `input`.
+fn opens_statement(input: &str) -> bool {
+    let Some((text, _)) = crate::parser::primary::unit_text_at(input) else {
+        return true;
+    };
+    // `unit_text_at` answers only for a suffix of the unit's text.
+    text.get(..text.len() - input.len())
+        .unwrap_or_default()
+        .trim_end()
+        .chars()
+        .last()
+        .is_none_or(|c| matches!(c, ';' | '{' | '}'))
 }

@@ -136,9 +136,26 @@ pub(super) fn call_assign_postfix(
             quoted: true,
             ..
         } => super::view::call_quoted_method_expr(names, view_expr(names, name_expr)?, args, None),
-        _ => Err(unsupported_expr(
-            "`.=` with a call that is not a method call",
-        )),
+        // `@a .= [1]`: the postcircumfix of the source's `ApplyPostfix`.
+        _ => {
+            let node = view_expr(names, call)?;
+            if node.class == RakuAstClass::ApplyPostfix
+                && let Some(postfix) = node.fields.iter().find_map(|f| match &f.value {
+                    RakuAstFieldValue::Node(value) if f.name == Some("postfix") => {
+                        match value.view() {
+                            ItemView::RakuAst(n) => Some(n.clone()),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                })
+            {
+                return Ok(postfix);
+            }
+            Err(unsupported_expr(
+                "`.=` with a call that is not a method call",
+            ))
+        }
     }
 }
 
