@@ -1,6 +1,6 @@
 # ADR-18580: Multi sub and operator calls run a keyed call-site plan
 
-- **Status**: Accepted (2026-11-22, by the maintainer); Amendment 1 Proposed (2026-12-22). Conditions: D2 applies only to a winner
+- **Status**: Accepted (2026-11-22, by the maintainer); Amendment 1 Accepted (2026-12-22). Conditions: D2 applies only to a winner
   picked by a keyed program, never to a plain call, and its PR carries the `S06-multi` /
   `S12-subset` roast files, `t/routines/dispatch` and an ecosystem parity table.
 - **Issue**: [#18580](https://github.com/tokuhirom/mutsu/issues/18580) (`bench-multi-dispatch@section`
@@ -139,7 +139,7 @@ program also uses.
 
 ## Amendment 1: a chosen multi winner runs on the TRIR tier (#22600)
 
-- **Status**: Proposed (2026-12-22)
+- **Status**: Accepted (tokuhirom, 2026-12-22)
 - **Issue**: [#22600](https://github.com/tokuhirom/mutsu/issues/22600) (close condition: the
   single-candidate `multi`, `proto`+`multi` (`Int:D`, `UInt:D`) and named-param rows each within
   1.5x of the matching `only` sub row).
@@ -223,19 +223,31 @@ body only inside the caller's own compilation unit (`try_multi_light_call`). Qua
 chain is that shape, so this amendment does not move Quantile; the imported case is the next
 step (#22600 item 1, the call-site slot).
 
-**Compile cost.** A generated module of 450 TRIR-admissible multi candidates (150 names x 3
-signatures), callgrind, whole run:
+**Compile cost.** A generated module of 450 multi candidates that all get a chunk (150 names x 3
+signatures, one-expression bodies), callgrind, whole run. The baseline is a build of `main` from
+earlier the same day, so a few unrelated commits are in the difference:
 
-| | main | D5-D8 | change |
+| | before | D5-D8 | change |
 | --- | ---: | ---: | ---: |
-| `use` with no precomp (compile + store) | 547.9M | 556.6M | +1.6% (~19k Ir per candidate) |
-| `use` from precomp | 138.6M | 138.9M | +0.2% |
-| the same declarations inline in the script | 319.0M | 324.5M | +1.7% (~12k Ir per candidate) |
-| precomp cache size | 983,801 B | 984,251 B | +0.05% |
+| `use` with no precomp (compile + store) | 364.3M | 374.9M | +2.9% (~24k Ir per candidate) |
+| `use` from precomp | 47.4M | 47.5M | +0.3% |
+| the same declarations inline in the script | 247.9M | 254.3M | +2.6% (~14k Ir per candidate) |
+| precomp `.code` file | 724,169 B | 749,637 B | +3.5% (~57 B per candidate) |
 
-The cost is paid once per candidate at compile time and is small next to the rest of compiling
-the candidate, so the chunk is built eagerly, as an `only` sub's is; building it after a few calls
-would add a per-call counter to every multi call for little gain.
+The cost is paid once per candidate at compile time, so the chunk is built eagerly, as an `only`
+sub's is; building it after a few calls would add a per-call counter to every multi call and keep
+the chunk out of the precomp file.
+
+**The chunk survives precompilation.** A multi called inside its own module, loaded from precomp,
+runs its chunk (checked by the call counts of `run_trir_routine`): 9,597 -> 7,705 Ir per call.
+
+**Which candidates get one.** The admission is exactly the `only` sub's, limits included:
+
+- a body TRIR cannot type gets no chunk. `Int:D`/`Num:D` arithmetic such as `$a + $b * 3` is one
+  (9.4k as a `multi`, 6.6k as an `only` sub, both on the light bind);
+- a routine declared `is export`, or declared inside a `module Q { ... }` block, was observed to
+  run no chunk, as `only` and as `multi` alike. The cause is not established here. It matters for
+  the imported-multi step, which starts by finding it.
 
 ### A1.4 Consequences
 
