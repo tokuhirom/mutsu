@@ -55,8 +55,19 @@ When a `CompiledCode` is finished, the compiler computes, for each `CallFunc`, o
 bit: no lexical or block-lexical routine of that name in this code, no NQP-op or atomic-helper
 flag on the name, the name is not qualified, not an increment operator, not
 `callsame`/`nextsame`, not the index-assign name, and the call has no named and no slipped
-argument. The bit lives in the op's `CallSite` data, so reading it costs one load. A site without
-the bit takes today's path, unchanged.
+argument, and the op owes no arguments (`static_arg_types.owed_arg_consumer()` and
+`owed_arg_result()` are both false, so `settle_owed_call_args` has nothing to do). The bit also
+requires that the name is not a lexical routine of **any enclosing scope the compiler sees**:
+a `my sub f` in an outer block, routine or closure body, not only in this code's own
+`lexical_routines`. The bit lives in the op's `CallSite` data, so reading it costs one load. A
+site without the bit takes today's path, unchanged.
+
+A `call_ic` slot is keyed by name, package and `fns_id`, so sites in different scopes share it.
+A verdict filled at one site therefore only says what the *global* name resolves to; whether the
+name is lexically shadowed at another site is that site's own question, answered by its D1 bit
+(compile-time scopes) and by D3's per-call `chain_has_static_link` check (a frame that EVAL or an
+activation capture gave a runtime `&f` binding). A site that sees a lexical `my sub f` never has
+the bit, so it never reads a plain verdict that another site recorded.
 
 ### D2. The world verdict lives in the `call_ic` slot, under one epoch
 
@@ -94,7 +105,8 @@ At the start of `exec_call_func_site`, for a `plain_site` op, the VM continues o
 when every one of these holds:
 
 - the slot hits with a `plain` verdict;
-- no parked task is active;
+- no parked task is active (`task_park.active` is empty), so `arm_task_root_await` has nothing to
+  arm; with a parked task the call takes today's path, which arms it;
 - the current env has no static link (`chain_has_static_link` is false);
 - one fused pass over the arguments finds no junction, Pair marker or Proxy.
 
@@ -118,7 +130,8 @@ already are.
 - **Debug builds.** On every front hit, the VM evaluates the group-1 and group-2 predicates of
   today's path as pure functions and asserts that none would have routed the call elsewhere.
   These are the predicates of `exec_call_func_preamble`, `name_caches_skipped` and
-  `kernel_for_call`. A missed epoch bump fails there, under t/ and the roast whitelist, instead of
+  `kernel_for_call`, the owed-argument check and the `await` arming check of
+  `exec_call_func_site`, and `lexical_routine_at` for the site's code. A missed epoch bump fails there, under t/ and the roast whitelist, instead of
   calling the wrong routine.
 - **Off switch.** `MUTSU_PLAIN_CALL=off` sends every site down today's path.
 
@@ -174,6 +187,8 @@ Each test is compared with rakudo:
 
 - `&f.wrap` between two calls from the same site;
 - a `my &f` declared after a call site has run (frame activation);
+- two sites calling `f`: one at top level (fills the slot), one inside a block or closure whose
+  outer scope declares `my sub f`, called alternately;
 - `EVAL 'sub f { ... }'` redefining the target;
 - an imported EXPORT `&name` override;
 - a `callsame` inside a wrapped routine;
