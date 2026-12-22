@@ -303,10 +303,10 @@ need a design decision.
 
 ### Where the overhead is now
 
-After D3, D4 (#22907), A1, and PRs 23012 (`.join`/`.sum` consumer lane) and the WhateverCode-marker
-fix (the plan no longer installs `__mutsu_callable_type` in the consuming frame, and a slot-only
-capture-free body skips `enter`/`leave_inline_loop_env`), callgrind on the profiling build, slope
-N = 1000 vs 6000, two-element `@a`:
+This was measured after D3, D4 (#22907), A1 and two more PRs. PR 23012 added the `.join`/`.sum`
+consumer lane. PR 23017 stopped the plan from installing `__mutsu_callable_type` in the consuming
+frame, and lets a slot-only, capture-free body skip `enter`/`leave_inline_loop_env`. Callgrind on
+the profiling build, slope N = 1000 vs 6000, two-element `@a`:
 
 | repro | Ir per iteration | hand-written | map overhead |
 | --- | --- | --- | --- |
