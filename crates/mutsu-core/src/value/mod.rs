@@ -1530,7 +1530,12 @@ impl ContainerCell {
     // Cost: O(1); one allocation when the cell has no side box yet.
     pub fn set_var_mixin(&self, descriptor: Value) {
         self.note_side_edge();
-        *self.extras_or_init().var_mixin.lock().unwrap() = Some(descriptor);
+        let mut slot = self
+            .extras_or_init()
+            .var_mixin
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *slot = Some(descriptor);
     }
 
     /// The mixed-in `.VAR` descriptor [`Self::set_var_mixin`] recorded.
@@ -1539,7 +1544,11 @@ impl ContainerCell {
         if !self.may_have_side_edges() {
             return None;
         }
-        self.extras()?.var_mixin.lock().unwrap().clone()
+        self.extras()?
+            .var_mixin
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 }
 
