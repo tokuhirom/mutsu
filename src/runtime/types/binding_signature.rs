@@ -4091,6 +4091,11 @@ impl Interpreter {
                         if pd.name.starts_with('@') && !pd.slurpy {
                             value = value.deitemize_for_sigil_bind();
                         }
+                        // An argument that is a caller's container (a list
+                        // element `.map` hands over) must not stay shared.
+                        if value.is_container_ref() {
+                            value = value.deref_container();
+                        }
                         // A `@`-sigil copy is a fresh, mutable, untyped Array
                         // whatever the argument was (`Value::into_param_copy`).
                         // A `$` copy gets a fresh Scalar around the SAME Array or

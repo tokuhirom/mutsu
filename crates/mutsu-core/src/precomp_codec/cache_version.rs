@@ -147,7 +147,8 @@ pub fn interpreter_version() -> String {
     // 126: `CompiledFunction` gained `multi_trir` (#22600).
     // 128: `OpCode::StashVarDeclInit` gained `hash` (#23081).
     // 129: `MetaAssignIdentity` gained the integer infixes and `x` (#23106).
-    const CACHE_FORMAT_VERSION: u32 = 129;
+    // 130: `ForLoopSpec` gained `source_has_bare_items` (#23107).
+    const CACHE_FORMAT_VERSION: u32 = 130;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
