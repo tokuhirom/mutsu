@@ -53,6 +53,20 @@ pub fn signature_decl(decl: SignatureDecl) -> Result<Stmt, ParseFailure> {
     crate::parser::check_signature(&decl)?;
     Ok(match &decl.init {
         None => crate::ast::signature_decl::group_declaration(expand_bare(&decl)),
+        // `my ($a, $b) .= new`: rakudo parses it but supports no such
+        // initializer yet, and dies with this message.
+        Some(init) if init.call_assign => {
+            let mut stmts = expand_bare(&decl);
+            stmts.push(Stmt::Expr(Expr::Call {
+                name: crate::symbol::Symbol::intern("die"),
+                args: vec![Expr::Literal(crate::ast::Literal::str(
+                    "Not yet supported signature initializer: RakuAST::Initializer::CallAssign"
+                        .to_string(),
+                ))],
+                listop: false,
+            }));
+            crate::ast::signature_decl::group_declaration(stmts)
+        }
         Some(_) => {
             let (mut stmts, result) = expand_with_rhs(&decl)?;
             stmts.push(Stmt::Expr(result));
@@ -519,6 +533,7 @@ mod destructure_group_tests {
             let init = SignatureInit {
                 is_binding,
                 rhs: Expr::ArrayLiteral(Vec::new()),
+                call_assign: false,
             };
             let expanded = super::signature_decl(decl(Some(init))).unwrap();
             assert!(

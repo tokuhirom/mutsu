@@ -6159,7 +6159,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
 
 /// A method-call postfix (`.name`, `!name`, `."name"`, `.^name`, `.$name`,
 /// `.&name`) applied to `operand`.
-fn lower_method_postfix(
+pub(super) fn lower_method_postfix(
     names: &NameScope,
     operand: Expr,
     postfix: &RakuAstNode,

@@ -106,7 +106,12 @@ pub fn walk_signature_decl<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, decl: &'ast
     if let Some(expr) = group_default {
         v.visit_expr(expr);
     }
-    if let Some(SignatureInit { is_binding: _, rhs }) = init {
+    if let Some(SignatureInit {
+        is_binding: _,
+        rhs,
+        call_assign: _,
+    }) = init
+    {
         v.visit_expr(rhs);
     }
 }
