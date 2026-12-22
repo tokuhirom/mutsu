@@ -106,7 +106,7 @@ impl Interpreter {
         // the family's other candidates.
         def.source_file = self.executing_source_file_for_module_load();
         let key = dispatchee_row_key(proto_key, &def);
-        self.insert_multi_overload(&key, def);
+        self.with_block_routine_view(|this| this.insert_multi_overload(&key, def));
     }
 
     /// Copy every registry row of the routine `opkg::oname` into `proto_key`.
@@ -135,10 +135,12 @@ impl Interpreter {
                 "Cannot add dispatchee: no routine named '{oname}' found"
             )));
         }
-        for def in defs {
-            let key = dispatchee_row_key(proto_key, &def);
-            self.insert_multi_overload(&key, (*def).clone());
-        }
+        self.with_block_routine_view(|this| {
+            for def in defs {
+                let key = dispatchee_row_key(proto_key, &def);
+                this.insert_multi_overload(&key, (*def).clone());
+            }
+        });
         Ok(())
     }
 
