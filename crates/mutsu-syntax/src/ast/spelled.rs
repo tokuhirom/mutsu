@@ -204,6 +204,9 @@ pub enum Spelling {
     /// `x²`: a superscript power, which is the `**` the parser builds but a
     /// `Postfix::Power` in RakuAST.
     SuperscriptPower,
+    /// `1½`: a vulgar fraction after a term, which the parser adds (`1 + ½`)
+    /// but RakuAST keeps as a `Postfix::Vulgar`.
+    VulgarFraction,
     /// `return Nil`: a written `Nil` argument, which a bare `return` (also a
     /// `Nil` literal in the parser's tree) does not have.
     WrittenNil,

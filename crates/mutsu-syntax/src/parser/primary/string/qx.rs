@@ -54,6 +54,11 @@ pub fn qx_string(input: &str) -> PResult<'_, Expr> {
         .chars()
         .next()
         .ok_or_else(|| PError::expected("qx string delimiter"))?;
+    // `qx(...)` is a call to a routine named `qx`, as `q(...)` is: a quote
+    // takes `(` only after whitespace (#22962).
+    if delim == '(' {
+        return Err(PError::expected("qx string"));
+    }
     // `qx-l` / `qx'y` is an identifier: a `-` or `'` followed by a letter
     // joins it (`qx-l: for 1 { next qx-l }`, #22962).
     let joins_identifier = matches!(delim, '-' | '\'')

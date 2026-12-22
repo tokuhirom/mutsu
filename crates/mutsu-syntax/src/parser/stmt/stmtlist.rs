@@ -605,6 +605,11 @@ fn stmt_list_inner(
         let attempt = trace::begin(r, line, allow_mainline_capture && stmts.is_empty());
         match statement(r) {
             Ok((r, stmt)) => {
+                let (r, stmt) = super::statement_boundary::routine_expression_continuation(
+                    input_before_stmt,
+                    r,
+                    stmt,
+                )?;
                 // A package whose body ran a declarator slang action in
                 // process composes now, as rakudo composes it when its body
                 // closes (ADR-19959 slice 2).

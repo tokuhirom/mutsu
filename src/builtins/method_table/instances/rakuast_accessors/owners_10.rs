@@ -3,6 +3,33 @@ use super::*;
 
 pub(super) const CHAINS: &[OwnerChain] = &[
     (
+        "RakuAST::Statement::Loop::RepeatWhile",
+        &[
+            "RakuAST::Statement::Loop::RepeatWhile",
+            "RakuAST::Statement::Loop",
+            "RakuAST::Statement",
+            "RakuAST::Node",
+        ],
+    ),
+    (
+        "RakuAST::Statement::Loop::Until",
+        &[
+            "RakuAST::Statement::Loop::Until",
+            "RakuAST::Statement::Loop",
+            "RakuAST::Statement",
+            "RakuAST::Node",
+        ],
+    ),
+    (
+        "RakuAST::Statement::Loop::While",
+        &[
+            "RakuAST::Statement::Loop::While",
+            "RakuAST::Statement::Loop",
+            "RakuAST::Statement",
+            "RakuAST::Node",
+        ],
+    ),
+    (
         "RakuAST::Statement::Need",
         &[
             "RakuAST::Statement::Need",
@@ -135,34 +162,6 @@ pub(super) const CHAINS: &[OwnerChain] = &[
         "RakuAST::StatementModifier::When",
         &[
             "RakuAST::StatementModifier::When",
-            "RakuAST::StatementModifier::Condition",
-            "RakuAST::StatementModifier",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::StatementModifier::While",
-        &[
-            "RakuAST::StatementModifier::While",
-            "RakuAST::StatementModifier::WhileUntil",
-            "RakuAST::StatementModifier::Loop",
-            "RakuAST::StatementModifier",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::StatementModifier::With",
-        &[
-            "RakuAST::StatementModifier::With",
-            "RakuAST::StatementModifier::Condition",
-            "RakuAST::StatementModifier",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::StatementModifier::Without",
-        &[
-            "RakuAST::StatementModifier::Without",
             "RakuAST::StatementModifier::Condition",
             "RakuAST::StatementModifier",
             "RakuAST::Node",

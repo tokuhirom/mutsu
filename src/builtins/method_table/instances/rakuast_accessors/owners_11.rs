@@ -3,6 +3,34 @@ use super::*;
 
 pub(super) const CHAINS: &[OwnerChain] = &[
     (
+        "RakuAST::StatementModifier::While",
+        &[
+            "RakuAST::StatementModifier::While",
+            "RakuAST::StatementModifier::WhileUntil",
+            "RakuAST::StatementModifier::Loop",
+            "RakuAST::StatementModifier",
+            "RakuAST::Node",
+        ],
+    ),
+    (
+        "RakuAST::StatementModifier::With",
+        &[
+            "RakuAST::StatementModifier::With",
+            "RakuAST::StatementModifier::Condition",
+            "RakuAST::StatementModifier",
+            "RakuAST::Node",
+        ],
+    ),
+    (
+        "RakuAST::StatementModifier::Without",
+        &[
+            "RakuAST::StatementModifier::Without",
+            "RakuAST::StatementModifier::Condition",
+            "RakuAST::StatementModifier",
+            "RakuAST::Node",
+        ],
+    ),
+    (
         "RakuAST::StatementPrefix::Do",
         &[
             "RakuAST::StatementPrefix::Do",
@@ -208,47 +236,6 @@ pub(super) const CHAINS: &[OwnerChain] = &[
         &[
             "RakuAST::StatementPrefix::Phaser::Next",
             "RakuAST::StatementPrefix::Phaser::Block",
-            "RakuAST::StatementPrefix::Phaser::Sinky",
-            "RakuAST::StatementPrefix::Phaser",
-            "RakuAST::StatementPrefix",
-            "RakuAST::Term",
-            "RakuAST::Termish",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::StatementPrefix::Phaser::Post",
-        &[
-            "RakuAST::StatementPrefix::Phaser::Post",
-            "RakuAST::StatementPrefix::Phaser::Block",
-            "RakuAST::StatementPrefix::Phaser::Sinky",
-            "RakuAST::StatementPrefix::Phaser",
-            "RakuAST::StatementPrefix",
-            "RakuAST::Term",
-            "RakuAST::Termish",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::StatementPrefix::Phaser::Pre",
-        &[
-            "RakuAST::StatementPrefix::Phaser::Pre",
-            "RakuAST::StatementPrefix::Phaser::Block",
-            "RakuAST::StatementPrefix::Phaser::Sinky",
-            "RakuAST::StatementPrefix::Phaser",
-            "RakuAST::StatementPrefix",
-            "RakuAST::Term",
-            "RakuAST::Termish",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::StatementPrefix::Phaser::Quit",
-        &[
-            "RakuAST::StatementPrefix::Phaser::Quit",
             "RakuAST::StatementPrefix::Phaser::Sinky",
             "RakuAST::StatementPrefix::Phaser",
             "RakuAST::StatementPrefix",

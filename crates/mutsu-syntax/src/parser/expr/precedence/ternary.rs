@@ -334,7 +334,7 @@ pub fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
 pub fn call_arg_ternary_expr(input: &str) -> PResult<'_, Expr> {
     let (rest, cond) = or_or_expr_mode(input, ExprMode::NoSequenceNoFeed)?;
     let (r, _) = ws(rest)?;
-    let Ok((r, _)) = parse_tag(r, "??") else {
+    let Ok((r, _)) = ternary_question(r) else {
         return Ok((rest, cond));
     };
     let (r, _) = ws(r)?;
@@ -342,7 +342,7 @@ pub fn call_arg_ternary_expr(input: &str) -> PResult<'_, Expr> {
         enrich_expected_error(err, "expected then-expression after '??'", r.len())
     })?;
     let (r, _) = ws(r)?;
-    let (r, _) = parse_tag(r, "!!").map_err(|err| {
+    let (r, _) = ternary_bang(r).map_err(|err| {
         enrich_expected_error(err, "expected '!!' in ternary expression", r.len())
     })?;
     let (r, _) = ws(r)?;
@@ -375,7 +375,7 @@ pub fn ternary_no_assign(input: &str) -> PResult<'_, Expr> {
 pub fn ternary_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (rest, cond) = or_expr_no_assign_mode(input, mode)?;
     let (rest_ws, _) = ws(rest)?;
-    if rest_ws.starts_with("??") {
+    if ternary_question(rest_ws).is_ok() {
         // A conditional constraint: the full ternary parser is safe because a
         // top-level `=` only appears after the complete `?? !!` expression.
         return ternary_mode(input, mode);
@@ -449,7 +449,7 @@ pub fn ternary_trailing_assignment<'a>(
 pub fn ternary_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (rest, cond) = or_expr_no_assign_mode(input, mode)?;
     let (rest_ws, _) = ws(rest)?;
-    if let Ok((input, _)) = parse_tag(rest_ws, "??") {
+    if let Ok((input, _)) = ternary_question(rest_ws) {
         let (input, _) = ws(input)?;
         // Source text of the then-branch, kept so the too-loose guard below can
         // tell which assignment operator produced an `Expr::AssignExpr` (see
@@ -507,10 +507,10 @@ pub fn ternary_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         }
         let (input, _) = ws(input)?;
         let (input, _) = if mode == ExprMode::Full {
-            parse_tag(input, "!!")
+            ternary_bang(input)
                 .map_err(|err| ternary_missing_bang_bang_error(input, err, input.len()))?
         } else {
-            parse_tag(input, "!!")?
+            ternary_bang(input)?
         };
         let (input, _) = ws(input)?;
         // Parse the else-expr WITHOUT absorbing a trailing assignment: `?? !!`
@@ -629,4 +629,16 @@ fn no_looser_operator_at(rest: &str) -> bool {
         rest.as_bytes().first(),
         None | Some(b';' | b'}' | b')' | b']')
     )
+}
+
+/// The `??` of a conditional, or its Unicode spelling `⁇`.
+// Cost: O(1).
+pub(in crate::parser) fn ternary_question(input: &str) -> PResult<'_, &str> {
+    parse_tag(input, "??").or_else(|_| parse_tag(input, "\u{2047}"))
+}
+
+/// The `!!` of a conditional, or its Unicode spelling `‼`.
+// Cost: O(1).
+pub(in crate::parser) fn ternary_bang(input: &str) -> PResult<'_, &str> {
+    parse_tag(input, "!!").or_else(|_| parse_tag(input, "\u{203C}"))
 }

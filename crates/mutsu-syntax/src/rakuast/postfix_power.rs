@@ -5,6 +5,9 @@
 //! postfix: `ApplyPostfix(operand, Postfix::Power(power => 2))`. The hyper
 //! form `@a>>²`, which the parser runs as `@a >>**>> 2`, is spelled the same
 //! way and is `ApplyPostfix(operand, MetaPostfix::Hyper(Postfix::Power))`.
+//!
+//! A vulgar fraction after a term (`1½`) is the `+` the parser builds and
+//! rakudo's `ApplyPostfix(operand, Postfix::Vulgar(0.5))`.
 
 use super::view::leaf_field;
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
@@ -85,6 +88,43 @@ pub(super) fn lower_power(postfix: &RakuAstNode, operand: Expr) -> Result<Expr, 
         left: Box::new(operand),
         op: TokenKind::StarStar,
         right: Box::new(Expr::Literal(crate::ast::Literal::from(power))),
+        form: Default::default(),
+    })
+}
+
+/// The `ApplyPostfix` of the `+` the parser built for a vulgar fraction.
+// Cost: O(n), n = size of the operand.
+pub(super) fn view_vulgar(names: &NameScope, sum: &Expr) -> Result<RakuAstNode, ParseFailure> {
+    let Expr::Binary {
+        left,
+        op: TokenKind::Plus,
+        right,
+        ..
+    } = sum
+    else {
+        return super::view::view_expr(names, sum);
+    };
+    let Expr::Literal(fraction) = &**right else {
+        return super::view::view_expr(names, sum);
+    };
+    let vulgar = RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::PostfixVulgar,
+        fields: vec![leaf_field(None, Item::from(fraction.clone()))],
+    };
+    super::postfix_grouping::view_node(names, left, vulgar)
+}
+
+/// The `+` a `Postfix::Vulgar` node lowers to over `operand`.
+// Cost: O(1).
+pub(super) fn lower_vulgar(postfix: &RakuAstNode, operand: Expr) -> Result<Expr, ParseFailure> {
+    let Some(RakuAstFieldValue::Node(value)) = postfix.fields.first().map(|f| &f.value) else {
+        return Err(super::lower::unsupported(postfix));
+    };
+    Ok(Expr::Binary {
+        left: Box::new(operand),
+        op: TokenKind::Plus,
+        right: Box::new(Expr::Literal(crate::ast::Literal::from(value.clone()))),
         form: Default::default(),
     })
 }

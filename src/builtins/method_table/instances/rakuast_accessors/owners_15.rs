@@ -3,6 +3,41 @@ use super::*;
 
 pub(super) const CHAINS: &[OwnerChain] = &[
     (
+        "RakuAST::Var::Compiler::Resources",
+        &[
+            "RakuAST::Var::Compiler::Resources",
+            "RakuAST::Var::Lexical",
+            "RakuAST::Var",
+            "RakuAST::Term",
+            "RakuAST::Termish",
+            "RakuAST::Expression",
+            "RakuAST::Node",
+        ],
+    ),
+    (
+        "RakuAST::Var::Compiler::Routine",
+        &[
+            "RakuAST::Var::Compiler::Routine",
+            "RakuAST::Var::Lexical",
+            "RakuAST::Var",
+            "RakuAST::Term",
+            "RakuAST::Termish",
+            "RakuAST::Expression",
+            "RakuAST::Node",
+        ],
+    ),
+    (
+        "RakuAST::Var::Doc",
+        &[
+            "RakuAST::Var::Doc",
+            "RakuAST::Var",
+            "RakuAST::Term",
+            "RakuAST::Termish",
+            "RakuAST::Expression",
+            "RakuAST::Node",
+        ],
+    ),
+    (
         "RakuAST::Var::Dynamic",
         &[
             "RakuAST::Var::Dynamic",
@@ -177,37 +212,6 @@ pub(super) const CHAINS: &[OwnerChain] = &[
         "RakuAST::VarDeclaration::Simple",
         &[
             "RakuAST::VarDeclaration::Simple",
-            "RakuAST::Term",
-            "RakuAST::Termish",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::VarDeclaration::Term",
-        &[
-            "RakuAST::VarDeclaration::Term",
-            "RakuAST::Term",
-            "RakuAST::Termish",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::VersionLiteral",
-        &[
-            "RakuAST::VersionLiteral",
-            "RakuAST::Literal",
-            "RakuAST::Term",
-            "RakuAST::Termish",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::WhateverCode::Argument",
-        &[
-            "RakuAST::WhateverCode::Argument",
             "RakuAST::Term",
             "RakuAST::Termish",
             "RakuAST::Expression",

@@ -307,6 +307,7 @@ RakuAST::Postfix	is-resolved	RakuAST::Postfix
 RakuAST::Postfix	operator	RakuAST::Postfix
 RakuAST::Postfix	resolution	RakuAST::Postfix
 RakuAST::Postfix::Power	power	RakuAST::Postfix::Power
+RakuAST::Postfix::Vulgar	vulgar	RakuAST::Postfix::Vulgar
 RakuAST::Pragma	argument	RakuAST::Pragma
 RakuAST::Pragma	name	RakuAST::Pragma
 RakuAST::Pragma	off	RakuAST::Pragma
@@ -376,6 +377,7 @@ RakuAST::Regex::CharClassEnumerationElement::Range	from	RakuAST::Regex::CharClas
 RakuAST::Regex::CharClassEnumerationElement::Range	to	RakuAST::Regex::CharClassEnumerationElement::Range
 RakuAST::Regex::Conjunction	branches	RakuAST::Regex::Branching
 RakuAST::Regex::Group	regex	RakuAST::Regex::Group
+RakuAST::Regex::InternalModifier::Dba	name	RakuAST::Regex::InternalModifier::Dba
 RakuAST::Regex::InternalModifier::IgnoreCase	modifier	RakuAST::Regex::InternalModifier
 RakuAST::Regex::InternalModifier::IgnoreCase	negated	RakuAST::Regex::InternalModifier
 RakuAST::Regex::InternalModifier::IgnoreMark	modifier	RakuAST::Regex::InternalModifier

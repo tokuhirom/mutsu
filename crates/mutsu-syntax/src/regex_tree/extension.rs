@@ -121,6 +121,9 @@ pub enum RegexExtension {
         gaps: Option<Box<(String, String)>>,
         regex: Box<RegexNode>,
     },
+    /// `:dba('name')`: the description of the enclosing group for an error
+    /// message. Matching ignores it.
+    Dba(String),
     /// `<name regex>`: a named assertion with a regex argument rather than
     /// an ordinary parenthesized or colon argument list.
     NamedRegexArg {
@@ -147,6 +150,7 @@ impl RegexExtension {
             | Self::BackReferenceNamed(_)
             | Self::BackReferencePositional(_)
             | Self::Recurse
+            | Self::Dba(_)
             | Self::InterpolatedQuote { .. }
             | Self::ContextualizedInterpolation { .. }
             | Self::ContextualizedVariable { .. }
@@ -172,6 +176,7 @@ impl RegexExtension {
             | Self::BackReferenceNamed(_)
             | Self::BackReferencePositional(_)
             | Self::Recurse
+            | Self::Dba(_)
             | Self::InterpolatedQuote { .. }
             | Self::ContextualizedInterpolation { .. }
             | Self::ContextualizedVariable { .. }
@@ -224,6 +229,10 @@ impl RegexExtension {
     // Cost: O(n), n = size of the construct.
     pub(super) fn to_source(&self) -> String {
         match self {
+            Self::Dba(name) => format!(
+                ":dba('{}')",
+                name.replace('\\', "\\\\").replace('\'', "\\'")
+            ),
             // `<?|b>` / `<!|b>`: a lookahead over a boundary that always
             // holds passes or fails outright.
             Self::Lookahead { negated, assertion }

@@ -27,6 +27,7 @@ pub(super) fn predeclared_names(decl: &SignatureDecl, init: &SignatureInit) -> V
                 && !dvar.sigilless
                 && dvar.per_var_type_constraint.is_none()
                 && dvar.where_constraint.is_none()
+                && dvar.container_default.is_none()
                 && !dvar.is_slurpy
                 && !dvar.name.starts_with('&')
         })

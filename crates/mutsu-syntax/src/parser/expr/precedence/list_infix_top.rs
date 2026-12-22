@@ -52,7 +52,7 @@ fn item_expr_inner(input: &str, mode: ExprMode, allow_assign: bool) -> PResult<'
         return Ok((rest, left));
     }
     let (rest_ws, _) = ws(rest)?;
-    let Ok((after_q, _)) = parse_tag(rest_ws, "??") else {
+    let Ok((after_q, _)) = super::ternary::ternary_question(rest_ws) else {
         return Ok((rest, left));
     };
     let cond = left;
@@ -90,7 +90,7 @@ fn item_expr_inner(input: &str, mode: ExprMode, allow_assign: bool) -> PResult<'
         return Err(PError::expected("expected '!!' in ternary expression"));
     }
     let (after_then, _) = ws(after_then)?;
-    let (after_bang, _) = parse_tag(after_then, "!!")
+    let (after_bang, _) = super::ternary::ternary_bang(after_then)
         .map_err(|err| ternary_missing_bang_bang_error(after_then, err, after_then.len()))?;
     let (after_bang, _) = ws(after_bang)?;
     let (rest, else_expr) = item_expr_inner(after_bang, mode, false).map_err(|err| {
