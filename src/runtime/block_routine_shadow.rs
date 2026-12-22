@@ -22,6 +22,11 @@
 //! scope by every path (a call, `&h`, `EVAL`), as its static outer says.
 //! Code declared in the block keeps the block's routine.
 //!
+//! A block's `multi` candidate takes a key of its own beside the unit's
+//! candidates of the family; its record has no unit definition, and the unit
+//! view removes the key, so a unit-level routine dispatches over the unit's
+//! candidates only (#22076).
+//!
 //! The records are empty unless a mainline block shadows a unit-level
 //! routine, so a call pays one emptiness test.
 
@@ -37,8 +42,10 @@ pub(crate) struct BlockRoutineShadow {
     base: Symbol,
     /// The block's definition.
     block_def: Arc<FunctionDef>,
-    /// The unit's definition it replaced.
-    unit_def: Arc<FunctionDef>,
+    /// The unit's definition it replaced; `None` for a key the unit never
+    /// had (a block's `multi` candidate, keyed apart from the unit's
+    /// candidates of the same family), which the unit view removes.
+    unit_def: Option<Arc<FunctionDef>>,
 }
 
 /// What [`Interpreter::enter_routine_view`] changed, for
@@ -66,7 +73,7 @@ impl Interpreter {
             .iter()
             .find(|r| r.key == key)
         {
-            return Some(rec.unit_def.clone());
+            return rec.unit_def.clone();
         }
         let def = self.types.routines().function_def(key)?;
         def.compiled_fn()
@@ -108,8 +115,68 @@ impl Interpreter {
             key,
             base,
             block_def,
-            unit_def,
+            unit_def: Some(unit_def),
         });
+    }
+
+    /// Record the candidate keys a mainline block's `multi` declaration
+    /// installed, so a unit-level routine's view leaves them out: a
+    /// unit-level routine dispatches over the unit's candidates only, as its
+    /// static outer says (#22076). `before` is the family's keys and
+    /// definitions as the registration found them: a key it held keeps that
+    /// definition in the unit view.
+    // Cost: O(k), k = installed keys (usually 1).
+    pub(crate) fn note_block_multi_installed(
+        &mut self,
+        keys: &[Symbol],
+        base: Symbol,
+        before: &[(Symbol, Arc<FunctionDef>)],
+    ) {
+        // Only a family the unit declares candidates of: a package body's
+        // own family (`module N { multi f ... }`) shadows nothing.
+        if self.lexicals.unit_routine_view
+            || !before.iter().any(|(_, d)| {
+                d.compiled_fn()
+                    .is_some_and(|cf| is_unit_level_routine(&cf.code))
+            })
+        {
+            return;
+        }
+        for key in keys {
+            let prior = before
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, d)| d.clone());
+            if prior.as_ref().is_some_and(|d| {
+                !d.compiled_fn()
+                    .is_some_and(|cf| is_unit_level_routine(&cf.code))
+            }) {
+                continue;
+            }
+            let Some(block_def) = self.types.routines().function_def(*key) else {
+                continue;
+            };
+            if prior.as_ref().is_some_and(|d| Arc::ptr_eq(d, &block_def))
+                || block_def
+                    .compiled_fn()
+                    .is_some_and(|cf| is_unit_level_routine(&cf.code))
+            {
+                continue;
+            }
+            let shadows = &mut self.lexicals.block_routine_shadows;
+            if shadows
+                .iter()
+                .any(|r| r.key == *key && Arc::ptr_eq(&r.block_def, &block_def))
+            {
+                continue;
+            }
+            shadows.push(BlockRoutineShadow {
+                key: *key,
+                base,
+                block_def,
+                unit_def: prior,
+            });
+        }
     }
 
     /// Drop the records whose block definition is no longer installed: the
@@ -198,12 +265,13 @@ impl Interpreter {
                     continue;
                 }
                 done.push(rec.key);
-                let def = if unit {
-                    rec.unit_def.clone()
-                } else {
-                    rec.block_def.clone()
-                };
-                routines.install_function(rec.key, def);
+                match (unit, &rec.unit_def) {
+                    (true, Some(def)) => routines.install_function(rec.key, def.clone()),
+                    (true, None) => {
+                        routines.functions_mut().remove(&rec.key);
+                    }
+                    (false, _) => routines.install_function(rec.key, rec.block_def.clone()),
+                }
                 bases.push(rec.base);
             }
         }
