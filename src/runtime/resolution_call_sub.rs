@@ -347,6 +347,8 @@ impl Interpreter {
             Some(ValueView::Str(n)) => n.to_string(),
             _ => String::new(),
         };
+        #[cfg(debug_assertions)]
+        self.debug_check_imported_plan(data, &family, &args, plan);
         let arg_sources = self.dispatch.take_pending_call_arg_sources_shared();
         self.dispatch.set_pending_call_arg_sources_shared(arg_sources.clone());
         let winner = self.run_captured_plan(&family, &args, plan)?;
@@ -974,124 +976,36 @@ impl Interpreter {
                     Some(ValueView::Str(n)) => Some(n.to_string()),
                     _ => None,
                 };
-                // First try to dispatch via the function table (if still in scope).
-                // A proto or multi-candidate name alone is not enough: resolving
-                // either here can find the caller's declaration and discard the
-                // concrete candidates captured by this code value. A live multi
-                // is safe when its candidate identities are exactly the captured
-                // set; this keeps nextsame/callsame working for a same-scope code
-                // value while avoiding a same-named imported dispatcher.
-                // A wrapped candidate (`&name.candidates[0].wrap`) runs its
-                // chain from its own cell, which only the captured winner's
-                // call reads (#21058): the by-name call would find the
-                // dispatcher again.
-                if !Self::captured_candidate_wrapped(&candidates)
-                    && let Some(ValueView::Str(name)) =
-                        data.env.get_sym(crate::sym!("__mutsu_multi_dispatch_name")).map(Value::view)
+                let mut shadowed = false;
+                if let Some(ValueView::Str(name)) =
+                    data.env.get_sym(crate::sym!("__mutsu_multi_dispatch_name")).map(Value::view)
                 {
-                    let exactly_live = self.captured_candidates_are_live_memo(&name, &candidates);
-                    // The family grew since the capture (#15925); not again
-                    // while this dispatcher's own by-name call is running.
-                    let grown_live = !exactly_live
-                        && self.has_proto(&name)
-                        && !self.dispatch.grown_family_dispatch.contains(&data.id)
-                        && !Self::is_lexical_family_dispatcher(&data)
-                        && self.captured_candidates_are_live_subset(&name, &candidates);
-                    let captured_match = exactly_live || grown_live;
-                    // A live single routine of that name is the same family
-                    // only when it is one of the captured candidates: a
-                    // same-named routine imported later into the caller
-                    // (`my $ok = do { use Test; &ok }; use Monad::Result
-                    // :subs`) must not take the call from them.
-                    // Pure, and only asked when the captured set is not the
-                    // live family already: a by-name resolution of a multi
-                    // walks the family (~17k Ir per call of the code value).
-                    let live_single_is_captured = !captured_match
-                        && self.resolve_function(&name).is_some_and(|live| {
-                            candidates.iter().any(|captured| {
-                                matches!(
-                                    captured.view(),
-                                    ValueView::Sub(data)
-                                        if data.package == live.package
-                                            && data.name == live.name
-                                            // The same routine, not another
-                                            // family's candidate spelled the
-                                            // same (`multi f` of the importing
-                                            // unit vs. an imported `multi f`).
-                                            && match (&data.compiled_routine, live.compiled_fn()) {
-                                                (Some(c), Some(l)) => c.fingerprint == l.fingerprint,
-                                                _ => true,
-                                            }
-                                )
-                            })
-                        });
-                    // A same-named `&name` the caller's scope holds that is no
-                    // candidate of this family (a later import of a single
-                    // routine of the name) takes the by-name call from it.
-                    let amp_shadows = crate::runtime::dispatch_key::with_amp_name(&name, |amp| {
-                        self.env.get(amp).is_some_and(|bound| {
-                            matches!(bound.view(), ValueView::Sub(d)
-                                if !d.env.contains_key_sym(crate::sym!("__mutsu_multi_dispatch_candidates"))
-                                    && !candidates.iter().any(|c| matches!(c.view(),
-                                        ValueView::Sub(cd) if cd.id == d.id)))
-                        })
-                    });
-                    if (live_single_is_captured || captured_match) && !amp_shadows {
-                        if grown_live {
+                    use super::captured_by_name_route::ByNameRoute;
+                    let route;
+                    (route, shadowed) = self.captured_by_name_route(&data, &name, &candidates);
+                    // By name throughout: a family spelled like a core routine
+                    // (`unlink`) must not reach the built-in arm of
+                    // `call_function`.
+                    match route {
+                        Some(ByNameRoute::Live) => {
+                            return self.call_user_family_by_name(&name, call_args);
+                        }
+                        Some(ByNameRoute::Grown) => {
                             self.dispatch.grown_family_dispatch.push(data.id);
                             let result = self.call_user_family_by_name(&name, call_args);
                             self.dispatch.grown_family_dispatch.pop();
                             return result;
                         }
-                        return self.call_user_family_by_name(&name, call_args);
-                    }
-                    // The family is not reachable by its bare name from here
-                    // (a module's `our &op = &concat` called from the
-                    // importer), but its declaring package still names it:
-                    // dispatch through the qualified family so the ordinary
-                    // narrowness ranking applies, not declaration order.
-                    if let Some(pkg) = candidates.first().and_then(|c| match c.view() {
-                        ValueView::Sub(d) => Some(d.package),
-                        _ => None,
-                    }) && !crate::qualified::is_global_package(pkg)
-                    {
-                        let qname = crate::qualified::qualified(pkg, Symbol::intern(&name));
-                        let all_declared_there = candidates.iter().all(|c| {
-                            matches!(c.view(), ValueView::Sub(d) if d.package == pkg)
-                        });
-                        if all_declared_there && self.has_proto(qname.as_str()) {
+                        Some(ByNameRoute::Named(qname)) => {
                             return self.call_user_family_by_name(qname.as_str(), call_args);
                         }
-                    }
-                    // A compunit-scoped family (#11004) that the calling unit
-                    // cannot see by name, such as a module invoking a `&sha256`
-                    // its importer passed in. Dispatch it from the unit that
-                    // declared the captured candidates. There the name is that
-                    // family, with its proto, ranking and defaults intact.
-                    if self.module.operator_has_import_scope(&name)
-                        && let Some(unit) = candidates.first().and_then(|c| match c.view() {
-                            ValueView::Sub(d) => {
-                                Some(self.io.unit_of_source(d.source_file.as_deref()))
-                            }
-                            _ => None,
-                        })
-                    {
-                        let saved_unit = std::mem::replace(&mut self.current_unit, unit);
-                        // Only when the name really is that family there; a
-                        // dispatcher whose candidates no name reaches keeps
-                        // the captured-candidate walk below. Another family
-                        // of the same name does not count: an imported
-                        // family's dispatcher called after its block exited
-                        // must not reach the importing unit's own `multi`.
-                        if self.captured_candidates_are_live_memo(&name, &candidates) {
-                            // By name, as the dispatch above does: a family
-                            // spelled like a core routine (`unlink`) must not
-                            // reach the built-in arm of `call_function`.
+                        Some(ByNameRoute::InUnit(unit)) => {
+                            let saved_unit = std::mem::replace(&mut self.current_unit, unit);
                             let result = self.call_user_family_by_name(&name, call_args);
                             self.current_unit = saved_unit;
                             return result;
                         }
-                        self.current_unit = saved_unit;
+                        None => {}
                     }
                 }
                 // A proto that does more than dispatch runs first; its `{*}`
@@ -1109,7 +1023,7 @@ impl Interpreter {
                 }
                 if !candidates.is_empty() {
                     self.caches.imported_multi.granted = armed.filter(|_| {
-                        family_name.as_deref().is_some_and(|f| !f.contains(":<"))
+                        !shadowed && family_name.as_deref().is_some_and(|f| !f.contains(":<"))
                             && data.routine_cell.added_dispatchees().is_empty()
                     });
                     return self.call_captured_candidates(

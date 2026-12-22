@@ -69,6 +69,20 @@ pub(crate) struct BareMultiPlan {
     captured_remaining: Vec<Arc<FunctionDef>>,
 }
 
+#[cfg(test)]
+impl BareMultiPlan {
+    /// A plan of no candidates.
+    pub(super) fn empty_for_tests() -> Self {
+        Self {
+            stage: Vec::new(),
+            program: std::sync::OnceLock::new(),
+            found_multi_candidates: false,
+            keyed: true,
+            captured_remaining: Vec::new(),
+        }
+    }
+}
+
 /// What a [`BareMultiPlan`] is computed from, besides the functions map
 /// (whose generation tags the entry).
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -581,6 +595,50 @@ impl Interpreter {
             None => self.choose_from_plan_stage(family, args, &plan.stage, &site),
         };
         winner.map(|winner| winner.map(|w| (w, plan.captured_remaining.clone(), key_decided)))
+    }
+
+    /// Derive again, from the dispatcher `data` alone, what an imported
+    /// call's recorded `plan` answers, and assert it is the same (ADR-18580
+    /// D13). The winner is compared only for a plan no argument value
+    /// decides: asking a `where` again would run user code twice.
+    // Cost: O(c * p + c log c), c = candidates, p = parameters per candidate.
+    #[cfg(debug_assertions)]
+    pub(super) fn debug_check_imported_plan(
+        &mut self,
+        data: &crate::value::SubData,
+        family: &str,
+        args: &[Value],
+        plan: &BareMultiPlan,
+    ) {
+        let candidates = Self::captured_dispatch_candidates(data).unwrap_or_default();
+        let (route, _) = self.captured_by_name_route(data, family, &candidates);
+        assert!(
+            route.is_none(),
+            "imported multi `{family}`: recorded as captured, now reached by name ({route:?})"
+        );
+        let fresh = self.build_captured_multi_plan(family, &candidates, args);
+        let chain = |plan: &BareMultiPlan| -> Vec<u64> {
+            plan.captured_remaining
+                .iter()
+                .map(|def| def.body_fingerprint())
+                .collect()
+        };
+        assert_eq!(
+            chain(plan),
+            chain(&fresh),
+            "imported multi `{family}`: stale deferral chain"
+        );
+        let Some(Some(settled)) = plan.program.get().map(|p| p.as_ref().and_then(|p| p.settled()))
+        else {
+            return;
+        };
+        let winner = self.run_captured_plan(family, args, &fresh);
+        let winner = winner.ok().flatten().map(|(def, ..)| def.body_fingerprint());
+        assert_eq!(
+            settled.as_ref().map(|def| def.body_fingerprint()),
+            winner,
+            "imported multi `{family}`: stale winner"
+        );
     }
 
     /// The plan of a captured dispatcher's candidates against `args`' types.

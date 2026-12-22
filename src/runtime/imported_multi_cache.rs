@@ -146,3 +146,105 @@ pub(crate) fn enabled() -> bool {
             if v == "0" || v.eq_ignore_ascii_case("off"))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::value::{Value, ValueView};
+
+    fn world(functions: u64) -> ImportedMultiWorld {
+        ImportedMultiWorld {
+            functions,
+            protos: 0,
+            subsets: 0,
+            operator_imports: 0,
+        }
+    }
+
+    fn scope() -> ImportedMultiScope {
+        let global = Symbol::intern("GLOBAL");
+        ImportedMultiScope {
+            package: global,
+            lexical_package: None,
+            unit: global,
+        }
+    }
+
+    fn key(dispatcher: &Gc<SubData>, arg_keys: &[Symbol]) -> ImportedMultiKey {
+        ImportedMultiKey {
+            dispatcher: Gc::downgrade(dispatcher),
+            world: world(1),
+            scope: scope(),
+            arg_keys: arg_keys.to_vec(),
+        }
+    }
+
+    /// A dispatcher holding `held` in its captured environment.
+    fn dispatcher(held: Value) -> Gc<SubData> {
+        let mut env = crate::env::Env::new();
+        env.insert("held".to_string(), held);
+        let value = Value::make_sub(
+            Symbol::intern("GLOBAL"),
+            Symbol::intern("f"),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            false,
+            env,
+        );
+        match value.view() {
+            ValueView::Sub(data) => (*data).clone(),
+            _ => unreachable!("make_sub answers a Sub"),
+        }
+    }
+
+    #[test]
+    fn an_entry_answers_only_its_own_question() {
+        let mut cache = ImportedMultiCache::default();
+        let int = [Symbol::intern("Int")];
+        let d = dispatcher(Value::int(1));
+        let plan = Arc::new(BareMultiPlan::empty_for_tests());
+        cache.record(key(&d, &int), &plan);
+        assert!(cache.plan(&d, world(1), scope(), &int).is_some());
+        assert!(cache.plan(&d, world(2), scope(), &int).is_none());
+        assert!(
+            cache
+                .plan(&d, world(1), scope(), &[Symbol::intern("Str")])
+                .is_none()
+        );
+        let other = dispatcher(Value::int(1));
+        assert!(cache.plan(&other, world(1), scope(), &int).is_none());
+    }
+
+    #[test]
+    fn an_entry_keeps_neither_the_dispatcher_nor_the_plan() {
+        let mut cache = ImportedMultiCache::default();
+        let int = [Symbol::intern("Int")];
+        let held = Gc::new(crate::value::ArrayData::new(Vec::new()));
+        let watch = Gc::downgrade(&held);
+        let d = dispatcher(Value::array_with_kind(held, crate::value::ArrayKind::List));
+        let plan = Arc::new(BareMultiPlan::empty_for_tests());
+        cache.record(key(&d, &int), &plan);
+        cache.refuse(&d, world(1));
+        assert!(watch.upgrade().is_some());
+        drop(plan);
+        assert!(cache.plan(&d, world(1), scope(), &int).is_none());
+        drop(d);
+        assert!(watch.upgrade().is_none(), "the captured value is released");
+    }
+
+    #[test]
+    fn the_table_does_not_grow() {
+        let mut cache = ImportedMultiCache::default();
+        let int = [Symbol::intern("Int")];
+        let plan = Arc::new(BareMultiPlan::empty_for_tests());
+        for i in 0..(SLOTS * 20) {
+            let d = dispatcher(Value::int(i as i64));
+            cache.record(key(&d, &int), &plan);
+            cache.refuse(&d, world(1));
+            assert!(cache.plan(&d, world(1), scope(), &int).is_some());
+        }
+        assert_eq!(cache.entries.len(), SLOTS);
+        assert_eq!(cache.refused.len(), SLOTS);
+    }
+}
