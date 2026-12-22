@@ -89,6 +89,7 @@ mod resolution_private_method;
 mod resolution_qualified_enclosing;
 mod resolution_sequence;
 mod resolution_lazy_where;
+mod method_int_checks;
 pub(crate) mod where_plan_cache;
 mod signature_type_canon;
 pub(crate) mod stream_decoder_object;

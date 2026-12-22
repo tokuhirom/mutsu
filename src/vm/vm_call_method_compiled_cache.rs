@@ -134,6 +134,7 @@ impl Interpreter {
         self.caches.multi_type_cacheable.clear();
         self.caches.where_plan_cache.clear();
         self.caches.where_plan_cacheable.clear();
+        self.caches.method_int_checks.clear();
         self.caches.native_lever_a_override_cache.clear();
         self.caches.resolved_seq_cache.clear();
         self.caches.dispatch_multi_candidate.clear();
@@ -681,6 +682,41 @@ impl Interpreter {
         (shape.any_multi, shape.value_dependent || shape.multi_where)
     }
 
+    /// Whether a method parameter's match depends on more than the argument's
+    /// type key.
+    // Cost: O(t) plus one type-constraint classification, t = traits.
+    pub(crate) fn method_param_reads_value(&self, pd: &crate::ast::ParamDef) -> bool {
+        if pd.where_constraint.is_some() || pd.literal_value.is_some() {
+            return true;
+        }
+        // A code-signature callback (`&cb:(Int)`) or capture
+        // subsignature (`|c($a, $b)`) dispatches on the argument's
+        // signature/shape, not its `value_type_name`.
+        if pd.code_signature.is_some() || pd.sub_signature.is_some() {
+            return true;
+        }
+        // A CONSTRAINED `&`-sigil parameter dispatches on the
+        // passed routine's declared RETURN type — see the matching
+        // note in `func_multi_dispatch_type_cacheable`.
+        if pd.name.starts_with('&') && pd.type_constraint.is_some() {
+            return true;
+        }
+        // An `is rw` candidate matches only a writable-lvalue
+        // argument — a property of the call site, not of the arg's
+        // type — so `m($var)` and `m("lit")` need different winners
+        // under one type key (Text::IO::String's `new (Str $s! is
+        // rw)` / `new (Str $s!)` pair).
+        if pd.traits.iter().any(|t| t == "rw") {
+            return true;
+        }
+        if let Some(tc) = &pd.type_constraint
+            && self.type_constraint_is_value_dependent(tc)
+        {
+            return true;
+        }
+        false
+    }
+
     /// [`Self::method_candidate_shape`] with a `where` clause of a `multi`
     /// candidate reported apart (`multi_where`) from
     /// every other value dependence (`value_dependent`): the former is what
@@ -735,32 +771,7 @@ impl Interpreter {
                         value_dependent = true;
                         break 'outer;
                     }
-                    // A code-signature callback (`&cb:(Int)`) or capture
-                    // subsignature (`|c($a, $b)`) dispatches on the argument's
-                    // signature/shape, not its `value_type_name`.
-                    if pd.code_signature.is_some() || pd.sub_signature.is_some() {
-                        value_dependent = true;
-                        break 'outer;
-                    }
-                    // A CONSTRAINED `&`-sigil parameter dispatches on the
-                    // passed routine's declared RETURN type — see the matching
-                    // note in `func_multi_dispatch_type_cacheable`.
-                    if pd.name.starts_with('&') && pd.type_constraint.is_some() {
-                        value_dependent = true;
-                        break 'outer;
-                    }
-                    // An `is rw` candidate matches only a writable-lvalue
-                    // argument — a property of the call site, not of the arg's
-                    // type — so `m($var)` and `m("lit")` need different winners
-                    // under one type key (Text::IO::String's `new (Str $s! is
-                    // rw)` / `new (Str $s!)` pair).
-                    if pd.traits.iter().any(|t| t == "rw") {
-                        value_dependent = true;
-                        break 'outer;
-                    }
-                    if let Some(tc) = &pd.type_constraint
-                        && self.type_constraint_is_value_dependent(tc)
-                    {
+                    if self.method_param_reads_value(pd) {
                         value_dependent = true;
                         break 'outer;
                     }
@@ -892,9 +903,11 @@ impl Interpreter {
                 Some(_) => {}
             }
         }
-        // 3. Sound multi-method resolution cache (type+arity deterministic).
+        // 3. Sound multi-method resolution cache (type+arity deterministic,
+        // but for integer comparisons whose outcomes join the key).
         if let Some(mut arg_keys) = self.multi_arg_type_keys_with_named(args)
-            && self.multi_dispatch_type_cacheable(class_sym, method_sym, cn, method)
+            && (self.multi_dispatch_type_cacheable(class_sym, method_sym, cn, method)
+                || self.push_int_check_outcomes(class_sym, method_sym, args, &mut arg_keys))
         {
             // The INVOCANT's definedness is part of the dispatch too: an
             // invocant smiley (`multi method gist(Cook:U:)` /
@@ -1002,7 +1015,8 @@ impl Interpreter {
         let class_sym = crate::symbol::Symbol::intern(class_name);
         let method_sym = crate::symbol::Symbol::intern(method);
         if let Some(mut arg_keys) = self.multi_arg_type_keys_with_named(args)
-            && self.multi_dispatch_type_cacheable(class_sym, method_sym, class_name, method)
+            && (self.multi_dispatch_type_cacheable(class_sym, method_sym, class_name, method)
+                || self.push_int_check_outcomes(class_sym, method_sym, args, &mut arg_keys))
         {
             arg_keys.insert(0, boundary_owner);
             if !crate::runtime::types::value_is_concrete(invocant) {
