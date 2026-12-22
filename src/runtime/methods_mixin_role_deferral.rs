@@ -87,7 +87,8 @@ impl Interpreter {
         } else {
             None
         };
-        if roles.is_empty() && mixed_value.is_none() {
+        let levels = self.builtin_mro_method_candidate_count(inner, method);
+        if roles.is_empty() && mixed_value.is_none() && levels < 2 {
             return Ok(None);
         }
         let mut out: Vec<Value> = mixed_value.into_iter().collect();
@@ -122,7 +123,6 @@ impl Interpreter {
             }
             return Ok(Some(out));
         }
-        let levels = self.builtin_mro_method_candidate_count(inner, method);
         if let Some(result) = self.mixin_base_native_entry(target, method, &args) {
             out.push(result?);
             for _ in 1..levels {

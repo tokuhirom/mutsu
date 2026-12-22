@@ -343,7 +343,7 @@ impl Compiler {
     /// variable the source wrote. The same rule
     /// `rakuast::view::is_desugar_marker` uses, and for the same reason: an
     /// internal name has none of the container semantics a user variable has.
-    fn is_desugar_temp_name(name: &str) -> bool {
+    pub(super) fn is_desugar_temp_name(name: &str) -> bool {
         name.starts_with("__")
     }
 
@@ -1710,8 +1710,9 @@ impl Compiler {
                     && name.starts_with('@')
                     && !bind_vardecl
                     && !is_constant_decl;
+                // Of a trait written twice, the later one counts.
                 let default_trait_expr =
-                    custom_traits.iter().find_map(|(trait_name, trait_arg)| {
+                    custom_traits.iter().rev().find_map(|(trait_name, trait_arg)| {
                         if trait_name == "default" {
                             trait_arg.as_ref()
                         } else {

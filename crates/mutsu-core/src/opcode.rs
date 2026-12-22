@@ -3103,6 +3103,10 @@ pub enum OpCode {
     MakeRealArray(u32),
     /// Like MakeRealArray but never flattens a single element (from `[x,]` trailing comma).
     MakeRealArrayNoFlatten(u32),
+    /// `[$x]`: one element while `$x` is a Scalar, the elements of what `$x`
+    /// holds when no Scalar is around it (a topic, a `:=` binding), as
+    /// [`Self::ItemizeVar`] decides for `@a = $x`. Stack: `[value] → [Array]`.
+    MakeRealArrayOfVar { name_idx: u32, slot: Option<u32> },
     /// Build a `Hash` from `n` key/value pairs pushed flat. Stack:
     /// `[k1, v1, …, kn, vn] → [Hash]`.
     ///

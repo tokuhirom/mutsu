@@ -291,7 +291,10 @@ impl Interpreter {
         args: &[Value],
         skip_native: bool,
     ) -> Result<Vec<Value>, RuntimeError> {
+        // A mixin's roles answer beside the value it wraps, and count by its
+        // levels: `call_method_all_with_values` collects both.
         if !skip_native
+            && !matches!(target.view(), ValueView::Mixin(..))
             && let Some(native_result) =
                 self.try_native_method(target, Symbol::intern(method), args)
         {

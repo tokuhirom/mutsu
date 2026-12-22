@@ -190,11 +190,7 @@ impl Interpreter {
         let rows: Vec<(String, std::sync::Arc<FunctionDef>)> = candidates
             .iter()
             .filter(|code| match code.view() {
-                ValueView::Sub(data) => seen.insert(crate::ast::function_body_fingerprint(
-                    &data.params,
-                    &data.param_defs,
-                    &data.body,
-                )),
+                ValueView::Sub(data) => seen.insert(captured_declaration_key(&data)),
                 _ => false,
             })
             .filter_map(|code| {
@@ -488,6 +484,18 @@ fn dispatchee_row_key(proto_key: &str, def: &FunctionDef) -> String {
     } else {
         format!("{proto_key}/{}", positional.len())
     }
+}
+
+/// What tells the declaration of a captured candidate from another's: its
+/// signature and body, and the file, as a routine loaded from the bytecode
+/// cache carries no body to differ by (two modules that export `multi
+/// f(Int)`, #23099).
+// Cost: O(n), n = AST nodes of the signature and the body.
+pub(super) fn captured_declaration_key(data: &crate::value::SubData) -> (u64, Option<String>) {
+    (
+        crate::ast::function_body_fingerprint(&data.params, &data.param_defs, &data.body),
+        data.source_file.as_deref().map(str::to_string),
+    )
 }
 
 /// A candidate row for the code value `code` as a member of the family

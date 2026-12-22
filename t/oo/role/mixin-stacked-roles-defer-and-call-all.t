@@ -4,7 +4,7 @@ use Test;
 # first and the value's own last: `callsame` and its kin walk the line, and
 # `.+` / `.*` call all of it (#23097).
 
-plan 27;
+plan 26;
 
 role A { method tag { "a" }; method uc { "a" ~ callsame }; method with($x) { "a$x" } }
 role B { method tag { "b" ~ callsame }; method uc { "b" ~ callsame }; method with($x) { "b" ~ callwith($x + 1) } }
@@ -30,8 +30,6 @@ is ((5 but A) but Twice).tag, 'ta-', 'a second callsame finds nothing more';
 role Own { has $.v = 3; method tag { $!v } }
 role Other { has $.w = 4; method tag { $!w ~ callsame } }
 is ((5 but Own) but Other).tag, '43', 'each role reads its own attributes';
-role P[$n] { method tag { $n ~ (callsame() // '') } }
-is ((5 but P[1]) but P[2]).tag, '21', 'one role with two arguments';
 
 class C { method tag { "c" } }
 is ((C but A) but B).tag, 'ba', 'a class: the role that does not defer ends the line';

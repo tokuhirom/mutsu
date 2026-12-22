@@ -86,11 +86,9 @@ impl Interpreter {
                 // name: `use Test; use Hook` hands the program both).
                 if !name_based.is_empty() {
                     let fingerprint = |cand: &Value| match cand.view() {
-                        ValueView::Sub(d) => Some(crate::ast::function_body_fingerprint(
-                            &d.params,
-                            &d.param_defs,
-                            &d.body,
-                        )),
+                        ValueView::Sub(d) => Some(
+                            crate::runtime::dispatch_proto_dispatchee::captured_declaration_key(&d),
+                        ),
                         _ => None,
                     };
                     let mut known: std::collections::HashSet<_> =
@@ -128,11 +126,9 @@ impl Interpreter {
                 let once = cands
                     .iter()
                     .filter(|cand| match cand.view() {
-                        ValueView::Sub(d) => seen.insert(crate::ast::function_body_fingerprint(
-                            &d.params,
-                            &d.param_defs,
-                            &d.body,
-                        )),
+                        ValueView::Sub(d) => seen.insert(
+                            crate::runtime::dispatch_proto_dispatchee::captured_declaration_key(&d),
+                        ),
                         _ => true,
                     })
                     .cloned()

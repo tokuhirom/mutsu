@@ -358,6 +358,10 @@ impl Interpreter {
             Vec::new()
         };
         let importer = self.executing_unit_sym_for_module_load();
+        if !own.is_empty() && !name.contains(":<") && importer == crate::runtime::main_unit() {
+            let defs: Vec<_> = entries.iter().map(|(_, def)| std::sync::Arc::clone(def)).collect();
+            self.share_block_family_with(Symbol::intern(name), &defs);
+        }
         let Some(capture) = self.module.lexical_import_capture.as_mut() else {
             return false;
         };
@@ -967,6 +971,15 @@ impl Interpreter {
         })
     }
 
+    /// Whether the running unit declares a `multi` family `name` that is
+    /// scoped to its importers (`unit_multi_scope.rs`).
+    // Cost: O(1) hash probes.
+    fn unit_scoped_family_declared(&self, name: &str) -> bool {
+        Symbol::lookup(name)
+            .and_then(|name| self.module.operator_import_units.get(&name))
+            .is_some_and(|families| families.contains_key(&self.current_unit))
+    }
+
     /// The code object `&name` is lexically imported as in an open block, for
     /// a by-name lookup (`::('&name')`, `&::("name")`).
     // Cost: O(s) plus building the code object.
@@ -980,8 +993,17 @@ impl Interpreter {
         // A routine the running unit declares itself wins over what its
         // top-level `use`s import (Rakudo reports a redeclaration there);
         // a block's own `use` still wins over the unit's routine.
-        if self.running_unit_declares_routine(name) {
+        if self.running_unit_declares_routine(name) || self.unit_scoped_family_declared(name) {
             let mut unit_sets: Vec<Symbol> = self.running_unit_lexical_sets().collect();
+            // Nor does the unit's code see the blocks of another compunit it
+            // is called from (#23099).
+            unit_sets.extend(
+                self.module
+                    .import_scope_stack
+                    .iter()
+                    .filter(|scope| scope.unit != self.current_unit)
+                    .flat_map(|scope| scope.lexical_sets.iter().copied()),
+            );
             // An `EVAL`'d unit's own top-level `use`s are its unit sets too.
             if let Some(region) = self.module.eval_unit_region
                 && let Some(scope) = self

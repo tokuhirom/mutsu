@@ -162,6 +162,32 @@ impl Interpreter {
         }
         self.module.operator_import_gen += 1;
     }
+
+    /// A block of the main script imports the family `name` of `defs`'s units
+    /// and declares a `multi` of the name itself, which joins the imported
+    /// family: those units see the script's family while the block's import
+    /// scope is open (see [`Self::scope_main_family`], #23099).
+    // Cost: O(d), d = `defs`.
+    pub(super) fn share_block_family_with(&mut self, name: Symbol, defs: &[Arc<FunctionDef>]) {
+        let main = crate::runtime::main_unit();
+        let units: HashSet<Symbol> = defs
+            .iter()
+            .map(|def| self.io.unit_of_source(def.source_file.as_deref()))
+            .filter(|unit| *unit != main)
+            .collect();
+        let granted: Vec<Symbol> = {
+            let sharing = crate::runtime::cow_table_mut(&mut self.module.operator_import_units)
+                .entry(name)
+                .or_default()
+                .entry(main)
+                .or_default();
+            units.into_iter().filter(|unit| sharing.insert(*unit)).collect()
+        };
+        for unit in granted {
+            self.log_import_write(crate::runtime::ImportWrite::FamilyGrant(name, main, unit));
+        }
+        self.module.operator_import_gen += 1;
+    }
 }
 
 impl crate::runtime::module_state::ModuleState {

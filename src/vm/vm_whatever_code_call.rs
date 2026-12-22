@@ -36,7 +36,14 @@ impl Interpreter {
         data: &crate::gc::Gc<crate::value::SubData>,
         len: i64,
     ) -> Result<Value, RuntimeError> {
-        let args = vec![Value::int(len); data.params.len()];
+        // A bare block without parameters takes the count as its topic
+        // (`@a[{ $_ - 1 }]`); a pointy block or a routine without any is
+        // called with nothing.
+        let arity = match data.params.len() {
+            0 if data.is_bare_block => 1,
+            n => n,
+        };
+        let args = vec![Value::int(len); arity];
         let empty_fns = CompiledFns::default();
         if let Some(cc) = data.compiled_code.clone() {
             let fns = data.compiled_fns.as_deref().unwrap_or(&empty_fns);

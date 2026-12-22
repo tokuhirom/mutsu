@@ -281,8 +281,25 @@ impl RankProfile {
         (self_wins, other_wins)
     }
 
-    /// Whether the two candidates type the same positional slots, plainly (no
-    /// refinement, coercion or mixed-in role), and differ in types of which
+    /// Whether the two candidates type the same positional slots, all of them
+    /// reached, without a coercion or a mixed-in role: rakudo then orders the
+    /// pair by the declared types alone.
+    // Cost: O(1), the profile length is a constant.
+    fn same_plain_slots(&self, other: &RankProfile) -> bool {
+        if self.role_mixin || other.role_mixin {
+            return false;
+        }
+        if (self.coercive | other.coercive | self.unreached | other.unreached) != 0 {
+            return false;
+        }
+        (0..PROFILE_LEN).all(|i| {
+            self.declared[i].is_some() == other.declared[i].is_some()
+                && (self.scores[i] == u16::MAX) == (other.scores[i] == u16::MAX)
+        })
+    }
+
+    /// Whether the two candidates type the same positional slots (see
+    /// [`Self::same_plain_slots`]) and tie on each: some types differ, but
     /// neither conforms to the other. Their distances from the arguments then
     /// say nothing about narrowness.
     // Cost: O(r), r = the cost of one `conforms` call; the profile length is a constant.
@@ -291,17 +308,7 @@ impl RankProfile {
         other: &RankProfile,
         conforms: &dyn Fn(Symbol, Symbol) -> bool,
     ) -> bool {
-        if self.refined || other.refined || self.role_mixin || other.role_mixin {
-            return false;
-        }
-        if (self.coercive | other.coercive | self.unreached | other.unreached) != 0 {
-            return false;
-        }
-        let same_slots = (0..PROFILE_LEN).all(|i| {
-            self.declared[i].is_some() == other.declared[i].is_some()
-                && (self.scores[i] == u16::MAX) == (other.scores[i] == u16::MAX)
-        });
-        same_slots
+        self.same_plain_slots(other)
             && self.declared_differs(other)
             && self.declared_wins(other, conforms) == (false, false)
     }
@@ -537,6 +544,13 @@ impl MultiRank {
         if other_wins {
             return false;
         }
+        // Unrelated declared types (`Array` and `Positional[Int]`, or two roles
+        // of one class) tie, however near the argument each is. Rakudo then
+        // calls the candidate that needs a bind check (a `where`, a named
+        // parameter) the narrower one (#23098).
+        if self.unrelated_types_only(other, conforms) {
+            return self.bind_check && !other.bind_check;
+        }
         // Rakudo orders two candidates by their DECLARED types, parameter by
         // parameter. A distance artifact (a role mixed into an argument is
         // nearer than the value's own type, though the role and the other
@@ -546,7 +560,12 @@ impl MultiRank {
         // Two parameterized types, or one and its bare name, are the same
         // distance from the argument, so there too the declared types decide
         // (`Array[Int]` is narrower than `Array`, #23085).
-        let by_declared = self.profile.role_mixin
+        // Nor does the distance decide between a class and a role that conforms
+        // to it (every role conforms to `Cool`, which may sit nearer).
+        let same_slots = self.nominal.0 == other.nominal.0
+            && self.profile.same_plain_slots(&other.profile);
+        let by_declared = same_slots
+            || self.profile.role_mixin
             || other.profile.role_mixin
             || self.profile.parametric
             || other.profile.parametric;
@@ -575,16 +594,14 @@ impl MultiRank {
             // `(XML::Node-subset, Attribute-subset, $obj where ...)` because
             // an unrelated first parameter happened to sit nearer the argument
             // (XML::Class's `deserialise`, #15085).
-            // Nor is it when the declared types are unrelated (`Array` and
-            // `Positional[Int]`, or two roles of one class): rakudo ties
-            // those, and the call is ambiguous (#23098).
             Ordering::Less => {
                 !self.incomparable(other, conforms)
                     && !self.profile.dominated_by(&other.profile, conforms)
-                    && !self.unrelated_types_only(other, conforms)
             }
             Ordering::Equal => (self_wins || decl_self) && !self.incomparable(other, conforms),
-            Ordering::Greater => decl_self && !decl_other && self.nominal == other.nominal,
+            Ordering::Greater => {
+                decl_self && !decl_other && (same_slots || self.nominal == other.nominal)
+            }
         }
     }
 
@@ -596,7 +613,7 @@ impl MultiRank {
         other: &MultiRank,
         conforms: &dyn Fn(Symbol, Symbol) -> bool,
     ) -> bool {
-        self.nominal == other.nominal
+        self.nominal.0 == other.nominal.0
             && self.invocant == other.invocant
             && self.non_slurpy == other.non_slurpy
             && self.profile.unrelated_types_only(&other.profile, conforms)

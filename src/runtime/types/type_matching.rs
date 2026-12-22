@@ -1738,30 +1738,11 @@ impl Interpreter {
             && let Some((rhs_base, rhs_inner)) = crate::runtime::types::parse_generic_constraint(constraint)
             && Self::type_matches(rhs_base, lhs_base)
         {
-            let lhs_args = split_generic_args(lhs_inner);
-            let rhs_args = split_generic_args(rhs_inner);
-            if lhs_args.len() != rhs_args.len() {
-                return false;
-            }
-            if lhs_args.len() == 1 {
-                let (lhs_inner_base, lhs_inner_smiley) = strip_type_smiley(lhs_args[0]);
-                let (rhs_inner_base, rhs_inner_smiley) = strip_type_smiley(rhs_args[0]);
-                if !Self::type_matches(rhs_inner_base, lhs_inner_base) {
-                    return false;
-                }
-                return match rhs_inner_smiley {
-                    Some(":D") => lhs_inner_smiley == Some(":D"),
-                    Some(":U") => lhs_inner_smiley != Some(":D"),
-                    _ => true,
-                };
-            }
-            // Multi-parameter type objects are invariant in their arguments;
-            // trim declaration-time whitespace so `Hash[A,B]` and
-            // `Hash[A, B]` have the same spelling.
-            return lhs_args
-                .iter()
-                .zip(rhs_args.iter())
-                .all(|(lhs, rhs)| lhs == rhs);
+            return self.type_argument_names_conform(
+                rhs_base,
+                &split_generic_args(lhs_inner),
+                &split_generic_args(rhs_inner),
+            );
         }
         if let ValueView::Package(package_name) = value.view()
             && let Some((pkg_target, pkg_source)) = parse_coercion_type(package_name.as_str())
@@ -2163,23 +2144,11 @@ impl Interpreter {
                         .iter()
                         .map(|arg| self.type_arg_value_from_name(arg))
                         .collect::<Vec<_>>();
-                    // A class's arguments name one type (`Array[Int]` is no
-                    // `Array[Cool]`); a role's are covariant.
-                    let invariant = matches!(constraint_base.as_str(), "Array" | "Hash" | "array");
-                    if actual_args.len() == expected_args.len()
-                        && actual_args
-                            .iter()
-                            .zip(expected_args.iter())
-                            .all(|(actual, expected)| {
-                                if invariant {
-                                    self.parametric_args_same(actual, expected)
-                                } else {
-                                    self.parametric_arg_subtypes(actual, expected)
-                                }
-                            })
-                    {
-                        return true;
-                    }
+                    return self.parametric_args_conform(
+                        &constraint_base,
+                        &actual_args,
+                        &expected_args,
+                    );
                 }
             }
             let constraint_base = Self::parse_parametric_type_name(constraint)

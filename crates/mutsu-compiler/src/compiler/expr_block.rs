@@ -511,8 +511,10 @@ impl Compiler {
                 // default, so an explicit `Any` element stays `Any` while a
                 // `Nil` one becomes the default (as for the statement form).
                 let preapply_default = wants_preapply_default && decl_slot.is_some();
+                // Of a trait written twice, the later one counts.
                 let default_trait_expr = custom_traits
                     .iter()
+                    .rev()
                     .find_map(|(t, a)| (t == "default").then_some(a.as_ref()))
                     .flatten();
                 let mark_explicit_local_init = decl_slot.is_some()
@@ -782,6 +784,7 @@ impl Compiler {
                     if !preapply_default
                         && let Some(trait_arg) = custom_traits
                             .iter()
+                            .rev()
                             .find_map(|(t, a)| if t == "default" { Some(a) } else { None })
                     {
                         if let Some(arg) = trait_arg {

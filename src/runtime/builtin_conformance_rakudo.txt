@@ -1,0 +1,116 @@
+Any: Any Mu
+Mu: Mu
+Cool: Any Mu Cool
+Int: Any Mu Cool Int Numeric Real
+Num: Any Mu Cool Num Numeric Real
+Rat: Any Mu Cool Rat Numeric Real Rational
+FatRat: Any Mu Cool FatRat Numeric Real Rational
+Complex: Any Mu Cool Complex Numeric
+Str: Any Mu Cool Str Stringy
+Bool: Any Mu Cool Int Bool Numeric Real
+IntStr: Any Mu Cool Int Str IntStr Allomorph Numeric Real Stringy
+NumStr: Any Mu Cool Num Str NumStr Allomorph Numeric Real Stringy
+RatStr: Any Mu Cool Rat Str RatStr Allomorph Numeric Real Rational Stringy
+ComplexStr: Any Mu Cool Complex Str ComplexStr Allomorph Numeric Stringy
+Allomorph: Any Mu Cool Str Allomorph Stringy
+Numeric: Any Mu Cool Numeric
+Real: Any Mu Cool Numeric Real
+Rational: Any Mu Cool Numeric Real Rational
+Stringy: Any Mu Cool Stringy
+Positional: Any Mu Cool Positional
+Associative: Any Mu Cool Associative
+Iterable: Any Mu Cool Iterable
+Callable: Any Mu Cool Callable
+Iterator: Any Mu Cool Iterator
+Array: Any Mu Cool Positional Iterable Array List
+List: Any Mu Cool Positional Iterable List
+Seq: Any Mu Cool Iterable Seq Sequence PositionalBindFailover
+Slip: Any Mu Cool Positional Iterable List Slip
+Range: Any Mu Cool Positional Iterable Range
+Hash: Any Mu Cool Associative Iterable Hash Map
+Map: Any Mu Cool Associative Iterable Map
+Set: Any Mu Associative Set Setty QuantHash
+SetHash: Any Mu Associative SetHash Setty QuantHash
+Bag: Any Mu Associative Bag Baggy QuantHash
+BagHash: Any Mu Associative BagHash Baggy QuantHash
+Mix: Any Mu Associative Mix Baggy Mixy QuantHash
+MixHash: Any Mu Associative MixHash Baggy Mixy QuantHash
+Setty: Any Mu Cool Associative Setty QuantHash
+Baggy: Any Mu Cool Associative Baggy QuantHash
+Mixy: Any Mu Cool Associative Baggy Mixy QuantHash
+QuantHash: Any Mu Cool Associative QuantHash
+Pair: Any Mu Associative Pair
+Enumeration: Any Mu Cool Enumeration
+Code: Any Mu Callable Code
+Block: Any Mu Callable Code Block
+Routine: Any Mu Callable Code Block Routine
+Sub: Any Mu Callable Code Block Routine Sub
+Method: Any Mu Callable Code Block Routine Method
+Submethod: Any Mu Callable Code Block Routine Submethod
+Regex: Any Mu Callable Code Block Routine Method Regex
+WhateverCode: Any Mu Callable Code WhateverCode
+Whatever: Any Mu Whatever
+HyperWhatever: Any Mu HyperWhatever
+Junction: Mu Junction
+Match: Any Mu Cool Match Capture
+Capture: Any Mu Capture
+Signature: Any Mu Signature
+Parameter: Any Mu Parameter
+Attribute: Any Mu Attribute
+Blob: Any Mu Cool Stringy Positional Blob
+Buf: Any Mu Cool Stringy Positional Blob Buf
+Uni: Any Mu Stringy Positional Uni
+NFC: Any Mu Stringy Positional Uni NFC
+NFD: Any Mu Stringy Positional Uni NFD
+NFKC: Any Mu Stringy Positional Uni NFKC
+NFKD: Any Mu Stringy Positional Uni NFKD
+Date: Any Mu Date Dateish
+DateTime: Any Mu DateTime Dateish
+Dateish: Any Mu Cool Dateish
+Instant: Any Mu Cool Numeric Real Instant
+Duration: Any Mu Cool Numeric Real Duration
+Exception: Any Mu Exception
+Failure: Any Mu Cool Failure
+IO: Any Mu Cool IO
+IO::Handle: Any Mu IO::Handle
+IO::Path: Any Mu Cool IO IO::Path
+IO::Pipe: Any Mu IO::Handle IO::Pipe
+IO::CatHandle: Any Mu IO::Handle IO::CatHandle
+IO::Spec: Any Mu IO::Spec
+IO::Spec::Unix: Any Mu IO::Spec IO::Spec::Unix
+Version: Any Mu Version
+Proxy: Any Mu Proxy
+Promise: Any Mu Promise
+Channel: Any Mu Channel
+Supply: Any Mu Supply
+Supplier: Any Mu Supplier
+Tap: Any Mu Tap
+Thread: Any Mu Thread
+Lock: Any Mu Lock
+Lock::Async: Any Mu Lock::Async
+Semaphore: Any Mu Semaphore
+Scheduler: Any Mu Cool Scheduler
+ThreadPoolScheduler: Any Mu Scheduler ThreadPoolScheduler
+CurrentThreadScheduler: Any Mu Scheduler CurrentThreadScheduler
+Cancellation: Any Mu Cancellation
+Proc: Any Mu Proc
+Proc::Async: Any Mu Proc::Async
+Backtrace: Any Mu Backtrace
+Grammar: Any Mu Cool Match Capture Grammar
+Sequence: Any Mu Cool Sequence PositionalBindFailover
+PositionalBindFailover: Any Mu Cool PositionalBindFailover
+Systemic: Any Mu Cool Systemic
+Stash: Any Mu Cool Associative Iterable Hash Map Stash
+ObjAt: Any Mu ObjAt
+ValueObjAt: Any Mu ObjAt ValueObjAt
+Label: Any Mu Label
+ForeignCode: Any Mu Callable ForeignCode
+X::AdHoc: Any Mu Exception X::AdHoc
+X::TypeCheck: Any Mu Exception X::TypeCheck
+X::TypeCheck::Binding: Any Mu Exception X::TypeCheck X::TypeCheck::Binding
+X::OS: Any Mu Cool Exception X::OS
+X::IO: Any Mu Cool X::OS X::IO
+X::Syntax: Any Mu Cool X::Syntax X::Comp
+X::Comp: Any Mu Cool Exception X::Comp
+X::NYI: Any Mu Exception X::NYI
+X::Method::NotFound: Any Mu Exception X::Method::NotFound

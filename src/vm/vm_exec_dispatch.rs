@@ -4754,6 +4754,15 @@ impl Interpreter {
                 self.exec_make_array_no_flatten_op(*n)?;
                 *ip += 1;
             }
+            // Cost: O(1), plus O(k) when the variable holds k elements without a Scalar.
+            OpCode::MakeRealArrayOfVar { name_idx, slot } => {
+                if self.itemize_var_reads_bound_decont(code, *name_idx, *slot) {
+                    self.exec_make_array_op(code, 1, true)?;
+                } else {
+                    self.exec_make_array_no_flatten_op(1)?;
+                }
+                *ip += 1;
+            }
             // Cost: O(n) amortized, n = key/value pairs (one hash insert each;
             // a Str key is encoded, O(its chars)).
             OpCode::MakeHash(n) => {

@@ -318,6 +318,13 @@ impl Interpreter {
                         slot_declared = Some(Symbol::intern(&format!("{base}{type_args}")));
                         profile.mark_parametric();
                     }
+                    // `Int @a` constrains the elements: the parameter's own
+                    // type is `Positional[Int]`.
+                    if let Some(role) = sigil_role(&pd.name) {
+                        let element = slot_declared.map_or(&*base, |ty| ty.as_str());
+                        slot_declared = Some(Symbol::intern(&format!("{role}[{element}]")));
+                        profile.mark_parametric();
+                    }
                 }
                 let distance = self.typed_param_distance(pd, &base, &arg, var_type.as_deref());
                 if distance >= UNRELATED_DISTANCE {
@@ -535,4 +542,16 @@ fn nil_type_distance(constraint: &str) -> usize {
         .iter()
         .position(|&ancestor| ancestor == base)
         .unwrap_or(UNRELATED_DISTANCE)
+}
+
+/// The role an `@`, `%` or `&` parameter requires of its argument, by the
+/// parameter's name.
+// Cost: O(1).
+fn sigil_role(name: &str) -> Option<&'static str> {
+    match name.as_bytes().first()? {
+        b'@' => Some("Positional"),
+        b'%' => Some("Associative"),
+        b'&' => Some("Callable"),
+        _ => None,
+    }
 }

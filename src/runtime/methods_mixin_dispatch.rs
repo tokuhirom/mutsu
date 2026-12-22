@@ -431,7 +431,7 @@ impl Interpreter {
         // call none of them accepts falls through to the value's dispatch
         // (`$driver but LiteralSQL` adding one `translate` candidate).
         let mut role_candidates_all_multi = true;
-        for (walked, role_name) in role_names.iter().enumerate() {
+        for role_name in role_names {
             // Only what the call reads, copied out of the borrowed def: the
             // whole `RoleDef` (every method) cost ~19k Ir per call (#16215).
             // The candidates themselves are cloned only when the winner memo
@@ -929,7 +929,7 @@ impl Interpreter {
             if !light
                 && !is_private_call
                 && !matches!(inner.view(), ValueView::Instance { .. })
-                && self.mixin_role_answers(mixins, &role_names[walked + 1..], lookup_name)
+                && self.mixin_role_answers(mixins, MixinRoles::After(role_name).of(&newest_first), lookup_name)
             {
                 base_remaining.insert(
                     0,

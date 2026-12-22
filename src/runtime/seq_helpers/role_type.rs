@@ -23,6 +23,18 @@ impl Interpreter {
                     return self
                         .parametric_arg_subtypes(&Value::package(Symbol::intern(l_base)), rhs);
                 }
+                // `Array[Int]` as an argument of its own.
+                if let (Some((l_base, l_args)), Some((r_base, r_args))) = (
+                    Self::parse_parametric_type_name(&l_resolved),
+                    Self::parse_parametric_type_name(&r_resolved),
+                ) {
+                    let l_args: Vec<&str> = l_args.iter().map(|arg| &**arg).collect();
+                    let r_args: Vec<&str> = r_args.iter().map(|arg| &**arg).collect();
+                    return self.parametric_arg_subtypes(
+                        &Value::package(Symbol::intern(&l_base)),
+                        &Value::package(Symbol::intern(&r_base)),
+                    ) && self.type_argument_names_conform(&r_base, &l_args, &r_args);
+                }
                 // Built-in type hierarchy relationships (e.g. Int <: Cool <: Any)
                 if Self::type_matches(&r_resolved, &l_resolved) {
                     return true;
@@ -43,6 +55,16 @@ impl Interpreter {
                 }
                 // A subset is narrower than its base, and a class than the
                 // roles it does.
+                let subset_base = self
+                    .types
+                    .registry()
+                    .subsets
+                    .get(&l_resolved)
+                    .map(|subset| subset.base.clone());
+                if let Some(base) = subset_base {
+                    return self
+                        .parametric_arg_subtypes(&Value::package(Symbol::intern(&base)), rhs);
+                }
                 self.nominal_type_conforms(l_name, r_name)
             }
             // Both are parametric roles: recursively check
@@ -56,12 +78,42 @@ impl Interpreter {
                     type_args: ra,
                 },
             ) => {
-                if lb != rb || la.len() != ra.len() {
+                if la.len() != ra.len()
+                    || (lb != rb
+                        && !self
+                            .parametric_arg_subtypes(&Value::package(lb), &Value::package(rb)))
+                {
                     return false;
                 }
                 la.iter()
                     .zip(ra.iter())
                     .all(|(l, r)| self.parametric_arg_subtypes(l, r))
+            }
+            // A parameterized class against a role it does (`Array[Int]` and
+            // `Positional[Int]`).
+            (
+                ValueView::Package(l_name),
+                ValueView::ParametricRole {
+                    base_name,
+                    type_args,
+                },
+            ) if l_name.as_str().ends_with(']') => {
+                let Some((l_base, l_args)) = Self::parse_parametric_type_name(l_name.as_str())
+                else {
+                    return false;
+                };
+                let l_args: Vec<Value> = l_args
+                    .iter()
+                    .map(|arg| self.type_arg_value_from_name(arg))
+                    .collect();
+                self.parametric_arg_subtypes(
+                    &Value::package(Symbol::intern(&l_base)),
+                    &Value::package(base_name),
+                ) && self.parametric_args_conform(base_name.as_str(), &l_args, type_args)
+            }
+            // A parameterized role is what its bare group is.
+            (ValueView::ParametricRole { base_name, .. }, ValueView::Package(_)) => {
+                self.parametric_arg_subtypes(&Value::package(base_name), rhs)
             }
             // A named role parameter's argument (`R[:g(B)]`, or a default
             // `:$g = B` materialized by a pun) is a Pair: same key, and the
@@ -75,6 +127,54 @@ impl Interpreter {
             }
             _ => lhs == rhs,
         }
+    }
+
+    /// Whether the type arguments `actual` of a parameterization of `base`
+    /// satisfy the arguments `expected` another one names: the same types for
+    /// the core classes, conforming ones for a role.
+    // Cost: O(a * d), a = type arguments, d = depth of a type hierarchy.
+    pub(in crate::runtime) fn parametric_args_conform(
+        &self,
+        base: &str,
+        actual: &[Value],
+        expected: &[Value],
+    ) -> bool {
+        let invariant = matches!(base, "Array" | "Hash" | "array");
+        actual.len() == expected.len()
+            && actual.iter().zip(expected).all(|(actual, expected)| {
+                if invariant {
+                    self.parametric_args_same(actual, expected)
+                } else {
+                    self.parametric_arg_subtypes(actual, expected)
+                }
+            })
+    }
+
+    /// [`Self::parametric_args_conform`] for arguments spelled in a type's name.
+    /// `Associative` takes a key type too: any key when `expected` names none,
+    /// `Any` when `actual` does not.
+    // Cost: as `parametric_args_conform`, plus O(n) for the n chars spelled.
+    pub(in crate::runtime) fn type_argument_names_conform(
+        &self,
+        base: &str,
+        actual: &[&str],
+        expected: &[&str],
+    ) -> bool {
+        let values = |names: &[&str]| -> Vec<Value> {
+            names
+                .iter()
+                .map(|name| self.type_arg_value_from_name(name.trim()))
+                .collect()
+        };
+        let (mut actual, expected) = (values(actual), values(expected));
+        if base == "Associative" {
+            if expected.len() == 1 {
+                actual.truncate(1);
+            } else if actual.len() == 1 {
+                actual.push(Value::package(crate::symbol::wk::any()));
+            }
+        }
+        self.parametric_args_conform(base, &actual, &expected)
     }
 
     /// Whether two type arguments are one type. A class is invariant in its

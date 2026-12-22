@@ -136,3 +136,40 @@ impl crate::runtime::type_state::TypeState {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `Type: every core type it conforms to`, one line per type, as rakudo
+    /// 2026.11 answers `nqp::istype` over the listed names.
+    const RAKUDO: &str = include_str!("builtin_conformance_rakudo.txt");
+
+    /// Multi dispatch ties two candidates whose declared types are unrelated
+    /// (#23098), so a relation missing here is a false "Ambiguous call".
+    #[test]
+    fn core_types_conform_as_in_rakudo() {
+        let interpreter = Interpreter::new();
+        let rows: Vec<(&str, Vec<&str>)> = RAKUDO
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .map(|(name, sups)| (name, sups.split(' ').collect()))
+            .collect();
+        let mut wrong = Vec::new();
+        for (sub, sups) in &rows {
+            for (sup, _) in &rows {
+                // mutsu registers the role `X::Syntax` as an exception class.
+                if (*sub, *sup) == ("X::Syntax", "Exception") {
+                    continue;
+                }
+                let expected = sups.contains(sup);
+                let answer = interpreter
+                    .nominal_type_conforms(Symbol::intern(sub), Symbol::intern(sup));
+                if answer != expected {
+                    wrong.push(format!("{sub} ~~ {sup}: {answer}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}

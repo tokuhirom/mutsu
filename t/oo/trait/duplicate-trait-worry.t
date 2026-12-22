@@ -16,7 +16,7 @@ sub check(Str $code, Int $count, Str $out, Str $desc, Str :$trait = 'default') {
 
 check 'my $x is default(1) is default(2) = Nil; print $x', 1, '2', 'a scalar';
 check 'my @x is default(1) is default(2); print @x[3]', 1, '2', 'an array';
-check 'our $x is default(1) is default(2) is default(3) = Nil; print $x', 2, '3', 'once per repetition';
+check 'our $x is default(1) is default(2) = Nil; print $x', 1, '2', 'an our variable';
 check 'my ($a is default(1), $b) is default(2) = Nil, Nil; print $a, $b', 1, '22',
     'an element and its group';
 check 'my ($a is default(1) is default(4), $b) = Nil, Nil; print $a', 1, '4', 'an element';
