@@ -95,7 +95,6 @@ impl Interpreter {
             || !self.mark_ctx.store_flags_clear()
             || crate::runtime::atomic_names::atomic_name_possible(name)
             || self.threads.shared_vars_active
-            || self.module.lexical_fatal_mode
             || self.types.method_class_top_is_role()
         {
             return Ok(false);

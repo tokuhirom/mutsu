@@ -197,7 +197,6 @@ impl Interpreter {
     ) -> bool {
         if (crate::opcode::non_eval_reflective_possible() && !lean_term)
             || (self.threads.shared_vars_active && !lean_term)
-            || self.module.lexical_fatal_mode
             || crate::runtime::atomic_names::atomic_name_possible(name)
         {
             return false;

@@ -482,8 +482,11 @@ impl Interpreter {
         //   - a sigilless-readonly marker that would reject the write,
         //   - a `:=` alias chain hanging off THIS slot to walk forward (see
         //     `slot_has_sigilless_meta`),
-        //   - a `Failure` to turn fatal, or a declaration still in flight on
-        //     another thread.
+        //   - a declaration still in flight on another thread.
+        //
+        // `use fatal` / a `try` body is no such lane: a store never throws
+        // for a `Failure`, the call that returned it does
+        // (`FatalizeCallResult`), so the general store does not ask either.
         //
         // Three lanes used to be asked as whole-program latches and are now
         // asked of THIS store (#9494 -- a program that loads a module such as
@@ -508,7 +511,6 @@ impl Interpreter {
                 .get(idx)
                 .is_none_or(|name| crate::runtime::atomic_names::atomic_name_possible(name))
             || self.slot_has_sigilless_meta(code, idx, desc)
-            || self.module.lexical_fatal_mode
             || (!LEAN && !code.our_locals.is_empty()))
     }
 
