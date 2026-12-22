@@ -1,6 +1,6 @@
 # ADR-22833: Cut a small `.map`'s fixed cost: shared plans, memoized captures, one-allocation Seqs, slot-bound params
 
-- **Status**: Accepted (tokuhirom, 2026-12-20); Amendment 1 Accepted (tokuhirom, 2026-12-20)
+- **Status**: Accepted (tokuhirom, 2026-12-20); Amendment 1 Accepted (tokuhirom, 2026-12-20); Amendment 2 Proposed (2026-12-22)
 - **Date**: 2026-12-20
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22833](https://github.com/tokuhirom/mutsu/issues/22833)
@@ -296,3 +296,118 @@ need a design decision.
   debug test suite, which is where a missing input would show.
 - Memory: each memo entry holds its layer `Arc`s alive. The memo is bounded at 4 entries per block,
   and those layers are the system-name memos of tiers that were alive when it was built.
+
+## Amendment 2 (2026-12-22): run a slot-only map body from its consumer, reuse a non-escaping WhateverCode, slot-only method bodies
+
+- **Status**: Proposed (2026-12-22)
+
+### Where the overhead is now
+
+After D3, D4 (#22907), A1, and PRs 23012 (`.join`/`.sum` consumer lane) and the WhateverCode-marker
+fix (the plan no longer installs `__mutsu_callable_type` in the consuming frame, and a slot-only
+capture-free body skips `enter`/`leave_inline_loop_env`), callgrind on the profiling build, slope
+N = 1000 vs 6000, two-element `@a`:
+
+| repro | Ir per iteration | hand-written | map overhead |
+| --- | --- | --- | --- |
+| `@a.map(* ~ "x").join` (slot-only body) | 26.2k | 8.6k | 17.6k |
+| `@a.map(*.WHICH).join` (issue repro) | 37.5k | 17.1k | 20.4k |
+
+Wall on this box, same repro: mutsu's overhead is 3.35 µs, rakudo's 1.87 µs, rakupp's 0.39 µs. The
+close condition (≤ 1.8 µs) needs the overhead at about 11k Ir, so about 7-10k Ir more has to go.
+
+Inside the 17.6k of the slot-only case, per `.map`:
+
+| part | Ir | what it does for a slot-only body |
+| --- | --- | --- |
+| Seq consumption layers (`reify_or_consume_seq_target*`, `SeqBody::take`, generations, `pull_seq_source*`, `pull_map_grep_rest_into`) | ~3.8k | general lazy-pull machinery for one eager pull of two items |
+| `run_map_grep_chunk_body` setup outside the items (package guard, unit switch, `fatal`, plan lookup, `native_rw_map_block_shape`, `MapGrepItems::slice`, `with_nested_registers`, phaser bookkeeping, Vec drops) | ~4.5k | none of it can matter: the body has no names, no phasers, no state |
+| per item outside the body (`closure#11`: authoritative/owned clones, writeback closure, `reify_finite_pipe_value`, `push_map_value`, seeds Vec) | ~1.05k x 2 | |
+| `run_reuse_seeded` around a 3-op body | ~0.9k x 2 | |
+| `MakeLambda` -> `build_closure` + the closure's drop | ~2.5k + ~1.3k | a capture-free WhateverCode, identical every time |
+| `.map` call (`map_rw_writeback_seq`) + Seq drop | ~1.6k + ~1.5k | |
+
+`*.WHICH` cannot use any slot-only path: its body is `CallMethodMut` on the WhateverCode's `_`
+parameter, which resolves its receiver place by name, so the plan keeps binding `_` in the env for
+every item (A4, #22907's remaining half).
+
+### B1. A consumer runs a slot-only map body directly
+
+When a consumer that reads the whole Seq (the `.join`/`.sum` lane, `.list`/`.Array`/`.elems`
+consumption, a `for` over the Seq) meets a `MapGrep` Seq that
+
+- has never been pulled, is not lazy, and has a finite, already-materialized source (`MapGrepItems`),
+- is plain `Map` or `MapRw` mode with arity 1,
+- has a plan that is *env-untouched*: the condition the marker fix introduced (capture-free, slot-only
+  topic, no phasers, no fixtures, no user infix), plus no `state` and no `NEXT`/`LAST`,
+
+it runs `compact_map_pull`: one `with_nested_registers` scope, the fatal swap, and a loop that seeds
+the topic slot and runs the body with `run_reuse_seeded`, pushing each result. The Seq is marked
+consumed exactly as `SeqBody::take` marks it, and the result is the reified list the full pull would
+return. `next`/`last`/`succeed`/an exception take the existing loop's arms: `compact_map_pull` hands
+the Seq back untouched (it has written nothing yet) when the first item raises a control exception,
+and otherwise mirrors the existing arms, which are short for a body with no phasers.
+
+The package guard and unit switch are skipped because a slot-only body resolves no name; the plan's
+`env_untouched` predicate is what proves that, and it is the predicate the marker fix already uses.
+Expected: −6k to −8k Ir per `.map` (the consumption layers, most of the chunk setup, most of the per
+item wrapper).
+
+### B2. A WhateverCode literal passed straight to `.map` is built once per site
+
+`MakeLambda` for a capture-free WhateverCode (`CompiledCode::capture_free_closure`, no assumed
+arguments) whose value is used only as the argument of the `.map`/`.grep`/`.first` call that follows
+it builds the same `SubData` every time: an empty env plus the marker. The compiler marks such a
+site (`MakeLambda` followed, within the same statement, by a `CallMethod`/`CallMethodMut` of one of
+those names, with the lambda as the only positional and nothing else reading it). The VM keeps one
+closure per marked site on the chunk and hands it out again.
+
+The value is observable only through the Seq that holds it, and no user code can reach that Seq's
+callback (`.map` exposes no `&callback` accessor). Expected: −2.5k to −3.5k Ir (the build and the
+drop).
+
+Switch: `MUTSU_MAP_PLAN_SHARE=off` (D5) also turns this off. Debug builds assert, on every reuse,
+that the cached closure's env holds only the marker.
+
+### B3. A method call on a WhateverCode's own readonly parameter reads it from its slot
+
+`*.WHICH` compiles to `CallMethodMut { target_slot: Some(0) }` on `_`. Its write-back can change
+nothing for a readonly parameter: `_` cannot be rebound, and a vivifying method on an undefined
+readonly `_` throws either way. The compiler emits `CallMethod` on `GetLocal(slot)` for a method call
+whose receiver is a WhateverCode's own non-`rw`, non-`raw`, non-`copy` parameter, unless the method
+name is a receiver-writing one (`.=`, `push`/`append`-family vivification is already an error on a
+readonly parameter, and it keeps its exact message by staying on `CallMethodMut`).
+
+That alone does not make the body slot-only: the method may be user code, and user code may read
+the caller's `$_` through `CALLER::`. So `code_reads_topic_only_from_slot` accepts a plain
+`CallMethod` only while no `CALLER::`/`callframe` lookup has been compiled in the program (a
+process-wide flag set by the compiler, like `USER_INFIX_DECLS`).
+
+Expected: `*.WHICH`, `*.key`, `*.Str` and friends join the slot-only class: −2k to −3k Ir from the
+per-item env binds, plus B1 on top.
+
+### Expected result
+
+| repro | today | after B1-B3 (estimate) |
+| --- | --- | --- |
+| slot-only body, overhead | 17.6k | 7-9k |
+| `*.WHICH`, overhead | 20.4k | 8-10k |
+
+At this box's ~6.3k Ir per µs that is ~1.1-1.6 µs, under the close condition.
+
+### Risks
+
+- B1 duplicates a reduced copy of the map loop. It is reachable only through the env-untouched
+  predicate; the existing loop stays the path for everything else, and the new test file pins
+  `next`/`last`/exceptions/Seq-consumed errors on both paths.
+- B2 reuses a value that rakudo would create fresh. A program cannot tell, since the closure is
+  reachable only from the Seq that consumes it; the compiler marks only that shape.
+- B3 changes the opcode for a common shape. The `CALLER::` flag keeps the env-bound path for a
+  program that could observe the difference.
+
+### Alternatives considered
+
+- **Fuse `.map(...).join` at compile time.** Faster still, but it changes when the callback runs
+  (Raku's `.map` is lazy until consumed) and needs a per-consumer special case in the compiler.
+- **Make the whole map loop slot-only.** The general loop has to keep the env binding for bodies that
+  capture, call by name or use phasers; splitting the cheap case out (B1) is what makes it cheap.
