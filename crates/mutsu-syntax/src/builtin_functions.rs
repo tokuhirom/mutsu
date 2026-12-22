@@ -94,7 +94,6 @@ pub const BUILTIN_FUNCTION_NAMES: &[&str] = &[
     "dir",
     "chdir",
     "QX",
-    "qx",
     "indir",
     "run",
     "splice",
