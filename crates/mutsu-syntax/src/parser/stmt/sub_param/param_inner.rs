@@ -632,8 +632,14 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     let skip_type_for_named_alias = named
         && rest.starts_with(crate::parser::helpers::is_raku_identifier_start)
         && rest.contains('(');
+    // `q{a}` / `qq[a]` / `Q<a>` is a quoted literal parameter, not a type.
+    let quote_literal = ["qq", "q", "Q"].iter().any(|word| {
+        rest.strip_prefix(word)
+            .is_some_and(|r| r.starts_with(['{', '[', '(', '<', '/', '|', '!']))
+    });
     if type_constraint.is_none()
         && !skip_type_for_named_alias
+        && !quote_literal
         && let Some((r, tc)) = super::type_constraint::parse_type_constraint_expr(rest)
     {
         // Validate type smiley before proceeding

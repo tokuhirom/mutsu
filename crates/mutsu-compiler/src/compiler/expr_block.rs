@@ -1568,6 +1568,15 @@ impl Compiler {
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 self.code.emit(OpCode::GetCodeVar(name_idx));
             }
+            // `my $r = my token a { a }`: the declaration evaluates to the
+            // Regex it declares, read back through its `&a` (#22962).
+            Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. }
+                if !name.resolve().is_empty() =>
+            {
+                self.compile_stmt(stmt);
+                let name_idx = self.code.add_constant(Value::str(name.resolve()));
+                self.code.emit(OpCode::GetCodeVar(name_idx));
+            }
             _ => {
                 self.compile_stmt(stmt);
                 self.code.emit(OpCode::LoadNil);

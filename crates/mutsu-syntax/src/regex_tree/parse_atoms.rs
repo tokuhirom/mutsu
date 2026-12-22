@@ -165,7 +165,15 @@ impl Parser {
                         .get(self.pos + 2)
                         .is_some_and(|next| matches!(next, '-' | '+' | '[' | ':')) =>
             {
-                self.parse_char_class_assertion()
+                self.parse_char_class_assertion().or_else(|| {
+                    // `<::alpha>`: a subrule whose name has an empty leading
+                    // part, not a Unicode property (#22962).
+                    if self.chars[self.pos + 1..].starts_with(&[':', ':']) {
+                        self.parse_subrule()
+                    } else {
+                        None
+                    }
+                })
             }
             '<' => self
                 .parse_lookaround(sequential_interpolation)

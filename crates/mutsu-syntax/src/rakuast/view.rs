@@ -2993,6 +2993,8 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                     | Stmt::ProtoDecl { .. }
                     | Stmt::MethodDecl { .. }
                     | Stmt::EnumDecl { .. }
+                    | Stmt::TokenDecl { .. }
+                    | Stmt::RuleDecl { .. }
             ) || matches!(
                 stmt.as_ref(),
                 Stmt::Ast(node)
