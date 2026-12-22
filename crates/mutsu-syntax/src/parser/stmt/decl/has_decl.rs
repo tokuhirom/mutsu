@@ -601,6 +601,11 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
             // `trait-is2ast` map) names the canonical trait.
             let trait_name =
                 crate::parser::stmt::simple::l10n_alias(&trait_name).unwrap_or(trait_name);
+            // `is rw()`: an empty argument list is no argument (#22962).
+            let r = match trait_name.as_str() {
+                "rw" | "readonly" => r.strip_prefix("()").unwrap_or(r),
+                _ => r,
+            };
             // `is default` without its argument is a no-op, and so is no trait.
             let is_container_type = (sigil == b'@' || sigil == b'%')
                 && trait_name
@@ -638,42 +643,31 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
                 }
                 // `is default` without parens — just ignore (no-op)
             } else if trait_name == "required" {
-                // Check for optional reason: `is required("reason")`
+                // An optional reason: `is required("reason")`, any quoting
+                // (`‘reason’`, `q{reason}`) or expression (#22962).
                 let (r_ws, _) = ws(r)?;
                 if let Some(inner) = r_ws.strip_prefix('(') {
                     let (inner, _) = ws(inner)?;
-                    // Parse string literal for the reason
-                    if let Some(double_quoted) = inner.strip_prefix('"') {
-                        let end = double_quoted.find('"').ok_or_else(|| {
-                            PError::expected("closing quote in is required reason")
-                        })?;
-                        let reason = double_quoted[..end].to_string();
-                        let after = &double_quoted[end + 1..];
-                        let (after, _) = ws(after)?;
-                        let after = after
-                            .strip_prefix(')')
-                            .ok_or_else(|| PError::expected("closing paren in is required"))?;
-                        is_required = Some(Some(reason));
-                        rest = after;
-                        let (r2, _) = ws(rest)?;
-                        rest = r2;
-                        continue;
-                    } else if let Some(single_quoted) = inner.strip_prefix('\'') {
-                        let end = single_quoted.find('\'').ok_or_else(|| {
-                            PError::expected("closing quote in is required reason")
-                        })?;
-                        let reason = single_quoted[..end].to_string();
-                        let after = &single_quoted[end + 1..];
-                        let (after, _) = ws(after)?;
-                        let after = after
-                            .strip_prefix(')')
-                            .ok_or_else(|| PError::expected("closing paren in is required"))?;
-                        is_required = Some(Some(reason));
-                        rest = after;
-                        let (r2, _) = ws(rest)?;
-                        rest = r2;
-                        continue;
-                    }
+                    let (after, reason) = expression(inner)?;
+                    let (after, _) = ws(after)?;
+                    let after = after
+                        .strip_prefix(')')
+                        .ok_or_else(|| PError::expected("closing paren in is required"))?;
+                    // TODO: evaluate a reason that is no constant string
+                    // (`is required("x $y")`) as rakudo does; its text is
+                    // kept instead.
+                    let reason = constant_string(&reason).unwrap_or_else(|| {
+                        let text = inner[..inner.len() - after.len() - 1].trim();
+                        text.strip_prefix('"')
+                            .and_then(|t| t.strip_suffix('"'))
+                            .unwrap_or(text)
+                            .to_string()
+                    });
+                    is_required = Some(Some(reason));
+                    rest = after;
+                    let (r2, _) = ws(rest)?;
+                    rest = r2;
+                    continue;
                 }
                 is_required = Some(None);
             } else if trait_name == "DEPRECATED" {
@@ -1563,4 +1557,29 @@ fn take_nested_modifiers(stmts: &mut [Stmt]) -> Option<MovedModifiers> {
         return Some(moved);
     }
     None
+}
+
+/// The value of a constant string expression: a string literal or a `~`
+/// concatenation of them (`is required("a" ~ "b")`, #22962).
+// Cost: O(n), n = size of the expression.
+fn constant_string(expr: &Expr) -> Option<String> {
+    let mut out = String::new();
+    let mut pending = vec![expr];
+    while let Some(next) = pending.pop() {
+        if let Expr::Binary {
+            left,
+            op: crate::token_kind::TokenKind::Tilde,
+            right,
+            ..
+        } = next
+        {
+            pending.push(right);
+            pending.push(left);
+        } else if let Expr::Literal(lit) = next {
+            out.push_str(lit.as_str()?);
+        } else {
+            return None;
+        }
+    }
+    Some(out)
 }

@@ -385,6 +385,15 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
             },
         ));
     }
+    // `$::x` / `$::Pkg::x`: the optional leading `::` names the same variable
+    // as `$x` / `$Pkg::x` (#22962).
+    if let Some(after_colons) = input.strip_prefix("::")
+        && after_colons.starts_with(is_raku_identifier_start)
+        && let Ok((rest, name)) = parse_qualified_ident_with_hyphens(after_colons)
+        && !rest.starts_with("::")
+    {
+        return Ok((rest, Expr::Var(name)));
+    }
     // Named parameter variable inside blocks: $:name
     if let Some(after_colon) = input.strip_prefix(':') {
         let (rest, name) = parse_ident_with_hyphens(after_colon)?;

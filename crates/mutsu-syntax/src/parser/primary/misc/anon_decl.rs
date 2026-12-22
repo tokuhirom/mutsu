@@ -90,6 +90,9 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
         // names may also begin with non-ASCII identifier characters.
         let (r, class_name) = parse_qualified_ident_with_hyphens(rest)?;
         name_span = crate::parser::primary::source_span(rest, r);
+        // TODO: keep the `:ver<>`/`:auth<>` adverbs of the name (`anon class
+        // N:ver<1> { }`, #22962); they are read and dropped.
+        let (r, _) = crate::parser::stmt::class::parse_declarator_traits(r)?;
         let (r, _) = ws(r)?;
         // Parse optional `is Parent` / `does Role` clauses
         let (r, clauses) = parse_anon_class_clauses(r)?;

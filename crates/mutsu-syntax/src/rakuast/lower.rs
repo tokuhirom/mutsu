@@ -5287,6 +5287,13 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // `eager EXPR` -> the eager expression over the statement's expression.
         RakuAstClass::StatementPrefixEager => {
             let statement = named_child_or_positional(node)?;
+            if statement.class == RakuAstClass::Block {
+                return Ok(Expr::Eager(Box::new(Expr::DoBlock {
+                    body: lower_block(names, statement)?,
+                    label: None,
+                    origin: crate::ast::DoBlockOrigin::SourceBlock,
+                })));
+            }
             if statement.class != RakuAstClass::StatementExpression {
                 return Err(unsupported(node));
             }

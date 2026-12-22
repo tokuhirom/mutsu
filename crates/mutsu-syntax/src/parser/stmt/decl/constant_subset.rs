@@ -369,6 +369,9 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
     // (`~~ S/.../.../` is valid, so the bareword `S` after `~~` is otherwise taken
     // as a substitution — subtypes.t 68). Classes/roles/grammars already do this.
     super::super::simple::register_user_type(&name);
+    // TODO: keep the `:ver<>`/`:auth<>` adverbs of the name (`subset
+    // S:ver<1> of Int`, #22962); they are read and dropped.
+    let (rest, _) = crate::parser::stmt::class::parse_declarator_traits(rest)?;
     let (mut rest, _) = ws(rest)?;
     let mut is_export = false;
     let mut export_tags: Vec<String> = Vec::new();

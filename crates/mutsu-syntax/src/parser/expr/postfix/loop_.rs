@@ -659,6 +659,21 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         let operand_start = r;
         let (r, expr) = parse_prefix_listop_operand(r)?;
         let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?;
+        // `eager { 1 }`: the block is the prefix's blorst, which runs (#22962).
+        let expr = match expr {
+            Expr::AnonSub {
+                body,
+                is_block: true,
+                is_rw: false,
+                is_raw: false,
+                ..
+            } if operand_start.starts_with('{') => Expr::DoBlock {
+                body,
+                label: None,
+                origin: crate::ast::DoBlockOrigin::SourceBlock,
+            },
+            other => other,
+        };
         return Ok((r, Expr::Eager(Box::new(expr))));
     }
     // ^expr — upto operator: ^5 means 0..^5

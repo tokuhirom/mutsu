@@ -331,3 +331,45 @@ fn rakudo_parse_parity_22962_part2() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// More rows of #22962 that rakudo 2026.11 parses (part 3): name adverbs on
+/// `subset`/`enum`/`anon class`, `module ::N`, trait arguments, a block as an
+/// infix operand, `$::x`/`&::f`, user infixes under `=`/`R`/`Z`, `eager { }`
+/// and `whenever` over a list.
+#[test]
+fn rakudo_parse_parity_22962_part3() {
+    const ROWS: &[&str] = &[
+        "subset S:ver<1> of Int",
+        "anon class N:ver<1> { }",
+        "enum E:ver<1> <a b>",
+        "{ $_ } == 1",
+        "{ $_ } => 1",
+        "{ $_ } ~~ Int",
+        "module ::N { }",
+        "eager { 1 }",
+        "sub f($a) is export(#`( c ) :a) { }",
+        "use NativeCall; sub f() is native('c' #`( c )) { * }",
+        "class K { has $.v is rw() }",
+        "sub f() is rw() { }",
+        "sub f($a) is DEPRECATED(\"g\", \"1\", \"2\") { }",
+        "class C { has $.a is required(‘because’) }",
+        "class C { has $.a is required(q{because}) }",
+        "class C { has $.a is required(\"a\" ~ \"b\") }",
+        "sub f($a) is DEPRECATED( \"x\" ) { }",
+        "sub infix:<♥>($a, $b) { }; my $x; say $x ♥= 2",
+        "sub infix:<♥>($a, $b) { }; my $x; $x R♥= 2",
+        "sub infix:<♥>($a, $b) { }; my $x; $x Z♥= 2",
+        "our $x; my $c = $::x",
+        "sub f { }; my $c = &::f",
+        "react { whenever 1, 2 { } }",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}

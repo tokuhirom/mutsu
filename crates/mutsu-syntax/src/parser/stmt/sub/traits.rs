@@ -273,9 +273,12 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             }
             // Parse optional parenthesized trait args: is export(:DEFAULT), is equiv(&prefix:<+>)
             if r.starts_with('(') {
-                source_argument_required = true;
                 let before_parens = r;
                 r = skip_balanced_parens(r);
+                // `is rw()`: an empty argument list is no argument (#22962).
+                source_argument_required = !before_parens[1..before_parens.len() - r.len() - 1]
+                    .trim()
+                    .is_empty();
                 if trait_name == "DEPRECATED" {
                     // Extract the deprecation message from parenthesized form
                     let paren_content = &before_parens[1..before_parens.len() - r.len() - 1];
@@ -283,17 +286,26 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                     // evaluated when the routine is declared: the expression
                     // travels with the trait instead of its source text.
                     let mut computed = None;
-                    if let Ok((after, expr)) = expression(paren_content)
-                        && after.trim().is_empty()
+                    let mut literal_msg = None;
+                    // `is DEPRECATED( "x" )`, `is DEPRECATED("g", "1", "2")`
+                    // (#22962): the message is the first item.
+                    let content = ws(paren_content).map_or(paren_content, |(r, _)| r);
+                    if let Ok((after, expr)) = expression(content)
+                        && ws(after).is_ok_and(|(tail, _)| tail.is_empty() || tail.starts_with(','))
                     {
-                        if !matches!(&expr, crate::ast::Expr::Literal(v) if v.as_str().is_some()) {
-                            computed = Some(expr.clone());
+                        match &expr {
+                            crate::ast::Expr::Literal(v) if v.as_str().is_some() => {
+                                literal_msg = v.as_str().map(str::to_string);
+                            }
+                            _ => computed = Some(expr.clone()),
                         }
                         source_argument = Some(TraitArgument::Parentheses(expr));
                     }
                     let msg = paren_content.trim();
                     // Strip surrounding quotes from the message
-                    let msg = if (msg.starts_with('"') && msg.ends_with('"'))
+                    let msg = if let Some(literal) = literal_msg.as_deref() {
+                        literal
+                    } else if (msg.starts_with('"') && msg.ends_with('"'))
                         || (msg.starts_with('\'') && msg.ends_with('\''))
                     {
                         &msg[1..msg.len() - 1]
@@ -356,7 +368,9 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                         } else {
                             expr
                         };
-                        if after.trim().is_empty() || after.trim_start().starts_with(',') {
+                        // A comment may close the argument (`'c' #`( c )`).
+                        let after = ws(after).map_or(after, |(r, _)| r);
+                        if after.is_empty() || after.starts_with(',') {
                             source_argument = Some(TraitArgument::Parentheses(expr.clone()));
                         }
                         // Update the last custom trait entry with the parsed argument
