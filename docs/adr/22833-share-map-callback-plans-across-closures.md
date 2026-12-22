@@ -1,6 +1,6 @@
 # ADR-22833: Cut a small `.map`'s fixed cost: shared plans, memoized captures, one-allocation Seqs, slot-bound params
 
-- **Status**: Accepted (tokuhirom, 2026-12-20); Amendment 1 Accepted (tokuhirom, 2026-12-20); Amendment 2 Proposed (2026-12-22)
+- **Status**: Accepted (tokuhirom, 2026-12-20); Amendment 1 Accepted (tokuhirom, 2026-12-20); Amendment 2 Accepted (tokuhirom, 2026-12-22)
 - **Date**: 2026-12-20
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22833](https://github.com/tokuhirom/mutsu/issues/22833)
@@ -299,7 +299,7 @@ need a design decision.
 
 ## Amendment 2 (2026-12-22): a lean pull for env-untouched map bodies, and one WhateverCode per `.map` site
 
-- **Status**: Proposed (2026-12-22)
+- **Status**: Accepted (tokuhirom, 2026-12-22)
 
 ### Where the overhead is now
 
