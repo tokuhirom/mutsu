@@ -70,6 +70,18 @@ impl Interpreter {
                 }
                 let val = val.deref_container();
                 match sigil_of(key) {
+                    // The code object itself, as the full constructor stores
+                    // it (`store_ctor_named_value`); `Nil` is its business.
+                    '&' => {
+                        if val.is_nil() {
+                            return None;
+                        }
+                        let val = crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(val, '&');
+                        match key_sym {
+                            Some(s) => attrs.insert(s, val),
+                            None => attrs.insert(key.clone(), val),
+                        };
+                    }
                     '@' | '%' => {
                         // A `%`-attribute bound to a non-Hash object is
                         // list-contextualized like Raku's `Hash.STORE` (an object

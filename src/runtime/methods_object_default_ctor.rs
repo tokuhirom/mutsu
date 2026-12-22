@@ -252,6 +252,9 @@ impl Interpreter {
                     let empty = match sigil {
                         '@' => Value::real_array(Vec::new()),
                         '%' => Value::hash(ValueMap::default()),
+                        // An unset `&` attribute holds the `Callable` type
+                        // object (the plan's seed for it).
+                        '&' => Value::package(crate::sym!("Callable")),
                         _ => match attr_type_constraint.as_ref() {
                             Some(c) => crate::runtime::methods_object::native_scalar_default(c).unwrap_or(Value::NIL),
                             None => Value::package(crate::symbol::wk::any()),
