@@ -2732,7 +2732,11 @@ impl Interpreter {
                 source_file: self.current_source_file(),
                 source_line: None,
                 decl_order: crate::runtime::resolution::next_decl_order(),
-                scope_depth: 0,
+                // A proto a routine declares is cloned with each entry of the
+                // routine, and its family's run-time `.wrap` chain stays on
+                // the entry's clone (`adopt_scope_proto_cell`, #20889). The
+                // parse stamps a depth on candidates only, so 1 marks it.
+                scope_depth: u32::from(self.enclosing_routine_exists()),
                 parse_order: None,
                 compiled: compiled.map_or_else(Default::default, |lazy| {
                     crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(

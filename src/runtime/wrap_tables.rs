@@ -170,6 +170,22 @@ pub(crate) fn family_anchor(
     anchor.or_else(|| candidates.first())
 }
 
+/// Whether `candidates`, a gathered multi family, is one a nested scope
+/// derived under an outer family: its declared candidates come from scopes
+/// of more than one depth (#20983). Its `.wrap` chain is its own, not that
+/// of the outer scope's `proto`.
+// Cost: O(c), c = candidates.
+pub(crate) fn family_is_derived(candidates: &[std::sync::Arc<FunctionDef>]) -> bool {
+    let mut depths = candidates
+        .iter()
+        .filter(|cand| cand.dispatchee().is_none())
+        .map(|cand| cand.scope_depth);
+    let Some(first) = depths.next() else {
+        return false;
+    };
+    depths.any(|depth| depth != first)
+}
+
 /// Drop from `candidates`, a gathered multi family, the outer candidates a
 /// nested declaring scope does not see (#21049). rakudo derives a scope's
 /// proto when it compiles the scope's first candidate, copying the outer
