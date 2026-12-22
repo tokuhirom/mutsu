@@ -98,6 +98,7 @@ impl Interpreter {
                     ValueView::Scalar(inner) => inner.clone(),
                     _ => data_val,
                 };
+                let data_val = self.own_seq_for_store(data_val, '@')?;
                 // Populate the shaped array with data
                 let data_items = match data_val.view() {
                     ValueView::Array(items, ..) => items.to_vec(),
@@ -299,7 +300,13 @@ impl Interpreter {
                 | ValueView::LazyList(_)
                     if base_class_name != "List" && !arg.is_item_seq() =>
                 {
-                    items.extend(crate::runtime::utils::value_to_list(arg));
+                    // `Array.new(s)` iterates its one Seq, which consumes it.
+                    let arg = if args.len() == 1 {
+                        self.own_seq_for_store(arg.clone(), '@')?
+                    } else {
+                        arg.clone()
+                    };
+                    items.extend(crate::runtime::utils::value_to_list(&arg));
                 }
                 // `Array.new(|c)` slurps with `+@`, so the single-argument rule
                 // applies: `Array.new((1,2))`, `Array.new([1,2])` and

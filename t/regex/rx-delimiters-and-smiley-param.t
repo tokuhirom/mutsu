@@ -29,7 +29,8 @@ sub f2(Array[Int]:D $x) { $x.elems }
 is f2(Array[Int].new(1, 2, 3)), 3, 'Array[Int]:D param (smiley after parametrization) still works';
 
 sub f3(Hash:D[Int] $x) { $x.elems }
-is f3({ a => 1, b => 2 }), 2, 'Hash:D[Int] param';
+is f3(Hash[Int].new((a => 1, b => 2))), 2, 'Hash:D[Int] param';
+dies-ok { f3({ a => 1, b => 2 }) }, 'Hash:D[Int] param rejects an untyped hash';
 
 # combined with a where-clause junction, as in the dist
 sub f4(Array:D[Int] :$octets where $octets.elems == 4 | 16) { $octets.elems }

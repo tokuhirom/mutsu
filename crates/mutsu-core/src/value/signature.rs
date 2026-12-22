@@ -745,7 +745,8 @@ pub use crate::ast::is_anonymous_param_name;
 
 /// Convert a ParamDef (from the parser) to a SigParam (for runtime).
 pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
-    let is_capture = p.slurpy && (p.name == "_capture" || p.sigilless);
+    // `+values` is sigilless and slurpy as `|c` is, but binds a list.
+    let is_capture = p.slurpy && !p.onearg && (p.name == "_capture" || p.sigilless);
     let is_implicit_topic = p.block_param && p.name == "$_";
 
     let (sigil, name) = crate::ast::param_display::sigil_and_name(p);
@@ -1637,7 +1638,7 @@ fn render_param(p: &SigParam) -> String {
             result.push_str(&user_facing_type_name(tc));
             result.push(' ');
         }
-        result.push('\\');
+        result.push(if p.onearg { '+' } else { '\\' });
         if !p.name.is_empty() {
             result.push_str(&p.name);
         }
@@ -1658,6 +1659,8 @@ fn render_param(p: &SigParam) -> String {
 
     if p.double_slurpy {
         result.push_str("**");
+    } else if p.onearg {
+        result.push('+');
     } else if p.slurpy {
         result.push('*');
     }

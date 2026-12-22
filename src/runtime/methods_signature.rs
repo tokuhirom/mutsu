@@ -89,6 +89,19 @@ impl Interpreter {
 /// (`has @.x = 1,2`) is re-evaluated per instance and is already the
 /// object's own container.
 pub(crate) fn coerce_provided_attr_value_by_sigil(val: Value, sigil: char) -> Value {
+    // The assignment iterates a Seq, which consumes it (an itemized one is an
+    // element of an `@` attribute, and a `%` attribute iterates that too). Its
+    // elements were pulled when the arguments were passed.
+    if val.is_seq_value()
+        && let ValueView::Seq(body) = val.view()
+        && match body.view() {
+            crate::value::SeqView::Seq => matches!(sigil, '@' | '%'),
+            crate::value::SeqView::ItemSeq => sigil == '%',
+            _ => false,
+        }
+    {
+        body.consume_pulled();
+    }
     let coerced = coerce_attr_value_by_sigil(val, sigil);
     if matches!(sigil, '@' | '%')
         && let Some(owned) = coerced.detached_container_copy()
