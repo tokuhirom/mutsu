@@ -96,7 +96,7 @@ impl Interpreter {
         // was (#20802).
         self.check_sigilless_aggregate_store_types(code.const_sym(name_idx), &aggregate, &rhs)?;
         self.stack.pop();
-        match self.store_into_aggregate_lvalue(&aggregate, rhs.clone()) {
+        match self.store_into_aggregate_lvalue(&aggregate, rhs.clone())? {
             Some(stored) => self.stack.push(stored),
             None => self.stack.push(rhs),
         }

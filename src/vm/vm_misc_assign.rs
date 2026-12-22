@@ -248,7 +248,7 @@ impl Interpreter {
         };
         if let Some(rhs) = rhs
             && self
-                .store_into_aggregate_lvalue(&current, rhs.clone())
+                .store_into_aggregate_lvalue(&current, rhs.clone())?
                 .is_some()
         {
             return Ok(true);
