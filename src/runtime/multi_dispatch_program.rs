@@ -378,6 +378,11 @@ impl Interpreter {
         let mut matches: Vec<(MultiRank, Arc<FunctionDef>)> = Vec::new();
         let mut best_key: Option<MultiRank> = None;
         for step in &program.steps {
+            // Ruled out by the argument types: asked first, since ranking it
+            // against the best match walks the type hierarchy.
+            if !step.nominal_ok {
+                continue;
+            }
             // Strictly wider than the best match and comparable with it; an
             // incomparable one is still a contender (#11943).
             if let Some(best) = best_key
@@ -387,10 +392,9 @@ impl Interpreter {
             {
                 continue;
             }
-            let ok = step.nominal_ok
-                && self.with_candidate_scope(&step.def, |this| {
-                    this.run_value_checks(args, &step.def.param_defs, &step.checks)
-                })?;
+            let ok = self.with_candidate_scope(&step.def, |this| {
+                this.run_value_checks(args, &step.def.param_defs, &step.checks)
+            })?;
             if !ok {
                 continue;
             }
