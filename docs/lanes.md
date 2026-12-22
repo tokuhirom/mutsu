@@ -21,13 +21,13 @@ lane's next item is chosen (below). *Slots* is how many agents may work the lane
 | Rank | Lane | Kind | Carrier | Slots | What it covers |
 | ---: | --- | --- | --- | ---: | --- |
 | 1 | `lane:env` | campaign | #12529 | 1 | ADR-12529: names resolve through the static link; the frame `Env`, closure capture and flatten machinery, scoping of `$/` / `$!` / `@_` |
-| 2 | `lane:rakuast` | campaign | #7564 | 1 | ADR-10723: RakuAST as the frontend IR (`src/rakuast/`, `t/rakuast/`) |
+| 2 | `lane:rakuast` | queue | | 1 | ADR-10723: RakuAST as the frontend IR (`crates/mutsu-syntax/src/rakuast/`, `t/rakuast/`), and every parser issue. A queue lane since its campaign #7564 closed as complete on 2026-12-15 |
 | 3 | `lane:threads` | queue | | 1 | Cross-thread sharing, atomics, Promise/Channel/Supply, GC refcount races |
 | 4 | `lane:roles` | queue | | 1 | Role composition and role-body timing, the MOP, `Metamodel::*` |
 | 5 | `lane:begin` | queue | | 1 | `BEGIN`/compile-time execution (ADR-0134), hoisting, `EVAL` unit semantics; compile-time `use` (#17558) |
 | 6 | `lane:regex` | queue | | 1 | Regex/grammar engine correctness and speed |
 | 7 | `lane:core` | queue | | 2 | Self-contained core-semantics bugs (values, containers, Seq/List, formatting, IO); the remainder of the built-in method-table work (#11276; `lane:method-table` was retired on 2026-10-22, the bulk being done); `nqp::` representation fidelity (`lane:nqp` was retired on 2026-12-12 when its campaign #11488 closed with every `nqp::` op implemented; an `nqp::` issue now takes the lane of the code it touches); multi dispatch (candidate ranking, `callsame`/`nextsame`, `X::Multi::*`; `lane:multi` was retired on 2026-12-12 with no open issue left); and module loading (`use`/`need`/`import`, `EXPORT`, `CompUnit::*`, packages and stashes; `lane:modules` was retired on 2026-12-13 once its queue was worked down) |
-| 8 | `lane:arch` | campaign | #10779 | 1 | Interpreter decomposition, slow-path ratchets, compiler carriers |
+| 8 | `lane:arch` | queue | | 1 | Interpreter decomposition, crate splits (ADR-22524, ADR-22566), slow-path ratchets, compiler carriers. A queue lane since its campaign #10779 closed as complete on 2026-12-18 |
 | 9 | `lane:tooling` | queue | | 1 | LSP, profiler, REPL, precompilation store, crash reporting, NativeCall storage |
 | — | `lane:perf` | perf | | 1 | Every `todo:perf` issue not absorbed by a campaign. Always exactly one solo agent (`perf-tuning` skill), independent of rank. Its work items are the `perf:bottleneck` issues; `perf:structural` waits for its carrier and `perf:record` is re-measured, not worked (`docs/issue-workflow.md`, "`perf:*`") |
 
