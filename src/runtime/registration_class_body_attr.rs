@@ -105,7 +105,7 @@ impl Interpreter {
             captured_unit: None,
             declaring_package: Some(crate::symbol::Symbol::intern(class_name)),
             is_rw: effective_is_rw,
-            is_required: self.attr_required_trait(&decl)?,
+            is_required: self.attr_required_trait(decl)?,
             sigil: decl.sigil,
             type_constraint: decl
                 .type_constraint
