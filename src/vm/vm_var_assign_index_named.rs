@@ -6382,7 +6382,7 @@ impl Interpreter {
                 (!is_positional).then_some(key.as_str()),
             )
         {
-            self.store_into_aggregate_lvalue(&aggregate, val.clone());
+            self.store_into_aggregate_lvalue(&aggregate, val.clone())?;
             self.stack.push(val);
             return Ok(());
         }

@@ -395,6 +395,20 @@ impl<'ast> Visit<'ast> for Scan {
             }
             // A parser desugaring (`sub a {...} given 3`) is no lexical scope.
             crate::ast::sequence!(body) => walk_stmts(self, body),
+            // Nor is a statement modifier: `my enum E <a b> if 1` and
+            // `my \x = 5 if 1` declare their terms for the rest of the
+            // enclosing list (#22971).
+            Stmt::If {
+                cond,
+                then_branch,
+                else_branch,
+                is_statement_modifier: true,
+                ..
+            } => {
+                self.visit_expr(cond);
+                walk_stmts(self, then_branch);
+                walk_stmts(self, else_branch);
+            }
             // The keys of an enum are terms from the declaration on.
             Stmt::EnumDecl { variants, .. } => {
                 // A computed body (`(:30SLA, slip <SLB>)`) holds its keys in the

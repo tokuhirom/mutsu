@@ -303,7 +303,7 @@ impl Interpreter {
             && let Some(aggregate) =
                 Self::pair_subscript_aggregate(&current, Some(index_key.as_str()))
         {
-            self.store_into_aggregate_lvalue(&aggregate, value.clone());
+            self.store_into_aggregate_lvalue(&aggregate, value.clone())?;
             if let Some(root) = method_args.first() {
                 self.env
                     .insert(var_name.clone(), detached_lvalue_value(root));
