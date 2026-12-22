@@ -310,7 +310,8 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
         "X::Proc::Async::MissingColsRows" => {
             Some(":pty must be set as follows: :pty(:cols(12), :rows(34))".to_string())
         }
-        _ => super::exception_message_syntax::syntax_message(class_name, attrs),
+        _ => super::exception_message_syntax::syntax_message(class_name, attrs)
+            .or_else(|| super::exception_message_core::core_message(class_name, attrs)),
     }
 }
 
@@ -324,7 +325,7 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
 /// shows as its short gist alone, anything else as `Type (short gist)`; a type
 /// object shows as its name.
 // Cost: O(g), g = chars of the got value's `.raku` (cut to 23).
-fn type_check_detail(attrs: &AttrMap) -> String {
+pub(super) fn type_check_detail(attrs: &AttrMap) -> String {
     let type_name = |v: &Value| match v.view() {
         ValueView::Package(name) => name.resolve().to_string(),
         _ => crate::value::type_name::value_type_name(v).to_string(),

@@ -2,7 +2,8 @@
 //! itself (`X::Syntax::Missing.new(what => 'block').message`): a thrown one
 //! mostly carries the text its throw site made.
 
-use super::exception_message::{attr_str, attr_str_or, defined_attr};
+use super::exception_message::{attr_str, defined_attr};
+use super::exception_message_core::fill;
 use crate::value::{AttrMap, Value};
 
 /// Each message whose text only fills attributes in: the class below
@@ -76,28 +77,6 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
     ("Variable::SignatureWithoutInitializer", false, "Variable declaration using a signature literal requires an initializer.\n    Did you mean to declare a list of variables with `(...)` instead of\n    a signature literal with `:(...)`?"),
     ("WithoutElse", false, "\"without\" does not take \"{keyword}\", please rewrite using \"with\""),
 ];
-
-/// Fill `template` in from `attrs`.
-// Cost: O(n), n = length of the result.
-fn fill(template: &str, attrs: &AttrMap) -> String {
-    let mut out = String::with_capacity(template.len());
-    let mut rest = template;
-    while let Some(at) = rest.find('{') {
-        out.push_str(&rest[..at]);
-        let after = &rest[at + 1..];
-        if let Some(literal) = after.strip_prefix('{') {
-            out.push('{');
-            rest = literal;
-            continue;
-        }
-        let end = after.find('}').unwrap_or(after.len());
-        let (name, default) = after[..end].split_once('|').unwrap_or((&after[..end], ""));
-        out.push_str(&attr_str_or(attrs, name, default));
-        rest = after.get(end + 1..).unwrap_or("");
-    }
-    out.push_str(rest);
-    out
-}
 
 /// The message of an `X::Syntax::...` exception, or `None` for a class with
 /// no text of its own here.
