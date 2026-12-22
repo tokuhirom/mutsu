@@ -16791,11 +16791,13 @@ pub enum FastParamCheck {
         smiley: Option<TypeSmiley>,
     },
     /// A positional `$` parameter typed with a plain name that is no core
-    /// type (`sub f(Trie $t)`), the spelling pre-interned. Its meaning is the
+    /// type (`sub f(Trie $t)`), or with that name and `:D` (`Trie:D $t`): the
+    /// name pre-interned, without the smiley. Its meaning is the
     /// scope's, so no shape test answers it: the positional-light gate
     /// admits the call only when the routine's parameter type cache
-    /// (ADR-22584) resolves it and the instance memo accepts this call's
-    /// argument; the light binders then have nothing left to check.
+    /// (ADR-22584), which holds the full spelling, resolves it and the
+    /// instance memo accepts this call's argument; the light binders then
+    /// have nothing left to check.
     Nominal { name_sym: Symbol },
 }
 
@@ -16920,11 +16922,14 @@ impl FastParamCheck {
     }
 
     /// [`Self::Nominal`] for `pd`, or `None` unless it is a plain positional
-    /// `$` parameter (no twigil, trait, default, `where`, capture, sub-signature or
-    /// smiley) typed with a name that is not a core type.
+    /// `$` parameter (no twigil, trait, default, `where`, capture or
+    /// sub-signature) typed with a name that is not a core type, with or
+    /// without `:D`. A `:U` / `:_` keeps the general binder (ADR-22584 §2.2):
+    /// the instance memo answers only for instances, which are all definite.
     // Cost: O(|name|).
     pub fn nominal_of_param(pd: &ParamDef) -> Option<Self> {
-        let tc = pd.type_constraint.as_deref()?;
+        let spelling = pd.type_constraint.as_deref()?;
+        let tc = spelling.strip_suffix(":D").unwrap_or(spelling);
         // A `$` parameter's name is stored without its sigil (`$x` is `x`);
         // `@`/`%`/`&` and twigils keep a leading punctuation byte.
         let plain_param = pd
