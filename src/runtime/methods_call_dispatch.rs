@@ -229,6 +229,12 @@ impl Interpreter {
         if let Some(result) = self.cool_type_object_string_method(&target, method) {
             return result;
         }
+        if let Some(result) = self.undefined_numeric_method(&target, method, &args) {
+            return result;
+        }
+        if let Some(result) = self.undefined_sum(&target, method, &args) {
+            return result;
+        }
         // `Match`'s late rows (ADR-11276 §9.227): the NQP cursor protocol
         // (#7883, #7931) -- building a cursor (`Match.!cursor_init($s, :0c)`,
         // reached through the callable `Match.^lookup("!cursor_init")` hands

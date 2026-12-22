@@ -38,6 +38,24 @@ impl Interpreter {
         value: Value,
         side: usize,
     ) -> Result<Value, RuntimeError> {
+        if value.is_nil() {
+            return self.raise_resumable_warning("Use of Nil in numeric context", Value::int(0));
+        }
+        if !value.is_package_value() {
+            return Ok(value);
+        }
+        let var = self.numeric_operand_var_name(side);
+        self.warn_uninitialized_numeric(value, var)
+    }
+
+    /// [`Self::warn_uninitialized_numeric_operand`] for an operand whose name,
+    /// if it has one, the caller already knows.
+    // Cost: as `warn_uninitialized_numeric_operand`.
+    pub(crate) fn warn_uninitialized_numeric(
+        &mut self,
+        value: Value,
+        var: Option<String>,
+    ) -> Result<Value, RuntimeError> {
         let ValueView::Package(name) = value.view() else {
             return Ok(value);
         };
@@ -60,7 +78,6 @@ impl Interpreter {
                 Err(_) => Ok(value),
             };
         }
-        let var = self.numeric_operand_var_name(side);
         let msg = format!(
             "Use of uninitialized value{} of type {} in numeric context",
             var.map(|v| format!(" {v}")).unwrap_or_default(),

@@ -52,10 +52,12 @@ impl Interpreter {
         if let ValueView::Package(name) = val.view() {
             let n = name.resolve();
             if n == "Mu" {
-                return Err(RuntimeError::new(format!(
-                    "Cannot resolve caller prefix:<+>({}:U); none of these signatures matches:\n    (\\a)",
-                    n
-                )));
+                return Err(RuntimeError::typed_msg(
+                    "X::Multi::NoMatch",
+                    format!(
+                        "Cannot resolve caller prefix:<+>({n}:U); none of these signatures matches:\n    (\\a)"
+                    ),
+                ));
             }
             let cn = n;
             if let Some(err) =

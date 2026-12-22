@@ -445,7 +445,7 @@ impl Interpreter {
             {
                 return crate::builtins::arith_add(l, r);
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("+", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -526,7 +526,7 @@ impl Interpreter {
             {
                 return Ok(crate::builtins::arith_sub(l, r));
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("-", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -608,7 +608,7 @@ impl Interpreter {
             if let Some(result) = vm.range_instance_arithmetic("*", &l, &r)? {
                 return Ok(result);
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("*", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -659,7 +659,7 @@ impl Interpreter {
             if let Some(result) = vm.range_instance_arithmetic("/", &l, &r)? {
                 return Ok(result);
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("/", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -699,7 +699,7 @@ impl Interpreter {
             if crate::builtins::arith::is_temporal_operand(&l) {
                 return crate::builtins::arith_mod(l, r);
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("%", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -749,7 +749,7 @@ impl Interpreter {
             if let Some(result) = vm.try_user_infix("infix:<**>", &l, &r)? {
                 return Ok(result);
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("**", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -770,10 +770,12 @@ impl Interpreter {
         if let ValueView::Package(name) = val.view() {
             let n = name.resolve();
             if n == "Mu" {
-                return Err(RuntimeError::new(format!(
-                    "Cannot resolve caller prefix:<->({}:U); none of these signatures matches:\n    (\\a)",
-                    n
-                )));
+                return Err(RuntimeError::typed_msg(
+                    "X::Multi::NoMatch",
+                    format!(
+                        "Cannot resolve caller prefix:<->({n}:U); none of these signatures matches:\n    (\\a)"
+                    ),
+                ));
             }
             let cn = n;
             if let Some(err) =

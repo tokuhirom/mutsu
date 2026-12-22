@@ -1,4 +1,5 @@
 use super::vm_closure_dispatch::{ClosureTopic, TopicArgSite};
+use super::vm_undefined_operands::{is_undefined_operand, numifies_operands, refuse_mu_operand};
 use super::*;
 
 impl Interpreter {
@@ -168,6 +169,19 @@ impl Interpreter {
         // A `ContainerRef` is in the same boat and for the same reason as
         // `coerce_numeric_bridge_value`'s decont: an aliased cell numified to
         // `0` rather than reading through to the value it holds.
+        // An undefined operand warns, or is refused, exactly as in `$a + $b`.
+        if numifies_operands(normalized_op)
+            && (is_undefined_operand(left) || is_undefined_operand(right))
+        {
+            let infix_name = format!("infix:<{normalized_op}>");
+            if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
+                return Ok(v);
+            }
+            let (l, r) =
+                self.numify_undefined_operands(normalized_op, left.clone(), right.clone())?;
+            let (l, r) = self.coerce_numeric_bridge_pair(l, r)?;
+            return Interpreter::apply_reduction_op(normalized_op, &l, &r);
+        }
         if Interpreter::reduction_op_is_numeric(normalized_op)
             && (value_needs_numeric_bridge(left) || value_needs_numeric_bridge(right))
         {
@@ -444,6 +458,7 @@ impl Interpreter {
     /// so they keep comparing strings as strings.
     pub(super) fn coerce_numeric_bridge_pair_strict(
         &mut self,
+        op: &str,
         left: Value,
         right: Value,
     ) -> Result<Result<(Value, Value), Value>, RuntimeError> {
@@ -460,6 +475,9 @@ impl Interpreter {
         } else {
             right
         };
+        if is_undefined_operand(&left) || is_undefined_operand(&right) {
+            refuse_mu_operand(op, &left, &right)?;
+        }
         // A bare concrete-numeric type object has no infix candidate in rakudo,
         // for the arithmetic ops just as for the comparisons: `Int + 1` throws
         // X::Numeric::Uninitialized. The assignment metaop (`my Int $a; $a += 1`)

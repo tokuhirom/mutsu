@@ -1,4 +1,5 @@
 use super::vm_misc_ops::*;
+use super::vm_undefined_operands::is_undefined_operand;
 use super::*;
 
 impl Interpreter {
@@ -689,8 +690,16 @@ impl Interpreter {
                 }
                 if list.len() == 1
                     && callable.is_none()
-                    && matches!(base_op, "+" | "-" | "*" | "/" | "%" | "**")
+                    && matches!(base_op, "+" | "-" | "*" | "/" | "%" | "**" | "gcd")
                 {
+                    // `infix:<+>(\a)` is `a.Numeric`: an undefined one warns.
+                    if is_undefined_operand(&list[0]) {
+                        let v =
+                            self.call_method_with_values(list[0].clone(), "Numeric", Vec::new())?;
+                        let result = if negate { Value::truth(!v.truthy()) } else { v };
+                        self.stack.push(result);
+                        return Ok(());
+                    }
                     // Validate: non-numeric strings must throw X::Str::Numeric
                     if let ValueView::Str(s) = list[0].view()
                         && crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none()

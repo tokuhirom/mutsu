@@ -354,6 +354,11 @@ impl Interpreter {
             if matches!(op, "(|)" | "∪" | "(&)" | "∩" | "(^)" | "⊖") {
                 return Ok(coerce_value_to_quanthash(&args[0]));
             }
+            if is_one_arg_numify_op
+                && crate::vm::vm_undefined_operands::is_undefined_operand(&args[0])
+            {
+                return self.call_method_with_values(args[0].clone(), "Numeric", Vec::new());
+            }
             if is_one_arg_numify_op && matches!(args[0].view(), ValueView::Array(..)) {
                 return Ok(crate::value::radix_numeric::coerce_to_numeric(
                     args[0].clone(),
