@@ -144,6 +144,9 @@ pub fn interpreter_version() -> String {
     // 123: a call's modifier constant is unshared, which `uses_routine_state` relies on (ADR-22636).
     // 124: the light named-call plan's `NamedParamBind` gained `deferred`.
     // 125: `ParseEffects` lost `warnings` (a cache hit is silent, #22945).
+    // 126: `CompiledFunction` gained `multi_trir` (#22600).
+    // 128: `OpCode::StashVarDeclInit` gained `hash` (#23081).
+    // 130: a parameter records the declaration its written type names (#23111).
     const CACHE_FORMAT_VERSION: u32 = 130;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
