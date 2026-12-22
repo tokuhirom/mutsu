@@ -25,8 +25,8 @@ pub use hyper_concat::hyper_assignment_after;
 pub(super) use infix_term::{InfixTermOp, infix_term_call, parse_infix_term_op};
 pub(super) use meta_bracket::{
     BracketInfix, block_newline_terminates, cannot_meta_loose_bracket_assign_error,
-    cannot_meta_ternary_error, op_str_to_token_kind, parse_bracket_infix_op, parse_infix_func_op,
-    parse_meta_op,
+    cannot_meta_ternary_error, op_str_to_token_kind, parse_bracket_hyper_op,
+    parse_bracket_infix_op, parse_infix_func_op, parse_meta_op,
 };
 pub use meta_bracket::{
     op_str_to_token_kind as infix_spelling_to_token, parse_meta_op as parse_meta_op_spelling,

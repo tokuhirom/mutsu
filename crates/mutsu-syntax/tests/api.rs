@@ -237,3 +237,97 @@ fn rakudo_parse_parity_22962() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// The generated-search rows of #22962 fixed in part 2: meta operators over
+/// any core infix, bracketed infixes, reductions, pointy signatures the
+/// general signature parser reads, an infix after an uninitialized
+/// declaration, `handles` terms, curly-quote operands and more.
+#[test]
+fn rakudo_parse_parity_22962_part2() {
+    const ROWS: &[&str] = &[
+        "use experimental :will-complain; my $x will complain { \"x\" } = 1;",
+        "my role R[::T] { has T:D $!x }",
+        "my role R[::T] { has T:D $!x is built }",
+        "my role R { my class C does Positional[::?CLASS] { } }",
+        "class O { my class C does Positional[::?CLASS] { } }",
+        "role R { my class C does Positional[::?ROLE] { } }",
+        "say 1 R<=> 2",
+        "my @a; my @b; say @a R»+« @b",
+        "my ($a, $b); ($a, $b) X= 1",
+        "my @a; my @b; say @a Z& @b",
+        "my @a; my @b; say @a Z(<) @b",
+        "my @a; my @b; say @a Z<=> @b",
+        "my @a; my @b; say @a Z=~= @b",
+        "my @a; my @b; say @a Z?| @b",
+        "my @a; my @b; say @a Z^... @b",
+        "my @a; my @b; say @a Z»+« @b",
+        "my @a; my @b; say @a Z≡ @b",
+        "my @a; my @b; say @a Z⊂ @b",
+        "say 1 Z⩵ 2",
+        "my ($a, $b); ($a, $b) Z= 1, 2",
+        "my $a; $a [%]= 2",
+        "my $a; $a [&]= 2",
+        "sub g($a, $b) { }; my $x = 1; $x [&g]= 2",
+        "say 1 [&] 2",
+        "say 1 [&&] 2",
+        "say 1 [(-)] 2",
+        "say 1 [..] 2",
+        "say 1 [=>] 2",
+        "say 1 [»+«] 2",
+        "say 1 [|] 2",
+        "say 1 [×] 2",
+        "say 1 [≤] 2",
+        "say 1 ... 5 ... 1",
+        "my $c.()",
+        "my $c .. 2",
+        "my $c R+= 2",
+        "my @c Z+= 1, 2",
+        "my @c »+=» 1",
+        "my $c».say",
+        "my $c ∪= 2",
+        "my $c eq 2",
+        "for 1 -> +a { }",
+        "for 1 -> 1 { }",
+        "for 1 -> :$a { }",
+        "for 1 -> --> Int { }",
+        "for 1 -> \\a = 1 { }",
+        "for 1 -> Int { }",
+        "class C { has $.a handles %(:b<c>) }",
+        "class C { has $.a handles ['b', 'c'] }",
+        "class C { has $.a handles { b => 'c' } }",
+        "class C { has $.a handles ‘b’ }",
+        "class C { has $.a handles rx/a/ }",
+        "class C { has $.a handles Any }",
+        "class C { has $.a handles «b c» }",
+        "if 1 -> $a, { }",
+        "sub infix:<foo>($a, $b) { }; say 1 Sfoo 2",
+        "sub infix:<♥>($a, $b) is equiv(&infix:<==>) { }; say 1 !♥ 2",
+        "INIT { 1 } andthen 2",
+        "my $c = -> $a;; $b { }",
+        "my $c = -> Int $? { }",
+        "my $c = -> &c:(Int) { }",
+        "my $c = -> |c is raw { }",
+        "my $c = -> Int ::T $a { }",
+        "my $c = -> Int :a($b) { }",
+        "my $c = -> \\a where * > 1 { }",
+        "my $c = -> Int $a where * > 1 = 2 { }",
+        "say +“42”",
+        "say +｢42｣",
+        "react { 1 } for 1",
+        "my $a = react 1",
+        "my @a; say [=~=] @a",
+        "my @a; say [^...] @a",
+        "say [⩵] 1, 2",
+        "say \"a\" ~< 1",
+        "my $a; $a −= 2",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}

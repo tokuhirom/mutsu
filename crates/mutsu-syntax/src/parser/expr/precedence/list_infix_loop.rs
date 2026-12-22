@@ -315,6 +315,25 @@ fn parse_list_infix_loop_impl<'a>(
                 }
             }
         }
+        // Bracketed hyper infix: `1 [»+«] 2`.
+        if crate::parser::stmt::assign::parse_bracket_meta_assign_op(r).is_none()
+            && let Some((op, dwim_left, dwim_right, len)) = parse_bracket_hyper_op(r)
+        {
+            let r = &r[len..];
+            let (r, _) = ws(r)?;
+            let (r, right) = range_expr(r).map_err(|err| {
+                enrich_expected_error(err, "expected expression after bracket hyper op", r.len())
+            })?;
+            *left = Expr::HyperOp {
+                op,
+                left: Box::new(left.clone()),
+                right: Box::new(right),
+                dwim_left,
+                dwim_right,
+            };
+            rest = r;
+            continue;
+        }
         // Bracket infix operators: [+], [R-], [Z*], [Z[cmp]], [blue], etc.
         // But `[op]=` (immediately followed by `=`, not `==`) is a bracket
         // meta-op *compound assignment* (`%h<k> [R//]= $v`), not an infix op —
@@ -470,6 +489,26 @@ fn parse_list_infix_loop_impl<'a>(
                 &op_name,
                 rhs,
             );
+            rest = r;
+            continue;
+        }
+        // `(my @c) Z+= 1, 2`, `$a X~= <a b>`: the metaoperator over an
+        // assignment infix mutates the left cells in place, as the statement
+        // form does (#22962).
+        if let Some((stripped, meta, op_name)) = parse_meta_compound_assign_op(r)
+            && (meta == "X" || meta == "Z")
+            && op_name != "="
+        {
+            let (r, _) = ws(stripped)?;
+            let (r, rhs) = parse_assign_expr_or_comma(r).map_err(|err| {
+                enrich_expected_error(err, "expected expression after meta assignment", r.len())
+            })?;
+            *left = Expr::MetaOp {
+                op: format!("{op_name}="),
+                meta,
+                left: Box::new(left.clone()),
+                right: Box::new(rhs),
+            };
             rest = r;
             continue;
         }
