@@ -1044,7 +1044,9 @@ pub fn upgrade_candidates(entries: Vec<ErasedWeakGc>) -> Vec<ErasedGc> {
 /// tests that run on one thread.
 #[cfg(test)]
 pub fn drain_candidates() -> Vec<ErasedGc> {
-    upgrade_candidates(take_candidate_entries())
+    let mut entries = take_candidate_entries();
+    entries.append(&mut super::generations::take_old_pool());
+    upgrade_candidates(entries)
 }
 
 /// Put taken, not yet upgraded entries back (the collector could not stop the
@@ -1115,6 +1117,12 @@ impl GcBox<dyn Trace> {
     }
     pub fn gc_set_color(&self, c: Color) {
         self.header.color.store(c as u8, Ordering::Relaxed);
+    }
+    /// Keep (or stop keeping) the node flagged as buffered. The old pool
+    /// (ADR-22946 D1) holds drained survivors with the flag set, so their
+    /// later releases dedup against the pool entry.
+    pub fn gc_set_buffered(&self, buffered: bool) {
+        self.header.buffered.store(buffered, Ordering::Relaxed);
     }
     /// Whether the node sits in the candidate buffer.
     pub fn gc_buffered(&self) -> bool {

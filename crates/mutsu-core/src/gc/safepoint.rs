@@ -37,6 +37,11 @@
 //!   (default 16384; `0` disables the size trigger). Same production shape as
 //!   PHP 7.3's Zend GC (root-buffer threshold that raises itself on
 //!   unproductive collects).
+//! - ADR-22946 replaces that rule while generations are on (the default):
+//!   the buffer holds young candidates only, a minor collect that reclaims
+//!   nothing doubles the threshold (up to MAX) and a productive one resets it
+//!   to BASE ([`note_minor_collect`]). The `2 × survivors` rule above stays
+//!   for `MUTSU_GC_GEN=off`. Full collects are `gc::generations`'s call.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
@@ -376,6 +381,32 @@ pub fn note_collect_survivors(survivors: usize) {
         return;
     }
     let next = survivors.saturating_mul(2).clamp(base, THRESHOLD_MAX);
+    ADAPTIVE_THRESHOLD.store(next, Ordering::Relaxed);
+}
+
+/// Whether a stress trigger (`MUTSU_GC_EVERY_SAFEPOINT`,
+/// `MUTSU_GC_EVERY_CANDIDATE`, `MUTSU_GC_AT`, `MUTSU_GC_RANDOM_RATE`) is set.
+/// Their collects are full collects (ADR-22946 D6).
+pub fn stress_triggers() -> bool {
+    let t = triggers();
+    t.every_safepoint || t.every_candidate > 0 || t.at_mask != 0 || t.random_rate_bits != 0
+}
+
+/// Adapt the young trigger after a minor collect (ADR-22946 D5): one that
+/// reclaimed nothing doubles the threshold, up to MAX; a productive one
+/// resets it to BASE.
+pub fn note_minor_collect(reclaimed: usize) {
+    let base = triggers().threshold_base;
+    if base == 0 {
+        return;
+    }
+    let next = if reclaimed == 0 {
+        current_size_threshold()
+            .saturating_mul(2)
+            .clamp(base, THRESHOLD_MAX)
+    } else {
+        base
+    };
     ADAPTIVE_THRESHOLD.store(next, Ordering::Relaxed);
 }
 

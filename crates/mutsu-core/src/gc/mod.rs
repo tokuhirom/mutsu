@@ -22,6 +22,7 @@
 mod borrow_shapes;
 mod collect;
 mod gc_ptr;
+mod generations;
 mod interpreter_thread;
 mod parked;
 mod root_visitor;

@@ -376,7 +376,13 @@ pub fn collect_cycles_at(reason: &str) -> CollectStats {
 /// duration.
 fn collect_cycles_stopped(reason: &str) -> CollectStats {
     let start = Instant::now();
-    let entries = take_candidate_entries();
+    let mut entries = take_candidate_entries();
+    // ADR-22946 D1: a full collect also scans the old pool.
+    let forced = matches!(reason, "manual" | "program-end") || super::safepoint::stress_triggers();
+    let full = super::generations::full_collect_due(forced);
+    if full {
+        entries.append(&mut super::generations::take_old_pool());
+    }
     // A parked node (`parked`) can be due with nothing else buffered.
     if entries.is_empty() && !super::parked::any_due() {
         return CollectStats::default();
@@ -460,7 +466,10 @@ fn collect_cycles_stopped(reason: &str) -> CollectStats {
     };
 
     if mode != LogMode::Off {
-        eprintln!("[mutsu gc] start cycle={cycle} reason={reason} suspects={roots_scanned}");
+        let kind = if full { "full" } else { "minor" };
+        eprintln!(
+            "[mutsu gc] start cycle={cycle} reason={reason} kind={kind} suspects={roots_scanned}"
+        );
     }
 
     // The mutators keep no scratch count (ADR-19599 D3): write it now, for
@@ -507,7 +516,25 @@ fn collect_cycles_stopped(reason: &str) -> CollectStats {
         verify_reclaimed_are_garbage(cycle, &white);
     }
 
+    // Every root left black survived (a reclaimed root was turned black by
+    // `collect_white` too, so ask the white set). Minor survivors join the
+    // old pool (ADR-22946 D1).
+    let survivors_of_roots: Vec<ErasedGc> = if super::generations::generations_enabled() {
+        let white_ids: HashSet<usize> = white.iter().map(erased_id).collect();
+        roots
+            .iter()
+            .filter(|r| !white_ids.contains(&erased_id(r)))
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    };
+
     reclaim(white, roots);
+    if super::generations::generations_enabled() {
+        super::generations::note_survivors(full, &survivors_of_roots);
+        drop(survivors_of_roots);
+    }
 
     if let Some(survivors) = &survivors {
         verify_survivors(cycle, survivors);
@@ -524,7 +551,11 @@ fn collect_cycles_stopped(reason: &str) -> CollectStats {
     // subgraph is what the next scan would re-trace for nothing — back the
     // size trigger off proportionally (clamped to BASE when the scan was
     // productive).
-    crate::gc::safepoint::note_collect_survivors(m.revived);
+    if super::generations::generations_enabled() {
+        crate::gc::safepoint::note_minor_collect(reclaimed_nodes);
+    } else {
+        crate::gc::safepoint::note_collect_survivors(m.revived);
+    }
 
     if mode != LogMode::Off {
         let cycles_field = if mode >= LogMode::Detail {
@@ -533,10 +564,11 @@ fn collect_cycles_stopped(reason: &str) -> CollectStats {
             String::new()
         };
         eprintln!(
-            "[mutsu gc] end cycle={cycle} traced={} revived={} reclaimed={reclaimed_nodes}{cycles_field} roots={roots_scanned} parked={} pause_ns={pause_ns}",
+            "[mutsu gc] end cycle={cycle} traced={} revived={} reclaimed={reclaimed_nodes}{cycles_field} roots={roots_scanned} parked={} old_pool={} pause_ns={pause_ns}",
             m.traced,
             m.revived,
             super::parked::len(),
+            super::generations::old_pool_len(),
         );
     }
 
@@ -704,6 +736,37 @@ mod tests {
         let stats = collect_cycles();
         assert!(stats.reclaimed_nodes >= LEN);
         assert_eq!(DROPS.load(Ordering::Relaxed) - before, LEN);
+    }
+
+    /// ADR-22946 D1: a root that survives a minor collect waits in the old
+    /// pool. Releasing its last external handle then dedups against the pool
+    /// entry, so the next minor collect does not see the now-garbage cycle;
+    /// the full collect does.
+    #[test]
+    fn minor_survivor_waits_in_old_pool_until_a_full_collect() {
+        let _g = lock();
+        if !super::super::generations::generations_enabled() {
+            return;
+        }
+        drain_candidates();
+        let before = DROPS.load(Ordering::Relaxed);
+        let a = TestNode::new();
+        let b = TestNode::new();
+        TestNode::link(&a, &b);
+        TestNode::link(&b, &a);
+        a.buffer_as_candidate();
+        drop(b);
+
+        let _ = collect_cycles_at("backedge");
+        assert_eq!(DROPS.load(Ordering::Relaxed) - before, 0);
+        assert!(a.erased().gc_buffered(), "a minor survivor stays buffered");
+
+        drop(a);
+        let _ = collect_cycles_at("backedge");
+        assert_eq!(DROPS.load(Ordering::Relaxed) - before, 0);
+
+        let _ = collect_cycles();
+        assert_eq!(DROPS.load(Ordering::Relaxed) - before, 2);
     }
 
     #[test]
