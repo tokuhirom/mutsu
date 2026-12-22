@@ -491,6 +491,13 @@ impl Interpreter {
                 .map(|p| self.qualify_class_header_parent_name(&qualified_name, p, &does_parents))
                 .collect();
             let does_parents = &does_parents;
+            // A declarator whose HOW is a grammar metaclass declares a grammar
+            // (#9926): without a parent of its own it inherits from `Grammar`.
+            let is_grammar = *is_grammar
+                || match declarator {
+                    Some(keyword) => self.declarator_declares_grammar(keyword),
+                    None => false,
+                };
             let (mapped_parents, parent_pre_args): (
                 Vec<String>,
                 Vec<Option<&[crate::opcode::DeclTraitArg]>>,
@@ -864,7 +871,7 @@ impl Interpreter {
                 body_plan,
                 is_hoisted_shell: hoisted_shell,
                 traits_ran_in_shell,
-                is_grammar: *is_grammar,
+                is_grammar,
             };
             let deferred_traits = if reuse_site {
                 // A kept type whose body has per-entry statements runs them
@@ -1524,6 +1531,27 @@ impl Interpreter {
             .or_else(|| self.regex_state.slang_declarator_how(keyword))
     }
 
+    /// Whether the HOW of the package declarator `keyword` is a
+    /// `Metamodel::GrammarHOW`.
+    // Cost: one HOW lookup plus O(d), d = the HOW class's MRO depth.
+    fn declarator_declares_grammar(&mut self, keyword: &str) -> bool {
+        let Some(how) = self.declarator_how_type(keyword) else {
+            return false;
+        };
+        let crate::value::ValueView::Package(how_class) = how.view() else {
+            return false;
+        };
+        self.types
+            .class_mro(how_class.as_str())
+            .iter()
+            .any(|class| {
+                matches!(
+                    class.as_str(),
+                    "Metamodel::GrammarHOW" | "Perl6::Metamodel::GrammarHOW"
+                )
+            })
+    }
+
     /// Push the role group most recently installed by `RegisterRole`.
     /// `RoleGroupToCandidate` immediately converts it to the individual role
     /// declaration that expression position must yield.
@@ -1771,15 +1799,21 @@ impl Interpreter {
             // The program's parse already registered a declarative role so
             // that a following BEGIN could inspect or compose it. Preserve
             // that identity and install bodies compiled in the unit's scope.
-            if !*is_lexical
+            let plain_parse_composed = !*is_lexical
                 && type_params.is_empty()
                 && type_param_defs.is_empty()
                 && self
                     .dispatch
                     .parse_composed_role_decls
                     .contains_key(decl_id)
-                && self.types.is_role(&qualified_name)
-            {
+                && self.types.is_role(&qualified_name);
+            // A role its declarator's HOW already built keeps what the HOW
+            // did to it: rakudo builds a declaration's role once, however
+            // often the block around it is entered (#9926).
+            let how_built = declarator
+                .as_ref()
+                .and_then(|_| self.types.how_built_role(*decl_id, &qualified_name));
+            if plain_parse_composed || how_built.is_some() {
                 if pass.hoisted {
                     return Ok(());
                 }
@@ -1787,7 +1821,8 @@ impl Interpreter {
                     .dispatch
                     .parse_composed_role_decls
                     .remove(decl_id)
-                    .expect("parse-composed role site has an identity");
+                    .or(how_built)
+                    .expect("the role site has an identity");
                 let adopted = self.types.adopt_unit_compiled_role_methods(
                     &qualified_name,
                     role_id,
@@ -2184,22 +2219,29 @@ impl Interpreter {
                         .registry_mut()
                         .class_how_values
                         .insert(candidate.clone(), how.clone());
+                    if !is_hoisted_shell {
+                        self.types
+                            .registry_mut()
+                            .how_built_roles
+                            .insert(*decl_id, role_id);
+                        self.declare_drive_role_how_protocol(
+                            &how,
+                            &candidate,
+                            &qualified_name,
+                            role_id,
+                            method_decls,
+                        )?;
+                    }
                     composed_by = Some((how, candidate));
                 }
                 // The HOW's own `compose` runs as the declaration completes,
                 // with the role's (candidate) type object, as rakudo composes a
                 // role at the end of its declaration; its `callsame` reaches the
                 // native role compose (#18081). A hoisted forward-reference shell is
-                // registered again in place, which composes it.
-                // The parse composed it already (#20911), running that
-                // `compose` then; the unit's registration does not run it again.
-                let parse_composed = self
-                    .dispatch
-                    .parse_composed_role_decls
-                    .contains_key(decl_id);
+                // registered again in place, which composes it. One the parse
+                // composed already (#20911) was adopted above.
                 if has_user_compose
                     && !is_hoisted_shell
-                    && !parse_composed
                     && let Some((how, candidate)) = composed_by
                 {
                     let type_obj = Value::package(Symbol::intern(&candidate));

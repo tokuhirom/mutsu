@@ -2982,8 +2982,6 @@ impl Interpreter {
                     if let Some(proto) = self.resolve_proto_function_memoized(name)
                         && let Some(gate) = if !self.def_has_value_dependent_param(&proto) {
                             Some(None)
-                        } else if call_has_named {
-                            None
                         } else {
                             self.proto_gate(&args, &proto, site).map(Some)
                         }

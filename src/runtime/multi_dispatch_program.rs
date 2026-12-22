@@ -63,22 +63,20 @@ pub(crate) struct StageProgram {
     /// In narrowness order; the candidates that cannot take the call's
     /// arity are left out.
     steps: Vec<ProgramStep>,
-    /// Some step is a value-independent candidate of any other shape (named,
-    /// slurpy, sigilless parameters) whose verdict the general matcher gave
-    /// for the stage's key. Such a program is run by the captured-dispatcher
-    /// path only; the multi light call, which binds plain positionals, never
-    /// takes it.
-    has_general_steps: bool,
     /// The winner, or a proven miss, when no check reads argument values.
     /// A dispatch error is never cached.
     settled: std::sync::OnceLock<Option<Arc<FunctionDef>>>,
 }
 
 impl StageProgram {
-    /// The candidates the program can pick, in narrowness order.
+    /// The candidates the program can pick, in narrowness order: not one the
+    /// argument-type key already ruled out.
     // Cost: O(1) to start, O(s) to drain, s = steps.
     pub(crate) fn candidates(&self) -> impl Iterator<Item = &Arc<FunctionDef>> {
-        self.steps.iter().map(|step| &step.def)
+        self.steps
+            .iter()
+            .filter(|step| step.nominal_ok)
+            .map(|step| &step.def)
     }
 
     /// Whether every value check is an inline WhateverCode `where` or a
@@ -89,8 +87,7 @@ impl StageProgram {
     /// only a program whose checks are inline expressions of the argument.
     // Cost: O(s·k), s = steps, k = checks per step.
     pub(crate) fn checks_are_inline_wheres(&self) -> bool {
-        !self.has_general_steps
-            && self.steps.iter().all(|step| {
+        self.steps.iter().all(|step| {
             step.checks
                 .iter()
                 .all(|check| matches!(check, ValueCheck::Where { .. } | ValueCheck::IntCompare { .. }))
@@ -120,7 +117,6 @@ impl Interpreter {
             return None;
         }
         let mut steps: Vec<ProgramStep> = Vec::with_capacity(stage.len());
-        let mut has_general_steps = false;
         for entry in stage {
             if entry.reads_value {
                 return None;
@@ -164,7 +160,6 @@ impl Interpreter {
                 let Ok(nominal_ok) = self.args_match_multi_candidate_in_scope(args, def, site) else {
                     return None;
                 };
-                has_general_steps = true;
                 steps.push(ProgramStep {
                     key: entry.key,
                     def: def.clone(),
@@ -174,7 +169,6 @@ impl Interpreter {
             } else if allow_general
                 && let Some((nominal_ok, checks)) = self.split_general_step(args, def, site)
             {
-                has_general_steps = true;
                 steps.push(ProgramStep {
                     key: entry.key,
                     def: def.clone(),
@@ -189,7 +183,6 @@ impl Interpreter {
         Some(StageProgram {
             settled: std::sync::OnceLock::new(),
             steps,
-            has_general_steps,
         })
     }
 
@@ -385,6 +378,11 @@ impl Interpreter {
         let mut matches: Vec<(MultiRank, Arc<FunctionDef>)> = Vec::new();
         let mut best_key: Option<MultiRank> = None;
         for step in &program.steps {
+            // Ruled out by the argument types: asked first, since ranking it
+            // against the best match walks the type hierarchy.
+            if !step.nominal_ok {
+                continue;
+            }
             // Strictly wider than the best match and comparable with it; an
             // incomparable one is still a contender (#11943).
             if let Some(best) = best_key
@@ -394,10 +392,9 @@ impl Interpreter {
             {
                 continue;
             }
-            let ok = step.nominal_ok
-                && self.with_candidate_scope(&step.def, |this| {
-                    this.run_value_checks(args, &step.def.param_defs, &step.checks)
-                })?;
+            let ok = self.with_candidate_scope(&step.def, |this| {
+                this.run_value_checks(args, &step.def.param_defs, &step.checks)
+            })?;
             if !ok {
                 continue;
             }
@@ -479,7 +476,7 @@ pub(crate) struct ProtoGate {
 
 impl Interpreter {
     /// The [`ProtoGate`] of `proto` for a call with these arguments, or `None`
-    /// when its signature is not plain positionals of such checks, or its
+    /// when its signature reads more of a value than such checks, or its
     /// nominal half refuses this key.
     // Cost: O(p) type checks, p = the proto's parameters; once per key.
     pub(crate) fn proto_gate(
@@ -488,15 +485,21 @@ impl Interpreter {
         proto: &FunctionDef,
         site: &CallSite,
     ) -> Option<ProtoGate> {
-        if proto.param_defs.len() != args.len()
-            || !proto.param_defs.iter().all(is_simple_stage_param)
-            || proto.param_defs.iter().any(|pd| pd.where_constraint.is_some())
-        {
-            return None;
-        }
-        let (nominal_ok, checks) = self.with_candidate_package(Some(proto.package), |this| {
-            this.split_candidate_checks(args, &proto.param_defs, site)
-        })?;
+        let simple = proto.param_defs.len() == args.len()
+            && proto.param_defs.iter().all(is_simple_stage_param)
+            && !proto.param_defs.iter().any(|pd| pd.where_constraint.is_some())
+            && !args
+                .iter()
+                .any(|arg| arg.unwrap_varref().is_string_pair_value());
+        let (nominal_ok, checks) = if simple {
+            self.with_candidate_package(Some(proto.package), |this| {
+                this.split_candidate_checks(args, &proto.param_defs, site)
+            })?
+        } else {
+            // Named parameters, or a call with a named argument
+            // (`proto chebyshev(UInt:D $k, $x, :$type, :$method) {*}`).
+            self.split_general_step(args, proto, site)?
+        };
         (nominal_ok && checks.iter().all(|c| matches!(c, ValueCheck::IntCompare { .. })))
             .then_some(ProtoGate { checks })
     }

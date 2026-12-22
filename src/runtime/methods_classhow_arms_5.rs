@@ -156,6 +156,9 @@ impl Interpreter {
         // duplicate it) and recomputes the MRO.
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_add_parent(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+            if self.types.role_already_has_parent(&args) {
+                return Ok(Value::NIL);
+            }
             let class_name = match args[0].view() {
                 ValueView::Package(name) => name.resolve(),
                 ValueView::Str(name) => name.to_string(),
@@ -204,7 +207,9 @@ impl Interpreter {
     pub(crate) fn mop_add_attribute(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             // ^add_attribute($type, $attr)
             // Adds an Attribute object to a dynamically created class
+            let role_target = self.types.role_declaration_target(&args[0]);
             let class_name = match args[0].view() {
+                _ if let Some((group, _)) = &role_target => group.clone(),
                 ValueView::Package(name) => name.resolve(),
                 ValueView::Str(name) => name.to_string(),
                 _ => return Ok(Value::NIL),
@@ -256,26 +261,37 @@ impl Interpreter {
                             _ => None,
                         });
                 let sigil = attr_name_raw.chars().next().unwrap_or('$');
-                // Add the attribute to the class definition
-                if let Some(class_def) = self.types.registry_mut().classes.get_mut(&class_name) {
-                    class_def.attributes.push(ClassAttributeDef {
-                        name: bare_name.clone(),
-                        is_public: has_accessor,
-                        default: None,
-                        captured_env: None,
-                        captured_unit: None,
-                        declaring_package: None,
-                        is_rw,
-                        is_required: None,
-                        sigil,
-                        type_constraint: type_constraint.clone(),
-                        where_constraint: None,
-                        declared_shape: None,
-                        source_line: None,
-                        source_file: None,
-                        default_is_seed: false,
-                        default_is_trait: false,
+                let attribute = ClassAttributeDef {
+                    name: bare_name.clone(),
+                    is_public: has_accessor,
+                    default: None,
+                    captured_env: None,
+                    captured_unit: None,
+                    declaring_package: None,
+                    is_rw,
+                    is_required: None,
+                    sigil,
+                    type_constraint: type_constraint.clone(),
+                    where_constraint: None,
+                    declared_shape: None,
+                    source_line: None,
+                    source_file: None,
+                    default_is_seed: false,
+                    default_is_trait: false,
+                };
+                if let Some((group, role_id)) = role_target {
+                    // The declaration's own attribute handed back (`callsame`
+                    // in a HOW's `add_attribute` override) is there already.
+                    self.types.edit_role_definitions(&group, Some(role_id), |role| {
+                        if role.own_attribute_names.insert(bare_name.clone()) {
+                            role.attributes.push(attribute.clone());
+                        }
                     });
+                } else if let Some(class_def) =
+                    self.types.registry_mut().classes.get_mut(&class_name)
+                {
+                    // Add the attribute to the class definition
+                    class_def.attributes.push(attribute);
                     if let Some(tc) = type_constraint {
                         class_def.attribute_types.insert(bare_name.clone(), tc);
                     }
