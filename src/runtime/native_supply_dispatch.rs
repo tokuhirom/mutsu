@@ -55,14 +55,20 @@ impl Interpreter {
                     crate::runtime::native_methods::supplier_id_from_attrs(attributes)
                 {
                     let downstream_id = crate::runtime::native_methods::next_supplier_id();
-                    crate::runtime::native_methods::register_supplier_forward_tap(
-                        source_id,
-                        downstream_id,
-                    );
-                    crate::runtime::native_methods::register_supplier_share_output(
-                        source_id,
-                        downstream_id,
-                    );
+                    // `share` taps its source, so over a `schedule-on` one the
+                    // values, and the end, arrive on the scheduler (#9932).
+                    if attributes.contains_key("scheduler") {
+                        self.tap_supply_into(&Self::supply_from_attrs(attributes), downstream_id)?;
+                    } else {
+                        crate::runtime::native_methods::register_supplier_forward_tap(
+                            source_id,
+                            downstream_id,
+                        );
+                        crate::runtime::native_methods::register_supplier_share_output(
+                            source_id,
+                            downstream_id,
+                        );
+                    }
                     let (_, done, quit_reason) =
                         crate::runtime::native_methods::supplier_status(source_id);
                     let mut shared_attrs = HashMap::new();

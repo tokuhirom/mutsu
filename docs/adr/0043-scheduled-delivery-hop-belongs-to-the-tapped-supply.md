@@ -1,9 +1,13 @@
 # ADR-0043: The scheduled-delivery hop belongs to the *tapped* Supply — every derived live operator carries `"scheduler"` forward
 
-- Status: Accepted — Decision 1 implemented
+- Status: Accepted. Decision 1 implemented
   (`news/2026-08/scheduled-supply-derived-transform-ops-copy-scheduler-forward.md`);
-  Decision 2 deliberately deferred behind a recorded trigger, tracked as
-  [#9932](https://github.com/tokuhirom/mutsu/issues/9932) (2026-09-27 status review, #9913)
+  the difference Decision 2 deferred is gone: a transform over a live source
+  is a per-tap recipe since ADR-18443, and its tap on the source goes through
+  the scheduled hop, so the callable runs on the scheduler with no pump for an
+  untapped stage. `.share`, which taps its source at once, followed in
+  [#9932](https://github.com/tokuhirom/mutsu/issues/9932)
+  (`t/concurrency/supply/scheduled-supply-transform-thread.t`)
 - Date: 2026-08-20
 - Related: [ADR-0028](0028-supply-schedule-on-deferred-tap-delivery.md) (the
   `schedule-on` deferral mechanism this ADR places; its §4 "Propagation
