@@ -227,7 +227,7 @@ impl Interpreter {
     /// site (see [`Self::try_native_method`]). Every native result passes
     /// through here, so the common case -- no warning -- is one inlined test.
     #[inline(always)]
-    pub(super) fn settle_native_warning(
+    pub(crate) fn settle_native_warning(
         &mut self,
         result: Result<Value, RuntimeError>,
     ) -> Result<Value, RuntimeError> {
@@ -245,6 +245,18 @@ impl Interpreter {
         message: String,
         resume: Option<Value>,
     ) -> Result<Value, RuntimeError> {
+        // The pure row that built the message knows only the type; the call
+        // site knows the variable (#20654).
+        const UNNAMED: &str = "Use of uninitialized value of type ";
+        let message = match message.strip_prefix(UNNAMED) {
+            // The numeric rows answer for the numeric types alone, which stay
+            // unnamed (see `numeric_uninit_message`).
+            Some(rest) if rest.contains(" in string context") => match self.noted_operand_name() {
+                Some(name) => format!("Use of uninitialized value {name} of type {rest}"),
+                None => message,
+            },
+            _ => message,
+        };
         self.raise_resumable_warning(&message, resume.unwrap_or(Value::NIL))
     }
 

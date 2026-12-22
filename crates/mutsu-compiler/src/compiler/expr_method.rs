@@ -436,6 +436,7 @@ impl Compiler {
                 self.code
                     .add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries))
             });
+            self.note_coercion_receiver(Some(&name.resolve()), args, target);
             self.code.emit(OpCode::CallMethodMut {
                 name_idx,
                 arity,
@@ -1086,6 +1087,7 @@ impl Compiler {
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
+        self.note_coercion_receiver(Some(&name.resolve()), args, target);
         self.code.emit(OpCode::CallMethod {
             name_idx,
             arity,
@@ -1224,6 +1226,7 @@ impl Compiler {
         if let Some(var_name) = target_var_name {
             let target_slot = self.local_map.get(&var_name).copied();
             let target_name_idx = self.code.add_constant(Value::str(var_name));
+            self.note_coercion_receiver(None, args, target);
             self.code.emit(OpCode::CallMethodDynamicMut {
                 arity,
                 target_name_idx,
@@ -1233,6 +1236,7 @@ impl Compiler {
                 arg_sources_idx,
             });
         } else {
+            self.note_coercion_receiver(None, args, target);
             self.code.emit(OpCode::CallMethodDynamic {
                 arity,
                 modifier_idx,

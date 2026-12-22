@@ -81,7 +81,7 @@ impl Interpreter {
     /// TODO: a JIT-compiled op reaches here with no op index, so its warning
     /// goes unnamed; the shim would have to pass the op index it was compiled
     /// from.
-    fn numeric_operand_var_name(&self, side: usize) -> Option<crate::symbol::Symbol> {
+    fn numeric_operand_var_name(&self, side: usize) -> Option<String> {
         let (site_code, ip) = self.numeric_op_site;
         if site_code == 0 || site_code != self.current_code {
             return None;
@@ -90,11 +90,187 @@ impl Interpreter {
         // op is running right now (an ancestor stack frame, see its doc).
         let code = unsafe { &*(site_code as *const CompiledCode) };
         let name = code.numeric_operand_names_at(ip)[side]?;
-        let bare = name.as_str();
-        let bare = bare.strip_prefix('$').unwrap_or(bare);
-        if self.lexicals.readonly_kind(bare).is_some() {
+        self.named_operand_container(name)
+    }
+
+    /// Run the coercion `body` of the op at `ip` (`$x.Str`, `+$x`) with the op
+    /// noted as the site a "Use of uninitialized value" warning names, when its
+    /// operand is a type object the compiler could name. Every other operand
+    /// runs `body` directly.
+    // Cost: O(1) over `body` for a chunk that names no operand or an operand
+    // that is not a type object; O(log n) otherwise, n = named ops in the chunk.
+    #[inline]
+    pub(super) fn with_named_operand_site<T>(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        body: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if code.interp_part_names.is_empty() || !self.names_type_object_operand(code, ip) {
+            return body(self);
+        }
+        let saved = std::mem::replace(
+            &mut self.numeric_op_site,
+            (code as *const CompiledCode as usize, ip),
+        );
+        let result = body(self);
+        self.numeric_op_site = saved;
+        result
+    }
+
+    /// Whether the op at `ip` has a named operand and it is a type object: the
+    /// top of the stack, or the value below it for a dynamic method call, whose
+    /// name is on top.
+    fn names_type_object_operand(&self, code: &CompiledCode, ip: usize) -> bool {
+        let below = usize::from(matches!(
+            code.ops[ip],
+            OpCode::CallMethodDynamic { .. } | OpCode::CallMethodDynamicMut { .. }
+        ));
+        let Some(operand) = self.stack.iter().rev().nth(below) else {
+            return false;
+        };
+        let is_type_object = if operand.is_container_ref() {
+            is_type_object(&operand.deref_container())
+        } else {
+            is_type_object(operand)
+        };
+        is_type_object && !code.interp_part_names_at(ip).is_empty()
+    }
+
+    /// The "Use of uninitialized value" message for the type object
+    /// `type_name` in numeric context, naming the noted operand. The numeric
+    /// types' own coercions numify the value rather than its container, so
+    /// rakudo leaves those unnamed.
+    // Cost: O(m) over `noted_operand_name`, m = the type's MRO length.
+    pub(crate) fn numeric_uninit_message(&self, type_name: &str) -> String {
+        const OWN_COERCION: [&str; 5] = ["Int", "Num", "Rat", "FatRat", "Complex"];
+        let own = OWN_COERCION.contains(&type_name)
+            || self
+                .types
+                .registry()
+                .class_mro_readonly(type_name)
+                .is_some_and(|mro| mro.iter().any(|c| OWN_COERCION.contains(&c.as_str())));
+        let name = if own { None } else { self.noted_operand_name() };
+        format!(
+            "Use of uninitialized value{} of type {} in numeric context",
+            name.map(|name| format!(" {name}")).unwrap_or_default(),
+            crate::value::user_facing_type_name(type_name),
+        )
+    }
+
+    /// The name of the operand of the noted coercion op (see
+    /// [`Self::with_named_operand_site`]) when that op is what is running now.
+    // Cost: O(1) when no op is noted; otherwise `named_operand_container`.
+    pub(crate) fn noted_operand_name(&self) -> Option<String> {
+        let (site_code, ip) = self.numeric_op_site;
+        if site_code == 0 || site_code != self.current_code {
             return None;
         }
-        Some(name)
+        // SAFETY: as in `numeric_operand_var_name`.
+        let code = unsafe { &*(site_code as *const CompiledCode) };
+        let name = code.interp_part_names_at(ip).first().copied().flatten()?;
+        self.named_operand_container(name)
     }
+
+    /// The name rakudo's container descriptor gives the operand the source
+    /// spells `name` (`$x`, `%h{'k'}`, `@a[3]`): the variable its container was
+    /// declared as, which an alias shares; the bare aggregate for an element
+    /// that exists; `None` for a name with no container behind it (a readonly
+    /// parameter, `my $x := Int`).
+    // Cost: O(d + a), d = depth of nested binding cells, a = alias chain length.
+    pub(crate) fn named_operand_container(&self, name: crate::symbol::Symbol) -> Option<String> {
+        let spelled = name.as_str();
+        if let Some(bare) = spelled.strip_prefix('$') {
+            if spelled.starts_with("$.")
+                || self.lexicals.readonly_kind(bare).is_some()
+                || self.is_readonly_loop_param(bare)
+            {
+                return None;
+            }
+            if bare == "_" {
+                if let Some(source) = self.topic_source_name() {
+                    return Some(source);
+                }
+                if self.topic_state.given_topic_depth > 0 && !self.topic_state.given_topic_rebound {
+                    return None;
+                }
+            }
+            let held = self.current_scalar(bare);
+            return Some(
+                self.scalar_container_name(bare, &held)
+                    .unwrap_or_else(|| spelled.to_string()),
+            );
+        }
+        if spelled.starts_with('&') {
+            return Some(spelled.to_string());
+        }
+        if let Some(key) = spelled.strip_prefix('\\') {
+            if key == "_"
+                && let Some(source) = self.topic_source_name()
+            {
+                return Some(source);
+            }
+            return self.scalar_container_name(key, &self.current_scalar(key));
+        }
+        let subscript = spelled.find(['{', '['])?;
+        let (aggregate, key) = spelled.split_at(subscript);
+        let exists = match self.current_scalar(aggregate).deref_container().view() {
+            ValueView::Hash(map) => key
+                .strip_prefix("{'")
+                .and_then(|key| key.strip_suffix("'}"))
+                .is_some_and(|key| map.contains_key(key)),
+            ValueView::Array(items, _) => key
+                .trim_matches(['[', ']'])
+                .parse::<usize>()
+                .is_ok_and(|at| at < items.len()),
+            _ => false,
+        };
+        Some(if exists { aggregate } else { spelled }.to_string())
+    }
+
+    /// The variable the current topic aliases (`given $u`, `for $u`).
+    fn topic_source_name(&self) -> Option<String> {
+        let source = self.topic_state.topic_source_var.as_deref()?;
+        if source.starts_with("__") {
+            return None;
+        }
+        Some(if source.starts_with(['$', '@', '%', '&']) {
+            source.to_string()
+        } else {
+            format!("${source}")
+        })
+    }
+
+    /// Whether `name` is the running frame's readonly `for` parameter
+    /// (`for @a -> $e`), which holds a value and no container.
+    fn is_readonly_loop_param(&self, name: &str) -> bool {
+        if self.current_code == 0 {
+            return false;
+        }
+        // SAFETY: as in `numeric_operand_var_name`.
+        let code = unsafe { &*(self.current_code as *const CompiledCode) };
+        self.find_local_slot(code, name)
+            .and_then(|slot| code.binding_descs.get(slot))
+            .is_some_and(|desc| desc.flags.readonly_loop_param())
+    }
+
+    /// The value the running frame's variable `name` holds, its container kept.
+    fn current_scalar(&self, name: &str) -> Value {
+        if self.current_code != 0 {
+            // SAFETY: as in `numeric_operand_var_name`.
+            let code = unsafe { &*(self.current_code as *const CompiledCode) };
+            if let Some(value) = self
+                .find_local_slot(code, name)
+                .and_then(|slot| self.locals.get(slot))
+            {
+                return value.clone();
+            }
+        }
+        self.env().get(name).cloned().unwrap_or(Value::NIL)
+    }
+}
+
+/// A bare or role-mixed type object.
+fn is_type_object(value: &Value) -> bool {
+    value.is_package_value() || value.is_mixin_value()
 }

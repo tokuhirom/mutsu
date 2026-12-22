@@ -382,7 +382,9 @@ impl Interpreter {
         if let Some(name) = self.mixed_type_object_str_warn_name(&val) {
             let resumed = self.warn_type_object_string_context_named(
                 &name,
-                operand_name.as_ref().map(|name| name.as_str()),
+                operand_name
+                    .and_then(|name| self.named_operand_container(name))
+                    .as_deref(),
                 false,
             )?;
             self.stack.push(resumed);
@@ -502,7 +504,9 @@ impl Interpreter {
             }
             let resumed = self.warn_type_object_string_context_named(
                 &cn,
-                operand_name.as_ref().map(|name| name.as_str()),
+                operand_name
+                    .and_then(|name| self.named_operand_container(name))
+                    .as_deref(),
                 false,
             )?;
             self.stack.push(resumed);

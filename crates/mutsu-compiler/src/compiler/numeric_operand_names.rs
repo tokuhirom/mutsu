@@ -20,7 +20,60 @@ impl Compiler {
         {
             return None;
         }
+        // A readonly parameter (`sub f($x)`, `for @a -> $e`) and `my $x := 5`
+        // are bound to the value.
+        if self.is_readonly_loop_param_var(expr) || self.is_readonly_scalar_param(name) {
+            return None;
+        }
+        if self.inline_callback_params.contains(name) {
+            return None;
+        }
+        if name == "_"
+            && self.local_map.get("_").is_some_and(|&slot| {
+                self.code.local_sym(slot as usize) == Some(crate::symbol::wk::loop_topic())
+            })
+        {
+            return Some(Symbol::intern("\\_"));
+        }
+        if name == "_"
+            && let Some(&slot) = self.local_map.get("_")
+            && self.code.local_sym(slot as usize) == Some(crate::symbol::wk::given_topic())
+        {
+            return self.given_source_name(slot);
+        }
+        // A block's own `$_` is its readonly parameter, unless the block
+        // assigned it: only what the topic aliases names it.
+        if name == "_"
+            && self.in_closure_body
+            && !self.local_map.contains_key("_")
+            && !self.code.ops.iter().any(|op| {
+                matches!(op, OpCode::SetGlobal(idx)
+                    if self.code.constants[*idx as usize].as_str() == Some("_"))
+            })
+        {
+            return Some(Symbol::intern("\\_"));
+        }
         Some(Symbol::intern(&format!("${name}")))
+    }
+
+    /// The variable the slot-held topic of an enclosing `given` aliases
+    /// (`given $u { .Str }`), or `None` for a topic with no variable behind it.
+    // Cost: O(d), d = ops emitted since the `given` was entered.
+    fn given_source_name(&self, topic_slot: u32) -> Option<Symbol> {
+        let enter = self.code.ops.iter().rposition(|op| match op {
+            OpCode::GivenEnter { slot, .. } => *slot == topic_slot,
+            OpCode::Given {
+                topic_slot: Some(slot),
+                ..
+            } => *slot == topic_slot,
+            _ => false,
+        })?;
+        let OpCode::TagContainerRef(name_idx, _) = self.code.ops.get(enter.checked_sub(1)?)? else {
+            return None;
+        };
+        let source = self.code.constants.get(*name_idx as usize)?.as_str()?;
+        (!source.contains("__") && source.starts_with(|c: char| c.is_alphabetic() || c == '_'))
+            .then(|| Symbol::intern(&format!("${source}")))
     }
 
     /// The rakudo spelling of an interpolated part for the "Use of
@@ -29,6 +82,26 @@ impl Compiler {
     pub(super) fn interpolation_part_name(&self, part: &Expr) -> Option<Symbol> {
         match part {
             Expr::Var(_) => self.numeric_operand_name(part),
+            // `(my $x = Int).Str`, and an interpolated `{$x}` block.
+            Expr::DoStmt(stmt) => match stmt.as_ref() {
+                Stmt::VarDecl { name, .. } => self.numeric_operand_name(&Expr::Var(name.clone())),
+                Stmt::Block(body) => match body.as_slice() {
+                    [Stmt::Expr(tail)] => self.interpolation_part_name(tail),
+                    [Stmt::SetLine(..), Stmt::Expr(tail)] => self.interpolation_part_name(tail),
+                    _ => None,
+                },
+                _ => None,
+            },
+            // A sigilless alias (`my \\r = $u`) reports what it is bound to.
+            Expr::BareWord(name) => {
+                let key = self.sigilless_storage_key(name);
+                self.local_map
+                    .contains_key(&key)
+                    .then(|| Symbol::intern(&format!("\\{key}")))
+            }
+            Expr::CodeVar(name) if !name.contains("::") => {
+                Some(Symbol::intern(&format!("&{name}")))
+            }
             Expr::Index {
                 target,
                 index,
@@ -38,21 +111,43 @@ impl Compiler {
                 let Expr::Literal(key) = index.as_ref() else {
                     return None;
                 };
+                // `%.h` reads the attribute's own container, `%!h`.
+                let spelled = |name: &str| match name.strip_prefix('.') {
+                    Some(attribute) => format!("!{attribute}"),
+                    None => name.to_string(),
+                };
                 match (target.as_ref(), *is_positional) {
                     (Expr::HashVar(name), false) => {
                         let crate::ast::LitView::Str(key) = key.view() else {
                             return None;
                         };
-                        Some(Symbol::intern(&format!("%{name}{{'{}'}}", key)))
+                        Some(Symbol::intern(&format!("%{}{{'{key}'}}", spelled(name))))
                     }
                     (Expr::ArrayVar(name), true) => {
                         let i = key.as_int()?;
-                        Some(Symbol::intern(&format!("@{name}[{i}]")))
+                        Some(Symbol::intern(&format!("@{}[{i}]", spelled(name))))
                     }
                     _ => None,
                 }
             }
             _ => None,
+        }
+    }
+
+    /// Record the receiver's name of the method call about to be emitted, for
+    /// the same warning raised by `$x.Str` / `$x.Numeric`. `method` is `None`
+    /// for a name known only at run time (`$x."$m"()`).
+    pub(super) fn note_coercion_receiver(
+        &mut self,
+        method: Option<&str>,
+        args: &[Expr],
+        receiver: &Expr,
+    ) {
+        if args.is_empty()
+            && method.is_none_or(|m| matches!(m, "Str" | "Stringy" | "Numeric" | "Int"))
+        {
+            let name = self.interpolation_part_name(receiver.peel_parens());
+            self.code.note_interp_part_names(vec![name]);
         }
     }
 
@@ -83,8 +178,8 @@ impl Compiler {
             return;
         }
         let names = [
-            left.and_then(|e| self.numeric_operand_name(e)),
-            self.numeric_operand_name(right),
+            left.and_then(|e| self.interpolation_part_name(e)),
+            self.interpolation_part_name(right),
         ];
         self.code.note_numeric_operand_names(names);
     }

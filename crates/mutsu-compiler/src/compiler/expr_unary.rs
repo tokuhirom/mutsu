@@ -17,6 +17,8 @@ impl Compiler {
         match op {
             TokenKind::Minus => {
                 self.compile_expr(expr);
+                self.code
+                    .note_interp_part_names(vec![self.interpolation_part_name(expr)]);
                 self.code.emit(OpCode::Negate);
             }
             TokenKind::Bang => {
@@ -33,6 +35,8 @@ impl Compiler {
             }
             TokenKind::Plus => {
                 self.compile_expr(expr);
+                self.code
+                    .note_interp_part_names(vec![self.interpolation_part_name(expr)]);
                 self.code.emit(OpCode::NumCoerce);
             }
             TokenKind::Tilde => {
