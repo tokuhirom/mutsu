@@ -2,7 +2,7 @@ use Test;
 
 # Constructs rakudo 2026.11 accepts and mutsu's parser refused (#22962, part 11).
 
-plan 39;
+plan 41;
 
 # A bare `&` is an anonymous code container.
 is (&).^name, 'Callable', 'a bare & in the mainline';
@@ -21,6 +21,8 @@ is (&).^name, 'Callable', 'a bare & in the mainline';
     class HasTerm { has $.v but True; has $.w = 3 }
     is HasTerm.^attributes.map(*.name).join(' '), '$!v $!w', 'has $.v but True declares $.v';
     is HasTerm.new(v => 5).v, 5, 'the attribute works';
+    dies-ok { EVAL 'class NoIndex { has $.x is rw [1] }' }, 'has $.x is rw [1] is not a subscript';
+    dies-ok { EVAL 'class NoCall { has $.x (1) }' }, 'has $.x (1) is not a call';
 }
 
 # `will PHASE BLOCK` on a routine goes to trait_mod:<will>.

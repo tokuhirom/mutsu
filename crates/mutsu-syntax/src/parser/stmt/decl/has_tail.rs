@@ -38,6 +38,11 @@ pub(super) fn parse<'a>(
     {
         return Ok(None);
     }
+    // `has $.x[1]` / `has $.x(1)`: a declaration takes no subscript of its own.
+    let glued = !input[..input.len() - after.len()].ends_with(char::is_whitespace);
+    if glued && after.starts_with(['[', '{', '(', '<']) {
+        return Ok(None);
+    }
     let outer = TERM_AT.replace(Some(input.len()));
     let parsed: PResult<'a, Expr> = crate::parser::expr::expression(input);
     TERM_AT.set(outer);
