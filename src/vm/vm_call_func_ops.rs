@@ -3541,9 +3541,17 @@ impl Interpreter {
         let proto_matches = proto.param_defs.is_empty()
             || is_bare_capture_signature(&proto.param_defs)
             || (proto_allows_candidate && self.types.proto_signature_runs_no_code(&proto.param_defs))
-            // A `where` that dies falls through too: the interpreter path
-            // matches again and raises it.
-            || self.method_args_match(args, &proto.param_defs).ok()?;
+            // A `where` that dies is raised by the caller, like a
+            // candidate's: matching again on the interpreter path would run
+            // the `where` a second time, and a CATCH around the call would
+            // handle the error twice (#22964).
+            || match self.method_args_match(args, &proto.param_defs) {
+                Ok(matched) => matched,
+                Err(e) => {
+                    *failed = Some(e);
+                    return None;
+                }
+            };
         if !proto_matches && !proto_allows_candidate {
             return None;
         }
