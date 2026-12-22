@@ -364,6 +364,7 @@ impl Interpreter {
         deferred_body_ops: &[crate::opcode::DeferredBodyOp],
         compiled_fns: &crate::opcode::CompiledFns,
         role_id: u64,
+        is_hoisted_shell: bool,
     ) -> Result<(), RuntimeError> {
         self.caches.clear_private_zeroarg_method_cache();
         // Like a class, a role remembers the compilation unit that declared
@@ -441,6 +442,7 @@ impl Interpreter {
         let mut cx = RoleDeclCx {
             name,
             type_params,
+            is_hoisted_shell,
             role_is_rw,
             role_def,
             role_own_attrs: own_attribute_names.iter().map(|s| s.resolve()).collect(),

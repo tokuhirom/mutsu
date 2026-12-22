@@ -373,6 +373,7 @@ impl Compiler {
             named_call_plan: None,
             deprecated_info: None,
             trir: None,
+            multi_trir: None,
             declared_locals: None,
             param_name_syms: Vec::new(),
             param_fast_types: Vec::new(),

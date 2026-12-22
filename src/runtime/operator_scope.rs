@@ -47,6 +47,7 @@ impl Interpreter {
             .map(|def| self.io.unit_of_source(def.source_file.as_deref()))
             .collect();
         if !create {
+            self.share_main_family_with(name_sym, importer, &decl_units);
             let Some(families) = self.module.operator_import_units.get(&name_sym) else {
                 // Not scoped (yet): remember the import for when it is (see
                 // `ModuleState::unscoped_import_units`).
@@ -58,6 +59,16 @@ impl Interpreter {
                 }
                 return;
             };
+            let unscoped: Vec<Symbol> =
+                decl_units.iter().filter(|unit| !families.contains_key(*unit)).copied().collect();
+            if !unscoped.is_empty() {
+                let table =
+                    crate::runtime::cow_table_mut(&mut self.module.unscoped_import_units);
+                let earlier = table.entry(name_sym).or_default();
+                for unit in unscoped {
+                    earlier.entry(unit).or_default().insert(importer);
+                }
+            }
             decl_units.retain(|unit| {
                 families
                     .get(unit)
@@ -120,6 +131,25 @@ impl Interpreter {
     }
 
 
+
+    /// Whether the code of the compunit `unit` sees `def`, a candidate of the
+    /// family `name`: [`Self::operator_candidate_visible`] for a given unit.
+    // Cost: O(1) hash probes.
+    pub(crate) fn family_visible_to_unit(
+        &self,
+        name: Symbol,
+        def: &FunctionDef,
+        unit: Symbol,
+    ) -> bool {
+        let decl_unit = self.io.unit_of_source(def.source_file.as_deref());
+        decl_unit == unit
+            || self
+                .module
+                .operator_import_units
+                .get(&name)
+                .and_then(|families| families.get(&decl_unit))
+                .is_none_or(|importers| importers.contains(&unit))
+    }
 
     /// Drop the operator candidates of `name` that the running code cannot
     /// see (see [`Self::operator_candidate_visible`]).

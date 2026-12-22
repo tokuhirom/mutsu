@@ -371,16 +371,25 @@ impl From<ValueMap> for MixinOverrides {
 }
 
 impl Clone for MixinOverrides {
+    /// A new attribute cell with its own scalar slots, holding the same
+    /// arrays, hashes and objects: `.clone` copies an object shallowly, and
+    /// the copies the runtime makes while it composes a mixin must not detach
+    /// an attribute from the array or hash it was given (#23067). That is why
+    /// this does not go through `InstanceAttrs::clone`, a snapshot that
+    /// detaches them.
+    // Cost: O(m + a), m = marker entries, a = attribute slots.
     fn clone(&self) -> Self {
-        let attributes = Gc::new((*self.attributes).clone());
-        let mut attribute_map = attributes.to_map();
-        for value in attribute_map.values_mut() {
-            *value = deep_clone_mixin_value(value);
+        let mut attributes = self.attributes.to_map();
+        for value in attributes.values_mut() {
+            let inner = match value.view() {
+                ValueView::ContainerRef(cell) => cell.load(),
+                _ => continue,
+            };
+            *value = inner;
         }
-        attributes.commit_attrs(attribute_map);
         Self {
             overrides: self.overrides.clone(),
-            attributes,
+            attributes: Gc::new(InstanceAttrs::role_storage(attributes)),
             type_name: RwLock::new(self.type_name()),
             added_methods: RwLock::new(self.added_methods_snapshot()),
             name_suffix: NameSuffixMemo::default(),
@@ -402,32 +411,6 @@ impl MixinOverrides {
             added_methods: RwLock::new(self.added_methods_snapshot()),
             name_suffix: NameSuffixMemo::default(),
         }
-    }
-}
-
-/// Role mixin cloning is the implementation behind `.clone` when the mixed-in
-/// role does not provide a separate clone method.  Its role attributes must not
-/// retain nested Array/Hash backing nodes from the original object: a common
-/// role pattern is an outer `@.data` containing row arrays, and mutating a row
-/// on the clone must not mutate the source.
-fn deep_clone_mixin_value(value: &Value) -> Value {
-    match value.view() {
-        ValueView::Array(items, kind) => {
-            let mut data = (**items).clone();
-            for item in &mut data.items {
-                *item = deep_clone_mixin_value(item);
-            }
-            Value::array_with_kind(Gc::new(data), kind)
-        }
-        ValueView::Hash(hash) => {
-            let mut data = (**hash).clone();
-            for item in data.map.values_mut() {
-                *item = deep_clone_mixin_value(item);
-            }
-            Value::hash_with_data_itemized(Gc::new(data), value.hash_is_itemized())
-        }
-        ValueView::Scalar(inner) => Value::scalar(deep_clone_mixin_value(inner)),
-        _ => value.clone(),
     }
 }
 

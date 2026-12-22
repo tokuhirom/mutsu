@@ -429,6 +429,20 @@ impl FunctionTable {
             .chain(self.alias_keys().copied())
     }
 
+    /// The families (`Pkg::name`) of the pending `multi` declarations of the
+    /// compunit `unit`.
+    // Cost: O(p), p = pending entries.
+    pub(crate) fn pending_multi_families_of(
+        &self,
+        unit: Symbol,
+    ) -> impl Iterator<Item = Symbol> + '_ {
+        self.pending
+            .iter()
+            .flat_map(|p| p.values().flatten())
+            .filter(move |entry| entry.multi && entry.unit == unit)
+            .map(|entry| entry.key)
+    }
+
     /// The number of materialized entries; see [`Self::keys_materialized`].
     // Cost: O(1).
     pub(crate) fn len_materialized(&self) -> usize {
