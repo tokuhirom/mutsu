@@ -1314,6 +1314,7 @@ impl Compiler {
             Expr::Var(n) => Some(self.code.add_constant(Value::str(n.clone()))),
             _ => None,
         };
+        self.note_hyper_coercion_receiver(name.resolve().as_ref(), args, target);
         self.code.emit(OpCode::HyperMethodCall {
             name_idx,
             arity,

@@ -1553,16 +1553,7 @@ impl crate::runtime::type_state::TypeState {
             _ => None,
         };
         if let Some(ename) = enum_name {
-            let msg = format!(
-                "Enum '{}' is insufficiently type-like to be instantiated.  Did you mean 'class'?",
-                ename
-            );
-            let mut attrs = HashMap::new();
-            attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(crate::sym!("X::Constructor::BadType"), attrs);
-            let mut err = RuntimeError::new(msg);
-            err.exception = Some(Box::new(ex));
-            return Some(Err(err));
+            return Some(Err(crate::runtime::enum_not_instantiable_error(&ename)));
         }
         None
     }

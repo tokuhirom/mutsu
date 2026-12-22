@@ -117,6 +117,12 @@ fn join_core(target: &Value, sep: &str) -> Joined {
         {
             Joined::Done(Ok(Value::str(target.to_string_value())))
         }
+        // An undefined value inside warns, an instance answers its own `Str`.
+        ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Hash(_)
+            if crate::Interpreter::list_str_needs_interpreter(target) =>
+        {
+            Joined::NeedsInterpreter
+        }
         // A Pair is a one-element list, so the separator never appears: the
         // result is the Pair's own `.Str`, `key\tvalue`.
         ValueView::Pair(..) | ValueView::ValuePair(..) => {

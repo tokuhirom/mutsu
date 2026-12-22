@@ -792,7 +792,7 @@ impl Interpreter {
             }
             let neg_zero =
                 crate::builtins::arith_negate(Interpreter::type_object_numeric_zero(&cn))?;
-            let resumed = self.warn_type_object_numeric_context_resume(&cn, neg_zero)?;
+            let resumed = self.numify_type_object(&cn, "Numeric", neg_zero)?;
             self.stack.push(resumed);
             return Ok(());
         }

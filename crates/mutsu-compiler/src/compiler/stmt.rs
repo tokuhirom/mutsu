@@ -723,6 +723,9 @@ impl Compiler {
             },
         );
 
+        if let Some(name) = self.interpolation_part_name(iterable) {
+            self.loop_element_names.insert(tmp.clone(), name);
+        }
         let writeback = Stmt::If {
             cond: Expr::Var(slice_tmp),
             then_branch: Vec::new(),

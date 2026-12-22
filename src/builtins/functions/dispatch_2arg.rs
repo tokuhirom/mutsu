@@ -160,7 +160,10 @@ pub(crate) fn native_function_2arg(
         // Returns `None` too when an element may carry a user-defined `.Str`,
         // so the interpreter's `builtin_join` dispatches it (see
         // `join_needs_interpreter`).
-        "join" if !super::flat::join_needs_interpreter(arg2) => {
+        "join"
+            if !super::flat::join_needs_interpreter(arg1)
+                && !super::flat::join_needs_interpreter(arg2) =>
+        {
             join_flat(&arg1.to_string_value(), std::slice::from_ref(arg2))
                 .map(|joined| joined.map(Value::str))
         }

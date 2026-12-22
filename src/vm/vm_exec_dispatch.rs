@@ -2195,6 +2195,7 @@ impl Interpreter {
                             self.lexicals.unmark_readonly_sym(name_sym);
                             self.topic_state.given_topic_rebound = true;
                             self.topic_state.topic_source_var = None;
+                            self.topic_state.topic_owner = None;
                             self.topic_state.topic_container_source = None;
                         }
                         *ip += 1;
@@ -2883,6 +2884,7 @@ impl Interpreter {
                         }
                         self.topic_state.given_topic_rebound = true;
                         self.topic_state.topic_source_var = None;
+                        self.topic_state.topic_owner = None;
                         self.topic_state.topic_container_source = None;
                     } else {
                         self.write_topic_to_source_var(code, &val);
@@ -3043,7 +3045,7 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::EnterPointyTopic => {
                 let saved_topic = self.env().get("_").cloned().unwrap_or(Value::NIL);
-                let saved_source = self.topic_state.topic_source_var.take();
+                let saved_source = self.topic_state.take_topic_source();
                 self.topic_state
                     .topic_source_save_stack
                     .push((saved_topic, saved_source));
@@ -3058,7 +3060,7 @@ impl Interpreter {
                     if let Some(slot) = self.find_topic_local_slot(code) {
                         self.locals[slot] = saved_topic;
                     }
-                    self.topic_state.topic_source_var = saved_source;
+                    self.topic_state.restore_topic_source(saved_source);
                 }
                 *ip += 1;
             }
@@ -6815,17 +6817,20 @@ impl Interpreter {
             } => {
                 self.sync_source_line(code, *ip);
                 // A method call, for `resolve_onlystar` (#10746).
+                let site = *ip;
                 let result = self.run_take_deferring_op(|vm| {
                     vm.in_method_call(|vm| {
-                        vm.exec_hyper_method_call_op(
-                            code,
-                            *name_idx,
-                            *arity,
-                            *modifier_idx,
-                            *quoted,
-                            *target_name_idx,
-                            *arg_sources_idx,
-                        )
+                        vm.at_operand_site(code, site, |vm| {
+                            vm.exec_hyper_method_call_op(
+                                code,
+                                *name_idx,
+                                *arity,
+                                *modifier_idx,
+                                *quoted,
+                                *target_name_idx,
+                                *arg_sources_idx,
+                            )
+                        })
                     })
                 });
                 match result {

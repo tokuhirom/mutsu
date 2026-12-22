@@ -309,12 +309,17 @@ impl Interpreter {
         // row (`method_table::collections::join`) declines these to here.
         let one_element = matches!(
             target.view(),
-            ValueView::Instance { .. } | ValueView::Package(_) | ValueView::Nil
+            ValueView::Instance { .. }
+                | ValueView::Package(_)
+                | ValueView::Nil
+                | ValueView::Pair(..)
+                | ValueView::ValuePair(..)
         );
         if !one_element
             && !matches!(
                 target.view(),
                 ValueView::Array(..)
+                    | ValueView::Hash(..)
                     | ValueView::Seq(..)
                     | ValueView::Slip(..)
                     | ValueView::Range(..)
@@ -333,10 +338,10 @@ impl Interpreter {
         }) {
             return Some(threaded);
         }
-        let sep = args
-            .first()
-            .map(|v| v.to_string_value())
-            .unwrap_or_default();
+        let sep = match self.join_separator_text(args.first()) {
+            Ok(sep) => sep,
+            Err(error) => return Some(Err(error)),
+        };
         let items = if one_element {
             vec![target.clone()]
         } else if crate::runtime::utils::is_shaped_array(&target) {
@@ -346,13 +351,12 @@ impl Interpreter {
         } else {
             Self::value_to_list(&target)
         };
-        let (variable_name, sparse_holes) = match target.view() {
-            ValueView::Array(data, _) if !crate::runtime::utils::is_shaped_array(&target) => (
-                data.descriptor_name.as_deref().map(str::to_owned),
-                Some((0..items.len()).map(|index| data.hole_at(index)).collect::<Vec<_>>()),
-            ),
-            ValueView::Array(data, _) => (data.descriptor_name.as_deref().map(str::to_owned), None),
-            _ => (None, None),
+        // rakudo warns once for the holes of a sparse array.
+        let sparse_holes = match target.view() {
+            ValueView::Array(data, _) if !crate::runtime::utils::is_shaped_array(&target) => {
+                Some((0..items.len()).map(|index| data.hole_at(index)).collect::<Vec<_>>())
+            }
+            _ => None,
         };
         let mut warned_sparse_hole = false;
         // Resolve every non-Junction element to its final Str value up front
@@ -372,49 +376,22 @@ impl Interpreter {
             // deconts its invocant. Without this `my @h = $c` (an `is Array`
             // subclass instance) joined to the `SA()` fallback.
             let v = v.descalarize().clone();
-            if matches!(v.view(), ValueView::Nil) {
-                let resumed = match self.raise_resumable_warning(
-                    "Use of Nil in string context",
-                    Value::str(String::new()),
-                ) {
-                    Ok(value) => value,
-                    Err(error) => return Some(Err(error)),
-                };
-                resolved.push(resumed);
-                continue;
-            }
-            if let ValueView::Package(name) = v.view() {
-                let type_name = name.resolve();
-                if type_name != "Mu" && !self.has_user_method(&type_name, "Str") {
-                    let is_sparse_hole = sparse_holes
-                        .as_ref()
-                        .and_then(|holes| holes.get(index))
-                        .copied()
-                        .unwrap_or(false);
-                    if is_sparse_hole && warned_sparse_hole {
-                        resolved.push(Value::str(String::new()));
-                        continue;
-                    }
-                    match self.warn_type_object_string_context_named(
-                        &type_name,
-                        (!is_sparse_hole)
-                            .then_some(variable_name.as_deref())
-                            .flatten(),
-                        false,
-                    ) {
-                        Ok(value) => resolved.push(value),
-                        Err(error) => return Some(Err(error)),
-                    }
-                    warned_sparse_hole |= is_sparse_hole;
+            if matches!(v.view(), ValueView::Nil | ValueView::Package(_)) {
+                let is_sparse_hole = sparse_holes
+                    .as_ref()
+                    .and_then(|holes| holes.get(index))
+                    .copied()
+                    .unwrap_or(false);
+                if is_sparse_hole && warned_sparse_hole {
+                    resolved.push(Value::str(String::new()));
                     continue;
                 }
-                match self.call_method_with_values(v.clone(), "Str", vec![]) {
-                    Ok(value) => {
-                        resolved.push(Value::str(value.to_string_value()));
-                        continue;
-                    }
+                warned_sparse_hole |= is_sparse_hole;
+                match self.undefined_element_str(&v) {
+                    Ok(text) => resolved.extend(text),
                     Err(error) => return Some(Err(error)),
                 }
+                continue;
             }
             // A `Str` subclass element already is a `Str`: rakudo's join takes
             // it as is (its payload), not through its own `.Str` (#11026).
@@ -433,6 +410,11 @@ impl Interpreter {
                 match crate::runtime::unbox_str_answer(&s) {
                     Ok(text) => resolved.push(Value::str(text)),
                     Err(e) => return Some(Err(e)),
+                }
+            } else if Self::list_str_needs_interpreter(&v) {
+                match self.resolve_list_element_stringifiers(&v) {
+                    Ok(text) => resolved.push(Value::str(text.to_str_context())),
+                    Err(error) => return Some(Err(error)),
                 }
             } else if (v.as_list_items().is_some() || matches!(v.view(), ValueView::Hash(_)))
                 && crate::value::gist::str_needs_dispatch(&v)

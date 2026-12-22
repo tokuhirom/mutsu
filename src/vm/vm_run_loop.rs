@@ -551,7 +551,7 @@ impl Interpreter {
         let saved_catch_handlers_len = self.control.catch_handlers.len();
         let saved_last_topic = self.topic_state.last_topic_value.take();
         let saved_topic_save_stack = std::mem::take(&mut self.topic_state.topic_save_stack);
-        let saved_topic_source_var = self.topic_state.topic_source_var.take();
+        let saved_topic_source_var = self.topic_state.take_topic_source();
         let saved_element_source = self.topic_state.element_source.take();
         let saved_container_ref_var = self.topic_state.container_ref_var.take();
         let saved_container_ref_reversed = self.topic_state.container_ref_reversed;
@@ -661,7 +661,8 @@ impl Interpreter {
             .truncate(saved_catch_handlers_len);
         self.topic_state.last_topic_value = saved_last_topic;
         self.topic_state.topic_save_stack = saved_topic_save_stack;
-        self.topic_state.topic_source_var = saved_topic_source_var;
+        self.topic_state
+            .restore_topic_source(saved_topic_source_var);
         self.topic_state.element_source = saved_element_source;
         self.topic_state.container_ref_var = saved_container_ref_var;
         self.topic_state.container_ref_reversed = saved_container_ref_reversed;

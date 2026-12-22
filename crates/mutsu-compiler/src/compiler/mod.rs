@@ -2222,6 +2222,12 @@ pub struct Compiler {
     /// of, `_` for an implicit topic: they hold values, so an "uninitialized
     /// value" warning does not name them (`numeric_operand_names.rs`).
     pub(super) inline_callback_params: std::collections::HashSet<String>,
+    /// The chunk is the body of an inline map/grep callback on the implicit
+    /// topic, which only what it is an element of names.
+    pub(super) inline_callback_topic: bool,
+    /// The element a `for` loop's source temporary was read from (`for @a[0]`),
+    /// as `interpolation_part_name` spells it.
+    pub(super) loop_element_names: std::collections::HashMap<String, Symbol>,
     /// While compiling a `with`/`without` condition, replace the ordinary
     /// index read with `TagElementSource` so the topicalizing `given` can write
     /// back the element without evaluating an effectful index twice.
@@ -2631,6 +2637,8 @@ impl Compiler {
             lexical_sub_written_vars: Default::default(),
             prebound_placeholder_params: std::collections::HashSet::new(),
             inline_callback_params: std::collections::HashSet::new(),
+            inline_callback_topic: false,
+            loop_element_names: std::collections::HashMap::new(),
             with_element_source_capture: None,
             last_source_line: None,
             last_stmt_from: None,
@@ -3461,12 +3469,14 @@ impl Compiler {
     }
 
     /// Tell the chunk it is the body of an inline map/grep callback with these
-    /// parameters (none: the implicit topic).
+    /// parameters. `topic_is_element`: `$_` is the element itself (the implicit
+    /// topic, a `WhateverCode`'s `*`), not a readonly parameter.
     // Cost: O(p), p = parameters.
-    pub fn seed_inline_callback_params(&mut self, params: &[String]) {
+    pub fn seed_inline_callback_params(&mut self, params: &[String], topic_is_element: bool) {
         self.inline_callback_params = params.iter().cloned().collect();
-        if params.is_empty() {
-            self.inline_callback_params.insert("_".to_string());
+        self.inline_callback_topic = topic_is_element;
+        if topic_is_element {
+            self.inline_callback_params.remove("_");
         }
     }
 
