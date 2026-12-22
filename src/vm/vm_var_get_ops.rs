@@ -1436,6 +1436,12 @@ impl Interpreter {
             // when its `END` runs, so the term is its `&name`, resolved as a
             // `&name` read there is.
             self.vm_call_on_value(code, Vec::new(), Some(compiled_fns))?
+        } else if self.types.is_name_suppressed(name)
+            && let Some(target) = self.package_type_alias(name)
+        {
+            // The suppressed name is another class's nested type; the running
+            // code's own file imported a type of that name (#23078).
+            Value::package(Symbol::intern(&target))
         } else if self.types.is_name_suppressed(name) {
             // Nothing in scope resolved the name and it is the short name of a
             // type private to some class body — raku reports that as undeclared
