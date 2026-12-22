@@ -74,6 +74,8 @@ impl Interpreter {
             std::mem::replace(&mut self.module.eval_unit_block_depth, self.block_scope_depth + 1);
         let saved_unit_routine_depth =
             std::mem::replace(&mut self.module.eval_unit_routine_depth, self.routine_stack.len());
+        let dispatch_floor = self.dispatch.dispatch_token_counter;
+        let saved_dispatch_floor = self.dispatch.eval_dispatch_floor.replace(dispatch_floor);
         self.module.eval_unit_counter += 1;
         let unit_capture_key: std::sync::Arc<str> = std::sync::Arc::from(format!(
             "{}{}>",
@@ -230,6 +232,7 @@ impl Interpreter {
         self.module.eval_import_unit = saved_eval_unit;
         self.module.eval_unit_block_depth = saved_unit_depth;
         self.module.eval_unit_routine_depth = saved_unit_routine_depth;
+        self.dispatch.eval_dispatch_floor = saved_dispatch_floor;
         self.module.eval_unit_capture_key = saved_unit_capture_key;
         // Drop exactly the names the unit added; whatever else was added meanwhile (the
         // program's own, collected at its start) stays.

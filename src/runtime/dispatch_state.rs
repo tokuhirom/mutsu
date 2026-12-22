@@ -168,6 +168,11 @@ pub(crate) struct DispatchState {
     /// order, so a method deferral nested inside a sub wrapper (or vice versa) resolves
     /// to its own chain instead of shadowing/being shadowed by the other stack.
     pub(crate) dispatch_token_counter: u64,
+    /// Inside an `EVAL`, the token counter as its unit was entered: a frame
+    /// stamped at or below it belongs to the code around the `EVAL`, which a
+    /// redispatch keyword inside does not reach (#23054). `None` outside any
+    /// `EVAL`.
+    pub(crate) eval_dispatch_floor: Option<u64>,
     /// One-shot chain-skip for callsame/callwith invoking the *original* sub
     /// (or an inner wrapper) of an active wrap dispatch: the very next
     /// `call_sub_value` on this sub id must run the sub directly instead of

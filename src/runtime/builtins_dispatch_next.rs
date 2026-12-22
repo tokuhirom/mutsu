@@ -85,11 +85,26 @@ impl Interpreter {
 
 
 
+    /// Die for a redispatch keyword written in the mainline of an `EVAL`: no
+    /// routine of the unit is running, and the dispatcher of the code around
+    /// the `EVAL` is out of its reach (#23054). `samewith` is not one of
+    /// these; it re-calls the enclosing routine, `EVAL` or not.
+    // Cost: O(1).
+    fn refuse_eval_mainline_redispatch(&self, keyword: &str) -> Result<(), RuntimeError> {
+        if self.dispatch.eval_dispatch_floor.is_some()
+            && self.routine_stack.len() <= self.module.eval_unit_routine_depth
+        {
+            return Err(no_dispatcher_error(keyword));
+        }
+        Ok(())
+    }
+
     /// Trim the candidate list so that the current call is the final candidate.
     /// After lastcall, callsame/nextsame from the same dispatch context return Nil.
     pub(super) fn builtin_lastcall(&mut self) -> Result<Value, RuntimeError> {
         // Clear remaining candidates of the innermost live dispatch frame
         // (ADR-0019 E9b-0: chosen by dispatch_token, not a fixed stack order).
+        self.refuse_eval_mainline_redispatch("lastcall")?;
         self.materialize_pending_method_dispatch()?;
         match self.dispatch.innermost_dispatch_stack() {
             Some(DispatchFrameKind::Wrap) => {
@@ -837,6 +852,7 @@ impl Interpreter {
         // dispatch_token) instead of a fixed wrap-then-method-then-multi order,
         // so an outer sub/method wrap does not shadow a more recently pushed
         // frame on a different stack (and vice versa).
+        self.refuse_eval_mainline_redispatch(func_name)?;
         self.materialize_pending_method_dispatch()?;
         let innermost = self.dispatch.innermost_dispatch_stack();
         // Try wrap dispatch stack first (SUB wraps only — ADR-0019 E9b-2 moved
@@ -1895,6 +1911,7 @@ impl Interpreter {
     pub(super) fn builtin_nextcallee(&mut self) -> Result<Value, RuntimeError> {
         // ADR-0019 E9b-0: resolve to the innermost live dispatch context, same
         // as dispatch_next_candidate/builtin_lastcall.
+        self.refuse_eval_mainline_redispatch("nextcallee")?;
         self.materialize_pending_method_dispatch()?;
         let innermost = self.dispatch.innermost_dispatch_stack();
         // Check wrap dispatch stack first (wrapper chains) — only when it is
@@ -2194,7 +2211,9 @@ impl crate::runtime::dispatch_state::DispatchState {
         {
             best = Some((entry.4, DispatchFrameKind::Multi));
         }
-        best.map(|(_, kind)| kind)
+        // The frame around an `EVAL` is no context of the code inside it.
+        let floor = self.eval_dispatch_floor.unwrap_or(0);
+        best.filter(|(token, _)| *token > floor).map(|(_, kind)| kind)
     }
 
     /// Record the innermost dynamic samewith context into `env` so a closure
