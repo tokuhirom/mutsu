@@ -320,7 +320,9 @@ impl Interpreter {
             .return_type
             .as_deref()
             .and_then(|t| t.split(':').next())?;
-        if !kind_fixes_type_check(kind) || self.types.registry().subsets.contains_key(root) {
+        if !(kind_fixes_type_check(kind) || aggregate_kind_fixes_return(kind, root))
+            || self.types.registry().subsets.contains_key(root)
+        {
             return None;
         }
         let checked = self
@@ -500,4 +502,20 @@ pub(super) fn apply_spec_resume(
         vm.drain_pending_local_updates_after_call(code);
     }
     resume.ip
+}
+
+/// Whether every value of the built-in aggregate kind `kind` passes or
+/// fails a return check against the type named `root` alike: a Hash or Map
+/// of any element type is a `Map`, a List or Array of any kind is a `List`. With
+/// such a root the check's answer for one value of the kind is its answer
+/// for all of them (a smiley only asks definedness, which every such value
+/// has), so `spec_return_value` may remember the kind once it passed.
+// Cost: O(1).
+fn aggregate_kind_fixes_return(kind: u32, root: &str) -> bool {
+    use crate::opcode::spec_profile as sp;
+    match kind {
+        sp::KIND_HASH => matches!(root, "Map" | "Associative" | "Cool" | "Any" | "Mu"),
+        sp::KIND_ARRAY => matches!(root, "List" | "Positional" | "Iterable" | "Cool" | "Any" | "Mu"),
+        _ => false,
+    }
 }

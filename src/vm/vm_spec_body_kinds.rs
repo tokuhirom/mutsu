@@ -59,6 +59,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Unscalar
         | SOp::MatchNums { .. }
         | SOp::NamedPair
+        | SOp::MakeHash(_)
         | SOp::FromEnd { .. }
         | SOp::NoOpImport { .. }
         | SOp::PairOf { .. }
@@ -130,6 +131,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::ArrayDecl(_)
             | SOp::MatchNums { .. }
             | SOp::NamedPair
+            | SOp::MakeHash(_)
             | SOp::FromEnd { .. }
             | SOp::NoOpImport { .. }
             | SOp::PairOf { .. }

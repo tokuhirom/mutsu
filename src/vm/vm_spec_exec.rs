@@ -306,6 +306,13 @@ impl Interpreter {
                 stack.push(v)?;
             }
             SOp::Accessor(name, memo, at) => {
+                // A method call reads its invocant through an item container
+                // (`@!stack.tail` answers the element's Scalar): the
+                // accessor and the call both see what it holds.
+                if stack.peek(0)?.is_container_ref() && !stack.peek(0)?.is_proxy_value() {
+                    let held = stack.peek(0)?.deref_container();
+                    stack.set_top(held)?;
+                }
                 let target = stack.peek(0)?;
                 // `.elems` of a built-in Hash, or of an Array with no lazy
                 // tail.
@@ -621,6 +628,7 @@ impl Interpreter {
                 *locals.get_mut(usize::from(k))? = v;
             }
             SOp::NamedPair => Self::spec_named_pair(stack)?,
+            SOp::MakeHash(n) => self.spec_make_hash(stack, n)?,
             SOp::FromEnd { k, upto, at } => self.spec_from_end(run.body, stack, (k, upto, at))?,
             SOp::NoOpImport { chain, name } => {
                 if !self.spec_no_op_import(run.body, (chain, name)) {
