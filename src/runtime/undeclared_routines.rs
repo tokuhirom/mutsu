@@ -501,6 +501,20 @@ pub(crate) fn no_compile_time_value_error(name: &str, line: i64) -> RuntimeError
     error
 }
 
+/// `error` as the compile reports it when the unit's BEGIN prologue raised it:
+/// a call to a routine that does not exist (yet), `use lib f(); sub f { … }`,
+/// is the compile's "Undeclared routine", not a run-time failure (#23108).
+// Cost: O(n), n = length of the routine's name.
+pub(crate) fn at_compile_time(error: RuntimeError) -> RuntimeError {
+    match undeclared_callee(&error) {
+        Some(name) => {
+            let line = error.line().map_or(0, |line| line as i64);
+            undeclared_routine_error(&name, line, Vec::new())
+        }
+        None => error,
+    }
+}
+
 /// The routine `error` could not find when it was called, if that is what the
 /// error is about.
 // Cost: O(n), n = length of the name.

@@ -76,10 +76,17 @@ impl Walker<'_> {
     pub(super) fn walk_list(
         &mut self,
         list: &mut Vec<Stmt>,
-        frame: Frame,
+        mut frame: Frame,
         pre: impl FnOnce(&mut Self),
     ) {
         expand_will_begin_groups(list);
+        frame.declared = list
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::SubDecl { name, .. } => Some(*name),
+                _ => None,
+            })
+            .collect();
         self.frames.push(frame);
         pre(self);
         let len = list.len();
@@ -399,8 +406,14 @@ impl Walker<'_> {
             }
             // A BEGIN in a package or type body is not lifted: the declaration
             // is recorded and its body left alone.
+            Stmt::SubsetDecl { predicate, .. } => {
+                // `subset G of Int where BEGIN ...` (#23108).
+                if let Some(predicate) = predicate {
+                    self.walk_expr(predicate);
+                }
+                self.declare_type_or_import(stmt);
+            }
             Stmt::EnumDecl { .. }
-            | Stmt::SubsetDecl { .. }
             | Stmt::Package { .. }
             | Stmt::Use { .. }
             | Stmt::No { .. }

@@ -890,7 +890,8 @@ impl Interpreter {
             }
             Err(err) => {
                 if prologue_len > 0 {
-                    self.run_begin_prologue_only(&body_main[..prologue_len])?;
+                    self.run_begin_prologue_only(&body_main[..prologue_len])
+                        .map_err(crate::runtime::undeclared_routines::at_compile_time)?;
                 }
                 return Err(err);
             }
@@ -965,7 +966,7 @@ impl Interpreter {
         // phasers nor the rest of program exit run -- the same as the
         // statically detected undeclared-routine error above (#10977).
         if failed_at_begin_time && let Err(e) = body_result {
-            return Err(e);
+            return Err(crate::runtime::undeclared_routines::at_compile_time(e));
         }
         // A `when`/`default` succeed that reaches all the way out here has no
         // enclosing topicalizer, bare block, `if` branch, loop body, or sub

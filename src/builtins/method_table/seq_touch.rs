@@ -88,8 +88,8 @@ pub(crate) static TOUCHES: &[SeqTouch] = touches![
     "Seq"."iterator" @ Late => super::seq_touch_late::iterator,
     "Seq"."AT-POS" @ Late => super::seq_touch_late::pos_gather,
     "Seq"."EXISTS-POS" @ Late => super::seq_touch_late::pos_gather,
-    "Seq"."List" @ Late => super::seq_touch_late::list_gather,
-    "Any"."values" @ Late => super::seq_touch_late::list_gather,
+    "Seq"."List" @ Late => super::seq_touch_late::list_deferred,
+    "Any"."values" @ Late => super::seq_touch_late::list_deferred,
 ];
 
 /// The touch `method` has on a `Seq` receiver in `phase`, if any.
