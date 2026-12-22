@@ -124,6 +124,24 @@ impl Interpreter {
         crate::runtime::utils::value_which_key(value)
     }
 
+    /// `a === b` for two instances when either class overrides `WHICH`
+    /// (value identity, which `Mu.ACCEPTS` and a sequence's `... $end` test
+    /// go through); `None` when neither does, so the caller keeps its own
+    /// address comparison.
+    // Cost: O(1) amortized probes (memoized `has_user_method`), plus the two
+    // user `WHICH` calls when one is defined.
+    pub(crate) fn user_which_identical(&mut self, a: &Value, b: &Value) -> Option<bool> {
+        let (ValueView::Instance { class_name: ac, .. }, ValueView::Instance { class_name: bc, .. }) =
+            (a.view(), b.view())
+        else {
+            return None;
+        };
+        if !self.has_user_method(&ac.resolve(), "WHICH") && !self.has_user_method(&bc.resolve(), "WHICH") {
+            return None;
+        }
+        Some(self.which_key(a) == self.which_key(b))
+    }
+
     /// As [`Self::warm_which_identity`], for each of `values`.
     pub(crate) fn warm_which_identity_all(&mut self, values: &[Value]) {
         for v in values {

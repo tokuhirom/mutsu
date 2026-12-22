@@ -293,6 +293,17 @@ impl Interpreter {
             };
             return Ok(());
         }
+        // A Range with a user-object endpoint answers through its elements,
+        // which only the full path's receiver hook expands: none of the
+        // front lanes below may answer for the Range itself, and a `$r`
+        // holding one is called on the Range (#22966).
+        if let OpCode::CallMethodMut { arity, .. } = code.ops[ip]
+            && let Some(base) = self.stack.len().checked_sub(arity as usize + 1)
+            && let Some(range) = Self::object_endpoint_range_in(&self.stack[base])
+        {
+            self.stack[base] = range;
+            return self.in_method_call(|vm| vm.exec_call_method_mut_site_inner(code, ip));
+        }
         // Raw `IterationBuffer.push`/`.unshift` arguments (`vm_iterbuf_raw_args`).
         self.bind_iteration_buffer_args_raw(code, ip);
         // `$p.key` / `$p.value` on a plain Pair, which has no method-site

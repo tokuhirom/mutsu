@@ -2228,7 +2228,23 @@ impl Interpreter {
         // resolve them once the frame that ran the `require` is gone (see
         // `package_type_aliases` / `module_scope_lexicals`).
         if module_dist.is_some() || !module_scope_names.is_empty() {
-            let mut owners: Vec<String> = new_types.clone();
+            // A type a nested load declared (`need N::DateTime` from `unit
+            // module N`) folded its own file's names already; giving it this
+            // file's names too lets `our constant DateTime = N::DateTime` in
+            // N shadow the core `DateTime` inside N::DateTime's methods
+            // (#22966).
+            let mut owners: Vec<String> = {
+                let owned = self.module.world.module_owned_types.read();
+                new_types
+                    .iter()
+                    .filter(|ty| {
+                        !owned
+                            .iter()
+                            .any(|(m, o)| m.as_str() != module && o.declared.contains(ty.as_str()))
+                    })
+                    .cloned()
+                    .collect()
+            };
             if let Some(dist) = &module_dist {
                 for name in &owners {
                     crate::runtime::cow_table_mut(
