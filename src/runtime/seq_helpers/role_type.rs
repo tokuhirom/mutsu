@@ -16,12 +16,19 @@ impl Interpreter {
                 let l_resolved = l_name.resolve();
                 let r_resolved = r_name.resolve();
                 // A definiteness smiley narrows its type: `R[Int:D]` and
-                // `R[Int:U]` are both `R[Int]`, but `R[Int]` is not `R[Int:D]`.
-                if let (l_base, Some(_)) = crate::runtime::types::strip_type_smiley(&l_resolved)
-                    && crate::runtime::types::strip_type_smiley(&r_resolved).1.is_none()
-                {
-                    return self
-                        .parametric_arg_subtypes(&Value::package(Symbol::intern(l_base)), rhs);
+                // `R[Int:U]` are both `R[Int]`, but `R[Int]` is not `R[Int:D]`,
+                // nor is `R[Int:D]` an `R[Cool:D]` (as in rakudo).
+                let (l_base, l_smiley) = crate::runtime::types::strip_type_smiley(&l_resolved);
+                let (r_base, r_smiley) = crate::runtime::types::strip_type_smiley(&r_resolved);
+                let definite = |smiley: Option<&str>| smiley.is_some_and(|s| s != ":_");
+                if definite(r_smiley) {
+                    return false;
+                }
+                if l_smiley.is_some() || r_smiley.is_some() {
+                    return self.parametric_arg_subtypes(
+                        &Value::package(Symbol::intern(l_base)),
+                        &Value::package(Symbol::intern(r_base)),
+                    );
                 }
                 // `Array[Int]` as an argument of its own.
                 if let (Some((l_base, l_args)), Some((r_base, r_args))) = (

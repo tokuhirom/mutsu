@@ -40,7 +40,7 @@ impl Interpreter {
         // (`@a[{ $_ - 1 }]`); a pointy block or a routine without any is
         // called with nothing.
         let arity = match data.params.len() {
-            0 if data.is_bare_block => 1,
+            0 if data.is_bare_block && !data.empty_sig => 1,
             n => n,
         };
         let args = vec![Value::int(len); arity];

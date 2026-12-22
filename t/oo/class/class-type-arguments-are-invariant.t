@@ -4,7 +4,7 @@ use Test;
 # `Array[Int]` and `Array[Cool]` are two classes, neither of which is the
 # other; only the arguments of a role are covariant (#23098).
 
-plan 34;
+plan 37;
 
 nok Array[Int] ~~ Array[Cool], 'Array[Int] is not an Array[Cool]';
 nok Array[Int] ~~ Array[Any], '... nor an Array[Any]';
@@ -13,6 +13,7 @@ nok Array[Array[Int]] ~~ Array[Array], '... nested arguments included';
 nok Array[Any] ~~ Array[Mu], 'Any and Mu are different arguments';
 nok Array[Int:D] ~~ Array[Int], 'a smiley makes a different argument';
 nok Array[Int] ~~ Array[Int:D], '... in both directions';
+ok Array[Int:_] ~~ Array[Int], "... unless it is the :_ one";
 ok Array[Int] ~~ Array[Int], 'the same argument is the same class';
 ok Array[Int] ~~ Array, 'Array[Int] is an Array';
 nok array[int] ~~ array[int32], 'native arrays too';
@@ -65,3 +66,6 @@ throws-like { my Array[Cool] $x = @ints }, X::TypeCheck::Assignment,
     '... in an assignment too';
 sub elems-of(Cool @a) { @a.elems }
 is elems-of(@ints), 2, 'Cool @a takes a my Int @';
+
+nok Positional[Int] ~~ Positional[Int:D], 'a role argument without a smiley is no definite one';
+nok Positional[Int:D] ~~ Positional[Cool:D], '... and a definite one conforms to its own type only';
