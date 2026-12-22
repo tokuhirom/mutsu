@@ -939,6 +939,9 @@ pub(crate) struct ResolutionCaches {
     /// unconditionally; one entry suffices because a hot loop stores to the
     /// same variable every iteration.
     pub(crate) type_meta_key_cache: std::cell::Cell<Option<(Symbol, Symbol)>>,
+    /// The module `any_module_merged_here` found merged last, asked first on
+    /// the next call. A hint only: it is re-tested on every use.
+    pub(crate) last_merged_granter: std::cell::Cell<Option<Symbol>>,
     /// Whether a smartmatch's type-object matcher is a native type or a user
     /// subset, by type symbol, valid for the registry decl generation in the
     /// first field (`Interpreter::smartmatch_type_probe`).

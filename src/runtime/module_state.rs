@@ -370,6 +370,11 @@ pub(crate) struct ModuleState {
     /// for a `Symbol` that is already a small integer (#7565).
     pub(crate) operator_import_units:
         std::sync::Arc<rustc_hash::FxHashMap<Symbol, HashMap<Symbol, HashSet<Symbol>>>>,
+    /// The `multi` names loaded modules declare in a package of their own
+    /// (`unit module M; multi sub f`). The main script's `multi`s of one of
+    /// these names are scoped to the script, as a call in the package would
+    /// rank them with its own (`runtime/unit_multi_scope.rs`, #23058).
+    pub(crate) package_multi_names: std::sync::Arc<rustc_hash::FxHashSet<Symbol>>,
     /// Bumped whenever `operator_import_units` gains an entry, so a memo of an
     /// operator-visibility answer (`bare_multi_plan_cache`) can key on it.
     pub(crate) operator_import_gen: u64,
@@ -929,6 +934,7 @@ impl ModuleState {
             next_mainline_doc_names: Default::default(),
             materialized_alias_keys: Default::default(),
             operator_import_units: Default::default(),
+            package_multi_names: Default::default(),
             unscoped_import_units: Default::default(),
             operator_import_gen: 0,
             used_repositories: Vec::new(),
@@ -1033,6 +1039,7 @@ impl ModuleState {
             next_mainline_doc_names: Default::default(),
             materialized_alias_keys: Default::default(),
             operator_import_units: self.operator_import_units.clone(),
+            package_multi_names: self.package_multi_names.clone(),
             unscoped_import_units: self.unscoped_import_units.clone(),
             operator_import_gen: self.operator_import_gen,
             used_repositories: self.used_repositories.clone(),

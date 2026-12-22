@@ -1,6 +1,6 @@
 //! The `my %h = <pairs>` declaration lane: a fresh untyped hash declared from
-//! a Pair or a finite list of Pairs, as `vm_decl_array_lane.rs` serves
-//! `my @x = <list>`.
+//! a Pair, a finite list of Pairs or another plain hash (`my %b = f()`), as
+//! `vm_decl_array_lane.rs` serves `my @x = <list>`.
 //!
 //! The general store runs the whole associative cascade for it: Proxy and
 //! Seq handling, the typed-container and QuantHash-trait probes, the object
@@ -23,7 +23,12 @@
 //!   eager `List`/`Array` of such Pairs, whose values are no `Nil` (which
 //!   decays to the element default), no container (a Proxy, a variable
 //!   reference or an element cell: the general path fetches them) and not the
-//!   slot's previous hash (a circular store).
+//!   slot's previous hash (a circular store);
+//! * or a right-hand side that is a plain `Hash` (no type metadata, default,
+//!   object keys, role or bare values, so no `Map`) whose stored values are
+//!   none of those either. An itemized value is what a hash slot stores, so
+//!   it is copied as it is. The entries are copied into a new hash, which is
+//!   the copy the general store ends with.
 //!
 //! The declaration bookkeeping the general store runs unconditionally runs
 //! here too, and the container is stamped with its variable name
@@ -37,8 +42,8 @@ use crate::binding_desc::DeclaredConstraint;
 impl Interpreter {
     /// Try the lane for the `SetLocal` of slot `idx`; `true` when the store
     /// was done (the value popped), `false` with nothing consumed.
-    // Cost: O(n), n = Pairs of the right-hand side, plus O(1) of flag and
-    // slot probes.
+    // Cost: O(n), n = Pairs or entries of the right-hand side, plus O(1) of
+    // flag and slot probes.
     pub(super) fn exec_set_local_decl_hash_fast(&mut self, code: &CompiledCode, idx: u32) -> bool {
         let idx = idx as usize;
         if !self.mark_ctx.only_declaration_marks()
@@ -95,13 +100,13 @@ impl Interpreter {
         let Some(rhs) = self.stack.last() else {
             return false;
         };
-        let plain_value = |v: &Value| {
+        // A value a hash slot stores as it is given.
+        let storable = |v: &Value| {
             !(v.is_nil()
                 || matches!(
                     v.view(),
                     ValueView::Proxy { .. }
                         | ValueView::VarRef { .. }
-                        | ValueView::Scalar(..)
                         | ValueView::ContainerRef(..)
                         | ValueView::ContainerView(..)
                         | ValueView::HashEntryRef { .. }
@@ -112,6 +117,7 @@ impl Interpreter {
                     |old| matches!(v.view(), ValueView::Hash(g) if crate::gc::Gc::ptr_eq(&g, old)),
                 ))
         };
+        let plain_value = |v: &Value| !matches!(v.view(), ValueView::Scalar(..)) && storable(v);
         // A Pair with a string key: `Pair` keeps the key as a string, and a
         // `ValuePair` (`$k => $v` with a computed key) holding a `Str` key is
         // the same entry to `coerce_to_hash`.
@@ -120,7 +126,34 @@ impl Interpreter {
             ValueView::ValuePair(k, v) => matches!(k.view(), ValueView::Str(_)) && plain_value(v),
             _ => false,
         };
+        // Another thread may be restructuring a hash it shares: read its
+        // entries from the snapshot the general store takes.
+        let snapshot = match rhs.view() {
+            ValueView::Hash(_) => crate::value::container_read::shared_snapshot(rhs),
+            _ => None,
+        };
+        let rhs = snapshot.as_ref().unwrap_or(rhs);
+        let mut copied = None;
         let ok = match rhs.view() {
+            ValueView::Hash(src) => {
+                let plain = !(src.has_type_meta()
+                    || src.default.is_some()
+                    || src.original_keys.is_some()
+                    || src.composition.is_composed()
+                    || src.bare_values
+                    || src.storage_cells
+                    || old_gc
+                        .as_ref()
+                        .is_some_and(|old| crate::gc::Gc::ptr_eq(&src, old)))
+                    && src.map.values().all(|v| match v.view() {
+                        ValueView::Scalar(inner) => storable(inner),
+                        _ => storable(v),
+                    });
+                if plain {
+                    copied = Some(Value::hash(src.map.clone()));
+                }
+                plain
+            }
             ValueView::Pair(..) | ValueView::ValuePair(..) => pair_ok(rhs),
             ValueView::Array(items, kind) => {
                 matches!(kind, ArrayKind::Array | ArrayKind::List)
@@ -137,7 +170,7 @@ impl Interpreter {
         let rhs = self.stack.pop().unwrap_or(Value::NIL);
         self.mark_ctx.consume_for_store();
         self.clear_decl_name_markers(name, Some(sym));
-        let mut stored = crate::runtime::utils::coerce_to_hash(rhs);
+        let mut stored = copied.unwrap_or_else(|| crate::runtime::utils::coerce_to_hash(rhs));
         stored.stamp_descriptor_name(name);
         if synced {
             // As the array lane: the env mirror of a fresh `my %h`.

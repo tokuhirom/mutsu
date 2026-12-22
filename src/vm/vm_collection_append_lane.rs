@@ -38,6 +38,7 @@ impl Interpreter {
     // Cost: O(1) to pick the lane; the lane's own cost.
     pub(super) fn try_collection_call_lane(
         &mut self,
+        code: &CompiledCode,
         name: super::vm_call_method_ops::MethodName<'_>,
         arity: u32,
         modifier_idx: Option<u32>,
@@ -54,6 +55,16 @@ impl Interpreter {
         }
         if name.raw == "map" {
             return self.try_seq_map_lane(name, arity, modifier_idx, quoted, arg_sources_idx);
+        }
+        if name.raw == "flat" {
+            if arity != 1
+                || modifier_idx.is_some()
+                || quoted
+                || self.arg_sources_spread(code, arg_sources_idx)
+            {
+                return None;
+            }
+            return self.try_seq_hammer_lane(name);
         }
         self.try_collection_append_lane(name, arity, modifier_idx, quoted, arg_sources_idx)
     }
