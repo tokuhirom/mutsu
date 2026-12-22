@@ -262,6 +262,19 @@ struct ValueBindOutcome {
     registry: Option<ReadonlyKind>,
 }
 
+/// The `shape` text of a bound value. An instance is compared by identity:
+/// its attributes can change between the simulated general store and the
+/// real one, as another thread may be running a method on it (#22969: a
+/// `ParaSeq`'s worker threads advance its source iterator), so its `Debug`
+/// text differs although both stores bound the same object.
+#[cfg(debug_assertions)]
+fn outcome_shape(v: &Value) -> String {
+    match v.view() {
+        ValueView::Instance { id, .. } => format!("instance#{id}"),
+        _ => format!("{v:?}"),
+    }
+}
+
 /// [`ValueBindOutcome`] of a slot value.
 // Cost: O(n), n = the value's debug text (debug builds only).
 #[cfg(debug_assertions)]
@@ -272,9 +285,12 @@ fn value_bind_outcome(v: &Value, registry: Option<ReadonlyKind>) -> ValueBindOut
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            (format!("cell({inner:?})"), c.readonly_kind())
+            (
+                format!("cell({})", outcome_shape(&inner)),
+                c.readonly_kind(),
+            )
         }
-        _ => (format!("{v:?}"), None),
+        _ => (outcome_shape(v), None),
     };
     ValueBindOutcome {
         shape,

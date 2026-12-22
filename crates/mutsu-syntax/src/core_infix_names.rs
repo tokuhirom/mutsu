@@ -195,6 +195,23 @@ pub fn rakudo_declares_infix(op: &str) -> bool {
     RAKUDO_CORE_INFIX_NAMES.binary_search(&op).is_ok()
 }
 
+/// The longest symbolic (non-word) operator rakudo declares as an infix that
+/// `input` starts with (`<=>` before `<=`, `=~=` before `=~`). The plain `=`
+/// and the atomic `⚛` assignments are not metaoperator bases and never match.
+// Cost: O(k), k = the number of core infix names.
+pub fn longest_core_symbolic_infix(input: &str) -> Option<&'static str> {
+    RAKUDO_CORE_INFIX_NAMES
+        .iter()
+        .copied()
+        .filter(|op| {
+            !op.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                && *op != "="
+                && !op.starts_with('\u{269B}')
+                && input.starts_with(op)
+        })
+        .max_by_key(|op| op.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

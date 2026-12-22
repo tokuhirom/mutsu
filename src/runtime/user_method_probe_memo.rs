@@ -41,7 +41,7 @@ pub(crate) struct UserMethodProbeMemo {
     all_outranked_by_builtin: FxHashMap<(Symbol, Symbol), bool>,
     method_return_fast: FxHashMap<(Symbol, Symbol), Option<(FastParamType, Symbol)>>,
     accessor_read_plain: FxHashMap<(Symbol, Symbol), bool>,
-    accessor_write_plain: FxHashMap<(Symbol, Symbol), Option<bool>>,
+    accessor_write_plain: FxHashMap<(Symbol, Symbol), Option<(char, bool)>>,
     class_may_declare: FxHashMap<(Symbol, Symbol), bool>,
 }
 
@@ -121,8 +121,10 @@ impl ProbeTable for AccessorReadPlain {
 
 struct AccessorWritePlain;
 impl ProbeTable for AccessorWritePlain {
-    type Answer = Option<bool>;
-    fn table(memo: &mut UserMethodProbeMemo) -> &mut FxHashMap<(Symbol, Symbol), Option<bool>> {
+    type Answer = Option<(char, bool)>;
+    fn table(
+        memo: &mut UserMethodProbeMemo,
+    ) -> &mut FxHashMap<(Symbol, Symbol), Option<(char, bool)>> {
         &mut memo.accessor_write_plain
     }
 }
@@ -336,17 +338,17 @@ impl Interpreter {
     }
 
     /// Whether `$obj.method = v` on an instance of `class` is a store through
-    /// the plain generated `is rw` accessor of a `$` attribute (the VM's
-    /// accessor-assignment lane, `compute`), and if so whether the attribute
-    /// declares a type or `where` constraint to check, memoized per
+    /// the plain generated accessor of an `is rw` `$` attribute or of an `@`
+    /// attribute (the VM's accessor-assignment lanes, `compute`), and if so
+    /// that sigil and whether the attribute declares a constraint, memoized per
     /// `(class, method)`: every input of that gate lives in the registry.
     // Cost: O(1) on a hit; a miss costs `compute`.
     pub(crate) fn accessor_write_plain_memo(
         &mut self,
         class: Symbol,
         method: Symbol,
-        compute: impl FnOnce(&mut Self) -> Option<bool>,
-    ) -> Option<bool> {
+        compute: impl FnOnce(&mut Self) -> Option<(char, bool)>,
+    ) -> Option<(char, bool)> {
         self.probe_memo::<AccessorWritePlain>(class, method, compute)
     }
 

@@ -14,7 +14,7 @@ mod package_syntax;
 mod package_traits;
 mod package_unit_meta;
 mod proto_decl;
-mod role_decl;
+pub(in crate::parser) mod role_decl;
 pub mod rule_ws;
 mod rule_ws_quantified;
 pub mod token_body;

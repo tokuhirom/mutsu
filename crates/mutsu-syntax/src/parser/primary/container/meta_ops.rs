@@ -170,7 +170,23 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
         seeds.push(item);
         rest = r2;
     };
-    Some(build_sequence_from_seeds(op_input, seeds))
+    let built = build_sequence_from_seeds(op_input, seeds.clone());
+    // A chained sequence over one seed (`say 1 ... 5 ... 1`) is the sequence
+    // parser's waypoint chain (#22962).
+    if seeds.len() == 1
+        && let Ok((rest, _)) = &built
+        && ws(rest).is_ok_and(|(r, _)| starts_with_sequence_op(r))
+    {
+        return Some(
+            crate::parser::expr::precedence::sequence_only_expr(input).map(|(rest, chain)| {
+                (
+                    rest,
+                    crate::rakuast::list_infix::normalize_sequence_waypoints(chain),
+                )
+            }),
+        );
+    }
+    Some(built)
 }
 
 /// Build a sequence `Expr` from already-parsed `seeds`, with `input` positioned at
@@ -327,6 +343,15 @@ pub fn try_inline_modifier<'a>(input: &'a str, expr: Expr) -> Option<PResult<'a,
     };
     let result = (|| {
         let (mut rest, mut modified_stmt) = parse_statement_modifier(input, stmt)?;
+        // A modifier keyword the modifier parser declines (`(1 for 1 { })`:
+        // a loop header, not a modifier) consumes nothing. Stop there, or the
+        // loop below would ask again forever (#22962).
+        if rest.len() == input.len() {
+            return Err(PError::fatal_at(
+                "Confused. Two terms in a row".to_string(),
+                input,
+            ));
+        }
         loop {
             let (r, _) = ws(rest)?;
             if !is_stmt_modifier_after_trailing_comma(r) {
@@ -334,6 +359,12 @@ pub fn try_inline_modifier<'a>(input: &'a str, expr: Expr) -> Option<PResult<'a,
                 break;
             }
             let (r2, next_stmt) = parse_statement_modifier(r, modified_stmt)?;
+            if r2.len() == r.len() {
+                return Err(PError::fatal_at(
+                    "Confused. Two terms in a row".to_string(),
+                    r,
+                ));
+            }
             rest = r2;
             modified_stmt = next_stmt;
         }

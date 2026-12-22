@@ -70,7 +70,50 @@ pub fn arrow_lambda(input: &str) -> PResult<'_, Expr> {
     Ok((rest, expr))
 }
 
+/// `arrow_lambda_inner`, or, where its pointy-parameter reader gives up, the
+/// general signature parser over the same text (`-> Int :a($b) { }`,
+/// `-> $a;; $b { }`, `-> |c is raw { }`, #22962).
 fn arrow_lambda_inner(input: &str) -> PResult<'_, Expr> {
+    arrow_lambda_written(input).or_else(|err| general_arrow_lambda(input).map_err(|_| err))
+}
+
+/// A pointy block whose parameters the general signature parser reads.
+// Cost: O(n), n = bytes of the signature and block.
+fn general_arrow_lambda(input: &str) -> PResult<'_, Expr> {
+    let Some((is_rw_block, starter_len)) = crate::parser::stmt::simple::pointy_starter(input)?
+    else {
+        return Err(PError::expected("arrow lambda"));
+    };
+    let (r, _) = ws(&input[starter_len..])?;
+    let (r, mut param_defs) = crate::parser::stmt::parse_param_list_pub(r)?;
+    if param_defs.is_empty() || param_defs.iter().any(|p| p.is_invocant) {
+        return Err(PError::expected("pointy block signature"));
+    }
+    crate::parser::stmt::sub::validate_signature_params(&param_defs)?;
+    let (r, _) = ws(r)?;
+    let (r, return_type) = skip_pointy_return_type(r)?;
+    let (r, body) = parse_block_body_with_sigilless(&param_defs, r)?;
+    if is_rw_block {
+        inject_rw_trait(&mut param_defs);
+    }
+    let params = param_defs.iter().map(|p| p.name.clone()).collect();
+    Ok((
+        r,
+        Expr::AnonSubParams {
+            params,
+            param_defs,
+            return_type,
+            body,
+            is_rw: false,
+            is_raw: false,
+            custom_traits: Default::default(),
+            is_whatever_code: false,
+            declarator: crate::ast::RoutineDeclarator::PointyBlock,
+        },
+    ))
+}
+
+fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
     let Some((is_rw_block, starter_len)) = crate::parser::stmt::simple::pointy_starter(input)?
     else {
         return Err(PError::expected("arrow lambda"));

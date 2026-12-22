@@ -215,6 +215,16 @@ pub(in crate::parser) fn parse_handle_specs<'a>(
             .ok_or_else(|| PError::expected("method names in handles quote"))?;
         specs.extend(specs_of);
         *rest_out = rest;
+    } else if r.starts_with(['[', '{', '‘', '‚', '“', '„', '｢']) || regex_quote(r) {
+        // Any other term: `handles ['b', 'c']`, `handles { b => 'c' }`,
+        // `handles ‘b’`, `handles rx/a/` (#22962). Static names when the term
+        // spells them, otherwise the value composition reads.
+        let (rest, term) = crate::parser::primary::primary(r)?;
+        match handle_specs_from_term(&term) {
+            Some(names) => specs.extend(names),
+            None => specs.push(HandleSpec::Expr(Box::new(term))),
+        }
+        *rest_out = rest;
     } else {
         // Bare identifier: could be a method name or type name
         let (r_name, method_name) = ident(r)?;
@@ -222,6 +232,14 @@ pub(in crate::parser) fn parse_handle_specs<'a>(
         *rest_out = r_name;
     }
     Ok(())
+}
+
+/// Whether `input` starts with an `rx` regex quote (`rx/a/`, `rx{a}`).
+// Cost: O(1).
+fn regex_quote(input: &str) -> bool {
+    input
+        .strip_prefix("rx")
+        .is_some_and(|after| after.starts_with(['/', '{', '[', '<', '!', '|']))
 }
 
 /// Whether `input` starts with a single-string quote construct (`q[...]`,
@@ -262,6 +280,13 @@ pub(in crate::parser) fn handles_clause_term(
     if after.trim_start().len() != rest.trim_start().len() {
         return None;
     }
+    // A clause kept as one dynamic term (`handles %(:b<c>)`, `handles
+    // «b c»`) is that term.
+    if let [HandleSpec::Expr(kept)] = specs
+        && format!("{kept:?}") == format!("{term:?}")
+    {
+        return Some(term);
+    }
     let rebuilt = match &term {
         crate::ast::Expr::RegexLiteral { .. } => {
             let after_open = input.strip_prefix('/')?;
@@ -269,7 +294,18 @@ pub(in crate::parser) fn handles_clause_term(
                 crate::parser::primary::regex::scan_to_delim(after_open, '/', '/', false)?;
             vec![HandleSpec::Regex(pattern.to_string())]
         }
-        _ => handle_specs_from_term(&term)?,
+        _ => match handle_specs_from_term(&term) {
+            Some(rebuilt) => rebuilt,
+            // A type name (`handles Any`, #22962) names the type's methods.
+            None => {
+                return match specs {
+                    [HandleSpec::Name(name)] if input.starts_with(name.as_str()) => {
+                        Some(crate::ast::Expr::BareWord(name.clone()))
+                    }
+                    _ => None,
+                };
+            }
+        },
     };
     let same = rebuilt.len() == specs.len()
         && rebuilt.iter().zip(specs).all(|(a, b)| match (a, b) {

@@ -85,7 +85,13 @@ fn proto_decl_named(
     is_our: bool,
 ) -> PResult<'_, Stmt> {
     let name_start = rest;
-    let (rest, name) = parse_sub_name(rest)?;
+    // A proto rule's name takes the colon pairs a rule's does
+    // (`proto token tok:sym("ab")`, #22962).
+    let (rest, name) = if is_regex_proto {
+        super::token_body::parse_token_like_name(rest)?
+    } else {
+        parse_sub_name(rest)?
+    };
     let name_span = crate::parser::primary::source_span(name_start, rest);
     if !is_regex_proto && !is_method {
         // A lone `proto sub infix:<op>` (no `multi` candidates in this

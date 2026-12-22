@@ -243,6 +243,7 @@ pub(crate) use vm_attr_type_constraint::AttrTypeConstraintCache;
 mod vm_accessor_lane;
 mod vm_accessor_read_plan;
 mod vm_accessor_write_lane;
+mod vm_array_attr_clear_lane;
 mod vm_bind_local_aggregate;
 mod vm_bind_local_scalar;
 mod vm_bind_local_value;

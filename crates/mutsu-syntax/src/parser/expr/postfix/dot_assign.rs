@@ -135,6 +135,15 @@ pub fn parse_dot_assign<'a>(input: &'a str, expr: Expr) -> PResult<'a, Expr> {
         });
         return Ok((r_final, result));
     }
+    // `@a .= [1]` / `%h .= {1}` / `%h .= <a>` / `$s .= (1)`: a postcircumfix
+    // as the call, `@a = @a[1]` (#22962).
+    if r.starts_with(['[', '{', '<', '(']) && !r.starts_with("<<") && !r.starts_with("<=") {
+        let (r_final, call) = crate::parser::expr::postfix_expr_continue(r, expr.clone())?;
+        return Ok((
+            r_final,
+            crate::parser::stmt::assign::written_dotty_assignment(expr, call),
+        ));
+    }
     // Parse regular method name
     let (r, method_name) = crate::parser::primary::var::parse_ident_with_hyphens(r)?;
     let r_before_ws = r;

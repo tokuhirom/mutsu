@@ -1190,6 +1190,9 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
         // required, as AttrX::Mooish does for `:lazy`); class registration
         // repeats this check once the traits have been applied.
         && unknown_traits.is_empty()
+        && !type_constraint
+            .as_deref()
+            .is_some_and(crate::parser::stmt::class::role_decl::is_role_type_capture)
     {
         // :D attribute without a default or `is required` → X::Syntax::Variable::MissingInitializer
         let twigil = if is_public { "." } else { "!" };
