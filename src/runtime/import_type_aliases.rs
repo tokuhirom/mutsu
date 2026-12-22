@@ -22,12 +22,64 @@ impl Interpreter {
         if admitted.is_empty() {
             return;
         }
+        self.note_file_imported_type_aliases(module, &admitted);
         let importer_package = self.import_target_package_for_load();
         let entry = crate::runtime::cow_table_mut(&mut self.types.package_type_aliases)
             .entry(importer_package)
             .or_default();
         for (short, qualified) in admitted {
             entry.entry(short).or_insert(qualified);
+        }
+    }
+
+    /// Remember `aliases`, which a file-level `use module` of the module being
+    /// loaded imports, for [`Self::file_types_see_imported_aliases`]. A `use`
+    /// in a block or a package body is that scope's, not the file's.
+    // Cost: O(a), a = aliases.
+    fn note_file_imported_type_aliases(&mut self, module: &str, aliases: &[(String, String)]) {
+        if self.module.import_target_package.is_some() || self.importing_layer().is_some() {
+            return;
+        }
+        let Some(loading) = self
+            .module
+            .module_load_stack
+            .last()
+            .filter(|m| *m != module)
+        else {
+            return;
+        };
+        self.module
+            .load_imported_type_aliases
+            .entry(loading.clone())
+            .or_default()
+            .extend(aliases.iter().cloned());
+    }
+
+    /// At the end of `module`'s load, give each type its file declared the
+    /// bare type names the file's own `use`s imported: the type's code runs
+    /// later, for any caller, and sees them lexically. The importer's
+    /// `package_type_aliases` entry does not answer for it: a file with no
+    /// `unit` declaration imports into `GLOBAL`, and a compound-named type
+    /// (`class A::B` at file scope) is not inside `A` (#23078).
+    // Cost: O(t * a), t = types the file declared, a = its imported aliases.
+    pub(super) fn file_types_see_imported_aliases(&mut self, module: &str) {
+        let Some(imported) = self.module.load_imported_type_aliases.remove(module) else {
+            return;
+        };
+        let declared: Vec<String> = {
+            let owned = self.module.world.module_owned_types.read();
+            match owned.get(module) {
+                Some(types) => types.declared.iter().map(|ty| ty.to_string()).collect(),
+                None => return,
+            }
+        };
+        let table = crate::runtime::cow_table_mut(&mut self.types.package_type_aliases);
+        for ty in declared {
+            let own = table.entry(ty).or_default();
+            for (short, qualified) in &imported {
+                own.entry(short.clone())
+                    .or_insert_with(|| qualified.clone());
+            }
         }
     }
 
