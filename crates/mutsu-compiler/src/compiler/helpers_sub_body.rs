@@ -877,6 +877,8 @@ impl Compiler {
             && !is_rw
             && !is_raw
             && !is_cached
+            // Each call reports itself, which the TRIR entry does not do.
+            && cf.deprecated_info.is_none()
             && (!cf.has_inner_subs || crate::trir_compile::admits_inner_closures(&cf))
             && !cf.code.uses_capture
             // A body that reads its caller's frame (`CALLER::`,
