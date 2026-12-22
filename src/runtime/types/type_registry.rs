@@ -521,8 +521,14 @@ impl Interpreter {
         owner: &str,
         name: &str,
     ) -> Option<&'a V> {
-        self.types.package_lookup_scopes(crate::symbol::Symbol::intern(owner))
-            .find_map(|pkg| table.get(pkg.as_str()).and_then(|entries| entries.get(name)))
+        // `owner` itself first, GLOBAL included, as `lookup_in_package_chain`
+        // probes it; the walk outward stops before GLOBAL.
+        table.get(owner).and_then(|entries| entries.get(name)).or_else(|| {
+            self.types
+                .package_lookup_scopes(crate::symbol::Symbol::intern(owner))
+                .skip(1)
+                .find_map(|pkg| table.get(pkg.as_str()).and_then(|entries| entries.get(name)))
+        })
     }
 
     /// A package-qualified type name written relative to a package enclosing
