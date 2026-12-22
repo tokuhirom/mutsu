@@ -48,7 +48,9 @@ impl Interpreter {
             if modifier_idx.is_some() || quoted || arg_sources_idx.is_some() {
                 return None;
             }
-            return self.try_collection_view_lane(name);
+            return self
+                .try_collection_view_lane(name)
+                .or_else(|| self.try_seq_consumer_lane(name));
         }
         if name.raw == "map" {
             return self.try_seq_map_lane(name, arity, modifier_idx, quoted, arg_sources_idx);
