@@ -371,10 +371,13 @@ pub(crate) struct ModuleState {
     pub(crate) operator_import_units:
         std::sync::Arc<rustc_hash::FxHashMap<Symbol, HashMap<Symbol, HashSet<Symbol>>>>,
     /// The `multi` names loaded modules declare in a package of their own
-    /// (`unit module M; multi sub f`). The main script's `multi`s of one of
-    /// these names are scoped to the script, as a call in the package would
-    /// rank them with its own (`runtime/unit_multi_scope.rs`, #23058).
-    pub(crate) package_multi_names: std::sync::Arc<rustc_hash::FxHashSet<Symbol>>,
+    /// (`unit module M; multi sub f`), with the units declaring them. The main
+    /// script's `multi`s of one of these names are scoped to the script, as a
+    /// call in the package would rank them with its own
+    /// (`runtime/unit_multi_scope.rs`, #23058), and so are the families of
+    /// two modules that share a name (#23082).
+    pub(crate) package_multi_names:
+        std::sync::Arc<rustc_hash::FxHashMap<Symbol, HashSet<Symbol>>>,
     /// Bumped whenever `operator_import_units` gains an entry, so a memo of an
     /// operator-visibility answer (`bare_multi_plan_cache`) can key on it.
     pub(crate) operator_import_gen: u64,

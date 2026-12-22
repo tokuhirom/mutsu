@@ -85,7 +85,7 @@ impl Interpreter {
             return;
         };
         if !self.module.operator_has_import_scope_sym(name_sym)
-            && !self.module.package_multi_names.contains(&name_sym)
+            && !self.module.package_multi_names.contains_key(&name_sym)
         {
             return;
         }
