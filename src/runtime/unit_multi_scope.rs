@@ -258,8 +258,15 @@ impl Interpreter {
     // Cost: O(r + p), r = registered functions, p = registered protos.
     fn scope_multi_families_of_unit(&mut self, decl_unit: Symbol, wanted: impl Fn(&str) -> bool) {
         let mut names: HashSet<Symbol> = HashSet::new();
+        let mut package_names: HashSet<Symbol> = HashSet::new();
         {
             let registry = self.types.routines();
+            package_names.extend(
+                registry
+                    .functions
+                    .pending_multi_families_of(decl_unit)
+                    .map(crate::qualified::last_segment),
+            );
             let routines = registry
                 .functions
                 .iter_materialized()
@@ -278,6 +285,9 @@ impl Interpreter {
                 let base_sym = function_key_base_sym(*key);
                 let base = base_sym.as_str();
                 let Some(tail) = ks.strip_prefix("GLOBAL::") else {
+                    if is_candidate_map && ks.contains('/') {
+                        package_names.insert(base_sym);
+                    }
                     continue;
                 };
                 let package_less = if is_candidate_map {
@@ -326,8 +336,28 @@ impl Interpreter {
                     .our_scoped_package_items
                     .contains(crate::qualified::qualified(crate::sym!("GLOBAL"), *name).as_str())
         });
-        if names.is_empty() {
+        // A family in a package of the module's is out of the script's reach as
+        // it is, but the package's own calls search `GLOBAL` too and would
+        // rank the script's candidates with it (#23058).
+        let mut contested_only: Vec<Symbol> = Vec::new();
+        if decl_unit != main {
+            package_names.retain(|name| {
+                wanted(name.as_str())
+                    && !matches!(name.as_str(), "MAIN" | "EXPORT")
+                    && !self.module.world.prelude_sub_names.read().contains(name)
+            });
+            contested_only.extend(
+                package_names.iter().filter(|name| contested_main.contains(name) && !names.contains(name)),
+            );
+            if !package_names.iter().all(|name| self.module.package_multi_names.contains(name)) {
+                crate::runtime::cow_table_mut(&mut self.module.package_multi_names).extend(package_names);
+            }
+        }
+        if names.is_empty() && contested_only.is_empty() {
             return;
+        }
+        for name in contested_only {
+            self.scope_main_family(name);
         }
         let table = crate::runtime::cow_table_mut(&mut self.module.operator_import_units);
         for name in names {

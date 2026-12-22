@@ -2750,6 +2750,10 @@ impl Interpreter {
                 routine_host: Default::default(),
             }),
         );
+        if crate::qualified::is_global_package(self.current_package_sym()) {
+            let source_file = self.current_source_file();
+            self.scope_main_family_if_contested(name, source_file.as_deref());
+        }
         Ok(())
     }
 
