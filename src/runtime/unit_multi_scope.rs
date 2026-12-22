@@ -399,7 +399,9 @@ impl Interpreter {
     /// a call in any package searches after its own, so a module's call ranked
     /// its candidates with the same-named ones the program imported from
     /// another module (#23082). A name only one module declares needs no
-    /// record, and keeps the unit-blind dispatch caches.
+    /// record, and keeps the unit-blind dispatch caches. An operator or a trait
+    /// is scoped by being imported instead (`operator_scope.rs`), and an
+    /// import inside a module of one that is not leaves no record to see it by.
     // Cost: O(n * u), n = `names`, u = the units declaring one of them.
     fn families_sharing_names<'a>(
         &self,
@@ -411,7 +413,7 @@ impl Interpreter {
         if decl_unit == main {
             return shared;
         }
-        for name in names {
+        for name in names.filter(|name| !name.as_str().contains(":<")) {
             let Some(units) = self.module.package_multi_names.get(name) else {
                 continue;
             };

@@ -145,7 +145,8 @@ pub fn interpreter_version() -> String {
     // 124: the light named-call plan's `NamedParamBind` gained `deferred`.
     // 125: `ParseEffects` lost `warnings` (a cache hit is silent, #22945).
     // 126: `CompiledFunction` gained `multi_trir` (#22600).
-    const CACHE_FORMAT_VERSION: u32 = 126;
+    // 127: `OpCode::StashVarDeclInit` gained `hash` (#23081).
+    const CACHE_FORMAT_VERSION: u32 = 127;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

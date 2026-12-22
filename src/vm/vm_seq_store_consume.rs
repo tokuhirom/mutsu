@@ -49,7 +49,10 @@ impl Interpreter {
     /// with `sigil` can both read (`our @a = s` fills the local slot and the
     /// package's variable): a private body that keeps its elements.
     // Cost: as `own_seq_for_store`.
-    pub(crate) fn keep_stack_top_seq_for_stores(&mut self, sigil: char) -> Result<(), RuntimeError> {
+    pub(crate) fn keep_stack_top_seq_for_stores(
+        &mut self,
+        sigil: char,
+    ) -> Result<(), RuntimeError> {
         self.own_stack_top_seq_for_store(sigil)?;
         let Some(ValueView::Seq(body)) = self.stack.last().map(Value::view) else {
             return Ok(());

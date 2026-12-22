@@ -3598,9 +3598,12 @@ impl Interpreter {
                 self.shaped_decl_context().set(true);
                 *ip += 1;
             }
-            // Cost: O(1).
-            OpCode::StashVarDeclInit { keep_raw } => {
+            // Cost: O(1); a Seq held elsewhere too costs its pull.
+            OpCode::StashVarDeclInit { keep_raw, hash } => {
                 self.trait_init_context().set(true);
+                if *keep_raw {
+                    self.keep_stack_top_seq_for_stores(if *hash { '%' } else { '@' })?;
+                }
                 // The copy goes below the value the next store pops, for the
                 // `ApplyVarTrait { raw_init: true }` the compiler emitted.
                 if *keep_raw && let Some(top) = self.stack.last().cloned() {

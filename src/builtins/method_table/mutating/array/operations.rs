@@ -72,7 +72,9 @@ pub(super) fn grow(
         .iter()
         .map(|arg| match arg.view() {
             // An itemized Seq (`.append($s)`) is one element, whole and unread.
-            ValueView::Seq(body) if matches!(body.view(), crate::value::SeqView::ItemSeq) => Ok(arg.clone()),
+            ValueView::Seq(body) if matches!(body.view(), crate::value::SeqView::ItemSeq) => {
+                Ok(arg.clone())
+            }
             ValueView::Seq(body) if body.needs_touch() => {
                 interp.reify_seq_body(&body).map(Value::seq)
             }

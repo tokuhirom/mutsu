@@ -583,7 +583,9 @@ impl Interpreter {
         name_idx: u32,
     ) -> Result<(), RuntimeError> {
         if self.stack.last().is_some_and(Value::is_seq_value) {
-            let sigil = crate::vm::vm_value_helpers::const_str(code, name_idx).chars().next();
+            let sigil = crate::vm::vm_value_helpers::const_str(code, name_idx)
+                .chars()
+                .next();
             return self.keep_stack_top_seq_for_stores(sigil.unwrap_or('@'));
         }
         let Some(top) = self.stack.last().cloned() else {

@@ -1631,7 +1631,9 @@ pub enum OpCode {
     /// value the store pops (`[v] → [v, v]`): the one `ApplyVarTrait` with
     /// `raw_init` set takes it from there. The compiler sets `keep_raw` only
     /// when it emits that consumer, so the copy never outlives its declaration.
-    StashVarDeclInit { keep_raw: bool },
+    /// A `Seq` both of them read keeps its elements; `hash` (a `%` variable)
+    /// says whether the store iterates an itemized one.
+    StashVarDeclInit { keep_raw: bool, hash: bool },
     /// Register a variable's declared type constraint. Stack: `[] → []`.
     ///
     /// Emitted before the store of a typed declaration that is not scoped to

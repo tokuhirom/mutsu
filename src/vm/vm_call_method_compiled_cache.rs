@@ -342,7 +342,9 @@ impl Interpreter {
             // So does a typed Hash: `(Hash[Int] $h)` and `(Hash $h)` (#23085).
             // The `Hash` key that follows tells it from an Array.
             if let Some(data) = a.as_hash() {
-                for of in [data.value_type.as_deref(), data.key_type.as_deref()].into_iter().flatten()
+                for of in [data.value_type.as_deref(), data.key_type.as_deref()]
+                    .into_iter()
+                    .flatten()
                 {
                     keys.push(key_syms::typed_array());
                     keys.push(crate::symbol::Symbol::intern(of));
