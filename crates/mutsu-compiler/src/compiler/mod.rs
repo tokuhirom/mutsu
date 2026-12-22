@@ -5578,11 +5578,8 @@ impl Compiler {
     /// other items.
     // Cost: O(n), n = the literal's items.
     pub(super) fn list_literal_has_bare_items(iterable: &Expr) -> bool {
-        match iterable {
-            Expr::Grouped(inner) => Self::list_literal_has_bare_items(inner),
-            Expr::ArrayLiteral(items) => items.iter().any(Self::list_literal_item_is_bare),
-            _ => false,
-        }
+        matches!(iterable.peel_parens(), Expr::ArrayLiteral(items)
+            if items.iter().any(Self::list_literal_item_is_bare))
     }
 
     /// Whether one ITEM of a list literal is provably not a `Scalar` container
