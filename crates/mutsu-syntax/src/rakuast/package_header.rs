@@ -129,8 +129,16 @@ pub(super) fn strip(
 ) -> Result<(RakuAstNode, Header), ParseFailure> {
     let mut header = Header::default();
     let mut stripped = node.clone();
-    // The adverbs of the name.
-    if let Some(field) = stripped.fields.iter_mut().find(|f| f.name == Some("name"))
+    // The adverbs of the name. A regex declaration has none: every colonpair of
+    // `token alt:x { }` is part of the name `alt:x`, as `name_shape` reads it.
+    let is_regex = matches!(
+        node.class,
+        RakuAstClass::RegexDeclaration
+            | RakuAstClass::TokenDeclaration
+            | RakuAstClass::RuleDeclaration
+    );
+    if !is_regex
+        && let Some(field) = stripped.fields.iter_mut().find(|f| f.name == Some("name"))
         && let RakuAstFieldValue::Node(name) = &field.value
         && let ItemView::RakuAst(name) = name.view()
         && name.class == RakuAstClass::Name

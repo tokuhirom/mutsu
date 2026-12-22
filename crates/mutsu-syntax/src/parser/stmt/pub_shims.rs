@@ -223,3 +223,15 @@ pub fn labeled_loop_stmt_pub(input: &str) -> PResult<'_, Stmt> {
 pub fn parse_pointy_param_pub(input: &str) -> PResult<'_, crate::ast::ParamDef> {
     control::parse_pointy_param(input)
 }
+
+/// The `use` / `no` / `need` statement at `input`.
+// Cost: O(n), n = length of the statement; O(1) when no such keyword is there.
+pub(in crate::parser) fn pragma_stmt_pub(input: &str) -> Option<(&str, Stmt)> {
+    if !input.starts_with(['u', 'n']) {
+        return None;
+    }
+    decl::use_stmt(input)
+        .or_else(|_| decl::no_stmt(input))
+        .or_else(|_| decl::need_stmt(input))
+        .ok()
+}

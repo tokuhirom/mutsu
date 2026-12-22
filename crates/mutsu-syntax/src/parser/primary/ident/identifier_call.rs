@@ -690,6 +690,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     {
         name = extended_name;
         extended_rest
+    } else if let Some((extended_rest, extended_name)) =
+        crate::parser::stmt::declared_paren_name(&name, input, rest)
+    {
+        // `a:x()` calls `sub a:x() { }`, whose name is `a:x<>` (#23068).
+        name = extended_name;
+        extended_rest
     } else {
         rest
     };

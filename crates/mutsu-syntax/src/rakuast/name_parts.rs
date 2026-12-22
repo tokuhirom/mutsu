@@ -395,18 +395,21 @@ pub(super) fn written_operator_name(
     Some(node)
 }
 
-/// Put the written operator name of a routine declaration (see
-/// [`written_operator_name`]) on its `name` field, when the parse kept one.
+/// Put the written operator or extended name of a routine declaration named
+/// `canonical` (see [`written_operator_name`]) on its `name` field, when the parse kept one.
 // Cost: O(n), n = length of the written name.
 pub(super) fn apply_written_name(
     names: &crate::scope::NameScope,
     node: &mut RakuAstNode,
+    canonical: &str,
     spans: Option<&crate::ast::parsed::RoutineSpans>,
 ) {
     if let Some(written) = spans.and_then(|s| s.name_written.as_deref())
-        && let Some(name) = written_operator_name(names, written)
         && let Some(field) = node.fields.iter_mut().find(|f| f.name == Some("name"))
+        && let Some(mut name) = written_operator_name(names, written)
+            .or_else(|| super::extended_name::view_written(names, written))
     {
+        super::extended_name::keep_canonical(&mut name, canonical);
         *field = super::view::node_field(Some("name"), name);
     }
 }
@@ -417,10 +420,11 @@ pub(super) fn apply_written_name(
 pub(super) fn apply_method_name(
     names: &crate::scope::NameScope,
     node: &mut RakuAstNode,
+    canonical: &str,
     spans: Option<&crate::ast::parsed::RoutineSpans>,
     param_defs: &[crate::ast::ParamDef],
 ) {
-    apply_written_name(names, node, spans);
+    apply_written_name(names, node, canonical, spans);
     super::routine_origins::apply(node, spans, param_defs);
 }
 
@@ -463,100 +467,6 @@ fn operator_colonpairs(symbol: &str) -> RakuAstField {
         value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(super::view::word_quote(
             symbol,
         )))]),
-    }
-}
-
-/// `alt:sym<foo>` / `alt:sym«a b»` (a grammar alternative's or a method's
-/// `:sym` adverb, written as the flat name mutsu keeps) as the `Name` rakudo
-/// builds: the stem with one `ColonPair::Value(key => "sym", value => word
-/// quote)`. `None` for any other spelling, which stays one identifier string.
-// Cost: O(n), n = length of the name.
-pub(super) fn sym_name(name: &str) -> Option<RakuAstNode> {
-    let (stem, rest) = name.split_once(":sym")?;
-    if stem.is_empty() || !crate::parser::is_raku_identifier(stem) {
-        return None;
-    }
-    let angle = rest.strip_prefix('<').and_then(|r| r.strip_suffix('>'));
-    let french = rest
-        .strip_prefix('\u{00AB}')
-        .and_then(|r| r.strip_suffix('\u{00BB}'));
-    let (quotewords, text) = match (angle, french) {
-        (Some(inner), _) => (false, inner),
-        (None, Some(inner)) => (true, inner),
-        (None, None) => return None,
-    };
-    // `:sym«<foo>»`: angle brackets are plain text inside French quotes.
-    let delimiter = |c: char| match quotewords {
-        true => matches!(c, '\u{00AB}' | '\u{00BB}'),
-        false => matches!(c, '<' | '>' | '\u{00AB}' | '\u{00BB}'),
-    };
-    if text.is_empty() || text.chars().any(|c| delimiter(c) || c == '\\') {
-        return None;
-    }
-    let pair = RakuAstNode {
-        origin: Default::default(),
-        class: RakuAstClass::ColonPairValue,
-        fields: vec![
-            super::view::leaf_field(Some("key"), Item::str("sym".to_string())),
-            super::view::node_field(
-                Some("value"),
-                super::view::word_quote_with(quotewords, true, text),
-            ),
-        ],
-    };
-    Some(RakuAstNode {
-        origin: Default::default(),
-        class: RakuAstClass::Name,
-        fields: vec![
-            super::view::leaf_field(None, Item::str(stem.to_string())),
-            RakuAstField {
-                name: Some("colonpairs"),
-                value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(pair))]),
-            },
-        ],
-    })
-}
-
-/// The flat `stem:sym<text>` / `stem:sym«text»` spelling of a name whose one
-/// colonpair is a `:sym` value (the inverse of [`sym_name`]).
-// Cost: O(1).
-fn sym_suffix(node: &RakuAstNode) -> Option<String> {
-    let field = node.fields.iter().find(|f| f.name == Some("colonpairs"))?;
-    let RakuAstFieldValue::List(pairs) = &field.value else {
-        return None;
-    };
-    let [pair] = pairs.as_slice() else {
-        return None;
-    };
-    let ItemView::RakuAst(pair) = pair.view() else {
-        return None;
-    };
-    if pair.class != RakuAstClass::ColonPairValue {
-        return None;
-    }
-    let key = pair.fields.iter().find(|f| f.name == Some("key"))?;
-    let RakuAstFieldValue::Node(key) = &key.value else {
-        return None;
-    };
-    if key.as_str() != Some("sym") {
-        return None;
-    }
-    let value = pair.fields.iter().find(|f| f.name == Some("value"))?;
-    let RakuAstFieldValue::Node(value) = &value.value else {
-        return None;
-    };
-    let ItemView::RakuAst(value) = value.view() else {
-        return None;
-    };
-    let text = quoted_text(value)?;
-    let processors = value.fields.iter().find(|f| f.name == Some("processors"))?;
-    let RakuAstFieldValue::List(processors) = &processors.value else {
-        return None;
-    };
-    match processors.first()?.as_str()? {
-        "words" => Some(format!(":sym<{text}>")),
-        "quotewords" => Some(format!(":sym\u{00AB}{text}\u{00BB}")),
-        _ => None,
     }
 }
 
@@ -640,15 +550,20 @@ pub(super) fn package_and_expression(node: &RakuAstNode) -> Option<(String, &Rak
 
 /// Classify a `RakuAST::Name` node, or `None` for a shape mutsu cannot lower.
 pub fn name_shape(node: &RakuAstNode) -> Option<NameShape<'_>> {
+    if let Some(name) = super::extended_name::canonical(node) {
+        return Some(NameShape::Identifier(name.to_string()));
+    }
     let shape = base_name_shape(node)?;
     match (shape, operator_symbol(node)) {
         (NameShape::Identifier(name), Some(symbol)) => {
             Some(NameShape::Identifier(format!("{name}:<{symbol}>")))
         }
-        (NameShape::Identifier(name), None) => match sym_suffix(node) {
-            Some(suffix) => Some(NameShape::Identifier(format!("{name}{suffix}"))),
-            None => Some(NameShape::Identifier(name)),
-        },
+        (NameShape::Identifier(name), None) => Some(NameShape::Identifier(
+            match super::extended_name::suffix(node) {
+                Some(suffix) => format!("{name}{suffix}"),
+                None => name,
+            },
+        )),
         (shape, _) => Some(shape),
     }
 }

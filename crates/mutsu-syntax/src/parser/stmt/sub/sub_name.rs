@@ -410,7 +410,7 @@ pub fn parse_sub_name_inner(input: &str, allow_dispatch: bool, decl: bool) -> PR
                         continue;
                     }
                 } else if decl
-                    && r2.starts_with('(')
+                    && r2.starts_with(['(', '['])
                     && let Some((r3, text)) =
                         super::colonpair_value::parse_colonpair_paren_value(r2)
                 {
@@ -426,7 +426,7 @@ pub fn parse_sub_name_inner(input: &str, allow_dispatch: bool, decl: bool) -> PR
                     name.push('>');
                     rest = r3;
                     continue;
-                } else if (!base_is_operator_category || decl) && !r2.starts_with('(') {
+                } else if (!base_is_operator_category || decl) && !r2.starts_with(['(', '[']) {
                     // Bare-identifier adverb: `method string:basic ($/)`,
                     // `token gap:spacer {...}`. A legal multi-dispatch variant
                     // name in its own right — the adverb carries no value, so
