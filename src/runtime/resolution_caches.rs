@@ -613,6 +613,12 @@ pub(crate) struct ResolutionCaches {
     >,
     /// Memoized `(class, method) ->` may it use `where_plan_cache`.
     pub(crate) where_plan_cacheable: rustc_hash::FxHashMap<(Symbol, Symbol), bool>,
+    /// Memoized `(class, method) ->` the integer comparisons that, with the
+    /// argument type keys, decide its winner (`method_int_checks`).
+    pub(crate) method_int_checks: rustc_hash::FxHashMap<
+        (Symbol, Symbol),
+        Option<crate::runtime::method_int_checks::IntChecks>,
+    >,
     /// The private-method twin of `multi_resolve_cache`: `$obj!name(args)`
     /// resolved against `(receiver class, "!name", arg-type-keys)`. Filled only
     /// when no candidate of that name is value-dependent
