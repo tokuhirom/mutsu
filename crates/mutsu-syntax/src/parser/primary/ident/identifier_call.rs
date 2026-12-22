@@ -227,7 +227,8 @@ fn parse_require_dist_selectors(input: &str) -> (&str, String) {
             .take_while(|b| b.is_ascii_alphanumeric())
             .count();
         let (name, after_name) = after_colon.split_at(name_len);
-        if !matches!(name, "ver" | "v" | "auth" | "api") {
+        // `:from<Perl5>` names a foreign loader (#22962).
+        if !matches!(name, "ver" | "v" | "auth" | "api" | "from") {
             return (rest, selectors);
         }
         let canonical = if name == "v" { "ver" } else { name };
@@ -2348,6 +2349,15 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         }
         // Block without trailing comma — return as separate expressions
         // Fall through to BareWord
+    }
+
+    // `my $a = DOC BEGIN { 1 }`: a DOC phaser in expression position is the
+    // phaser statement, whose value is `Nil` without `--doc` (#22962).
+    if name == "DOC"
+        && let Ok((r2, stmt)) = crate::parser::stmt::simple::phaser_stmt(input)
+        && matches!(stmt, Stmt::DocPhaser(_))
+    {
+        return Ok((r2, Expr::DoStmt(Box::new(stmt))));
     }
 
     // BEGIN/CHECK/INIT as statement prefix without braces in expression context:

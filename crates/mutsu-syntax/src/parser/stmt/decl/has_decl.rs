@@ -49,7 +49,7 @@ fn has_decl_list(
         };
         rest = r;
         // Parse name
-        let (r, name) = take_while1(rest, |c: char| c.is_alphanumeric() || c == '_' || c == '-')?;
+        let (r, name) = crate::parser::primary::var::parse_ident_with_hyphens(rest)?;
         let name = name.to_string();
         rest = r;
         // Optional per-attribute default (`$.tf-x = 0.0`). Rakudo parses but
@@ -485,7 +485,9 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
         (rest, false, true)
     };
 
-    let (rest, name) = take_while1(rest, |c: char| c.is_alphanumeric() || c == '_' || c == '-')?;
+    // `has $.a'b`: an apostrophe joins the name's parts, as in any
+    // identifier (#22962).
+    let (rest, name) = crate::parser::primary::var::parse_ident_with_hyphens(rest)?;
     // An extended name (`has $.b:<x>`, App::Platform::Output's `$.box:<│>`),
     // canonicalized as a lexical's is (#20465). `has $.x: ARGLIST` keeps its
     // space after the colon, which no colonpair starts with.

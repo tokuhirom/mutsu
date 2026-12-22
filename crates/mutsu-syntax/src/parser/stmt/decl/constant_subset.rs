@@ -70,6 +70,16 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
             register_term_symbol_from_decl_name(&inner);
         }
         (r, inner)
+    } else if ["infix", "prefix", "postfix", "circumfix", "postcircumfix"]
+        .iter()
+        .any(|category| {
+            rest.strip_prefix(category)
+                .is_some_and(|r| r.starts_with(":<") || r.starts_with(":\u{ab}"))
+        })
+    {
+        // `constant infix:<plus> = &infix:<+>`: a constant with an operator
+        // name. Like rakudo, it declares the name and no operator (#22962).
+        parse_sigilless_decl_name(rest)?
     } else {
         // `constant * = 3;` — the declarator is committed by now, so a name
         // that is not an identifier is a definite diagnosis, not a reason to

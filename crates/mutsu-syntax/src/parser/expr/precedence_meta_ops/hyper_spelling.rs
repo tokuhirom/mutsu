@@ -112,10 +112,18 @@ fn parse_hyper_op_spelling(input: &str) -> Option<(String, bool, bool, usize)> {
     }
     candidates.sort_by_key(|&(pos, ..)| pos);
 
+    // A marker that runs on into one more of its own character (`<<<`) closes
+    // one character later: the first `<` belongs to the operator, as in
+    // `@a >>+<<< @b`, the hyper of `+<` (#22962).
+    let overlapped = |end: usize, marker_len: usize| {
+        candidates
+            .iter()
+            .any(|&(other, _, other_len)| other == end + 1 && other_len == marker_len)
+    };
     let candidate = candidates
         .iter()
         .copied()
-        .find(|(end, ..)| &after_left[..*end] != "=")
+        .find(|&(end, _, marker_len)| &after_left[..end] != "=" && !overlapped(end, marker_len))
         .or_else(|| candidates.first().copied());
     if let Some((end, dwim_right, right_marker_len)) = candidate {
         let op = &after_left[..end];

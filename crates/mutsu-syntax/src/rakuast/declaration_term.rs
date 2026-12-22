@@ -19,7 +19,9 @@ pub(super) fn is_declaration_term(stmt: &Stmt) -> bool {
         | Stmt::EnumDecl { .. }
         // `my $r = my token a { a }` (#22962).
         | Stmt::TokenDecl { .. }
-        | Stmt::RuleDecl { .. } => true,
+        | Stmt::RuleDecl { .. }
+        // `my $a = DOC BEGIN { 1 }`: `Nil` without `--doc`.
+        | Stmt::DocPhaser(_) => true,
         Stmt::Ast(node) => matches!(
             node.as_ref(),
             ParsedStmt::BindDecl(_)
