@@ -8,4 +8,4 @@ still pick the winner on every call. This covers a passed, renamed
 named parameters or a trailing `|` (#22600).
 
 The plan no longer ranks a candidate that the argument types have already ruled
-out, which cost about 5,000 instructions per call.
+out, which cost about 3,400 instructions per call.
