@@ -980,7 +980,7 @@ impl Interpreter {
                 self.builtin_run(&args)
             }
             "shell" => self.builtin_shell(&args),
-            "QX" | "qx" => self.builtin_qx(&args),
+            "QX" | "__mutsu_qx" => self.builtin_qx(&args),
             "kill" => self.builtin_kill(&args),
             "syscall" => self.builtin_syscall(&args),
             "sleep" => self.builtin_sleep(&args),

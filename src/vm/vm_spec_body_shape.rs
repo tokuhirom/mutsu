@@ -78,6 +78,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::JumpIfTrue(_) => (1, 1),
         SOp::Jump(_) | SOp::NoOpImport { .. } => (0, 0),
         SOp::NamedPair | SOp::PairOf { .. } => (2, 1),
+        SOp::MakeHash(n) => (2 * usize::from(n), 1),
         SOp::FromEnd { .. } => (1, 1),
         SOp::HashDecl(_) => (1, 0),
     }

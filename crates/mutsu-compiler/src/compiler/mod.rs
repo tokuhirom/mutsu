@@ -2218,6 +2218,10 @@ pub struct Compiler {
     /// already bound in env before re-compiling this body — see
     /// `seed_prebound_placeholders`.
     pub(super) prebound_placeholder_params: std::collections::HashSet<String>,
+    /// The parameters of the inline map/grep callback this chunk is the body
+    /// of, `_` for an implicit topic: they hold values, so an "uninitialized
+    /// value" warning does not name them (`numeric_operand_names.rs`).
+    pub(super) inline_callback_params: std::collections::HashSet<String>,
     /// While compiling a `with`/`without` condition, replace the ordinary
     /// index read with `TagElementSource` so the topicalizing `given` can write
     /// back the element without evaluating an effectful index twice.
@@ -2626,6 +2630,7 @@ impl Compiler {
             lexical_sub_free_vars: Default::default(),
             lexical_sub_written_vars: Default::default(),
             prebound_placeholder_params: std::collections::HashSet::new(),
+            inline_callback_params: std::collections::HashSet::new(),
             with_element_source_capture: None,
             last_source_line: None,
             last_stmt_from: None,
@@ -3453,6 +3458,16 @@ impl Compiler {
         // resolve to it through `local_map`.
         let slot = self.alloc_fresh_local(crate::symbol::wk::loop_topic().as_str());
         self.local_map.insert("_".to_string(), slot);
+    }
+
+    /// Tell the chunk it is the body of an inline map/grep callback with these
+    /// parameters (none: the implicit topic).
+    // Cost: O(p), p = parameters.
+    pub fn seed_inline_callback_params(&mut self, params: &[String]) {
+        self.inline_callback_params = params.iter().cloned().collect();
+        if params.is_empty() {
+            self.inline_callback_params.insert("_".to_string());
+        }
     }
 
     /// Give the chunk a hidden local slot for each of an inline map/grep

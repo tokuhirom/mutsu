@@ -119,6 +119,12 @@ impl Interpreter {
             let inner = self.control.catch_handlers.split_off(idx);
             let throw_package = self.current_package_sym();
             let routine_len = self.routine_stack.len();
+            // Whether the throw is in the installing routine itself. A TRIR
+            // callee runs on its caller's slots and leaves `current_code`
+            // alone, so it passes for the installing frame above; only its
+            // routine-stack entry tells it apart. A `return` or `fail` the
+            // handler raises has to pass that callee's boundary too (#23050).
+            let same_routine = same_frame && routine_len <= routine_depth;
             let method_tail = if same_frame {
                 None
             } else {
@@ -203,14 +209,14 @@ impl Interpreter {
                     // the Failure as its own value and resume the dying code.
                     if signal.is_fail()
                         && signal.fail_target_callable_id().is_none()
-                        && !same_frame
+                        && !same_routine
                         && return_target.is_some()
                     {
                         signal.set_fail_target_callable_id(return_target);
                     }
                     if signal.is_return()
                         && signal.return_target_callable_id().is_none()
-                        && !same_frame
+                        && !same_routine
                     {
                         signal.set_return_target_callable_id(return_target);
                     }
@@ -219,13 +225,13 @@ impl Interpreter {
                     // out (the dying method) turned it into its own Failure.
                     if signal.is_fail()
                         && signal.fail_target_callable_id().is_none()
-                        && !same_frame
+                        && !same_routine
                     {
                         signal.set_fail_target_callable_id(return_target);
                     }
                     if signal.is_return() {
                         signal.set_raised_by_catch(Some(token));
-                        if !same_frame && signal.catch_return_depth().is_none() {
+                        if !same_routine && signal.catch_return_depth().is_none() {
                             signal.set_catch_return_depth(Some(routine_depth));
                         }
                     }

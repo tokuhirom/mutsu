@@ -82,6 +82,11 @@ pub(super) fn view_node(
             class: RakuAstClass::RegexBackReferencePositional,
             fields: vec![leaf_field(None, Item::int(i64::from(*index)))],
         },
+        RegexExtension::Dba(name) => RakuAstNode {
+            origin: Default::default(),
+            class: RakuAstClass::RegexInternalModifierDba,
+            fields: vec![leaf_field(Some("name"), Item::str(name.clone()))],
+        },
         RegexExtension::Recurse => RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RegexAssertionRecurse,
@@ -289,6 +294,9 @@ pub(super) fn lower(
             })
         }
         RakuAstClass::RegexAssertionRecurse => Ok(RegexExtension::Recurse),
+        RakuAstClass::RegexInternalModifierDba => {
+            super::lower::leaf_str(node, "name").map(RegexExtension::Dba)
+        }
         RakuAstClass::RegexConjunction => {
             lower_branches(names, node).map(RegexExtension::Conjunction)
         }

@@ -122,39 +122,46 @@ impl Interpreter {
     /// The receiver's scalar attribute behind local slot `idx` of `body`, as
     /// the slot frame reads it (`slot_frame_attr_read`): through the body's
     /// attribute-site cache, looking through the attribute's container.
-    /// A cold site is filled from the receiver's layout first (the lean
-    /// frame, which seeds attributes by key, leaves the method's own code
-    /// cold). `None` when the receiver holds another layout.
+    /// A site that is cold (the lean frame, which seeds attributes by key,
+    /// leaves the method's own code cold) or holds another layout (an
+    /// inherited method run on several subclasses) is filled from the
+    /// receiver's layout first. `None` when the layout's slot cannot be
+    /// cached.
     // Cost: O(1).
     pub(super) fn spec_attr_read(&self, run: &SpecRun<'_>, idx: usize) -> Option<Value> {
         let body = run.body;
         let ValueView::Instance { attributes, .. } = run.receiver.view() else {
             return None;
         };
-        let (layout_id, slot) = match body.attr_sites.cached(body.attr_site_words(), idx) {
-            Some(site) => site,
-            None => {
-                let (bare, is_private, _) = body.local_attr_key(idx)?;
-                let plan = run.plan.def.frame_plan(run.plan.owner, run.cc);
-                let keys = match plan.locals.get(idx)? {
-                    LocalInit::AttrPrivate { qualified, bare } => [*qualified, *bare],
-                    LocalInit::AttrPublic { bare } => [*bare, *bare],
-                    _ => return None,
-                };
-                {
-                    let map = attributes.as_map();
-                    let key = keys.into_iter().find(|k| map.get(*k).is_some())?;
-                    super::vm_attr_site::fill_attr_site(body, idx, &map, key, bare, is_private);
+        let read = || {
+            let (layout_id, slot) = body.attr_sites.cached(body.attr_site_words(), idx)?;
+            attributes.peek(|map| {
+                if map.layout()?.id() != layout_id || map.has_undeclared() {
+                    return None;
                 }
-                body.attr_sites.cached(body.attr_site_words(), idx)?
-            }
+                Some(map.slot_vivify(slot)?.deref_container())
+            })
         };
-        attributes.peek(|map| {
-            if map.layout()?.id() != layout_id || map.has_undeclared() {
-                return None;
+        if let Some(v) = read() {
+            return Some(v);
+        }
+        let (bare, is_private, _) = body.local_attr_key(idx)?;
+        let plan = run.plan.def.frame_plan(run.plan.owner, run.cc);
+        let keys = match plan.locals.get(idx)? {
+            LocalInit::AttrPrivate { qualified, bare } => [*qualified, *bare],
+            // An aggregate stored under another key (its sigil's, or its
+            // owner's) shares its bare name, which `fill_attr_site` refuses.
+            LocalInit::AttrPublic { bare } | LocalInit::AttrAggregate { bare, .. } => {
+                [*bare, *bare]
             }
-            Some(map.slot_vivify(slot)?.deref_container())
-        })
+            _ => return None,
+        };
+        {
+            let map = attributes.as_map();
+            let key = keys.into_iter().find(|k| map.get(*k).is_some())?;
+            super::vm_attr_site::fill_attr_site(body, idx, &map, key, bare, is_private);
+        }
+        read()
     }
 
     /// The arguments of the call at body op `at` with its out-of-band named

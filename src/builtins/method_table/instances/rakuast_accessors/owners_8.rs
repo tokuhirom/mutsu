@@ -3,6 +3,36 @@ use super::*;
 
 pub(super) const CHAINS: &[OwnerChain] = &[
     (
+        "RakuAST::Regex::Literal",
+        &[
+            "RakuAST::Regex::Literal",
+            "RakuAST::Regex::Atom",
+            "RakuAST::Regex::Term",
+            "RakuAST::Regex",
+            "RakuAST::Node",
+        ],
+    ),
+    (
+        "RakuAST::Regex::MatchFrom",
+        &[
+            "RakuAST::Regex::MatchFrom",
+            "RakuAST::Regex::Atom",
+            "RakuAST::Regex::Term",
+            "RakuAST::Regex",
+            "RakuAST::Node",
+        ],
+    ),
+    (
+        "RakuAST::Regex::MatchTo",
+        &[
+            "RakuAST::Regex::MatchTo",
+            "RakuAST::Regex::Atom",
+            "RakuAST::Regex::Term",
+            "RakuAST::Regex",
+            "RakuAST::Node",
+        ],
+    ),
+    (
         "RakuAST::Regex::NamedCapture",
         &[
             "RakuAST::Regex::NamedCapture",
@@ -155,39 +185,6 @@ pub(super) const CHAINS: &[OwnerChain] = &[
         "RakuAST::Role::MetaObject",
         &[
             "RakuAST::Role::MetaObject",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::Role::ResolveInstantiations",
-        &[
-            "RakuAST::Role::ResolveInstantiations",
-            "RakuAST::Statement",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::RoleBody",
-        &[
-            "RakuAST::RoleBody",
-            "RakuAST::Sub",
-            "RakuAST::Routine",
-            "RakuAST::Term",
-            "RakuAST::Termish",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::RuleDeclaration",
-        &[
-            "RakuAST::RuleDeclaration",
-            "RakuAST::RegexDeclaration",
-            "RakuAST::Methodish",
-            "RakuAST::Routine",
-            "RakuAST::Term",
-            "RakuAST::Termish",
             "RakuAST::Expression",
             "RakuAST::Node",
         ],

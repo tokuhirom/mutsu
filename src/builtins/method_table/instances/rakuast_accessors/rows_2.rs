@@ -2,6 +2,9 @@
 use super::*;
 
 pub(super) const ROWS: &[MethodRow] = &[
+    row!("RakuAST::Trait::Returns", "IMPL-TRAIT-NAME"),
+    row!("RakuAST::Trait::Trusts", "IMPL-TRAIT-NAME"),
+    row!("RakuAST::Trait::Trusts", "type"),
     row!("RakuAST::Trait::Type", "type"),
     row!("RakuAST::Trait::Will", "IMPL-TRAIT-NAME"),
     row!("RakuAST::Trait::Will", "block"),

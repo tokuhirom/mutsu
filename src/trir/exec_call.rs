@@ -473,7 +473,12 @@ impl Interpreter {
             self.trir.os.push(Self::hllize_value(result?));
             return Ok(());
         }
-        let v = self.call_method_with_values(target, name, args)?;
+        // A pure row reached through the general dispatch (`Int.Str`) answers a
+        // resumable warning as an unwinding signal; settle it here, or the
+        // routine boundary applies its resume value as a `return` and the
+        // warning is lost (#20654).
+        let answer = self.call_method_with_values(target, name, args);
+        let v = self.settle_native_warning(answer)?;
         // Raku method call sites HLL-ize their result, as `CallMethod` does
         // (`hllize_method_return`): a raw `VMHash` handed back by a method
         // reads as a `Hash` to the caller, in the JIT tier as in the VM.

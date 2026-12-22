@@ -15,6 +15,8 @@ mod owners_13;
 mod owners_14;
 #[path = "owners_15.rs"]
 mod owners_15;
+#[path = "owners_16.rs"]
+mod owners_16;
 #[path = "owners_2.rs"]
 mod owners_2;
 #[path = "owners_3.rs"]
@@ -49,8 +51,9 @@ const OWNER_PARTS: &[&[OwnerChain]] = &[
     owners_13::CHAINS,
     owners_14::CHAINS,
     owners_15::CHAINS,
+    owners_16::CHAINS,
 ];
-const OWNER_N: usize = 321;
+const OWNER_N: usize = 323;
 static OWNER_CHAINS: [OwnerChain; OWNER_N] = flatten_owners();
 
 const fn flatten_owners() -> [OwnerChain; OWNER_N] {

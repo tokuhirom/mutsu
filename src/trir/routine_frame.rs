@@ -14,7 +14,7 @@ use super::exec::TrOutcome;
 use super::frame::TrFrame;
 use crate::opcode::CompiledFns;
 use crate::runtime::Interpreter;
-use crate::value::RuntimeError;
+use crate::value::{RuntimeError, Value};
 
 impl Interpreter {
     /// Run `chunk` as a routine body: under its own `routine_stack` frame,
@@ -92,21 +92,20 @@ impl Interpreter {
         chunk: &TrChunk,
         outcome: Result<TrOutcome, RuntimeError>,
     ) -> Result<TrOutcome, RuntimeError> {
-        // A `fail` raised inside the body (a call that fails: `...`, a
-        // missing `$*x`) ends the routine with a Failure value, exactly as
-        // the untyped entries do at their routine boundary (#11728).
-        match outcome {
+        // A signal that ends this routine is its value, and meets the return
+        // type check below like any other.
+        let outcome = match outcome {
             Err(e) if e.is_fail() => {
-                let callable_id = self.registration_clone_id(
-                    &self.current_package_sym().resolve(),
-                    chunk.name.as_str(),
-                );
-                if e.fail_passes_frame(callable_id) {
-                    Err(e)
-                } else {
-                    Ok(TrOutcome::Value(self.fail_error_to_failure_value(&e)))
-                }
+                return self
+                    .trir_boundary_value(chunk.name, e)
+                    .map(TrOutcome::Value);
             }
+            Err(e) => self
+                .trir_boundary_value(chunk.name, e)
+                .map(TrOutcome::Value),
+            ok => ok,
+        };
+        match outcome {
             // A declared return type checks the routine's value, as the
             // light call path's `light_finish_return` does: Nil, a Failure
             // and a type object of the type pass, a mismatch is
@@ -135,6 +134,55 @@ impl Interpreter {
                 None => Ok(TrOutcome::Value(v)),
             },
             other => other,
+        }
+    }
+
+    /// The value of the TRIR routine `name` when `e` is a signal its boundary
+    /// takes, or `e` again when the signal goes on unwinding. The routine's
+    /// own routine-stack entry must be gone and its package still current.
+    ///
+    /// - A `fail` raised inside the body (a call that fails: `...`, a missing
+    ///   `$*x`) ends the routine with a Failure value, exactly as the untyped
+    ///   entries do at their routine boundary (#11728).
+    /// - A `return` signal ends it with the value carried. `return` itself is
+    ///   an op, but a call can raise one: `nextsame` and `nextwith` leave the
+    ///   routine that calls them, not the candidate whose dispatcher they
+    ///   advance (#23050). One aimed at another routine passes, by the same
+    ///   test as in the untyped light call (`vm_call_light.rs`).
+    // Cost: O(1), plus one registration lookup for a `fail` or a targeted
+    // `return`.
+    pub(super) fn trir_boundary_value(
+        &mut self,
+        name: crate::symbol::Symbol,
+        e: RuntimeError,
+    ) -> Result<Value, RuntimeError> {
+        let is_return = e.is_return() && e.return_value.is_some();
+        if !is_return && !e.is_fail() {
+            return Err(e);
+        }
+        if is_return && e.return_target_callable_id().is_none() {
+            // The popped entry's index is the depth left on the stack.
+            if e.catch_return_passes_frame(self.routine_stack().len()) == Some(true) {
+                return Err(e);
+            }
+            return Ok(e.return_value.unwrap_or(Value::NIL));
+        }
+        let callable_id =
+            self.registration_clone_id(&self.current_package_sym().resolve(), name.as_str());
+        if !is_return {
+            return if e.fail_passes_frame(callable_id) {
+                Err(e)
+            } else {
+                Ok(self.fail_error_to_failure_value(&e))
+            };
+        }
+        let passes = e
+            .catch_return_passes_frame(self.routine_stack().len())
+            .unwrap_or_else(|| e.return_target_callable_id() != callable_id);
+        if passes {
+            Err(e)
+        } else {
+            Ok(e.return_value.unwrap_or(Value::NIL))
         }
     }
 }

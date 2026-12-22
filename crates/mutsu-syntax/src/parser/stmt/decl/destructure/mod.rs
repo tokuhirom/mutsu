@@ -137,6 +137,20 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     }
     let group_shape = has_nested_group.then_some(group_shape);
     let is_binding = rest.starts_with(":=") || rest.starts_with("::=");
+    if let Some(after) = rest.strip_prefix(".=")
+        && after
+            .trim_start()
+            .starts_with(crate::parser::helpers::is_raku_identifier_start)
+    {
+        return parse_destructuring_call_assign(
+            after,
+            vars,
+            is_state,
+            is_our,
+            group_shape,
+            (type_constraint, group_default_expr, group_traits),
+        );
+    }
     if rest.starts_with('=') || rest.starts_with("::=") || rest.starts_with(":=") {
         return parse_destructuring_with_rhs(
             rest,
@@ -217,6 +231,59 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     }
 }
 
+/// `my ($a, $b) .= new(ARGS)`: the method call of a `.=` initializer.
+fn parse_destructuring_call_assign(
+    input: &str,
+    vars: Vec<DestructureVar>,
+    is_state: bool,
+    is_our: bool,
+    group_shape: Option<Vec<SignatureGroup>>,
+    (type_constraint, group_default, group_traits): (
+        Option<String>,
+        Option<Expr>,
+        crate::ast::GroupTraits,
+    ),
+) -> PResult<'_, Stmt> {
+    let (rest, _) = ws(input)?;
+    let (rest, name) = ident(rest)?;
+    let (rest, args) = if let Some(after) = rest.strip_prefix('(') {
+        let (after, _) = ws(after)?;
+        let (after, args) = crate::parser::primary::parse_call_arg_list(after)?;
+        let (after, _) = ws(after)?;
+        let (after, _) = parse_char(after, ')')?;
+        (after, args)
+    } else {
+        (rest, Vec::new())
+    };
+    let (rest, _) = ws(rest)?;
+    let (rest, _) = opt_char(rest, ';');
+    let rhs = Expr::MethodCall {
+        target: Box::new(Expr::BareWord(String::new())),
+        name: crate::symbol::Symbol::intern(&name),
+        args,
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    };
+    let decl = SignatureDecl {
+        vars,
+        has_nested_group: group_shape.is_some(),
+        group_shape,
+        is_state,
+        is_our,
+        type_constraint,
+        group_default,
+        init: Some(SignatureInit {
+            is_binding: false,
+            rhs,
+            call_assign: true,
+        }),
+        group_traits,
+    };
+    let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
+    Ok((rest, settle(stmt).map_err(PError::from_runtime)?))
+}
+
 /// Parse the RHS of a destructuring declaration with assignment or binding.
 fn parse_destructuring_with_rhs(
     input: &str,
@@ -266,6 +333,7 @@ fn parse_destructuring_with_rhs(
         init: Some(SignatureInit {
             is_binding,
             rhs: raw_rhs,
+            call_assign: false,
         }),
         group_traits,
     };
@@ -435,6 +503,7 @@ fn written_group<'a>(
                     sigilless: false,
                     literal_value: None,
                     param_trait: None,
+                    container_default: None,
                 });
                 group_shape.push(SignatureGroup::Var(vars.len() - 1));
                 r = after_tc_ws;
@@ -464,6 +533,7 @@ fn written_group<'a>(
                 sigilless: false,
                 literal_value: None,
                 param_trait: None,
+                container_default: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
             let (after, _) = ws(after)?;
@@ -501,6 +571,7 @@ fn written_group<'a>(
                 sigilless: true,
                 literal_value: None,
                 param_trait: None,
+                container_default: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
             if r2.starts_with([',', ';']) {
@@ -529,6 +600,7 @@ fn written_group<'a>(
                 sigilless: false,
                 literal_value: Some(lit_expr),
                 param_trait: None,
+                container_default: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
             if r2.starts_with([',', ';']) {
@@ -570,7 +642,7 @@ fn written_group<'a>(
             } else {
                 full_name.clone()
             };
-            let (r2, param_trait) = parse_element_traits(r2, &display_name)?;
+            let (r2, (param_trait, container_default)) = parse_element_traits(r2, &display_name)?;
 
             // Parse optional where constraint: $a where 2
             let (r2, where_constraint) = if keyword("where", r2).is_some() {
@@ -606,6 +678,7 @@ fn written_group<'a>(
                 sigilless: false,
                 literal_value: None,
                 param_trait,
+                container_default,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
 
@@ -672,6 +745,7 @@ fn general_group(input: &str) -> PResult<'_, WrittenGroup> {
                 sigilless: param.sigilless,
                 literal_value: None,
                 param_trait: None,
+                container_default: None,
             });
         }
         pending.extend(nested.into_iter().rev());
@@ -688,6 +762,7 @@ fn general_group(input: &str) -> PResult<'_, WrittenGroup> {
             sigilless: false,
             literal_value: None,
             param_trait: None,
+            container_default: None,
         });
     }
     let shape = (0..vars.len()).map(SignatureGroup::Var).collect();

@@ -774,10 +774,14 @@ impl Interpreter {
             // naming its composed type and contributes "", as a bare type
             // object does below (#20654).
             if let Some(type_name) = self.mixed_type_object_str_warn_name(&v) {
-                let part_name = part_names.get(part_index).copied().flatten();
+                let part_name = part_names
+                    .get(part_index)
+                    .copied()
+                    .flatten()
+                    .and_then(|name| self.named_operand_container(name));
                 let resumed = self.warn_type_object_string_context_named(
                     &type_name,
-                    part_name.as_ref().map(|name| name.as_str()),
+                    part_name.as_deref(),
                     false,
                 )?;
                 result.push_str(&resumed.to_string_value());
@@ -862,10 +866,13 @@ impl Interpreter {
                 // writeback once after it finishes (same as the Nil arm above).
                 // A part the compiler could name (`$x`, `%h{'k'}`) is named like
                 // Rakudo's container descriptor does.
-                let wording = match part_names.get(part_index).copied().flatten() {
-                    Some(name) => format!(" {}", name.as_str()),
-                    None => String::new(),
-                };
+                let wording = part_names
+                    .get(part_index)
+                    .copied()
+                    .flatten()
+                    .and_then(|name| self.named_operand_container(name))
+                    .map(|name| format!(" {name}"))
+                    .unwrap_or_default();
                 let msg = format!(
                     "Use of uninitialized value{wording} of type {cn} in string context.\nMethods .^name, .raku, .gist, or .say can be used to stringify it to something meaningful."
                 );

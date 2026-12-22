@@ -373,6 +373,16 @@ impl Interpreter {
         let n = n as usize;
         let start = self.stack.len() - n * 2;
         let items: Vec<Value> = self.stack.drain(start..).collect();
+        let result = self.make_hash_of_kv(&items)?;
+        self.stack.push(result);
+        Ok(())
+    }
+
+    /// The Hash `MakeHash` builds from `items`, keys and values alternating
+    /// (`%(k => v, ...)` as the compiler lowers it).
+    // Cost: O(n), n = items, plus a type-object key's `.Str` and a Proxy
+    // value's FETCH.
+    pub(super) fn make_hash_of_kv(&mut self, items: &[Value]) -> Result<Value, RuntimeError> {
         let mut map = ValueMap::default();
         for pair in items.chunks(2) {
             // A bare type-object key (`%(Int, 1)`) stringifies to "" with the
@@ -394,9 +404,7 @@ impl Interpreter {
         let result = self.decay_nil_container_elements(Value::hash(map));
         // The Proxy half of the same boundary: a Hash value is a `Scalar`
         // container, so a `Proxy` stored as one FETCHes on the way in.
-        let result = self.fetch_proxy_container_elements(result)?;
-        self.stack.push(result);
-        Ok(())
+        self.fetch_proxy_container_elements(result)
     }
 
     /// Build a Hash from N Pair values on the stack (from `%(k=>v, ...)` syntax).

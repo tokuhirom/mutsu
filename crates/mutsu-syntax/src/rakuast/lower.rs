@@ -1661,6 +1661,8 @@ pub(super) struct PackageHead {
     pub colons: bool,
     /// Written `class ::Name`: the name's leading empty part.
     pub leading_colons: bool,
+    /// Written `class Name::`: the name's trailing empty part.
+    pub trailing_colons: bool,
     /// Written with a registered `EXPORTHOW::DECLARE` declarator: its keyword.
     pub declarator: Option<String>,
     /// Written `anon class Name`: built but not installed under its name.
@@ -1675,6 +1677,7 @@ impl PackageHead {
         if let Stmt::ClassDecl { marks, .. } | Stmt::RoleDecl { marks, .. } = &mut stmt {
             marks.colons = self.colons;
             marks.leading_colons = self.leading_colons && !self.colons;
+            marks.trailing_colons = self.trailing_colons;
             if self.declarator.is_some() {
                 marks.declarator = self.declarator.clone();
             }
@@ -1683,6 +1686,15 @@ impl PackageHead {
             crate::parser::mark_anon_package_stmt(&mut stmt);
         }
         stmt
+    }
+}
+
+/// `class N:: { }`: the name without its trailing empty part.
+// Cost: O(k), k = length of the name.
+fn trailing_colons_name(node: &RakuAstNode) -> Option<String> {
+    match name_parts::name_shape(named_child(node, "name").ok()?)? {
+        NameShape::Stash(stash) if stash != "::" => stash.strip_suffix("::").map(str::to_string),
+        _ => None,
     }
 }
 
@@ -1704,6 +1716,7 @@ pub(super) fn package_head(
             is_unit: false,
             colons: false,
             leading_colons: false,
+            trailing_colons: false,
             declarator: super::declare_how::marker(node)?,
             anon: true,
         }),
@@ -1714,6 +1727,7 @@ pub(super) fn package_head(
                 is_unit: false,
                 colons: true,
                 leading_colons: false,
+                trailing_colons: false,
                 declarator: super::declare_how::marker(node)?,
                 anon: false,
             }),
@@ -1723,6 +1737,7 @@ pub(super) fn package_head(
                 is_unit: false,
                 colons: false,
                 leading_colons: false,
+                trailing_colons: false,
                 declarator: super::declare_how::marker(node)?,
                 anon: true,
             }),
@@ -1741,16 +1756,20 @@ pub(super) fn package_head(
                 is_unit: false,
                 colons: true,
                 leading_colons: false,
+                trailing_colons: false,
                 declarator: super::declare_how::marker(node)?,
                 anon: false,
             })
         }
         None | Some("my" | "our" | "unit") => Ok(PackageHead {
-            name: if node.fields.iter().any(|f| f.name == Some("name")) {
+            name: if let Some(name) = trailing_colons_name(node) {
+                name
+            } else if node.fields.iter().any(|f| f.name == Some("name")) {
                 super::routine_lower::declarator_name(names, node)?.0
             } else {
                 fresh()
             },
+            trailing_colons: trailing_colons_name(node).is_some(),
             is_lexical: scope.as_deref() == Some("my"),
             is_unit: scope.as_deref() == Some("unit"),
             colons: false,
@@ -5948,6 +5967,8 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 }
                 // `2²`: the superscript power the parser reads as `**`.
                 RakuAstClass::PostfixPower => super::postfix_power::lower_power(postfix, operand),
+                // `1½`: the vulgar fraction the parser adds.
+                RakuAstClass::PostfixVulgar => super::postfix_power::lower_vulgar(postfix, operand),
                 // `$x++` / `$x--` -> Postfix(operator => "++"); a user
                 // operator routine (`5!`, a user `postfix:<++>`) is called.
                 RakuAstClass::Postfix => {
@@ -6136,7 +6157,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
 
 /// A method-call postfix (`.name`, `!name`, `."name"`, `.^name`, `.$name`,
 /// `.&name`) applied to `operand`.
-fn lower_method_postfix(
+pub(super) fn lower_method_postfix(
     names: &NameScope,
     operand: Expr,
     postfix: &RakuAstNode,
