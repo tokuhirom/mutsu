@@ -34,6 +34,293 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     is_our: bool,
     type_constraint: Option<String>,
 ) -> PResult<'_, Stmt> {
+    let (rest, (mut vars, group_shape, has_nested_group)) =
+        match written_group(input, &type_constraint) {
+            Ok(parsed) => parsed,
+            // A signature the declarator-list reader does not take
+            // (`my (**@a) = 1`, `my (:$a!) = 1`, `my (Pair $p (:$key)) = 1`,
+            // #22962): read it with the routine signature parser.
+            Err(err) if !err.is_fatal() => general_group(input).map_err(|_| err)?,
+            Err(err) => return Err(err),
+        };
+
+    // Keep the sigilless source spelling available to the parser, but give the
+    // sigilless `_` term the same private storage as a standalone declaration.
+    // Otherwise a grouped `my (\_)` would reintroduce the topic collision.
+    for dvar in &mut vars {
+        if dvar.sigilless {}
+    }
+
+    // Traits on the grouped declaration: `is default(expr)`, and the
+    // declaration traits `is export` / `is export(:TAGS)` / `is dynamic`,
+    // which apply to every declared variable (`our (%a, %b) is export`,
+    // #20473).
+    let mut rest = rest;
+    let mut group_default_expr: Option<Expr> = None;
+    let mut group_traits = crate::ast::GroupTraits::default();
+    while let Some(r) = keyword("is", rest)
+        && let Ok((r, _)) = ws1(r)
+    {
+        if let Some(r) = keyword("default", r) {
+            let (r, _) = ws(r)?;
+            let Some(inner) = r.strip_prefix('(') else {
+                break;
+            };
+            let (inner, _) = ws(inner)?;
+            let (inner, default_expr) = expression(inner)?;
+            let (inner, _) = ws(inner)?;
+            let inner = inner
+                .strip_prefix(')')
+                .ok_or_else(|| PError::expected("closing paren in is default"))?;
+            group_default_expr = Some(default_expr);
+            rest = ws(inner)?.0;
+        } else if let Some(r) = keyword("export", r) {
+            if !is_our {
+                return Err(PError::from_typed(
+                    crate::ast::compile_error::CompileError::trait_scope(
+                        "is",
+                        "export",
+                        "variable",
+                        if is_state { "state" } else { "my" },
+                        &["our"],
+                    ),
+                ));
+            }
+            let (r, tags) = crate::parser::stmt::decl::helpers::parse_export_trait_tags(r)?;
+            group_traits.is_export = true;
+            let tags = if tags.is_empty() {
+                vec!["DEFAULT".to_string()]
+            } else {
+                tags
+            };
+            for tag in tags {
+                if !group_traits.export_tags.contains(&tag) {
+                    group_traits.export_tags.push(tag);
+                }
+            }
+            rest = ws(r)?.0;
+        } else if let Some(r) = keyword("dynamic", r) {
+            group_traits.is_dynamic = true;
+            rest = ws(r)?.0;
+        } else {
+            break;
+        }
+    }
+
+    // `my ($v, $w) of Int`: the group's type, as `my Int ($v, $w)`.
+    // `does ROLE` and `will PHASE { }` are read and dropped (#22962).
+    // TODO: apply `does`/`will` to each declared variable as rakudo does.
+    let mut type_constraint = type_constraint;
+    loop {
+        if let Some(r) = keyword("of", rest)
+            && let Ok((r, _)) = ws1(r)
+            && let Some((r, ty)) = parse_decl_type_constraint(r)
+        {
+            type_constraint.get_or_insert(ty);
+            rest = ws(r)?.0;
+        } else if let Some(r) = keyword("does", rest)
+            && let Ok((r, _)) = ws1(r)
+            && let Some((r, _)) = parse_decl_type_constraint(r)
+        {
+            rest = ws(r)?.0;
+        } else if let Some(r) = keyword("will", rest)
+            && let Ok((r, _)) = ws1(r)
+            && let Ok((r, _)) = ident(r)
+            && let Ok((r, _)) = ws(r)
+            && r.starts_with('{')
+        {
+            let (r, _) = crate::parser::stmt::block(r)?;
+            rest = ws(r)?.0;
+        } else {
+            break;
+        }
+    }
+    let group_shape = has_nested_group.then_some(group_shape);
+    let is_binding = rest.starts_with(":=") || rest.starts_with("::=");
+    if rest.starts_with('=') || rest.starts_with("::=") || rest.starts_with(":=") {
+        return parse_destructuring_with_rhs(
+            rest,
+            vars,
+            is_state,
+            is_our,
+            is_binding,
+            group_shape,
+            (type_constraint, group_default_expr, group_traits),
+        );
+    }
+    // A sigilless term in a grouped declaration (`my (\a)`, `my (\a, \b)`)
+    // has no implicit default and so requires an initializer, exactly like a
+    // bare `my \a`. Without one, rakudo rejects it at compile time with
+    // X::Syntax::Term::MissingInitializer.
+    if vars.iter().any(|v| v.sigilless) {
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(
+                "Term definition requires an initializer".to_string(),
+            ),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern("X::Syntax::Term::MissingInitializer"),
+            attrs,
+        );
+        return Err(PError::fatal_with_exception(
+            "Term definition requires an initializer".to_string(),
+            Box::new(ex),
+        ));
+    }
+    // No assignment. A loose word-logical (`my ($a, $b) andthen ...`) binds
+    // looser than the declaration, with the declared variables, as a list, as
+    // its left operand.
+    let (rest, _) = ws(rest)?;
+    let seed = Expr::ArrayLiteral(
+        vars.iter()
+            .filter(|v| !v.name.starts_with("__"))
+            .map(|v| crate::parser::stmt::word_logical_split::seed_read_expr(&v.name))
+            .collect(),
+    );
+    let has_tail = crate::parser::expr::starts_with_loose_word_logical(rest);
+    let hyper = (!has_tail)
+        .then(|| crate::parser::expr::hyper_assignment_after(rest, seed.clone()))
+        .flatten();
+    let (rest, tail) = if let Some(hyper) = hyper {
+        // `my ($a, $b) >>=<< $tuple`: a hyper assignment to the variables
+        // just declared (#20551).
+        let (r, tail) = hyper?;
+        (r, Some(tail))
+    } else if has_tail {
+        let (r, tail) = crate::parser::expr::word_logical_tail_pub(rest, seed)?;
+        (r, Some(tail))
+    } else {
+        (rest, None)
+    };
+    let (rest, _) = ws(rest)?;
+    let (rest, _) = opt_char(rest, ';');
+    let decl = SignatureDecl {
+        vars,
+        group_shape,
+        is_state,
+        is_our,
+        type_constraint,
+        group_default: group_default_expr,
+        has_nested_group,
+        init: None,
+        group_traits,
+    };
+    let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
+    match tail {
+        Some(tail) => Ok((
+            rest,
+            crate::parser::stmt::word_logical_split::tail_stmt(stmt, tail),
+        )),
+        None => Ok((rest, settle(stmt).map_err(PError::from_runtime)?)),
+    }
+}
+
+/// Parse the RHS of a destructuring declaration with assignment or binding.
+fn parse_destructuring_with_rhs(
+    input: &str,
+    vars: Vec<DestructureVar>,
+    is_state: bool,
+    is_our: bool,
+    is_binding: bool,
+    group_shape: Option<Vec<SignatureGroup>>,
+    (type_constraint, group_default, group_traits): (
+        Option<String>,
+        Option<Expr>,
+        crate::ast::GroupTraits,
+    ),
+) -> PResult<'_, Stmt> {
+    let rest = if let Some(stripped) = input.strip_prefix("::=") {
+        stripped
+    } else if let Some(stripped) = input.strip_prefix(":=") {
+        stripped
+    } else {
+        &input[1..]
+    };
+    let (rest, _) = ws(rest)?;
+    // A loose word-logical (`and`/`or`/...) binds looser than list assignment:
+    // `my ($z) = () and $z.defined` is `(my ($z) = ()) and $z.defined`. The
+    // positional form stops the RHS before it and re-attaches it below with
+    // the assigned LHS list as its left operand.
+    let (rest, raw_rhs) = parse_comma_or_expr_no_word_logical(rest)?;
+    // If the RHS is followed (after whitespace) by a `{` block, that block is a
+    // separate statement / conditional body — NOT a hash subscript of the
+    // declaration. Preserve the whitespace so the expression-context postfix
+    // parser (which only subscripts `{` when it has no leading space) leaves it
+    // alone: `if my ($a, $b) = f() { ... }` must treat `{ ... }` as the if-body,
+    // matching the scalar `if my $x = f() { ... }` path. Only consume the
+    // optional trailing `;` when there is no such block.
+    let (rest_ws, _) = ws(rest)?;
+    let has_following_block = rest_ws.starts_with('{');
+    let rest = if has_following_block { rest } else { rest_ws };
+
+    let decl = SignatureDecl {
+        vars,
+        has_nested_group: group_shape.is_some(),
+        group_shape,
+        is_state,
+        is_our,
+        type_constraint,
+        group_default,
+        init: Some(SignatureInit {
+            is_binding,
+            rhs: raw_rhs,
+        }),
+        group_traits,
+    };
+    let (r, _) = ws(rest)?;
+    if crate::parser::expr::starts_with_loose_word_logical(r) {
+        // Keep the declaration as the left operand. Flattening its expansion
+        // before parsing the tail destroys the source form and prevents the
+        // frontend from retaining the signature contracts.
+        let seed = Expr::DoStmt(Box::new(
+            settle(crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?)
+                .map_err(PError::from_runtime)?,
+        ));
+        let (r, tail) = crate::parser::expr::word_logical_tail_pub(r, seed)?;
+        let (r_ws, _) = ws(r)?;
+        let stmt = Stmt::Expr(tail);
+        return if r_ws.starts_with('{') {
+            Ok((r, stmt))
+        } else {
+            parse_statement_modifier(r_ws, stmt)
+        };
+    }
+    let block = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
+    if has_following_block {
+        // In `if my ($a, $b) = f() { ... }`, the braced block belongs to the
+        // surrounding conditional, not to this declaration's modifier parser.
+        Ok((rest, settle(block).map_err(PError::from_runtime)?))
+    } else {
+        parse_statement_modifier(rest, block)
+    }
+}
+
+/// A statement from [`pending`](crate::rakuast::signature_expand::pending) becomes what the parse produces for it: the
+/// lowered expansion, or, for a parse that keeps the written nodes, the node
+/// once its lowering has been checked. Any other statement is returned as is.
+// Cost: O(n), n = size of the declaration.
+pub(in crate::parser::stmt) fn settle(
+    stmt: Stmt,
+) -> Result<Stmt, crate::ast::parse_failure::ParseFailure> {
+    match stmt {
+        Stmt::Ast(node) if matches!(node.as_ref(), ParsedStmt::SignatureDecl(_)) => {
+            super::super::control::parsed_block::finish(*node)
+        }
+        other => Ok(other),
+    }
+}
+
+/// The declarator list `( ... )` the declaration reader takes element by
+/// element: its variables, their source nesting and whether a nested group
+/// occurs.
+type WrittenGroup = (Vec<DestructureVar>, Vec<SignatureGroup>, bool);
+
+fn written_group<'a>(
+    input: &'a str,
+    type_constraint: &Option<String>,
+) -> PResult<'a, WrittenGroup> {
     let (rest, _) = parse_char(input, '(')?;
     let (rest, _) = ws(rest)?;
     let mut vars: Vec<DestructureVar> = Vec::new();
@@ -308,243 +595,93 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     }
     let (rest, _) = parse_char(r, ')')?;
     let (rest, _) = ws(rest)?;
+    Ok((rest, (vars, group_shape, has_nested_group)))
+}
 
-    // Keep the sigilless source spelling available to the parser, but give the
-    // sigilless `_` term the same private storage as a standalone declaration.
-    // Otherwise a grouped `my (\_)` would reintroduce the topic collision.
-    for dvar in &mut vars {
-        if dvar.sigilless {}
+/// A declarator list read as a routine signature (`my (**@a)`, `my (|c)`,
+/// `my (:a($b))`, `my ($a --> Int)`, `my ([$a, $b])`). Rakudo declares the
+/// signature's variables and list-assigns to them in order, whatever their
+/// markers, so the group is flattened to its variables, all positional.
+// TODO: keep the written signature (markers, sub-signatures, return type)
+// for the RakuAST view; it renders the flattened variables (#22962).
+// Cost: O(n), n = size of the signature.
+fn general_group(input: &str) -> PResult<'_, WrittenGroup> {
+    let (rest, _) = parse_char(input, '(')?;
+    let (rest, _) = ws(rest)?;
+    let (rest, params) = crate::parser::stmt::parse_param_list_pub(rest)?;
+    let (rest, _) = ws(rest)?;
+    let rest = match rest.strip_prefix("-->") {
+        Some(after) => {
+            let (after, _) = ws(after)?;
+            let (after, _) =
+                parse_decl_type_constraint(after).ok_or_else(|| PError::expected("return type"))?;
+            ws(after)?.0
+        }
+        None => rest,
+    };
+    let (rest, _) = parse_char(rest, ')')?;
+    let (rest, _) = ws(rest)?;
+    let mut vars = Vec::new();
+    let mut pending: Vec<&crate::ast::ParamDef> = params.iter().rev().collect();
+    while let Some(param) = pending.pop() {
+        let nested: Vec<&crate::ast::ParamDef> = param
+            .sub_signature
+            .iter()
+            .flatten()
+            .chain(param.outer_sub_signature.iter().flatten())
+            .collect();
+        let name = general_var_name(param);
+        if let Some(name) = name {
+            vars.push(DestructureVar {
+                name,
+                is_slurpy: false,
+                is_optional: true,
+                is_named: false,
+                default: None,
+                per_var_type_constraint: param.type_constraint.clone(),
+                where_constraint: None,
+                sigilless: param.sigilless,
+                literal_value: None,
+                param_trait: None,
+            });
+        }
+        pending.extend(nested.into_iter().rev());
     }
+    if vars.is_empty() {
+        vars.push(DestructureVar {
+            name: "__ANON_STATE#".to_string(),
+            is_slurpy: false,
+            is_optional: true,
+            is_named: false,
+            default: None,
+            per_var_type_constraint: None,
+            where_constraint: None,
+            sigilless: false,
+            literal_value: None,
+            param_trait: None,
+        });
+    }
+    let shape = (0..vars.len()).map(SignatureGroup::Var).collect();
+    Ok((rest, (vars, shape, false)))
+}
 
-    // Traits on the grouped declaration: `is default(expr)`, and the
-    // declaration traits `is export` / `is export(:TAGS)` / `is dynamic`,
-    // which apply to every declared variable (`our (%a, %b) is export`,
-    // #20473).
-    let mut rest = rest;
-    let mut group_default_expr: Option<Expr> = None;
-    let mut group_traits = crate::ast::GroupTraits::default();
-    while let Some(r) = keyword("is", rest)
-        && let Ok((r, _)) = ws1(r)
+/// The declared name of a signature parameter in a declarator list's
+/// spelling (`x` for `$x`, `@a`, `%h`, `&f`, `a` for `\a`), or `None` for an
+/// anonymous one.
+// Cost: O(1).
+fn general_var_name(param: &crate::ast::ParamDef) -> Option<String> {
+    // `:a($b)` declares only `$b`, its sub-signature's variable.
+    if param.named_alias {
+        return None;
+    }
+    let name = param.name.trim_start_matches(['*', '+', '|', ':', '\\']);
+    // An anonymous parameter (`[$a, $b]` is named `@`) declares nothing.
+    let bare = name.trim_start_matches(['$', '@', '%', '&']);
+    if bare.is_empty()
+        || name.starts_with("__")
+        || !bare.starts_with(crate::parser::helpers::is_raku_identifier_start)
     {
-        if let Some(r) = keyword("default", r) {
-            let (r, _) = ws(r)?;
-            let Some(inner) = r.strip_prefix('(') else {
-                break;
-            };
-            let (inner, _) = ws(inner)?;
-            let (inner, default_expr) = expression(inner)?;
-            let (inner, _) = ws(inner)?;
-            let inner = inner
-                .strip_prefix(')')
-                .ok_or_else(|| PError::expected("closing paren in is default"))?;
-            group_default_expr = Some(default_expr);
-            rest = ws(inner)?.0;
-        } else if let Some(r) = keyword("export", r) {
-            if !is_our {
-                return Err(PError::from_typed(
-                    crate::ast::compile_error::CompileError::trait_scope(
-                        "is",
-                        "export",
-                        "variable",
-                        if is_state { "state" } else { "my" },
-                        &["our"],
-                    ),
-                ));
-            }
-            let (r, tags) = crate::parser::stmt::decl::helpers::parse_export_trait_tags(r)?;
-            group_traits.is_export = true;
-            let tags = if tags.is_empty() {
-                vec!["DEFAULT".to_string()]
-            } else {
-                tags
-            };
-            for tag in tags {
-                if !group_traits.export_tags.contains(&tag) {
-                    group_traits.export_tags.push(tag);
-                }
-            }
-            rest = ws(r)?.0;
-        } else if let Some(r) = keyword("dynamic", r) {
-            group_traits.is_dynamic = true;
-            rest = ws(r)?.0;
-        } else {
-            break;
-        }
+        return None;
     }
-
-    let group_shape = has_nested_group.then_some(group_shape);
-    let is_binding = rest.starts_with(":=") || rest.starts_with("::=");
-    if rest.starts_with('=') || rest.starts_with("::=") || rest.starts_with(":=") {
-        return parse_destructuring_with_rhs(
-            rest,
-            vars,
-            is_state,
-            is_our,
-            is_binding,
-            group_shape,
-            (type_constraint, group_default_expr, group_traits),
-        );
-    }
-    // A sigilless term in a grouped declaration (`my (\a)`, `my (\a, \b)`)
-    // has no implicit default and so requires an initializer, exactly like a
-    // bare `my \a`. Without one, rakudo rejects it at compile time with
-    // X::Syntax::Term::MissingInitializer.
-    if vars.iter().any(|v| v.sigilless) {
-        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-        attrs.insert(
-            "message",
-            crate::ast::compile_error::ErrAttr::str(
-                "Term definition requires an initializer".to_string(),
-            ),
-        );
-        let ex = crate::ast::compile_error::CompileError::make_instance(
-            crate::symbol::Symbol::intern("X::Syntax::Term::MissingInitializer"),
-            attrs,
-        );
-        return Err(PError::fatal_with_exception(
-            "Term definition requires an initializer".to_string(),
-            Box::new(ex),
-        ));
-    }
-    // No assignment. A loose word-logical (`my ($a, $b) andthen ...`) binds
-    // looser than the declaration, with the declared variables, as a list, as
-    // its left operand.
-    let (rest, _) = ws(rest)?;
-    let seed = Expr::ArrayLiteral(
-        vars.iter()
-            .filter(|v| !v.name.starts_with("__"))
-            .map(|v| crate::parser::stmt::word_logical_split::seed_read_expr(&v.name))
-            .collect(),
-    );
-    let has_tail = crate::parser::expr::starts_with_loose_word_logical(rest);
-    let hyper = (!has_tail)
-        .then(|| crate::parser::expr::hyper_assignment_after(rest, seed.clone()))
-        .flatten();
-    let (rest, tail) = if let Some(hyper) = hyper {
-        // `my ($a, $b) >>=<< $tuple`: a hyper assignment to the variables
-        // just declared (#20551).
-        let (r, tail) = hyper?;
-        (r, Some(tail))
-    } else if has_tail {
-        let (r, tail) = crate::parser::expr::word_logical_tail_pub(rest, seed)?;
-        (r, Some(tail))
-    } else {
-        (rest, None)
-    };
-    let (rest, _) = ws(rest)?;
-    let (rest, _) = opt_char(rest, ';');
-    let decl = SignatureDecl {
-        vars,
-        group_shape,
-        is_state,
-        is_our,
-        type_constraint,
-        group_default: group_default_expr,
-        has_nested_group,
-        init: None,
-        group_traits,
-    };
-    let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
-    match tail {
-        Some(tail) => Ok((
-            rest,
-            crate::parser::stmt::word_logical_split::tail_stmt(stmt, tail),
-        )),
-        None => Ok((rest, settle(stmt).map_err(PError::from_runtime)?)),
-    }
-}
-
-/// Parse the RHS of a destructuring declaration with assignment or binding.
-fn parse_destructuring_with_rhs(
-    input: &str,
-    vars: Vec<DestructureVar>,
-    is_state: bool,
-    is_our: bool,
-    is_binding: bool,
-    group_shape: Option<Vec<SignatureGroup>>,
-    (type_constraint, group_default, group_traits): (
-        Option<String>,
-        Option<Expr>,
-        crate::ast::GroupTraits,
-    ),
-) -> PResult<'_, Stmt> {
-    let rest = if let Some(stripped) = input.strip_prefix("::=") {
-        stripped
-    } else if let Some(stripped) = input.strip_prefix(":=") {
-        stripped
-    } else {
-        &input[1..]
-    };
-    let (rest, _) = ws(rest)?;
-    // A loose word-logical (`and`/`or`/...) binds looser than list assignment:
-    // `my ($z) = () and $z.defined` is `(my ($z) = ()) and $z.defined`. The
-    // positional form stops the RHS before it and re-attaches it below with
-    // the assigned LHS list as its left operand.
-    let (rest, raw_rhs) = parse_comma_or_expr_no_word_logical(rest)?;
-    // If the RHS is followed (after whitespace) by a `{` block, that block is a
-    // separate statement / conditional body — NOT a hash subscript of the
-    // declaration. Preserve the whitespace so the expression-context postfix
-    // parser (which only subscripts `{` when it has no leading space) leaves it
-    // alone: `if my ($a, $b) = f() { ... }` must treat `{ ... }` as the if-body,
-    // matching the scalar `if my $x = f() { ... }` path. Only consume the
-    // optional trailing `;` when there is no such block.
-    let (rest_ws, _) = ws(rest)?;
-    let has_following_block = rest_ws.starts_with('{');
-    let rest = if has_following_block { rest } else { rest_ws };
-
-    let decl = SignatureDecl {
-        vars,
-        has_nested_group: group_shape.is_some(),
-        group_shape,
-        is_state,
-        is_our,
-        type_constraint,
-        group_default,
-        init: Some(SignatureInit {
-            is_binding,
-            rhs: raw_rhs,
-        }),
-        group_traits,
-    };
-    let (r, _) = ws(rest)?;
-    if crate::parser::expr::starts_with_loose_word_logical(r) {
-        // Keep the declaration as the left operand. Flattening its expansion
-        // before parsing the tail destroys the source form and prevents the
-        // frontend from retaining the signature contracts.
-        let seed = Expr::DoStmt(Box::new(
-            settle(crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?)
-                .map_err(PError::from_runtime)?,
-        ));
-        let (r, tail) = crate::parser::expr::word_logical_tail_pub(r, seed)?;
-        let (r_ws, _) = ws(r)?;
-        let stmt = Stmt::Expr(tail);
-        return if r_ws.starts_with('{') {
-            Ok((r, stmt))
-        } else {
-            parse_statement_modifier(r_ws, stmt)
-        };
-    }
-    let block = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
-    if has_following_block {
-        // In `if my ($a, $b) = f() { ... }`, the braced block belongs to the
-        // surrounding conditional, not to this declaration's modifier parser.
-        Ok((rest, settle(block).map_err(PError::from_runtime)?))
-    } else {
-        parse_statement_modifier(rest, block)
-    }
-}
-
-/// A statement from [`pending`](crate::rakuast::signature_expand::pending) becomes what the parse produces for it: the
-/// lowered expansion, or, for a parse that keeps the written nodes, the node
-/// once its lowering has been checked. Any other statement is returned as is.
-// Cost: O(n), n = size of the declaration.
-pub(in crate::parser::stmt) fn settle(
-    stmt: Stmt,
-) -> Result<Stmt, crate::ast::parse_failure::ParseFailure> {
-    match stmt {
-        Stmt::Ast(node) if matches!(node.as_ref(), ParsedStmt::SignatureDecl(_)) => {
-            super::super::control::parsed_block::finish(*node)
-        }
-        other => Ok(other),
-    }
+    Some(name.to_string())
 }
