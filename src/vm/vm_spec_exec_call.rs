@@ -56,7 +56,13 @@ impl Interpreter {
             // A type object keys apart from its instances (`type_object_marker`).
             None => {
                 let type_object = stack.peek(n)?.as_instance().is_none();
-                self.spec_call_plan_by_keys(class_name, method, args, type_object)?
+                match self.spec_call_plan_by_keys(class_name, method, args, type_object) {
+                    Some(plan) => plan,
+                    None => {
+                        let plan = self.spec_call_plan_resolved(key, method, stack.peek(n)?, args)?;
+                        Self::pick_method_call_plan(&plan, args)?
+                    }
+                }
             }
         };
         // A callee that reads its arguments' sources binds to the caller's

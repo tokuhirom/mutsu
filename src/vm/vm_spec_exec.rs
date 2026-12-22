@@ -255,10 +255,16 @@ impl Interpreter {
                     stack.set_top(Value::int(n))?;
                     return Some(Step::Next);
                 }
+                // A pure built-in method of a list (`@!stack.tail`): the
+                // row the frame's own call remembered, with no effect.
+                if let Some(v) = self.list_row_front_value(run.body, usize::from(at), target) {
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
+                }
                 // A method of a built-in Hash or Array (`.keys`): its call,
                 // where the body may make one.
-                if run.spec.has_calls
-                    && !run.spec.leaf
+                if run.spec.calls()
+                    && !run.spec.is_leaf()
                     && target.as_instance().is_none()
                     && matches!(target.view(), ValueView::Hash(_) | ValueView::Array(..))
                 {
@@ -276,10 +282,17 @@ impl Interpreter {
                     {
                         stack.set_top(v)?;
                     }
-                    AccessorRead::NotHeld if run.spec.has_calls && !run.spec.leaf => {
+                    AccessorRead::NotHeld if run.spec.calls() && !run.spec.is_leaf() => {
                         return self.spec_call(run, (at, 0, name), stack, stores, effected);
                     }
-                    AccessorRead::NotHeld => return None,
+                    // A leaf body runs where no call is prepared: it stops
+                    // here once, and later runs make the call.
+                    AccessorRead::NotHeld => {
+                        run.spec
+                            .accessor_calls
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                        return None;
+                    }
                     // Not a kernel value (a `List`, an `Array`): the lane's
                     // own read, which answers any value it holds.
                     AccessorRead::Bail => {

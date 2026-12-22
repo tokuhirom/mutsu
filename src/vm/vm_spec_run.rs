@@ -174,7 +174,7 @@ impl Interpreter {
                 spec.args_proved.store(true, Relaxed);
             }
         }
-        if spec.has_calls && !spec_resume_frame_ok(plan, body_code, cc) {
+        if spec.calls() && !spec_resume_frame_ok(plan, body_code, cc) {
             return None;
         }
         let mut stores = SpecStores::new();
@@ -189,7 +189,7 @@ impl Interpreter {
         // A body that calls is a frame its callees' backtraces and
         // `callframe` see, as the slot frame pushes one.
         let routine = spec
-            .has_calls
+            .calls()
             .then(|| self.push_spec_routine((plan, method_sym), target));
         let end = self.run_spec_body(&run, &mut stores);
         let end = match end {

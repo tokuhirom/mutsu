@@ -176,6 +176,25 @@ impl Interpreter {
             && !crate::runtime::find_method_intercept::any_user_find_method()
     }
 
+    /// [`Self::install_method_site_ic`] for the `CallMethod` site `key`,
+    /// which this call arms itself (`vm_spec_call_resolve`).
+    // Cost: as `install_method_site_ic`.
+    pub(super) fn install_method_site_ic_at(
+        &mut self,
+        key: (usize, u32),
+        (class, method, arity): (Symbol, Symbol, usize),
+        action: MethodSiteIcAction,
+    ) {
+        let saved = self.caches.method_site_ic_site.replace(MethodSiteIcArm {
+            key,
+            method,
+            arity,
+            call_method: true,
+        });
+        self.install_method_site_ic(class, method, arity, action);
+        self.caches.method_site_ic_site = saved;
+    }
+
     /// Record `action` for the armed site, if its op is a call of `method`
     /// with `arity` arguments (the receiver's class is `class`).
     ///
