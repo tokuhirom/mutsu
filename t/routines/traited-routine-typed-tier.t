@@ -4,7 +4,7 @@ use Test;
 # Each routine is called several times from one site: the first calls and the
 # calls through a linked site take different paths.
 
-plan 16;
+plan 19;
 
 sub exported(Int:D $a) is export { my $s = $a; $s }
 is (^4).map({ exported($_) }).join(','), '0,1,2,3', 'is export';
@@ -72,3 +72,10 @@ for ^2 {
 
 sub counted-returns(Int:D $a) is export returns Int { return $a if $a > 1; 0 }
 is (^4).map({ counted-returns($_) }).join(','), '0,0,2,3', 'return in a traited body';
+
+# A candidate added to a core routine's family is reached from a typed body.
+class Later { has $.v }
+multi await(Later $l) { 'later ' ~ $l.v }
+sub waits($x) is export { await($x) }
+is waits(Later.new(v => $_)), "later $_", "an own candidate of a core family, call $_" for 1, 2;
+is waits(Promise.kept(44)), 44, 'and the core candidate still answers its type';

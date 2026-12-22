@@ -209,6 +209,13 @@ impl Interpreter {
         self.trir_observe();
         let nbase = frame.nbase as usize;
         let obase = frame.obase as usize;
+        // ADR-21203: name resolution first sees the callee here (the `is rw`
+        // probe below reads the function table directly).
+        if lexical.is_none() {
+            self.materialize_pending_base(crate::runtime::dispatch_resolve::function_key_base_sym(
+                call.name,
+            ));
+        }
         // Only a by-variable argument can be handed over as a container, so a
         // call whose arguments are all already-evaluated values needs no
         // signature lookup at all — which is most of them (`die "..."`).
@@ -511,7 +518,10 @@ impl Interpreter {
         if !Self::is_builtin_routine_name(name)
             || Self::name_is_core_type_coercer(name)
             || self.is_interpreter_handled_function(name)
-            || !self.has_function(name)
+            || !(self.has_function(name)
+                // `multi await(Fut $f)`: a candidate that joins the core
+                // routine's family declares no plain routine of the name.
+                || self.has_multi_candidates_cached_sym(crate::symbol::Symbol::intern(name)))
         {
             return Ok(None);
         }
