@@ -151,8 +151,14 @@ extern "C" fn(ctx: *mut SpecCtx, buf: *mut SpecBuf) -> u32   // status: Done, Ba
     use, ADR-0068). With one mutator thread, only this body can write the attribute, and its
     stores are buffered until a commit. Once the flag is set, an attribute read clones under the
     read lock as above, because another thread can store to the attribute and drop the old value
-    at any moment, between any two instructions of this body. The flag is read at body entry;
-    the lowering emits both forms and the entry picks one.
+    at any moment, between any two instructions of this body. The lowering emits both forms
+    and the entry picks one by the flag. The first thread can be spawned in the middle of a
+    body, by a call, a shim, a callee finished on the frame or a poll, so the choice is
+    re-checked at every point where the spec gate epoch is re-checked (D4): spawning the first
+    mutator thread bumps the epoch (`note_mutator_thread_spawned` advances it), and a body that
+    sees a changed epoch after such a point resumes there on the frame (D3). No borrowed
+    attribute value is live across that point anyway (a borrow ends at every call, shim and
+    poll), so the resume loses nothing and the rest of the call runs with clones.
   A borrow ends at the next effect (store commit, call, shim that may run user code, safepoint
   poll); a later use reads the value again. This removes the refcount traffic of §1.2's last
   item (about 600 instructions per nested call) in single-threaded programs and on the owned
@@ -188,8 +194,10 @@ extern "C" fn(ctx: *mut SpecCtx, buf: *mut SpecBuf) -> u32   // status: Done, Ba
 - **Interpreter or JIT caller to a compiled body.** The checks at the top of
   `try_planned_method_spec` (tier enabled, lean plan, no container parameters, gates, entry
   tuple, argument proof) fold into one entry word per (plan, entry tuple), compared once per call.
-- **Epoch.** The callee entry, and the return of any call that can run arbitrary code, compare
-  the spec gate epoch; a changed epoch resumes at that point (ADR-22739 D5).
+- **Epoch.** The callee entry, and the return of every call, shim that may run user code,
+  `spec_finish_callee` and poll, compare the spec gate epoch; a changed epoch resumes at that
+  point (ADR-22739 D5). The epoch also advances when the first mutator thread is spawned, which
+  is how a body running in its borrowing form (D2) leaves it.
 - **What the caller does with the callee's status.** Before a direct call, the caller commits
   its buffered stores (as `spec_call` does now, so the call is the caller's first or a later
   effect) and puts the arguments into the callee's `SpecBuf`, which owns them from then on. They
@@ -271,6 +279,11 @@ extern "C" fn(ctx: *mut SpecCtx, buf: *mut SpecBuf) -> u32   // status: Done, Ba
   every effect lands on the receiver: no `Call`, `CallValue`, `CallAttrCode`, `New` or `Make`
   op, no shim marked as able to run user code or I/O, no store through an attribute that holds
   another object. Other bodies are covered by the three-way comparison above.
+- A thread test: a compiled body in its borrowing form calls a callee (directly, and through a
+  shim and a finished-on-frame callee) whose body runs the program's first `start`; the started
+  thread stores to the caller's attributes in a loop while the caller keeps reading them. It must
+  resume at the return and never read a borrowed attribute afterwards (run under ASan/Miri-style
+  checks in the debug build and many times under `MUTSU_SPEC_STRESS=1`).
 - `MUTSU_SPEC_TIER=why` also prints lowering declines (the op that has no emission and why).
 - Each stage lands with ecosystem ledger parity and the footprint ratchet (ADR-22730).
 
