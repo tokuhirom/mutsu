@@ -5,9 +5,10 @@ use Test;
 # Hash literal (`%(min => @!lo, max => @!hi)`) and returns it through a
 # `--> Map:D` or `--> List` spec. Each run has to answer what the plain
 # frame answers: the element's own method, a fresh Hash each time, and the
-# return checks still refusing what they refuse.
+# return checks still refusing what they refuse. An inherited body run on
+# subclasses of different layouts reads each receiver's own attributes.
 
-plan 13;
+plan 18;
 
 class Leaf {
     has @.lo = 0e0;
@@ -74,3 +75,32 @@ my $lv;
 $lv = $l.get(True) for ^1000;
 is-deeply $lv, [1, 2], 'an Array passes --> List';
 throws-like { $l.get(False) }, X::TypeCheck::Return, 'a Hash still fails --> List';
+
+class Base {
+    has $.v = 0;
+    method one() { 1 }
+    method get() { my $o = self.one; $!v * $o }
+}
+class Before { has $.pad1 = 'p'; has $.pad2 = 'q' }
+class KidA is Base { has $.extra = 100 }
+class KidB is Before is Base { has $.other = 200 }
+my @kids = Base.new(v => 1), KidA.new(v => 2), KidB.new(v => 3);
+my @sums = 0, 0, 0;
+for ^600 { for ^3 -> $i { @sums[$i] += @kids[$i].get } }
+is @sums[0], 600, 'the declaring class reads its own attribute';
+is @sums[1], 1200, 'a subclass instance reads its own';
+is @sums[2], 1800, 'so does one with a second parent';
+
+class ListBase {
+    has @.a;
+    has %.h;
+    method one() { 1 }
+    method get() { my $o = self.one; %(list => @!a, hash => %!h, o => $o) }
+}
+class ListKidA is ListBase { has @.pad }
+class ListKidB is Before is ListBase { has @!a = 'other'; method mine() { @!a } }
+my @lists = ListKidA.new(a => [1], h => {k => 1}), ListKidB.new(a => [2], h => {k => 2});
+my @got;
+for ^600 { for ^2 -> $i { @got[$i] = @lists[$i].get } }
+is-deeply @got.map({ .<list>[0] }).List, (1, 2), 'an @ attribute per receiver, not a same-named private one';
+is-deeply @got.map({ .<hash><k> }).List, (1, 2), 'a % attribute per receiver';
