@@ -184,38 +184,58 @@ it was, for a junction or Pair argument and a callsite-line marker; the light bi
 today. The admission checks that run before the light bind (the proto guard, the compilation
 unit of a registry-resolved body, a test assertion, a wrap) run before this too.
 
-**D7. The dispatch frames are pushed when something can read them.** The multi-dispatch frame
-and the samewith context are read only by `callsame`/`nextsame`/`callwith`/`nextwith`/
-`nextcallee`/`lastcall` and `samewith`, from the candidate's body or from any routine it calls
-(rakudo lets a called sub defer to its caller's dispatcher, and so does mutsu; the test pins it).
-So a per-body proof is not enough. They are pushed around the TRIR call exactly as around the
-light bind, and skipped only when both hold:
-
-- the process-global dispatcher latch (`samewith_context_possible`) is unset: no compiled code in
-  the program has named any of those seven names. The latch is monotonic, so code compiled later
-  (an `EVAL`, a `require`) turns the frames back on for every later call;
-- the winner's body names no `EVAL`, whose code is compiled while the body runs.
-
-`use Test` names some of them, so test files and most programs that load modules keep the frames.
-The skip is what a program that never redispatches saves on top of D6.
+**D7. The dispatch frames are always pushed.** The multi-dispatch frame and the samewith context
+are pushed around the TRIR call exactly as around the light bind. They are read by
+`callsame`/`nextsame`/`callwith`/`nextwith`/`nextcallee`/`lastcall` and `samewith`, from the
+candidate's body or from any routine it calls (rakudo lets a called sub defer to its caller's
+dispatcher, and so does mutsu; the test pins it). Code that names one of those can also arrive
+while the body runs, from anywhere the body reaches: an `EVAL` or `EVALFILE` in a callee, a
+`require`, `&EVAL` passed as a value, `&::('nextsame')`, another thread. No static or latch-based
+proof covers all of these, so the frames are never skipped. Skipping them was measured at
+~0.9k Ir per call (A1.3) and is left out of this amendment.
 
 **D8. A switch.** `MUTSU_MULTI_TRIR=off` turns D6 off, so a suspected regression can be checked
 against the light bind without a rebuild.
 
 ### A1.3 Measured (prototype, branch `perf/22600-multi-winner-trir`)
 
-| row | main | D5-D6, frames pushed (`use Test`) | D5-D7, no redispatch name |
+Ir per call; the `only` rows are 3,898 (`Int:D`) and 3,888 (`UInt:D`).
+
+| row | main | D5-D8 | ratio to `only` |
 | --- | ---: | ---: | ---: |
-| `multi (Int:D, Numeric:D)` | 9,001 | 7,371 (1.89x) | 6,453 (1.66x) |
-| `proto` + `multi` | 9,273 | 7,639 (1.96x) | 6,745 (1.73x) |
-| `UInt:D` proto/multi | 11,423 | 10,238 (2.63x) | 9,282 (2.39x) |
-| named `d`, either form | unchanged | | |
+| `multi (Int:D, Numeric:D)` | 9,001 | 7,371 | 1.89 |
+| `proto` + `multi` | 9,273 | 7,639 | 1.96 |
+| `UInt:D` proto/multi | 11,423 | 10,238 | 2.63 |
+| named `d`, either form | unchanged | unchanged | |
+
+(A version that skipped the frames when no code named a redispatch keyword measured 6,453 /
+6,745 / 9,282; dropped per D7.)
 
 This does not meet the close condition by itself. What is left in the `multi (Int:D, ...)` row
-over the `only` sub's 3.9k: the type keys (1.1k), the copy of the arguments into a `Vec` and its
-drop (~0.4k), and the general `CallFunc` entry that the `only` sub skips through ADR-23021's front
-(~1k). The named rows bind through `call_compiled_function_light` or the general binder, which
-D6 does not touch (#22600 item 4, shared with #18267).
+over the `only` sub's 3.9k: the two frames (0.9k), the type keys (1.1k), the copy of the
+arguments into a `Vec` and its drop (~0.4k), and the general `CallFunc` entry that the `only` sub
+skips through ADR-23021's front (~1k). The named rows bind through `call_compiled_function_light`
+or the general binder, which D6 does not touch (#22600 item 4, shared with #18267).
+
+A multi imported from a module is not reached at all: `use`d `multi sub m3(Int:D, Int:D)` costs
+26.2k Ir per call, the same before and after, because the light cache serves a registry-resolved
+body only inside the caller's own compilation unit (`try_multi_light_call`). Quantile's Chebyshev
+chain is that shape, so this amendment does not move Quantile; the imported case is the next
+step (#22600 item 1, the call-site slot).
+
+**Compile cost.** A generated module of 450 TRIR-admissible multi candidates (150 names x 3
+signatures), callgrind, whole run:
+
+| | main | D5-D8 | change |
+| --- | ---: | ---: | ---: |
+| `use` with no precomp (compile + store) | 547.9M | 556.6M | +1.6% (~19k Ir per candidate) |
+| `use` from precomp | 138.6M | 138.9M | +0.2% |
+| the same declarations inline in the script | 319.0M | 324.5M | +1.7% (~12k Ir per candidate) |
+| precomp cache size | 983,801 B | 984,251 B | +0.05% |
+
+The cost is paid once per candidate at compile time and is small next to the rest of compiling
+the candidate, so the chunk is built eagerly, as an `only` sub's is; building it after a few calls
+would add a per-call counter to every multi call for little gain.
 
 ### A1.4 Consequences
 
@@ -226,11 +246,15 @@ D6 does not touch (#22600 item 4, shared with #18267).
 - Negative: TRIR now compiles every TRIR-admissible multi candidate, which costs compile time for
   candidates that are never called warm. TRIR compiles the same bodies for `only` subs today, so
   the per-routine cost is the known one.
-- Negative: D7 relies on the global latch and on the claim that only those seven names read the
-  two frames. The redispatch tests in `t/routines/dispatch/multi-winner-trir-tier-redispatch.t`
-  (a called routine's `nextsame`, `callsame`, `samewith`, each in a warm loop) and the
-  run-time-compiled case in `t/routines/dispatch/multi-winner-trir-tier.t` pin it, as do the
-  `S06-multi` roast files.
+- Neutral: what a candidate's body observes is what an `only` sub's TRIR body observes, inside the
+  same dispatch frames the light bind gave it. `t/routines/dispatch/multi-winner-trir-tier.t`
+  pins, each in a warm loop and against rakudo: the `--> Int` return check
+  (`X::TypeCheck::Return`), `return`, `&?ROUTINE` (name and signature), `callframe(0)` and
+  `callframe(1)`, the backtrace naming the candidate, a call through `&name` as a value, an
+  inner-scope multi shadowing a warm one, a `.wrap` after warming, and a redispatch `EVAL`ed by a
+  callee mid-run. `t/routines/dispatch/multi-winner-trir-tier-redispatch.t` pins a called
+  routine's `nextsame`, `callsame` and `samewith`. The `S06-multi` and `S06-advanced` roast files
+  cover the rest.
 
 ### A1.5 Alternatives
 
@@ -239,6 +263,12 @@ D6 does not touch (#22600 item 4, shared with #18267).
   without its dispatch. Rejected for D5's separate field.
 - **Skip the frames when the winner's own body names no redispatch keyword.** Wrong: a routine
   the body calls can redispatch through them (see D7).
+- **Skip the frames under a process-wide latch** ("no code names a redispatch keyword", plus a
+  second latch for anything that brings in code at run time). Saves ~0.9k Ir per call, but `use
+  Test` and most modules set the first latch, and the second would have to cover every way code
+  arrives mid-call (`EVAL` in a callee, `require`, indirect `&::(...)`, another thread). Left out;
+  if the frames matter later, making their push cheaper (no `String` name, no argument `Vec`)
+  helps every multi call without a proof.
 - **A site slot that also holds the winner, so a call skips the type keys and the general
   `CallFunc` entry (ADR-23021's front for multis).** It is the next step for the remaining ~2.5k
   and needs its own guard on the argument kinds. It builds on D6 and is left to a later amendment
