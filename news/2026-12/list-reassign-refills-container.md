@@ -2,9 +2,7 @@
 
 `@x = <list>` on an untyped `my @x` or `@x is copy` parameter, and
 `@!a = <list>` in a method that does not otherwise read `@!a`, now refill the
-array directly instead of running every check the general assignment has. A
-hot method's `for @!a.reverse -> $v { ... }` loop is compiled like
-`for ^$n -> $i { ... }`.
+array directly instead of running every check the general assignment has.
 
 Two more shapes the same benchmark spends its time in:
 
