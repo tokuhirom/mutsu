@@ -70,7 +70,7 @@ impl Interpreter {
         {
             return None;
         }
-        let args = named.as_ref().map_or(&[][..], std::slice::from_ref);
+        let args = named.as_slice();
         let receiver_at = self.stack.len().checked_sub(args.len() + 1)?;
         let target = &self.stack[receiver_at];
         let ValueView::Seq(body) = target.view() else {
