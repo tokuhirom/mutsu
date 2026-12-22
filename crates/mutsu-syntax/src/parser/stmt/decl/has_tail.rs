@@ -67,14 +67,13 @@ impl VisitMut for TakeDeclaration {
             return;
         }
         if let Expr::DoStmt(stmt) = expr
-            && matches!(stmt.as_ref(), Stmt::HasDecl { .. })
+            && crate::ast::decl_tail::is_attribute(stmt)
         {
-            let Expr::DoStmt(stmt) =
+            if let Expr::DoStmt(stmt) =
                 std::mem::replace(expr, crate::ast::decl_tail::attribute_seed())
-            else {
-                unreachable!()
-            };
-            self.0 = Some(*stmt);
+            {
+                self.0 = Some(*stmt);
+            }
             return;
         }
         walk_expr_mut(self, expr);
