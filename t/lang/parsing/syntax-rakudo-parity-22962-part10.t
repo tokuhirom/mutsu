@@ -3,7 +3,7 @@ use Test;
 # #22962, part 10: more constructs that rakudo 2026.11 parses and
 # mutsu-syntax rejected. Expectations are rakudo's.
 
-plan 19;
+plan 21;
 
 is ("ab" ~~ / :dba('x') a /).Str, 'a', ':dba names the group and matches nothing';
 is ("ab" ~~ / :dba("y") b /).Str, 'b', 'with a double-quoted name too';
@@ -44,3 +44,5 @@ ok $=pod[0].contents[0].contents[0].starts-with('=end pod'), '=end pod in a nest
 is $=pod.elems, 1, 'the pod block ends at its own =end';
 lives-ok { EVAL 'class N:: { }' }, 'a package name may end with ::';
 is Q|1½|.AST.statements[0].expression.postfix.vulgar, 0.5, 'Postfix::Vulgar answers .vulgar';
+throws-like 'sub f { } sub g { }', X::Syntax::Confused, 'a sub declaration is not continued by another';
+throws-like 'sub f { } say 3', X::Syntax::Confused, 'nor by a call';

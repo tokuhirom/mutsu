@@ -89,8 +89,11 @@ pub(super) fn routine_expression_continuation<'a>(
     if next.starts_with(['{', '(', '[']) || super::modifier::is_stmt_modifier_keyword(next) {
         return Ok((rest, stmt));
     }
+    // The expression has to read past the whitespace and comments after the
+    // block, or nothing continues it (`sub f {} sub g {2}`).
+    let (next, _) = super::ws(rest)?;
     match super::simple::expr_stmt(input) {
-        Ok((expr_rest, expr_stmt)) if expr_rest.len() < rest.len() => Ok((expr_rest, expr_stmt)),
+        Ok((expr_rest, expr_stmt)) if expr_rest.len() < next.len() => Ok((expr_rest, expr_stmt)),
         _ => Ok((rest, stmt)),
     }
 }
