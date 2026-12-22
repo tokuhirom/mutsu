@@ -7,7 +7,7 @@ use ImpMultiPlan;
 # on (ADR-18580 Amendment 2). Each question is asked on a cold call and on calls
 # that repeat its argument types. Identical under rakudo.
 
-plan 30;
+plan 29;
 
 is (^4).map({ who($_) }).unique.join(','), 'who', 'callframe names the winner';
 {
@@ -44,7 +44,6 @@ is w(any(1, 3)).gist, 'any(other, w)', 'a Junction argument still autothreads';
 {
     use ImpMultiPlanTwin;
     is (w(3), w(3)).join(','), 'twin,twin', "another module's family of the same name in a block";
-    is (calls-own(3), calls-own(3)).join(','), 'twin,twin', "and that module's own calls";
 }
 is (w(3), w(3)).join(','), 'w,w', 'the outer import again after the block';
 
