@@ -50,6 +50,17 @@ impl Interpreter {
         plan: &MethodCallPlan,
         args: Vec<Value>,
     ) -> PlanReplay {
+        // ADR-0100 (#22977): a planned kernel or specialized body that calls
+        // back into a plan recurses natively with no frame entry of its own
+        // in between, so the headroom is checked here as at every call entry.
+        if self.stack_check_due() {
+            crate::grow_and_reenter!(
+                self.replay_method_call_plan(site, target, method_sym, plan, args)
+            );
+            if let Err(e) = crate::vm::vm_stack_guard::check_now() {
+                return PlanReplay::Done(Err(e));
+            }
+        }
         // An instance, or a planned class's type object (no attribute cell).
         // The instance answers through the header peek (ADR-22594).
         let (class_sym, attrs_cell, target_id) = match target.as_instance() {
