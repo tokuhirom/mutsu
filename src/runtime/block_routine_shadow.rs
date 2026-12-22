@@ -122,21 +122,31 @@ impl Interpreter {
     /// Record the candidate keys a mainline block's `multi` declaration
     /// installed, so a unit-level routine's view leaves them out: a
     /// unit-level routine dispatches over the unit's candidates only, as its
-    /// static outer says (#22076). `before` is the functions table as the
-    /// registration found it: a key it held keeps that definition in the
-    /// unit view.
+    /// static outer says (#22076). `before` is the family's keys and
+    /// definitions as the registration found them: a key it held keeps that
+    /// definition in the unit view.
     // Cost: O(k), k = installed keys (usually 1).
     pub(crate) fn note_block_multi_installed(
         &mut self,
         keys: &[Symbol],
         base: Symbol,
-        before: &crate::runtime::function_table::FunctionTable,
+        before: &[(Symbol, Arc<FunctionDef>)],
     ) {
-        if self.lexicals.unit_routine_view {
+        // Only a family the unit declares candidates of: a package body's
+        // own family (`module N { multi f ... }`) shadows nothing.
+        if self.lexicals.unit_routine_view
+            || !before.iter().any(|(_, d)| {
+                d.compiled_fn()
+                    .is_some_and(|cf| is_unit_level_routine(&cf.code))
+            })
+        {
             return;
         }
         for key in keys {
-            let prior = before.get(key).cloned();
+            let prior = before
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, d)| d.clone());
             if prior.as_ref().is_some_and(|d| {
                 !d.compiled_fn()
                     .is_some_and(|cf| is_unit_level_routine(&cf.code))

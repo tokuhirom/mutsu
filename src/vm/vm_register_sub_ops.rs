@@ -588,9 +588,18 @@ impl Interpreter {
                 && name_chunk.is_none()
                 && !resolved_name.contains(':')
                 && *mainline_block
+                && self.current_package_is_global()
                 && !self.lexicals.unit_routine_view
                 && !self.enclosing_routine_exists())
-            .then(|| self.types.routines().functions.clone());
+            .then(|| {
+                // The family's definitions, not the table: a second handle on
+                // the table would make the registration copy it.
+                let keys = self.fn_keys_for_base(&resolved_name);
+                let routines = self.types.routines();
+                keys.iter()
+                    .filter_map(|k| routines.function_def(*k).map(|d| (*k, d)))
+                    .collect::<Vec<_>>()
+            });
             let outcome = if let Some(multi_keys) = reused_twin {
                 self.note_registration_callable_id(&self.current_package(), &resolved_name);
                 crate::runtime::registration_sub::SubRegisterOutcome::Installed { multi_keys }
