@@ -204,6 +204,7 @@ CG_ALLOC_AWK='
         sub(/^calls=/, "", n)
         split(n, f, " ")
         total += f[1]
+        if (substr(cur, 1, 6) == "_rjem_") { rj += f[1] }
     }
     cur = ""
     next
@@ -212,7 +213,7 @@ BEGIN {
     split("malloc calloc realloc aligned_alloc posix_memalign memalign _rjem_malloc _rjem_calloc _rjem_realloc _rjem_mallocx _rjem_rallocx", a, " ")
     for (i in a) want[a[i]] = 1
 }
-END { print total + 0 }
+END { if (rjem) print total + 0, rj + 0; else print total + 0 }
 '
 
 # --self-test: run CG_ALLOC_AWK against a synthetic profile with a known answer.
@@ -273,7 +274,21 @@ self_test() {
         return 1
     fi
     # `free` must not be counted, and neither must a file-namespace id collision.
-    echo "bench-det --self-test: ok ($got allocator calls in the fixture)"
+    # With -v rjem=1 the second number is the jemalloc share, which measure()
+    # needs to tell a real count from one whose `_rjem_*` names were lost.
+    got=$(printf '%s\n' "$fixture" | awk -v rjem=1 "$CG_ALLOC_AWK")
+    if [ "$got" != "22 4" ]; then
+        echo "bench-det --self-test: FAILED -- -v rjem=1 printed '$got', expected '22 4'." >&2
+        return 1
+    fi
+    # A profile with glibc edges only -- what a run that lost every jemalloc
+    # name looks like (#22970) -- must report no jemalloc calls.
+    got=$(printf '%s\n' "$fixture" | grep -v '_rjem_' | awk -v rjem=1 "$CG_ALLOC_AWK")
+    if [ "${got#* }" != 0 ]; then
+        echo "bench-det --self-test: FAILED -- a glibc-only profile reported '$got' (jemalloc share must be 0)." >&2
+        return 1
+    fi
+    echo "bench-det --self-test: ok (22 allocator calls, 4 of them jemalloc; a glibc-only profile reports none)"
 }
 
 if [ "${1:-}" = --self-test ]; then
@@ -336,24 +351,52 @@ mv "$EMPTY" "$EMPTY.raku"
 EMPTY="$EMPTY.raku"
 warm "$EMPTY"
 
+# Whether the binary links jemalloc (ADR-19198's default build). Its symbol
+# table names `_rjem_malloc`; a build with the system allocator does not, and
+# then a profile with no `_rjem_*` edge is the normal case.
+if grep -aq '_rjem_malloc' "$MUTSU" 2>/dev/null; then
+    LINKS_JEMALLOC=1
+else
+    LINKS_JEMALLOC=0
+fi
+
 measure() { # $1=bench-file; sets $ir and $allocs
-    local raw
+    local raw counts rj err
     ir=NA
     allocs=NA
-    rm -f "$CG_OUT"
+    err="$CG_OUT.stderr"
+    rm -f "$CG_OUT" "$err"
     # callgrind prints "I   refs:      269,396,968" as its last summary line;
     # that is the whole instruction measurement, so no callgrind_annotate pass
-    # is needed. The output file is kept only for the allocation counts.
-    raw=$(timeout "$TIMEOUT" valgrind --tool=callgrind --callgrind-out-file="$CG_OUT" \
-            "$MUTSU" "$1" 2>&1 >/dev/null |
-          sed -n 's/.*I  *refs: *//p' | tr -d ', ') || true
+    # is needed. The output file is kept only for the allocation counts, and
+    # valgrind's stderr for the diagnostic below.
+    timeout "$TIMEOUT" valgrind --tool=callgrind --callgrind-out-file="$CG_OUT" \
+        "$MUTSU" "$1" 2>"$err" >/dev/null || true
+    raw=$(sed -n 's/.*I  *refs: *//p' "$err" | tr -d ', ')
     if [ -n "${raw:-}" ]; then ir=$raw; fi
     # A timed-out or crashed run leaves no usable profile; NA rather than 0, so
     # a failed measurement cannot read as "this benchmark stopped allocating".
     if [ "$ir" != NA ] && [ -s "$CG_OUT" ]; then
-        allocs=$(awk "$CG_ALLOC_AWK" "$CG_OUT") || allocs=NA
+        if counts=$(awk -v rjem=1 "$CG_ALLOC_AWK" "$CG_OUT"); then
+            allocs=${counts% *}
+            rj=${counts#* }
+            # Every Rust allocation of a jemalloc build goes through `_rjem_*`,
+            # so a profile with none of them lost those names (#22970: about
+            # one CI run in 170 recorded ~100 allocations, glibc's alone, for
+            # every benchmark). Record NA rather than that count, and say why.
+            if [ "$LINKS_JEMALLOC" = 1 ] && [ "$rj" = 0 ]; then
+                allocs=NA
+                {
+                    echo "bench-det: $1: no _rjem_* allocator edge in a jemalloc build; allocations recorded as NA (#22970)"
+                    echo "bench-det:   unresolved function names in the profile: $(grep -cE '^c?fn=\([0-9]+\) 0x' "$CG_OUT")"
+                    echo "bench-det:   named functions in the profile: $(grep -cE '^c?fn=\([0-9]+\) [^0]' "$CG_OUT")"
+                    echo "bench-det:   valgrind stderr:"
+                    sed 's/^/bench-det:     /' "$err"
+                } >&2
+            fi
+        fi
     fi
-    rm -f "$CG_OUT"
+    rm -f "$CG_OUT" "$err"
 }
 
 bytes() { # $1=bench-file -> bytes allocated, or NA
