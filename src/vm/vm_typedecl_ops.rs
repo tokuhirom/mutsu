@@ -752,26 +752,40 @@ impl Interpreter {
                     &storage_name,
                     &[qualified_name.as_str(), resolved_name.as_str()],
                 );
-                // The bare spelling's env alias, which the registration below
-                // writes again: a body read resolves `{package}::Name` through
-                // it, and one left by an earlier run of the same `EVAL`
-                // would otherwise answer with that run's type.
+                // The env aliases of the bare and the qualified spelling, which
+                // the registration below writes again: a body read resolves
+                // `{package}::Name` through them, and one left by an earlier
+                // run of the same `EVAL` would otherwise answer with that
+                // run's type (#23047).
                 // Only a binding to another lexical declaration of this same
                 // qualified name is replaced; an outer type of the same
                 // spelling stays visible outside the body.
                 let stale_prefix = format!("{qualified_name}\u{0}");
-                let stale_alias = !resolved_is_qualified
-                    && resolved_name != qualified_name
-                    && self.env().get(&resolved_name).is_some_and(|v| {
-                        matches!(v.view(), ValueView::Package(p)
-                            if p.as_str().starts_with(&stale_prefix) && p.as_str() != storage_name)
-                    });
-                if stale_alias {
-                    self.save_lexical_type_binding_for_scope_exit(&resolved_name);
-                    self.env_mut().insert(
-                        resolved_name.clone(),
-                        Value::package(Symbol::intern(&storage_name)),
-                    );
+                let bare_alias = (!resolved_is_qualified && resolved_name != qualified_name)
+                    .then_some(resolved_name.as_str());
+                for alias in [bare_alias, Some(qualified_name.as_str())]
+                    .into_iter()
+                    .flatten()
+                {
+                    // An absent package-qualified alias is written now too:
+                    // without it a body read falls to the registry scan for
+                    // `{package}::Name\0*`, which
+                    // also holds the types earlier runs of the same `EVAL`
+                    // registered and answers whichever it meets first.
+                    let stale = match self.env().get(alias).map(Value::view) {
+                        None => bare_alias.is_some() && alias == qualified_name.as_str(),
+                        Some(ValueView::Package(p)) => {
+                            p.as_str().starts_with(&stale_prefix) && p.as_str() != storage_name
+                        }
+                        Some(_) => false,
+                    };
+                    if stale {
+                        self.save_lexical_type_binding_for_scope_exit(alias);
+                        self.env_mut().insert(
+                            alias.to_string(),
+                            Value::package(Symbol::intern(&storage_name)),
+                        );
+                    }
                 }
             }
             // A static declaration this same site already registered keeps
