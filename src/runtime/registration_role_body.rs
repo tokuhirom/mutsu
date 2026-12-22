@@ -142,7 +142,7 @@ impl Interpreter {
             captured_unit: None,
             declaring_package: Some(crate::symbol::Symbol::intern(cx.name)),
             is_rw: effective_is_rw,
-            is_required: decl.is_required.clone(),
+            is_required: self.attr_required_trait(&decl)?,
             sigil: decl.sigil,
             type_constraint: decl.type_constraint.clone(),
             where_constraint: decl.where_constraint.clone(),

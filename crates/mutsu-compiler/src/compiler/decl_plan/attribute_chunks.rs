@@ -13,6 +13,7 @@ impl Compiler {
             unknown_traits,
             is_built,
             handles,
+            required_reason,
             ..
         } = stmt
         else {
@@ -32,6 +33,9 @@ impl Compiler {
                 arg
             }),
             where_constraint: where_constraint
+                .as_deref()
+                .map(|e| self.compile_decl_trait_arg(e)),
+            required_reason: required_reason
                 .as_deref()
                 .map(|e| self.compile_decl_trait_arg(e)),
             unknown_traits: Some(
