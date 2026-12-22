@@ -54,7 +54,9 @@ pub(super) static ROWS: &[MethodRow] = &[
         "Any",
         "are",
         0,
-        LATE.or(RowFlags::SLURPY).or(RowFlags::ANY_NAMED),
+        LATE.or(RowFlags::CONSUMES)
+            .or(RowFlags::SLURPY)
+            .or(RowFlags::ANY_NAMED),
         are
     ),
     late!("Array", "shape", 0, LATE, shape),

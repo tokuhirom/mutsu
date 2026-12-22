@@ -46,12 +46,12 @@ macro_rules! late {
 }
 
 pub(super) static ROWS: &[MethodRow] = &[
-    late!("Any", "toggle", 0, LATE_ANY, toggle),
+    late!("Any", "toggle", 0, LATE_ANY.or(RowFlags::CONSUMES), toggle),
     // `tree()` is `Any.tree`'s pure row; a depth spec is the interpreter's.
-    late!("Any", "tree", 1, LATE_SLURPY, tree),
+    late!("Any", "tree", 1, LATE_SLURPY.or(RowFlags::CONSUMES), tree),
     late!("Mu", "is-lazy", 0, LATE, is_lazy),
     late!("List", "rotate", 0, LATE_ANY, rotate),
-    late!("Seq", "rotate", 0, LATE_ANY, rotate),
+    late!("Seq", "rotate", 0, LATE_ANY.or(RowFlags::CONSUMES), rotate),
     late!("Thread", "join", 0, LATE, thread_join),
     // `Any.Array` is `self.list.Array`: a `Supply` materializes through its
     // `list` (§9.55); every other receiver keeps the pure row's answer.

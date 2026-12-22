@@ -1920,7 +1920,7 @@ impl Compiler {
                 let constant_init_phaser_start = if is_constant_decl {
                     Some(self.code.emit(OpCode::CheckPhaserStart {
                         end_ip: 0,
-                        is_begin: false,
+                        is_begin: true,
                         scope: 0,
                         // The constant initializer's value is left for the
                         // store below, so this region must not be skipped.

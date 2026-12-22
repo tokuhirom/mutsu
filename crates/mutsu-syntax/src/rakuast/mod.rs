@@ -53,6 +53,7 @@ pub mod doc_children;
 pub mod dotty_assign;
 pub mod empty_fields;
 mod expr_origins;
+mod extended_name;
 pub mod for_capture;
 pub mod for_otherwise;
 pub mod fragment_origins;
@@ -82,6 +83,7 @@ pub mod regex_origins;
 mod regex_symbolic_origins;
 pub mod routine_stub;
 pub mod sections;
+mod semilist_statement;
 pub mod signature_expand;
 mod stmt_call;
 mod term_named;
@@ -4322,6 +4324,7 @@ pub fn is_unvisited_field(node: &RakuAstNode, field: &RakuAstField) -> bool {
         || arg_invocant::is_hidden_invocant(node, field)
         || why_doc::is_hidden(node, field)
         || for_otherwise::is_hidden(node, field)
+        || extended_name::is_hidden(node, field)
         || unit_finish::is_hidden(node, field)
         || diagnostics::is_hidden(node, field)
         || regex_variable_alias::is_source_field(node, field)

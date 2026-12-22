@@ -116,8 +116,9 @@ pub fn mark_only(stmt: &mut Stmt) {
     }
 }
 
-/// Remember how an operator routine's name was written when the canonical
-/// name spells its symbol differently (`«<< >>»` vs `<<< >>>`).
+/// Remember how a routine's name was written when the canonical name spells
+/// it differently: an operator's symbol (`«<< >>»` vs `<<< >>>`), or a
+/// colonpair's value (`a:x(3)` vs `a:x<3>`).
 // Cost: O(n), n = length of the written name.
 pub fn note_written_name(stmt: &mut Stmt, written: &str) {
     if let Stmt::SubDecl { name, spans, .. } = stmt {
@@ -135,9 +136,13 @@ pub fn note_written_spans(
 ) {
     if let Some(spans) = spans
         && written != canonical
-        && written
-            .split_once(':')
-            .is_some_and(|(_, quoted)| quoted.starts_with("<<") || quoted.starts_with('\u{ab}'))
+        && crate::parser::written_name_colonpairs(written).is_some_and(|pairs| {
+            pairs.starts_with(":<<")
+                || pairs.starts_with(":\u{ab}")
+                || pairs.starts_with(":[")
+                // `method a:x(3) { }` is named `a:x<3>`.
+                || pairs[1..].starts_with(char::is_alphabetic) && pairs.contains(['(', '['])
+        })
     {
         spans.name_written = Some(written.into());
     }

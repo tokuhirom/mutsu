@@ -483,9 +483,15 @@ impl Interpreter {
                 // an in-sequence registration whose hoisted twin is
                 // byte-identical takes the idempotent `Unchanged` path and
                 // writes nothing at all (ADR-0041 §8).
-                self.mark_hoisted_decl_reached(&resolved_name);
+                self.mark_hoisted_decl_reached(&resolved_name, *multi);
             }
             if preregistered {
+                // The CHECK-time prepass installed the routine of a package
+                // body ahead of the body: a BEGIN of the body above the
+                // declaration does not see it (#9927).
+                if is_hoisted_pass && !*multi {
+                    self.note_hoisted_decl(&resolved_name, false, Vec::new());
+                }
                 if *multi && !self.module.suppress_exports {
                     self.refresh_exported_multi_family(&resolved_name, &[], None);
                 }

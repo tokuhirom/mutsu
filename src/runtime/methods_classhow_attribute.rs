@@ -743,15 +743,17 @@ impl Interpreter {
                     if *pkg != saved_pkg {
                         self.set_current_package(pkg.clone());
                     }
-                    call_result = match self.try_imported_trait_mod(&trait_mod_name, &args) {
-                        Some(result) => result,
-                        None if registry_handler => {
-                            self.call_function(&trait_mod_name, args.clone())
+                    call_result = self.at_trait_time(|interp| {
+                        match interp.try_imported_trait_mod(&trait_mod_name, &args) {
+                            Some(result) => result,
+                            None if registry_handler => {
+                                interp.call_function(&trait_mod_name, args.clone())
+                            }
+                            None => Err(RuntimeError::new(format!(
+                                "Cannot resolve caller {trait_mod_name}"
+                            ))),
                         }
-                        None => Err(RuntimeError::new(format!(
-                            "Cannot resolve caller {trait_mod_name}"
-                        ))),
-                    };
+                    });
                     self.set_current_package(saved_pkg.clone());
                     if !matches!(&call_result, Err(err) if Self::is_trait_mod_no_candidate(err)) {
                         break;

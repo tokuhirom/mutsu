@@ -617,3 +617,29 @@ fn rakudo_parse_parity_22962_part9() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// #23068: pragma statements in a semilist, and calls of extended names.
+#[test]
+fn rakudo_parity_23068() {
+    const ROWS: &[&str] = &[
+        "(use Test; 3)",
+        "[use Test; 3]",
+        "(3; use Test)",
+        "(use Test)",
+        "(no strict; 3)",
+        "(need Test; 3)",
+        "sub a:x() { 5 }; a:x()",
+        "sub a:x(3) { 5 }; a:x(3)",
+        "sub a:x[\"b\"]() { }",
+        "my $x = 3; $x½",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}

@@ -16,26 +16,32 @@
 //! wrapper, the mainline-capture block) and then runs exactly what the
 //! generic path's light branch runs: the dispatch frame `nextsame`/`callsame`
 //! read, the samewith context, and the light bind.
+//!
+//! A call that passes a named argument, and a winner with a named parameter,
+//! take the lane too, through the named light bind an `only` sub gets
+//! (#22600): a named argument keys by its name and its value's type.
 
 use super::*;
-use crate::compiled_lazy::RoutineBodySlot;
-use crate::value::FunctionDefHostExt;
 
 impl Interpreter {
     /// The cached multi call at a `CallFunc` site, or `false` (stack untouched)
-    /// when the call is not one: not a multi name, a named or `|` argument, a
+    /// when the call is not one: not a multi name, a `|` argument, a
     /// junction or proxy argument, a key the cache does not hold, or a winner
     /// the light bind does not admit for these arguments.
     // Cost: O(a + p), a = arguments (the type keys and one hash probe),
     // p = the winner's parameters (the light bind's admissions), plus the call.
-    /// Whether a named argument carries an Array or Hash: the light named
-    /// bind would bind a detached copy where Raku shares the container.
-    // Cost: one view check per argument.
-    fn passes_container_by_name(args: &[Value]) -> bool {
+    /// Whether a named argument carries an Array or Hash the light named bind
+    /// would bind as a detached copy where Raku shares the container: a typed,
+    /// shaped or lazy one. An untyped one binds as the caller's own node
+    /// ([`super::vm_light_aggregate_params::named_container_arg_shared_as_is`]).
+    // Cost: O(a), a = arguments; one view check each.
+    pub(super) fn passes_unshared_container_by_name(args: &[Value]) -> bool {
         args.iter().any(|arg| {
             matches!(
                 arg.unwrap_varref().view(),
-                ValueView::Pair(_, val) if matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
+                ValueView::Pair(_, val)
+                    if matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
+                        && !super::vm_light_aggregate_params::named_container_arg_shared_as_is(val)
             )
         })
     }
@@ -48,11 +54,12 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<bool, RuntimeError> {
+        let call_has_named = site.arg_kinds.named;
         let name_sym = code.const_sym(name_idx);
         // The empty test first: a program that never took a multi's light
         // path pays one load per call here, not the multi-name probe.
         if (self.caches.multi_light_cache.is_empty()
-            && self.caches.multi_plan_light_cache.is_empty())
+            && (call_has_named || self.caches.multi_plan_light_cache.is_empty()))
             || self.in_lvalue_assignment
             || !self.has_multi_candidates_cached_sym(name_sym)
         {
@@ -81,7 +88,17 @@ impl Interpreter {
         }
         let end = self.stack.len() - usize::from(cl.is_some());
         let args: Vec<Value> = self.stack[start..end].to_vec();
-        let Some(keys) = self.multi_arg_type_keys_at(&args, site) else {
+        // A named argument keys by its name and value type, as the resolution
+        // itself is cached (`resolve_function_multi_cached_sym`).
+        let keys = if call_has_named {
+            if Self::passes_unshared_container_by_name(&args) {
+                return Ok(false);
+            }
+            self.multi_arg_type_keys_with_named_at(&args, site)
+        } else {
+            self.multi_arg_type_keys_at(&args, site)
+        };
+        let Some(keys) = keys else {
             return Ok(false);
         };
         let key = (self.current_package_sym(), name_sym, keys);
@@ -100,6 +117,8 @@ impl Interpreter {
         let (hit, trust) = match typed {
             Some(Some(hit)) => (hit, super::vm_call_eligibility::LightBindTrust::None),
             Some(None) => return Ok(false),
+            // The stage program's winners all bind positionally.
+            None if call_has_named => return Ok(false),
             None => {
                 match self.multi_plan_light_winner(code, name, name_sym, &args, &key, compiled_fns)
                 {
@@ -138,30 +157,35 @@ impl Interpreter {
         {
             return Ok(false);
         }
-        if !self.is_positional_light_call_eligible_where(
-            cf,
-            name,
-            Self::positional_light_argc(&args),
-            &args,
-            Some(code),
-            trust,
-        ) {
-            // A registry-resolved winner the light bind does not take (a
-            // named parameter, a default, `is copy`) still skips the
-            // resolution: it enters through the by-definition call the
-            // generic path would make with it (#22600).
-            if owned.is_none() || !Self::def_binds_without_arg_sources(&hit.def) {
-                return Ok(false);
-            }
-            self.stack.truncate(start);
-            loan_env!(self, set_pending_callsite_line(cl));
+        if call_has_named
+            || !self.is_positional_light_call_eligible_where(
+                cf,
+                name,
+                Self::positional_light_argc(&args),
+                &args,
+                Some(code),
+                trust,
+            )
+        {
             // Named parameters with fast types and constant defaults bind
             // through the named light bind, as an `only` sub's do. Without
             // the arg-source table, an `@`/`%` passed by name could be one
             // that must share its container, so such a call stays general.
-            if super::vm_call_eligibility::is_light_call_eligible(cf, name)
-                && !Self::passes_container_by_name(&args)
+            let named_light = super::vm_call_eligibility::is_light_call_eligible(cf, name)
+                && !Self::passes_unshared_container_by_name(&args)
+                && super::vm_light_aggregate_params::light_named_aggregates_admitted(cf, &args);
+            // A registry-resolved winner the light binds do not take (a
+            // default, `is copy`) still skips the resolution: it enters
+            // through the by-definition call the generic path would make
+            // with it (#22600).
+            if !Self::def_binds_without_arg_sources(&hit.def)
+                || !(named_light || (owned.is_some() && !call_has_named))
             {
+                return Ok(false);
+            }
+            self.stack.truncate(start);
+            loan_env!(self, set_pending_callsite_line(cl));
+            if named_light {
                 let pushed_dispatch = loan_env!(
                     self,
                     push_multi_dispatch_frame_with_winner_sym(
@@ -279,155 +303,11 @@ impl Interpreter {
         Ok(true)
     }
 
-    /// Record a multi call the generic path is about to run through the
-    /// positional light bind, for [`Self::try_multi_light_call`]: only for a
-    /// family whose winner is a pure function of the argument type keys
-    /// (`func_multi_dispatch_type_cacheable`), resolved as such, with a
-    /// compiled body in `compiled_fns`.
-    // Cost: O(a) for a key already recorded, a = arguments; else O(a + f),
-    // f = `compiled_fns` entries (finding the body's key), once per key.
-    pub(super) fn note_multi_light_call(
-        &mut self,
-        (name, name_sym): (&str, Symbol),
-        args: &[Value],
-        winner: Option<&Arc<crate::ast::FunctionDef>>,
-        cf: &CompiledFunction,
-        compiled_fns: &CompiledFns,
-        site: &crate::runtime::CallSite,
-    ) {
-        let Some(def) = winner else {
-            return;
-        };
-        let pkg_sym = self.current_package_sym();
-        if self.module.operator_has_import_scope_sym(name_sym) {
-            return;
-        }
-        if !self.func_multi_dispatch_type_cacheable(pkg_sym, name_sym, name) {
-            self.note_multi_plan_light_call((name, name_sym), args, def, cf, compiled_fns, site);
-            return;
-        }
-        let Some(keys) = self.multi_arg_type_keys_at(args, site) else {
-            return;
-        };
-        let generation = self.caches.fn_resolve_gen;
-        let key = (pkg_sym, name_sym, keys);
-        if self
-            .caches
-            .multi_light_cache
-            .get(generation, &key, || {
-                self.dispatch.fn_family_gens.of_name(name_sym)
-            })
-            .is_some()
-        {
-            return;
-        }
-        let entry = compiled_fns
-            .iter()
-            .find(|(_, f)| std::ptr::eq(Arc::as_ptr(f), cf))
-            .map(
-                |(k, _)| crate::runtime::resolution_caches::MultiLightWinner {
-                    def: Arc::clone(def),
-                    key: *k,
-                    fingerprint: cf.fingerprint,
-                    body: None,
-                    proto: None,
-                },
-            );
-        self.caches.multi_light_cache.insert(
-            generation,
-            self.caches.fn_resolve_gen,
-            || self.dispatch.fn_family_gens.of_name(name_sym),
-            key,
-            entry,
-        );
-    }
-
-    /// Record a multi call whose winner the generic path resolved through the
-    /// registry -- not one of the caller's `compiled_fns` -- so the next call
-    /// with the same argument types takes [`Self::try_multi_light_call`]
-    /// instead of resolving and entering `compile_and_call_function_def_named`
-    /// again (#22600). The entry owns the winner's compiled body. Only for a
-    /// family whose winner is a pure function of the argument type keys, a
-    /// winner in the caller's compilation unit, and a call the positional
-    /// light bind admits.
-    // Cost: O(a + p) for a key already recorded, a = arguments, p = the
-    // winner's parameters; once per key also the winner's (cached) compile.
-    pub(super) fn note_multi_light_def_call(
-        &mut self,
-        code: &CompiledCode,
-        (name, name_sym): (&str, Symbol),
-        args: &[Value],
-        def: &Arc<crate::ast::FunctionDef>,
-        proto: Option<Arc<crate::runtime::resolution_caches::ProtoGuard>>,
-        site: &crate::runtime::CallSite,
-    ) {
-        if self.in_lvalue_assignment || self.module.operator_has_import_scope_sym(name_sym) {
-            return;
-        }
-        let pkg_sym = self.current_package_sym();
-        if !self.func_multi_dispatch_type_cacheable(pkg_sym, name_sym, name) {
-            // A value-dependent family: its keyed plan picks the winner per
-            // call (ADR-18580), once the light bind admits every candidate.
-            self.note_multi_plan_light_def_call((name, name_sym), args, def, proto, site);
-            return;
-        }
-        let Some(keys) = self.multi_arg_type_keys_at(args, site) else {
-            return;
-        };
-        let generation = self.caches.fn_resolve_gen;
-        let key = (pkg_sym, name_sym, keys);
-        if self
-            .caches
-            .multi_light_cache
-            .get(generation, &key, || {
-                self.dispatch.fn_family_gens.of_name(name_sym)
-            })
-            .is_some()
-        {
-            return;
-        }
-        if def.dispatchee().is_some() {
-            return;
-        }
-        let cf = match def.compiled_fn() {
-            Some(compiled) => Arc::clone(compiled),
-            None => self.otf_compile_function_def(def),
-        };
-        if self.io.unit_of_source_sym(cf.source_file_sym()) != self.current_unit
-            || !(self.is_positional_light_call_eligible_where(
-                &cf,
-                name,
-                Self::positional_light_argc(args),
-                args,
-                Some(code),
-                super::vm_call_eligibility::LightBindTrust::None,
-            ) || Self::def_binds_without_arg_sources(def))
-            || loan_env!(self, routine_is_test_assertion_by_name(name, args))
-            || self.routine_is_wrapped_mut(name)
-        {
-            return;
-        }
-        let entry = crate::runtime::resolution_caches::MultiLightWinner {
-            def: Arc::clone(def),
-            key: def.name,
-            fingerprint: cf.fingerprint,
-            body: Some(cf),
-            proto,
-        };
-        self.caches.multi_light_cache.insert(
-            generation,
-            self.caches.fn_resolve_gen,
-            || self.dispatch.fn_family_gens.of_name(name_sym),
-            key,
-            Some(entry),
-        );
-    }
-
     /// Whether `def`'s binder never reads the call site's argument sources
     /// (which only the generic path hands over): no `is raw`/`is rw`
     /// parameter and no sigilless one, which bind the caller's variable.
     // Cost: O(p), p = parameters.
-    fn def_binds_without_arg_sources(def: &crate::ast::FunctionDef) -> bool {
+    pub(super) fn def_binds_without_arg_sources(def: &crate::ast::FunctionDef) -> bool {
         def.param_defs
             .iter()
             .all(|pd| !pd.sigilless && !pd.traits.iter().any(|t| t == "raw" || t == "rw"))

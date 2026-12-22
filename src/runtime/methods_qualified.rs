@@ -376,6 +376,18 @@ impl Interpreter {
             .or_else(|| self.dispatch_qualified_non_instance_method(target, method, args.to_vec()))
     }
 
+    /// The type a failed qualified call names in its error. A qualifier that
+    /// names no type (`C.WHO::<a>`) is `Mu` to rakudo's dispatcher (#23068).
+    // Cost: O(1) lookups; runs only when the call fails.
+    fn known_qualifier<'a>(&self, qualifier: &'a str) -> &'a str {
+        if self.type_name_is_known(qualifier) || self.types.is_known_package(qualifier) {
+            // A lexical class is registered under a mangled name.
+            super::methods_signature_errors::declared_class_name(qualifier)
+        } else {
+            "Mu"
+        }
+    }
+
     /// Handle qualified method names: Class::method (e.g., $o.Parent::x).
     /// Returns Some(result) if handled, None to continue.
     pub(super) fn dispatch_qualified_instance_method(
@@ -431,10 +443,13 @@ impl Interpreter {
             false
         };
         if !in_mro && !in_composed_roles {
-            return Some(Err(RuntimeError::new(format!(
-                "Cannot dispatch to method {} on {} because it is not inherited or done by {}",
-                actual_method, qualifier, inst_cn_str
-            ))));
+            let named = self.known_qualifier(qualifier);
+            return Some(Err(RuntimeError::invalid_qualifier(
+                actual_method,
+                named,
+                target.clone(),
+                &inst_cn_str,
+            )));
         }
         // Relaxed-dispatch ambiguity: if the qualifier names a parametric role and the
         // nearest consumer (the class itself, or a role it composes) composes that base
@@ -1170,7 +1185,7 @@ impl Interpreter {
             if !in_mro && !in_composed_roles {
                 return Some(Err(RuntimeError::invalid_qualifier(
                     actual_method,
-                    qualifier,
+                    self.known_qualifier(qualifier),
                     target.clone(),
                     &inst_cn_str,
                 )));
@@ -1323,7 +1338,7 @@ impl Interpreter {
             if !in_mro && !in_composed_roles {
                 return Some(Err(RuntimeError::invalid_qualifier(
                     actual_method,
-                    qualifier,
+                    self.known_qualifier(qualifier),
                     target.clone(),
                     &pkg_name,
                 )));
@@ -1445,7 +1460,7 @@ impl Interpreter {
         }
         Some(Err(RuntimeError::invalid_qualifier(
             actual_method,
-            qualifier,
+            self.known_qualifier(qualifier),
             target.clone(),
             type_name,
         )))

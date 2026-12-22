@@ -53,9 +53,9 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
                 finalize_array_sections(sections, Vec::new(), saw_semicolon, false),
             ));
         }
-        parse_array_element(rest)?
+        parse_array_statement(rest)?
     } else {
-        parse_array_element(input)?
+        parse_array_statement(input)?
     };
     items.push(first);
     loop {
@@ -95,7 +95,7 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
                     finalize_array_sections(sections, items, saw_semicolon, false),
                 ));
             }
-            let (r, next) = parse_array_element(r).map_err(|_| array_fail_goal(r))?;
+            let (r, next) = parse_array_statement(r).map_err(|_| array_fail_goal(r))?;
             items.push(next);
             rest = r;
         } else {
@@ -140,6 +140,15 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
 /// The value of an empty slice in an array composer (`[;]` is `[Any]`).
 fn empty_array_section() -> Vec<Expr> {
     Vec::new()
+}
+
+/// The start of one `;` section of an array composer: a pragma statement
+/// (`[use Test; 3]`), or its first element.
+fn parse_array_statement(input: &str) -> PResult<'_, Expr> {
+    match super::semilist_pragma::item(input, ']') {
+        Some(item) => Ok(item),
+        None => parse_array_element(input),
+    }
 }
 
 /// Parse one array-composer element: an expression optionally followed by inline

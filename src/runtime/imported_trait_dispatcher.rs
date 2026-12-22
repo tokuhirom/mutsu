@@ -141,10 +141,10 @@ impl Interpreter {
         name: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        match self.try_lexical_trait_mod(name, &args) {
+        self.at_trait_time(|interp| match interp.try_lexical_trait_mod(name, &args) {
             Some(result) => result,
-            None => self.call_function(name, args),
-        }
+            None => interp.call_function(name, args),
+        })
     }
 
     /// Whether `name` has a handler in the registry or in an open block's
@@ -164,9 +164,9 @@ impl Interpreter {
         name: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        match self.try_imported_trait_mod(name, &args) {
+        self.at_trait_time(|interp| match interp.try_imported_trait_mod(name, &args) {
             Some(result) => result,
-            None => self.call_function(name, args),
-        }
+            None => interp.call_function(name, args),
+        })
     }
 }

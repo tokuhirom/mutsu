@@ -107,10 +107,10 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
             .per_var_type_constraint
             .clone()
             .or_else(|| type_constraint.clone());
-        let container_default = dvar
-            .container_default
+        // The group's trait is applied last, so it wins, as in rakudo.
+        let container_default = group_default_expr
             .as_ref()
-            .or(group_default_expr.as_ref());
+            .or(dvar.container_default.as_ref());
         let expr = if let Some(def_expr) = container_default {
             dvar.default.clone().unwrap_or_else(|| def_expr.clone())
         } else if let Some(default) = &dvar.default {
@@ -320,12 +320,15 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             }
         } else {
             let read = staged_element(&array_bare, path);
+            // `$a is default(D)`: the `Nil` it is assigned resets it to `D`,
+            // so it must not turn into the type's own default here.
+            let has_default = dvar.container_default.is_some() || decl.group_default.is_some();
             // A *typed* element whose RHS ran out of values gets the type's
             // DEFAULT, not the `Any` an out-of-range Array read now yields
             // (`my Str ($a) = ()` → `$a` is `Str`, not the un-assignable `Any`).
             // Untyped vars keep the raw `Any`. The `// default` fallback fires
             // only for an undefined (missing) read, so present values pass through.
-            let read = if effective_tc.is_some() {
+            let read = if effective_tc.is_some() && !has_default {
                 Expr::Binary {
                     left: Box::new(read),
                     op: TokenKind::SlashSlash,
@@ -353,7 +356,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
                     then_expr: Box::new(read),
                     else_expr: Box::new(fallback),
                 }
-            } else if let Some(def_expr) = &decl.group_default {
+            } else if has_default {
                 // An element the RHS did not reach is `Nil` to the assignment,
                 // which resets the container to its `is default` value.
                 Expr::Ternary {
@@ -362,7 +365,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
                         position,
                     )),
                     then_expr: Box::new(read),
-                    else_expr: Box::new(def_expr.clone()),
+                    else_expr: Box::new(Expr::Literal(crate::ast::Literal::NIL)),
                 }
             } else {
                 read
@@ -423,10 +426,10 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
         let mut custom_traits = Vec::new();
         // `my ($a, $b) is default(D) = ...`: the group trait applies to every
         // element, through the same variable trait the bare form uses.
-        if let Some(def_expr) = dvar
-            .container_default
+        if let Some(def_expr) = decl
+            .group_default
             .as_ref()
-            .or(decl.group_default.as_ref())
+            .or(dvar.container_default.as_ref())
         {
             custom_traits.push(("default".to_string(), Some(def_expr.clone())));
         }

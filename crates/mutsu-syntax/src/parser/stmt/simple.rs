@@ -171,6 +171,10 @@ pub(in crate::parser) use pragma_preseed::{
     in_package_body, in_unit_module_body, note_package_declared, note_unit_package,
     package_declared, statement_package, take_package_body_next,
 };
+pub use pragma_preseed::{
+    is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
+    term_keywords_shadowable, visible_user_infix_subs,
+};
 /// Crate-wide (not just `pub(in crate::parser)` like its siblings above): the
 /// compiler's `is_definite_return_spec` twin needs this parse-time enum-value
 /// registry too (#8022), and has no interpreter to consult instead. Same for
@@ -179,9 +183,6 @@ pub(in crate::parser) use pragma_preseed::{
 /// constraint rather than a definite return value, independent of runtime
 /// sub-hoisting order (#8657).
 pub use pragma_preseed::{is_user_declared_enum_value, is_user_declared_type};
-pub use pragma_preseed::{
-    is_user_declared_sub, parse_scope_declares, term_keywords_shadowable, visible_user_infix_subs,
-};
 pub use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
     declare_keywords_snapshot, declared_loop_label_value, is_declared_loop_label, lookup_op_prec,

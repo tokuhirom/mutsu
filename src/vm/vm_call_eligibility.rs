@@ -247,7 +247,7 @@ impl Interpreter {
             && (trust == LightBindTrust::Constraints || self.light_nominal_args_admitted(cf, args))
     }
 
-    /// Method analogue of [`crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param`]:
+    /// Method analogue of [`crate::vm::vm_call_eligibility::named_light_call_needs_binder`]:
     /// true when an `@`/`%` *variable* is passed by name into a plain readonly
     /// scalar `$` named param of a method (`method m(:$n) { $n.push }` called as
     /// `$o.m(n => @a)`). Raku binds the same mutable container; the slot-only
@@ -576,7 +576,7 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
                 // named plan only binds alias leaves to the whole value,
                 // which would make every destructured scalar see the
                 // original array and would skip inner slurpies.
-                // Named container parameters (`:@a`, `:%h`, `:&cb`) also
+                // Other named container parameters (`:@a`, `:%h`, `:&cb`) also
                 // need the general binder: `%h` materializes nested named
                 // pairs into a Hash, while the light path would bind the
                 // nested Pair itself.
@@ -593,7 +593,10 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
                         // `named_fast` plans its type check.
                         || (named_fast.is_some() && plain_scalar_rename_chain(pd, true))
                         || planned_default)
-                    && !pd.name.starts_with(['@', '%', '&', '*'])
+                    // A required plain `:@x!`/`:%x!` binds the container it is
+                    // given (`light_named_aggregates_admitted` per call).
+                    && (!pd.name.starts_with(['@', '%', '&', '*'])
+                        || crate::vm::vm_light_aggregate_params::is_light_named_aggregate(pd))
             } else {
                 // Positional params in a mixed signature: the
                 // positional-light constraints (see
@@ -986,7 +989,11 @@ pub(super) fn is_plain_scalar_param_name(name: &str) -> bool {
             .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
 }
 
-/// True when an `@`/`%` *variable* is passed by name to a plain readonly
+/// Whether this call of a routine the named light path serves by shape
+/// ([`is_light_call_eligible`]) must take the general binder for its
+/// arguments: a plain `:@x!` / `:%x!` is given a value that is not a container
+/// the light bind may share, or
+/// an `@`/`%` *variable* is passed by name to a plain readonly
 /// scalar `$` *named* param (`sub f(:$n) { $n.push }` called as
 /// `f(n => @a)`). Raku binds the same mutable container; the slot-only
 /// named light-call path binds a copy whose `.push` COW-detaches, so such a
@@ -996,11 +1003,14 @@ pub(super) fn is_plain_scalar_param_name(name: &str) -> bool {
 /// "key=source" in `arg_sources` (`positional_arg_source_name`); a
 /// `$`-scalar source (`:$n` over `my $n = @a`) is excluded (it shares by
 /// reference already, like the positional scalar source).
-pub(super) fn call_shares_container_into_named_scalar_param(
+pub(super) fn named_light_call_needs_binder(
     cf: &CompiledFunction,
     args: &[Value],
     arg_sources: Option<&[Option<String>]>,
 ) -> bool {
+    if !crate::vm::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args) {
+        return true;
+    }
     let Some(sources) = arg_sources else {
         return false;
     };

@@ -40,6 +40,7 @@ use assign::{
 };
 use class::class_decl_body;
 use modifier::{is_stmt_modifier_keyword, parse_statement_modifier};
+pub(in crate::parser) use sub::declared_paren_name;
 use sub::{
     expr_position_method_decl, method_decl_body, method_decl_body_my, parse_param_list,
     parse_sub_traits, sub_decl_body,
@@ -68,8 +69,8 @@ pub(super) use pub_shims::{
     labeled_loop_stmt_pub, lazy_for_stmt_pub, let_stmt_pub, loop_stmt_pub, my_decl_expr_pub,
     name_null_error_pub, parse_arglist_pub, parse_extended_sub_name, parse_one_trait_pub,
     parse_param_list_pub, parse_param_list_with_return_pub, parse_pointy_param_pub,
-    parse_return_type_annotation_pub, parse_sub_name_pub, parse_sub_traits_pub, proto_decl_pub,
-    race_for_stmt_pub, repeat_stmt_pub, statement_pub, sub_decl_body_pub,
+    parse_return_type_annotation_pub, parse_sub_name_pub, parse_sub_traits_pub, pragma_stmt_pub,
+    proto_decl_pub, race_for_stmt_pub, repeat_stmt_pub, statement_pub, sub_decl_body_pub,
     sub_decl_with_semicolon_mode_pub, temp_stmt_pub, unless_stmt_pub, until_stmt_pub,
     when_stmt_pub, while_stmt_pub, with_stmt_pub,
 };

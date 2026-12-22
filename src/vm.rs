@@ -134,6 +134,7 @@ mod vm_baggy_subclass_delegate;
 mod vm_bitwise_ops;
 mod vm_call_frame;
 pub(crate) use vm_call_frame::{VmCallFrame, VmCallFrameSpill};
+mod vm_begin_time_error;
 mod vm_block_operator;
 mod vm_call_atomic;
 mod vm_call_autothread;
@@ -292,6 +293,7 @@ mod vm_list_self_lane;
 mod vm_method_named_args;
 mod vm_mop_macro;
 mod vm_multi_light_call;
+mod vm_multi_light_note;
 mod vm_multi_trir_call;
 pub(crate) mod vm_named_param_bind;
 mod vm_nqp_hash_key_ops;
@@ -805,7 +807,13 @@ mod vm_spec_leaf_closure;
 #[cfg(feature = "jit")]
 mod vm_spec_native;
 #[cfg(feature = "jit")]
+mod vm_spec_native_build;
+#[cfg(feature = "jit")]
 mod vm_spec_native_ops;
+#[cfg(feature = "jit")]
+mod vm_spec_native_reads;
+#[cfg(feature = "jit")]
+mod vm_spec_native_words;
 mod vm_spec_ops;
 mod vm_spec_run;
 mod vm_spec_stack;

@@ -36,7 +36,7 @@ pub(super) static ROWS: &[MethodRow] = any_rows![
     "kv" => kv [RowFlags::CONSUMES],
     "pairs" => pairs [RowFlags::CONSUMES],
     "antipairs" => antipairs [RowFlags::CONSUMES],
-    "invert" => invert,
+    "invert" => invert [RowFlags::CONSUMES],
 ];
 
 /// `self.list.METHOD` of a type object is that of the one-element list
@@ -53,7 +53,7 @@ pub(super) static TYPE_OBJECT_ROWS: &[MethodRow] = &[
         RowFlags::CONSUMES,
     ),
     type_object_row("cache", cache, RowFlags::NONE),
-    type_object_row("pairup", pairup, RowFlags::NONE),
+    type_object_row("pairup", pairup, RowFlags::CONSUMES),
 ];
 
 const fn type_object_row(name: &'static str, handler: NarrowFn, extra: RowFlags) -> MethodRow {
