@@ -76,7 +76,9 @@ impl Interpreter {
         if entry.class != class_name || entry.method != method {
             return None;
         }
-        if !self.method_site_ic_gates_clear()
+        // A replayed plan or an accessor read (`method_site_ic_gates_clear_for_replay`);
+        // the borrowed call and the proxy lane test the full gate first.
+        if !self.method_site_ic_gates_clear_for_replay()
             || self.types.registry().method_generation != entry.method_generation
         {
             return None;

@@ -168,12 +168,31 @@ fn site_name_excluded(method: Symbol) -> bool {
 
 impl Interpreter {
     /// The process-wide gates every skipped layer tests per call.
+    ///
+    /// The fatal gate reads the LEXICAL channel (#22988). Every Failure
+    /// explosion check reads `lexical_fatal_mode` (`ModuleState` docs), and
+    /// the full path resets it at each callee's entry; a lane that runs a
+    /// callee body with no entry of its own stays off under `try` or
+    /// `use fatal`. The dynamic `fatal_mode` only reaches a deferred
+    /// `.map`/`.grep` Seq's capture, which a replayed body still builds
+    /// through the same constructors, so a routine merely CALLED from a `try`
+    /// keeps its caches.
     // Cost: O(1).
     #[inline]
     pub(super) fn method_site_ic_gates_clear(&self) -> bool {
-        !self.accessor_ref().get()
-            && !self.module.fatal_mode
-            && !crate::runtime::find_method_intercept::any_user_find_method()
+        !self.module.lexical_fatal_mode && self.method_site_ic_gates_clear_for_replay()
+    }
+
+    /// [`Self::method_site_ic_gates_clear`] for a site entry whose call runs
+    /// through [`Self::replay_method_call_plan`], which sets the callee's own
+    /// `use fatal` state for the body, or reads an accessor: the caller's
+    /// fatal scope does not reach either (#22988). A `try` body's own call
+    /// keeps the cache; its result still meets the `FatalizeCallResult`
+    /// that follows the call.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn method_site_ic_gates_clear_for_replay(&self) -> bool {
+        !self.accessor_ref().get() && !crate::runtime::find_method_intercept::any_user_find_method()
     }
 
     /// [`Self::install_method_site_ic`] for the `CallMethod` site `key`,
@@ -338,7 +357,7 @@ impl Interpreter {
             return;
         };
         if !self.plain_method_lane_class_eligible(class_name)
-            || !self.method_site_ic_gates_clear()
+            || !self.method_site_ic_gates_clear_for_replay()
             || self.types.registry().method_sym_ever_wrapped(method)
         {
             self.caches.method_site_ic_site = None;

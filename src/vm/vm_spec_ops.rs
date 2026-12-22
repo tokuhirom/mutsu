@@ -127,7 +127,10 @@ impl SpecBody {
     /// Whether the body is a leaf (`ops_are_leaf`).
     // Cost: O(1).
     pub(super) fn is_leaf(&self) -> bool {
-        self.leaf && !self.accessor_calls.load(std::sync::atomic::Ordering::Relaxed)
+        self.leaf
+            && !self
+                .accessor_calls
+                .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Whether the body calls methods (`has_calls`, or an accessor op that
@@ -135,7 +138,10 @@ impl SpecBody {
     /// continue it, and is a frame its callees see.
     // Cost: O(1).
     pub(super) fn calls(&self) -> bool {
-        self.has_calls || self.accessor_calls.load(std::sync::atomic::Ordering::Relaxed)
+        self.has_calls
+            || self
+                .accessor_calls
+                .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Every entry kind decides the argument gate's answer by itself: a

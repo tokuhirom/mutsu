@@ -45,12 +45,8 @@ impl Interpreter {
         if !args.is_empty() && !self.plain_lane_arg_keys_into(args, &mut arg_keys) {
             return None;
         }
-        let resolved = self.resolve_method_with_owner_invocant(
-            class.as_str(),
-            method.as_str(),
-            args,
-            target,
-        );
+        let resolved =
+            self.resolve_method_with_owner_invocant(class.as_str(), method.as_str(), args, target);
         let plan = match resolved {
             Ok(Some((owner, def))) if def.compiled_code.is_some() => {
                 let def = std::sync::Arc::new(def);
