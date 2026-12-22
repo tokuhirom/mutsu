@@ -252,3 +252,77 @@ Settled here rather than left open: methods take §2.1–§2.3 in the same
 slice as subs. `finalize_method_result` reaches the check through
 `resolve_return_spec_in` and `enforce_return_type_constraint` as the sub
 path does, and it has the method's compiled code at hand for the key.
+
+## Amendment 1: a typed aggregate attribute's element check (Proposed, 2026-12-22)
+
+- **Status**: Proposed (2026-12-22)
+- **Issue**: [#22885](https://github.com/tokuhirom/mutsu/issues/22885)
+
+### A1.1 Context
+
+Storing into a typed `%`/`@` attribute (`has Node %.children; %!children =
+%ch`) checks every element against the declared element type. The check runs
+in `type_matches_value_memo` (`elem_type_memo.rs`), whose class memo lives
+for one element loop only. A one-element hash, the shape of
+ML::TriesWithFrequencies' `setChildren`, therefore pays the full scope reads
+of `type_matches_value_why` (`admitted_type_names_itself`,
+`term_binding_sym`, `type_name_binding_sym`) on every store: about 8k of the
+16.5k instructions of the whole `setChildren` call on the spec tier, which
+makes the call 2.2x Rakudo's (2.44 us vs 1.13 us). The instance memo of
+#17331 already holds the answer. What each store repeats is the scope read
+that admits the constraint's name to that memo, which is the §2.3 cost of a
+return check before this ADR.
+
+### A1.2 Decision
+
+The §2.1-§2.3 treatment is extended from a routine's return spec to a class
+attribute's element type.
+
+1. **Capture-freeness is a compile-time fact of the attribute.** When the
+   compiler declares an attribute with a type constraint, it records whether
+   that constraint can name anything an activation binds, with the same test
+   §2.1 applies to a return spec (`return_spec_capture_free`) in the class
+   body's scope. A role attribute, whose type may name a role parameter, is
+   recorded as not capture-free.
+2. **The storing body must not shadow it.** The store's compiled code
+   records, at compile time, whether its own scope declares any lexical
+   type, constant, sigilless name or type capture. A body that does keeps
+   the per-store check.
+3. **The memo key is computed once per (class, attribute, generation).**
+   When both flags allow it, the first typed store of a registry generation
+   computes the instance memo's type key (`declared_type_memo_key`) for the
+   attribute's element type in the storing body's scope. The key goes in a
+   per-interpreter side table in the `caches` subsystem, keyed by
+   `(class, attribute)` and stamped with the registry write generation. Later
+   stores check each element with `type_matches_keyed`, which is one memo
+   probe for an admitted receiver. A miss runs the existing check and
+   records its answer, as today.
+4. **Every element-check site uses it.** These are the spec tier's
+   `AttrHashAssign`, the frame's `SetGlobal` store
+   (`apply_attr_container_element_type_with`) and the constructor's
+   `finalize_typed_container_attr`.
+
+The memo's admission rules do not change (§2.3): a subset, an enum, a native
+or coercion type, a smiley that reads definedness, and a non-instance
+element all keep the full check.
+
+### A1.3 Consequences
+
+- Expected: `setChildren` on the spec tier drops by about 7k instructions
+  per call, to about 9k. It must be measured on `trie-merge.raku` and the
+  #22885 micro, A/B on one base commit, before #22885 closes.
+- The debug build cross-checks a keyed hit against the uncached check, as
+  §3 does, so a resolution rule the key does not know about fails in CI's
+  `debug-tap` job.
+- Two compile-time flags and one more generation-stamped side table.
+- No change visible from Raku code, so no new divergence from rakudo.
+
+### A1.4 Alternatives considered
+
+- **Keep the class memo across calls without a scope read.** Rejected: the
+  answer would then come from the memo whatever the name means in the
+  storing scope. That is exactly the §1.1 hazard.
+- **Resolve the element type to a type object at class composition.**
+  Rejected for now: an attribute's constraint is stored and checked as a
+  name throughout the runtime (`get_attr_type_constraint`), and changing
+  that representation is a larger change than this cost justifies.
