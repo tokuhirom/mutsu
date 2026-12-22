@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn spec_tier_tests() -> Vec<PathBuf> {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files: Vec<PathBuf> = ["t/oo/method", "t/oo/attribute"]
         .iter()
         .flat_map(|dir| std::fs::read_dir(root.join(dir)).expect("test directory"))
