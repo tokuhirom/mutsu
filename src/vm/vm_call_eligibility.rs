@@ -212,6 +212,9 @@ impl Interpreter {
             && if trust == LightBindTrust::None {
                 *cf.light_signature_cache
                     .get_or_init(|| light_signature_static_ok(cf, LightBindTrust::None))
+            } else if trust == LightBindTrust::Constraints {
+                cf.light_verified_signature_memo
+                    .get_or_init(|| light_signature_static_ok(cf, LightBindTrust::Constraints))
             } else {
                 light_signature_static_ok(cf, trust)
             }
@@ -783,8 +786,9 @@ fn light_nominal_param_ok(cf: &CompiledFunction, i: usize) -> bool {
 /// The signature-level half of [`crate::runtime::Interpreter::is_positional_light_call_eligible_where`]:
 /// every condition that reads only the routine itself (flags, return type,
 /// parameter shapes), none that looks at this call's arguments. Memoized per
-/// routine for [`LightBindTrust::None`] (`CompiledFunction::light_signature_cache`),
-/// which is what every call but a verified-`where` multi winner asks.
+/// routine for [`LightBindTrust::None`] (`CompiledFunction::light_signature_cache`)
+/// and [`LightBindTrust::Constraints`] (`light_verified_signature_memo`), which
+/// is what every call but a verified-`where` multi winner asks.
 // Cost: O(p), p = parameters; O(1) once memoized.
 fn light_signature_static_ok(cf: &CompiledFunction, trust: LightBindTrust) -> bool {
     let where_verified = trust != LightBindTrust::None;
@@ -866,12 +870,14 @@ fn light_signature_static_ok(cf: &CompiledFunction, trust: LightBindTrust) -> bo
                         // caches (ADR-22584 §2.4): the light binder checks
                         // it through that cache and the instance memo.
                         || light_nominal_param_ok(cf, i)
-                        // A plain type name a keyed stage program has
-                        // checked (a subset, a user class; ADR-18580 D2),
-                        // which the verified bind does not check again.
-                        || (trust == LightBindTrust::Constraints
-                            && !tc.is_empty()
-                            && !tc.contains([':', '(', '[', '{']))
+                        // A plain type name the multi dispatch has checked
+                        // (a subset, a user class; ADR-18580 D2), with or
+                        // without a smiley (`Array:D`, `A:U`), which the
+                        // verified bind does not check again.
+                        || (trust == LightBindTrust::Constraints && {
+                            let (base, _) = crate::runtime::types::strip_type_smiley(tc);
+                            !base.is_empty() && !base.contains([':', '(', '[', '{'])
+                        })
                 })
                 // A `::T` type capture needs the general binder to bind it
                 // (#7984); the `is_fast_type_name` test above used to reject
@@ -898,7 +904,12 @@ fn light_signature_static_ok(cf: &CompiledFunction, trust: LightBindTrust) -> bo
                 // a resolvable constraint on it (`is_resolvable_type`),
                 // which a core name always is, and binds nothing a body can
                 // name, so the light bind's check and slot store match it.
+                // When the dispatch vouches for the constraints, a literal
+                // (`multi f(0)`) and a nameless parameter of any type
+                // (`multi f(A:U)`) bind nothing either and are not checked.
                 && (!pd.name.starts_with("__")
+                    || (trust == LightBindTrust::Constraints
+                        && (pd.is_literal() || pd.is_type_only()))
                     || (pd.is_type_only()
                         && pd.type_constraint.as_deref().is_some_and(|tc| {
                             crate::opcode::FastParamType::of(
@@ -1200,7 +1211,8 @@ pub(crate) enum LightBindTrust {
     /// just checked); type constraints are still the bind's to check.
     Wheres,
     /// Every parameter constraint, nominal and value: a winner a keyed stage
-    /// program picked (ADR-18580 D2), bound by
+    /// program picked (ADR-18580 D2), or one recorded for these very argument
+    /// type keys in a family no parameter of which reads a value; bound by
     /// `call_compiled_function_positional_light_verified`.
     Constraints,
 }
