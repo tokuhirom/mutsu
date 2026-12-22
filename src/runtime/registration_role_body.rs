@@ -5,6 +5,61 @@ use super::registration_role_decl::RoleDeclCx;
 use super::*;
 
 impl Interpreter {
+    /// Whether an attribute's `is default(...)` argument means the same thing
+    /// at the role's declaration as in every class that composes the role: it
+    /// names no type parameter, consuming class, role-body type or lexical
+    /// variable, and every bare word in it already resolves. An argument with
+    /// a closure or a declaration in it is not looked into and answers
+    /// `false`.
+    // Cost: O((c + o) * p), c = constants of the chunk, o = its ops, p = type
+    // parameters and body-declared types of the role.
+    fn role_attr_default_is_closed(
+        &self,
+        cx: &RoleDeclCx<'_>,
+        arg: &crate::opcode::DeclTraitArg,
+    ) -> bool {
+        let chunk = match arg {
+            crate::opcode::DeclTraitArg::Literal(_) => return false,
+            crate::opcode::DeclTraitArg::Ast(_) => return false,
+            crate::opcode::DeclTraitArg::Compiled(chunk) => chunk,
+        };
+        let code = &chunk.code;
+        if !code.stmt_pool.is_empty()
+            || code
+                .free_var_syms
+                .iter()
+                .any(|sym| sym.with_str(crate::env::is_plain_user_lexical))
+        {
+            return false;
+        }
+        let bound_by_role = |word: &str| {
+            matches!(word, "CLASS" | "ROLE" | "PACKAGE" | "self")
+                || cx.body_declared_types.contains(word)
+                || cx
+                    .type_params
+                    .iter()
+                    .any(|p| p.trim_start_matches(['$', '@', '%', '&', ':', '\\']) == word)
+        };
+        let names_role_binding = code.constants.iter().any(|c| match c.view() {
+            ValueView::Str(s) => s
+                .split(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '\'')))
+                .any(bound_by_role),
+            _ => false,
+        });
+        !names_role_binding
+            && code.ops.iter().all(|op| match op {
+                crate::opcode::OpCode::GetBareWord(idx)
+                | crate::opcode::OpCode::GetBareWordOverScalar(idx) => {
+                    let name = code.const_sym(*idx);
+                    let term = crate::term_names::term_key_sym(name);
+                    self.env.get_sym(term).is_some()
+                        || self.env.get_sym(name).is_some()
+                        || self.has_type(name.as_str())
+                }
+                _ => true,
+            })
+    }
+
     /// The `has` arm of the role-body walk: record the attribute (or
     /// class-level attribute) and its per-(role, attr) trait metadata.
     pub(super) fn role_body_has_decl(
@@ -19,7 +74,7 @@ impl Interpreter {
         // covered a class-level `our`/`my` role attribute too (unlike the
         // class side before D10), so this lookup has never needed a
         // raw-statement fallback.
-        let decl = cx
+        let mut decl = cx
             .attr_decls
             .iter()
             .find(|(n, decl)| *n == name && decl.sigil == sigil)
@@ -72,10 +127,22 @@ impl Interpreter {
                 .insert((cx.name.to_string(), attr_name_str.clone()), ts.clone());
         }
         // `is default(...)` on a role attribute can reference the role's
-        // type parameters (`is default(T)`), so it cannot be evaluated
-        // until composition. Stash the expression keyed by (role, attr);
-        // it is copied to the consuming class and evaluated at instance
-        // construction (with type params bound).
+        // type parameters (`is default(T)`), and such an argument cannot be
+        // evaluated until composition: stash the expression keyed by (role,
+        // attr); it is copied to the consuming class and evaluated at instance
+        // construction (with type params bound). Any other argument is
+        // evaluated here, once for every consumer, as rakudo does (#23061).
+        if !cx.is_hoisted_shell
+            && let Some(def_arg) = &decl.is_default
+            && self.role_attr_default_is_closed(cx, def_arg)
+            && let Ok(value) = self.eval_decl_trait_arg(def_arg)
+        {
+            let value = crate::opcode::DeclTraitArg::Literal(value);
+            if decl.default_is_trait {
+                decl.default = Some(value.clone());
+            }
+            decl.is_default = Some(value);
+        }
         if let Some(def_arg) = &decl.is_default {
             self.types.registry_mut().role_attribute_default_exprs.insert(
                 (cx.name.to_string(), attr_name_str.clone()),
