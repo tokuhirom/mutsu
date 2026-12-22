@@ -130,7 +130,7 @@ impl Interpreter {
     /// import scope's, when it belongs to the importing compunit. Only that
     /// compunit's own scope owns an import (see [`crate::runtime::runtime_module::importing_scope_mut`]).
     // Cost: O(1).
-    fn importing_layer(&self) -> Option<u32> {
+    pub(super) fn importing_layer(&self) -> Option<u32> {
         let unit = self.executing_unit_sym_for_module_load();
         self.module
             .import_scope_stack

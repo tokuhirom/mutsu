@@ -244,6 +244,25 @@ impl Interpreter {
         }
     }
 
+    /// Run `f`, which adds registry rows, with the blocks' definitions
+    /// installed. A unit-level routine that extends a block's family
+    /// (`sub push-multi($t, $r) { $t.add_dispatchee($r) }`) runs in the unit
+    /// view, where the block's candidates are out of the registry: a row added
+    /// there takes the key of a hidden candidate and is overwritten when the
+    /// routine returns (#23079).
+    // Cost: O(1) + `f` in the block view; O(s) more in the unit view.
+    pub(crate) fn with_block_routine_view<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let unit = self.lexicals.unit_routine_view;
+        if unit {
+            self.set_unit_routine_view(false);
+        }
+        let result = f(self);
+        if unit {
+            self.set_unit_routine_view(true);
+        }
+        result
+    }
+
     /// Install the unit's definitions (`unit`) or the blocks' (`!unit`) for
     /// every live record.
     // Cost: O(s), s = live records.
