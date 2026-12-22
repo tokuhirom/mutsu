@@ -109,6 +109,10 @@ pub(crate) struct MethodCallPlan {
     /// call's leftover named arguments. A function of the `MethodDef` alone,
     /// so it is answered once here rather than by a parameter scan per call.
     pub(crate) named_slurpy: bool,
+    /// For a method with a `*@x` the fast binder fills
+    /// (`method_has_light_array_slurpy`), its ordinary positional parameter
+    /// count: a replay checks the arguments past those.
+    pub(crate) array_slurpy: Option<usize>,
     /// The lean frame binds every parameter without reading where its
     /// argument came from (`lean_reads_no_arg_sources`): the site skips
     /// building the per-call argument-source list.
@@ -554,6 +558,13 @@ impl Interpreter {
             container_params: def.has_container_params(),
             private,
             named_slurpy: crate::vm::vm_method_named_slurpy::method_has_light_named_slurpy(def),
+            array_slurpy: crate::vm::vm_method_array_slurpy::method_has_light_array_slurpy(def)
+                .then(|| {
+                    def.param_defs
+                        .iter()
+                        .filter(|pd| !pd.is_invocant && !pd.slurpy && !pd.named)
+                        .count()
+                }),
             arg_sources_unread: lean
                 && !def.has_container_params()
                 && super::vm_method_lean_frame::lean_reads_no_arg_sources(def),
