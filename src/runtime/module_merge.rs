@@ -421,13 +421,33 @@ impl Interpreter {
     /// [`Self::module_merged_here`] over a set, with the anchor chain built
     /// once instead of once per module (a package granted by a hundred
     /// modules, such as `Red`, paid a hundred chain walks per variable read).
-    // Cost: O(m + d), m = modules in the set, d = EVAL nesting of the anchor units.
+    ///
+    /// The module that answered last is asked first: a program reads its
+    /// `our` variables from the same merged module again and again, and a
+    /// package granted by thirty modules (`Math`) probed fifteen of them per
+    /// read before reaching it. The remembered module is only a starting
+    /// point; it is tested like any other.
+    // Cost: O(d) when the module that answered last is merged here too;
+    // otherwise O(m + d), m = modules in the set, d = EVAL nesting of the
+    // anchor units.
     pub(crate) fn any_module_merged_here(&self, modules: &rustc_hash::FxHashSet<Symbol>) -> bool {
         let units = self.merge_anchor_units();
-        modules.iter().any(|&module| {
+        let merged = |module: Symbol| {
             self.env.contains_key_sym(MetaNs::ModuleMerge.key(module))
                 || self.module.module_merged_in_units(&units, module)
-        })
+        };
+        let last = &self.caches.last_merged_granter;
+        if let Some(module) = last.get()
+            && modules.contains(&module)
+            && merged(module)
+        {
+            return true;
+        }
+        let found = modules.iter().copied().find(|&module| merged(module));
+        if found.is_some() {
+            last.set(found);
+        }
+        found.is_some()
     }
 
     /// Whether [`Self::module_routine_visible_here`] holds for `key` for a
