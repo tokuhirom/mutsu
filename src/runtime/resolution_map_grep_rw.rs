@@ -340,11 +340,11 @@ impl Interpreter {
                         topic_slot,
                         consumed_base,
                         produced_base,
+                        authoritative: block_authoritative,
+                        owned: block_owned,
                     };
                     (i, by_last) = vm.run_lean_map_items(
                         &run,
-                        block_authoritative,
-                        block_owned,
                         src,
                         result,
                         consumed,

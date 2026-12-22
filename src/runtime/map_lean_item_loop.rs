@@ -33,6 +33,9 @@ pub(super) struct LeanMapRun<'a> {
     pub topic_slot: usize,
     pub consumed_base: usize,
     pub produced_base: usize,
+    /// The callback's vouched and owned captures, set on the frame once.
+    pub authoritative: &'a [crate::symbol::Symbol],
+    pub owned: &'a [crate::symbol::Symbol],
 }
 
 impl Interpreter {
@@ -95,16 +98,14 @@ impl Interpreter {
     pub(super) fn run_lean_map_items(
         &mut self,
         run: &LeanMapRun<'_>,
-        authoritative: &[crate::symbol::Symbol],
-        owned: &[crate::symbol::Symbol],
         src: &mut LoopSource<'_>,
         result: &mut Vec<Value>,
         consumed: &mut usize,
         mut kernel: Option<crate::vm::vm_map_kernel::MapKernel>,
     ) -> Result<(usize, bool), RuntimeError> {
         // The body binds no name, so it cannot change these: set them once.
-        self.frame_authoritative = authoritative.to_vec();
-        self.frame_owned = owned.to_vec();
+        self.frame_authoritative = run.authoritative.to_vec();
+        self.frame_owned = run.owned.to_vec();
         let mut params = Vec::new();
         let mut i = 0usize;
         while !src.satisfied(result, run.produced_base) && src.has(i + 1) {
