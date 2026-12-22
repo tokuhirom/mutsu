@@ -720,6 +720,15 @@ impl Interpreter {
                 return Ok(());
             }
         }
+        // A Num base with an Int or Num exponent needs no junction, coercion
+        // or Rat-overflow scope: the shared routine answers it directly.
+        if !has_override
+            && left.as_num().is_some()
+            && (right.as_int().is_some() || right.as_num().is_some())
+        {
+            self.stack.push(crate::builtins::arith_pow(left, right));
+            return Ok(());
+        }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
         let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:<**>", &l, &r)? {
