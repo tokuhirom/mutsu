@@ -562,6 +562,7 @@ impl SpecBody {
             return None;
         }
         patch_jumps(&mut ops, &jumps, &start_of)?;
+        super::vm_spec_body_finish::fuse_attr_index(&mut ops);
         let has_calls = ops_have_calls(&ops);
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
         let returns_self = jumps.is_empty()

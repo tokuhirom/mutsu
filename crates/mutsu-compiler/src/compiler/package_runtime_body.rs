@@ -92,44 +92,14 @@ impl Compiler {
                 .filter(|name| name.starts_with('&'))
                 .cloned(),
         );
-        // A class body registered in place swallows the error of an `EVAL`
-        // or `BEGIN` statement so the class still registers
-        // (`class C { EVAL q[has $.w] }`, `register_class_decl`). The
-        // statements that stay behind when the prologue declares the class
-        // ahead keep that.
-        let swallows = |s: &Stmt| {
-            matches!(decl, PackageRuntimeDecl::Class { .. })
-                && crate::opcode::is_swallowable_class_body_stmt(s)
-        };
         if Self::has_catch_or_control(body) {
             // A body `CATCH`/`CONTROL` handles the body's own exceptions, as
             // a block's does (#22352).
-            let wrapped: Vec<Stmt> = body
-                .iter()
-                .map(|s| {
-                    if swallows(s) {
-                        Stmt::Expr(Expr::Try {
-                            body: vec![s.clone()],
-                            catch: None,
-                        })
-                    } else {
-                        s.clone()
-                    }
-                })
-                .collect();
-            self.compile_implicit_try_sunk(&wrapped);
+            self.compile_implicit_try_sunk(body);
             self.code.emit(OpCode::Pop);
         } else {
             for s in body {
-                if swallows(s) {
-                    let swallowed = Stmt::Expr(Expr::Try {
-                        body: vec![s.clone()],
-                        catch: None,
-                    });
-                    self.compile_stmt(&swallowed);
-                } else {
-                    self.compile_stmt_discarding_value(s);
-                }
+                self.compile_stmt_discarding_value(s);
             }
         }
         self.class_body_static_code_vars = saved_static_code_vars;

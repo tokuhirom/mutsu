@@ -26,6 +26,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Named(_)
         | SOp::SelfValue
         | SOp::Attr(_)
+        | SOp::AttrIndex { .. }
         | SOp::LocalGet(_)
         | SOp::BareWord(_)
         | SOp::Capture(_)

@@ -250,6 +250,13 @@ impl Interpreter {
         {
             val = attr_val;
         }
+        // A routine declared below the BEGIN-time code that reads it (#9927).
+        if val.is_nil() && !name_is_qualified && self.begin_time_hides(name) {
+            let line = i64::from(self.current_source_line().unwrap_or(0));
+            return Err(
+                crate::runtime::undeclared_routines::no_compile_time_value_error(name, line),
+            );
+        }
         // In Raku, &foo for an undefined routine is a compile-time error.
         // We approximate this at runtime, but only inside EVAL context
         // to avoid breaking code that relies on &name returning Nil for
