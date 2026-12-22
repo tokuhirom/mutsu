@@ -100,6 +100,11 @@ fn written_name(name: &RakuAstNode, from: usize, to: usize) -> Option<String> {
             .find_map(|k| text.find(k).map(|at| at + k.len()))?;
         let rest = text[word..].trim_start();
         let end = rest.find(|c: char| c.is_whitespace() || c == '(' || c == '{')?;
+        // `token a:x() { }`: the value of the last colonpair, not a signature.
+        let end = match rest[end..].starts_with("()") && !rest[..end].ends_with(['>', '\u{BB}']) {
+            true => end + 2,
+            false => end,
+        };
         rest[..end].contains(':').then(|| rest[..end].to_string())
     })
 }

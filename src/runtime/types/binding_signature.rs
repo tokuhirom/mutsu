@@ -339,7 +339,7 @@ impl Interpreter {
     /// method call) is fetched, so a `where` clause on the slurpy and the body
     /// see the value and not the Proxy.
     // Cost: O(1) plus the FETCH of a Proxy.
-    fn slurpy_item(&mut self, value: Value) -> Value {
+    pub(crate) fn slurpy_item(&mut self, value: Value) -> Value {
         let value = value.into_deref();
         if value.is_proxy_value() {
             return self.auto_fetch_proxy(&value).unwrap_or(value);
@@ -3348,7 +3348,26 @@ impl Interpreter {
                     target_idx += 1;
                 }
                 if target_idx < args.len() {
-                    let arg = unwrap_varref_value(args[target_idx].clone());
+                    // The parameter's own type, `::T` capture and `where`
+                    // apply to the whole argument before it is taken apart
+                    // (`::T (Int $x)`, `Str ($x)`, #23068).
+                    let arg = self.check_and_coerce_param_type(
+                        pd,
+                        unwrap_varref_value(args[target_idx].clone()),
+                        None,
+                        None,
+                        skip_constraint_recheck,
+                        false,
+                    )?;
+                    self.check_positional_param_where_constraint(
+                        pd,
+                        binding_name,
+                        pd_name_sym(),
+                        &arg,
+                        skip_constraint_recheck,
+                        false,
+                        false,
+                    )?;
                     bind_sub_signature_from_value(self, sub_params, &arg)?;
                     positional_idx = target_idx + 1;
                 } else if pd.default.is_none() && !pd.optional_marker {

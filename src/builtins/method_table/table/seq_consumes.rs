@@ -231,11 +231,35 @@ mod tests {
             "combinations",
             "permutations",
             "skip",
+            "any",
+            "all",
+            "one",
+            "none",
+            "tree",
+            "toggle",
+            "rotate",
+            "are",
+            "Supply",
+            "Capture",
+            "Hash",
+            "hash",
+            "invert",
+            "chrs",
+            "slice",
+            "minpairs",
+            "maxpairs",
+            "pairup",
+            "collate",
+            "flatmap",
+            "deepmap",
+            "duckmap",
+            "nodemap",
         ] {
             assert!(seq_consumes(method), "Seq.{method} consumes");
         }
         for method in [
-            "elems", "gist", "raku", "cache", "is-lazy", "WHAT", "Seq", "no-such",
+            "elems", "gist", "raku", "cache", "is-lazy", "WHAT", "Seq", "Map", "Str", "fmt", "end",
+            "no-such",
         ] {
             assert!(!seq_consumes(method), "Seq.{method} does not consume");
         }

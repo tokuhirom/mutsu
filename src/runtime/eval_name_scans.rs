@@ -186,21 +186,6 @@ impl<'ast> Visit<'ast> for ImportedTerms {
     }
 }
 
-/// The callees of every by-name call in a subtree.
-#[derive(Default)]
-struct CallNames {
-    names: HashSet<String>,
-}
-
-impl<'ast> Visit<'ast> for CallNames {
-    fn visit_name(&mut self, name: &str, kind: NameKind) {
-        if matches!(kind, NameKind::Call | NameKind::UserRoutineCall) {
-            self.names.insert(name.to_string());
-        }
-    }
-}
-
-
 /// The first bareword term that names nothing in scope.
 /// Whether a statement list imports names the walk cannot see (see
 /// `UndeclaredName::opaque`).
@@ -461,62 +446,6 @@ impl Interpreter {
         }
     }
 
-    /// A `BEGIN { ... }` block runs at compile time, so it can only see
-    /// routines declared *before* it. Calling a sub that is declared *later*
-    /// in the same unit (`BEGIN { ohnoes() }; sub ohnoes() {}`) is
-    /// X::Undeclared::Symbols at BEGIN time, even though the sub exists by the
-    /// end of the unit — wherever in the BEGIN block the call sits.
-    // Cost: O(n), n = size of the unit's AST.
-    pub(crate) fn check_eval_begin_forward_calls(
-        &self,
-        stmts: &[Stmt],
-    ) -> Result<(), RuntimeError> {
-        // All sub names declared at this level (forward + backward).
-        let all_subs: HashSet<String> = stmts
-            .iter()
-            .filter_map(|s| match s {
-                Stmt::SubDecl { name, .. } => Some(name.resolve()),
-                _ => None,
-            })
-            .collect();
-        if all_subs.is_empty() {
-            return Ok(());
-        }
-        let mut declared_before: HashSet<String> = HashSet::new();
-        for s in stmts {
-            match s {
-                Stmt::SubDecl { name, .. } => {
-                    declared_before.insert(name.resolve());
-                }
-                Stmt::Phaser {
-                    kind: PhaserKind::Begin,
-                    body,
-                    ..
-                } => {
-                    let mut calls = CallNames::default();
-                    walk_stmts(&mut calls, body);
-                    // A call to a sub declared only *after* this BEGIN.
-                    if let Some(fwd) = calls
-                        .names
-                        .iter()
-                        .find(|c| all_subs.contains(*c) && !declared_before.contains(*c))
-                    {
-                        let mut attrs = ValueMap::default();
-                        attrs.insert("symbol".to_string(), Value::str(fwd.clone()));
-                        attrs.insert(
-                            "message".to_string(),
-                            Value::str(format!("Undeclared routine:\n    {} used at line 1", fwd)),
-                        );
-                        return Err(RuntimeError::typed("X::Undeclared::Symbols", attrs));
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-
     /// Detect a call to an undeclared *routine* in EVAL'd code. Raku resolves
     /// routine names at compile time, so `EVAL '$x = 1; no_such_routine()'`
     /// throws X::Undeclared::Symbols *before* `$x = 1` runs. This is the
@@ -649,23 +578,4 @@ impl Interpreter {
         }
         Err(crate::runtime::undeclared_routines::undeclared_routines_report(entries))
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::CallNames;
-    use crate::ast_visit::walk_stmts;
-
-    fn parse(src: &str) -> Vec<crate::ast::Stmt> {
-        crate::parser::parse_program(src).expect("parse").0
-    }
-
-    #[test]
-    fn call_names_reach_nested_bodies() {
-        let mut calls = CallNames::default();
-        walk_stmts(&mut calls, &parse("if True { later() }; sub x { inner() }"));
-        assert!(calls.names.contains("later"));
-        assert!(calls.names.contains("inner"));
-    }
-
 }

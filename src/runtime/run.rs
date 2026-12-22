@@ -697,6 +697,11 @@ impl Interpreter {
         if !compile_only {
             self.preregister_main_end_phasers(&stmts);
         }
+        // A routine a BEGIN-time expression uses before its declaration (#9927):
+        // judged before the variable traits leave their declarations.
+        self.control.early_routine_use =
+            crate::runtime::undeclared_routines::early_begin_time_use(&stmts, |_| false);
+        let early_routine = self.control.early_routine_use.clone();
         crate::runtime::begin_prologue::lift_package_var_traits(&mut stmts);
         crate::runtime::begin_prologue::lift_unit_var_traits(&mut stmts);
         crate::runtime::begin_prologue::split_package_bodies(&mut stmts);
@@ -824,6 +829,9 @@ impl Interpreter {
             .and_then(|guards| {
                 post_declared?;
                 premature_term?;
+                if let Some(early) = early_routine {
+                    return Err(early.error());
+                }
                 static_refuted?;
                 forward_vars?;
                 Ok(guards)

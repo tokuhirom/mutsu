@@ -22,7 +22,7 @@ use super::{
     decl_traits, hash_literal, name_parts, origin, routine_traits, subscript_adverb,
 };
 use crate::ast::{AssignOp, Expr, ForMode, LitView, ParamDef, ParamTarget, Stmt};
-use crate::ast::{parse_failure::ParseFailure, parsed::ParsedStmt, spelled::Spelling};
+use crate::ast::{parse_failure::ParseFailure, spelled::Spelling};
 use crate::op_names::token_kind_to_op_name;
 use crate::regex_tree::RegexTree;
 use crate::scope::NameScope;
@@ -69,7 +69,7 @@ pub(super) fn package_scope(is_lexical: bool, is_unit: bool) -> Option<&'static 
 // Cost: O(1).
 fn is_do_statement(stmt: &Stmt) -> bool {
     match stmt {
-        Stmt::Ast(_) => !is_modifier_statement(stmt),
+        Stmt::Ast(_) => !super::semilist_statement::is_statement(stmt),
         Stmt::For { .. }
         | Stmt::If { .. }
         | Stmt::Given { .. }
@@ -80,13 +80,6 @@ fn is_do_statement(stmt: &Stmt) -> bool {
         | Stmt::Default(_) => true,
         _ => false,
     }
-}
-
-/// Whether `stmt` is a statement carrying a statement modifier (`EXPR for LIST`,
-/// `EXPR if COND`, `EXPR given TOPIC`), which a SemiList holds as a statement.
-// Cost: O(1).
-pub(super) fn is_modifier_statement(stmt: &Stmt) -> bool {
-    matches!(stmt, Stmt::Ast(node) if matches!(node.as_ref(), ParsedStmt::Modified(_)))
 }
 
 /// Convert one statement. Returns `Ok(None)` for non-semantic bookkeeping
@@ -602,7 +595,12 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 body,
                 return_type.as_deref(),
             )?;
-            super::name_parts::apply_written_name(names, &mut node, spans.as_deref());
+            super::name_parts::apply_written_name(
+                names,
+                &mut node,
+                &name.resolve(),
+                spans.as_deref(),
+            );
             super::routine_origins::apply(&mut node, spans.as_deref(), param_defs);
             super::routine_source::mark_legacy_sub_forms(
                 names,
@@ -702,7 +700,13 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 body,
                 return_type.as_deref(),
             )?;
-            super::name_parts::apply_method_name(names, &mut node, spans.as_deref(), param_defs);
+            super::name_parts::apply_method_name(
+                names,
+                &mut node,
+                &name.resolve(),
+                spans.as_deref(),
+                param_defs,
+            );
             super::symbolic_deref::replace_declarator_name(names, &mut node, name_expr.as_ref())?;
             // The traits are the ones the source wrote, in written order; the
             // execution fields the parser folded them into are not read back.
@@ -2001,7 +2005,7 @@ pub(super) fn var_declaration(
 /// including an operator name that merely contains `::` (`infix:<::=>`),
 /// stays one `Name.from-identifier("<s>")` string.
 pub fn name_from_identifier(s: &str) -> RakuAstNode {
-    if let Some(name) = name_parts::sym_name(s) {
+    if let Some(name) = super::extended_name::view(s) {
         return name;
     }
     if let Some(name) = crate::qualified::type_capture_name(s)
@@ -2391,42 +2395,11 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 Ok(name_parts::leading_colons(view_expr(names, &spelled.expr)?))
             }
             Spelling::ArraySections(sections) => {
-                let fields = sections
-                    .iter()
-                    .map(|items| {
-                        if items.is_empty() {
-                            return Ok(node_field(
-                                None,
-                                RakuAstNode {
-                                    origin: Default::default(),
-                                    class: RakuAstClass::StatementEmpty,
-                                    fields: Vec::new(),
-                                },
-                            ));
-                        }
-                        let expression = match items.as_slice() {
-                            [single] => view_expr(names, single)?,
-                            _ => comma_list_node(names, items)?,
-                        };
-                        let statement = if expression.class == RakuAstClass::StatementExpression {
-                            expression
-                        } else {
-                            statement_expression(expression)
-                        };
-                        Ok(node_field(None, statement))
-                    })
-                    .collect::<Result<Vec<_>, ParseFailure>>()?;
+                let semilist = super::spelled_nodes::paren_semilist(names, sections)?;
                 Ok(RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::CircumfixArrayComposer,
-                    fields: vec![node_field(
-                        None,
-                        RakuAstNode {
-                            origin: Default::default(),
-                            class: RakuAstClass::SemiList,
-                            fields,
-                        },
-                    )],
+                    fields: vec![node_field(None, semilist)],
                 })
             }
             Spelling::LabelledBlock => {
@@ -3058,7 +3031,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 fields: vec![node_field(None, statement)],
             })
         }
-        Expr::DoStmt(stmt) if is_modifier_statement(stmt) => {
+        Expr::DoStmt(stmt) if super::semilist_statement::is_statement(stmt) => {
             view_stmt(names, stmt)?.ok_or_else(|| unsupported("empty modified expression"))
         }
         // `()` -> `Circumfix::Parentheses(SemiList.new)`: no statement inside.
@@ -3621,11 +3594,15 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             // `[EXPR for LIST]`: the parser holds the modified statement as the
             // one element; rakudo has it as the composer's statement.
             let statement = match items.as_slice() {
-                [Expr::DoStmt(stmt)] if is_modifier_statement(stmt) => view_stmt(names, stmt)?
-                    .ok_or_else(|| unsupported("empty statement in an array composer"))?,
+                [Expr::DoStmt(stmt)] if super::semilist_statement::is_statement(stmt) => {
+                    view_stmt(names, stmt)?
+                        .ok_or_else(|| unsupported("empty statement in an array composer"))?
+                }
                 // `[$x]` holds the element itself; `[$x,]` a one-operand comma
                 // list (which is why it does not flatten).
-                [single] if !*trailing_comma => statement_expression(view_expr(names, single)?),
+                [single] if !*trailing_comma => {
+                    super::semilist_statement::of(view_expr(names, single)?)
+                }
                 _ => statement_expression(comma_list_node(names, items)?),
             };
             let semilist = RakuAstNode {
@@ -5545,7 +5522,7 @@ pub(super) fn call_name(
     // A qualified name (`M::foo`) is a `Call::Name` however it is spelled:
     // raku has the `WithoutParentheses` form for a plain identifier only
     // (measured on 2026.09 for `M::foo`, `M::foo 1` and `M::foo.bar`).
-    let class = if without_parentheses && !crate::qualified::is_qualified_str(name) {
+    let class = if without_parentheses && super::extended_name::is_plain(name) {
         RakuAstClass::CallNameWithoutParentheses
     } else {
         RakuAstClass::CallName
@@ -5992,14 +5969,11 @@ fn colonpair_value_node(
     let semilist = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::SemiList,
-        fields: vec![node_field(
-            None,
-            if value.class == RakuAstClass::StatementExpression {
-                value
-            } else {
-                statement_expression(value)
-            },
-        )],
+        // `:a()` holds no statement.
+        fields: match right.as_ref() {
+            Expr::ArrayLiteral(items) if items.is_empty() => Vec::new(),
+            _ => vec![node_field(None, super::semilist_statement::of(value))],
+        },
     };
     let parenthesized = RakuAstNode {
         origin: Default::default(),

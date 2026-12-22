@@ -39,6 +39,8 @@ pub(crate) struct MethodDefSyms {
     rw_scalar_positionals: OnceLock<std::sync::Arc<[(usize, String)]>>,
     /// Memo of [`super::MethodDef::has_container_params`].
     container_params: OnceLock<bool>,
+    /// Memo of [`super::MethodDef::has_light_array_slurpy`].
+    light_array_slurpy: OnceLock<bool>,
     /// `role_param_bindings`' names interned, with the very bindings list
     /// they were interned from: the composer replaces that list on cloned
     /// defs (whose `syms` came along), so a reader checks it still holds the
@@ -291,6 +293,21 @@ impl super::MethodDef {
             self.param_defs
                 .iter()
                 .any(|pd| !pd.is_invocant && pd.binds_caller_container())
+        })
+    }
+
+    /// Whether the signature declares a plain `*@x` the method fast binder
+    /// fills (`vm_method_array_slurpy`). Not in a body that reads `@_`,
+    /// which only the general binder keeps in step with the slurpy.
+    // Cost: O(1) after the first call; O(p + n) once, p = parameters,
+    // n = body size when there is such a parameter.
+    #[inline]
+    pub(crate) fn has_light_array_slurpy(&self) -> bool {
+        *self.syms.light_array_slurpy.get_or_init(|| {
+            self.param_defs
+                .iter()
+                .any(crate::vm::vm_method_array_slurpy::method_array_slurpy_light)
+                && !crate::ast::body_reads_args_array(&self.body)
         })
     }
 

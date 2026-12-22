@@ -142,7 +142,9 @@ impl Interpreter {
         // `Seq`, a native or multi-dimensional array) keeps the bare-item scan.
         let found = if let Some(bytes) = Self::buf_as_byte_items(&target) {
             self.find_first_match_over_items(func, &bytes, has_end)?
-        } else if Self::promotable_array_len(&target).is_some() || crate::runtime::methods_collection_ops::first_chunked::first_borrows(&target) {
+        } else if Self::promotable_array_len(&target).is_some()
+            || crate::runtime::methods_collection_ops::first_chunked::first_borrows(&target)
+        {
             self.find_first_match_chunked(&target, func, has_end)?
         } else if !has_end
             && let Some(mut steps) = crate::runtime::unbounded_range::Steps::new(&target)
@@ -457,9 +459,7 @@ impl Interpreter {
             // A `Failure` step (a fractional divisor that coerces to the `Int` 0,
             // `7.polymod(0.5)`) ends the decomposition, leaving the number as it
             // stood, as in Rakudo.
-            let failed = |v: &Value| {
-                crate::value::failure_class::is_failure_value(v)
-            };
+            let failed = |v: &Value| crate::value::failure_class::is_failure_value(v);
             if failed(&rem) || failed(&quot) {
                 break;
             }
@@ -475,23 +475,19 @@ impl Interpreter {
         Ok(Value::seq(result))
     }
 
+    /// `.tree(SPEC)`: an `Iterable` receiver treed to a depth, or passed
+    /// through the closures of the spec, one per level. Any other receiver is
+    /// itself.
+    // Cost: O(n), n = elements at every level the spec reaches, plus the
+    // closures' calls.
     pub(crate) fn dispatch_tree(
         &mut self,
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        // Non-iterable: .tree(anything) returns self
-        let items = match target.view() {
-            ValueView::Array(items, ..) => items.clone(),
-            _ => return Ok(target),
-        };
-
-        let arg = &args[0];
-        match arg.view() {
-            // .tree(0) — identity
-            ValueView::Int(0) => Ok(target),
-            // .tree(n) — tree to n levels
-            ValueView::Int(n) if n > 0 => {
+        match args[0].view() {
+            // .tree(n) — tree to n levels; .tree(0) is the receiver
+            ValueView::Int(n) if n >= 0 => {
                 Ok(crate::value::flat::tree_to_depth(&target, n as usize))
             }
             // .tree(*) or .tree(Inf) — full depth (same as .tree())
@@ -499,66 +495,56 @@ impl Interpreter {
             ValueView::Num(f) if f.is_infinite() && f.is_sign_positive() => {
                 Ok(crate::value::flat::tree_to_depth(&target, usize::MAX))
             }
-            // .tree([&first, *@rest]) — array of closures form
-            ValueView::Array(closure_list, ..) => {
-                if closure_list.is_empty() {
-                    return Ok(target);
-                }
-                let first = &closure_list[0];
-                self.call_sub_value(first.clone(), vec![target])
+            // .tree([&first, *@rest]) is .tree(&first, |@rest)
+            ValueView::Array(closures, ..) => {
+                let closures: Vec<Value> = closures.iter().map(Value::deref_container).collect();
+                self.tree_with_closures(target, &closures)
             }
-            // .tree(&closure, ...) — apply closures at depth levels
-            ValueView::Sub(_) => {
-                let closures: Vec<Value> = args.to_vec();
-                self.tree_with_closures(&items, &closures, 0)
-            }
+            ValueView::Sub(_) => self.tree_with_closures(target, args),
             _ => Ok(target),
         }
     }
 
-    pub(in crate::runtime) fn tree_with_closures(
+    /// `.tree(&first, *@rest)`, rakudo's
+    /// `first(@rest ?? self.map({ .tree(|@rest) }) !! self)`: the last closure
+    /// gets the list itself, not a copy of its elements.
+    // Cost: O(n), n = elements at every level `closures` reaches, plus the
+    // closures' calls.
+    fn tree_with_closures(
         &mut self,
-        items: &[Value],
+        target: Value,
         closures: &[Value],
-        depth: usize,
     ) -> Result<Value, RuntimeError> {
-        // rakudo: `first(@rest ?? self.map({ .tree(|@rest) }) !! self)`.
-        let mut processed = Vec::with_capacity(items.len());
-        for item in items {
-            processed.push(self.tree_element_with_closures(item, closures, depth + 1)?);
-        }
-        let Some(closure) = closures.get(depth) else {
-            return Ok(Value::array(processed));
+        let Some((first, rest)) = closures.split_first() else {
+            return Ok(target);
         };
-        self.call_sub_value(closure.clone(), vec![Value::seq(processed)])
-    }
-
-    /// `.tree(|@rest)` on one element, `closures[depth..]` being `@rest`.
-    /// Only an `Iterable` descends; anything else is itself.
-    fn tree_element_with_closures(
-        &mut self,
-        item: &Value,
-        closures: &[Value],
-        depth: usize,
-    ) -> Result<Value, RuntimeError> {
         // An element read through its container (an Array element a routine
         // parameter was bound to holds a container cell) is the list it
         // holds: `.tree` descends into it (#20179, zef's `plugin-lookup`
         // walk before `Zef::Client`'s repository tree).
-        let item = item.deref_container();
-        let ValueView::Array(inner, ..) = item.view() else {
-            return Ok(item.clone());
-        };
-        match closures.get(depth) {
-            None => Ok(item.clone()),
-            Some(_) if depth + 1 < closures.len() => {
-                self.tree_with_closures(&inner, closures, depth)
-            }
-            // `self` inside the method is the list, not its item container.
-            Some(last) => {
-                self.call_sub_value(last.clone(), vec![item.clone().deitemize_element()])
-            }
+        let target = target.deref_container();
+        if !matches!(
+            target.view(),
+            ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Hash(_)
+        ) && !target.is_range()
+        {
+            return Ok(target);
         }
+        // `self` inside the method is the list, not its item container.
+        let list = target.deitemize_element();
+        if rest.is_empty() {
+            // Not `call_sub_value`, which reifies a deferred `Seq` argument:
+            // the closure's own read decides whether the `Seq` is consumed.
+            return Ok(self
+                .vm_call_on_value(first.clone(), vec![list], None)?
+                .deref_container());
+        }
+        let list = self.reify_or_consume_seq_target(list, "List")?;
+        let mut treed = Vec::new();
+        for item in crate::runtime::value_to_list(&list) {
+            treed.push(self.tree_with_closures(item, rest)?);
+        }
+        self.call_sub_value(first.clone(), vec![Value::seq(treed)])
     }
 }
 

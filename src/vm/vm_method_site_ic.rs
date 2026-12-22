@@ -570,14 +570,32 @@ impl Interpreter {
 }
 
 /// The key `multi_arg_type_keys_impl` gives an argument that is a plain
-/// class instance (its class) or an `Int`, `Num`, `Str` or `Bool` (the
-/// well-known type symbol, with no marker after it), read from the tag
-/// alone; `None` for anything else, which the full keying decides.
+/// class instance (its class), an `Int`, `Num`, `Str` or `Bool` (the
+/// well-known type symbol) or an untyped Array or List, with no marker
+/// after it, read from the tag and the node header alone; `None` for anything else, which the full keying decides.
 // Cost: O(1).
 #[inline]
 pub(super) fn site_ic_simple_arg_key(arg: &Value) -> Option<Symbol> {
     if let Some(class) = arg.plain_instance_class() {
         return Some(class);
+    }
+    // An untyped, uncomposed, unshaped Array or List (item or not)
+    // keys as its type name and takes no marker.
+    if let Some((data, kind)) = arg.as_array() {
+        let plain = matches!(
+            kind,
+            ArrayKind::Array | ArrayKind::List | ArrayKind::ItemArray | ArrayKind::ItemList
+        ) && !data.has_type_meta()
+            && !data.composition.is_composed()
+            && !arg.is_iteration_buffer_view()
+            && !arg.needs_hllize_for_binding();
+        return plain.then(|| {
+            if kind.is_real_array() {
+                crate::sym!("Array")
+            } else {
+                crate::sym!("List")
+            }
+        });
     }
     let wk = crate::type_id::well_known_types();
     match arg.view() {

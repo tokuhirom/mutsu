@@ -104,10 +104,10 @@ impl Interpreter {
     /// value by its type, else the plain lane's full keying.
     // Cost: O(a), a = arguments.
     pub(super) fn spec_call_args_keyed(&mut self, args: &[Value], keys: &[Symbol]) -> bool {
-        if args
-            .iter()
-            .zip(keys)
-            .all(|(arg, key)| super::vm_method_site_ic::site_ic_simple_arg_key(arg) == Some(*key))
+        if args.len() == keys.len()
+            && args.iter().zip(keys).all(|(arg, key)| {
+                super::vm_method_site_ic::site_ic_simple_arg_key(arg) == Some(*key)
+            })
         {
             return true;
         }

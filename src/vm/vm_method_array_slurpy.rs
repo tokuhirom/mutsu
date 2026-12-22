@@ -1,0 +1,111 @@
+//! An explicit positional slurpy (`*@args`) on the method fast binder
+//! (ADR-22989 N2).
+//!
+//! Every call of a method declaring `*@args` went through the general binder
+//! (about 28k instructions). Math::NIntegrate evaluates its integrand through
+//! `multi method eval(*@args, :$derivative-signs)` once per sample point.
+//!
+//! The general binder flattens the remaining positional arguments into a
+//! fresh Array whose elements are the values, read through any container, so
+//! nothing the body does to `@args` reaches the caller. That is reproduced
+//! here with the same flattening (`flatten_into_slurpy`, `slurpy_item`) when
+//! no argument needs the VM to be read: a call passing a `Seq`, a lazy list,
+//! a `Range`, a `Hash`, a `Slip` or a nested un-itemized list keeps the
+//! general binder.
+
+use super::*;
+
+/// Whether `pd` is a plain positional slurpy the fast binder fills: `*@x`
+/// with no type, `where`, sub-signature or trait.
+// Cost: O(1).
+pub(crate) fn method_array_slurpy_light(pd: &crate::ast::ParamDef) -> bool {
+    pd.slurpy
+        && !pd.double_slurpy
+        && !pd.onearg
+        && !pd.sigilless
+        && !pd.named
+        && !pd.is_invocant
+        && !pd.does_target
+        && pd.name.starts_with('@')
+        && pd
+            .name
+            .as_bytes()
+            .get(1)
+            .is_some_and(|b| b.is_ascii_alphabetic())
+        && pd.type_constraint.is_none()
+        && pd.type_capture.is_none()
+        && pd.where_constraint.is_none()
+        && pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none()
+        && pd.code_signature.is_none()
+        && pd.shape_constraints.is_none()
+        && pd.literal_value.is_none()
+        && pd.default.is_none()
+        && pd.traits.is_empty()
+        && pd.trait_args.is_empty()
+}
+
+/// Whether every positional argument past the `lead` ones the ordinary
+/// positional parameters take can be flattened without running code (see the
+/// module docs).
+// Cost: O(a + e), a = arguments, e = elements of the array arguments.
+pub(crate) fn array_slurpy_args_light(lead: usize, args: &[Value]) -> bool {
+    args.iter()
+        .map(Value::unwrap_varref)
+        .filter(|a| !a.is_string_pair_value())
+        .skip(lead)
+        .all(|a| {
+            if a.as_array().is_some() {
+                // Rejects a shaped or lazy array.
+                crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted('@', a)
+                    && matches!(a.view(), ValueView::Array(items, _) if items.iter().all(flat_value))
+            } else {
+                flat_value(a)
+            }
+        })
+}
+
+/// A value a slurpy stores as one element: a scalar, an object, an itemized
+/// array, or a container holding one of these.
+// Cost: O(1).
+fn flat_value(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Int(_)
+        | ValueView::BigInt(_)
+        | ValueView::Num(_)
+        | ValueView::Rat(..)
+        | ValueView::Str(_)
+        | ValueView::Bool(_)
+        | ValueView::Instance { .. }
+        | ValueView::Package(_) => true,
+        ValueView::Array(_, kind) => kind.is_itemized(),
+        ValueView::ContainerRef(_) => {
+            let held = v.deref_container();
+            !held.is_container_ref() && flat_value(&held)
+        }
+        _ => false,
+    }
+}
+
+impl Interpreter {
+    /// The Array `*@x` binds: the positional arguments of `args`, flattened
+    /// as the general binder does. Only for arguments
+    /// [`array_slurpy_args_light`] admitted.
+    // Cost: O(a + e), a = arguments, e = elements of the array arguments.
+    pub(crate) fn bind_array_slurpy(&mut self, args: &[Value]) -> Value {
+        let mut items = Vec::with_capacity(args.len());
+        for arg in args {
+            let arg = arg.unwrap_varref();
+            if !arg.is_string_pair_value() {
+                crate::runtime::types::flatten_into_slurpy(std::slice::from_ref(arg), &mut items);
+            }
+        }
+        for item in &mut items {
+            if item.is_container_ref() {
+                let held = std::mem::replace(item, Value::NIL);
+                *item = self.slurpy_item(held);
+            }
+        }
+        Value::real_array(items)
+    }
+}
