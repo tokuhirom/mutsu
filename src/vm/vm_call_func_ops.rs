@@ -3527,20 +3527,23 @@ impl Interpreter {
         // forms; a non-matching ordinary proto falls through to the interpreter
         // path, which raises X::TypeCheck::Argument.
         // A bare `(|)` capture takes every argument list, so it gates nothing.
-        let proto_matches = proto.param_defs.is_empty()
-            || is_bare_capture_signature(&proto.param_defs)
-            // A `where` that dies falls through too: the interpreter path
-            // matches again and raises it.
-            || self.method_args_match(args, &proto.param_defs).ok()?;
-        let proto_constraints: Vec<&str> = proto
+        let mut proto_constraints = proto
             .param_defs
             .iter()
             .filter_map(|param| param.type_constraint.as_deref())
-            .collect();
-        let proto_allows_candidate = !proto_constraints.is_empty()
-            && proto_constraints
-                .iter()
-                .all(|constraint| constraint.ends_with(":D"));
+            .peekable();
+        let proto_allows_candidate = proto_constraints.peek().is_some()
+            && proto_constraints.all(|constraint| constraint.ends_with(":D"));
+        // When the proto lets any candidate through, its match decides only
+        // whether a dying check falls through; a signature with no code to
+        // run (no `where`, sub-signature, user subset or coercion) cannot
+        // die, so it is not matched at all.
+        let proto_matches = proto.param_defs.is_empty()
+            || is_bare_capture_signature(&proto.param_defs)
+            || (proto_allows_candidate && self.types.proto_signature_runs_no_code(&proto.param_defs))
+            // A `where` that dies falls through too: the interpreter path
+            // matches again and raises it.
+            || self.method_args_match(args, &proto.param_defs).ok()?;
         if !proto_matches && !proto_allows_candidate {
             return None;
         }
