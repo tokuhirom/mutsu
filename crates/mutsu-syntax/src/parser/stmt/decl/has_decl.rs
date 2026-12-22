@@ -1563,14 +1563,23 @@ fn take_nested_modifiers(stmts: &mut [Stmt]) -> Option<MovedModifiers> {
 /// concatenation of them (`is required("a" ~ "b")`, #22962).
 // Cost: O(n), n = size of the expression.
 fn constant_string(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::Literal(lit) => lit.as_str().map(str::to_string),
-        Expr::Binary {
+    let mut out = String::new();
+    let mut pending = vec![expr];
+    while let Some(next) = pending.pop() {
+        if let Expr::Binary {
             left,
             op: crate::token_kind::TokenKind::Tilde,
             right,
             ..
-        } => Some(constant_string(left)? + &constant_string(right)?),
-        _ => None,
+        } = next
+        {
+            pending.push(right);
+            pending.push(left);
+        } else if let Expr::Literal(lit) = next {
+            out.push_str(lit.as_str()?);
+        } else {
+            return None;
+        }
     }
+    Some(out)
 }
