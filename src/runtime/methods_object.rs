@@ -241,6 +241,11 @@ impl Interpreter {
                                         }
                                     }
                                 }
+                                // An untyped `&` attribute holds the code
+                                // object as given, no Scalar and no check: the
+                                // builder stores it as the full constructor
+                                // does (`store_ctor_named_value`).
+                                '&' => !class_def.attribute_types.contains_key(name),
                                 _ => false,
                             }
                     },
