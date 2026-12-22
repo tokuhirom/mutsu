@@ -339,7 +339,7 @@ impl Interpreter {
             if !name.contains(":<") && self.lexical_import_is_module_unit() {
                 self.record_operator_import(
                     name,
-                    function_entries.iter().map(|(_, def)| def),
+                    function_entries.iter().map(|(_, def)| def).chain(&proto_def),
                     false,
                 );
             }
@@ -383,10 +383,12 @@ impl Interpreter {
         // An operator family becomes scoped by being imported (#9944); any
         // other family only when its declaring compunit already scoped it
         // (`scope_unit_multi_families`, #11004) -- this import is then what
-        // makes it visible here.
+        // makes it visible here. A module may export the `proto` alone, whose
+        // candidates then come with it (#23071).
+        let imported_protos = if is_operator { &[][..] } else { &proto_entries[..] };
         self.record_operator_import(
             name,
-            function_entries.iter().map(|(_, def)| def),
+            function_entries.iter().chain(imported_protos).map(|(_, def)| def),
             is_operator,
         );
         let mut installed_keys: Vec<Symbol> = Vec::with_capacity(function_entries.len());
