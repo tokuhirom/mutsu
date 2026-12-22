@@ -51,7 +51,7 @@ macro_rules! any_row {
 }
 
 pub(super) static ROWS: &[MethodRow] = &[
-    any_row!("Any", "collate", 0, TYPE_OK, collate),
+    any_row!("Any", "collate", 0, TYPE_OK.or(RowFlags::CONSUMES), collate),
     // `map` reports a non-callable or a list of mappers itself
     // (`X::Cannot::Map`), so its row takes every positional after the first.
     any_row!(
@@ -64,10 +64,35 @@ pub(super) static ROWS: &[MethodRow] = &[
     ),
     any_row!("Any", "grep", 0, MU_ARGS.or(RowFlags::CONSUMES), grep),
     any_row!("Any", "first", 0, MU_ARGS.or(RowFlags::CONSUMES), first),
-    any_row!("Any", "flatmap", 1, ARGS_TYPE, flatmap, &["label"]),
-    any_row!("Any", "deepmap", 1, ARGS_TYPE, deepmap),
-    any_row!("Any", "duckmap", 1, ARGS_TYPE, duckmap),
-    any_row!("Any", "nodemap", 1, ARGS_TYPE, nodemap),
+    any_row!(
+        "Any",
+        "flatmap",
+        1,
+        ARGS_TYPE.or(RowFlags::CONSUMES),
+        flatmap,
+        &["label"]
+    ),
+    any_row!(
+        "Any",
+        "deepmap",
+        1,
+        ARGS_TYPE.or(RowFlags::CONSUMES),
+        deepmap
+    ),
+    any_row!(
+        "Any",
+        "duckmap",
+        1,
+        ARGS_TYPE.or(RowFlags::CONSUMES),
+        duckmap
+    ),
+    any_row!(
+        "Any",
+        "nodemap",
+        1,
+        ARGS_TYPE.or(RowFlags::CONSUMES),
+        nodemap
+    ),
     any_row!(
         "Any",
         "reduce",
