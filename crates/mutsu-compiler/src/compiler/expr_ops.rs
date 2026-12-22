@@ -104,6 +104,13 @@ impl Compiler {
                 left,
                 right,
             } => {
+                // `1 S, 2` is the comma list: mutsu runs no infix in parallel,
+                // so `S` has nothing to forbid.
+                if let Some(items) = crate::rakuast::sequential_comma_operands(expr) {
+                    let items = items.into_iter().cloned().collect();
+                    self.compile_expr(&Expr::ArrayLiteral(items));
+                    return;
+                }
                 self.compile_expr_meta_op(meta, op, left, right);
             }
             Expr::InfixFunc {

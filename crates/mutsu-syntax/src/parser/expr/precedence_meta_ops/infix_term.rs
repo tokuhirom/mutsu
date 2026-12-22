@@ -33,6 +33,10 @@ pub fn parse_infix_term_op(input: &str) -> Option<InfixTermOp> {
         return None;
     }
     let (r, callable) = crate::parser::primary::var::code_var(term_src).ok()?;
+    // `[&&]` brackets the infix `&&`: a bare `&` names no routine.
+    if matches!(&callable, Expr::CodeVar(name) if crate::ast::anon_state::is_code(name)) {
+        return None;
+    }
     let (r, _) = ws(r).ok()?;
     let r = r.strip_prefix(']')?;
     Some(InfixTermOp {

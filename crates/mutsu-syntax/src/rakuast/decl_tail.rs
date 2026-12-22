@@ -228,6 +228,16 @@ pub(super) fn view_node(
             }
             return Ok(node);
         }
+        if crate::ast::decl_tail::is_attribute(head) {
+            let statement = view_stmt(names, head)?.ok_or_else(unsupported_statement)?;
+            let operand = expression_of(&statement).ok_or_else(unsupported_statement)?;
+            let converted = view_expr(names, tail)?;
+            let (bottom, depth) = leftmost(&converted, true);
+            if depth == 0 || *bottom != attribute_seed(names)? {
+                return Err(unsupported_statement());
+            }
+            return Ok(replace_leftmost(&converted, &operand));
+        }
 
         let converted = view_expr(names, tail)?;
         let decl =
@@ -361,6 +371,12 @@ fn compound_assignment_expr(head: &Stmt) -> Option<&crate::ast::Expr> {
     }
 }
 
+/// The node of the `Nil` a tail holds in place of an attribute declaration.
+// Cost: O(1).
+fn attribute_seed(names: &NameScope) -> Result<RakuAstNode, ParseFailure> {
+    view_expr(names, &crate::ast::decl_tail::attribute_seed())
+}
+
 fn unsupported_statement() -> ParseFailure {
     super::view::unsupported("a declaration with a loose tail")
 }
@@ -409,8 +425,15 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Stmt
         };
         return Some(lower_tail(names, head, tail));
     }
-    let (sigil, name) = declared_variable(&head)?;
-    let seed = var_lexical(sigil, name);
+    let seed = if crate::ast::decl_tail::is_attribute(&head) {
+        match attribute_seed(names) {
+            Ok(seed) => seed,
+            Err(error) => return Some(Err(error)),
+        }
+    } else {
+        let (sigil, name) = declared_variable(&head)?;
+        var_lexical(sigil, name)
+    };
     let tail = match lower_expr(names, &replace_leftmost(node, &seed)) {
         Ok(tail) => tail,
         Err(error) => return Some(Err(error)),

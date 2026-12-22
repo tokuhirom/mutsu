@@ -2177,7 +2177,12 @@ impl Interpreter {
             ("*SCOPE", scope.written()),
             ("*MULTINESS", if multi { "multi" } else { "" }),
         ];
-        let has_trait_mod = self.has_trait_mod_handler("trait_mod:<is>");
+        let has_is_handler = self.has_trait_mod_handler("trait_mod:<is>");
+        let has_trait_mod = has_is_handler
+            || (custom_traits
+                .iter()
+                .any(|(t, _)| crate::ast::routine_trait::will_phase(t).is_some())
+                && self.has_trait_mod_handler("trait_mod:<will>"));
         let role_trait_key = has_trait_mod
             .then(|| {
                 let def = self
@@ -2250,7 +2255,10 @@ impl Interpreter {
                     // `is_implementation_detail` (`Code.is-implementation-detail`).
                     && *t != "implementation-detail"
             }) {
-                if !has_trait_mod {
+                // `will PHASE BLOCK` goes to `trait_mod:<will>`; any other
+                // entry is an `is` trait.
+                let will_phase = crate::ast::routine_trait::will_phase(trait_name);
+                if will_phase.is_none() && !has_is_handler {
                     // `test-assertion` is a builtin trait (mutsu's parser
                     // already recorded it on the def via `is_test_assertion`);
                     // it must not be reported as unknown just because no user
@@ -2307,6 +2315,10 @@ impl Interpreter {
                     Some(arg) => Some(self.eval_decl_trait_arg(arg)?),
                     None => None,
                 };
+                if let Some(phase) = will_phase {
+                    self.apply_routine_will_trait(sub_val, trait_arg_val, phase, &trait_dynamics)?;
+                    continue;
+                }
                 // Try positional dispatch first: if the trait name is a known type/role,
                 // pass the type object as a positional argument.
                 let type_obj = self.resolve_type_object(trait_name);
@@ -2750,6 +2762,10 @@ impl Interpreter {
                 routine_host: Default::default(),
             }),
         );
+        if crate::qualified::is_global_package(self.current_package_sym()) {
+            let source_file = self.current_source_file();
+            self.scope_main_family_if_contested(name, source_file.as_deref());
+        }
         Ok(())
     }
 

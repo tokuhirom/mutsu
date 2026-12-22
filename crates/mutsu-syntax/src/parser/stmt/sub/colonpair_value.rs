@@ -29,6 +29,11 @@ pub fn parse_colonpair_paren_value(input: &str) -> Option<(&str, String)> {
         None => (input.strip_prefix('[')?, ']'),
     };
     let (r, _) = ws(inner).ok()?;
+    // `method a:x() { }`: the empty list, whose `Str` is empty (`a:x<>`,
+    // #22962).
+    if let Some(rest) = r.strip_prefix(')').filter(|_| close == ')') {
+        return Some((rest, String::new()));
+    }
     let (r, expr) = expression(r).ok()?;
     let (r, _) = ws(r).ok()?;
     let rest = r.strip_prefix(close)?;

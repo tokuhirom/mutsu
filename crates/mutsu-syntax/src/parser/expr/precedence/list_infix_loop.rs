@@ -107,6 +107,20 @@ fn parse_list_infix_loop_impl<'a>(
         if let Some(err) = cannot_meta_loose_bracket_assign_error(r) {
             return Err(err);
         }
+        // `1 S, 2 S, 3`: the comma list under the `S` metaoperator (#22962).
+        if r.starts_with("S,") {
+            if let Some(err) = super::sequential_comma::mixed_with_comma(orig_input) {
+                return Err(err);
+            }
+            let first = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL));
+            let (r_after, list) = super::sequential_comma::extend(r, first, operand)?;
+            *left = list;
+            if r_after.len() == r.len() {
+                break;
+            }
+            rest = r_after;
+            continue;
+        }
         if r.starts_with("X.") && !r.starts_with("X..") {
             let after = &r[2..];
             let after_trimmed = after.trim_start();
@@ -614,7 +628,8 @@ fn parse_list_infix_loop_impl<'a>(
             let (r, right) = if needs_comma_list {
                 let (r, items) = operand.parse_comma_list(r)?;
                 if items.len() == 1 {
-                    (r, items.into_iter().next().unwrap())
+                    // `1 S, 2 Z 3 S, 4`: `Z` is looser than either comma.
+                    super::sequential_comma::extend(r, items.into_iter().next().unwrap(), operand)?
                 } else {
                     (r, Expr::ArrayLiteral(items))
                 }

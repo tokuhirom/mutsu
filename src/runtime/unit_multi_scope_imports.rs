@@ -71,7 +71,7 @@ impl Interpreter {
 
     /// Scope the main script's own package-less family of `name` to the main
     /// script, once a loaded module's family of the same name is scoped
-    /// (#11081).
+    /// (#11081) or lives in a package of the module's (#23058).
     ///
     /// Both families register under the same `GLOBAL::name/<sig>` keys. A
     /// candidate with no record is visible everywhere, so without this the
@@ -79,12 +79,14 @@ impl Interpreter {
     /// which in Raku only sees its own lexical family. Only a contested name
     /// is recorded: an uncontested script multi keeps the unit-blind dispatch
     /// caches, which a scoped name bypasses.
-    // Cost: O(1) unless `name` is scoped; then O(1) hash probes.
+    // Cost: O(1) hash probes.
     pub(crate) fn scope_main_family_if_contested(&mut self, name: &str, source_file: Option<&str>) {
         let Some(name_sym) = Symbol::lookup(name) else {
             return;
         };
-        if !self.module.operator_has_import_scope_sym(name_sym) {
+        if !self.module.operator_has_import_scope_sym(name_sym)
+            && !self.module.package_multi_names.contains(&name_sym)
+        {
             return;
         }
         let main = crate::runtime::main_unit();
@@ -97,13 +99,68 @@ impl Interpreter {
         {
             return;
         }
-        crate::runtime::cow_table_mut(&mut self.module.operator_import_units)
-            .entry(name_sym)
-            .or_default()
-            .entry(main)
-            .or_default();
+        self.scope_main_family(name_sym);
         self.module.operator_import_gen += 1;
         self.invalidate_fn_resolution();
+    }
+
+    /// Add the record of the main script's family `name`: the script sees it,
+    /// and so does each unit whose family of that name the script imported,
+    /// as a `multi` the script declares then joins the imported family
+    /// (rakudo adds it to the imported dispatcher, #23058).
+    // Cost: O(f), f = the units declaring a family of `name`.
+    pub(super) fn scope_main_family(&mut self, name: Symbol) {
+        let main = crate::runtime::main_unit();
+        let imported = |families: &HashMap<Symbol, HashSet<Symbol>>| -> Vec<Symbol> {
+            families
+                .iter()
+                .filter(|(unit, importers)| **unit != main && importers.contains(&main))
+                .map(|(unit, _)| *unit)
+                .collect()
+        };
+        let mut sharing: Vec<Symbol> = Vec::new();
+        if let Some(families) = self.module.unscoped_import_units.get(&name) {
+            sharing.extend(imported(families));
+        }
+        if let Some(families) = self.module.operator_import_units.get(&name) {
+            sharing.extend(imported(families));
+        }
+        crate::runtime::cow_table_mut(&mut self.module.operator_import_units)
+            .entry(name)
+            .or_default()
+            .entry(main)
+            .or_default()
+            .extend(sharing);
+    }
+
+    /// The main script imported the families of `name` that `units` declare:
+    /// the script's own family, when it is scoped, becomes visible to them
+    /// (see [`Self::scope_main_family`]).
+    // Cost: O(u), u = `units`; O(1) unless the script's family is scoped.
+    pub(super) fn share_main_family_with(
+        &mut self,
+        name: Symbol,
+        importer: Symbol,
+        units: &HashSet<Symbol>,
+    ) {
+        let main = crate::runtime::main_unit();
+        if importer != main
+            || !self
+                .module
+                .operator_import_units
+                .get(&name)
+                .and_then(|families| families.get(&main))
+                .is_some_and(|sharing| units.iter().any(|u| *u != main && !sharing.contains(u)))
+        {
+            return;
+        }
+        if let Some(sharing) = crate::runtime::cow_table_mut(&mut self.module.operator_import_units)
+            .get_mut(&name)
+            .and_then(|families| families.get_mut(&main))
+        {
+            sharing.extend(units.iter().filter(|u| **u != main));
+        }
+        self.module.operator_import_gen += 1;
     }
 }
 
