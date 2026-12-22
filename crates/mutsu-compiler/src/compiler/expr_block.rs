@@ -87,6 +87,23 @@ impl Compiler {
         // `(for ... -> |c { })`: the capture is declared in the body (#22777).
         let desugared = crate::rakuast::for_capture::desugar(stmt);
         let stmt = desugared.as_ref().unwrap_or(stmt);
+        // A `FIRST` term outside a loop body (a loop's own are taken out by
+        // `expand_loop_phasers`): its block runs once per clone of the code
+        // that holds it and the term reads that value afterwards, which is
+        // exactly a `state` variable's initializer (#22971).
+        let first_term = match stmt {
+            Stmt::Phaser {
+                kind: crate::ast::PhaserKind::First,
+                body,
+                ..
+            } => {
+                let name = format!("__mutsu_first_term_{}", self.tmp_counter);
+                self.tmp_counter += 1;
+                Some(Self::first_term_state_decl(name, body))
+            }
+            _ => None,
+        };
+        let stmt = first_term.as_ref().unwrap_or(stmt);
         match stmt {
             Stmt::MethodDecl {
                 is_my: false,
@@ -536,7 +553,12 @@ impl Compiler {
                     // (`publish_state_local`), so re-running the pre-created
                     // container and the initializer store on a later call
                     // would overwrite the persisted value.
-                    let state_guard = if preapply_default {
+                    // As in the statement form, the guard also skips the
+                    // initializer on a later run, so its side effects happen
+                    // once (`sub f { (state $x = ++$i) }`, #22971); a nested
+                    // state declaration in the initializer needs its own
+                    // `StateVarInit` to run every time.
+                    let state_guard = if preapply_default || !Self::expr_has_state_decl(expr) {
                         let key_sym = super::compile_session::state_key(
                             &self.current_package,
                             name,
