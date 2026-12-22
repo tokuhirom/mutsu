@@ -20,6 +20,7 @@
 
 #[cfg(test)]
 mod borrow_shapes;
+mod candidate_slot;
 mod collect;
 mod gc_ptr;
 mod generations;
