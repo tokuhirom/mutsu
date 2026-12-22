@@ -217,14 +217,14 @@ fn registration_identity(def: &FunctionDef) -> u64 {
 impl Interpreter {
 
     /// Re-register the routine at `fq_sym` as a new clone when a run-time
-    /// wrap is on the current one ([`crate::runtime::dispatch_state::DispatchState::unwrapped_clone_of`]).
+    /// wrap is on the current one, or a `&name` value of it was handed out ([`crate::runtime::dispatch_state::DispatchState::unwrapped_clone_of`]).
     // Cost: O(1) when unwrapped; one `FunctionDef` clone and an install
     // otherwise.
     fn reclone_wrapped_registration(&mut self, fq_sym: Symbol) {
         let Some(current) = self.types.routines().functions.get(&fq_sym).cloned() else {
             return;
         };
-        if !current.routine_cell().has_wrappers() {
+        if !current.routine_cell().clone_needs_own_cell() {
             return;
         }
         let fresh = self.dispatch.unwrapped_clone_of(current);
@@ -2732,7 +2732,11 @@ impl Interpreter {
                 source_file: self.current_source_file(),
                 source_line: None,
                 decl_order: crate::runtime::resolution::next_decl_order(),
-                scope_depth: 0,
+                // A proto a routine declares is cloned with each entry of the
+                // routine, and its family's run-time `.wrap` chain stays on
+                // the entry's clone (`adopt_scope_proto_cell`, #20889). The
+                // parse stamps a depth on candidates only, so 1 marks it.
+                scope_depth: u32::from(self.enclosing_routine_exists()),
                 parse_order: None,
                 compiled: compiled.map_or_else(Default::default, |lazy| {
                     crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(
@@ -3179,13 +3183,13 @@ impl Interpreter {
 }
 
 impl crate::runtime::dispatch_state::DispatchState {
-    /// `def`, or, when a run-time `.wrap` left a chain on it, a copy with a
-    /// fresh cell: each execution of a routine's declaration makes a new
+    /// `def`, or, when a run-time `.wrap` left a chain on it or a `&name`
+    /// value of it was handed out (#20889), a copy with a fresh cell: each execution of a routine's declaration makes a new
     /// clone of it (rakudo's closure clone per scope entry), and a run-time wrap
     /// stays on the clone it was made on (ADR-20889 W1).
     // Cost: O(1) when unwrapped; one `FunctionDef` clone otherwise.
     fn unwrapped_clone_of(&self, def: std::sync::Arc<FunctionDef>) -> std::sync::Arc<FunctionDef> {
-        if !def.routine_cell().has_wrappers() {
+        if !def.routine_cell().clone_needs_own_cell() {
             return def;
         }
         let mut fresh = (*def).clone();

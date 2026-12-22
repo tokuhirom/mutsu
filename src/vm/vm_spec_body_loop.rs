@@ -171,7 +171,7 @@ impl Interpreter {
             // The iteration at `current` resumes (`next_index`), as the
             // frame's own loop records a body that stopped mid-iteration.
             crate::value::ForLoopResumeState::List {
-                items: lr.items[usize::from(l)].clone(),
+                items: lr.items_of(l).to_vec(),
                 next_index: usize::try_from(current).ok()?,
                 container_binding: None,
                 code_id,
@@ -201,8 +201,9 @@ impl Interpreter {
 pub(super) struct LoopRun {
     /// Per loop, its counter and the range's end (the keys' count).
     pub(super) counters: [(i64, i64); MAX_SPEC_LOOPS],
-    /// Per loop over items (keys, a reversed list), the items.
-    items: [Vec<Value>; MAX_SPEC_LOOPS],
+    /// Per loop over items (keys, a reversed list), the items; allocated
+    /// by the first such loop, so a run without one drops nothing here.
+    items: Option<Box<[Vec<Value>; MAX_SPEC_LOOPS]>>,
     /// The loop running now (a body nests none).
     pub(super) active: Option<u8>,
     /// While a loop runs, a `next`/`last` raised in a call it makes is a
@@ -215,10 +216,19 @@ impl LoopRun {
     pub(super) fn new() -> Self {
         Self {
             counters: [(0, 0); MAX_SPEC_LOOPS],
-            items: std::array::from_fn(|_| Vec::new()),
+            items: None,
             active: None,
             guard: None,
         }
+    }
+
+    /// The items loop `l` runs over (empty for a counting loop).
+    // Cost: O(1).
+    pub(super) fn items_of(&self, l: u8) -> &[Value] {
+        self.items
+            .as_deref()
+            .and_then(|items| items.get(usize::from(l)))
+            .map_or(&[], Vec::as_slice)
     }
 
     // Cost: O(1).
@@ -247,7 +257,7 @@ impl LoopRun {
         *cur += 1;
         if *cur < *end {
             let v = if lp.source.items() {
-                self.items[usize::from(l)]
+                self.items.as_deref()?[usize::from(l)]
                     .get(usize::try_from(*cur).ok()?)?
                     .clone()
             } else {
@@ -311,7 +321,9 @@ impl Interpreter {
             };
             let n = i64::try_from(keys.len()).ok()?;
             let first = keys.first().cloned();
-            lr.items[usize::from(l)] = keys;
+            lr.items
+                .get_or_insert_with(|| Box::new(std::array::from_fn(|_| Vec::new())))
+                [usize::from(l)] = keys;
             (first, n)
         } else {
             let end = stack.peek(0)?.as_int()?;

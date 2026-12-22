@@ -390,6 +390,7 @@ pub(super) fn try_dot_twigil_attr<'a>(
             hash_key_type_expr: None,
             type_smiley: None,
             is_required: None,
+            required_reason: None,
             sigil: sigil as char,
             where_constraint: None,
             is_alias: false,

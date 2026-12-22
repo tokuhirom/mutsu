@@ -110,4 +110,103 @@ impl Interpreter {
         self.finish_scalar_row_front(code, Self::hllize_value(value));
         Some(Ok(()))
     }
+
+    /// The pure row's answer for a 0-argument call at `code.ops[ip]` on the
+    /// list `target`, for the specializing tier (ADR-22739), whose stack holds
+    /// the receiver: the same row, and the same checks, as
+    /// [`Self::try_list_row_front`]. A site on an `@!attr` receiver, which the
+    /// shared site memo may not remember, resolves the row here instead: the
+    /// tier has already read the attribute's value. `None` leaves the call to
+    /// its caller.
+    // Cost: O(1) plus the row's handler (an attribute receiver adds one
+    // table lookup).
+    pub(super) fn list_row_front_value(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        target: &Value,
+    ) -> Option<Value> {
+        if !target.is_array_view_value() {
+            return None;
+        }
+        let row = match self.list_row_front_row(code, ip, target) {
+            Some(row) => row,
+            None => self.attr_receiver_pure_row(code, ip, target)?,
+        };
+        let value = method_table::invoke(row, target, &[])?.ok()?;
+        let name = scalar_row_front_name(code.ops.get(ip)?)?;
+        let value = method_table::native_array_result::retype(
+            target,
+            crate::vm::vm_value_helpers::const_str(code, name),
+            value,
+        );
+        Some(Self::hllize_value(value))
+    }
+
+    /// The pure, effect-free row of a 0-argument `@!attr.METHOD` call at
+    /// `code.ops[ip]` on the attribute's list `target`, checked as the site
+    /// lane resolves one (`resolve_method_site_lane`) plus
+    /// [`Self::list_row_front_row`]'s receiver checks.
+    // Cost: O(1): a name match and one table lookup.
+    fn attr_receiver_pure_row(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        target: &Value,
+    ) -> Option<method_table::RowId> {
+        let OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            target_name_idx,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+            named_spec_idx: None,
+            ..
+        } = *code.ops.get(ip)?
+        else {
+            return None;
+        };
+        let target_name = crate::vm::vm_value_helpers::const_str(code, target_name_idx);
+        if !target_name.starts_with("@!") {
+            return None;
+        }
+        let method = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let ValueView::Array(node, _) = target.view() else {
+            return None;
+        };
+        if node.composition.is_composed()
+            || crate::vm::vm_call_method_mut_ops::scalar_early_lane_skips(method)
+            || crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(
+                method,
+            )
+            || !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
+            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.accessor_ref().get()
+            || self.dispatch.native_base_bypass.is_some()
+            || self.types.wrap_chains_may_reach(target)
+        {
+            return None;
+        }
+        let receiver = Receiver::of(target)?;
+        if receiver.type_object {
+            return None;
+        }
+        let method_sym = code.const_sym(name_idx);
+        let row = method_table::resolve(receiver, method_sym, 0)?;
+        let entry = method_table::row(row);
+        if !entry.handler.is_pure() || entry.flags.contains(method_table::RowFlags::EFFECTS) {
+            return None;
+        }
+        let facts = entry.name_facts();
+        if facts & method_table::name_fact::VAR != 0
+            || (facts & method_table::name_fact::RENDERS_ELEMENTS != 0
+                && Self::holds_nested_proxy(target))
+            || self.native_lever_a_user_override_sym(target, method_sym)
+        {
+            return None;
+        }
+        Some(row)
+    }
 }

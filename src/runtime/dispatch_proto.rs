@@ -380,13 +380,22 @@ impl Interpreter {
         // arguments straight to the candidates, so a call only a candidate
         // accepts is not rejected by the proto's parameter types (#13250).
         let only_star = super::dispatch_proto_rewrite::is_only_star_block(&proto.body);
+        // A `where` clause in the proto's signature makes rakudo bind it after
+        // all, nominal types included, and a failed bind is the caller's
+        // binding error (#23033).
+        let binds_signature = only_star
+            && proto
+                .param_defs
+                .iter()
+                .any(|pd| pd.where_constraint.is_some());
+        let skips_binding = only_star && !binds_signature;
         // Such a proto has no body of its own to run, so, as in rakudo's
         // onlystar dispatch, `{*}` goes straight to the winning candidate: no
         // proto frame, proto-body bytecode or proto signature binding. A
         // scalar `is rw`/`is raw` proto parameter still needs the proto body's
         // slot to rebuild the redispatch arguments (`proto_rw_redispatch_args`).
         // Cost: O(1) plus the candidate dispatch.
-        if only_star
+        if skips_binding
             && !proto
                 .param_defs
                 .iter()
@@ -421,8 +430,12 @@ impl Interpreter {
             syms: Default::default(),
             lexical_package: proto.package,
             lexical_import_chain: Default::default(),
-            params: if only_star { Default::default() } else { proto.params.clone() },
-            param_defs: if only_star { Default::default() } else { proto.param_defs.clone() },
+            params: if skips_binding { Default::default() } else { proto.params.clone() },
+            param_defs: if skips_binding {
+                Default::default()
+            } else {
+                proto.param_defs.clone()
+            },
             // A `{*}`-only body is the routine-level onlystar: the bare `*`
             // in it is the dispatch (the onlystar *term* in a longer body is
             // parsed into the dispatch call already, #10746).

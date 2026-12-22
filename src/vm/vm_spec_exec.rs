@@ -74,29 +74,61 @@ impl Interpreter {
         let mut effected = false;
         let mut lr = LoopRun::new();
         let mut pc = 0usize;
+        // ADR-22989 N2: the lowered body runs until a step it does not
+        // handle itself, which the match below handles as before.
+        #[cfg(feature = "jit")]
+        let native = spec.native_entry(run.body);
         loop {
-            let Some(op) = spec.ops.get(pc) else {
-                // Off the end: the last value is the result.
-                let Some(v) = stack.peek(0).cloned() else {
-                    return RunEnd::Bail;
-                };
-                match self.spec_return_value(spec, run.plan, run.cc, v) {
-                    Some(v) => return RunEnd::Value(v),
-                    None => break,
-                }
+            #[cfg(feature = "jit")]
+            let native_step = match native {
+                Some(entry) => match super::vm_spec_native::run_native(
+                    entry,
+                    self,
+                    run,
+                    pc,
+                    (&mut stack, &mut locals),
+                    (stores, &mut effected, &mut lr),
+                ) {
+                    super::vm_spec_native::NativeExit::OffEnd => {
+                        pc = spec.ops.len();
+                        None
+                    }
+                    super::vm_spec_native::NativeExit::Step(at, step) => {
+                        pc = at;
+                        Some(step)
+                    }
+                },
+                None => None,
             };
-            // D7's stress mode: stop at the first op past an effect.
-            if effected && super::vm_spec_tier::spec_stress() {
-                break;
-            }
-            let step = match *op {
-                SOp::ForStart { l, end } => self
-                    .spec_for_start(spec, &mut lr, (l, end, pc), &mut stack, &mut locals)
-                    .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
-                SOp::ForNext { l, body } => lr
-                    .next(spec, (l, body, pc), &mut locals)
-                    .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
-                _ => self.spec_step(run, *op, (&mut stack, &mut locals), stores, &mut effected),
+            #[cfg(not(feature = "jit"))]
+            let native_step: Option<Option<Step>> = None;
+            let step = match native_step {
+                Some(step) => step,
+                None => {
+                    let Some(op) = spec.ops.get(pc) else {
+                        // Off the end: the last value is the result.
+                        let Some(v) = stack.peek(0).cloned() else {
+                            return RunEnd::Bail;
+                        };
+                        match self.spec_return_value(spec, run.plan, run.cc, v) {
+                            Some(v) => return RunEnd::Value(v),
+                            None => break,
+                        }
+                    };
+                    // D7's stress mode: stop at the first op past an effect.
+                    if effected && super::vm_spec_tier::spec_stress() {
+                        break;
+                    }
+                    self.spec_one_op(
+                        run,
+                        *op,
+                        pc,
+                        (&mut stack, &mut locals),
+                        stores,
+                        &mut effected,
+                        &mut lr,
+                    )
+                }
             };
             match step {
                 Some(Step::Next) => pc += 1,
@@ -132,8 +164,10 @@ impl Interpreter {
                 None => {
                     if super::vm_spec_tier::spec_tier_why() {
                         eprintln!(
-                            "[mutsu spec-tier] stopped at op {pc} of {}{:?}: {op:?}",
-                            run.plan.owner, run.plan.def.params
+                            "[mutsu spec-tier] stopped at op {pc} of {}{:?}: {:?}",
+                            run.plan.owner,
+                            run.plan.def.params,
+                            spec.ops.get(pc)
                         );
                     }
                     break;
@@ -148,6 +182,33 @@ impl Interpreter {
             .get(pc)
             .map_or(run.body.ops.len(), |at| usize::from(*at));
         RunEnd::Stop(self.spec_resume(run, ip, &mut stack, (&locals, &lr), false))
+    }
+
+    /// Op `op` (at `pc`) of `run`: the loop ops' own steps, every other op's
+    /// arm. Shared by `run_spec_body` and the native body's shim
+    /// (`vm_spec_native::spec_native_step`).
+    // Cost: the op's arm.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn spec_one_op(
+        &mut self,
+        run: &SpecRun<'_>,
+        op: SOp,
+        pc: usize,
+        (stack, locals): (&mut SpecStack, &mut [Value; MAX_SPEC_LOCALS]),
+        stores: &mut SpecStores,
+        effected: &mut bool,
+        lr: &mut LoopRun,
+    ) -> Option<Step> {
+        let spec = run.spec;
+        match op {
+            SOp::ForStart { l, end } => self
+                .spec_for_start(spec, lr, (l, end, pc), stack, locals)
+                .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
+            SOp::ForNext { l, body } => lr
+                .next(spec, (l, body, pc), locals)
+                .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
+            _ => self.spec_step(run, op, (stack, locals), stores, effected),
+        }
     }
 
     /// The state a slot frame continues the body from at body op `ip`.
@@ -255,10 +316,16 @@ impl Interpreter {
                     stack.set_top(Value::int(n))?;
                     return Some(Step::Next);
                 }
+                // A pure built-in method of a list (`@!stack.tail`): the
+                // row the frame's own call remembered, with no effect.
+                if let Some(v) = self.list_row_front_value(run.body, usize::from(at), target) {
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
+                }
                 // A method of a built-in Hash or Array (`.keys`): its call,
                 // where the body may make one.
-                if run.spec.has_calls
-                    && !run.spec.leaf
+                if run.spec.calls()
+                    && !run.spec.is_leaf()
                     && target.as_instance().is_none()
                     && matches!(target.view(), ValueView::Hash(_) | ValueView::Array(..))
                 {
@@ -276,10 +343,17 @@ impl Interpreter {
                     {
                         stack.set_top(v)?;
                     }
-                    AccessorRead::NotHeld if run.spec.has_calls && !run.spec.leaf => {
+                    AccessorRead::NotHeld if run.spec.calls() && !run.spec.is_leaf() => {
                         return self.spec_call(run, (at, 0, name), stack, stores, effected);
                     }
-                    AccessorRead::NotHeld => return None,
+                    // A leaf body runs where no call is prepared: it stops
+                    // here once, and later runs make the call.
+                    AccessorRead::NotHeld => {
+                        run.spec
+                            .accessor_calls
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                        return None;
+                    }
                     // Not a kernel value (a `List`, an `Array`): the lane's
                     // own read, which answers any value it holds.
                     AccessorRead::Bail => {

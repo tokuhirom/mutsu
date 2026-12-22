@@ -1,0 +1,68 @@
+//! A call site of a specialized body (ADR-22739) whose frame never planned
+//! it: the method resolved and planned here, and remembered in the site's
+//! inline cache.
+//!
+//! A frame's `CallMethod` plans its call at the dispatch tail
+//! (`note_call_method_site_plan`), but only on the paths that reach that
+//! tail. A call the frame answered elsewhere leaves the site's cache empty,
+//! and the specialized body, which replays plans only, stopped there on
+//! every run until it was disabled (`@!stack.tail.get-bounds` in
+//! Math::NIntegrate's Composite transformer). The resolution here is the
+//! dispatch tail's own (`resolve_method_with_owner_invocant`), under the
+//! gates the tail's planning checks; the outcome, a plan or `Unplanned`, is
+//! filed under the site so it is decided once per site and registry
+//! generation.
+
+use super::vm_method_site_ic::MethodSiteIcAction;
+use super::*;
+
+impl Interpreter {
+    /// The plan for the call of `method` on the instance `target` with
+    /// `args` at the site `key`, resolved and filed under the site when the
+    /// site has no entry for the receiver's class yet. `None`: no entry may
+    /// be made, or the call is unplannable.
+    // Cost: once per site, class and generation, the method resolution and
+    // the plan decision, O(p * a), p = parameters, a = arguments; O(1)
+    // afterwards (the site's entry answers first).
+    pub(super) fn spec_call_plan_resolved(
+        &mut self,
+        key: (usize, u32),
+        method: Symbol,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<std::sync::Arc<super::vm_method_call_plan::MethodCallPlan>> {
+        let class = target.as_instance()?.class_name;
+        if self.method_site_ic_entry(key, class, method).is_some()
+            || method.as_str().starts_with('!')
+            || !self.method_site_ic_gates_clear()
+            || self.types.registry().method_sym_ever_wrapped(method)
+            || super::vm_call_method_plain_lane::early_lane_method_excluded(method.as_str())
+            || !self.plain_method_lane_class_eligible(class)
+        {
+            return None;
+        }
+        let mut arg_keys = Vec::with_capacity(args.len());
+        if !args.is_empty() && !self.plain_lane_arg_keys_into(args, &mut arg_keys) {
+            return None;
+        }
+        let resolved =
+            self.resolve_method_with_owner_invocant(class.as_str(), method.as_str(), args, target);
+        let plan = match resolved {
+            Ok(Some((owner, def))) if def.compiled_code.is_some() => {
+                let def = std::sync::Arc::new(def);
+                self.method_call_plan_for(method, owner, &def, target, args)
+                    .filter(|plan| plan.lean)
+            }
+            _ => None,
+        };
+        let action = match &plan {
+            Some(plan) => MethodSiteIcAction::Plan {
+                arg_keys: arg_keys.into(),
+                plan: plan.clone(),
+            },
+            None => MethodSiteIcAction::Unplanned,
+        };
+        self.install_method_site_ic_at(key, (class, method, args.len()), action);
+        plan
+    }
+}

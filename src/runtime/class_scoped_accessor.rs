@@ -65,7 +65,7 @@ impl Interpreter {
             Some(key) => format!("{}{{{}}}", meta.value_type, key),
             None => meta.value_type.clone(),
         };
-        self.finalize_typed_container_attr(attr_name, sigil, &elem_type, coerced)
+        self.finalize_typed_container_attr(None, attr_name, sigil, &elem_type, coerced)
     }
 }
 

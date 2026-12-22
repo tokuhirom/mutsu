@@ -80,11 +80,27 @@ impl Interpreter {
         cur_pkg_sym: Symbol,
         arity: usize,
     ) -> Option<Value> {
-        use std::sync::atomic::Ordering::Relaxed;
         if self.stack.len() < arity {
             return None;
         }
         let info = self.kernel_for_call(cf, name_sym, cur_pkg_sym, arity, false)?;
+        self.enter_kernel_with(cf, info, arity)
+    }
+
+    /// Run `cf`'s kernel `info` on the `arity` arguments on top of the stack,
+    /// once every entry guard of [`Self::kernel_for_call`] has held (that
+    /// function, or a call site that proved the same guards, ADR-23021).
+    /// `Some(value)`: the arguments are popped. `None`: an argument is not an
+    /// `Int`, or the kernel bailed; the stack is untouched.
+    // Cost: O(a) argument unboxing plus the native run, a = arguments.
+    #[cfg(feature = "jit")]
+    pub(super) fn enter_kernel_with(
+        &mut self,
+        cf: &CompiledFunction,
+        info: crate::opcode::kernel_slot::KernelInfo,
+        arity: usize,
+    ) -> Option<Value> {
+        use std::sync::atomic::Ordering::Relaxed;
         let slot = &cf.code.jit.kernel;
         let base = self.stack.len() - arity;
         let mut a = [0i64; super::vm_kernel_compile::MAX_KERNEL_PARAMS];

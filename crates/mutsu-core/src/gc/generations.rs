@@ -32,6 +32,11 @@ static LIVE_AFTER_FULL: AtomicUsize = AtomicUsize::new(0);
 /// Smallest pool that triggers a full collect (the young trigger's BASE).
 const FULL_FLOOR: usize = 16384;
 
+/// The old pool itself, for `candidate_slot`'s removal of a dying entry.
+pub(super) fn old_pool() -> &'static Mutex<Vec<ErasedWeakGc>> {
+    &OLD_POOL
+}
+
 /// Current old-pool length (live and dead entries), for the log line.
 pub fn old_pool_len() -> usize {
     OLD_POOL.lock().map(|p| p.len()).unwrap_or(0)
@@ -56,6 +61,7 @@ pub fn full_collect_due(forced: bool) -> bool {
         return false;
     }
     pool.retain(|w| w.strong_count() > 0);
+    super::candidate_slot::reindex(&pool, super::candidate_slot::OLD_SLOT);
     pool.len() >= limit
 }
 
@@ -90,6 +96,11 @@ pub fn note_survivors(full: bool, survivors: &[ErasedGc]) {
             continue;
         }
         node.gc_set_buffered(true);
-        pool.push(std::sync::Arc::downgrade(node));
+        let weak = std::sync::Arc::downgrade(node);
+        super::gc_ptr::entry_slot(&weak).store(
+            super::candidate_slot::slot_at(pool.len(), super::candidate_slot::OLD_SLOT),
+            Ordering::Relaxed,
+        );
+        pool.push(weak);
     }
 }

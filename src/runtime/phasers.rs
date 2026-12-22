@@ -35,6 +35,8 @@ fn next_temp_name() -> String {
 /// the head of `stmts`.
 pub(crate) fn reorder_phasers(stmts: &mut Vec<Stmt>) -> usize {
     crate::runtime::begin_prologue::lift_nested_exports(stmts);
+    // A trailing `FIRST` statement gives its block a value (#23004).
+    crate::ast::first_tail::hoist_tail_first_below(stmts);
     reorder_recursive(stmts, true, false)
 }
 
@@ -52,6 +54,7 @@ pub(crate) fn reorder_phasers(stmts: &mut Vec<Stmt>) -> usize {
 /// BEGIN-time effect).
 pub(crate) fn reorder_phasers_for_eval(stmts: &mut Vec<Stmt>) -> usize {
     crate::runtime::begin_prologue::lift_nested_exports(stmts);
+    crate::ast::first_tail::hoist_tail_first_below(stmts);
     let mut prologue_len = reorder_recursive(stmts, true, true);
     // Second pass: lift BEGIN from closure bodies to the top level.
     let mut extra_begin: Vec<Stmt> = Vec::new();

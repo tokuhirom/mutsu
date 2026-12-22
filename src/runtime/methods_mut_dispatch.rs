@@ -299,7 +299,12 @@ impl Interpreter {
             };
             // ADR-21433 D2: the container the name is bound to right now.
             let mut cell_id = self.var_reflection_cell_id(target_var);
-            if let Some(existing) = self.var_meta_value(target_var) {
+            // A role mixed in through another name for the same container
+            // (`$x.VAR does R; my $y := $x`) lives on the container (#22983).
+            if let Some(existing) = self
+                .var_mixin_on_container(target_var)
+                .or_else(|| self.var_meta_value(target_var))
+            {
                 // A role mixed into the descriptor (`$x.VAR does R`) caches
                 // the mixin; its identity and name are the descriptor
                 // instance's inside it (#22367).

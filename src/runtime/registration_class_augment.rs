@@ -578,6 +578,7 @@ impl Interpreter {
                         .declared_shape
                         .clone()
                         .or_else(|| self.resolve_dynamic_attr_shape(&decl));
+                    let is_required = self.attr_required_trait(&decl)?;
                     if let Some(class_def) = self.types.registry_mut().classes.get_mut(name) {
                         class_def.attributes.push(ClassAttributeDef {
                             name: attr_name_str.clone(),
@@ -587,7 +588,7 @@ impl Interpreter {
                             captured_unit: None,
                             declaring_package: Some(crate::symbol::Symbol::intern(name)),
                             is_rw: decl.is_rw,
-                            is_required: decl.is_required.clone(),
+                            is_required,
                             sigil: decl.sigil,
                             type_constraint: decl.type_constraint.clone(),
                             where_constraint: decl.where_constraint.clone(),

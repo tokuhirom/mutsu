@@ -368,6 +368,8 @@ impl Registry {
             hidden_classes,
             role_pun_stand_ins,
             lexical_classes,
+            method_local_types,
+            class_decl_packages,
             // The re-entry stamp of a static declaration site.
             class_site_stamps: _,
             namespaced_lexical_types,
@@ -414,6 +416,7 @@ impl Registry {
             buildplans,
             attribute_build_overrides,
             class_attribute_defaults,
+            attr_elem_type_storage,
             role_attribute_default_exprs,
             role_class_level_attrs,
             class_level_attr_names,
@@ -525,6 +528,8 @@ impl Registry {
         copy(hidden_classes, &mut dst.hidden_classes, names);
         copy(role_pun_stand_ins, &mut dst.role_pun_stand_ins, names);
         copy(lexical_classes, &mut dst.lexical_classes, names);
+        copy(method_local_types, &mut dst.method_local_types, names);
+        copy(class_decl_packages, &mut dst.class_decl_packages, names);
         copy(namespaced_lexical_types, &mut dst.namespaced_lexical_types, names);
         copy(
             classes_with_method_type_decls,
@@ -559,6 +564,7 @@ impl Registry {
         copy(buildplans, &mut dst.buildplans, names);
         copy(attribute_build_overrides, &mut dst.attribute_build_overrides, names);
         copy(class_attribute_defaults, &mut dst.class_attribute_defaults, names);
+        copy(attr_elem_type_storage, &mut dst.attr_elem_type_storage, names);
         copy(role_attribute_default_exprs, &mut dst.role_attribute_default_exprs, names);
         copy(role_class_level_attrs, &mut dst.role_class_level_attrs, names);
         copy(class_attribute_default_exprs, &mut dst.class_attribute_default_exprs, names);

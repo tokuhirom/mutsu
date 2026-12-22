@@ -3260,6 +3260,12 @@ pub enum Stmt {
         /// `is required` trait: None = not required, Some(None) = required,
         /// Some(Some(reason)) = required with reason string
         is_required: Option<Option<String>>,
+        /// The reason of `is required(...)` when it is no constant string
+        /// (`is required("x $y")`): a `BEGIN` of the written expression, run
+        /// when the class is composed, as rakudo runs a trait argument at
+        /// compile time (#23015). `is_required` keeps its source text.
+        #[serde(default)]
+        required_reason: Option<Box<Expr>>,
         /// Sigil of the attribute: '$', '@', or '%'
         sigil: char,
         /// Optional `where` constraint expression
@@ -4018,6 +4024,7 @@ pub mod decl_modifier;
 pub mod decl_tail;
 pub mod does_target;
 pub mod dotty_assign;
+pub mod first_tail;
 pub mod immediate_call;
 pub mod inline_subset_term;
 pub mod keyed_hash;

@@ -393,7 +393,7 @@ impl Interpreter {
         if let Some(stored) = self.store_into_quanthash_lvalue(&result, value.clone()) {
             return stored;
         }
-        if let Some(stored) = self.store_into_aggregate_lvalue(&result, value.clone()) {
+        if let Some(stored) = self.store_into_aggregate_lvalue(&result, value.clone())? {
             return Ok(stored);
         }
         // A `List` of containers (an `is raw` routine's `(x, y)` tail, or the
@@ -422,13 +422,15 @@ impl Interpreter {
     /// with "Cannot modify an immutable List".
     ///
     /// `None` when `result` is not such an aggregate, so a caller that has a
-    /// further chain to try can go on trying it.
+    /// further chain to try can go on trying it. A Hash refuses an initializer
+    /// with a dangling key, as `%h = 1` does (`%h{} = 1`, #22971).
+    // Cost: O(n), n = elements stored.
     pub(crate) fn store_into_aggregate_lvalue(
         &mut self,
         result: &Value,
         value: Value,
-    ) -> Option<Value> {
-        match result.view() {
+    ) -> Result<Option<Value>, RuntimeError> {
+        Ok(match result.view() {
             ValueView::Array(_, kind)
                 if kind.is_real_array() || kind == crate::value::ArrayKind::Shaped =>
             {
@@ -438,6 +440,9 @@ impl Interpreter {
                     .then(|| result.clone())
             }
             ValueView::Hash(_) => {
+                if let Some(err) = crate::builtins::map_hash_coerce::hash_coercion_odd_error(&value) {
+                    return Err(err);
+                }
                 let coerced = self.coerce_object_to_hash(value);
                 result
                     .replace_container_contents(&coerced)
@@ -460,7 +465,7 @@ impl Interpreter {
                 Some(result.clone())
             }
             _ => None,
-        }
+        })
     }
 
     pub(crate) fn assign_proxy_lvalue(

@@ -272,9 +272,25 @@ impl Compiler {
         wants_value: bool,
         loop_params: &[String],
     ) -> (Vec<Stmt>, Vec<Stmt>, Vec<Stmt>) {
-        if !Self::has_phasers(body) && !Self::stmts_have_enter_phaser_expr(body) {
+        let has_first_exprs = super::enter_phaser_exprs::stmts_have_first_expr(body);
+        if !Self::has_phasers(body) && !Self::stmts_have_enter_phaser_expr(body) && !has_first_exprs
+        {
             return (Vec::new(), body.to_vec(), Vec::new());
         }
+        // A `FIRST` written as a term runs once, with the loop's other
+        // `FIRST`s, and the term reads its value on every iteration (#22971).
+        let first_body;
+        let mut first_exprs = Vec::new();
+        let body = if has_first_exprs {
+            let mut rewritten = body.to_vec();
+            let prefix = format!("__mutsu_first_expr_{}_", self.tmp_counter);
+            self.tmp_counter += 1;
+            first_exprs = super::enter_phaser_exprs::extract_first_exprs(&mut rewritten, &prefix);
+            first_body = rewritten;
+            first_body.as_slice()
+        } else {
+            body
+        };
 
         let mut enter_ph = Vec::new();
         let mut leave_ph = Vec::new();
@@ -339,6 +355,16 @@ impl Compiler {
         }
 
         enter_ph.splice(0..0, hoisted_decls);
+        let mut first_expr_vars: Vec<String> = Vec::new();
+        for (var_name, phaser_body) in first_exprs {
+            first_expr_vars.push(var_name.clone());
+            first_ph.push(Stmt::Assign {
+                name: var_name,
+                expr: super::enter_phaser_exprs::first_body_value(&phaser_body),
+                op: AssignOp::Assign,
+                target_is_sigilless: false,
+            });
+        }
         let mut enter_expr_vars: Vec<String> = Vec::new();
         {
             for (var_name, phaser_body) in enter_exprs {
@@ -618,8 +644,9 @@ impl Compiler {
                 with_kind: None,
             });
         }
-        // Declare temp variables for extracted ENTER phaser expressions
-        for var_name in &enter_expr_vars {
+        // Declare temp variables for extracted ENTER and FIRST phaser
+        // expressions.
+        for var_name in enter_expr_vars.iter().chain(&first_expr_vars) {
             pre.push(Stmt::VarDecl {
                 marks: Default::default(),
                 anonymous: false,

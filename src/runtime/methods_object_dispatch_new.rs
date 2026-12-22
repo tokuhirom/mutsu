@@ -2359,7 +2359,13 @@ impl Interpreter {
                         let elem_type =
                             self.attribute_reported_constraint(class_key, attr_name, &elem_type);
                         let tagged =
-                            self.finalize_typed_container_attr(attr_name, sigil, &elem_type, val)?;
+                            self.finalize_typed_container_attr(
+                                Some(crate::symbol::Symbol::intern(class_key)),
+                                attr_name,
+                                sigil,
+                                &elem_type,
+                                val,
+                            )?;
                         attrs.insert(storage_key, tagged);
                     }
                 }

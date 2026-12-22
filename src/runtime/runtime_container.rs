@@ -471,8 +471,14 @@ impl Interpreter {
     /// `value` must be the exact `Value` (Array/Hash) that will be stored in the
     /// instance: the metadata is keyed by the backing `Arc`'s pointer, so it has
     /// to be registered against the Arc that survives into `make_instance`.
+    ///
+    /// `owner` is the class that declares the attribute (`attr_name`, its
+    /// bare name), when the caller knows it: the element check then reads the
+    /// element type its declaring scope recorded, not the scope of the code
+    /// that called `.new` (ADR-21102 Amendment 1).
     pub(crate) fn finalize_typed_container_attr(
         &mut self,
+        owner: Option<crate::symbol::Symbol>,
         attr_name: &str,
         sigil: char,
         elem_type: &str,
@@ -631,7 +637,7 @@ impl Interpreter {
             let mut memo = crate::runtime::elem_type_memo::ElemTypeMemo::default();
             for it in &elems {
                 if !it.is_nil()
-                    && !self.type_matches_value_memo(elem_type, it, &mut memo)?
+                    && !self.attr_elem_type_matches(owner, attr_name, elem_type, it, &mut memo)?
                     // The freshly re-seeded element type object is type-legal.
                     && !(matches!(it.view(), ValueView::Package(p) if p.as_str() == elem_type))
                 {

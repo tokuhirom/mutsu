@@ -88,6 +88,7 @@ fn has_decl_list(
             hash_key_type_expr: None,
             type_smiley: type_smiley.clone(),
             is_required: None,
+            required_reason: None,
             sigil: sigil as char,
             where_constraint: None,
             is_alias,
@@ -580,6 +581,7 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
     let mut is_rw = false;
     let mut is_readonly = false;
     let mut is_required: Option<Option<String>> = None;
+    let mut required_reason: Option<Box<Expr>> = None;
     let mut is_default_trait: Option<Expr> = None;
     let mut is_type: Option<String> = None;
     let mut deprecated_message: Option<String> = None;
@@ -655,17 +657,39 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
                     let after = after
                         .strip_prefix(')')
                         .ok_or_else(|| PError::expected("closing paren in is required"))?;
-                    // TODO: evaluate a reason that is no constant string
-                    // (`is required("x $y")`) as rakudo does; its text is
-                    // kept instead.
-                    let reason = constant_string(&reason).unwrap_or_else(|| {
+                    // rakudo runs a trait's argument at compile time: a
+                    // reason that is no constant string (`is required("x
+                    // $y")`) is a `BEGIN` of it, run now when the loader
+                    // takes it, else when the class is composed (#23015).
+                    // Its text stays as the reason's spelling.
+                    let text = constant_string(&reason).unwrap_or_else(|| {
                         let text = inner[..inner.len() - after.len() - 1].trim();
                         text.strip_prefix('"')
                             .and_then(|t| t.strip_suffix('"'))
                             .unwrap_or(text)
                             .to_string()
                     });
-                    is_required = Some(Some(reason));
+                    if constant_string(&reason).is_none() {
+                        let (_, value) = crate::parser::primary::ident::begin_value(
+                            inner,
+                            after,
+                            vec![Stmt::Expr(reason)],
+                            true,
+                            |body| Expr::PhaserExpr {
+                                kind: crate::ast::PhaserKind::Begin,
+                                body,
+                            },
+                        )?;
+                        match constant_string(&value) {
+                            Some(folded) => is_required = Some(Some(folded)),
+                            None => {
+                                required_reason = Some(Box::new(value));
+                                is_required = Some(Some(text));
+                            }
+                        }
+                    } else {
+                        is_required = Some(Some(text));
+                    }
                     rest = after;
                     let (r2, _) = ws(rest)?;
                     rest = r2;
@@ -1329,6 +1353,7 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
         hash_key_type_expr,
         type_smiley,
         is_required,
+        required_reason,
         sigil: sigil as char,
         where_constraint,
         is_alias,

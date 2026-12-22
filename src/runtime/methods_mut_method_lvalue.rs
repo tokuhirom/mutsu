@@ -320,7 +320,7 @@ impl Interpreter {
         // routine return rather than falling through to the instance-only
         // method lvalue diagnostic.
         if matches!(method, "hash" | "list" | "array")
-            && let Some(stored) = self.store_into_aggregate_lvalue(&target, value.clone())
+            && let Some(stored) = self.store_into_aggregate_lvalue(&target, value.clone())?
         {
             return Ok(stored);
         }
@@ -805,7 +805,7 @@ impl Interpreter {
                 if let Some(assigned) = self.assign_lvalue_container(&result, value.clone()) {
                     return assigned;
                 }
-                if let Some(stored) = self.store_into_aggregate_lvalue(&result, value.clone()) {
+                if let Some(stored) = self.store_into_aggregate_lvalue(&result, value.clone())? {
                     return Ok(stored);
                 }
                 // The method answered a value that is not a container: it is the
@@ -827,7 +827,7 @@ impl Interpreter {
                 if let Some(assigned) = self.assign_lvalue_container(&result, value.clone()) {
                     return assigned;
                 }
-                if let Some(stored) = self.store_into_aggregate_lvalue(&result, value) {
+                if let Some(stored) = self.store_into_aggregate_lvalue(&result, value)? {
                     return Ok(stored);
                 }
                 return Err(RuntimeError::new(format!(
@@ -881,7 +881,7 @@ impl Interpreter {
                 if let Some(assigned) = self.assign_lvalue_container(&result, value.clone()) {
                     return assigned;
                 }
-                if let Some(stored) = self.store_into_aggregate_lvalue(&result, value) {
+                if let Some(stored) = self.store_into_aggregate_lvalue(&result, value)? {
                     return Ok(stored);
                 }
                 return Err(RuntimeError::new(format!(
@@ -1025,7 +1025,7 @@ impl Interpreter {
                         // assignment to an object that has a STORE (Array,
                         // Hash, Buf) is that STORE -- the contents are replaced
                         // in place, as rakudo's `infix:<=>` does.
-                        if let Some(stored) = self.store_into_aggregate_lvalue(&held, value.clone())
+                        if let Some(stored) = self.store_into_aggregate_lvalue(&held, value.clone())?
                         {
                             return Ok(stored);
                         }
@@ -1258,7 +1258,7 @@ impl Interpreter {
                         && !matches!(tc.as_str(), "Mu" | "Any")
                     {
                         let tagged =
-                            self.finalize_typed_container_attr(method, attr_sigil, &tc, existing)?;
+                            self.finalize_typed_container_attr(None, method, attr_sigil, &tc, existing)?;
                         updated.insert_through(attr_key.as_str(), tagged.clone());
                         tagged
                     } else {

@@ -126,6 +126,7 @@ impl Interpreter {
         let compiled_routine = compiled_body.get::<crate::compiled_lazy::RoutineBody>().map(|body| body.get()).cloned();
         let declared_readonly = def.captured_readonly().cloned();
         let routine_cell = def.routine_cell().clone();
+        routine_cell.note_handed_out();
         let mut data = Value::sub_data_for_routine(
             def.package,
             def.name,
@@ -215,6 +216,30 @@ impl Interpreter {
                 kind,
             ),
         );
+        Value::sub_value(crate::gc::Gc::new(next))
+    }
+
+    /// `dispatcher` keeping its `.wrap` chain in the cell of `proto` when a
+    /// routine declares that proto. Each entry of the routine registers a
+    /// new clone of the proto, and a run-time wrap stays on the entry's own
+    /// (#20889), where the family cell is one per declaration (an implicit
+    /// proto's, ADR-20889 W1). A family a nested scope derives under the
+    /// proto (`family_is_derived`) is not the proto's: it keeps its family
+    /// cell (#20983).
+    // Cost: O(1) for a proto of the program's top level; else one code
+    // object built.
+    fn adopt_routine_proto_cell(dispatcher: Value, proto: &FunctionDef) -> Value {
+        if proto.scope_depth == 0 || proto.dispatchee().is_some() {
+            return dispatcher;
+        }
+        let ValueView::Sub(data) = dispatcher.view() else {
+            return dispatcher;
+        };
+        if data.routine_cell.same(proto.routine_cell()) {
+            return dispatcher;
+        }
+        let mut next: crate::value::SubData = (**data).clone();
+        next.routine_cell = proto.routine_cell().clone();
         Value::sub_value(crate::gc::Gc::new(next))
     }
 
@@ -983,12 +1008,20 @@ impl Interpreter {
             {
                 return self.sub_value_from_function_def((*candidates[0]).clone());
             }
+            let derived_family = crate::runtime::wrap_tables::family_is_derived(&candidates);
             let dispatcher = self.sub_value_from_multi_candidates(lookup_name, candidates);
             // A `{*}`-only proto is kept for introspection too, so the value
             // answers the proto's signature after the declaring scope is gone
             // (a `my proto` returned from a sub, #20221).
             match self.resolve_proto_function(lookup_name) {
-                Some(proto) => self.with_declared_proto(dispatcher, &proto),
+                Some(proto) => {
+                    let dispatcher = self.with_declared_proto(dispatcher, &proto);
+                    if derived_family {
+                        dispatcher
+                    } else {
+                        Self::adopt_routine_proto_cell(dispatcher, &proto)
+                    }
+                }
                 None => dispatcher,
             }
         } else if self.has_proto(lookup_name)

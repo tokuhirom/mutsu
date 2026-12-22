@@ -7329,6 +7329,21 @@ impl Interpreter {
                         Value::array(items)
                     }
                     _ if val.is_range() => Value::array(crate::runtime::utils::value_to_list(&val)),
+                    // `eager 1` is the one-element list `(1,)`: a single
+                    // plain value is the list of itself (#22991).
+                    ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Str(_)
+                    | ValueView::Bool(_)
+                    | ValueView::Rat(..)
+                    | ValueView::FatRat(..)
+                    | ValueView::BigRat(..)
+                    | ValueView::Complex(..)
+                    | ValueView::Pair(..)
+                    | ValueView::ValuePair(..)
+                    | ValueView::Enum { .. }
+                    | ValueView::Nil => Value::array(vec![val]),
                     _ => val,
                 };
                 self.stack.push(result);
@@ -7357,7 +7372,10 @@ impl Interpreter {
             // `@a[*-k]` on a plain array skips the closure (vm_index_from_end.rs).
             OpCode::MakeLambda(idx, cc_idx, is_wc) => {
                 self.sync_source_line(code, *ip);
-                if !(*is_wc && self.try_index_from_end(code, *ip, (*idx, *cc_idx))?) {
+                if !(*is_wc
+                    && (self.try_index_from_end(code, *ip, (*idx, *cc_idx))?
+                        || self.try_reuse_site_whatever(code, *ip, *idx, *cc_idx)?))
+                {
                     self.exec_make_lambda_op(code, *idx, *cc_idx, *is_wc)?;
                 }
                 *ip += 1;

@@ -80,6 +80,11 @@ pub(super) fn my_decl_assign_or_default(input: &str, s: MyDeclState) -> PResult<
     {
         return handle_compound_assign(stripped, s, DeclCompoundOp::ZipAssign);
     }
+    // `my $s ∪= 2` / `my $s (|)= 2`: a set operator's assignment form on a
+    // fresh declaration (#22991).
+    if let Some((stripped, op_name)) = set_compound_assign_op(rest) {
+        return handle_compound_assign(stripped, s, DeclCompoundOp::Infix(op_name));
+    }
     if let Some((stripped, op_name)) = super::super::assign::parse_custom_compound_assign_op(rest) {
         return handle_compound_assign(stripped, s, DeclCompoundOp::Infix(op_name));
     }
@@ -356,6 +361,18 @@ pub(super) fn my_decl_assign_or_default(input: &str, s: MyDeclState) -> PResult<
         return parse_statement_modifier(rest, stmt);
     }
     Ok((rest, stmt))
+}
+
+/// A set operator's assignment form (`∪=`, `(|)=`, ...) at the head of
+/// `input`: the rest after the `=` and the operator's spelling.
+// Cost: O(k), k = number of set operators.
+fn set_compound_assign_op(input: &str) -> Option<(&str, String)> {
+    crate::rakuast::compound::set::SET_COMPOUND_OPS
+        .iter()
+        .find_map(|(spelling, _)| {
+            let rest = input.strip_prefix(spelling)?.strip_prefix('=')?;
+            (!rest.starts_with(['=', '>'])).then(|| (rest, (*spelling).to_string()))
+        })
 }
 
 /// The operator of a declaration's compound assignment.

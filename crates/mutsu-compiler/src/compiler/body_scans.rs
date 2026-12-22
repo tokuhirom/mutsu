@@ -10,7 +10,7 @@
 use crate::ast::scope_scan::{
     is_code_object, is_scope_declaration, opens_own_scope, walk_control_header, walk_stmt_own_scope,
 };
-use crate::ast::{AssignOp, Expr, Stmt};
+use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 use crate::regex_tree::RegexNode;
 
@@ -120,7 +120,24 @@ impl<'ast> Visit<'ast> for StateScan {
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        if !self.found && !opens_own_scope(expr) {
+        if self.found {
+            return;
+        }
+        // A `FIRST` phaser used as a term lowers to a `state` declaration
+        // (`first_term_state_decl`), so the block must reset it per entry.
+        if let Expr::DoStmt(stmt) = expr
+            && matches!(
+                stmt.as_ref(),
+                Stmt::Phaser {
+                    kind: PhaserKind::First,
+                    ..
+                }
+            )
+        {
+            self.found = true;
+            return;
+        }
+        if !opens_own_scope(expr) {
             walk_expr(self, expr);
         }
     }

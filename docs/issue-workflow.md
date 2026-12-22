@@ -199,6 +199,30 @@ triage regen tier it.
 A `tier:icebox` issue with no `icebox:*` label has not been classified since
 2026-09-09. Treat that as unknown, not as `icebox:record`.
 
+### `icebox:low-impact` — deferred because the payoff is small
+
+`icebox:low-impact` (with the title prefix `[low impact, deferred]`) marks an issue
+that is understood and deliberately not being worked on because what it would buy
+is small. It can stand on an issue with any tier; `scripts/next-issue` skips it just
+as it skips `tier:icebox`.
+
+Use it only for:
+
+- a perf item whose gain was **measured** as small (a fraction of a percent on the
+  workload that motivated it, or only on a JIT-off / cold path);
+- internal cleanup whose user-visible behaviour already matches rakudo;
+- a difference in diagnostic wording only.
+
+**Never use it for a wrong answer, a crash, a hang or memory unsafety in correct
+code**, however few programs hit it today (user decision, 2026-12-19). Those are
+bugs: `tier:S` when the answer is silently wrong. "No module hits it yet" is not a
+reason to defer correct Raku. A program that rakudo rejects and mutsu accepts is
+diagnostics, not a wrong answer.
+
+When a low-impact issue is closed instead of kept, record it in
+[low-impact-closed.md](low-impact-closed.md) with the reason, so the decision is
+not re-derived.
+
 ### Lane — which code it touches
 
 Every open `todo:*` issue also carries exactly one `lane:*` label, naming the area of

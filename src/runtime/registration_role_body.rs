@@ -129,7 +129,7 @@ impl Interpreter {
         // Apply role-level `is rw`: same logic as class_is_rw
         // `is readonly` on individual attributes overrides `is rw` on the role
         let effective_is_rw =
-            !decl.is_readonly && (decl.is_rw || (cx.role_is_rw && decl.is_public));
+            !decl.is_readonly && (decl.is_rw || cx.role_is_rw);
         let declared_shape = decl
             .declared_shape
             .clone()
@@ -142,7 +142,7 @@ impl Interpreter {
             captured_unit: None,
             declaring_package: Some(crate::symbol::Symbol::intern(cx.name)),
             is_rw: effective_is_rw,
-            is_required: decl.is_required.clone(),
+            is_required: self.attr_required_trait(&decl)?,
             sigil: decl.sigil,
             type_constraint: decl.type_constraint.clone(),
             where_constraint: decl.where_constraint.clone(),

@@ -54,12 +54,26 @@ pub(crate) struct SpecBody {
     pub(super) returns_self: bool,
     /// No op makes a call or runs user code (`ops_are_leaf`).
     pub(super) leaf: bool,
+    /// An accessor op met a receiver whose method of that name is not a
+    /// generated accessor (`.get-bounds` on a delegate): the body calls,
+    /// and is a leaf no longer. Set once, by the run that found it.
+    pub(super) accessor_calls: AtomicBool,
     /// The frame's argument gate (`lean_args_ok`) passed for arguments of the
     /// entry kinds, and every entry kind fixes that answer (see
     /// `SpecBody::kinds_fix_arg_gate`): later calls with the tuple skip it.
     pub(super) args_proved: AtomicBool,
+    /// The `&!attr` a `CallAttrCode` site last read, as `at << 48 |
+    /// layout id << 16 | (slot + 1)` (0: none): the next read on a receiver
+    /// of that layout takes the slot without the by-key search.
+    pub(super) attr_code_memo: AtomicU64,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
+    /// Runs counted toward lowering the body to native code, and its native
+    /// entry once lowered (`None` inside: it cannot be; ADR-22989 N2).
+    #[cfg(feature = "jit")]
+    pub(super) native_runs: AtomicU32,
+    #[cfg(feature = "jit")]
+    pub(super) native: std::sync::OnceLock<Option<usize>>,
     /// The routine-table and lexical-import generations, and the import
     /// chain, under which a `Make` op found `make` to be the built-in
     /// (`spec_make_is_builtin`).
@@ -92,7 +106,7 @@ impl SpecCell {
     pub(crate) fn leaf_ready(&self) -> bool {
         self.get()
             .flatten()
-            .is_some_and(|b| b.leaf && !b.disabled.load(std::sync::atomic::Ordering::Relaxed))
+            .is_some_and(|b| b.is_leaf() && !b.disabled.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     /// The body may still be a ready leaf: compilation was not tried yet
@@ -124,6 +138,20 @@ impl SpecBody {
     // Cost: O(1).
     pub(super) fn is_leaf(&self) -> bool {
         self.leaf
+            && !self
+                .accessor_calls
+                .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Whether the body calls methods (`has_calls`, or an accessor op that
+    /// turned out to be a call): it runs only where a slot frame can
+    /// continue it, and is a frame its callees see.
+    // Cost: O(1).
+    pub(super) fn calls(&self) -> bool {
+        self.has_calls
+            || self
+                .accessor_calls
+                .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Every entry kind decides the argument gate's answer by itself: a

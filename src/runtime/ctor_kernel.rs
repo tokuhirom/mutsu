@@ -404,7 +404,13 @@ impl Interpreter {
             let name = &plan.class_attrs[attr_idx as usize].name;
             // A failing element is the general path's error to raise.
             return self
-                .finalize_typed_container_attr(name, sigil, tc, value)
+                .finalize_typed_container_attr(
+                    plan.class_attrs[attr_idx as usize].declaring_package,
+                    name,
+                    sigil,
+                    tc,
+                    value,
+                )
                 .ok();
         }
         Some(if sigil == '$' {

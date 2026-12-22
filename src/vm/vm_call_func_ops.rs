@@ -102,6 +102,7 @@ impl Interpreter {
             target: target as *const Arc<CompiledFunction> as usize,
             name: name_sym.id(),
             pkg: pkg_sym.id(),
+            ..crate::opcode::CallIcSlot::EMPTY
         };
     }
 
@@ -804,6 +805,14 @@ impl Interpreter {
                                 cur_pkg_sym,
                                 arity_usize - marker.is_some() as usize,
                             ) {
+                                if marker.is_none() && otf_hold.is_none() {
+                                    self.note_plain_call_verdict(
+                                        name_sym,
+                                        cur_pkg_sym,
+                                        fns_id,
+                                        crate::opcode::CallIcSlot::PLAIN_KERNEL,
+                                    );
+                                }
                                 self.stack.push(result);
                                 self.drain_and_reconcile_after_cached_call(code);
                                 return Ok(());
@@ -856,6 +865,14 @@ impl Interpreter {
                             if let Some(result) =
                                 self.try_call_trir(cf, start, Some(code), compiled_fns)
                             {
+                                if marker.is_none() && otf_hold.is_none() && result.is_ok() {
+                                    self.note_plain_call_verdict(
+                                        name_sym,
+                                        cur_pkg_sym,
+                                        fns_id,
+                                        crate::opcode::CallIcSlot::PLAIN_TRIR,
+                                    );
+                                }
                                 self.stack.push(result?);
                                 self.drain_and_reconcile_after_cached_call(code);
                                 return Ok(());
@@ -3541,9 +3558,17 @@ impl Interpreter {
         let proto_matches = proto.param_defs.is_empty()
             || is_bare_capture_signature(&proto.param_defs)
             || (proto_allows_candidate && self.types.proto_signature_runs_no_code(&proto.param_defs))
-            // A `where` that dies falls through too: the interpreter path
-            // matches again and raises it.
-            || self.method_args_match(args, &proto.param_defs).ok()?;
+            // A `where` that dies is raised by the caller, like a
+            // candidate's: matching again on the interpreter path would run
+            // the `where` a second time, and a CATCH around the call would
+            // handle the error twice (#22964).
+            || match self.method_args_match(args, &proto.param_defs) {
+                Ok(matched) => matched,
+                Err(e) => {
+                    *failed = Some(e);
+                    return None;
+                }
+            };
         if !proto_matches && !proto_allows_candidate {
             return None;
         }
@@ -3991,7 +4016,7 @@ impl Interpreter {
 /// `ptr` must have been taken from `fns` while `fns.id()` had the value the
 /// caller compared against, and `fns` must not have been mutated since.
 #[inline]
-unsafe fn ic_target(
+pub(super) unsafe fn ic_target(
     _fns: &CompiledFns,
     ptr: *const Arc<CompiledFunction>,
 ) -> &Arc<CompiledFunction> {

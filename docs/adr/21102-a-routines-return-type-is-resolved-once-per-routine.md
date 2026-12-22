@@ -252,3 +252,104 @@ Settled here rather than left open: methods take §2.1–§2.3 in the same
 slice as subs. `finalize_method_result` reaches the check through
 `resolve_return_spec_in` and `enforce_return_type_constraint` as the sub
 path does, and it has the method's compiled code at hand for the key.
+
+## Amendment 1: a typed aggregate attribute's element check (Accepted, 2026-12-22)
+
+- **Status**: Accepted (tokuhirom, 2026-12-22)
+- **Issue**: [#22885](https://github.com/tokuhirom/mutsu/issues/22885)
+
+### A1.1 Context
+
+Storing into a typed `%`/`@` attribute (`has Node %.children; %!children =
+%ch`) checks every element against the declared element type. The check runs
+in `type_matches_value_memo` (`elem_type_memo.rs`), whose class memo lives
+for one element loop only. A one-element hash, the shape of
+ML::TriesWithFrequencies' `setChildren`, therefore pays the full scope reads
+of `type_matches_value_why` (`admitted_type_names_itself`,
+`term_binding_sym`, `type_name_binding_sym`) on every store: about 8k of the
+16.5k instructions of the whole `setChildren` call on the spec tier, which
+makes the call 2.2x Rakudo's (2.44 us vs 1.13 us). The instance memo of
+#17331 already holds the answer. What each store repeats is the scope read
+that admits the constraint's name to that memo, which is the §2.3 cost of a
+return check before this ADR.
+
+### A1.2 Decision
+
+The §2.2-§2.3 treatment (resolve once, then probe the memo with a stored
+key) is extended from a routine's return spec to a class attribute's element
+type. The name is resolved where Raku resolves it: in the scope that declares
+the class, not in the scope that stores into the attribute.
+
+1. **The element type is resolved when the class is composed.** The class
+   declaration runs in its declaring scope. When it registers a typed `%`/`@`
+   attribute, it resolves the element type's spelling there and records the
+   result on the attribute as a type storage symbol. A lexical type
+   (`my class Node`) records its ADR-0047 storage key, read from the
+   declaring scope's lexical type binding (`bound_lexical_type_storage`). A
+   package or core type records its name. Nothing is recorded, and every
+   store keeps today's per-store check, when the spelling is not a plain
+   nominal name or a parameterization of plain names, or when a name in it
+   is a type capture, a constant, a sigilless or other term. The same holds
+   when it is a role parameter: an attribute a role contributes keeps the
+   per-store check.
+2. **The key is computed once per (class, attribute, generation).** The
+   first typed store of a registry generation computes the instance memo's
+   type key from the recorded storage symbol. Admission uses the registry
+   alone (`nominal_memo_type_admitted` without its scope read, which the
+   storage symbol makes unnecessary). The key goes in a side table in the
+   `caches` subsystem, stamped with the registry write generation. The table
+   is keyed by the class's registry key, which for a lexical class is its
+   ADR-0047 storage key, so two lexical classes of one spelling never share
+   an entry, and by the attribute name. Later stores check each element with
+   `type_matches_keyed`, which is one memo probe for an admitted receiver. A
+   miss runs the check against the storage symbol and records its answer.
+3. **Every element-check site uses it.** These are the spec tier's
+   `AttrHashAssign`, the frame's `SetGlobal` store
+   (`apply_attr_container_element_type_with`) and the constructor's
+   `finalize_typed_container_attr`. None of them reads the storing or
+   calling scope for the element type any more, so neither a type shadowed
+   in an inner block or closure of a method nor a same-named type in the
+   scope that calls `.new` can change the answer or poison the table.
+4. **EVAL.** A class declared inside an `EVAL` is composed in its real
+   declaring scope like any other, so rule 1 applies to it unchanged; no
+   EVAL exclusion is needed, unlike §2.1, which decided at compile time.
+
+The memo's admission rules do not change (§2.3): a subset, an enum, a native
+or coercion type, a smiley that reads definedness, and a non-instance
+element all keep the full check.
+
+### A1.3 Consequences
+
+- Expected: `setChildren` on the spec tier drops by about 7k instructions
+  per call, to about 9k. It must be measured on `trie-merge.raku` and the
+  #22885 micro, A/B on one base commit, before #22885 closes.
+- The debug build cross-checks a keyed hit against the uncached check of the
+  recorded storage symbol, so a resolution rule the key does not know about
+  fails in CI's `debug-tap` job.
+- Behaviour moves toward rakudo where a store happened in a scope that
+  shadows the element type's name: today mutsu resolves the name in the
+  storing scope, rakudo in the declaring scope. The slice's tests compare
+  these cases with rakudo: a same-named type in an inner block or closure of
+  the storing method, a same-named type in the caller of `.new`, and two
+  lexical classes of one spelling each with a typed `%` attribute. If any
+  case still differs from rakudo after the slice, it is recorded in
+  `docs/rakudo-divergences.md` in the same PR.
+- One recorded symbol per typed aggregate attribute and one more
+  generation-stamped side table.
+
+### A1.4 Alternatives considered
+
+- **Keep the class memo across calls without a scope read.** Rejected: the
+  answer would then come from the memo whatever the name means. That is the
+  §1.1 hazard.
+- **Compute the key in the storing body's scope, gated by compile-time
+  flags on the attribute and the body** (this amendment's first draft).
+  Rejected in review: a body that declares nothing can still sit inside a
+  block or closure that shadows the name, and the constructor's check has
+  no storing body at all, so the key's scope would be the caller of `.new`.
+  A wrong key would then answer every later store.
+- **Record the resolution at compile time.** Rejected: a lexical type's
+  storage key is created when its declaration runs, and a class declared in
+  a routine gets a fresh one per activation; only composition sees the right
+  one. Composition also moves the registry generation, so the side table
+  needs no other invalidation.

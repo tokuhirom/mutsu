@@ -50,6 +50,17 @@ impl Interpreter {
         plan: &MethodCallPlan,
         args: Vec<Value>,
     ) -> PlanReplay {
+        // ADR-0100 (#22977): a planned kernel or specialized body that calls
+        // back into a plan recurses natively with no frame entry of its own
+        // in between, so the headroom is checked here as at every call entry.
+        if self.stack_check_due() {
+            crate::grow_and_reenter!(
+                self.replay_method_call_plan(site, target, method_sym, plan, args)
+            );
+            if let Err(e) = crate::vm::vm_stack_guard::check_now() {
+                return PlanReplay::Done(Err(e));
+            }
+        }
         // An instance, or a planned class's type object (no attribute cell).
         // The instance answers through the header peek (ADR-22594).
         let (class_sym, attrs_cell, target_id) = match target.as_instance() {
@@ -69,6 +80,42 @@ impl Interpreter {
         if !self.method_call_plan_admits(plan, attrs_cell.as_ref(), &mut args) {
             return PlanReplay::Declined(target, args);
         }
+        // The callee's own `use fatal` state for everything the replay runs
+        // (#22988): its kernel or specialized body runs with no frame entry
+        // of its own to reset it, and a site in a `try` body reaches here.
+        let callee_fatal = plan
+            .def
+            .compiled_code
+            .as_ref()
+            .is_some_and(|cc| cc.method_fatal_pragma);
+        let saved_lexical_fatal_mode =
+            std::mem::replace(&mut self.module.lexical_fatal_mode, callee_fatal);
+        let replay = self.replay_admitted_method_call_plan(
+            site,
+            (target, class_sym, attrs_cell, target_id),
+            method_sym,
+            plan,
+            args,
+        );
+        self.module.lexical_fatal_mode = saved_lexical_fatal_mode;
+        replay
+    }
+
+    /// [`Self::replay_method_call_plan`] once the plan admitted the call.
+    // Cost: O(1) beyond the method body and its binding.
+    fn replay_admitted_method_call_plan(
+        &mut self,
+        site: Option<(&CompiledCode, &str)>,
+        (target, class_sym, attrs_cell, target_id): (
+            Value,
+            Symbol,
+            Option<crate::gc::Gc<crate::value::InstanceAttrs>>,
+            Option<u64>,
+        ),
+        method_sym: Symbol,
+        plan: &MethodCallPlan,
+        mut args: Vec<Value>,
+    ) -> PlanReplay {
         let mut lean_args = None;
         let mut resume = None;
         if let Some(result) = self.try_planned_method_kernel(

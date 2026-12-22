@@ -32,5 +32,6 @@ pub(in crate::parser) use listop::{
 pub(in crate::parser) use loop_control::{control_flow_slip_args, loop_control_listop_arg_start};
 pub use loop_control::{is_loop_control_label, loop_control_expr};
 pub(in crate::parser) use predicates::{is_infix_word_op, is_keyword};
+pub(in crate::parser) use term_literals::begin_value;
 pub(super) use term_literals::{class_literal, keyword_literal, whatever};
 pub(super) use term_symbols::{declared_term_symbol, imported_value_term};

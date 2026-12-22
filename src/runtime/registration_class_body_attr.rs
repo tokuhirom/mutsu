@@ -7,6 +7,21 @@ use super::registration_class_body::{ClassBodyCx, ClassBodyFlow};
 use super::*;
 
 impl Interpreter {
+    /// The `is required` trait of `decl` as its attribute keeps it: a reason
+    /// that is no constant string runs now, as the class is composed, which
+    /// is rakudo's compile time for it (#23015).
+    // Cost: O(1) besides running the reason.
+    pub(crate) fn attr_required_trait(
+        &mut self,
+        decl: &crate::opcode::CompiledAttrDecl,
+    ) -> Result<Option<Option<String>>, RuntimeError> {
+        let Some(reason) = &decl.required_reason else {
+            return Ok(decl.is_required.clone());
+        };
+        let value = self.eval_decl_trait_arg(reason)?;
+        Ok(Some(Some(self.stringify_value(value)?)))
+    }
+
     /// Resolve `has @.a[N]`'s declared shape when `N` is not a literal
     /// integer (`declared_shape` is `None`, `dynamic_shape` is `true`) — a
     /// named `constant`, an enum, or any other expression a normal read
@@ -90,7 +105,7 @@ impl Interpreter {
             captured_unit: None,
             declaring_package: Some(crate::symbol::Symbol::intern(class_name)),
             is_rw: effective_is_rw,
-            is_required: decl.is_required.clone(),
+            is_required: self.attr_required_trait(decl)?,
             sigil: decl.sigil,
             type_constraint: decl
                 .type_constraint
@@ -314,6 +329,7 @@ impl Interpreter {
             {
                 let type_constraint = type_constraint.replace("::?CLASS", cx.name);
                 self.finalize_typed_container_attr(
+                    None,
                     &attr_name_str,
                     decl.sigil,
                     &type_constraint,
@@ -369,7 +385,7 @@ impl Interpreter {
             )));
         }
         let effective_is_rw =
-            !decl.is_readonly && (decl.is_rw || (cx.class_is_rw && decl.is_public));
+            !decl.is_readonly && (decl.is_rw || cx.class_is_rw);
         let declared_shape = decl
             .declared_shape
             .clone()
@@ -382,7 +398,14 @@ impl Interpreter {
             captured_unit: None,
             declaring_package: Some(crate::symbol::Symbol::intern(cx.name)),
             is_rw: effective_is_rw,
-            is_required: decl.is_required.clone(),
+            // A forward shell runs before the unit's earlier statements have
+            // stored what the reason reads; the real declaration evaluates it
+            // (#23027).
+            is_required: if cx.is_hoisted_shell == HoistedShell::Forward {
+                decl.is_required.clone()
+            } else {
+                self.attr_required_trait(&decl)?
+            },
             sigil: decl.sigil,
             // A lexical `my class P` named as the type is resolved to the
             // storage name it is registered under while it is still in
@@ -414,6 +437,16 @@ impl Interpreter {
         {
             self.meta_parameterized_type(&tc);
         }
+        // A typed `%`/`@` attribute's element type, as this (the declaring)
+        // scope names it (ADR-21102 Amendment 1).
+        if let Some(tc) = cx
+            .class_def
+            .attributes
+            .last()
+            .and_then(|a| a.type_constraint.clone())
+        {
+            self.record_attr_elem_type_storage(cx.name, &attr_name_str, decl.sigil, &tc);
+        }
         if decl.where_constraint.is_some() {
             Self::mark_attr_where_constraint_seen();
         }
@@ -422,7 +455,11 @@ impl Interpreter {
         // .VAR.default and Nil-restore behavior.
         // When only `default` is set (from `is default(X)` without `= value`),
         // also store it as the is_default trait value.
-        if let Some(is_default_arg) = &decl.is_default {
+        // A forward shell leaves it to the real declaration, which runs after
+        // the statements the value may read (#23027).
+        if let Some(is_default_arg) = &decl.is_default
+            && cx.is_hoisted_shell != HoistedShell::Forward
+        {
             if let Ok(val) = self.eval_decl_trait_arg(is_default_arg) {
                 // Type-check the default value against the attribute's type
                 // constraint. For an object hash (`%.a{KeyType}`) the

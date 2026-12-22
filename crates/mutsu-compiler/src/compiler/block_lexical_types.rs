@@ -27,23 +27,52 @@ use crate::symbol::Symbol;
 
 impl Compiler {
     /// The nearest already-declared type in the lexical scopes around a
-    /// closure. Its identity is fixed where the closure is written, even if
-    /// a later sigilless declaration shadows its spelling in that block.
+    /// closure, or a `my` type around a routine. Its identity is fixed where
+    /// the code is written, even if a later sigilless declaration shadows its
+    /// spelling in that block, or a block that calls the routine declares a
+    /// type of the same spelling.
     ///
     /// Cost: O(s), s = enclosing lexical scopes.
     pub(super) fn enclosing_declared_type_at_site(&self, name: &str) -> Option<String> {
-        if !self.in_closure_body
-            || !self
+        let shadowed_later = self
+            .enclosing_scopes
+            .iter()
+            .any(|frame| frame.has_future_sigilless(name));
+        if self.in_closure_body && shadowed_later {
+            return self
                 .enclosing_scopes
                 .iter()
-                .any(|frame| frame.has_future_sigilless(name))
+                .rev()
+                .find_map(|frame| frame.declared_type(name).map(str::to_string));
+        }
+        // A routine reads a lexical (`my`) type of the scope it is written in
+        // by the type's storage name: a block that declares a type of the
+        // same spelling and calls the routine does not retarget it, nor does
+        // a lookup the routine remembered while that block ran (#22076).
+        // A method's or a role body's type may be per class or per
+        // composition; those keep the run-time lookup.
+        // The routine's own declaration of the spelling is the nearer one.
+        if shadowed_later
+            || self.in_closure_body
+            || self.lexically_in_method
+            || self.in_role_body
+            || self.local_scopes.iter().any(|frame| frame.declared_type(name).is_some())
+            // A type capture parameter (`::T $x`) binds the spelling too.
+            || self.type_capture_locals.contains(name)
+            || self.enclosing_type_captures.contains(name)
+            || self.local_map.contains_key(name)
+            // A type a routine declares is registered on each entry of
+            // that routine; a routine nested in it keeps the run-time lookup.
+            || self.code.declared_in_routine
         {
             return None;
         }
         self.enclosing_scopes
             .iter()
             .rev()
-            .find_map(|frame| frame.declared_type(name).map(str::to_string))
+            .find_map(|frame| frame.declared_type(name))
+            .filter(|registered| registered.contains('\u{0}'))
+            .map(str::to_string)
     }
 
     /// Record a lexical type declared in the scope being compiled, unless that

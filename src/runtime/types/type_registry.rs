@@ -438,11 +438,11 @@ impl Interpreter {
             // already replaced it on the type-matching paths (#7696), and this
             // loop asks the same question up to four times per lookup.
             if let Some((base, _)) = crate::runtime::utils::split_once_bracket(candidate)
-                && let Some(found) = Self::lookup_in_package_chain(table, base, name)
+                && let Some(found) = self.lookup_in_package_scopes(table, base, name)
             {
                 return Some(found);
             }
-            if let Some(found) = Self::lookup_in_package_chain(table, candidate, name) {
+            if let Some(found) = self.lookup_in_package_scopes(table, candidate, name) {
                 return Some(found);
             }
         }
@@ -506,6 +506,31 @@ impl Interpreter {
             }
         }
         None
+    }
+
+    /// [`Self::lookup_in_package_chain`] for a lookup anchored on running code:
+    /// the walk follows
+    /// [`TypeState::package_lookup_scopes`](crate::runtime::type_state::TypeState::package_lookup_scopes),
+    /// so a compound-named
+    /// declaration (`class N::DateTime` at file scope) does not see the
+    /// file-scope lexicals of package `N` — `our constant DateTime =
+    /// N::DateTime` in `module N` must not shadow the core `DateTime` inside
+    /// the class's own methods (#22966).
+    // Cost: O(d), d = package nesting depth, two hash probes per step.
+    fn lookup_in_package_scopes<'a, V>(
+        &self,
+        table: &'a crate::runtime::PackageKeyed<V>,
+        owner: &str,
+        name: &str,
+    ) -> Option<&'a V> {
+        // `owner` itself first, GLOBAL included, as `lookup_in_package_chain`
+        // probes it; the walk outward stops before GLOBAL.
+        table.get(owner).and_then(|entries| entries.get(name)).or_else(|| {
+            self.types
+                .package_lookup_scopes(crate::symbol::Symbol::intern(owner))
+                .skip(1)
+                .find_map(|pkg| table.get(pkg.as_str()).and_then(|entries| entries.get(name)))
+        })
     }
 
     /// A package-qualified type name written relative to a package enclosing
@@ -1035,8 +1060,11 @@ impl Interpreter {
             // `qualified` reconstructs the class's OWN full name and this loop
             // would "resolve" the attribute's `Supply` type constraint to the
             // enclosing class itself instead of the real core `Supply` type.
+            // A `my` type a method of the owner's package declared is that
+            // method's own, not a type of the package body (#22996).
             if !self.types.compound_name_segment_is_not_a_scope(qualified, pkg)
                 && let Some(key) = self.resolve_lexical_type_key(qualified)
+                && !self.types.registry().method_local_types.contains(&key)
             {
                 return key;
             }
@@ -1583,6 +1611,20 @@ impl crate::runtime::type_state::TypeState {
             Some(&enclosing) => Some(enclosing),
             None => crate::qualified::package_parent(pkg),
         }
+    }
+
+    /// `pkg` and the scopes a lexical lookup visits outward from it (see
+    /// [`Self::enclosing_lookup_scope`]), stopping before GLOBAL: like
+    /// [`crate::qualified::package_ancestors`], except that a compound-named
+    /// declaration (`class Foo::Bar` at file scope) is not inside `Foo`, so it
+    /// does not see `Foo`'s `our` symbols (#22966).
+    // Cost: O(d), d = package nesting depth, one hash probe per step.
+    pub(crate) fn package_lookup_scopes(
+        &self,
+        pkg: crate::symbol::Symbol,
+    ) -> impl Iterator<Item = crate::symbol::Symbol> + '_ {
+        std::iter::successors(Some(pkg), move |p| self.enclosing_lookup_scope(*p))
+            .take_while(|p| !p.as_str().is_empty() && !crate::qualified::is_global_package(*p))
     }
 
     /// Whether a user `subset` is registered under exactly `name`.

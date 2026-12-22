@@ -652,6 +652,11 @@ impl Trace for super::ContainerCell {
         {
             d.gc_trace(visit);
         }
+        if let Ok(m) = extras.var_mixin.lock()
+            && let Some(m) = m.as_ref()
+        {
+            m.gc_trace(visit);
+        }
         // A custom descriptor bound onto the cell (ADR-20492); only a cell
         // with a noted side edge can carry one.
         if self.may_have_side_edges()
@@ -691,6 +696,7 @@ impl Trace for super::ContainerCell {
         };
         matches!(extras.quanthash_weight.try_lock(), Ok(w) if w.is_none())
             && matches!(extras.default.try_lock(), Ok(d) if d.is_none())
+            && matches!(extras.var_mixin.try_lock(), Ok(m) if m.is_none())
             && matches!(extras.constraint.try_lock(), Ok(c) if c.as_ref().is_none_or(|c| c.hook.is_none()))
     }
 
@@ -705,6 +711,9 @@ impl Trace for super::ContainerCell {
             }
             if let Ok(d) = extras.default.get_mut() {
                 *d = None;
+            }
+            if let Ok(m) = extras.var_mixin.get_mut() {
+                *m = None;
             }
             if let Ok(c) = extras.constraint.get_mut()
                 && c.as_ref().is_some_and(|c| c.hook.is_some())

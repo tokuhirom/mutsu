@@ -64,6 +64,7 @@ pub(super) fn walk_type_member_decl<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s:
             hash_key_type_expr,
             type_smiley: _,
             is_required: _,
+            required_reason,
             sigil: _,
             where_constraint,
             is_alias: _,
@@ -82,6 +83,9 @@ pub(super) fn walk_type_member_decl<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s:
         } => {
             v.visit_name(name.as_str(), NameKind::Attribute);
             for e in [default, is_default].into_iter().flatten() {
+                v.visit_expr(e);
+            }
+            if let Some(e) = required_reason {
                 v.visit_expr(e);
             }
             for h in handles {

@@ -300,6 +300,8 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
         hash_key_type_expr: None,
         type_smiley,
         is_required: traits.is_required,
+        // A RakuAST reason is a string literal (`string_argument`).
+        required_reason: None,
         sigil: sigil_char,
         where_constraint,
         is_alias,
