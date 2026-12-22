@@ -25,8 +25,9 @@
 pub fn quote_closer(open: char) -> Option<char> {
     match open {
         '\'' | '"' => Some(open),
-        '\u{2018}' | '\u{201A}' => Some('\u{2019}'),
-        '\u{201C}' | '\u{201E}' => Some('\u{201D}'),
+        // `’a’` and `”a”` open with the closing quote too (#22962).
+        '\u{2018}' | '\u{201A}' | '\u{2019}' => Some('\u{2019}'),
+        '\u{201C}' | '\u{201E}' | '\u{201D}' => Some('\u{201D}'),
         '\u{FF62}' => Some('\u{FF63}'),
         _ => None,
     }
@@ -35,7 +36,9 @@ pub fn quote_closer(open: char) -> Option<char> {
 /// Low single quotes accept either directional single closing quote.
 // Cost: O(1).
 pub fn quote_closes(open: char, ch: char) -> bool {
-    quote_closer(open) == Some(ch) || (open == '\u{201A}' && ch == '\u{2018}')
+    quote_closer(open) == Some(ch)
+        || (open == '\u{201A}' && ch == '\u{2018}')
+        || (open == '\u{201E}' && ch == '\u{201C}')
 }
 
 /// Find the complete quoted atom without parsing or executing its contents.
@@ -62,7 +65,7 @@ pub fn quote_end(chars: &[char], open: usize) -> Option<usize> {
 
 /// Whether `ch` opens a double-quoted regex literal.
 pub fn is_dq_opener(ch: char) -> bool {
-    matches!(ch, '"' | '\u{201C}' | '\u{201E}')
+    matches!(ch, '"' | '\u{201C}' | '\u{201E}' | '\u{201D}')
 }
 
 /// The index of the quote closing the double-quoted atom opened at
@@ -331,6 +334,19 @@ fn skip_balanced(chars: &[char], at: usize, open: char, close: char) -> usize {
         let c = chars[i];
         if c == '\\' {
             i += 2;
+            continue;
+        }
+        // A quoted string inside the block (`{ “}”.chars }`) holds no
+        // delimiter; an apostrophe inside an identifier (`don't`) opens none.
+        if open == '{'
+            && quote_closer(c).is_some()
+            && !(c == '\''
+                && i > 0
+                && chars[i - 1].is_alphanumeric()
+                && chars.get(i + 1).is_some_and(|next| next.is_alphabetic()))
+            && let Some(end) = quote_end(chars, i)
+        {
+            i = end + 1;
             continue;
         }
         if c == open {

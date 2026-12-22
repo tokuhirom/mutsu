@@ -129,7 +129,7 @@ impl Interpreter {
         // Apply role-level `is rw`: same logic as class_is_rw
         // `is readonly` on individual attributes overrides `is rw` on the role
         let effective_is_rw =
-            !decl.is_readonly && (decl.is_rw || (cx.role_is_rw && decl.is_public));
+            !decl.is_readonly && (decl.is_rw || cx.role_is_rw);
         let declared_shape = decl
             .declared_shape
             .clone()

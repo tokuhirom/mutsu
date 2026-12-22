@@ -485,6 +485,11 @@ impl Interpreter {
         // Each step's `<sigil><pkg>::<rest>` key and the walk itself are
         // memoized per symbol: no `format!` and no `"::"` search per read.
         for pkg in crate::qualified::package_ancestors(cur_sym) {
+            // A package whose body does not enclose the running class's
+            // declaration has no names in its scope (#22972).
+            if pkg != cur_sym && !self.package_body_encloses(cur_sym, pkg) {
+                continue;
+            }
             let candidate = crate::qualified::qualified_var(pkg, name);
             // The candidate is already interned: both probes take it as a
             // `Symbol`, so a miss -- the common outcome, a bareword type name

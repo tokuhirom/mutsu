@@ -1317,7 +1317,7 @@ impl Parser {
         };
         // `:i(0)` / `:0i`: an integer argument switches the mode off when it
         // is zero (rakudo's tree shows it as `negated`). An argument that is
-        // not an integer literal (`:i($x)`) is not modelled. A negated adverb
+        // not an integer literal (`:i($x)`) is the next atom. A negated adverb
         // takes no argument: in `:!i(1)` the `(1)` is the next atom. A `<` or
         // `[` right after the adverb starts the next atom, as in rakudo
         // (`:i<[ab]>`).
@@ -1330,12 +1330,12 @@ impl Parser {
             while self.chars.get(arg_end).is_some_and(char::is_ascii_digit) {
                 arg_end += 1;
             }
-            if arg_end == arg_start || self.chars.get(arg_end) != Some(&')') {
-                self.pos = start;
-                return None;
+            // Any other argument (`:i(True)`) is, in rakudo's tree, the next
+            // atom: a capturing group after the bare modifier (#22962).
+            if arg_end > arg_start && self.chars.get(arg_end) == Some(&')') {
+                negated = self.chars[arg_start..arg_end].iter().all(|c| *c == '0');
+                self.pos = arg_end + 1;
             }
-            negated = self.chars[arg_start..arg_end].iter().all(|c| *c == '0');
-            self.pos = arg_end + 1;
         }
         Some(RegexNode::InternalModifier {
             kind,
@@ -1704,7 +1704,9 @@ impl Parser {
         }
         let contents: String = self.chars[start..self.pos - 1].iter().collect();
         if let Some((alias, target)) = split_subrule_alias(&contents) {
+            // `<.x=alpha>` is `<x=alpha>` (rakudo's tree is the same, #22962).
             let alias = alias.trim();
+            let alias = alias.strip_prefix('.').unwrap_or(alias);
             let target = target.trim();
             let (capturing, target) = if let Some(target) = target.strip_prefix('.') {
                 (false, target.trim())
@@ -1769,6 +1771,18 @@ impl Parser {
                     assertion: Box::new(tree.body),
                 }));
             }
+            // Any other assertion under an alias: `<x=?before a>`,
+            // `<x=?{ 1 }>`, `<x=r a>`, `<x=y=alpha>` (#22962).
+            if is_simple_subrule_name(alias)
+                && capturing
+                && let Some(tree) =
+                    RegexTree::parse_lookaround_body(&format!("<{target}>"), self.in_unit_parse)
+            {
+                return Some(RegexNode::Extension(RegexExtension::Alias {
+                    alias: alias.to_string(),
+                    assertion: Box::new(tree.body),
+                }));
+            }
             return None;
         }
         let (capturing, name) = if let Some(name) = contents.strip_prefix('.') {
@@ -1782,7 +1796,8 @@ impl Parser {
         if let Some(split) = name.find(char::is_whitespace) {
             let target = name[..split].trim();
             let arg = name[split..].trim();
-            if capturing && is_subrule_name(target) && !arg.is_empty() {
+            // `<.r a>` builds the same node as `<r a>` (#22962).
+            if is_subrule_name(target) && !arg.is_empty() {
                 let regex_arg = RegexTree::parse_static_with_options(
                     arg,
                     false,
@@ -2226,6 +2241,16 @@ fn split_subrule_alias(source: &str) -> Option<(&str, &str)> {
             continue;
         }
         match ch {
+            // `x'y`: an apostrophe between identifier characters joins a
+            // name's parts (`<x'y=alpha>`, #22962), it opens no quote.
+            '\'' if source[..index]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_alphanumeric)
+                && source[index + 1..]
+                    .chars()
+                    .next()
+                    .is_some_and(|next| next.is_alphabetic() || next == '_') => {}
             '\'' | '"' => quote = Some(ch),
             '(' | '[' | '{' | '<' => delimiters.push(ch),
             ')' if delimiters.last() == Some(&'(') => {
@@ -2286,6 +2311,8 @@ fn is_subrule_name(name: &str) -> bool {
     if crate::regex_named_lookup::name_colonpair_start(name).is_some() {
         return true;
     }
+    // `<::alpha>`: a name with an empty leading part (#22962).
+    let name = name.strip_prefix("::").unwrap_or(name);
     !name.is_empty()
         && crate::qualified::segments(crate::symbol::Symbol::intern(name))
             .iter()

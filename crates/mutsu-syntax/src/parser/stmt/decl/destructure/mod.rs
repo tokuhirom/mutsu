@@ -34,280 +34,15 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     is_our: bool,
     type_constraint: Option<String>,
 ) -> PResult<'_, Stmt> {
-    let (rest, _) = parse_char(input, '(')?;
-    let (rest, _) = ws(rest)?;
-    let mut vars: Vec<DestructureVar> = Vec::new();
-    let mut group_shape = Vec::new();
-    // A nested group's leaves are flattened into `vars`, so once one is
-    // present `vars.len()` no longer counts the declared positionals.
-    let mut has_nested_group = false;
-    let mut r = rest;
-    loop {
-        if r.starts_with(')') {
-            break;
-        }
-
-        // Nested group: `my (\d, (\e, \f)) = ...`. Raku binds the corresponding
-        // RHS element by recursively destructuring it; we flatten the inner
-        // sigilless/sigilled targets so they are all declared and assigned
-        // positionally. (The precise nested *value* binding is `#?rakudo skip`-ped
-        // even on rakudo, so only flattening-without-error is required here.)
-        if r.starts_with('(') {
-            has_nested_group = true;
-            let (r2, nested) = collect_nested_group_vars(r, &mut vars, 1)?;
-            group_shape.push(nested);
-            let (r2, _) = ws(r2)?;
-            if r2.starts_with([',', ';']) {
-                let (r2, _) = parse_list_separator(r2);
-                let (r2, _) = ws(r2)?;
-                r = r2;
-            } else {
-                r = r2;
-            }
-            continue;
-        }
-
-        let mut is_slurpy = false;
-        let mut is_named = false;
-
-        // Check for slurpy prefix '*'
-        if let Some(after) = r.strip_prefix('*') {
-            is_slurpy = true;
-            r = after;
-        }
-
-        // Check for named prefix ':' (`::T` is a type capture, not named)
-        if let Some(after) = r.strip_prefix(':')
-            && !after.starts_with(':')
-        {
-            is_named = true;
-            r = after;
-        }
-
-        // Try to parse a type constraint before the variable (e.g. `Foo $d`)
-        let mut per_var_type_constraint = None;
-        if elements::sigilless_or_type_capture(r).is_none()
-            && let Some((after_tc, tc)) = parse_decl_type_constraint(r)
-        {
-            let (after_tc_ws, _) = ws(after_tc)?;
-            // Only treat as type if followed by a sigil or sigilless backslash
-            if after_tc_ws.starts_with('$')
-                || after_tc_ws.starts_with('@')
-                || after_tc_ws.starts_with('%')
-                || after_tc_ws.starts_with('&')
-                || after_tc_ws.starts_with('\\')
-            {
-                // An outer declaration type (`my Int (...)`) and an inner element
-                // type (`Str $x`) that disagree are X::Syntax::Variable::ConflictingTypes.
-                if let Some(outer) = &type_constraint
-                    && outer != &tc
-                {
-                    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-                    attrs.insert(
-                        "outer",
-                        crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
-                            outer,
-                        )),
-                    );
-                    attrs.insert(
-                        "inner",
-                        crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
-                            &tc,
-                        )),
-                    );
-                    let msg = format!(
-                        "X::Syntax::Variable::ConflictingTypes: Variable definition of type {} (from declaration) conflicts with type {} (from inner declaration)",
-                        outer, tc
-                    );
-                    attrs.insert(
-                        "message",
-                        crate::ast::compile_error::ErrAttr::str(msg.clone()),
-                    );
-                    let exception = crate::ast::compile_error::CompileError::make_instance(
-                        crate::symbol::Symbol::intern("X::Syntax::Variable::ConflictingTypes"),
-                        attrs,
-                    );
-                    return Err(PError::fatal_with_exception(msg, Box::new(exception)));
-                }
-                per_var_type_constraint = Some(tc);
-                r = after_tc_ws;
-            } else if !is_slurpy
-                && !is_named
-                && (after_tc_ws.starts_with([',', ';']) || after_tc_ws.starts_with(')'))
-            {
-                // A bare type in the list (`my ($a, Any, $b) = ...`) is an
-                // anonymous typed scalar placeholder, the same as `Any $`.
-                vars.push(DestructureVar {
-                    name: "__ANON_STATE#".to_string(),
-                    is_slurpy: false,
-                    is_optional: false,
-                    is_named: false,
-                    default: None,
-                    per_var_type_constraint: Some(tc),
-                    where_constraint: None,
-                    sigilless: false,
-                    literal_value: None,
-                    param_trait: None,
-                });
-                group_shape.push(SignatureGroup::Var(vars.len() - 1));
-                r = after_tc_ws;
-                if let Some(after_comma) = r.strip_prefix([',', ';']) {
-                    let (r2, _) = ws(after_comma)?;
-                    r = r2;
-                }
-                continue;
-            }
-        }
-
-        // Sigilless variable: \c or \name
-        if let Some(after_backslash) = elements::sigilless_or_type_capture(r) {
-            let (r2, name) = ident(after_backslash)?;
-            register_term_symbol_from_decl_name(&name);
-            let (r2, _) = ws(r2)?;
-            // Parse optional where constraint
-            let (r2, where_constraint) = if keyword("where", r2).is_some() {
-                let r3 = keyword("where", r2).unwrap();
-                let (r3, _) = ws(r3)?;
-                let (r3, expr) = expression(r3)?;
-                (r3, Some(expr))
-            } else {
-                (r2, None)
-            };
-            let (r2, _) = ws(r2)?;
-            vars.push(DestructureVar {
-                name,
-                is_slurpy,
-                is_optional: false,
-                is_named,
-                default: None,
-                per_var_type_constraint,
-                where_constraint,
-                sigilless: true,
-                literal_value: None,
-                param_trait: None,
-            });
-            group_shape.push(SignatureGroup::Var(vars.len() - 1));
-            if r2.starts_with([',', ';']) {
-                let (r2, _) = parse_list_separator(r2);
-                let (r2, _) = ws(r2)?;
-                r = r2;
-            } else {
-                r = r2;
-            }
-            continue;
-        }
-
-        // Literal value: "foo" or 'bar' — acts as a match constraint
-        if r.starts_with('"') || r.starts_with('\'') {
-            let (r2, lit_expr) = expression(r)?;
-            let (r2, _) = ws(r2)?;
-            let anon_name = format!("__literal_match_{}", vars.len());
-            vars.push(DestructureVar {
-                name: anon_name,
-                is_slurpy: false,
-                is_optional: false,
-                is_named: false,
-                default: None,
-                per_var_type_constraint: None,
-                where_constraint: None,
-                sigilless: false,
-                literal_value: Some(lit_expr),
-                param_trait: None,
-            });
-            group_shape.push(SignatureGroup::Var(vars.len() - 1));
-            if r2.starts_with([',', ';']) {
-                let (r2, _) = parse_list_separator(r2);
-                let (r2, _) = ws(r2)?;
-                r = r2;
-            } else {
-                r = r2;
-            }
-            continue;
-        }
-
-        let sigil = r.as_bytes().first().copied().unwrap_or(0);
-        if sigil == b'$' || sigil == b'@' || sigil == b'%' || sigil == b'&' {
-            let prefix = match sigil {
-                b'@' => "@",
-                b'%' => "%",
-                b'&' => "&",
-                _ => "",
-            };
-            let (r2, n) = crate::parser::stmt::lexical_var_name(r)?;
-            let full_name = format!("{}{}", prefix, n);
-            if sigil == b'&' {
-                // A `&name` destructure target (e.g. `my (&plan, &is) = ...`)
-                // makes a bare `name` callable as a list-op afterwards.
-                register_term_symbol_from_decl_name(&full_name);
-            }
-            let (r2, _) = ws(r2)?;
-
-            // Check for optional suffix '?'
-            let (r2, is_optional) = if let Some(after) = r2.strip_prefix('?') {
-                (after, true)
-            } else {
-                (r2, false)
-            };
-            let (r2, _) = ws(r2)?;
-            let display_name = if sigil == b'$' {
-                format!("${n}")
-            } else {
-                full_name.clone()
-            };
-            let (r2, param_trait) = parse_element_traits(r2, &display_name)?;
-
-            // Parse optional where constraint: $a where 2
-            let (r2, where_constraint) = if keyword("where", r2).is_some() {
-                let r3 = keyword("where", r2).unwrap();
-                let (r3, _) = ws(r3)?;
-                let (r3, expr) = expression(r3)?;
-                (r3, Some(expr))
-            } else {
-                (r2, None)
-            };
-            let (r2, _) = ws(r2)?;
-
-            // Check for per-variable default value: ($x = 5)
-            let (r2, default) =
-                if r2.starts_with('=') && !r2.starts_with("==") && !r2.starts_with("=>") {
-                    let r3 = &r2[1..];
-                    let (r3, _) = ws(r3)?;
-                    let (r3, expr) = expression(r3)?;
-                    (r3, Some(expr))
-                } else {
-                    (r2, None)
-                };
-            let (r2, _) = ws(r2)?;
-
-            vars.push(DestructureVar {
-                name: full_name,
-                is_slurpy,
-                is_optional,
-                is_named,
-                default,
-                per_var_type_constraint,
-                where_constraint,
-                sigilless: false,
-                literal_value: None,
-                param_trait,
-            });
-            group_shape.push(SignatureGroup::Var(vars.len() - 1));
-
-            if r2.starts_with([',', ';']) {
-                let (r2, _) = parse_list_separator(r2);
-                let (r2, _) = ws(r2)?;
-                r = r2;
-            } else {
-                r = r2;
-            }
-        } else {
-            return Err(PError::expected(
-                "variable sigil ($, @, %, &), sigilless (\\name), or literal",
-            ));
-        }
-    }
-    let (rest, _) = parse_char(r, ')')?;
-    let (rest, _) = ws(rest)?;
+    let (rest, (mut vars, group_shape, has_nested_group)) =
+        match written_group(input, &type_constraint) {
+            Ok(parsed) => parsed,
+            // A signature the declarator-list reader does not take
+            // (`my (**@a) = 1`, `my (:$a!) = 1`, `my (Pair $p (:$key)) = 1`,
+            // #22962): read it with the routine signature parser.
+            Err(err) if !err.is_fatal() => general_group(input).map_err(|_| err)?,
+            Err(err) => return Err(err),
+        };
 
     // Keep the sigilless source spelling available to the parser, but give the
     // sigilless `_` term the same private storage as a standalone declaration.
@@ -372,6 +107,34 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         }
     }
 
+    // `my ($v, $w) of Int`: the group's type, as `my Int ($v, $w)`.
+    // `does ROLE` and `will PHASE { }` are read and dropped (#22962).
+    // TODO: apply `does`/`will` to each declared variable as rakudo does.
+    let mut type_constraint = type_constraint;
+    loop {
+        if let Some(r) = keyword("of", rest)
+            && let Ok((r, _)) = ws1(r)
+            && let Some((r, ty)) = parse_decl_type_constraint(r)
+        {
+            type_constraint.get_or_insert(ty);
+            rest = ws(r)?.0;
+        } else if let Some(r) = keyword("does", rest)
+            && let Ok((r, _)) = ws1(r)
+            && let Some((r, _)) = parse_decl_type_constraint(r)
+        {
+            rest = ws(r)?.0;
+        } else if let Some(r) = keyword("will", rest)
+            && let Ok((r, _)) = ws1(r)
+            && let Ok((r, _)) = ident(r)
+            && let Ok((r, _)) = ws(r)
+            && r.starts_with('{')
+        {
+            let (r, _) = crate::parser::stmt::block(r)?;
+            rest = ws(r)?.0;
+        } else {
+            break;
+        }
+    }
     let group_shape = has_nested_group.then_some(group_shape);
     let is_binding = rest.starts_with(":=") || rest.starts_with("::=");
     if rest.starts_with('=') || rest.starts_with("::=") || rest.starts_with(":=") {
@@ -547,4 +310,407 @@ pub(in crate::parser::stmt) fn settle(
         }
         other => Ok(other),
     }
+}
+
+/// The declarator list `( ... )` the declaration reader takes element by
+/// element: its variables, their source nesting and whether a nested group
+/// occurs.
+type WrittenGroup = (Vec<DestructureVar>, Vec<SignatureGroup>, bool);
+
+fn written_group<'a>(
+    input: &'a str,
+    type_constraint: &Option<String>,
+) -> PResult<'a, WrittenGroup> {
+    let (rest, _) = parse_char(input, '(')?;
+    let (rest, _) = ws(rest)?;
+    let mut vars: Vec<DestructureVar> = Vec::new();
+    let mut group_shape = Vec::new();
+    // A nested group's leaves are flattened into `vars`, so once one is
+    // present `vars.len()` no longer counts the declared positionals.
+    let mut has_nested_group = false;
+    let mut r = rest;
+    loop {
+        if r.starts_with(')') {
+            break;
+        }
+
+        // Nested group: `my (\d, (\e, \f)) = ...`. Raku binds the corresponding
+        // RHS element by recursively destructuring it; we flatten the inner
+        // sigilless/sigilled targets so they are all declared and assigned
+        // positionally. (The precise nested *value* binding is `#?rakudo skip`-ped
+        // even on rakudo, so only flattening-without-error is required here.)
+        if r.starts_with('(') {
+            has_nested_group = true;
+            let (r2, nested) = collect_nested_group_vars(r, &mut vars, 1)?;
+            group_shape.push(nested);
+            let (r2, _) = ws(r2)?;
+            if r2.starts_with([',', ';']) {
+                let (r2, _) = parse_list_separator(r2);
+                let (r2, _) = ws(r2)?;
+                r = r2;
+            } else {
+                r = r2;
+            }
+            continue;
+        }
+
+        let mut is_slurpy = false;
+        let mut is_named = false;
+
+        // Check for slurpy prefix '*'
+        if let Some(after) = r.strip_prefix('*') {
+            is_slurpy = true;
+            r = after;
+        }
+
+        // Check for named prefix ':' (`::T` is a type capture, not named)
+        if let Some(after) = r.strip_prefix(':')
+            && !after.starts_with(':')
+        {
+            is_named = true;
+            r = after;
+        }
+
+        // Try to parse a type constraint before the variable (e.g. `Foo $d`)
+        let mut per_var_type_constraint = None;
+        if elements::sigilless_or_type_capture(r).is_none()
+            && let Some((after_tc, tc)) = parse_decl_type_constraint(r)
+        {
+            let (after_tc_ws, _) = ws(after_tc)?;
+            // Only treat as type if followed by a sigil or sigilless backslash
+            if after_tc_ws.starts_with('$')
+                || after_tc_ws.starts_with('@')
+                || after_tc_ws.starts_with('%')
+                || after_tc_ws.starts_with('&')
+                || after_tc_ws.starts_with('\\')
+            {
+                // An outer declaration type (`my Int (...)`) and an inner element
+                // type (`Str $x`) that disagree are X::Syntax::Variable::ConflictingTypes.
+                if let Some(outer) = &type_constraint
+                    && outer != &tc
+                {
+                    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+                    attrs.insert(
+                        "outer",
+                        crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
+                            outer,
+                        )),
+                    );
+                    attrs.insert(
+                        "inner",
+                        crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
+                            &tc,
+                        )),
+                    );
+                    let msg = format!(
+                        "X::Syntax::Variable::ConflictingTypes: Variable definition of type {} (from declaration) conflicts with type {} (from inner declaration)",
+                        outer, tc
+                    );
+                    attrs.insert(
+                        "message",
+                        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+                    );
+                    let exception = crate::ast::compile_error::CompileError::make_instance(
+                        crate::symbol::Symbol::intern("X::Syntax::Variable::ConflictingTypes"),
+                        attrs,
+                    );
+                    return Err(PError::fatal_with_exception(msg, Box::new(exception)));
+                }
+                per_var_type_constraint = Some(tc);
+                r = after_tc_ws;
+            } else if !is_slurpy
+                && !is_named
+                && (after_tc_ws.starts_with([',', ';']) || after_tc_ws.starts_with(')'))
+            {
+                // A bare type in the list (`my ($a, Any, $b) = ...`) is an
+                // anonymous typed scalar placeholder, the same as `Any $`.
+                vars.push(DestructureVar {
+                    name: "__ANON_STATE#".to_string(),
+                    is_slurpy: false,
+                    is_optional: false,
+                    is_named: false,
+                    default: None,
+                    per_var_type_constraint: Some(tc),
+                    where_constraint: None,
+                    sigilless: false,
+                    literal_value: None,
+                    param_trait: None,
+                });
+                group_shape.push(SignatureGroup::Var(vars.len() - 1));
+                r = after_tc_ws;
+                if let Some(after_comma) = r.strip_prefix([',', ';']) {
+                    let (r2, _) = ws(after_comma)?;
+                    r = r2;
+                }
+                continue;
+            }
+        }
+
+        // `$?`: an anonymous optional scalar (`my (Int $?) = 1`, #22962), not
+        // the Perl 5 `$?` variable.
+        if let Some(after) = r.strip_prefix("$?")
+            && !is_slurpy
+            && !is_named
+            && after.trim_start().starts_with([',', ';', ')'])
+        {
+            vars.push(DestructureVar {
+                name: "__ANON_STATE#".to_string(),
+                is_slurpy: false,
+                is_optional: true,
+                is_named: false,
+                default: None,
+                per_var_type_constraint: per_var_type_constraint.take(),
+                where_constraint: None,
+                sigilless: false,
+                literal_value: None,
+                param_trait: None,
+            });
+            group_shape.push(SignatureGroup::Var(vars.len() - 1));
+            let (after, _) = ws(after)?;
+            r = after;
+            if let Some(after_comma) = r.strip_prefix([',', ';']) {
+                let (r2, _) = ws(after_comma)?;
+                r = r2;
+            }
+            continue;
+        }
+
+        // Sigilless variable: \c or \name
+        if let Some(after_backslash) = elements::sigilless_or_type_capture(r) {
+            let (r2, name) = ident(after_backslash)?;
+            register_term_symbol_from_decl_name(&name);
+            let (r2, _) = ws(r2)?;
+            // Parse optional where constraint
+            let (r2, where_constraint) = if keyword("where", r2).is_some() {
+                let r3 = keyword("where", r2).unwrap();
+                let (r3, _) = ws(r3)?;
+                let (r3, expr) = expression(r3)?;
+                (r3, Some(expr))
+            } else {
+                (r2, None)
+            };
+            let (r2, _) = ws(r2)?;
+            vars.push(DestructureVar {
+                name,
+                is_slurpy,
+                is_optional: false,
+                is_named,
+                default: None,
+                per_var_type_constraint,
+                where_constraint,
+                sigilless: true,
+                literal_value: None,
+                param_trait: None,
+            });
+            group_shape.push(SignatureGroup::Var(vars.len() - 1));
+            if r2.starts_with([',', ';']) {
+                let (r2, _) = parse_list_separator(r2);
+                let (r2, _) = ws(r2)?;
+                r = r2;
+            } else {
+                r = r2;
+            }
+            continue;
+        }
+
+        // Literal value: "foo" or 'bar' — acts as a match constraint
+        if r.starts_with('"') || r.starts_with('\'') {
+            let (r2, lit_expr) = expression(r)?;
+            let (r2, _) = ws(r2)?;
+            let anon_name = format!("__literal_match_{}", vars.len());
+            vars.push(DestructureVar {
+                name: anon_name,
+                is_slurpy: false,
+                is_optional: false,
+                is_named: false,
+                default: None,
+                per_var_type_constraint: None,
+                where_constraint: None,
+                sigilless: false,
+                literal_value: Some(lit_expr),
+                param_trait: None,
+            });
+            group_shape.push(SignatureGroup::Var(vars.len() - 1));
+            if r2.starts_with([',', ';']) {
+                let (r2, _) = parse_list_separator(r2);
+                let (r2, _) = ws(r2)?;
+                r = r2;
+            } else {
+                r = r2;
+            }
+            continue;
+        }
+
+        let sigil = r.as_bytes().first().copied().unwrap_or(0);
+        if sigil == b'$' || sigil == b'@' || sigil == b'%' || sigil == b'&' {
+            let prefix = match sigil {
+                b'@' => "@",
+                b'%' => "%",
+                b'&' => "&",
+                _ => "",
+            };
+            let (r2, n) = crate::parser::stmt::lexical_var_name(r)?;
+            let full_name = format!("{}{}", prefix, n);
+            if sigil == b'&' {
+                // A `&name` destructure target (e.g. `my (&plan, &is) = ...`)
+                // makes a bare `name` callable as a list-op afterwards.
+                register_term_symbol_from_decl_name(&full_name);
+            }
+            let (r2, _) = ws(r2)?;
+
+            // Check for optional suffix '?'
+            let (r2, is_optional) = if let Some(after) = r2.strip_prefix('?') {
+                (after, true)
+            } else {
+                (r2, false)
+            };
+            let (r2, _) = ws(r2)?;
+            let display_name = if sigil == b'$' {
+                format!("${n}")
+            } else {
+                full_name.clone()
+            };
+            let (r2, param_trait) = parse_element_traits(r2, &display_name)?;
+
+            // Parse optional where constraint: $a where 2
+            let (r2, where_constraint) = if keyword("where", r2).is_some() {
+                let r3 = keyword("where", r2).unwrap();
+                let (r3, _) = ws(r3)?;
+                let (r3, expr) = expression(r3)?;
+                (r3, Some(expr))
+            } else {
+                (r2, None)
+            };
+            let (r2, _) = ws(r2)?;
+
+            // Check for per-variable default value: ($x = 5)
+            let (r2, default) =
+                if r2.starts_with('=') && !r2.starts_with("==") && !r2.starts_with("=>") {
+                    let r3 = &r2[1..];
+                    let (r3, _) = ws(r3)?;
+                    let (r3, expr) = expression(r3)?;
+                    (r3, Some(expr))
+                } else {
+                    (r2, None)
+                };
+            let (r2, _) = ws(r2)?;
+
+            vars.push(DestructureVar {
+                name: full_name,
+                is_slurpy,
+                is_optional,
+                is_named,
+                default,
+                per_var_type_constraint,
+                where_constraint,
+                sigilless: false,
+                literal_value: None,
+                param_trait,
+            });
+            group_shape.push(SignatureGroup::Var(vars.len() - 1));
+
+            if r2.starts_with([',', ';']) {
+                let (r2, _) = parse_list_separator(r2);
+                let (r2, _) = ws(r2)?;
+                r = r2;
+            } else {
+                r = r2;
+            }
+        } else {
+            return Err(PError::expected(
+                "variable sigil ($, @, %, &), sigilless (\\name), or literal",
+            ));
+        }
+    }
+    let (rest, _) = parse_char(r, ')')?;
+    let (rest, _) = ws(rest)?;
+    Ok((rest, (vars, group_shape, has_nested_group)))
+}
+
+/// A declarator list read as a routine signature (`my (**@a)`, `my (|c)`,
+/// `my (:a($b))`, `my ($a --> Int)`, `my ([$a, $b])`). Rakudo declares the
+/// signature's variables and list-assigns to them in order, whatever their
+/// markers, so the group is flattened to its variables, all positional.
+// TODO: keep the written signature (markers, sub-signatures, return type)
+// for the RakuAST view; it renders the flattened variables (#22962).
+// Cost: O(n), n = size of the signature.
+fn general_group(input: &str) -> PResult<'_, WrittenGroup> {
+    let (rest, _) = parse_char(input, '(')?;
+    let (rest, _) = ws(rest)?;
+    let (rest, params) = crate::parser::stmt::parse_param_list_pub(rest)?;
+    let (rest, _) = ws(rest)?;
+    let rest = match rest.strip_prefix("-->") {
+        Some(after) => {
+            let (after, _) = ws(after)?;
+            let (after, _) =
+                parse_decl_type_constraint(after).ok_or_else(|| PError::expected("return type"))?;
+            ws(after)?.0
+        }
+        None => rest,
+    };
+    let (rest, _) = parse_char(rest, ')')?;
+    let (rest, _) = ws(rest)?;
+    let mut vars = Vec::new();
+    let mut pending: Vec<&crate::ast::ParamDef> = params.iter().rev().collect();
+    while let Some(param) = pending.pop() {
+        let nested: Vec<&crate::ast::ParamDef> = param
+            .sub_signature
+            .iter()
+            .flatten()
+            .chain(param.outer_sub_signature.iter().flatten())
+            .collect();
+        let name = general_var_name(param);
+        if let Some(name) = name {
+            vars.push(DestructureVar {
+                name,
+                is_slurpy: false,
+                is_optional: true,
+                is_named: false,
+                default: None,
+                per_var_type_constraint: param.type_constraint.clone(),
+                where_constraint: None,
+                sigilless: param.sigilless,
+                literal_value: None,
+                param_trait: None,
+            });
+        }
+        pending.extend(nested.into_iter().rev());
+    }
+    if vars.is_empty() {
+        vars.push(DestructureVar {
+            name: "__ANON_STATE#".to_string(),
+            is_slurpy: false,
+            is_optional: true,
+            is_named: false,
+            default: None,
+            per_var_type_constraint: None,
+            where_constraint: None,
+            sigilless: false,
+            literal_value: None,
+            param_trait: None,
+        });
+    }
+    let shape = (0..vars.len()).map(SignatureGroup::Var).collect();
+    Ok((rest, (vars, shape, false)))
+}
+
+/// The declared name of a signature parameter in a declarator list's
+/// spelling (`x` for `$x`, `@a`, `%h`, `&f`, `a` for `\a`), or `None` for an
+/// anonymous one.
+// Cost: O(1).
+fn general_var_name(param: &crate::ast::ParamDef) -> Option<String> {
+    // `:a($b)` declares only `$b`, its sub-signature's variable.
+    if param.named_alias {
+        return None;
+    }
+    let name = param.name.trim_start_matches(['*', '+', '|', ':', '\\']);
+    // An anonymous parameter (`[$a, $b]` is named `@`) declares nothing.
+    let bare = name.trim_start_matches(['$', '@', '%', '&']);
+    if bare.is_empty()
+        || name.starts_with("__")
+        || !bare.starts_with(crate::parser::helpers::is_raku_identifier_start)
+    {
+        return None;
+    }
+    Some(name.to_string())
 }

@@ -54,7 +54,13 @@ impl Interpreter {
             let name = &plan.class_attrs[attr_idx as usize].name;
             let empty = Value::hash(crate::value::ValueMap::default());
             let seeded = self
-                .finalize_typed_container_attr(name, '%', tc, empty)
+                .finalize_typed_container_attr(
+                    plan.class_attrs[attr_idx as usize].declaring_package,
+                    name,
+                    '%',
+                    tc,
+                    empty,
+                )
                 .ok()?;
             match slot {
                 Some(slot) => attrs.insert_seed_at_slot(slot as usize, seeded),

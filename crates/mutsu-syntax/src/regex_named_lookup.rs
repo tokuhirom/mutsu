@@ -259,6 +259,11 @@ pub fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
         let args = split_regex_arg_list(&trimmed[open + 1..trimmed.len() - 1]);
         return (name, args);
     }
+    // `<name regex>`: the rest after the whitespace is a regex, passed as
+    // the rule's one argument (`<r a>` is `<r(/a/)>`; #22991).
+    if let Some((name, arg)) = regex_arg_call(trimmed) {
+        return (name.to_string(), vec![arg]);
+    }
     // `<value:sym<number>>` names one candidate of a proto rule: the
     // `:sym<…>` is part of the rule's long name, not a `<name: args>`
     // argument colon.
@@ -279,6 +284,26 @@ pub fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
         }
     }
     (trimmed.to_string(), Vec::new())
+}
+
+/// `name regex` (`<r a>`): the rule's name and its argument as `rx`
+/// source text, or `None` for any other shape. `before`/`after` keep their
+/// own lookaround handling.
+// Cost: O(n), n = length of the text.
+fn regex_arg_call(text: &str) -> Option<(&str, String)> {
+    let split = text.find(char::is_whitespace)?;
+    let (name, rest) = (&text[..split], text[split..].trim());
+    let mut chars = name.chars();
+    let plain = chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'));
+    if !plain || rest.is_empty() || matches!(name, "before" | "after") {
+        return None;
+    }
+    let delims = [('/', '/'), ('{', '}'), ('[', ']'), ('!', '!'), ('|', '|')];
+    let (open, close) = delims
+        .into_iter()
+        .find(|(open, close)| !rest.contains(*open) && !rest.contains(*close))?;
+    Some((name, format!("rx{open}{rest}{close}")))
 }
 
 pub fn is_interpolated_alias_target(rhs: &str) -> bool {

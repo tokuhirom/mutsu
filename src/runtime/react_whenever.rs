@@ -270,7 +270,12 @@ impl Interpreter {
             {
                 self.call_method_with_values(supply_val, "Supply", vec![])?
             }
-            _ => supply_val,
+            // A plain value or list (`whenever 1`, `whenever @a`) is a
+            // source through `.Supply` too: one emit per element (#22991).
+            ValueView::Promise(_) | ValueView::Channel(_) | ValueView::Instance { .. } => {
+                supply_val
+            }
+            _ => self.call_method_with_values(supply_val, "Supply", vec![])?,
         };
         // `whenever $promise.Supply` is `whenever $promise`.
         let supply_val = Self::promise_supply_source(&supply_val).unwrap_or(supply_val);

@@ -81,7 +81,8 @@ pub(super) fn string_literal_value(t: &str) -> Option<String> {
     if let Some(text) = plain_string_literal(t) {
         return Some(text.to_string());
     }
-    if !t.starts_with(['\'', '"']) {
+    // Curly and corner quotes (`--> “a”`, #22962) are string literals too.
+    if !t.starts_with(['\'', '"', '‘', '‚', '’', '“', '„', '”', '｢']) {
         return None;
     }
     let (stmts, _) = crate::parser::parse_fragment(t).ok()?;

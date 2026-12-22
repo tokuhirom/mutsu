@@ -423,7 +423,15 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             remaining_len: err.remaining_len.or(Some(stripped.len())),
             exception: None,
         })?;
-        let method_name = method_name.to_string();
+        // `$x .= Int::abs`: a qualified method name (#22962).
+        let (r, method_name) = match r.strip_prefix("::") {
+            Some(after) if after.starts_with(crate::parser::helpers::is_raku_identifier_start) => {
+                let (r2, tail) =
+                    crate::parser::primary::var::parse_qualified_ident_with_hyphens(after)?;
+                (r2, format!("{method_name}::{tail}"))
+            }
+            _ => (r, method_name.to_string()),
+        };
         let r_before_ws = r;
         let (r, _) = ws(r)?;
         let (r, args) = if r.starts_with('(') {

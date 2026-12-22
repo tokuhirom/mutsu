@@ -107,6 +107,7 @@ pub use decl_compound_assign::ZIP_ASSIGN;
 mod decl_tail;
 mod decl_tail_origins;
 mod decl_traits;
+mod declaration_term;
 pub mod declarator_docs;
 mod trailing_comma_list;
 

@@ -205,6 +205,11 @@ fn my_decl_hoisting<'a>(
     {
         let saved = rest;
         if let Ok((after_type, _type_name)) = ident(rest)
+            // `my token enum { }` declares a token named `enum` (#22962).
+            && !matches!(
+                _type_name.as_str(),
+                "token" | "regex" | "rule" | "method" | "submethod" | "sub" | "multi"
+            )
             && let Ok((after_ws, _)) = ws1(after_type)
             && let Some(r) = keyword("enum", after_ws)
             && let Ok((r, _)) = ws1(r)

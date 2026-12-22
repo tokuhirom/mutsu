@@ -78,6 +78,17 @@ fn shadowed_by_user_sub(name: &str) -> PResult<'_, ()> {
     Ok(("", ()))
 }
 
+/// A feed after the arguments (`say 1 ==> say()`) is looser than the listop:
+/// leave the statement to the general listop-call parser, which feeds the
+/// whole call (#22962).
+fn feed_follows(rest: &str) -> PResult<'_, ()> {
+    let r = rest.trim_start();
+    if r.starts_with("==>") || r.starts_with("<==") {
+        return Err(PError::expected("io statement before a feed"));
+    }
+    Ok((rest, ()))
+}
+
 /// Parse a `say` statement.
 pub fn say_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("say", input).ok_or_else(|| PError::expected("say statement"))?;
@@ -89,6 +100,7 @@ pub fn say_stmt(input: &str) -> PResult<'_, Stmt> {
         return parse_statement_modifier(rest, stmt);
     }
     let (rest, args) = parse_io_expr_list(rest)?;
+    feed_follows(rest)?;
     let stmt = Stmt::Say(args);
     parse_statement_modifier(rest, stmt)
 }
@@ -104,6 +116,7 @@ pub fn print_stmt(input: &str) -> PResult<'_, Stmt> {
         return parse_statement_modifier(rest, stmt);
     }
     let (rest, args) = parse_io_expr_list(rest)?;
+    feed_follows(rest)?;
     let stmt = Stmt::Print(args);
     parse_statement_modifier(rest, stmt)
 }
@@ -119,6 +132,7 @@ pub fn put_stmt(input: &str) -> PResult<'_, Stmt> {
         return parse_statement_modifier(rest, stmt);
     }
     let (rest, args) = parse_io_expr_list(rest)?;
+    feed_follows(rest)?;
     let stmt = Stmt::Put(args);
     parse_statement_modifier(rest, stmt)
 }

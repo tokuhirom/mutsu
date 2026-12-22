@@ -2751,7 +2751,7 @@ impl RegexParser<'_> {
                             }
                         }
                     }
-                    '\'' | '\u{2018}' | '\u{201A}' | '\u{FF62}' => {
+                    '\'' | '\u{2018}' | '\u{201A}' | '\u{2019}' | '\u{FF62}' => {
                         // Quoted literal string in Raku regex: 'foo-bar' matches literally
                         // In single-quoted regex strings, \\ matches a literal backslash
                         // and \' matches a literal single quote. A corner-bracket
@@ -2778,7 +2778,7 @@ impl RegexParser<'_> {
                         }
                         regex_single_quote_atom(literal, ignore_case)
                     }
-                    '"' | '\u{201C}' | '\u{201E}'
+                    '"' | '\u{201C}' | '\u{201E}' | '\u{201D}'
                         if mode == RegexParseMode::Match
                             && crate::regex_syntax::qq_scan::regex_qq_interp_body(c, &chars)
                                 .is_some() =>
@@ -2793,7 +2793,7 @@ impl RegexParser<'_> {
                         runtime_value_atom = true;
                         self.rt()?.regex_qq_interp_atom(c, &body, ignore_case)?
                     }
-                    '"' | '\u{201C}' | '\u{201E}' => {
+                    '"' | '\u{201C}' | '\u{201E}' | '\u{201D}' => {
                         // Double-quoted literal string in Raku regex: "foo" matches literally
                         // Interpolation was done before this parse: by the
                         // pre-pass for a bare `$name`, or by splicing a compiled qq
@@ -2801,7 +2801,7 @@ impl RegexParser<'_> {
                         // takes an atom whose result is read at match time.
                         let close = match c {
                             '"' => '"',
-                            '\u{201C}' | '\u{201E}' => '\u{201D}',
+                            '\u{201C}' | '\u{201E}' | '\u{201D}' => '\u{201D}',
                             _ => unreachable!(),
                         };
                         let mut literal = String::new();
@@ -2935,7 +2935,12 @@ impl RegexParser<'_> {
                                         None => break,
                                     }
                                 }
-                                Some(ch) if ch == close => break,
+                                // `„a“` may close with `“` too (#22962).
+                                Some(ch)
+                                    if ch == close || (c == '\u{201E}' && ch == '\u{201C}') =>
+                                {
+                                    break;
+                                }
                                 // A runtime-interpolated span: the whole literal
                                 // becomes one non-declarative atom (ADR-0022 §5).
                                 Some(RegexParser::NON_DECLARATIVE_INTERP_MARK) => {
@@ -2993,6 +2998,16 @@ impl RegexParser<'_> {
                             chars.next();
                             RegexAtom::CaptureStartMarker
                         } else {
+                            // `<x=?before a>`, `<x=?{ 1 }>`, `<x=y=alpha>`: an alias
+                            // over an assertion that is no plain call is the sigil
+                            // alias `$<x>=<…>` (rakudo builds the same tree, #22962).
+                            if pending_named_capture.is_none()
+                                && let Some(alias_len) = angle_alias_over_assertion(&chars)
+                            {
+                                let alias: String = chars.by_ref().take(alias_len).collect();
+                                chars.next(); // '='
+                                pending_named_capture = Some(alias);
+                            }
                             // A sigil alias on a `<?name …>` / `<!name …>` *subrule*
                             // assertion (`$<a>=<?foo>`, `$<a>=<?before x>`,
                             // `$<a>=<!foo>`) does not keep the assertion's zero
@@ -3397,6 +3412,14 @@ impl RegexParser<'_> {
                                     chars.next();
                                 }
                                 let mut name = scanned.name;
+                                // `<::alpha>`: a name with an empty leading part
+                                // calls `alpha` (#22962).
+                                if let Some(rest) = name.strip_prefix("::")
+                                    && rest.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                                    && !rest.contains('=')
+                                {
+                                    name = rest.to_string();
+                                }
                                 // Check for word alternation: < word1 word2 ... >
                                 // In Raku, when the first character after `<` is
                                 // whitespace (space or tab), the contents are treated
@@ -3535,6 +3558,7 @@ impl RegexParser<'_> {
                                     } else {
                                         trimmed
                                     };
+
                                     // Validate mode: reject a compound character class
                                     // assertion that is missing a `+`/`-` operator
                                     // between its parts (e.g. `<[abc] [def]>`,
@@ -5502,4 +5526,38 @@ fn at_position(body: &str) -> Option<usize> {
         .trim()
         .parse::<usize>()
         .ok()
+}
+
+/// The length of `IDENT` when the angle assertion at `chars` (just past its
+/// `<`) reads `IDENT=` followed by an assertion that is no plain call: a
+/// `?`/`!` assertion or another alias (`<x=?before a>`, `<x=y=alpha>`).
+// Cost: O(n), n = the length of the alias name.
+fn angle_alias_over_assertion(chars: &std::iter::Peekable<std::str::Chars>) -> Option<usize> {
+    let mut la = chars.clone();
+    let first = la.next()?;
+    if !(first.is_alphabetic() || first == '_') {
+        return None;
+    }
+    let mut len = 1;
+    loop {
+        match la.next()? {
+            '=' => break,
+            ch if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '\'') => len += 1,
+            _ => return None,
+        }
+    }
+    let next = la.next()?;
+    if matches!(next, '?' | '!') && la.peek() != Some(&'[') && la.peek() != Some(&':') {
+        return Some(len);
+    }
+    if next.is_alphabetic() || next == '_' {
+        for ch in la {
+            match ch {
+                '=' => return Some(len),
+                ch if ch.is_alphanumeric() || matches!(ch, '_' | '-') => {}
+                _ => return None,
+            }
+        }
+    }
+    None
 }

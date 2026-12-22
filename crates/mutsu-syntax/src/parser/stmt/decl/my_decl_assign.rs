@@ -80,6 +80,11 @@ pub(super) fn my_decl_assign_or_default(input: &str, s: MyDeclState) -> PResult<
     {
         return handle_compound_assign(stripped, s, DeclCompoundOp::ZipAssign);
     }
+    // `my $s ∪= 2` / `my $s (|)= 2`: a set operator's assignment form on a
+    // fresh declaration (#22991).
+    if let Some((stripped, op_name)) = set_compound_assign_op(rest) {
+        return handle_compound_assign(stripped, s, DeclCompoundOp::Infix(op_name));
+    }
     if let Some((stripped, op_name)) = super::super::assign::parse_custom_compound_assign_op(rest) {
         return handle_compound_assign(stripped, s, DeclCompoundOp::Infix(op_name));
     }
@@ -316,6 +321,20 @@ pub(super) fn my_decl_assign_or_default(input: &str, s: MyDeclState) -> PResult<
                         )
                         .map_err(PError::from_runtime)?
                     }
+                    // `my $v but True` is `(my $v) but True`: one expression
+                    // whose left operand is the declaration (#22962).
+                    (stmt @ Stmt::VarDecl { .. }, Some(None)) if op == "but" => {
+                        let seed = crate::parser::stmt::word_logical_split::seed_read_expr(&s.name);
+                        crate::parser::stmt::word_logical_split::tail_stmt(
+                            stmt,
+                            Expr::Binary {
+                                left: Box::new(seed),
+                                op: crate::token_kind::TokenKind::Ident("but".to_string()),
+                                right: Box::new(role_operand),
+                                form: Default::default(),
+                            },
+                        )
+                    }
                     (stmt, _) => {
                         crate::ast::var_does::expand(&s.name, stmt, op, role_operand, init_stmt)
                     }
@@ -342,6 +361,18 @@ pub(super) fn my_decl_assign_or_default(input: &str, s: MyDeclState) -> PResult<
         return parse_statement_modifier(rest, stmt);
     }
     Ok((rest, stmt))
+}
+
+/// A set operator's assignment form (`∪=`, `(|)=`, ...) at the head of
+/// `input`: the rest after the `=` and the operator's spelling.
+// Cost: O(k), k = number of set operators.
+fn set_compound_assign_op(input: &str) -> Option<(&str, String)> {
+    crate::rakuast::compound::set::SET_COMPOUND_OPS
+        .iter()
+        .find_map(|(spelling, _)| {
+            let rest = input.strip_prefix(spelling)?.strip_prefix('=')?;
+            (!rest.starts_with(['=', '>'])).then(|| (rest, (*spelling).to_string()))
+        })
 }
 
 /// The operator of a declaration's compound assignment.

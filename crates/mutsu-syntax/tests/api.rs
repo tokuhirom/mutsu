@@ -373,3 +373,138 @@ fn rakudo_parse_parity_22962_part3() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// Regex rows of #22962 that rakudo 2026.11 parses (part 4): aliases over
+/// any assertion, curly-quoted atoms, `:!i`, `m:x(2)(...)`, and an embedded
+/// comment in a code block.
+#[test]
+fn rakudo_parse_parity_22962_part4() {
+    const ROWS: &[&str] = &[
+        "say \"ab\" ~~ m:x(2)(a)",
+        "say \"ab\" ~~ / <x'y=alpha> /",
+        "say \"ab\" ~~ / <x=?{ 1 }> /",
+        "say \"ab\" ~~ / <x=?before a> /",
+        "my regex r($x) { a }; say \"ab\" ~~ / <x=r a> /",
+        "say \"ab\" ~~ / <.x=alpha> /",
+        "say \"ab\" ~~ / <x=y=alpha> /",
+        "say \"ab\" ~~ / a { #`( c ) say 1 } b /",
+        "my regex r:!i { a }",
+        "say \"ab\" ~~ m:!i/a/",
+        "my regex r($x) { a }; say \"ab\" ~~ / <.r a> /",
+        "say \"ab\" ~~ / ’a’ /",
+        "say \"ab\" ~~ / ”a” /",
+        "say \"ab\" ~~ / „a“ /",
+        "grammar G { token a { a { self.panic(„x“) } } }",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Declarator-list rows of #22962 that rakudo 2026.11 parses (part 5): a
+/// `my (...)` group written as a full signature, and `of`/`does`/`will`
+/// after the group.
+#[test]
+fn rakudo_parse_parity_22962_part5() {
+    const ROWS: &[&str] = &[
+        "my ($v, $w) does Positional",
+        "my ($v, $w) of Int",
+        "my ($v, $w) will begin { 1 }",
+        "my (**@a) = 1",
+        "my (+@a) = 1",
+        "my (@a [$b, $c]) = 1",
+        "my ([$a, $b]) = 1",
+        "my (|c) = 1",
+        "my (1) = 1",
+        "my (:a($b)) = 1",
+        "my (:$a!) = 1",
+        "my ($a!) = 1",
+        "my ($a --> Int) = 1",
+        "my (\\a is raw) = 1",
+        "my ((:$b, :$c)) = 1",
+        "my (Pair $p (:$key, :$value)) = 1",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// More rows of #22962 that rakudo 2026.11 parses (part 6): postfixes after
+/// an unspace, a class-qualified topic method, named anonymous regexes, and
+/// `:&infix:<+>`.
+#[test]
+fn rakudo_parse_parity_22962_part6() {
+    const ROWS: &[&str] = &[
+        "say (:&infix:<+>)",
+        "my $r = anon token a { a }",
+        "my $r = token :: { a }",
+        "say .Int::abs",
+        "sub postcircumfix:<⟨ ⟩>($a, $b) { }; my $x; say $x\\ ⟨1⟩",
+        "sub postfix:<ms>($a) { }; my $x; say $x\\ms",
+        "my $x; say $x\\ ²",
+        "my $x; say $x\\ i",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// More rows of #22962 that rakudo 2026.11 parses (part 7): symbol prefixes
+/// and terms, declarations as values, hyper `.=`, feeds after `say`, literal
+/// parameters, and regex assertions.
+#[test]
+fn rakudo_parse_parity_22962_part7() {
+    const ROWS: &[&str] = &[
+        "say 1 ==> say()",
+        "my @a; say @a».=abs",
+        "my (Int $?) = 1",
+        "sub term:<♥> { 1 }; say -♥",
+        "my $r = my token a { a }",
+        "my token enum { a }",
+        "say \"ab\" ~~ / <?~~> /",
+        "say \"ab\" ~~ /:i(True) a/",
+        "say \"ab\" ~~ / <::alpha> /",
+        "sub f(--> “a”) { }",
+        "sub f(q{a}) { }",
+        "sub infix:<is>($a, $b) { }; say 1 is 2",
+        "sub prefix:<√>($a) is looser(&infix:<+>) { }; say √4",
+        "sub prefix:<√>($a) { }; my @a; say √«@a",
+        "my $v but True",
+        "my $x; $x .= Int::abs",
+        "say \"{ ‘a}’ }\"",
+        "sub postcircumfix:<⟦ ⟧>($a, $b) { }; my $x; say $x.⟦ 1 ⟧",
+        "qx-l: for 1 { next qx-l }",
+        "say «a „b c“»",
+        "say qqx:!c/echo/",
+        "say qx:s/echo/",
+        "my $a; say \"$::('a')\"",
+        "unit sub MAIN() is export;",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}

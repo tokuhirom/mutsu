@@ -203,20 +203,30 @@ impl Interpreter {
         // whose waypoints `infix:<...>` takes all at once; `[\...]` makes one
         // per prefix. One waypoint is the one-element `Seq` for `...` and too
         // few arguments for `...^`, as in Rakudo.
-        if matches!(base_op, "..." | "...^" | "…" | "…^")
-            && !negate
+        if matches!(
+            base_op,
+            "..." | "...^" | "…" | "…^" | "^..." | "^...^" | "^…" | "^…^"
+        ) && !negate
             && op_callable.is_none()
             && !list.is_empty()
         {
             let exclusive = base_op.ends_with('^');
+            // `^...` leaves out the first waypoint (#22991).
+            let skip_first = base_op.starts_with('^');
             let mut sequence = |items: &[Value]| -> Result<Value, RuntimeError> {
                 match items {
+                    [_] if skip_first => Ok(Value::seq(Vec::new())),
                     [_] if exclusive => Err(RuntimeError::new(
                         "Too few positionals passed; expected 2 arguments but got 1",
                     )),
                     [only] => Ok(Value::seq(vec![only.clone()])),
                     _ => {
-                        let op = if exclusive { "...^" } else { "..." };
+                        let op = match (skip_first, exclusive) {
+                            (false, false) => "...",
+                            (false, true) => "...^",
+                            (true, false) => "^...",
+                            (true, true) => "^...^",
+                        };
                         let value = self.call_infix_routine(op, items)?;
                         // A sequence is a `Seq`, as `a ... b` written out is.
                         Ok(match value.view() {

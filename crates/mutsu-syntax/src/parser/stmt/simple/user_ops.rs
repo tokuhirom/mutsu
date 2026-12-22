@@ -59,10 +59,14 @@ pub fn match_user_declared_prefix_op(input: &str) -> Option<(String, usize)> {
                 if !input.starts_with(op) {
                     continue;
                 }
+                // A word-like `is looser` prefix parses as a listop call
+                // (`pIO $a ~ $b`), which already takes the whole looser
+                // operand; a symbol one (`√4`) has no such path.
                 if scope
                     .infix_assoc
                     .get(name)
                     .is_some_and(|assoc| assoc == "looser")
+                    && op.starts_with(|c: char| c.is_alphabetic() || c == '_')
                 {
                     continue;
                 }

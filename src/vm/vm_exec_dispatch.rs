@@ -7329,6 +7329,21 @@ impl Interpreter {
                         Value::array(items)
                     }
                     _ if val.is_range() => Value::array(crate::runtime::utils::value_to_list(&val)),
+                    // `eager 1` is the one-element list `(1,)`: a single
+                    // plain value is the list of itself (#22991).
+                    ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Str(_)
+                    | ValueView::Bool(_)
+                    | ValueView::Rat(..)
+                    | ValueView::FatRat(..)
+                    | ValueView::BigRat(..)
+                    | ValueView::Complex(..)
+                    | ValueView::Pair(..)
+                    | ValueView::ValuePair(..)
+                    | ValueView::Enum { .. }
+                    | ValueView::Nil => Value::array(vec![val]),
                     _ => val,
                 };
                 self.stack.push(result);

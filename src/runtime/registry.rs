@@ -488,6 +488,17 @@ pub(crate) struct Registry {
     /// error for an unrelated `EVAL q[class Foo {}]` (verified against real
     /// `raku`, which allows it — see `t/eval-class-redeclaration-cross-boundary.t`).
     pub(crate) lexical_classes: CowTable<HashSet<String>>,
+    /// Storage names of `my` types declared inside a method of the package
+    /// they are named under (`method m { my class Item { } }` in `Holder`
+    /// registers `Holder::Item\0<id>`). Such a type is the method's own: the
+    /// package's attribute types do not resolve to it (#22996).
+    pub(crate) method_local_types: CowTable<HashSet<String>>,
+    /// The package a class is lexically declared in, recorded only for a
+    /// class whose compound name puts it under a package it is not declared
+    /// inside (`module M { }` then `class M::Q { }` records `M::Q` ->
+    /// `GLOBAL`). Its methods see the class-body statics of only the
+    /// enclosing packages they are lexically inside (#22972).
+    pub(crate) class_decl_packages: CowTable<HashMap<String, crate::symbol::Symbol>>,
     /// Lexical classes registered in full from a static declaration, keyed by
     /// storage name, with what that registration depended on. A later entry
     /// of the same declaration with an equal stamp keeps the class instead of
@@ -671,6 +682,12 @@ pub(crate) struct Registry {
     pub(crate) attribute_build_overrides: Sharded<(String, String), Value>,
     /// Per-attribute default value: (class, attr) -> default value.
     pub(crate) class_attribute_defaults: CowTable<super::class_attr_table::ClassAttrTable<Value>>,
+    /// The type a typed `%`/`@` attribute's element type names in the scope
+    /// that declared the class, recorded when the class is composed: a
+    /// lexical type's storage name or a package/core type's own name
+    /// (ADR-21102 Amendment 1). No entry: every store resolves the spelling
+    /// itself.
+    pub(crate) attr_elem_type_storage: CowTable<super::class_attr_table::ClassAttrTable<crate::symbol::Symbol>>,
     /// Per-attribute `is default(...)` expression for a parametric role, where the
     /// value cannot be evaluated until the role is composed and its type params
     /// are bound: (role-base, attr) -> expr. Evaluated at instance construction

@@ -447,9 +447,18 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
                 ),
             ));
         }
-        // Parse regular method name
+        // Parse regular method name (`Int::abs` is a qualified one, #22962).
         let (r, method_name) =
             take_while1(r, |c: char| c.is_alphanumeric() || c == '_' || c == '-')?;
+        let (r, method_name) = match r.strip_prefix("::") {
+            Some(after) if after.starts_with(crate::parser::helpers::is_raku_identifier_start) => {
+                let (r2, tail) =
+                    crate::parser::primary::var::parse_qualified_ident_with_hyphens(after)?;
+                (r2, format!("{method_name}::{tail}"))
+            }
+            _ => (r, method_name.to_string()),
+        };
+        let method_name = method_name.as_str();
         let r_before_ws = r;
         let (r, _) = ws(r)?;
         // Parse optional args in parens or colon-form

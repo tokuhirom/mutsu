@@ -144,8 +144,18 @@ pub fn parse_dot_assign<'a>(input: &'a str, expr: Expr) -> PResult<'a, Expr> {
             crate::parser::stmt::assign::written_dotty_assignment(expr, call),
         ));
     }
-    // Parse regular method name
+    // Parse regular method name; `$x .= Int::abs` calls a qualified one, as
+    // `$x.Int::abs` does (#22962).
     let (r, method_name) = crate::parser::primary::var::parse_ident_with_hyphens(r)?;
+    let (r, method_name) = match r.strip_prefix("::") {
+        Some(after) if after.starts_with(crate::parser::helpers::is_raku_identifier_start) => {
+            let (r2, tail) =
+                crate::parser::primary::var::parse_qualified_ident_with_hyphens(after)?;
+            (r2, format!("{method_name}::{tail}"))
+        }
+        _ => (r, method_name.to_string()),
+    };
+    let method_name = method_name.as_str();
     let r_before_ws = r;
     let (r, _) = ws(r)?;
     let (r_final, args) = if r.starts_with('(') {
