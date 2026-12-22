@@ -1,16 +1,5 @@
 use super::*;
 
-/// Whether the compound-assignment read of the current element is a true
-/// positional subscript. Only a subscript whose target is not itself a
-/// subscript qualifies: a Hash/Array intermediate (`@a[0][1] += 1`) must keep
-/// the lenient associative read, but `@f[1] += 5` on an `is Array` subclass
-/// instance, `$obj[1] //= 5` or `$obj.entries[1] ||= 5` on an object with its
-/// own `AT-POS` would otherwise dispatch to `AT-KEY` and read the element as
-/// `Any`.
-fn compound_read_is_positional(target: &Expr, is_positional: bool) -> bool {
-    is_positional && !matches!(target, Expr::Index { .. })
-}
-
 /// Whether `index` may be evaluated twice -- once for the read of the current
 /// element, once for the store -- with no observable difference, so the
 /// compound assignment needs no temporary to hold it: a literal, or a plain
@@ -47,7 +36,7 @@ where
         let lhs_expr = Expr::Index {
             target: Box::new(target.clone()),
             index: Box::new(index.clone()),
-            is_positional: compound_read_is_positional(&target, is_positional),
+            is_positional,
             spelling: Default::default(),
         };
         return Expr::IndexAssign {
@@ -63,15 +52,10 @@ where
         TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
     );
     let tmp_idx_expr = Expr::Var(tmp_idx.clone());
-    // The read of the current value stays associative-lenient (`is_positional:
-    // false`): a missing nested element reads as the type object either way, and
-    // a positional read of a not-yet-autovivified intermediate (`@a[0][1] += 1`)
-    // would otherwise error. Only the write-back below needs the true subscript
-    // kind, to autovivify the correct container (Hash vs Array).
     let lhs_expr = Expr::Index {
         target: Box::new(target.clone()),
         index: Box::new(tmp_idx_expr.clone()),
-        is_positional: compound_read_is_positional(&target, is_positional),
+        is_positional,
         spelling: Default::default(),
     };
     let mut body = vec![Stmt::VarDecl {
@@ -146,7 +130,7 @@ fn compound_index_assign_op_expr(
     let lhs_expr = Expr::Index {
         target: Box::new(target.clone()),
         index: Box::new(tmp_idx_expr.clone()),
-        is_positional: compound_read_is_positional(&target, is_positional),
+        is_positional,
         spelling: Default::default(),
     };
     let store = move |value: Expr| Expr::IndexAssign {

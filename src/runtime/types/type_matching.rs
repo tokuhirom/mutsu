@@ -1412,6 +1412,13 @@ impl Interpreter {
         if tag_match && !self.types.is_subset_type_name(constraint) {
             return true;
         }
+        // An `IterationBuffer` is an `Any` with no collection role: rakudo
+        // rejects one for an `@` parameter.
+        if matches!(constraint, "Positional" | "PositionalBindFailover" | "Iterable" | "List" | "Array")
+            && value.is_iteration_buffer_view()
+        {
+            return false;
+        }
         // A plain `Int`/`Num`/`Str`/`Rat` value against a different one of those
         // core classes is a miss, and the general checker below reaches it only
         // after its whole gauntlet (~6k instructions): the common outcome of

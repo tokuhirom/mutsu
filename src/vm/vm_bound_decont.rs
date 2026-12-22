@@ -116,8 +116,12 @@ impl Interpreter {
         const MAX_BINDING_CHAIN: usize = 64;
         let mut word = holder.clone();
         for _ in 0..MAX_BINDING_CHAIN {
+            // An `IterationBuffer` is not iterable: it stays one item.
+            if word.is_iteration_buffer_view() {
+                return false;
+            }
             if word.is_bound_decont_holder() {
-                return true;
+                return !word.deref_container().is_iteration_buffer_view();
             }
             match Self::binding_cell_of(&word) {
                 Some(cell) => word = cell.load(),

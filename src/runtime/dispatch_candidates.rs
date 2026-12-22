@@ -241,6 +241,14 @@ impl Interpreter {
         }) {
             return true;
         }
+        // A composed type (`constant S = Str but R`) is what its parts are,
+        // and no other type is one.
+        if let Some((base, roles)) = super::multi_type_walk::composed_type_parts(sub)
+            && !sub.with_str(|name| self.has_type_direct(name))
+        {
+            return self.nominal_type_conforms(base, sup)
+                || roles.iter().any(|&role| self.nominal_type_conforms(role, sup));
+        }
         sup.with_str(|sup| {
             self.type_hierarchy_distance(sup, &Value::package(sub)) < UNRELATED_DISTANCE
         })
@@ -787,6 +795,7 @@ impl Interpreter {
     ) -> (usize, RankProfile) {
         let owner = WalkOwner {
             package: def.package,
+            class: None,
         };
         self.params_type_distance_profile(args, &crate::runtime::dispatch::dispatch_visible_params(def), owner)
     }
@@ -1246,7 +1255,7 @@ fn candidate_has_typed_named_param(def: &Arc<FunctionDef>) -> bool {
 /// Raku source spells these `buf8`/`blob8`; `.^name` and the catalog
 /// render them parameterized (`Buf[uint8]`). Anything else is returned
 /// unchanged.
-fn catalog_buf_type_name(name: &str) -> &str {
+pub(super) fn catalog_buf_type_name(name: &str) -> &str {
     match name {
         "buf8" => "Buf[uint8]",
         "buf16" => "Buf[uint16]",

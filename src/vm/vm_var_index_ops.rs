@@ -742,11 +742,6 @@ impl Interpreter {
         Some(self.call_subscript_code(&data, len))
     }
 
-    /// Backward-compatible wrapper: defaults to associative indexing.
-    pub(super) fn exec_index_op(&mut self) -> Result<(), RuntimeError> {
-        self.exec_index_op_with_positional(false)
-    }
-
     /// The element `@a[$i]` reads when nothing about the subscript is unusual,
     /// or `None` when anything at all is (which sends the read down the general
     /// path below, unchanged).
@@ -3110,7 +3105,7 @@ impl Interpreter {
                 {
                     self.stack.push(attr_value);
                     self.stack.push(Value::int(i));
-                    self.exec_index_op()?;
+                    self.exec_index_op_with_positional(is_positional)?;
                     let result = self.stack.pop().unwrap_or(Value::NIL);
                     if !result.is_nil() {
                         result
@@ -3135,7 +3130,7 @@ impl Interpreter {
                     let inner = inner.as_ref().clone();
                     self.stack.push(inner);
                     self.stack.push(Value::int(i));
-                    self.exec_index_op()?;
+                    self.exec_index_op_with_positional(is_positional)?;
                     self.stack.pop().unwrap_or(Value::NIL)
                 } else if i == 0
                     && matches!(
