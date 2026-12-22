@@ -16,7 +16,7 @@
         "nok": 0,
         "ok": 117,
         "plan": 117,
-        "secs": 0.34,
+        "secs": 0.77,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -26,7 +26,7 @@
         "nok": 0,
         "ok": 117,
         "plan": 117,
-        "secs": 1.04,
+        "secs": 1.8,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -38,7 +38,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.15,
+        "secs": 0.43,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -48,7 +48,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.52,
+        "secs": 1.18,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -60,7 +60,7 @@
         "nok": 0,
         "ok": 101,
         "plan": 101,
-        "secs": 12.36,
+        "secs": 43.21,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -70,7 +70,7 @@
         "nok": 0,
         "ok": 101,
         "plan": 101,
-        "secs": 8.65,
+        "secs": 17.25,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -82,7 +82,7 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-21",
+    "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
     "mutsu_commit": "e0fa77a9",

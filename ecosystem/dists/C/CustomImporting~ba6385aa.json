@@ -9,13 +9,12 @@
   "dist": "CustomImporting",
   "files": [
     {
-      "cmp": "no_baseline",
-      "flaky": true,
+      "cmp": "parity",
       "mutsu": {
         "nok": 0,
         "ok": 30,
         "plan": 30,
-        "secs": 0.18,
+        "secs": 0.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -25,7 +24,7 @@
         "nok": 0,
         "ok": 30,
         "plan": 30,
-        "secs": 0.66,
+        "secs": 1.97,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -37,7 +36,7 @@
         "nok": 0,
         "ok": 23,
         "plan": 23,
-        "secs": 0.05,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -47,7 +46,7 @@
         "nok": 0,
         "ok": 23,
         "plan": 23,
-        "secs": 0.58,
+        "secs": 1.01,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -59,7 +58,7 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-21",
+    "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
     "mutsu_commit": "e0fa77a9",
@@ -75,10 +74,10 @@
   },
   "status": "green",
   "totals": {
-    "baseline_assertions": 23,
-    "baseline_files": 1,
-    "mutsu_assertions": 23,
-    "parity_files": 1,
+    "baseline_assertions": 53,
+    "baseline_files": 2,
+    "mutsu_assertions": 53,
+    "parity_files": 2,
     "regressed_files": 0
   },
   "version": "0.0.5"

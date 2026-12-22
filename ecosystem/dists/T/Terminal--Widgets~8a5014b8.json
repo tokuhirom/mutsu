@@ -27,7 +27,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 1.56,
+        "secs": 1.8,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -37,7 +37,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 2.32,
+        "secs": 2.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -70,6 +70,7 @@
     "Terminal::Widgets::Layout::BoxModel": "ok",
     "Terminal::Widgets::PlainText": "ok",
     "Terminal::Widgets::Progress::Tracker": "ok",
+    "Terminal::Widgets::RichText": "ok",
     "Terminal::Widgets::ScrollBar": "ok",
     "Terminal::Widgets::Scrollable": "ok",
     "Terminal::Widgets::Simple": "ok",
@@ -97,7 +98,7 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-21",
+    "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
     "mutsu_commit": "e0fa77a9",
@@ -109,7 +110,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/T/ER/TERMINAL_WIDGETS/56e26be85bf16b3e8778cabba90ab60a6a347005.tar.gz"
+    "url": "https://360.zef.pm/T/ER/TERMINAL_WIDGETS/c2388406798162787b551a475e0fd1f7d7c5cf80.tar.gz"
   },
   "status": "green",
   "totals": {
@@ -119,5 +120,5 @@
     "parity_files": 1,
     "regressed_files": 0
   },
-  "version": "0.3.2"
+  "version": "0.3.3"
 }

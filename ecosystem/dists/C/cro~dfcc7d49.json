@@ -51,7 +51,7 @@
         "nok": 0,
         "ok": 74,
         "plan": 74,
-        "secs": 0.15,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -61,7 +61,7 @@
         "nok": 0,
         "ok": 74,
         "plan": 74,
-        "secs": 0.74,
+        "secs": 1.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -73,7 +73,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.14,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -83,7 +83,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.62,
+        "secs": 1.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -97,7 +97,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 4.79,
+        "secs": 8.47,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -107,11 +107,11 @@
       "cmp": "no_baseline",
       "path": "t/tools-services.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/cro-test-4298962046294219821574043454493587439825' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/cro-test-2344096764394605982935550196519368963287' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.92,
+        "secs": 1.71,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -141,7 +141,7 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-21",
+    "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
     "mutsu_commit": "e0fa77a9",

@@ -14,7 +14,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 0.14,
+        "secs": 0.27,
         "skip": 4,
         "todo": 0,
         "verdict": "pass"
@@ -24,7 +24,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 0.82,
+        "secs": 1.22,
         "skip": 4,
         "todo": 0,
         "verdict": "pass"
@@ -34,11 +34,11 @@
       "cmp": "no_baseline",
       "path": "t/01-extract.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/alien-libduckdb-extract-1797869001-6668/tree' with mode '0o777': Failed to mkdir: no such file or directory",
+        "first_failure": "Failed to create directory '/tmp/alien-libduckdb-extract-1797901884-9769/tree' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.81,
+        "secs": 0.99,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -52,7 +52,7 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-21",
+    "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
     "mutsu_commit": "e0fa77a9",

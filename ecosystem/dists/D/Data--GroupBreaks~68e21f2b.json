@@ -1,0 +1,62 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Data::GroupBreaks",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 15,
+        "plan": 15,
+        "secs": 0.28,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/audit.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 15,
+        "plan": 15,
+        "secs": 0.87,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Data::GroupBreaks": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-22",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "e0fa77a9",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/D/AT/DATA_GROUPBREAKS/cec75b7bf8ca138e479b83d1b192a397ded1ed78.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 15,
+    "baseline_files": 1,
+    "mutsu_assertions": 15,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "0.1.0"
+}
