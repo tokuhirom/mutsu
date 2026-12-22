@@ -352,10 +352,7 @@ impl Interpreter {
             if self.types.registry().roles.contains_key(&name) {
                 Ok(Value::int(0))
             } else {
-                let msg = format!(
-                    "Use of uninitialized value of type {} in numeric context",
-                    name
-                );
+                let msg = self.numeric_uninit_message(&name);
                 // Settled at the raise site -- see `raise_resumable_warning`: an
                 // unwinding `warn_signal_with_resume` would be applied as an
                 // explicit `return` by the enclosing routine boundary.

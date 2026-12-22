@@ -3126,7 +3126,7 @@ impl Interpreter {
             }
             // Cost: O(1) (O(n) to numify a Str operand, O(d) on BigInt).
             OpCode::Negate => {
-                self.exec_negate_op()?;
+                self.with_named_operand_site(code, *ip, |vm| vm.exec_negate_op())?;
                 *ip += 1;
             }
             // Cost: O(1) (O(d) on BigInt).
@@ -4902,14 +4902,16 @@ impl Interpreter {
                 // by the `CallMethod` body this delegates to, once the name is
                 // resolved.
                 // A method call, for `resolve_onlystar` (#10746).
-                let result = self.in_method_call(|vm| {
-                    vm.exec_call_method_dynamic_op(
-                        code,
-                        *arity,
-                        *modifier_idx,
-                        *quoted,
-                        *arg_sources_idx,
-                    )
+                let result = self.with_named_operand_site(code, *ip, |vm| {
+                    vm.in_method_call(|vm| {
+                        vm.exec_call_method_dynamic_op(
+                            code,
+                            *arity,
+                            *modifier_idx,
+                            *quoted,
+                            *arg_sources_idx,
+                        )
+                    })
                 });
                 match result {
                     Ok(()) => {}
@@ -5782,7 +5784,7 @@ impl Interpreter {
             // Cost: O(1) on a number; O(n) on a Str, n = chars (parse); O(1) `.elems` on a list.
             OpCode::NumCoerce => {
                 self.sync_source_line(code, *ip);
-                self.exec_num_coerce_op()?;
+                self.with_named_operand_site(code, *ip, |vm| vm.exec_num_coerce_op())?;
                 *ip += 1;
             }
             // Cost: O(1) on a plain Str (shared); otherwise O(t), t = chars of the

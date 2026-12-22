@@ -479,6 +479,7 @@ impl Interpreter {
         let mut compiler = crate::compiler::Compiler::new();
         compiler.lexically_in_routine = lexically_in_routine;
         compiler.seed_prebound_placeholders(&data.params);
+        compiler.seed_inline_callback_params(&data.params);
         compiler.seed_prebound_amp_params(&data.params);
         compiler.compile_as_block_body();
         // Inline map/grep/first loops consume the callback result from the
