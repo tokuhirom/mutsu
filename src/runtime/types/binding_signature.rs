@@ -721,7 +721,8 @@ impl Interpreter {
             // so `sub g(Neg $x)` does not resolve a calling block's `my
             // subset Neg` (ADR-20766, #21848).
             let resolved_constraint = crate::env::with_static_links_honoured(|| {
-                self.resolved_type_capture_name(constraint)
+                self.written_param_constraint(pd, constraint)
+                    .unwrap_or_else(|| self.resolved_type_capture_name(constraint))
             });
             // For &-sigil parameters, the type constraint specifies the
             // callable's return type, not the type of the value itself.
@@ -807,10 +808,11 @@ impl Interpreter {
                 // :D/:U smiley mismatch → X::Parameter::InvalidConcreteness
                 let (base_type, smiley) =
                     crate::runtime::types::strip_type_smiley(&resolved_constraint);
-                if smiley.is_some_and(|s| s == ":D" || s == ":U")
+                let should_be_concrete = smiley == Some(":D");
+                if (should_be_concrete || smiley == Some(":U"))
+                    && crate::runtime::types::value_is_defined(&value) != should_be_concrete
                     && self.type_matches_value(base_type, &value)
                 {
-                    let should_be_concrete = smiley == Some(":D");
                     let got_type = if let ValueView::Package(pkg) = value.view() {
                         pkg.resolve().to_string()
                     } else {

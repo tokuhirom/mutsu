@@ -1533,7 +1533,37 @@ impl Interpreter {
         if self.type_only_enum_value_shadows_alias(pd, constraint) {
             return constraint.to_string();
         }
-        self.resolved_type_capture_name(constraint)
+        self.written_param_constraint(pd, constraint)
+            .unwrap_or_else(|| self.resolved_type_capture_name(constraint))
+    }
+
+    /// `constraint` of `pd` spelled as the type it names where the signature
+    /// is written, when a lexical type of the spelling exists somewhere: the
+    /// frame checking the argument may see a caller's `my class C`, which is
+    /// another type (#23111). `None` leaves the name to the run-time lookup.
+    // Cost: O(1) when the program declares no lexical type of the spelling;
+    // else a few registry probes.
+    pub(crate) fn written_param_constraint(&self, pd: &ParamDef, constraint: &str) -> Option<String> {
+        use crate::param_code::ParamCode;
+        let registered = pd.code.written_type()?;
+        let (base, smiley) = strip_type_smiley(constraint);
+        if !crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(base))
+            || !self.has_type_direct(registered)
+            || (crate::runtime::types::any_type_capture_seen()
+                && self.has_type_capture_binding(base))
+            // A type of the running package is the nearer declaration, which
+            // the compiler does not record.
+            || self.package_type_alias(base).is_some()
+        {
+            return None;
+        }
+        let smiley = smiley.unwrap_or("");
+        if registered.contains('\u{0}') {
+            return Some(format!("{registered}{smiley}"));
+        }
+        self.resolve_type_in_current_package(base)
+            .is_none_or(|own| own == registered)
+            .then(|| format!("CORE::{registered}{smiley}"))
     }
 
     /// [`Self::resolved_param_constraint`] that borrows `constraint` when
@@ -1548,7 +1578,10 @@ impl Interpreter {
         if self.type_only_enum_value_shadows_alias(pd, constraint) {
             return std::borrow::Cow::Borrowed(constraint);
         }
-        match self.try_resolved_type_capture_name(constraint) {
+        match self
+            .written_param_constraint(pd, constraint)
+            .or_else(|| self.try_resolved_type_capture_name(constraint))
+        {
             Some(resolved) => std::borrow::Cow::Owned(resolved),
             None => std::borrow::Cow::Borrowed(constraint),
         }
