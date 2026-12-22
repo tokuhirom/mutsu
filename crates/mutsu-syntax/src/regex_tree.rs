@@ -933,7 +933,17 @@ fn collapse_alternation(nodes: Vec<RegexNode>) -> RegexNode {
 fn has_whitespace_after(node: &RegexNode) -> bool {
     // A modifier is never wrapped, but its source needs a separator so the
     // following atom does not run into its name (`:i foo`, not `:ifoo`).
-    matches!(node, RegexNode::InternalModifier { .. }) || ends_with_whitespace(node)
+    is_modifier(node) || ends_with_whitespace(node)
+}
+
+/// An internal modifier (`:i`, `:dba('x')`): whitespace after it is not
+/// significant, so it is never wrapped.
+// Cost: O(1).
+fn is_modifier(node: &RegexNode) -> bool {
+    matches!(
+        node,
+        RegexNode::InternalModifier { .. } | RegexNode::Extension(RegexExtension::Dba(_))
+    )
 }
 
 /// Render whitespace inside a quantifier rather than moving it past its separator.
@@ -1269,7 +1279,7 @@ impl Parser {
         } else if saw_whitespace
             && nodes
                 .last()
-                .is_some_and(|n| !matches!(n, RegexNode::InternalModifier { .. }))
+                .is_some_and(|n| !is_modifier(n))
             && let Some(previous) = nodes.pop()
         {
             nodes.push(RegexNode::WithWhitespace(Box::new(previous)));
@@ -1301,6 +1311,12 @@ impl Parser {
             self.pos += 1;
         }
         let name: String = self.chars[name_start..self.pos].iter().collect();
+        if name == "dba" && !negated && numeric_prefix.is_none() {
+            return self.parse_dba().or_else(|| {
+                self.pos = start;
+                None
+            });
+        }
         let (kind, long) = match name.as_str() {
             "i" => (RegexModifierKind::IgnoreCase, false),
             "ignorecase" => (RegexModifierKind::IgnoreCase, true),
@@ -1342,6 +1358,39 @@ impl Parser {
             long,
             negated,
         })
+    }
+
+    /// The rest of `:dba('name')` / `:dba("name")` after the adverb name:
+    /// rakudo takes only a literal string there.
+    // Cost: O(k), k = length of the argument.
+    fn parse_dba(&mut self) -> Option<RegexNode> {
+        if self.chars.get(self.pos) != Some(&'(') {
+            return None;
+        }
+        let quote = *self.chars.get(self.pos + 1)?;
+        if !matches!(quote, '\'' | '"') {
+            return None;
+        }
+        let mut i = self.pos + 2;
+        let mut name = String::new();
+        loop {
+            match *self.chars.get(i)? {
+                '\\' => {
+                    name.push(*self.chars.get(i + 1)?);
+                    i += 2;
+                }
+                c if c == quote => break,
+                c => {
+                    name.push(c);
+                    i += 1;
+                }
+            }
+        }
+        if self.chars.get(i + 1) != Some(&')') {
+            return None;
+        }
+        self.pos = i + 2;
+        Some(RegexNode::Extension(RegexExtension::Dba(name)))
     }
 
     fn parse_code_assertion(&mut self, negated: bool) -> Option<RegexNode> {

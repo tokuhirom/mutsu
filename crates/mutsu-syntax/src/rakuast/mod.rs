@@ -547,6 +547,7 @@ pub enum RakuAstClass {
     RegexAssertionRecurse,
     RegexBackReferencePositional,
     RegexBackReferenceNamed,
+    RegexInternalModifierDba,
     RegexStatement,
     RegexNested,
     VarPositionalCapture,
@@ -959,6 +960,7 @@ impl RakuAstClass {
             RegexAssertionRecurse => "RakuAST::Regex::Assertion::Recurse",
             RegexBackReferencePositional => "RakuAST::Regex::BackReference::Positional",
             RegexBackReferenceNamed => "RakuAST::Regex::BackReference::Named",
+            RegexInternalModifierDba => "RakuAST::Regex::InternalModifier::Dba",
             RegexStatement => "RakuAST::Regex::Statement",
             RegexNested => "RakuAST::Regex::Nested",
             VarPositionalCapture => "RakuAST::Var::PositionalCapture",
@@ -1527,6 +1529,7 @@ const RAKUAST_CLASSES: &[RakuAstClass] = &[
     RakuAstClass::RegexAssertionRecurse,
     RakuAstClass::RegexBackReferencePositional,
     RakuAstClass::RegexBackReferenceNamed,
+    RakuAstClass::RegexInternalModifierDba,
     RakuAstClass::RegexStatement,
     RakuAstClass::RegexNested,
     RakuAstClass::VarPositionalCapture,
@@ -4097,6 +4100,7 @@ fn require_regex_node(value: &Item, constructor: &str) -> Result<(), ParseFailur
                     | RakuAstClass::RegexNested
                     | RakuAstClass::RegexStatement
                     | RakuAstClass::RegexBackReferenceNamed
+                    | RakuAstClass::RegexInternalModifierDba
                     | RakuAstClass::RegexBackReferencePositional
                     | RakuAstClass::RegexMatchTo
                     | RakuAstClass::RegexCharClass(_)
@@ -4480,6 +4484,7 @@ fn constructor_is_supported(class: RakuAstClass) -> bool {
             | RakuAstClass::RegexAssertionRecurse
             | RakuAstClass::RegexBackReferencePositional
             | RakuAstClass::RegexBackReferenceNamed
+            | RakuAstClass::RegexInternalModifierDba
             | RakuAstClass::RegexStatement
             | RakuAstClass::RegexNested
             | RakuAstClass::VarPositionalCapture

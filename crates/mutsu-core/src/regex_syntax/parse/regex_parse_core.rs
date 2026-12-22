@@ -2085,6 +2085,25 @@ impl RegexParser<'_> {
                         }
                         continue 'atoms;
                     }
+                    // `:dba('name')` names the group for error messages only;
+                    // matching ignores it (#22962).
+                    if remaining.starts_with("dba(") {
+                        for _ in 0.."dba(".len() {
+                            chars.next();
+                        }
+                        let mut depth = 1u32;
+                        for ch in chars.by_ref() {
+                            if ch == '(' {
+                                depth += 1;
+                            } else if ch == ')' {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                        }
+                        continue 'atoms;
+                    }
                     // Standalone backtrack control `:` — "commit to the atom just
                     // matched, never backtrack into it" (`token key { <.plainfirst> :
                     // <-[\:\#]>* }`). It is not a modifier and not a `:my` decl: it
