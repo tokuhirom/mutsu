@@ -361,9 +361,10 @@ emptied `SubData` allocations wait for that. A `use` inside a routine, a block o
 make a new dispatcher each time it runs, replaces entries and cannot add to them.
 
 **D10. Only what the funnel settled is recorded.** The funnel records an entry when, and only when,
-it took the captured-candidate walk through a keyed plan and none of its other exits: no by-name call, no `proto` with a body, no `.assuming` primer, no core routine, no
-wrapper, no autothreading, no `is rw` candidate, no `add_dispatchee`d candidate. The table has no
-classification of its own that could disagree with the funnel's.
+it took the captured-candidate walk through a keyed plan and none of its other exits: no by-name
+call, no `proto` with a body, no `.assuming` primer, no core routine, no wrapper, no autothreading,
+no `is rw` candidate, no `add_dispatchee`d candidate. The table has no classification of its own
+that could disagree with the funnel's.
 
 A dispatcher whose keyed call came back unrecorded is noted in a second fixed array of 64 (a weak
 handle and the generations of D11), and its calls skip the argument keys until a generation moves.
