@@ -65,6 +65,7 @@ mod registry_cow_not_paid_per_supply_registration;
 mod repl_routine;
 mod routine_package_switch_budget;
 mod routine_resolution_memo;
+mod spec_native_every_run;
 mod stash_bind_key;
 mod statement_call_resolves_once;
 mod static_operator_intern_budget;

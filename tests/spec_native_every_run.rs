@@ -36,10 +36,7 @@ fn spec_tier_tests_pass_with_every_body_lowered() {
                 .output()
                 .expect("run mutsu");
             let stdout = String::from_utf8_lossy(&out.stdout);
-            let bad: Vec<&str> = stdout
-                .lines()
-                .filter(|l| l.starts_with("not ok"))
-                .collect();
+            let bad: Vec<&str> = stdout.lines().filter(|l| l.starts_with("not ok")).collect();
             (!out.status.success() || !bad.is_empty())
                 .then(|| format!("{}: {} {bad:?}", file.display(), out.status))
         })
