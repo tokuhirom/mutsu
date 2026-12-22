@@ -1072,10 +1072,12 @@ pub(super) fn named_param_fast_eligible(
 ) -> bool {
     // A plain `:@x`/`:%x` is bound to the supplied `Array`/`Hash` itself, as
     // a plain positional `@x`/`%x` is (`light_aggregate_arg_admitted`): an
-    // in-place store reaches the caller's container with no writeback.
+    // in-place store reaches the caller's container with no writeback. A
+    // required one (`:@x!`) is admitted only when the call supplies the key
+    // (the lookup below), so the general binder still raises the error for
+    // a call that omits it.
     if let Some((sigil, key)) = plain_aggregate_named_key(pd) {
         return named_traits_fast_ok(pd)
-            && !pd.required
             && pd.default.is_none()
             && pd.type_constraint.is_none()
             && pd.where_constraint.is_none()
