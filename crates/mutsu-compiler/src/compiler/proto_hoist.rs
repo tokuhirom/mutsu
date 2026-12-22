@@ -76,8 +76,38 @@ impl Compiler {
             );
             self.code
                 .set_proto_decl_compiled_routine_key(idx, compiled_routine_key);
+        } else if !*is_method {
+            self.note_proto_signature_captures(&name.resolve(), param_defs);
         }
         self.code.emit(OpCode::RegisterDecl(idx));
+    }
+
+    /// A proto with no body of its own still runs its signature's `where`
+    /// clauses and defaults against this scope's variables when it gates a
+    /// call. Nothing compiles a routine body that would tell this scope
+    /// which of its variables those chunks read and write, so tell it here,
+    /// as a named sub's compiled body does: a variable the signature writes
+    /// is boxed at its declaration, so the write outlives the dispatcher's
+    /// rollback of the binding scope (#22981).
+    // Cost: O(c * f), c = chunks in the signature, f = free names per chunk.
+    fn note_proto_signature_captures(&mut self, name: &str, param_defs: &[crate::ast::ParamDef]) {
+        self.attach_param_chunks(param_defs, name);
+        let mut bound: Vec<String> = Vec::new();
+        Self::collect_signature_bound_names(param_defs, &mut bound);
+        let mut reads: Vec<(Symbol, bool)> = Vec::new();
+        Self::collect_param_chunk_reads(param_defs, &mut reads);
+        reads.retain(|(sym, _)| {
+            !sym.with_str(|name| name == "_" || bound.iter().any(|b| b == name))
+        });
+        if reads.is_empty() {
+            return;
+        }
+        let written: Vec<Symbol> = reads.iter().filter(|(_, w)| *w).map(|(s, _)| *s).collect();
+        let free: Vec<Symbol> = reads.iter().map(|(s, _)| *s).collect();
+        if !written.is_empty() {
+            self.code.named_sub_captures.push((written, Vec::new()));
+        }
+        self.code.nested_routine_free_reads.push(free);
     }
 
     /// Register, at the entry of the scope whose statements are `stmts`,
