@@ -1,15 +1,15 @@
 //! Reads a native specialized body (`vm_spec_native`, ADR-22989 N3) asks the
 //! runtime for directly: the receiver, a `my` scalar holding a counted value,
 //! an attribute, and an element of an attribute's array. Each helper returns
-//! the value's word, which native code then owns and pushes, or 0 (no value's
+//! the value's word, which native code then owns, or 0 (no value's
 //! word: page 0 is unused) when the op must go to the executor's arm. That
 //! saves the arm's dispatch and its step, and leaves the stack untouched on
 //! a refusal, like every other emitter (`vm_spec_native_ops`).
 
 use super::vm_spec_native::{NativeCtx, StepEnv};
-use super::vm_spec_native_ops::{Emit, STACK_CAP};
+use super::vm_spec_native_ops::Emit;
+use super::vm_spec_native_words::Word;
 use super::*;
-use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, SigRef, Value as ClValue, types};
 use cranelift_frontend::FunctionBuilder;
 
@@ -21,6 +21,8 @@ const NO_WORD: u64 = 0;
 pub(super) struct Reads {
     /// `fn(*const Value) -> u64`
     copy: SigRef,
+    /// `fn(u64) -> u64`
+    word: SigRef,
     /// `fn(*mut NativeCtx, u32) -> u64`
     attr: SigRef,
     /// `fn(*mut NativeCtx, u32, i64) -> u64`
@@ -42,18 +44,11 @@ impl Reads {
         };
         Self {
             copy: sig(&[ptr]),
+            word: sig(&[types::I64]),
             attr: sig(&[ptr, types::I32]),
             attr_index: sig(&[ptr, types::I32, types::I64]),
         }
     }
-}
-
-/// The index of an `AttrIndex`, as native code finds it.
-pub(super) enum NativeIndex {
-    /// In a `my` scalar.
-    Local(u8),
-    /// A constant.
-    Int(i64),
 }
 
 /// `v`'s word, now owned by whoever holds it; `NO_WORD` for `None`.
@@ -77,6 +72,45 @@ extern "C" fn spec_native_copy(at: *const Value) -> u64 {
     // writes them during this call.
     let v = unsafe { &*at };
     into_word(Some(v.clone()))
+}
+
+/// The value whose word native code owns and hands over.
+// Cost: O(1).
+fn from_word(word: u64) -> Value {
+    const _: () = assert!(std::mem::size_of::<Value>() == std::mem::size_of::<u64>());
+    // SAFETY: `word` is the word of a value native code owns (it came from
+    // `into_word`, or was moved off the run's stack) and gives up with this
+    // call; a `Value` is exactly its word.
+    unsafe { std::mem::transmute::<u64, Value>(word) }
+}
+
+/// A second copy of the value of `word`, which its holder keeps.
+// Cost: O(1).
+extern "C" fn spec_native_dup(word: u64) -> u64 {
+    let v = std::mem::ManuallyDrop::new(from_word(word));
+    into_word(Some(Value::clone(&v)))
+}
+
+/// Drop the value of `word`. A destructor's panic must not unwind into
+/// native code; there is nothing to go on with, so it is left at that.
+// Cost: that of the drop.
+extern "C" fn spec_native_drop(word: u64) -> u64 {
+    let v = from_word(word);
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(v)));
+    0
+}
+
+/// What the container of `word` holds, or the value itself.
+// Cost: O(1).
+extern "C" fn spec_native_decont(word: u64) -> u64 {
+    into_word(Some(from_word(word).deref_container()))
+}
+
+/// 1 when `word`, which its holder keeps, is a Pair.
+// Cost: O(1).
+extern "C" fn spec_native_is_pair(word: u64) -> u64 {
+    let v = std::mem::ManuallyDrop::new(from_word(word));
+    u64::from(v.is_any_pair_value())
 }
 
 /// Run `f` on the run's environment. A panic gives no value: the executor's
@@ -113,32 +147,6 @@ extern "C" fn spec_native_attr_index(ctx: *mut NativeCtx, idx: u32, i: i64) -> u
 }
 
 impl Emit {
-    /// Push the word `read` gives, which owns its value. The room check comes
-    /// first: a word that could not be pushed would leak.
-    fn push_read(
-        &self,
-        b: &mut FunctionBuilder,
-        (next, slow): (Block, Block),
-        read: impl FnOnce(&mut FunctionBuilder) -> ClValue,
-    ) {
-        let p = self.peek_stack(b);
-        let room = b.create_block();
-        let full = b
-            .ins()
-            .icmp_imm_s(IntCC::SignedGreaterThanOrEqual, p.len, STACK_CAP);
-        b.ins().brif(full, slow, &[], room, &[]);
-        b.switch_to_block(room);
-        let word = read(b);
-        let got = b.create_block();
-        b.ins().brif(word, got, &[], slow, &[]);
-        b.switch_to_block(got);
-        // The slot past `len` holds `Nil`, which owns nothing.
-        let at = self.item_addr(b, p.base, p.len);
-        b.ins().store(self.mf, word, at, 0);
-        self.set_len(b, &p, 1);
-        b.ins().jump(next, &[]);
-    }
-
     fn call_read(
         &self,
         b: &mut FunctionBuilder,
@@ -150,67 +158,113 @@ impl Emit {
         b.inst_results(call)[0]
     }
 
-    /// Push a copy of the value at address `at`.
-    pub(super) fn push_copy_of(
-        &self,
-        b: &mut FunctionBuilder,
-        at: ClValue,
-        next: Block,
-        slow: Block,
-    ) {
-        self.push_read(b, (next, slow), |b| {
-            self.call_read(b, (self.reads.copy, spec_native_copy as *const ()), &[at])
-        });
+    /// The word of a copy of the value at address `at`.
+    pub(super) fn copy_of(&self, b: &mut FunctionBuilder, at: ClValue) -> ClValue {
+        self.call_read(b, (self.reads.copy, spec_native_copy as *const ()), &[at])
     }
 
-    /// Push the receiver.
-    pub(super) fn receiver(&self, b: &mut FunctionBuilder, next: Block, slow: Block) {
+    /// Run `call` on `word` when it owns something; its answer, or `word`.
+    fn on_owned(
+        &self,
+        b: &mut FunctionBuilder,
+        word: ClValue,
+        call: impl FnOnce(&Self, &mut FunctionBuilder) -> ClValue,
+    ) -> ClValue {
+        let owned = b.create_block();
+        let done = b.create_block();
+        b.append_block_param(done, types::I64);
+        let free = Self::is_free(b, word);
+        b.ins().brif(free, done, &[word.into()], owned, &[]);
+        b.switch_to_block(owned);
+        let got = call(self, b);
+        b.ins().jump(done, &[got.into()]);
+        b.switch_to_block(done);
+        b.block_params(done)[0]
+    }
+
+    fn call_word(&self, b: &mut FunctionBuilder, f: *const (), word: ClValue) -> ClValue {
+        self.call_read(b, (self.reads.word, f), &[word])
+    }
+
+    /// A second copy of `x`.
+    pub(super) fn dup(&self, b: &mut FunctionBuilder, x: Word) -> Word {
+        let Word::Any(word) = x else {
+            return x;
+        };
+        Word::Any(self.on_owned(b, word, |e, b| {
+            e.call_word(b, spec_native_dup as *const (), word)
+        }))
+    }
+
+    /// Drop `x`.
+    pub(super) fn drop_word(&self, b: &mut FunctionBuilder, x: Word) {
+        if let Word::Any(word) = x {
+            self.on_owned(b, word, |e, b| {
+                e.call_word(b, spec_native_drop as *const (), word)
+            });
+        }
+    }
+
+    /// What `x`'s container holds, or `x`.
+    pub(super) fn decont(&self, b: &mut FunctionBuilder, x: Word) -> Word {
+        let Word::Any(word) = x else {
+            return x;
+        };
+        Word::Any(self.on_owned(b, word, |e, b| {
+            e.call_word(b, spec_native_decont as *const (), word)
+        }))
+    }
+
+    /// Go on only when `x` is no Pair, else to `slow`.
+    pub(super) fn not_pair(&self, b: &mut FunctionBuilder, x: Word, slow: Block) {
+        let Word::Any(word) = x else {
+            return;
+        };
+        let owned = b.create_block();
+        let done = b.create_block();
+        let free = Self::is_free(b, word);
+        b.ins().brif(free, done, &[], owned, &[]);
+        b.switch_to_block(owned);
+        let pair = self.call_word(b, spec_native_is_pair as *const (), word);
+        b.ins().brif(pair, slow, &[], done, &[]);
+        b.switch_to_block(done);
+    }
+
+    /// The receiver.
+    pub(super) fn receiver(&self, b: &mut FunctionBuilder) -> Word {
         let at = b
             .ins()
             .load(self.ptr, self.mf, self.ctxp, self.ctx_receiver);
-        self.push_copy_of(b, at, next, slow);
+        Word::Any(self.copy_of(b, at))
     }
 
     /// `Attr(idx)`.
-    pub(super) fn attr(&self, b: &mut FunctionBuilder, idx: u32, next: Block, slow: Block) {
-        self.push_read(b, (next, slow), |b| {
-            let idx = b.ins().iconst(types::I32, i64::from(idx));
-            self.call_read(
-                b,
-                (self.reads.attr, spec_native_attr as *const ()),
-                &[self.ctxp, idx],
-            )
-        });
+    pub(super) fn attr(&self, b: &mut FunctionBuilder, idx: u32, slow: Block) -> Word {
+        let idx = b.ins().iconst(types::I32, i64::from(idx));
+        let word = self.call_read(
+            b,
+            (self.reads.attr, spec_native_attr as *const ()),
+            &[self.ctxp, idx],
+        );
+        Self::guard(b, word, slow);
+        Word::Any(word)
     }
 
-    /// `AttrIndex` of attribute `attr` at a small Int index; on to `next`,
-    /// past the ops it stands for.
+    /// `AttrIndex` of attribute `attr` at the Int `i`.
     pub(super) fn attr_index(
         &self,
         b: &mut FunctionBuilder,
-        (attr, from): (u32, NativeIndex),
-        next: Block,
+        attr: u32,
+        i: ClValue,
         slow: Block,
-    ) {
-        let i = match from {
-            NativeIndex::Int(i) => b.ins().iconst(types::I64, i),
-            NativeIndex::Local(k) => {
-                let locals = b.ins().load(self.ptr, self.mf, self.ctxp, self.ctx_locals);
-                let word = b.ins().load(types::I64, self.mf, locals, i32::from(k) * 8);
-                let int = Self::is_int(b, word);
-                let ok = b.create_block();
-                b.ins().brif(int, ok, &[], slow, &[]);
-                b.switch_to_block(ok);
-                Self::sx48(b, word)
-            }
-        };
-        self.push_read(b, (next, slow), |b| {
-            let attr = b.ins().iconst(types::I32, i64::from(attr));
-            self.call_read(
-                b,
-                (self.reads.attr_index, spec_native_attr_index as *const ()),
-                &[self.ctxp, attr, i],
-            )
-        });
+    ) -> Word {
+        let attr = b.ins().iconst(types::I32, i64::from(attr));
+        let word = self.call_read(
+            b,
+            (self.reads.attr_index, spec_native_attr_index as *const ()),
+            &[self.ctxp, attr, i],
+        );
+        Self::guard(b, word, slow);
+        Word::Any(word)
     }
 }

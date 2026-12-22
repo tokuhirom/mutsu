@@ -201,13 +201,8 @@ impl Interpreter {
         lr: &mut LoopRun,
     ) -> Option<Step> {
         let spec = run.spec;
-        match op {
-            SOp::ForStart { l, end } => self
-                .spec_for_start(spec, lr, (l, end, pc), stack, locals)
-                .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
-            SOp::ForNext { l, body } => lr
-                .next(spec, (l, body, pc), locals)
-                .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
+        // One call site of `spec_step` below, so that it stays inlined.
+        let op = match op {
             SOp::AttrIndex { attr, from } => {
                 let index = match from {
                     IndexFrom::Local(k) => locals.get(usize::from(k)),
@@ -221,7 +216,20 @@ impl Interpreter {
                     stack.push(v)?;
                     return Some(Step::Jump(u16::try_from(pc + 3).ok()?));
                 }
-                self.spec_step(run, SOp::Attr(attr), (stack, locals), stores, effected)
+                SOp::Attr(attr)
+            }
+            op => op,
+        };
+        match op {
+            SOp::ForStart { l, end } => self
+                .spec_for_start(spec, lr, (l, end, pc), stack, locals)
+                .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
+            SOp::ForNext { l, body } => {
+                #[cfg(feature = "jit")]
+                spec.count_native_iteration();
+                lr
+                .next(spec, (l, body, pc), locals)
+                .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?)))
             }
             _ => self.spec_step(run, op, (stack, locals), stores, effected),
         }
