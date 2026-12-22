@@ -306,6 +306,18 @@ copies running at once, in the degree-3 `.map` (maintainer decision 2026-11-24, 
 
 [[divergence]]
 dist = "ParaSeq"
+file = "t/48-duckmap.rakutest"
+shape = { verdict = "timeout", ok = 0, nok = 0, first_failure = "SWEEP-TIMEOUT" }
+issue = 22969
+reason = """same race as t/08-grep.rakutest, in `sub slow()` (a Block mapper with a `where`): \
+when every batch is processed and consumed before `$result.close-queues` runs, `!next` takes the \
+barrier count for one more batch and blocks on `$!queues` forever. On raku 2026.11, a `sleep 0.05` \
+before that call hangs 3 runs of 3 at the first degree-3 `duckmap` (3 of 3 pass unmodified). A mutsu \
+release build hangs about 1 run in 10 there; with notes on each batch, all 10 batches were pushed \
+and consumed, and the consumer decremented the barrier as an 11th (#22969, precedent #17723)."""
+
+[[divergence]]
+dist = "ParaSeq"
 file = "t/27-batch.t"
 shape = { verdict = "timeout", ok = 0, nok = 0, first_failure = "SWEEP-TIMEOUT" }
 issue = 19144
