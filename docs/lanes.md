@@ -20,7 +20,7 @@ lane's next item is chosen (below). *Slots* is how many agents may work the lane
 
 | Rank | Lane | Kind | Carrier | Slots | What it covers |
 | ---: | --- | --- | --- | ---: | --- |
-| 1 | `lane:env` | campaign | #12529 | 1 | ADR-12529: names resolve through the static link; the frame `Env`, closure capture and flatten machinery, scoping of `$/` / `$!` / `@_` |
+| 1 | `lane:env` | queue | | 1 | The frame `Env`, closure capture and flatten machinery, scoping of `$/` / `$!` / `@_` (ADR-12529: names resolve through the static link). A queue lane since its campaign #12529 closed on 2026-12-22 with both goals met; ADR-12529 phase 4 is the low-impact #22982 |
 | 2 | `lane:rakuast` | queue | | 1 | ADR-10723: RakuAST as the frontend IR (`crates/mutsu-syntax/src/rakuast/`, `t/rakuast/`), and every parser issue. A queue lane since its campaign #7564 closed as complete on 2026-12-15 |
 | 3 | `lane:threads` | queue | | 1 | Cross-thread sharing, atomics, Promise/Channel/Supply, GC refcount races |
 | 4 | `lane:roles` | queue | | 1 | Role composition and role-body timing, the MOP, `Metamodel::*` |

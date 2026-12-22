@@ -1,6 +1,10 @@
 # ADR-20414: What a BEGIN with dynamic reach or a stash effect does once the prologue goes
 
-- **Status**: Accepted as A2 + B1 (maintainer decision, 2026-12-08, [comment on #20415](https://github.com/tokuhirom/mutsu/pull/20415#issuecomment-7503612484)); A3 is not taken
+- **Status**: Accepted as A2 + B1 (maintainer decision, 2026-12-08, [comment on #20415](https://github.com/tokuhirom/mutsu/pull/20415#issuecomment-7503612484)); A3 is not taken.
+  **Implementation deferred** (2026-12-22): such a BEGIN already prints the same output as rakudo,
+  so the move off the prologue would change nothing a user sees; #20414 is closed as low impact
+  and recorded in [low-impact-closed.md](../low-impact-closed.md). The decision stands for
+  whenever a program shows a difference.
 - **Issue**: [#20414](https://github.com/tokuhirom/mutsu/issues/20414)
 - **Relates to**: ADR-20166 (§2.4, close condition), ADR-17558 (§7.1, §7.20, divergence C18),
   ADR-19959 (packages compose at parse time), ADR-0134 (the BEGIN-time prologue)
