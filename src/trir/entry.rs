@@ -145,13 +145,18 @@ impl Interpreter {
             return None;
         }
         let pkg = trir_body_package(cf);
+        // An imported routine's body runs in its own compilation unit, whose
+        // private routines and operators its by-name calls resolve among.
+        let saved_unit = self.enter_compilation_unit(cf);
         let out = self.run_trir_from_outside(
             &chunk,
             pkg,
             frame_lexical.then_some(inherited_activation),
             compiled_fns,
             |me, frame, err| me.trir_bind_from_stack(&chunk, frame, args_base, caller_code, err),
-        )?;
+        );
+        self.current_unit = saved_unit;
+        let out = out?;
         self.stack.truncate(args_base);
         Some(out)
     }

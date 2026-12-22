@@ -888,7 +888,7 @@ impl Compiler {
             && !cf.code.uses_callframe
             && cf.code.lexical_import_chains.is_empty()
         {
-            let chunk = crate::trir_compile::compile_routine(
+            let mut chunk = crate::trir_compile::compile_routine(
                 crate::symbol::Symbol::intern(name),
                 param_defs,
                 params,
@@ -909,6 +909,11 @@ impl Compiler {
                     .then(|| cf.package_sym()),
                 },
             );
+            if cf.is_hidden_from_backtrace
+                && let Some(chunk) = &mut chunk
+            {
+                std::sync::Arc::make_mut(chunk).is_hidden_from_backtrace = true;
+            }
             // ADR-19656: its generic calls wait for the scope that declares
             // their names.
             if let Some(chunk) = &chunk {
