@@ -33,7 +33,7 @@ throws-like { EVAL 'class A8 { method m { B8.new } }; class B8 { }' }, X::Undecl
     'a type used in a method body before its declaration';
 
 # BEGIN sees only the routines declared before it.
-throws-like { EVAL 'BEGIN { if True { later9() } }; sub later9 { }' }, X::Undeclared::Symbols,
+throws-like { EVAL 'BEGIN { if True { later9() } }; sub later9 { }' }, X::Comp::BeginTime,
     'a nested call in BEGIN to a routine declared afterwards';
 
 # `our sub` installs one package symbol, wherever it is declared.

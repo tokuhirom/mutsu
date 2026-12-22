@@ -1352,7 +1352,9 @@ impl Interpreter {
                         {
                             result?;
                         } else if self.typed_is_trait_candidate_matches(&call_args) {
-                            self.vm_call_function("trait_mod:<is>", call_args)?;
+                            self.at_trait_time(|vm| {
+                                vm.vm_call_function("trait_mod:<is>", call_args)
+                            })?;
                         }
                     }
                 }

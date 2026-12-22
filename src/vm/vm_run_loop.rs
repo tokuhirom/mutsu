@@ -1,5 +1,4 @@
 use super::*;
-use crate::value::ValueMap;
 
 /// Whether any class attribute anywhere in the program has ever been
 /// declared with an inline `where` constraint (`has Numeric $.lat where {
@@ -395,14 +394,13 @@ impl Interpreter {
                 if e.is_return() && self.routine_stack().is_empty() && self.nested_run_depth == 0 {
                     let inner_err = self.dead_return_error();
                     if self.control.check_phaser_depth > entry_check_phaser_depth {
-                        let wrapped = wrap_in_begin_time(
-                            inner_err,
-                            self.control
-                                .check_phaser_kinds
-                                .last()
-                                .copied()
-                                .unwrap_or("CHECK"),
-                        );
+                        let phaser = self
+                            .control
+                            .check_phaser_kinds
+                            .last()
+                            .copied()
+                            .unwrap_or("CHECK");
+                        let wrapped = self.begin_time_error(inner_err, phaser);
                         self.control.check_phaser_depth = entry_check_phaser_depth;
                         self.control
                             .check_phaser_kinds
@@ -425,14 +423,13 @@ impl Interpreter {
                 // body as is, so the body can still catch it; the run that owns
                 // the region wraps whatever escapes it.
                 if self.control.check_phaser_depth > entry_check_phaser_depth {
-                    let wrapped = wrap_in_begin_time(
-                        e,
-                        self.control
-                            .check_phaser_kinds
-                            .last()
-                            .copied()
-                            .unwrap_or("CHECK"),
-                    );
+                    let phaser = self
+                        .control
+                        .check_phaser_kinds
+                        .last()
+                        .copied()
+                        .unwrap_or("CHECK");
+                    let wrapped = self.begin_time_error(e, phaser);
                     self.control.check_phaser_depth = entry_check_phaser_depth;
                     self.control
                         .check_phaser_kinds
@@ -1744,22 +1741,6 @@ impl Interpreter {
         }
         self.try_compiled_method_or_interpret(val, "list", vec![])
     }
-}
-
-fn wrap_in_begin_time(inner: RuntimeError, phaser: &str) -> RuntimeError {
-    let inner_exception = inner
-        .exception
-        .as_ref()
-        .map(|e| e.as_ref().clone())
-        .unwrap_or_else(|| Value::str(inner.message.to_string()));
-    let msg = format!(
-        "An exception occurred while evaluating a {}\nException details:\n  {}",
-        phaser, inner.message
-    );
-    let mut attrs = ValueMap::default();
-    attrs.insert("message".to_string(), Value::str(msg));
-    attrs.insert("exception".to_string(), inner_exception);
-    RuntimeError::typed("X::Comp::BeginTime", attrs)
 }
 
 // Cost: O(1) amortized, on every `run_inner`/`run_reuse` entry (the label

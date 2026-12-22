@@ -383,7 +383,6 @@ impl Interpreter {
                     crate::opcode::ClassBodyOp::ClassSub {
                         chunk: Some(chunk),
                         raw,
-                        is_swallowable,
                         is_compile_time_phaser,
                         ..
                     } if defer_class_subs => {
@@ -392,7 +391,6 @@ impl Interpreter {
                                 &mut cx,
                                 raw,
                                 Some(chunk),
-                                *is_swallowable,
                                 *is_compile_time_phaser,
                             )
                         })?;
@@ -400,21 +398,19 @@ impl Interpreter {
                     crate::opcode::ClassBodyOp::ClassSub {
                         chunk,
                         raw,
-                        is_swallowable,
                         is_compile_time_phaser,
                         ..
                     }
                     | crate::opcode::ClassBodyOp::Other {
                         chunk,
                         raw,
-                        is_swallowable,
                         is_compile_time_phaser,
+                        ..
                     } => {
                         self.class_body_other_stmt(
                             &mut cx,
                             raw,
                             chunk.as_ref(),
-                            *is_swallowable,
                             *is_compile_time_phaser,
                         )?;
                     }
@@ -802,13 +798,12 @@ impl Interpreter {
 
     /// Any other class-body statement: validate anonymous-method attribute
     /// references, then execute the statement with the class visible in the
-    /// registry (swallowing BEGIN/EVAL failures so the class still registers).
+    /// registry.
     fn class_body_other_stmt(
         &mut self,
         cx: &mut ClassBodyCx<'_>,
         stmt: &Stmt,
         chunk: Option<&crate::opcode::CompiledDeclExpr>,
-        is_swallowable: bool,
         is_compile_time_phaser: bool,
     ) -> Result<(), RuntimeError> {
         // An anonymous method (`method { $!x }`) parses as an
@@ -822,12 +817,8 @@ impl Interpreter {
         {
             crate::runtime::registration_class_attr::validate_attr_declared_in_class(&cx.attr_ctx(), body)?;
         }
-        // BEGIN phasers and EVAL calls in class bodies may fail
-        // (e.g. `BEGIN EVAL q[has $.x]` or `EVAL q[has $.x]`).
-        // Swallow errors from these so the class still registers.
-        // `is_swallowable` is precomputed at plan-classification time
-        // (`crate::opcode::is_swallowable_class_body_stmt`, ADR-0019 D10
-        // follow-up) instead of re-matching `stmt`'s shape here.
+        // A BEGIN phaser or an EVAL can declare into the class (`BEGIN EVAL
+        // q[has $.x]`), so the class so far is in the registry while it runs.
         if !cx.per_entry {
             self.types.registry_mut()
                 .classes
@@ -878,18 +869,13 @@ impl Interpreter {
         if let Some(saved) = saved_defining {
             self.types.defining_class = saved;
         }
-        if let Err(e) = result {
-            if !is_swallowable {
-                return Err(e);
-            }
-        } else {
-            for outer_name in cx.saved_env.keys() {
-                let class_scoped_name = crate::qualified::qualified_text(cx.name, outer_name)
-                    .as_str()
-                    .to_string();
-                if let Some(updated) = self.env.get(&class_scoped_name).cloned() {
-                    self.env.insert_sym(*outer_name, updated);
-                }
+        result?;
+        for outer_name in cx.saved_env.keys() {
+            let class_scoped_name = crate::qualified::qualified_text(cx.name, outer_name)
+                .as_str()
+                .to_string();
+            if let Some(updated) = self.env.get(&class_scoped_name).cloned() {
+                self.env.insert_sym(*outer_name, updated);
             }
         }
         if let Some(updated) = self.types.registry().classes.get(cx.name).cloned() {

@@ -210,7 +210,7 @@ fn is_user_routine_trait(trait_name: &str) -> bool {
         )
 }
 
-fn registration_identity(def: &FunctionDef) -> u64 {
+pub(crate) fn registration_identity(def: &FunctionDef) -> u64 {
     Interpreter::routine_body_facts(def).registration_identity
 }
 

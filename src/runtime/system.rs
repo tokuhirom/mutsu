@@ -146,7 +146,6 @@ impl Interpreter {
         }
         crate::runtime::eval_routine_magicals::check_eval_routine_magicals(stmts)?;
         crate::rakuast::post_declared::check(stmts, &crate::scope::NameScope::default())?;
-        self.check_eval_begin_forward_calls(stmts)?;
         self.check_eval_param_type_constraints(stmts)?;
         self.check_type_capture_inheritance(stmts)
     }

@@ -382,6 +382,16 @@ fn compile_time_gist(target: &Value, message: &str) -> Option<String> {
             out.push_str(&format!("\n        {}", one.to_string_value()));
         }
     }
+    // `X::Comp::BeginTime` adds what went wrong in the phaser, which is its
+    // message after the line that names the phaser.
+    if class_of(target) == "X::Comp::BeginTime"
+        && let Some((_, details)) = message.split_once('\n')
+    {
+        out.push_str("\nException details:");
+        for line in details.lines() {
+            out.push_str(&format!("\n  {line}"));
+        }
+    }
     Some(out)
 }
 

@@ -134,6 +134,7 @@ mod vm_baggy_subclass_delegate;
 mod vm_bitwise_ops;
 mod vm_call_frame;
 pub(crate) use vm_call_frame::{VmCallFrame, VmCallFrameSpill};
+mod vm_begin_time_error;
 mod vm_block_operator;
 mod vm_call_atomic;
 mod vm_call_autothread;

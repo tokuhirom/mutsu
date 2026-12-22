@@ -6929,14 +6929,10 @@ pub enum ClassBodyOp {
         hoist_chunk: Option<CompiledDeclExpr>,
         #[bincode(with_serde)]
         raw: Stmt,
-        /// See [`ClassBodyOp::Other::is_swallowable`]. Always `false` for a
-        /// `sub` declaration (a `Stmt::SubDecl` never matches the
-        /// BEGIN/EVAL shapes), computed here anyway so `class_body_other_stmt`
-        /// (which handles both `ClassSub` and `Other`) reads one flag.
-        is_swallowable: bool,
         /// See [`ClassBodyOp::Other::is_compile_time_phaser`]. Always
-        /// `false` for a `sub` declaration, for the same reason as
-        /// `is_swallowable` above.
+        /// `false` for a `sub` declaration (a `Stmt::SubDecl` never matches
+        /// the phaser shapes), carried so `class_body_other_stmt` (which
+        /// handles both `ClassSub` and `Other`) reads one flag.
         is_compile_time_phaser: bool,
     },
     /// `our &baz ::= &bar` — alias a method under a new name.
@@ -6977,11 +6973,9 @@ pub enum ClassBodyOp {
         #[bincode(with_serde)]
         raw: Stmt,
         /// Whether `raw` is a `BEGIN` phaser or an `EVAL` call (ADR-0019
-        /// D10 follow-up), precomputed here so `class_body_other_stmt`
-        /// reads a flag instead of re-matching `raw`'s shape at
-        /// registration time to decide whether to swallow a failure so the
-        /// class still registers.
-        is_swallowable: bool,
+        /// D10 follow-up): it can change the class itself (`EVAL q[has
+        /// $.x]`), so a re-entered declaration takes the full path.
+        may_change_class: bool,
         /// Whether `raw` is a `BEGIN`/`CHECK` phaser (ADR-0019 D10
         /// follow-up), precomputed here so `class_body_other_stmt` reads a
         /// flag instead of re-matching `raw`'s shape to decide whether a
@@ -7152,7 +7146,6 @@ fn classify_class_body_stmt(stmt: &Stmt, decl_line: Option<i64>) -> ClassBodyOp 
             chunk: None,
             hoist_chunk: None,
             raw: stmt.clone(),
-            is_swallowable: is_swallowable_class_body_stmt(stmt),
             is_compile_time_phaser: is_compile_time_phaser_stmt(stmt),
         },
         Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. } => ClassBodyOp::TokenRule {
@@ -7164,15 +7157,15 @@ fn classify_class_body_stmt(stmt: &Stmt, decl_line: Option<i64>) -> ClassBodyOp 
         _ => ClassBodyOp::Other {
             chunk: None,
             raw: stmt.clone(),
-            is_swallowable: is_swallowable_class_body_stmt(stmt),
+            may_change_class: is_begin_or_eval_stmt(stmt),
             is_compile_time_phaser: is_compile_time_phaser_stmt(stmt),
         },
     }
 }
 
 /// Whether a class-body statement is a `BEGIN` phaser or an `EVAL` call
-/// (ADR-0019 D10 follow-up) — see [`ClassBodyOp::Other::is_swallowable`].
-pub fn is_swallowable_class_body_stmt(stmt: &Stmt) -> bool {
+/// (ADR-0019 D10 follow-up) — see [`ClassBodyOp::Other::may_change_class`].
+fn is_begin_or_eval_stmt(stmt: &Stmt) -> bool {
     matches!(
         stmt,
         Stmt::Phaser {
