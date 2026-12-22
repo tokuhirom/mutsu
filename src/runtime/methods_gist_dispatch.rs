@@ -127,6 +127,7 @@ impl Interpreter {
                 interp: &mut Interpreter,
                 items: impl Iterator<Item = &'a Value>,
                 sep: &str,
+                died: &mut Option<RuntimeError>,
             ) -> String {
                 let mut out = String::new();
                 for (i, item) in items.enumerate() {
@@ -137,14 +138,23 @@ impl Interpreter {
                         out.push_str("...");
                         break;
                     }
-                    out.push_str(&gist_item(interp, item));
+                    if died.is_some() {
+                        break;
+                    }
+                    out.push_str(&gist_item(interp, item, died));
                 }
                 out
             }
-            fn gist_item(interp: &mut Interpreter, value: &Value) -> String {
+            /// `died` takes the exception an element's own `gist` threw; the
+            /// text is then worthless, and no later element is rendered.
+            fn gist_item(
+                interp: &mut Interpreter,
+                value: &Value,
+                died: &mut Option<RuntimeError>,
+            ) -> String {
                 use crate::value::ArrayKind;
                 if let Some(rendered) =
-                    crate::value::render_guard::render_on_fresh_segment(|| gist_item(interp, value))
+                    crate::value::render_guard::render_on_fresh_segment(|| gist_item(interp, value, died))
                 {
                     return rendered;
                 }
@@ -159,14 +169,14 @@ impl Interpreter {
                     // element (`$(...)`, and every element `my @h = $x`
                     // produces) gists like its inner value -- the same rule the
                     // pure renderer's `gist_item` twin carries.
-                    ValueView::Scalar(inner) => gist_item(interp, inner),
+                    ValueView::Scalar(inner) => gist_item(interp, inner, died),
                     // Clone the contents out and drop the guard before
                     // recursing: a cycle can close through a cell
                     // (`my @e; @e.push(@e)`), and holding the lock across the
                     // recursion deadlocks instead of recursing.
                     ValueView::ContainerRef(cell) => {
                         let inner = cell.load();
-                        gist_item(interp, &inner)
+                        gist_item(interp, &inner, died)
                     }
                     ValueView::Array(items, kind) => {
                         // Shaped arrays join their rows with a newline, like
@@ -183,7 +193,7 @@ impl Interpreter {
                         // not the `Package("Any")` marker the slot holds -- the
                         // marker is also what routed this array here in the
                         // first place (`collection_contains_instance`).
-                        let inner = gist_capped(interp, items.items_with_default(kind).iter(), sep);
+                        let inner = gist_capped(interp, items.items_with_default(kind).iter(), sep, died);
                         match kind {
                             ArrayKind::List | ArrayKind::ItemList => format!("({inner})"),
                             _ => format!("[{inner}]"),
@@ -191,7 +201,7 @@ impl Interpreter {
                     }
                     _ if value.as_list_items().is_some() => {
                         // Seq / Slip / HyperSeq / RaceSeq render parenthesized.
-                        let inner = gist_capped(interp, value.as_list_items().unwrap().iter(), " ");
+                        let inner = gist_capped(interp, value.as_list_items().unwrap().iter(), " ", died);
                         format!("({inner})")
                     }
                     ValueView::Hash(map) => {
@@ -211,8 +221,8 @@ impl Interpreter {
                                 // while `%h{True} = 1` gisted correctly.
                                 format!(
                                     "{} => {}",
-                                    gist_item(interp, &map.typed_key(k)),
-                                    gist_item(interp, &map[*k])
+                                    gist_item(interp, &map.typed_key(k), died),
+                                    gist_item(interp, &map[*k], died)
                                 )
                             })
                             .collect();
@@ -224,13 +234,18 @@ impl Interpreter {
                             format!("{{{}}}", parts.join(", "))
                         }
                     }
-                    ValueView::Pair(k, v) => format!("{} => {}", k, gist_item(interp, v)),
+                    ValueView::Pair(k, v) => format!("{} => {}", k, gist_item(interp, v, died)),
                     ValueView::ValuePair(k, v) => {
-                        format!("{} => {}", gist_item(interp, k), gist_item(interp, v))
+                        format!("{} => {}", gist_item(interp, k, died), gist_item(interp, v, died))
                     }
                     _ => match interp.render_gist_value(value) {
                         Ok(v) => v,
-                        Err(_) => crate::runtime::gist_value(value),
+                        // Only a value with no `gist` falls back in there: this
+                        // is its `gist` dying, or an unhandled Failure.
+                        Err(err) => {
+                            died.get_or_insert(err);
+                            String::new()
+                        }
                     },
                 }
             }
@@ -256,7 +271,9 @@ impl Interpreter {
                 if crate::runtime::utils::contains_cycle(target) {
                     return Some(Ok(Value::str(crate::runtime::gist_value(target))));
                 }
-                return Some(Ok(Value::str(gist_item(self, target))));
+                let mut died = None;
+                let text = gist_item(self, target, &mut died);
+                return Some(died.map_or(Ok(Value::str(text)), Err));
             }
         None
     }

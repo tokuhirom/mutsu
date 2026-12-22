@@ -1300,6 +1300,12 @@ impl Interpreter {
                 return Ok(());
             }
         }
+        // A key subscript of a value with no keys fails, whatever the key
+        // (`vm_keyless_subscript`): it never addresses an element.
+        if !is_positional && let Some(answer) = self.keyless_key_read(&target, &index) {
+            self.stack.push(answer);
+            return Ok(());
+        }
         // Past any user `postcircumfix:<[ ]>` (which sees the raw index), a
         // single non-integer real subscript addresses the element its `Int`
         // names, whatever the target (`$range[6.0]`; Rakudo's CORE

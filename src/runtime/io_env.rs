@@ -724,7 +724,11 @@ impl Interpreter {
         }
         match self.call_method_with_values(value.clone(), "Str", vec![]) {
             Ok(result) => crate::runtime::unbox_str_answer(&result),
-            Err(_) => Ok(value.to_string_value()),
+            Err(e) if e.is_method_not_found() || e.is_multi_no_match() => {
+                Ok(value.to_string_value())
+            }
+            // The value's `Str` died, or it holds an unhandled Failure.
+            Err(e) => Err(e),
         }
     }
 
