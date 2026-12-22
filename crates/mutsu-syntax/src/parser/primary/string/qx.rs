@@ -20,12 +20,49 @@ pub fn qx_string(input: &str) -> PResult<'_, Expr> {
     } else {
         return Err(PError::expected("qx string"));
     };
+    // Quote adverbs (`qx:s/…/`, `qqx:!c/…/`, #22962): `:!c` turns closures
+    // off; any interpolating adverb on `qx` interpolates.
+    // TODO: interpolate only the forms the adverbs name, not all of them.
+    let mut after_qx = after_qx;
+    let mut is_qq = is_qq;
+    let mut closures_off = false;
+    while let Some(adverb) = after_qx.strip_prefix(':') {
+        let (negated, adverb) = match adverb.strip_prefix('!') {
+            Some(rest) => (true, rest),
+            None => (false, adverb),
+        };
+        let len = adverb
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(adverb.len());
+        if len == 0 {
+            return Err(PError::expected("qx adverb"));
+        }
+        let name = &adverb[..len];
+        match (name, negated) {
+            ("c" | "closure", true) => closures_off = true,
+            (
+                "s" | "scalar" | "a" | "array" | "h" | "hash" | "f" | "function" | "c" | "closure"
+                | "b" | "backslash" | "qq",
+                false,
+            ) => is_qq = true,
+            ("q" | "single", false) => is_qq = false,
+            _ => {}
+        }
+        after_qx = &adverb[len..];
+    }
     let delim = after_qx
         .chars()
         .next()
         .ok_or_else(|| PError::expected("qx string delimiter"))?;
+    // `qx-l` / `qx'y` is an identifier: a `-` or `'` followed by a letter
+    // joins it (`qx-l: for 1 { next qx-l }`, #22962).
+    let joins_identifier = matches!(delim, '-' | '\'')
+        && after_qx[1..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_');
     // `(` directly after `qx`/`qqx` is call syntax, never a delimiter.
-    if delim.is_alphanumeric() || delim.is_whitespace() || delim == '(' {
+    if delim.is_alphanumeric() || delim.is_whitespace() || delim == '(' || joins_identifier {
         return Err(PError::expected("qx string delimiter"));
     }
 
@@ -43,7 +80,7 @@ pub fn qx_string(input: &str) -> PResult<'_, Expr> {
         // qqx does full qq interpolation, including `{ EXPR }` closure blocks.
         // Closures are disabled only when the quote delimiter is itself a brace
         // (`qqx{ ... }`), where `{`/`}` are the delimiters, not interpolation.
-        let closures = unicode_bracket_close(delim) != Some('}');
+        let closures = !closures_off && unicode_bracket_close(delim) != Some('}');
         interpolate_string_content_with_modes(content, true, closures)?
     } else {
         // qx uses q-style backslash (only \\ → \)

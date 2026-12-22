@@ -321,6 +321,20 @@ pub(super) fn my_decl_assign_or_default(input: &str, s: MyDeclState) -> PResult<
                         )
                         .map_err(PError::from_runtime)?
                     }
+                    // `my $v but True` is `(my $v) but True`: one expression
+                    // whose left operand is the declaration (#22962).
+                    (stmt @ Stmt::VarDecl { .. }, Some(None)) if op == "but" => {
+                        let seed = crate::parser::stmt::word_logical_split::seed_read_expr(&s.name);
+                        crate::parser::stmt::word_logical_split::tail_stmt(
+                            stmt,
+                            Expr::Binary {
+                                left: Box::new(seed),
+                                op: crate::token_kind::TokenKind::Ident("but".to_string()),
+                                right: Box::new(role_operand),
+                                form: Default::default(),
+                            },
+                        )
+                    }
                     (stmt, _) => {
                         crate::ast::var_does::expand(&s.name, stmt, op, role_operand, init_stmt)
                     }

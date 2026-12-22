@@ -27,8 +27,8 @@ pub fn hyper_prefix_expr(symbol: impl ToString, operand: Expr) -> Expr {
     })))
 }
 
-/// The call the runtime executes for a hyper prefix, or `None` when `symbol` is
-/// not a prefix the parser itself hypers.
+/// The call the runtime executes for a hyper prefix. `None` is kept for a
+/// symbol with no runtime form; every prefix symbol has one today.
 // Cost: O(1).
 pub fn lower_hyper_prefix(symbol: &str, operand: Expr) -> Option<Expr> {
     // The hyper slip `|<<` slips its operand, as the plain `|` does.
@@ -39,7 +39,8 @@ pub fn lower_hyper_prefix(symbol: &str, operand: Expr) -> Option<Expr> {
             word: false,
         });
     }
-    crate::op_names::prefix_op_name_to_token_kind(symbol)?;
+    // A user-declared prefix (`√« @a`, #22962) is resolved by its routine
+    // name `prefix:<SYMBOL>` at run time, as a built-in one is.
     Some(Expr::Call {
         name: Symbol::intern(HYPER_PREFIX),
         args: vec![
@@ -134,7 +135,6 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
             ItemView::Str(s) if op.class == RakuAstClass::Prefix => s.to_string(),
             _ => return Err(super::lower::unsupported(prefix)),
         };
-        // Only the prefixes the parser itself hypers have a runtime form.
         lower_hyper_prefix(&symbol, lower_expr(names, named_child(node, "operand")?)?)
             .ok_or_else(|| super::lower::unsupported(prefix))
     })())

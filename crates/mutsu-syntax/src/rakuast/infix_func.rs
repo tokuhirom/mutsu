@@ -79,12 +79,13 @@ pub fn add_colonpair(node: &mut RakuAstNode, pair: Item) -> Result<(), ParseFail
     Ok(())
 }
 
-/// Whether `name` is a real infix: the parser also uses `InfixFunc` as a
-/// vehicle for the class-trait `is`. A `__` prefix is a legal
-/// user operator name (`infix:<__>`), not a parser helper.
+/// Whether `name` over `left` is a real infix: the parser also uses
+/// `InfixFunc` as a vehicle for the class trait `also is X`, whose left is the
+/// bare word `also`; a user `infix:<is>` (`1 is 2`, #22962) is a real one. A
+/// `__` prefix is a legal user operator name (`infix:<__>`), not a parser helper.
 // Cost: O(1).
-fn is_operator_name(name: &str) -> bool {
-    !name.is_empty() && name != "is"
+fn is_operator_name(name: &str, left: &Expr) -> bool {
+    !name.is_empty() && !(name == "is" && matches!(left, Expr::BareWord(w) if w == "also"))
 }
 
 /// Whether `name` is one of the flip-flop operators, which rakudo gives a
@@ -118,7 +119,7 @@ pub(super) fn view_node(
     modifier: &Option<String>,
     whole: &Expr,
 ) -> Result<RakuAstNode, ParseFailure> {
-    if modifier.is_some() || !is_operator_name(name) || right.is_empty() {
+    if modifier.is_some() || !is_operator_name(name, left) || right.is_empty() {
         return Err(unsupported_expr(&format!("{whole:?}")));
     }
     // `1 foo 3 :round`: the trailing adverbs `attach_trailing_adverbs`

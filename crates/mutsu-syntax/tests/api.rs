@@ -466,3 +466,45 @@ fn rakudo_parse_parity_22962_part6() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// More rows of #22962 that rakudo 2026.11 parses (part 7): symbol prefixes
+/// and terms, declarations as values, hyper `.=`, feeds after `say`, literal
+/// parameters, and regex assertions.
+#[test]
+fn rakudo_parse_parity_22962_part7() {
+    const ROWS: &[&str] = &[
+        "say 1 ==> say()",
+        "my @a; say @a».=abs",
+        "my (Int $?) = 1",
+        "sub term:<♥> { 1 }; say -♥",
+        "my $r = my token a { a }",
+        "my token enum { a }",
+        "say \"ab\" ~~ / <?~~> /",
+        "say \"ab\" ~~ /:i(True) a/",
+        "say \"ab\" ~~ / <::alpha> /",
+        "sub f(--> “a”) { }",
+        "sub f(q{a}) { }",
+        "sub infix:<is>($a, $b) { }; say 1 is 2",
+        "sub prefix:<√>($a) is looser(&infix:<+>) { }; say √4",
+        "sub prefix:<√>($a) { }; my @a; say √«@a",
+        "my $v but True",
+        "my $x; $x .= Int::abs",
+        "say \"{ ‘a}’ }\"",
+        "sub postcircumfix:<⟦ ⟧>($a, $b) { }; my $x; say $x.⟦ 1 ⟧",
+        "qx-l: for 1 { next qx-l }",
+        "say «a „b c“»",
+        "say qqx:!c/echo/",
+        "say qx:s/echo/",
+        "my $a; say \"$::('a')\"",
+        "unit sub MAIN() is export;",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}

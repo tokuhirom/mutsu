@@ -2982,25 +2982,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
         Expr::DoStmt(stmt) if matches!(stmt.as_ref(), Stmt::Expr(_) | Stmt::Label { .. }) => {
             super::term_statement::view(names, stmt)
         }
-        Expr::DoStmt(stmt)
-            if matches!(
-                stmt.as_ref(),
-                Stmt::ClassDecl { .. }
-                    | Stmt::Package { .. }
-                    | Stmt::RoleDecl { .. }
-                    | Stmt::VarDecl { .. }
-                    | Stmt::SubDecl { .. }
-                    | Stmt::ProtoDecl { .. }
-                    | Stmt::MethodDecl { .. }
-                    | Stmt::EnumDecl { .. }
-            ) || matches!(
-                stmt.as_ref(),
-                Stmt::Ast(node)
-                    if matches!(node.as_ref(), crate::ast::parsed::ParsedStmt::BindDecl(_) | crate::ast::parsed::ParsedStmt::SigillessDecl(_)
-                        | crate::ast::parsed::ParsedStmt::AttributeGroup(_) | crate::ast::parsed::ParsedStmt::AttributeColonArglist(_)
-                        | crate::ast::parsed::ParsedStmt::MethodAssignDecl(_) | crate::ast::parsed::ParsedStmt::SignatureBind { .. } | crate::ast::parsed::ParsedStmt::SignatureDecl(_) | crate::ast::parsed::ParsedStmt::Temporize(_))
-            ) =>
-        {
+        Expr::DoStmt(stmt) if super::declaration_term::is_declaration_term(stmt) => {
             let mut statement =
                 view_stmt(names, stmt)?.ok_or_else(|| unsupported("declaration term"))?;
             super::routine_origins::package_origins(names, &mut statement, stmt);

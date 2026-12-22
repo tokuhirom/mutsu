@@ -120,6 +120,16 @@ impl Parser {
             });
         }
 
+        // `<?~~>` / `<!~~>`: a lookahead over the recursion into the whole
+        // regex (#22962).
+        if explicit && self.chars[self.pos..].starts_with(&['~', '~', '>']) {
+            self.pos += 3;
+            return Some(RegexNode::Extension(RegexExtension::Lookahead {
+                negated,
+                assertion: Box::new(RegexNode::Extension(RegexExtension::Recurse)),
+            }));
+        }
+
         // `<?>` / `<!>`: the bare assertions that always pass / fail.
         if explicit && self.chars.get(self.pos) == Some(&'>') {
             self.pos += 1;

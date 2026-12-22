@@ -554,6 +554,9 @@ pub(super) fn parse_prefix_unary_op(input: &str) -> Option<(PrefixUnaryOp, usize
     let starts_hyper_prefix_marker = |s: &str| s.starts_with('\u{00AB}') || s.starts_with("<<");
     let starts_user_prefix_op = |s: &str| {
         crate::parser::stmt::simple::match_user_declared_prefix_op(s.trim_start()).is_some()
+            // A declared symbol term: `-♥` (#22962).
+            || crate::parser::stmt::simple::match_user_declared_term_symbol(s.trim_start())
+                .is_some()
     };
     let unary_term_start = |c: char| {
         c == '$'
@@ -667,6 +670,7 @@ pub(super) fn parse_prefix_unary_op(input: &str) -> Option<(PrefixUnaryOp, usize
     } else if input.starts_with('~')
         && !input.starts_with("~~")
         && (starts_hyper_prefix_marker(&input[1..])
+            || starts_user_prefix_op(&input[1..])
             || starts_another_prefix(&input[1..])
             || glued_slip(&input[1..])
             || matches!(next_non_ws(&input[1..]), Some(c) if unary_term_start(c) || c == '.'))

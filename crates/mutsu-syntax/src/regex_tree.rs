@@ -1317,7 +1317,7 @@ impl Parser {
         };
         // `:i(0)` / `:0i`: an integer argument switches the mode off when it
         // is zero (rakudo's tree shows it as `negated`). An argument that is
-        // not an integer literal (`:i($x)`) is not modelled. A negated adverb
+        // not an integer literal (`:i($x)`) is the next atom. A negated adverb
         // takes no argument: in `:!i(1)` the `(1)` is the next atom. A `<` or
         // `[` right after the adverb starts the next atom, as in rakudo
         // (`:i<[ab]>`).
@@ -1330,12 +1330,12 @@ impl Parser {
             while self.chars.get(arg_end).is_some_and(char::is_ascii_digit) {
                 arg_end += 1;
             }
-            if arg_end == arg_start || self.chars.get(arg_end) != Some(&')') {
-                self.pos = start;
-                return None;
+            // Any other argument (`:i(True)`) is, in rakudo's tree, the next
+            // atom: a capturing group after the bare modifier (#22962).
+            if arg_end > arg_start && self.chars.get(arg_end) == Some(&')') {
+                negated = self.chars[arg_start..arg_end].iter().all(|c| *c == '0');
+                self.pos = arg_end + 1;
             }
-            negated = self.chars[arg_start..arg_end].iter().all(|c| *c == '0');
-            self.pos = arg_end + 1;
         }
         Some(RegexNode::InternalModifier {
             kind,
@@ -2311,6 +2311,8 @@ fn is_subrule_name(name: &str) -> bool {
     if crate::regex_named_lookup::name_colonpair_start(name).is_some() {
         return true;
     }
+    // `<::alpha>`: a name with an empty leading part (#22962).
+    let name = name.strip_prefix("::").unwrap_or(name);
     !name.is_empty()
         && crate::qualified::segments(crate::symbol::Symbol::intern(name))
             .iter()

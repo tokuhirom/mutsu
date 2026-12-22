@@ -483,6 +483,10 @@ fn sub_decl_body_parsed(
     if let Some(rest) = rest.strip_prefix(';') {
         // Merge return type for forward declarations too
         let fwd_return_type = return_type.or(traits.return_type.clone());
+        // The written traits, as a block-form sub keeps them on its body
+        // (`unit sub MAIN() is export;`, #22962).
+        let mut written_body = Vec::new();
+        crate::ast::routine_trait::attach(&mut written_body, traits.source_traits.clone());
         if allow_main_semicolon_decl && name == "MAIN" && !multi {
             return Ok((
                 rest,
@@ -497,7 +501,7 @@ fn sub_decl_body_parsed(
                     associativity: traits.associativity.clone(),
                     precedence_trait: traits.precedence_trait.clone(),
                     signature_alternates,
-                    body: Vec::new(),
+                    body: written_body.clone(),
                     multi,
                     is_rw: traits.is_rw,
                     is_raw: traits.is_raw,
@@ -549,7 +553,7 @@ fn sub_decl_body_parsed(
                 associativity: traits.associativity.clone(),
                 precedence_trait: traits.precedence_trait.clone(),
                 signature_alternates,
-                body: Vec::new(),
+                body: written_body,
                 multi,
                 is_rw: traits.is_rw,
                 is_raw: traits.is_raw,

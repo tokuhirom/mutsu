@@ -3412,6 +3412,14 @@ impl RegexParser<'_> {
                                     chars.next();
                                 }
                                 let mut name = scanned.name;
+                                // `<::alpha>`: a name with an empty leading part
+                                // calls `alpha` (#22962).
+                                if let Some(rest) = name.strip_prefix("::")
+                                    && rest.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                                    && !rest.contains('=')
+                                {
+                                    name = rest.to_string();
+                                }
                                 // Check for word alternation: < word1 word2 ... >
                                 // In Raku, when the first character after `<` is
                                 // whitespace (space or tab), the contents are treated
@@ -3550,6 +3558,7 @@ impl RegexParser<'_> {
                                     } else {
                                         trimmed
                                     };
+
                                     // Validate mode: reject a compound character class
                                     // assertion that is missing a `+`/`-` operator
                                     // between its parts (e.g. `<[abc] [def]>`,

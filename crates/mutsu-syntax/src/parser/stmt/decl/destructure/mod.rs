@@ -446,6 +446,35 @@ fn written_group<'a>(
             }
         }
 
+        // `$?`: an anonymous optional scalar (`my (Int $?) = 1`, #22962), not
+        // the Perl 5 `$?` variable.
+        if let Some(after) = r.strip_prefix("$?")
+            && !is_slurpy
+            && !is_named
+            && after.trim_start().starts_with([',', ';', ')'])
+        {
+            vars.push(DestructureVar {
+                name: "__ANON_STATE#".to_string(),
+                is_slurpy: false,
+                is_optional: true,
+                is_named: false,
+                default: None,
+                per_var_type_constraint: per_var_type_constraint.take(),
+                where_constraint: None,
+                sigilless: false,
+                literal_value: None,
+                param_trait: None,
+            });
+            group_shape.push(SignatureGroup::Var(vars.len() - 1));
+            let (after, _) = ws(after)?;
+            r = after;
+            if let Some(after_comma) = r.strip_prefix([',', ';']) {
+                let (r2, _) = ws(after_comma)?;
+                r = r2;
+            }
+            continue;
+        }
+
         // Sigilless variable: \c or \name
         if let Some(after_backslash) = elements::sigilless_or_type_capture(r) {
             let (r2, name) = ident(after_backslash)?;

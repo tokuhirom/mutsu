@@ -307,7 +307,16 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         // fall through to the hyper prefix handler instead of treating as a regular call.
         let is_hyper = after_op.starts_with("<<") || after_op.starts_with('\u{00AB}');
         if is_hyper {
-            // Fall through to hyper prefix metaop handling below
+            // `√« @a`: the declared prefix applied to each element.
+            let marker_len = if after_op.starts_with('\u{00AB}') {
+                '\u{00AB}'.len_utf8()
+            } else {
+                2
+            };
+            let (rest, _) = ws(&after_op[marker_len..])?;
+            let (rest, arg) = prefix_expr(rest)?;
+            let symbol = &input[..len];
+            return Ok((rest, crate::rakuast::hyper_prefix_expr(symbol, arg)));
         } else {
             let rest = after_op;
             let (rest, _) = ws(rest)?;
@@ -1332,7 +1341,11 @@ fn postfix_expr_loop_from<'a>(
             // consumed is part of the span the loop measures, so the term no
             // longer "ends with whitespace" and `.{...}` still reads as a
             // subscript rather than a block.
-            if r.starts_with(['[', '{', '<', '\u{00AB}']) {
+            // A declared postcircumfix after the dot, likewise (`$x.⟦ 1 ⟧`,
+            // #22962).
+            if r.starts_with(['[', '{', '<', '\u{00AB}'])
+                || crate::parser::stmt::simple::match_user_declared_postcircumfix_op(r).is_some()
+            {
                 dotted_subscript = true;
                 rest = r;
                 continue;
@@ -2593,9 +2606,37 @@ fn postfix_expr_loop_from<'a>(
                 &rest[2..]
             };
             let after_hyper = consume_unspace(after_hyper);
-            // Hyper `.=` assignment is handled by statement-level assignment parsing.
-            if after_hyper.starts_with(".=") {
-                break;
+            // Hyper `.=` assignment: `@a».=abs`, also as an argument
+            // (`say @a».=abs`, #22962).
+            if let Some(after_eq) = after_hyper.strip_prefix(".=") {
+                if !matches!(
+                    expr,
+                    Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Index { .. }
+                ) {
+                    break;
+                }
+                let (r, _) = ws(after_eq)?;
+                let (r, method_name) = crate::parser::primary::var::parse_ident_with_hyphens(r)?;
+                let (r, args) = if r.starts_with('(') {
+                    let (r, _) = parse_char(r, '(')?;
+                    let (r, _) = ws(r)?;
+                    let (r, args) = parse_call_arg_list(r)?;
+                    let (r, _) = ws(r)?;
+                    let (r, _) = parse_char(r, ')')?;
+                    (r, args)
+                } else {
+                    (r, Vec::new())
+                };
+                let call = Expr::HyperMethodCall {
+                    target: Box::new(expr.clone()),
+                    name: Symbol::intern(method_name),
+                    args,
+                    modifier: None,
+                    quoted: false,
+                };
+                expr = crate::parser::stmt::assign::written_dotty_assignment(expr, call);
+                rest = r;
+                continue;
             }
             // Hyper postfix update: expr>>++ / expr>>-- / expr>>.++ / expr>>.--
             {
