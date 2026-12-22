@@ -711,6 +711,14 @@ fn type_object_refusal(
     let crate::value::ValueView::Package(name) = target.view() else {
         return None;
     };
+    // Rakudo refuses an undefined number in the name of the role or the inner
+    // method that finds it undefined (`Rat.floor` is `Rational`'s).
+    if let Some(err) = crate::runtime::undefined_numeric::builtin_type_object_refusal(
+        name.as_str(),
+        method.as_str(),
+    ) {
+        return Some(err);
+    }
     // The invocant binds before the arguments do, so a row of any arity
     // refuses the type object (`IO::Path.split` with no argument).
     let instance = Receiver::instance(receiver.shape);

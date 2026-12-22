@@ -319,7 +319,15 @@ impl Interpreter {
         right: Value,
     ) -> Result<Value, RuntimeError> {
         if !crate::runtime::types::value_is_defined(&left) {
-            return Ok(right);
+            if crate::runtime::types::value_is_defined(&right) {
+                return Ok(right);
+            }
+            // Two undefined operands: the operator's own identity.
+            return Ok(Value::num(if is_min {
+                f64::INFINITY
+            } else {
+                f64::NEG_INFINITY
+            }));
         }
         if !crate::runtime::types::value_is_defined(&right) {
             return Ok(left);

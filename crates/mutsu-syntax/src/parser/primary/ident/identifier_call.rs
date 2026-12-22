@@ -2788,6 +2788,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && r[next.len_utf8()..].chars().next().is_none_or(|c| {
                 c.is_whitespace() || matches!(c, ']' | ')' | '}' | '>' | ',' | ';')
             });
+        // `Int max 1`: a type name is a complete term, so the word after it is
+        // the infix, never the routine `max`; nor is `%%` in `Int %% 2` a hash.
+        let type_before_infix_word = is_type_like_name
+            && (r.starts_with("%%")
+                || crate::parser::primary::ident::predicates::starts_with_extrema_infix(r));
         // A package-qualified name that is no declared type
         // (`SDL::GetTextureBlendMode ($!texture, $mode)`, a routine of a
         // package that may not be loaded here) followed by a spaced
@@ -2821,6 +2826,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             });
         // Only trigger if next token starts a term (not an operator)
         if !type_before_bare_sigil
+            && !type_before_infix_word
             && (next == '$'
             || next == '@'
             || next == '%'

@@ -216,7 +216,15 @@ impl CompoundAssignOp {
 /// plus a branch, and so the LHS expression is evaluated exactly once.
 fn autoviv_compound_lhs(lhs: Expr, op: CompoundAssignOp) -> Expr {
     let identity = match op {
-        CompoundAssignOp::Add | CompoundAssignOp::Sub => MetaAssignIdentity::Zero,
+        CompoundAssignOp::Add
+        | CompoundAssignOp::Sub
+        | CompoundAssignOp::BitOr
+        | CompoundAssignOp::BitXor => MetaAssignIdentity::Zero,
+        CompoundAssignOp::BitAnd => MetaAssignIdentity::AllBits,
+        CompoundAssignOp::BitShiftLeft => MetaAssignIdentity::NoZeroArgShiftLeft,
+        CompoundAssignOp::BitShiftRight => MetaAssignIdentity::NoZeroArgShiftRight,
+        CompoundAssignOp::Lcm => MetaAssignIdentity::NoZeroArgLcm,
+        CompoundAssignOp::Repeat => MetaAssignIdentity::NoZeroArgRepeat,
         CompoundAssignOp::Mul | CompoundAssignOp::Power => MetaAssignIdentity::One,
         CompoundAssignOp::Concat => MetaAssignIdentity::EmptyStr,
         CompoundAssignOp::Div => MetaAssignIdentity::NoZeroArgDiv,
@@ -232,15 +240,20 @@ fn autoviv_compound_lhs(lhs: Expr, op: CompoundAssignOp) -> Expr {
     }
 }
 
-/// [`autoviv_compound_lhs`] for a word infix called by name (`mod=`): `mod`
-/// has no zero-argument candidate either.
+/// [`autoviv_compound_lhs`] for an infix called by name (`mod=`, `%%=`):
+/// neither has a zero-argument candidate.
 // Cost: O(1).
 pub fn autoviv_routine_compound_lhs(lhs: Expr, op: &str) -> Expr {
-    if op != "mod" || !matches!(lhs, Expr::Var(_)) {
+    let identity = match op {
+        "mod" => MetaAssignIdentity::TooFewPositionals,
+        "%%" => MetaAssignIdentity::NoZeroArgDivisible,
+        _ => return lhs,
+    };
+    if matches!(lhs, Expr::ArrayVar(_) | Expr::HashVar(_)) {
         return lhs;
     }
     Expr::Unary {
-        op: TokenKind::MetaAssignIdentity(MetaAssignIdentity::TooFewPositionals),
+        op: TokenKind::MetaAssignIdentity(identity),
         expr: Box::new(lhs),
         word: false,
     }

@@ -35,7 +35,7 @@ impl Interpreter {
         let saved_topic_local = self.save_loop_topic_local(spec);
         let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
         let chunk_mode = LoopItemSink::of(spec);
-        let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_source = self.topic_state.take_topic_source();
         let was_topic_readonly = self.lexicals.is_readonly("_");
         // ADR-0052 Slice 1: this fast path only ever runs in sink position
         // (`!spec.collect`, see `vm_for_loop_dispatch.rs`), so it used to
@@ -459,7 +459,7 @@ impl Interpreter {
                             if !was_topic_readonly {
                                 self.lexicals.unmark_readonly("_");
                             }
-                            self.topic_state.topic_source_var = saved_topic_source;
+                            self.topic_state.restore_topic_source(saved_topic_source);
                             self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                             // Gather suspend: pop (body resumes and re-pushes).
                             self.suspend_loop_local_scope(code);
@@ -500,7 +500,7 @@ impl Interpreter {
         if !was_topic_readonly {
             self.lexicals.unmark_readonly("_");
         }
-        self.topic_state.topic_source_var = saved_topic_source;
+        self.topic_state.restore_topic_source(saved_topic_source);
         self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
         // Defer restoring the named loop param's prior binding to the paired
         // `RestoreForParam` opcode (after the post/LAST phasers), matching

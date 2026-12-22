@@ -74,6 +74,7 @@ mod control_inline;
 mod handler_frame;
 mod cool_routine_forward;
 mod cool_type_object_gate;
+pub(crate) mod undefined_numeric;
 pub(crate) mod json;
 pub(crate) mod begin_replay;
 mod module_bytecode;

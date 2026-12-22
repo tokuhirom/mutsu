@@ -975,8 +975,8 @@ pub fn build_custom_compound_assign_expr(
                 *index,
                 is_positional,
                 |lhs_expr| Expr::InfixFunc {
+                    left: Box::new(super::op::autoviv_routine_compound_lhs(lhs_expr, &op_name)),
                     name: op_name,
-                    left: Box::new(lhs_expr),
                     right: vec![rhs],
                     modifier: None,
                 },
@@ -1002,8 +1002,11 @@ pub fn build_custom_compound_assign_expr(
                 sugar: false,
             };
             let assigned_value = Expr::InfixFunc {
+                left: Box::new(super::op::autoviv_routine_compound_lhs(
+                    current_value,
+                    &op_name,
+                )),
                 name: op_name,
-                left: Box::new(current_value),
                 right: vec![rhs],
                 modifier: None,
             };

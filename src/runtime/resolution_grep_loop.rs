@@ -411,6 +411,7 @@ impl Interpreter {
                     || feed.as_ref().is_some_and(|feed| feed.fetch(0).is_some());
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
+                vm.topic_state.topic_owner = slot.topic_owner.clone();
                 slot.take_first_phaser(has_first);
                 // A closed integer predicate runs natively for a plain `Int`
                 // element (`vm_map_kernel`); anything else runs the body.

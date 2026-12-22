@@ -18,6 +18,10 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(None);
         }
+        let op = name
+            .strip_prefix("infix:<")
+            .and_then(|n| n.strip_suffix('>'));
+        let (left, right) = self.defined_integer_operands(op.unwrap_or(name), left, right)?;
         crate::vm::vm_var_ops::throw_if_failure(&left)?;
         crate::vm::vm_var_ops::throw_if_failure(&right)?;
         let left = if crate::vm::vm_dispatch_helpers::value_needs_numeric_bridge(&left) {

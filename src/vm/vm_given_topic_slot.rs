@@ -98,7 +98,7 @@ impl Interpreter {
         self.locals[slot] = topic;
         // An enclosing topicalizer's source must not be the target of a
         // `$_` argument capture in this body: its `$_` is this slot.
-        let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_source = self.topic_state.take_topic_source();
         let saved_container_source = self.topic_state.topic_container_source.take();
         let saved_when = self.topic_state.when_matched();
         if saved_when {
@@ -147,7 +147,8 @@ impl Interpreter {
                 }
             }
         }
-        self.topic_state.topic_source_var = scope.saved_topic_source;
+        self.topic_state
+            .restore_topic_source(scope.saved_topic_source);
         self.topic_state.topic_container_source = scope.saved_container_source;
         if self.topic_state.when_matched() != scope.saved_when {
             loan_env!(self, topic_state.set_when_matched(scope.saved_when));

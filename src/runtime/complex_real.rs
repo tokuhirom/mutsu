@@ -13,6 +13,12 @@ use crate::builtins::methods_0arg::{complex_not_real_error, complex_not_real_exc
 use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value};
 
+/// The lazy `Failure` of `source.Real` for a `Complex` that is not a `Real`.
+// Cost: O(1).
+pub(crate) fn not_real_failure(re: f64, im: f64, source: &Value) -> Value {
+    failure_of(complex_not_real_exception(re, im, "Real", source))
+}
+
 impl Interpreter {
     /// `(re + im·i).METHOD(args)` for a `Complex` receiver `target`, `METHOD`
     /// one of `Int`/`UInt`/`Num`/`Rat`/`FatRat`/`Real`; `args` is empty, or the
@@ -60,9 +66,7 @@ impl Interpreter {
             });
         }
         if method == "Real" {
-            return Ok(failure_of(complex_not_real_exception(
-                re, im, "Real", target,
-            )));
+            return Ok(not_real_failure(re, im, target));
         }
         // `.UInt` is `.Int` plus a range check, and Rakudo names `Int` as the
         // type the coercion attempted.

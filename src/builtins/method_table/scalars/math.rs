@@ -363,10 +363,7 @@ fn log_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> 
         (Err(failure), _) | (_, Err(failure)) => return Some(Ok(failure)),
     };
     if bi == 0.0 && xi == 0.0 {
-        if br.is_finite() && br > 0.0 && br != 1.0 && xr > 0.0 {
-            return Some(Ok(Value::num(xr.ln() / br.ln())));
-        }
-        return Some(Ok(Value::num(f64::NAN)));
+        return Some(Ok(crate::builtins::math_prim::log_base(xr, br)));
     }
     let (ln_x_mag, ln_x_arg) = complex_ln(xr, xi);
     let (ln_b_mag, ln_b_arg) = complex_ln(br, bi);

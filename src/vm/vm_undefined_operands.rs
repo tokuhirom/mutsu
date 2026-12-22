@@ -1,0 +1,305 @@
+//! Undefined operands of the numeric infixes: the integer ones (`Any gcd 2`),
+//! and the arithmetic ones where no opcode sees them, the
+//! metaoperators (`[+] Int, 1`, `Any,2 Z+ 1,1`), the routine forms and `.sum`.
+//!
+//! The rules are those of `$a + $b` (`coerce_numeric_bridge_pair_strict`):
+//! `Mu` has no candidate, a numeric type object throws
+//! `X::Numeric::Uninitialized`, `Nil` and every other type object warn and
+//! count as their zero (#23106).
+
+use crate::builtins::method_table::collections::list_aggregate;
+use crate::runtime::Interpreter;
+use crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed;
+use crate::runtime::undefined_numeric::routine_no_match;
+use crate::symbol::Symbol;
+use crate::value::{RuntimeError, Value, ValueView};
+
+/// Whether `value` is a type object or `Nil`.
+// Cost: O(1).
+pub(crate) fn is_undefined_operand(value: &Value) -> bool {
+    value.is_package_value() || value.is_nil()
+}
+
+/// Whether `op` is an infix that numifies its operands itself, the ones
+/// [`Interpreter::numify_undefined_operands`] answers for.
+// Cost: O(1).
+pub(crate) fn numifies_operands(op: &str) -> bool {
+    matches!(
+        op,
+        "+" | "-"
+            | "*"
+            | "/"
+            | "%"
+            | "**"
+            | "div"
+            | "mod"
+            | "%%"
+            | "gcd"
+            | "lcm"
+            | "+&"
+            | "+|"
+            | "+^"
+            | "+<"
+            | "+>"
+    )
+}
+
+/// `X::Multi::NoMatch` when either operand is `Mu`, which no candidate takes.
+// Cost: O(1).
+pub(super) fn refuse_mu_operand(op: &str, left: &Value, right: &Value) -> Result<(), RuntimeError> {
+    let is_mu =
+        |v: &Value| matches!(v.view(), ValueView::Package(name) if name == crate::sym!("Mu"));
+    if is_mu(left) || is_mu(right) {
+        let name = if op.contains(['<', '>']) {
+            format!("infix:«{op}»")
+        } else {
+            format!("infix:<{op}>")
+        };
+        return Err(routine_no_match(&name, &[left.clone(), right.clone()]));
+    }
+    Ok(())
+}
+
+impl Interpreter {
+    /// The numbers `left op right` works on when an operand is undefined. A
+    /// `name` is the source name of its operand, for the warning.
+    // Cost: O(1), plus a user class's `Numeric` call.
+    pub(crate) fn numify_undefined_operands(
+        &mut self,
+        op: &str,
+        left: Value,
+        right: Value,
+        names: [Option<String>; 2],
+    ) -> Result<(Value, Value), RuntimeError> {
+        refuse_mu_operand(op, &left, &right)?;
+        let [left_name, right_name] = names;
+        if op == "div" {
+            return Ok((
+                self.int_operand(left, true)?,
+                self.int_operand(right, false)?,
+            ));
+        }
+        if op == "mod" {
+            return Ok((self.real_operand(left)?, self.real_operand(right)?));
+        }
+        // `%%` asks for `.Real`, which an enum answers through `self.new`.
+        let method = if op == "%%" { "Real" } else { "Numeric" };
+        if matches!(op, "+" | "-" | "*" | "/" | "%" | "**") {
+            for operand in [&left, &right] {
+                if operand.is_package_value() {
+                    crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(operand)?;
+                }
+            }
+        }
+        Ok((
+            self.numify_undefined_operand(left, method, left_name)?,
+            self.numify_undefined_operand(right, method, right_name)?,
+        ))
+    }
+
+    /// The operands of the integer infix `op`, with an undefined one numified.
+    // Cost: O(1) for defined operands, else as `numify_undefined_operands`.
+    #[inline]
+    pub(super) fn defined_integer_operands(
+        &mut self,
+        op: &str,
+        left: Value,
+        right: Value,
+    ) -> Result<(Value, Value), RuntimeError> {
+        for operand in [&left, &right] {
+            // Every integer infix asks for `.Int`, `%%` and `mod` for `.Real`.
+            if let ValueView::Complex(re, im) = operand.view()
+                && im != 0.0
+            {
+                let target = if matches!(op, "%%" | "mod") {
+                    "Real"
+                } else {
+                    "Int"
+                };
+                return Err(crate::builtins::methods_0arg::complex_not_real_error(
+                    re, im, target, operand,
+                ));
+            }
+        }
+        if !is_undefined_operand(&left) && !is_undefined_operand(&right) {
+            return Ok((left, right));
+        }
+        let names = self.numeric_operand_var_names();
+        self.numify_undefined_operands(op, left, right, names)
+    }
+
+    /// The number an undefined `value` counts as: the warning, or a user
+    /// class's `Numeric`. A defined value is handed back.
+    // Cost: O(1), plus a user class's `Numeric` call.
+    pub(crate) fn numify_undefined_operand(
+        &mut self,
+        value: Value,
+        method: &str,
+        var: Option<String>,
+    ) -> Result<Value, RuntimeError> {
+        if value.is_nil() {
+            return self.raise_resumable_warning("Use of Nil in numeric context", Value::int(0));
+        }
+        let ValueView::Package(name) = value.view() else {
+            return Ok(value);
+        };
+        let type_name = name.resolve();
+        if self.has_user_method(&type_name, "Numeric") {
+            let caller_code = self.current_code;
+            let number = self.try_compiled_method_or_interpret(value.clone(), "Numeric", vec![]);
+            self.reconcile_caller_after_internal_dispatch(caller_code);
+            let number = number?;
+            // A user `Numeric` may itself answer a type object.
+            return Ok(if is_undefined_operand(&number) {
+                Value::int(0)
+            } else {
+                number
+            });
+        }
+        let zero = Self::type_object_numeric_zero(&type_name);
+        if var.is_some() && type_name != "Bool" {
+            return self.warn_named_uninitialized_numeric(&type_name, var, zero);
+        }
+        self.numify_type_object(&type_name, method, zero)
+    }
+
+    /// `infix:<op>(value)` / `[op] value` for an undefined `value`: its number.
+    // Cost: as `numify_undefined_operand`.
+    pub(crate) fn numify_lone_operand(
+        &mut self,
+        op: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        if matches!(value.view(), ValueView::Package(name) if name == crate::sym!("Mu")) {
+            return Err(routine_no_match(&format!("infix:<{op}>"), &[value]));
+        }
+        self.numify_undefined_operand(value, "Numeric", None)
+    }
+
+    /// An operand of `div`, which asks for `.Int`: the numeric types and `Str`
+    /// declare that for their values only.
+    // Cost: as `numify_undefined_operand`.
+    fn int_operand(&mut self, value: Value, dividend: bool) -> Result<Value, RuntimeError> {
+        if let ValueView::Package(name) = value.view() {
+            match name.resolve().as_ref() {
+                "Int" | "UInt" if dividend => {
+                    return Err(RuntimeError::new(
+                        "Can only perform big integer operations on concrete objects".to_string(),
+                    ));
+                }
+                "Int" | "UInt" => return Ok(Value::int(0)),
+                "Num" | "Rat" | "FatRat" | "Rational" | "Complex" | "Real" | "Duration"
+                | "Instant" | "Str" | "Bool" => {
+                    return self.try_compiled_method_or_interpret(value, "Int", Vec::new());
+                }
+                _ => {}
+            }
+        }
+        self.numify_undefined_operand(value, "Int", None)
+    }
+
+    /// An operand of `mod`, which asks for `.Real` once to pick the candidate
+    /// and once to compute.
+    // Cost: as `numify_undefined_operand`.
+    fn real_operand(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if !is_undefined_operand(&value) {
+            return Ok(value);
+        }
+        self.numify_undefined_operand(value.clone(), "Real", None)?;
+        let zero = self.numify_undefined_operand(value, "Real", None)?;
+        Ok(match zero.view() {
+            ValueView::Complex(re, _) => Value::num(re),
+            _ => zero,
+        })
+    }
+
+    /// `.sum` of a list with an undefined element, and `.sum`/`.min`/`.max`/
+    /// `.minmax` of a built-in type object, which declare a defined invocant.
+    /// `None` for every other call.
+    // Cost: O(1) unless `method` is one of these; else O(e), e = elements.
+    pub(crate) fn undefined_aggregate(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !matches!(method, "sum" | "min" | "max" | "minmax") || !args.is_empty() {
+            return None;
+        }
+        if let ValueView::Package(name) = target.view() {
+            let name = name.resolve();
+            return (name != "Mu" && Interpreter::is_builtin_type(&name)).then(|| {
+                Err(make_multi_no_match_error_detailed(
+                    method,
+                    &crate::value::user_facing_type_name(&name),
+                    false,
+                    "",
+                    &[],
+                ))
+            });
+        }
+        if method != "sum" {
+            return None;
+        }
+        if let ValueView::Array(..) = target.view() {
+            if !list_aggregate::has_undefined_addend(target) {
+                return None;
+            }
+        } else if !target.is_seq_value() {
+            return None;
+        }
+        let items = crate::runtime::utils::value_to_list_for_receiver(target);
+        if !items.iter().any(is_undefined_operand) {
+            return None;
+        }
+        Some(self.sum_with_undefined(&items))
+    }
+
+    /// The routine form, `sum(@a)` / `sum(Any, 1)`.
+    // Cost: O(1) unless the routine is `sum`; else O(e), e = elements.
+    pub(super) fn undefined_sum_sub(
+        &mut self,
+        name: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if name != crate::sym!("sum") {
+            return None;
+        }
+        if let [only] = args {
+            if only.is_nil() {
+                return Some(Err(make_multi_no_match_error_detailed(
+                    "sum",
+                    "Nil",
+                    false,
+                    "",
+                    &[],
+                )));
+            }
+            return self.undefined_aggregate(only, "sum", &[]);
+        }
+        if !args.iter().any(is_undefined_operand) {
+            return None;
+        }
+        Some(self.sum_with_undefined(args))
+    }
+
+    // Cost: O(e) additions, e = |items|.
+    fn sum_with_undefined(&mut self, items: &[Value]) -> Result<Value, RuntimeError> {
+        list_aggregate::validate_sum_items(items)?;
+        let plus = crate::compiled_operator::InfixShape::lower("+");
+        let mut total = Value::int(0);
+        for item in items {
+            // A list or range addend counts as its number of elements.
+            let counted;
+            let item = if item.is_range() || item.as_list_items().is_some() {
+                counted =
+                    self.try_compiled_method_or_interpret(item.clone(), "Numeric", Vec::new())?;
+                &counted
+            } else {
+                item
+            };
+            total = self.eval_infix_leaf(plus.as_ref(), &total, item)?;
+        }
+        Ok(total)
+    }
+}

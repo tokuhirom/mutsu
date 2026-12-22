@@ -35,6 +35,21 @@ pub(crate) fn mu_coercion_no_match_error_named(
     )
 }
 
+/// The `X::Constructor::BadType` of `.new` on an enum (or on `Bool`).
+// Cost: O(|name|).
+pub(crate) fn enum_not_instantiable_error(name: &str) -> RuntimeError {
+    RuntimeError::typed_msg(
+        "X::Constructor::BadType",
+        crate::runtime::did_you_mean::naive_word_wrap(
+            &format!(
+                "Enum '{}' is insufficiently type-like to be instantiated.  Did you mean 'class'?",
+                crate::value::user_facing_type_name(name)
+            ),
+            72,
+        ),
+    )
+}
+
 /// `Err` when `value` has no `.Numeric` candidate at all and would otherwise
 /// silently numify to a wrong default: a bare `Whatever`/`HyperWhatever` held
 /// in a variable (a curried `WhateverCode` is built at parse time and never

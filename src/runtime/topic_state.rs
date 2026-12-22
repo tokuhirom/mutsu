@@ -76,7 +76,7 @@ pub(crate) struct TopicState {
     /// that shadows an enclosing `given`'s topic, so its writes must NOT flow
     /// back to the given's source variable — `EnterPointyTopic` saves + clears
     /// `topic_source_var` for the block, `ExitPointyTopic` restores it.
-    pub(crate) topic_source_save_stack: Vec<(Value, Option<String>)>,
+    pub(crate) topic_source_save_stack: Vec<(Value, crate::value::TopicSource)>,
     /// The named container the current topic/loop source came from
     /// (`TagContainerRef`), paired with its compile-time-baked local slot
     /// (§1.5; `None` = non-local or runtime-derived) and the fingerprint of
@@ -97,6 +97,11 @@ pub(crate) struct TopicState {
     pub(crate) container_ref_var: Option<(crate::symbol::Symbol, Option<u32>, usize)>,
     pub(crate) container_ref_reversed: bool,
     pub(crate) topic_source_var: Option<String>,
+    /// The name of the container the current topic is an element of (`@a` in
+    /// `@a.map({ .Str })`), for the "Use of uninitialized value" warnings
+    /// alone. Scoped with `topic_source_var` (see `take_topic_source`), which is
+    /// also a write-back target and so stays empty for these topics.
+    pub(crate) topic_owner: Option<std::sync::Arc<str>>,
     /// Active given/with bodies. Rebinding metadata below belongs only to
     /// these scopes, not an unrelated block's use of `$_`.
     pub(crate) given_topic_depth: u32,

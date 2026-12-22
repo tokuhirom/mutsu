@@ -610,6 +610,42 @@ impl Interpreter {
         Ok(resumed)
     }
 
+    /// What `method` (`Numeric`, `Int` or `Real`) of the type object
+    /// `type_name` answers: the warning about the undefined value, resumed
+    /// with `zero`. `Bool` declares `Numeric` and `Int` for its values only,
+    /// and an enum of numbers coerces through `self.new`, which it has not:
+    /// both die (#23062).
+    // Cost: one warning, plus the user code a `CONTROL` handler runs.
+    pub(crate) fn numify_type_object(
+        &mut self,
+        type_name: &str,
+        method: &str,
+        zero: Value,
+    ) -> Result<Value, RuntimeError> {
+        if type_name == "Bool" && matches!(method, "Numeric" | "Int") {
+            return Err(crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
+                method,
+                "Bool",
+                false,
+                "",
+                &["(Bool:D $:: *%_)".to_string()],
+            ));
+        }
+        let resumed = self.warn_type_object_numeric_context_resume(type_name, zero)?;
+        let of_numbers = type_name == "Bool"
+            || self
+                .types
+                .registry()
+                .enum_types
+                .get(type_name)
+                .and_then(|values| values.first())
+                .is_some_and(|(_, value)| matches!(value, crate::value::EnumValue::Int(_)));
+        if of_numbers {
+            return Err(crate::runtime::enum_not_instantiable_error(type_name));
+        }
+        Ok(resumed)
+    }
+
     /// The numeric *zero* a bare type object of `type_name` resumes with when
     /// used in numeric context (prefix `+`/`-`, `.Numeric` on the type object):
     /// `Num` → `0e0`, `Rat` → `0.0`, `FatRat` → `FatRat.new(0, 1)`, `Complex` →
@@ -617,10 +653,10 @@ impl Interpreter {
     /// ...) → `Int 0`. Mirrors rakudo's `Mu.Numeric` per-type coercion.
     pub(crate) fn type_object_numeric_zero(type_name: &str) -> Value {
         match type_name {
-            "Num" => Value::num(0.0),
-            "Rat" => crate::value::make_rat(0, 1),
+            "Num" | "NumStr" => Value::num(0.0),
+            "Rat" | "RatStr" => crate::value::make_rat(0, 1),
             "FatRat" => crate::value::make_big_fat_rat(0.into(), 1.into()),
-            "Complex" => Value::complex(0.0, 0.0),
+            "Complex" | "ComplexStr" => Value::complex(0.0, 0.0),
             _ => Value::int(0),
         }
     }

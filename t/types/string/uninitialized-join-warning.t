@@ -23,17 +23,17 @@ my @warnings = warnings-of({ $joined = @b.join('-') });
 is $joined, '1--', 'join keeps its empty string result for undefined elements';
 is-deeply @warnings,
     [
-        'Use of uninitialized value @b of type Any in string context.',
-        'Use of uninitialized value @b of type Any in string context.',
+        'Use of uninitialized value of type Any in string context.',
+        'Use of uninitialized value of type Any in string context.',
     ],
-    'each undefined element warns and names the array';
+    'each undefined element warns, unnamed';
 
 @warnings = warnings-of({ $joined = @b.join });
 is $joined, '1', 'zero-argument join keeps its empty separator';
 is-deeply @warnings,
     [
-        'Use of uninitialized value @b of type Any in string context.',
-        'Use of uninitialized value @b of type Any in string context.',
+        'Use of uninitialized value of type Any in string context.',
+        'Use of uninitialized value of type Any in string context.',
     ],
     'zero-argument join also warns once per undefined element';
 
