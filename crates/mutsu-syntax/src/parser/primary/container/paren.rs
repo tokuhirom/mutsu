@@ -116,8 +116,18 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
         if let Ok((input, _)) = parse_char(input, ')') {
             return Ok((input, finalize_paren_sections(sections, Vec::new(), true)));
         }
-        let (input, first) = expression_no_sequence(input)?;
+        let (input, first) = match super::semilist_pragma::item(input, ')') {
+            Some(item) => item,
+            None => expression_no_sequence(input)?,
+        };
         return paren_sections_tail(input, sections, vec![first], true);
+    }
+    // `(use Test; 3)`.
+    if let Some((input, first)) = super::semilist_pragma::item(input, ')') {
+        return match input.strip_prefix(')') {
+            Some(rest) => Ok((rest, first)),
+            None => paren_sections_tail(input, Vec::new(), vec![first], false),
+        };
     }
     // Try class declaration in parens: (class A { })
     if (input.starts_with("class ") || input.starts_with("class\t") || input.starts_with("class\n"))
@@ -424,6 +434,13 @@ fn paren_sections_tail(
                 input,
                 finalize_paren_sections(sections, items, saw_semicolon),
             ));
+        }
+        if sep == ';'
+            && let Some((input, pragma)) = super::semilist_pragma::item(input, ')')
+        {
+            items.push(pragma);
+            input_rest = input;
+            continue;
         }
         let sigil = items
             .iter()

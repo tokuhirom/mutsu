@@ -17,6 +17,7 @@ mod angle_words;
 mod array;
 mod meta_ops;
 mod paren;
+mod semilist_pragma;
 mod sigil_context;
 
 // pub(super) re-exports — visible within crate::parser::primary and its submodules

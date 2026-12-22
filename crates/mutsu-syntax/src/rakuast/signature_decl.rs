@@ -205,7 +205,7 @@ fn parameter(
     if let Some(literal) = &var.literal_value {
         return super::signature_literal::view_node(names, literal);
     }
-    let target = if var.sigilless {
+    let mut target = if var.sigilless {
         RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::ParameterTargetTerm,
@@ -227,6 +227,11 @@ fn parameter(
             )],
         }
     };
+    // `$a is default(1)`: rakudo's `.raku` leaves the trait out here too.
+    if let Some(default) = &var.container_default {
+        let default = super::signature_decl_traits::default_trait(names, default)?;
+        super::signature_decl_traits::with_declaration(&mut target, &[default]);
+    }
     let mut fields = Vec::new();
     if let Some(type_name) = &var.per_var_type_constraint {
         fields.push(node_field(
@@ -510,6 +515,11 @@ fn lower_parameter(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVa
         var.name = SignatureVar::plain(&spelling).name;
     }
     var.is_slurpy = slurpy;
+    if target.class == RakuAstClass::ParameterTargetVar
+        && let Ok(declaration) = named_child(target, "declaration")
+    {
+        var.container_default = super::signature_decl_traits::group_default(names, declaration)?;
+    }
     Ok(var)
 }
 

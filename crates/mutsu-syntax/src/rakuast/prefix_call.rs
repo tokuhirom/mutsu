@@ -84,7 +84,7 @@ pub(super) fn prefix_statement(
     operand: &Expr,
 ) -> Result<RakuAstNode, ParseFailure> {
     if let Expr::DoStmt(stmt) = operand
-        && super::view::is_modifier_statement(stmt)
+        && super::semilist_statement::is_statement(stmt)
     {
         return super::view::view_stmt(names, stmt)?
             .ok_or_else(|| super::view::unsupported("empty modified statement"));
@@ -215,7 +215,7 @@ pub(super) fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Expr
 // Cost: O(n), n = size of the operand.
 pub(super) fn view_eager(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, ParseFailure> {
     let statement = match inner {
-        Expr::DoStmt(stmt) if super::view::is_modifier_statement(stmt) => {
+        Expr::DoStmt(stmt) if super::semilist_statement::is_statement(stmt) => {
             prefix_statement(names, inner)?
         }
         // `eager { 1 }` holds the block itself, which runs (#22962).
