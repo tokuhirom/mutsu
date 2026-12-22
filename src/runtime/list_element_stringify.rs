@@ -21,6 +21,19 @@
 
 use crate::value::{RuntimeError, Value, ValueView};
 
+/// The aggregates a walk is inside of, so that one holding itself ends it.
+type Ancestors = crate::value::ancestor_stack::AncestorStack<()>;
+
+/// Identity of an array or hash, the aggregates that can hold themselves.
+// Cost: O(1).
+fn aggregate_node(value: &Value) -> Option<usize> {
+    match value.view() {
+        ValueView::Array(items, ..) => Some(crate::gc::Gc::as_ptr(&items) as usize),
+        ValueView::Hash(map) => Some(crate::gc::Gc::as_ptr(&map) as usize),
+        _ => None,
+    }
+}
+
 /// Identity of the `Pair` a chain step stands on: the address of its key,
 /// which lives in the Pair's own heap object. Stable while the chain's root is
 /// held (the root owns every later link), so a repeat means a cycle
@@ -51,7 +64,14 @@ impl crate::Interpreter {
     /// (at any nesting depth) or a `Pair` holding an `Instance` element. Everything else
     /// renders correctly from the pure `to_string_value`, so the native fast
     /// path keeps it.
+    ///
+    /// A self-referencing aggregate (`%h<a> = %h`) is looked into once.
+    // Cost: O(n), n = the elements at every depth, up to the first hit.
     pub(crate) fn list_str_needs_interpreter(value: &Value) -> bool {
+        Self::list_needs_interpreter(value, &mut Ancestors::new())
+    }
+
+    fn list_needs_interpreter(value: &Value, above: &mut Ancestors) -> bool {
         // Tag-probed: this runs on every `~`/`eq` operand and every
         // interpolated value (`exec_string_concat_op`), so the overwhelmingly
         // common non-list operand -- an `Int`, a `Str` -- must reject before
@@ -67,21 +87,50 @@ impl crate::Interpreter {
         let value = value.deref_container();
         let value = value.descalarize();
         match value.view() {
-            ValueView::Array(items, ..) => items.iter().any(Self::element_needs_interpreter),
-            ValueView::Slip(items) => items.iter().any(Self::element_needs_interpreter),
+            ValueView::Array(items, ..) => {
+                let node = crate::gc::Gc::as_ptr(&items) as usize;
+                Self::any_needs_interpreter(node, items.iter(), above)
+            }
+            ValueView::Slip(items) => items
+                .iter()
+                .any(|item| Self::element_needs_interpreter(item, above)),
             // An already-reified Seq stringifies its elements like an Array;
             // one still holding a deferred source is left to the caller's own
             // reify guard (`reify_or_consume_seq_target`), which hands the
             // reified value back here.
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => value
                 .as_list_items_with_hyper()
-                .is_some_and(|items| items.iter().any(Self::element_needs_interpreter)),
+                .is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|item| Self::element_needs_interpreter(item, above))
+                }),
             // `Pair.Str` is `$!key.Str ~ "\t" ~ $!value.Str` (#21221).
-            ValueView::Pair(..) | ValueView::ValuePair(..) => Self::pair_chain_needs_interpreter(value),
+            ValueView::Pair(..) | ValueView::ValuePair(..) => Self::pair_chain_needs_interpreter(value, above),
             // `Hash.Str` is its pairs' `.Str`, a line each (#23062).
-            ValueView::Hash(map) => map.values().any(Self::element_needs_interpreter),
+            ValueView::Hash(map) => {
+                let node = crate::gc::Gc::as_ptr(&map) as usize;
+                Self::any_needs_interpreter(node, map.values(), above)
+            }
             _ => false,
         }
+    }
+
+    /// Whether an element of the aggregate `node` needs the interpreter;
+    /// `false` for an aggregate the walk is already inside.
+    // Cost: as `list_str_needs_interpreter`.
+    fn any_needs_interpreter<'a>(
+        node: usize,
+        mut items: impl Iterator<Item = &'a Value>,
+        above: &mut Ancestors,
+    ) -> bool {
+        if above.get(node).is_some() {
+            return false;
+        }
+        above.push(node, ());
+        let needs = items.any(|item| Self::element_needs_interpreter(item, above));
+        above.pop(node);
+        needs
     }
 
     /// A string context renders a `Pair` or `Hash` value through its
@@ -107,7 +156,7 @@ impl crate::Interpreter {
     /// answers false: the pure renderer then raises the catchable "Too deep
     /// recursion" error on it (#11217).
     // Cost: O(d), d = the chain's depth, plus the key/terminal element probes.
-    fn pair_chain_needs_interpreter(value: &Value) -> bool {
+    fn pair_chain_needs_interpreter(value: &Value, above: &mut Ancestors) -> bool {
         let mut seen = PairChainSeen::default();
         let mut cur = value.clone();
         loop {
@@ -117,18 +166,18 @@ impl crate::Interpreter {
             let next = match cur.view() {
                 ValueView::Pair(_, v) => v.deref_container().descalarize().clone(),
                 ValueView::ValuePair(k, v) => {
-                    if Self::element_needs_interpreter(k) {
+                    if Self::element_needs_interpreter(k, above) {
                         return true;
                     }
                     v.deref_container().descalarize().clone()
                 }
-                _ => return Self::element_needs_interpreter(&cur),
+                _ => return Self::element_needs_interpreter(&cur, above),
             };
             cur = next;
         }
     }
 
-    fn element_needs_interpreter(item: &Value) -> bool {
+    fn element_needs_interpreter(item: &Value, above: &mut Ancestors) -> bool {
         let item = item.deref_container();
         // An element assigned from a scalar arrives ITEMIZED (`my @h = $x`
         // compiles an `ItemizeVar`), so an `Instance` element sits one `Scalar`
@@ -148,7 +197,7 @@ impl crate::Interpreter {
                 | ValueView::Package(_)
                 | ValueView::Nil
         ) || Self::is_unrun_nested_seq(item)
-            || Self::list_str_needs_interpreter(item)
+            || Self::list_needs_interpreter(item, above)
             // A `Pair`/`Hash` element holding a `Proxy` renders its FETCHed
             // value (#15772).
             || (item.is_pair_or_hash_value() && Self::value_has_proxy(item))
@@ -175,12 +224,43 @@ impl crate::Interpreter {
         if !Self::list_str_needs_interpreter(value) {
             return Ok(value.clone());
         }
+        self.resolve_list_stringifiers(value, &mut Ancestors::new())
+    }
+
+    /// [`Self::resolve_list_element_stringifiers`] below the aggregates
+    /// `above`: a reference back to one of them stays as it is.
+    fn resolve_list_stringifiers(
+        &mut self,
+        value: &Value,
+        above: &mut Ancestors,
+    ) -> Result<Value, RuntimeError> {
         let value = value.deref_container();
         let value = value.descalarize();
         // A nested un-run `.map`/`gather` element must run before its
         // elements can be read (`is_unrun_nested_seq`); reification fills
         // each body in place.
         self.reify_nested_map_grep_for_read(value)?;
+        let node = aggregate_node(value);
+        if let Some(node) = node {
+            if above.get(node).is_some() {
+                return Ok(value.clone());
+            }
+            above.push(node, ());
+        }
+        let resolved = self.resolve_aggregate(value, above);
+        if let Some(node) = node {
+            above.pop(node);
+        }
+        resolved
+    }
+
+    /// `value` with its elements replaced by the strings they answer.
+    // Cost: O(n) plus one `Str` call per object, n = its elements.
+    fn resolve_aggregate(
+        &mut self,
+        value: &Value,
+        above: &mut Ancestors,
+    ) -> Result<Value, RuntimeError> {
         match value.view() {
             ValueView::Array(items, kind) => {
                 // rakudo warns once for the holes of a sparse array.
@@ -193,22 +273,22 @@ impl crate::Interpreter {
                         continue;
                     }
                     hole_seen |= hole;
-                    resolved.append(&mut self.resolve_elements(std::iter::once(item))?);
+                    resolved.append(&mut self.resolve_elements(std::iter::once(item), above)?);
                 }
                 Ok(Value::array_with_kind(
                     crate::gc::Gc::new(crate::value::ArrayData::new(resolved)),
                     kind,
                 ))
             }
-            ValueView::Slip(items) => Ok(Value::slip(self.resolve_elements(items.iter())?)),
+            ValueView::Slip(items) => Ok(Value::slip(self.resolve_elements(items.iter(), above)?)),
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => {
                 let items: Vec<Value> = value
                     .as_list_items_with_hyper()
                     .map(<[Value]>::to_vec)
                     .unwrap_or_default();
-                Ok(Value::seq(self.resolve_elements(items.iter())?))
+                Ok(Value::seq(self.resolve_elements(items.iter(), above)?))
             }
-            ValueView::Pair(..) | ValueView::ValuePair(..) => self.resolve_pair_chain_str(value),
+            ValueView::Pair(..) | ValueView::ValuePair(..) => self.resolve_pair_chain_str(value, above),
             ValueView::Hash(map) => {
                 let mut data = crate::value::HashData::clone(&map);
                 for item in data.map.values_mut() {
@@ -216,7 +296,7 @@ impl crate::Interpreter {
                     if item.is_nil() {
                         *item = Value::package(crate::sym!("Any"));
                     }
-                    let mut text = self.resolve_elements(std::iter::once(&*item))?;
+                    let mut text = self.resolve_elements(std::iter::once(&*item), above)?;
                     *item = text.remove(0);
                 }
                 Ok(Value::hash(data))
@@ -230,7 +310,7 @@ impl crate::Interpreter {
     /// like [`Self::pair_chain_needs_interpreter`]; a cyclic chain raises the
     /// catchable "Too deep recursion" error, as the pure renderer does.
     // Cost: O(d), d = the chain's depth, plus one `Str` call per object.
-    fn resolve_pair_chain_str(&mut self, value: &Value) -> Result<Value, RuntimeError> {
+    fn resolve_pair_chain_str(&mut self, value: &Value, above: &mut Ancestors) -> Result<Value, RuntimeError> {
         let mut seen = PairChainSeen::default();
         let mut parts: Vec<String> = Vec::new();
         let mut cur = value.clone();
@@ -244,12 +324,12 @@ impl crate::Interpreter {
                     v.deref_container().descalarize().clone()
                 }
                 ValueView::ValuePair(k, v) => {
-                    let r = self.resolve_elements(std::iter::once(k))?;
+                    let r = self.resolve_elements(std::iter::once(k), above)?;
                     parts.push(r[0].to_string_value());
                     v.deref_container().descalarize().clone()
                 }
                 _ => {
-                    let r = self.resolve_elements(std::iter::once(&cur))?;
+                    let r = self.resolve_elements(std::iter::once(&cur), above)?;
                     parts.push(r[0].to_string_value());
                     break;
                 }
@@ -262,6 +342,7 @@ impl crate::Interpreter {
     fn resolve_elements<'a>(
         &mut self,
         items: impl Iterator<Item = &'a Value>,
+        above: &mut Ancestors,
     ) -> Result<Vec<Value>, RuntimeError> {
         let mut out = Vec::new();
         for item in items {
@@ -300,7 +381,7 @@ impl crate::Interpreter {
             } else if let Some(text) = self.undefined_element_str(inner)? {
                 out.push(text);
             } else if Self::list_str_needs_interpreter(&item) {
-                out.push(self.resolve_list_element_stringifiers(&item)?);
+                out.push(self.resolve_list_stringifiers(&item, above)?);
             } else if item.is_pair_or_hash_value() && Self::holds_nested_proxy(&item) {
                 out.push(self.resolve_proxies_in_value(&item)?);
             } else {

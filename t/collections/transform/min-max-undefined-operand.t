@@ -20,6 +20,6 @@ is max(2, Str), 2, "max(2, Str) skips a different undefined type object";
 is min(2, Int, 5), 2, "min with 3 args skips the undefined middle operand";
 is max(2, Int, 5), 5, "max with 3 args skips the undefined middle operand";
 
-# When every operand is undefined, one of them is still returned (no crash).
-ok !min(Int, Int).defined, "min(Int, Int) returns an undefined value, not a crash";
-ok !max(Int, Int).defined, "max(Int, Int) returns an undefined value, not a crash";
+# When no operand is defined, the identity of the operator is the answer.
+is min(Int, Int), Inf, "min(Int, Int) is Inf";
+is max(Int, Int), -Inf, "max(Int, Int) is -Inf";
