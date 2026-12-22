@@ -6,7 +6,7 @@ use RoleKindDeclarators;
 # A package declarator whose metaclass is a role or grammar metaclass runs that
 # metaclass's own methods for what the declaration declares (#9926).
 
-plan 17;
+plan 21;
 
 role Plain { }
 
@@ -66,3 +66,17 @@ is UsesExtended.new(added => 7).added, 7, 'and an attribute it adds';
 tagged-grammar Letters { token TOP { <[a..z]>+ } }
 is Letters.parse('abc').Str, 'abc', 'a declarator with a GrammarHOW declares a grammar';
 is Letters.HOW.tag, 'tagged', '... with that HOW';
+
+# A bare block is parsed twice; what stands in it is declared once.
+{
+    logged-class InBlock { method b { 'b' } }
+    is InBlock.b, 'b', 'a class of a declarator in a bare block';
+}
+is (BEGIN how-log), 'new_type InBlock', '... is built once';
+{
+    use RoleKindDeclarators;
+    BEGIN my $runs++;
+    is $runs, 1, 'a BEGIN beside a `use` that brings a declarator runs once';
+    logged-role BlockUse { }
+    is how-log, 'new_type BlockUse; compose BlockUse', '... and so is a role built';
+}

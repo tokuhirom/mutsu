@@ -1539,12 +1539,15 @@ impl Interpreter {
         let crate::value::ValueView::Package(how_class) = how.view() else {
             return false;
         };
-        self.types.class_mro(how_class.as_str()).iter().any(|class| {
-            matches!(
-                class.as_str(),
-                "Metamodel::GrammarHOW" | "Perl6::Metamodel::GrammarHOW"
-            )
-        })
+        self.types
+            .class_mro(how_class.as_str())
+            .iter()
+            .any(|class| {
+                matches!(
+                    class.as_str(),
+                    "Metamodel::GrammarHOW" | "Perl6::Metamodel::GrammarHOW"
+                )
+            })
     }
 
     /// Push the role group most recently installed by `RegisterRole`.
@@ -2215,7 +2218,10 @@ impl Interpreter {
                         .class_how_values
                         .insert(candidate.clone(), how.clone());
                     if !is_hoisted_shell {
-                        self.types.registry_mut().how_built_roles.insert(*decl_id, role_id);
+                        self.types
+                            .registry_mut()
+                            .how_built_roles
+                            .insert(*decl_id, role_id);
                         self.declare_drive_role_how_protocol(
                             &how,
                             &candidate,

@@ -8,3 +8,7 @@ too, once per declaration, as in Rakudo: a method or an attribute they add, and
 a `.wrap` they do, reach the classes that compose the role. A declarator with a
 `Metamodel::GrammarHOW` declares a grammar, with `.parse`, instead of a plain
 class (#9926).
+
+In a bare block, a class written with such a declarator was built three times,
+and a `use` of the declarator's module inside the block made every `BEGIN` of
+the block run twice. Both now happen once.

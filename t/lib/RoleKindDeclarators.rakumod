@@ -24,6 +24,10 @@ class ExtendingRoleHOW is Metamodel::ParametricRoleHOW {
     }
 }
 
+class LoggingClassHOW is Metamodel::ClassHOW {
+    method new_type(|c) { @log.push("new_type {c<name>}"); callsame }
+}
+
 class TaggedGrammarHOW is Metamodel::GrammarHOW {
     method tag() { 'tagged' }
 }
@@ -34,6 +38,7 @@ my package EXPORTHOW {
     package DECLARE {
         constant logged-role = LoggingRoleHOW;
         constant extended-role = ExtendingRoleHOW;
+        constant logged-class = LoggingClassHOW;
         constant tagged-grammar = TaggedGrammarHOW;
     }
 }

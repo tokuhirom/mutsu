@@ -29,6 +29,10 @@ thread_local! {
     /// which a class binds to its arguments ahead of the body.
     pub(super) static UNIT_COMPOSED_ROLES: std::cell::RefCell<rustc_hash::FxHashMap<String, ComposedFamily>> =
         std::cell::RefCell::new(rustc_hash::FxHashMap::default());
+    /// What the parse made of each package declaration, by its `decl_id` (see
+    /// [`compose_outcome`]).
+    pub(super) static UNIT_COMPOSE_OUTCOMES: std::cell::RefCell<rustc_hash::FxHashMap<u64, ComposeOutcome>> =
+        std::cell::RefCell::new(rustc_hash::FxHashMap::default());
     /// Set while [`role_bodies_at_parse`] asks whether a declaration
     /// composes once the bodies of the roles it does run with it.
     static RUNNING_ROLE_BODIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -42,6 +46,55 @@ type ComposedRole = (Vec<ParamDef>, Vec<Stmt>);
 /// The candidates of a role name the parse composed, in declaration order:
 /// one, or several parametric ones (`role R[$x]` beside `role R[$x, $y]`).
 type ComposedFamily = Vec<ComposedRole>;
+
+/// What closing a package declaration did at parse time.
+#[derive(Clone)]
+pub(in crate::parser) struct ComposeOutcome {
+    /// Whether the parse composed the package.
+    pub(in crate::parser) composed: bool,
+    /// Whether it is purely declarative.
+    pub(in crate::parser) declarative: bool,
+    /// The replay of the role bodies its compose ran.
+    pub(in crate::parser) replay: Vec<Stmt>,
+}
+
+/// The identity of a package declaration, `None` for one the parser did not
+/// write.
+// Cost: O(1).
+fn declaration_id(decl: &Stmt) -> Option<u64> {
+    match decl {
+        Stmt::ClassDecl { decl_id, .. }
+        | Stmt::RoleDecl { decl_id, .. }
+        | Stmt::Package { decl_id, .. } => Some(*decl_id).filter(|id| *id != 0),
+        _ => None,
+    }
+}
+
+/// What the parse already made of the declaration `decl`: a memoized
+/// statement a second parse of its block replays keeps its `decl_id`.
+// Cost: O(r), r = the statements of the replay.
+pub(in crate::parser) fn compose_outcome(decl: &Stmt) -> Option<ComposeOutcome> {
+    let id = declaration_id(decl)?;
+    UNIT_COMPOSE_OUTCOMES.with(|outcomes| outcomes.borrow().get(&id).cloned())
+}
+
+/// Note what the parse made of the declaration `decl`.
+// Cost: O(r), r = the statements of the replay.
+pub(in crate::parser) fn note_compose_outcome(
+    decl: &Stmt,
+    composed: bool,
+    declarative: bool,
+    replay: &[Stmt],
+) {
+    if let Some(id) = declaration_id(decl) {
+        let outcome = ComposeOutcome {
+            composed,
+            declarative,
+            replay: replay.to_vec(),
+        };
+        UNIT_COMPOSE_OUTCOMES.with(|outcomes| outcomes.borrow_mut().insert(id, outcome));
+    }
+}
 
 /// Whether `decl` is a parametric role (`role R[$x]`).
 // Cost: O(1).
