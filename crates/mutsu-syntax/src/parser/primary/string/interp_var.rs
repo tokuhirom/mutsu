@@ -7,7 +7,7 @@ use crate::symbol::Symbol;
 use super::helpers::literal_str;
 
 #[path = "interp_var_index.rs"]
-mod index;
+pub(super) mod index;
 /// Split a subscript's content on commas that are at the top nesting level
 /// (outside `[]`/`{}`/`()`/`<>` and string quotes), so `"@a[1,2]"` /
 /// `"%h{$x, $y}"` interpolation builds a slice rather than parsing only the
