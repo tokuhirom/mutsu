@@ -63,8 +63,15 @@ pub fn declared_paren_name<'a>(
 /// The name text of a colon-pair value, when it is known at parse time.
 // Cost: O(n) besides a compile-time run, n = size of `expr`.
 fn colonpair_value_text(expr: Expr) -> Option<String> {
+    if let Some(value) = known_int(&expr) {
+        return Some(value.to_string());
+    }
     match &expr {
         Expr::Literal(value) => return written_text(value),
+        // `constant $n = "q"; sub a:x($n) { }`.
+        Expr::Var(name) => {
+            return crate::parser::stmt::simple::lookup_compile_time_constant(name);
+        }
         // `:sym("a" ~ "b")`: a concatenation of literals.
         Expr::Binary {
             op: crate::token_kind::TokenKind::Tilde,
@@ -99,6 +106,41 @@ fn colonpair_value_text(expr: Expr) -> Option<String> {
     // registers, in its declaring scope.
     match &expr {
         Expr::BareWord(name) if is_term_name(name) => Some(format!("{DEFERRED_NAME_MARK}{name}")),
+        _ => None,
+    }
+}
+
+/// The value of integer arithmetic over literals and integer constants
+/// (`a:x(1+2)`, `a:x($n * 2)`), which needs no parse-time run: a source with no
+/// loader to run it (`EVAL`, `.AST`) names the routine all the same. `None` for
+/// anything else, an overflow included.
+// Cost: O(n), n = size of `expr`.
+fn known_int(expr: &Expr) -> Option<i64> {
+    use crate::token_kind::TokenKind;
+    match expr {
+        Expr::Grouped(inner) => known_int(inner),
+        Expr::Literal(value) => match value.view() {
+            crate::ast::LitView::Int(i) => Some(i),
+            _ => None,
+        },
+        Expr::Var(name) | Expr::BareWord(name) => {
+            crate::parser::stmt::simple::lookup_int_constant(name)
+        }
+        Expr::Unary {
+            op: TokenKind::Minus,
+            expr,
+        } => known_int(expr)?.checked_neg(),
+        Expr::Binary {
+            left, op, right, ..
+        } => {
+            let apply = match op {
+                TokenKind::Plus => i64::checked_add,
+                TokenKind::Minus => i64::checked_sub,
+                TokenKind::Star => i64::checked_mul,
+                _ => return None,
+            };
+            apply(known_int(left)?, known_int(right)?)
+        }
         _ => None,
     }
 }
