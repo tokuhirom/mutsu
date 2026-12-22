@@ -370,7 +370,7 @@ impl Interpreter {
             )));
         }
         let effective_is_rw =
-            !decl.is_readonly && (decl.is_rw || (cx.class_is_rw && decl.is_public));
+            !decl.is_readonly && (decl.is_rw || cx.class_is_rw);
         let declared_shape = decl
             .declared_shape
             .clone()
