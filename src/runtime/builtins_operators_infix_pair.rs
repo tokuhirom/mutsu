@@ -285,7 +285,7 @@ impl Interpreter {
             let mut lhs = acc.clone();
             let mut rhs = rhs.clone();
             if numifies_operands(op) && (is_undefined_operand(&lhs) || is_undefined_operand(&rhs)) {
-                (lhs, rhs) = self.numify_undefined_operands(op, lhs, rhs)?;
+                (lhs, rhs) = self.numify_undefined_operands(op, lhs, rhs, [None, None])?;
             }
             // `cmp` is value-oriented, but an argument that came from a
             // scalar variable or positional access can still carry the

@@ -284,11 +284,7 @@ pub(crate) fn native_function_2arg(
             }
             let x = runtime::to_float_value(arg1).unwrap_or(f64::NAN);
             let base_val = runtime::to_float_value(arg2).unwrap_or(f64::NAN);
-            if base_val.is_finite() && base_val > 0.0 && base_val != 1.0 && x > 0.0 {
-                Some(Ok(Value::num(x.ln() / base_val.ln())))
-            } else {
-                Some(Ok(Value::num(f64::NAN)))
-            }
+            Some(Ok(crate::builtins::math_prim::log_base(x, base_val)))
         }
         "exp" => {
             // exp($x, $base) = $base ** $x — delegate to the `**` operator so
@@ -347,6 +343,15 @@ pub(crate) fn native_function_2arg(
         "min" | "max" => {
             if is_extrema_named_pair(arg1) || is_extrema_named_pair(arg2) {
                 return None;
+            }
+            // Nothing but undefined values is an empty list to the fold.
+            use crate::vm::vm_undefined_operands::is_undefined_operand;
+            if is_undefined_operand(arg1) && is_undefined_operand(arg2) {
+                return Some(Ok(Value::num(if name == "max" {
+                    f64::NEG_INFINITY
+                } else {
+                    f64::INFINITY
+                })));
             }
             // The listop folds with `cmp`, the later value first (#20147).
             if let Some(err) = crate::runtime::cmp_candidate_tie::cmp_candidate_tie(arg2, arg1) {

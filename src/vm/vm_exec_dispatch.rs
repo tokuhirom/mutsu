@@ -3795,7 +3795,10 @@ impl Interpreter {
             // Cost: O(1) for Int/Num operands; O(b) for BigInt/Rat, b = digits
             // (see spaceship_values).
             OpCode::Spaceship => {
-                self.exec_spaceship_op()?;
+                let saved_site = self.enter_numeric_op_site(code, *ip);
+                let r = self.exec_spaceship_op();
+                self.numeric_op_site = saved_site;
+                r?;
                 *ip += 1;
             }
             // Cost: O(1) numeric; O(min(e1, e2)) for list operands; O(p) for Str
@@ -3909,12 +3912,18 @@ impl Interpreter {
             // -- Divisibility --
             // Cost: O(1) for Int operands; O(b) for BigInt/Rat, b = digits.
             OpCode::DivisibleBy => {
-                self.exec_divisible_by_op()?;
+                let saved_site = self.enter_numeric_op_site(code, *ip);
+                let r = self.exec_divisible_by_op();
+                self.numeric_op_site = saved_site;
+                r?;
                 *ip += 1;
             }
             // Cost: O(1) for Int operands; O(b) for BigInt/Rat, b = digits.
             OpCode::NotDivisibleBy => {
-                self.exec_not_divisible_by_op()?;
+                let saved_site = self.enter_numeric_op_site(code, *ip);
+                let r = self.exec_not_divisible_by_op();
+                self.numeric_op_site = saved_site;
+                r?;
                 *ip += 1;
             }
 
@@ -3932,13 +3941,19 @@ impl Interpreter {
             // Cost: O(1) for machine ints (through a BigInt round trip); O(b^2)
             // for BigInt, b = limbs.
             OpCode::Gcd => {
-                self.exec_gcd_op()?;
+                let saved_site = self.enter_numeric_op_site(code, *ip);
+                let r = self.exec_gcd_op();
+                self.numeric_op_site = saved_site;
+                r?;
                 *ip += 1;
             }
             // Cost: O(1) for machine ints (through a BigInt round trip); O(b^2)
             // for BigInt, b = limbs.
             OpCode::Lcm => {
-                self.exec_lcm_op()?;
+                let saved_site = self.enter_numeric_op_site(code, *ip);
+                let r = self.exec_lcm_op();
+                self.numeric_op_site = saved_site;
+                r?;
                 *ip += 1;
             }
             // Cost: O(1) numeric; O(p) for Str operands, p = common prefix

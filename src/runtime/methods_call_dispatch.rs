@@ -232,7 +232,7 @@ impl Interpreter {
         if let Some(result) = self.undefined_numeric_method(&target, method, &args) {
             return result;
         }
-        if let Some(result) = self.undefined_sum(&target, method, &args) {
+        if let Some(result) = self.undefined_aggregate(&target, method, &args) {
             return result;
         }
         // `Match`'s late rows (ADR-11276 §9.227): the NQP cursor protocol

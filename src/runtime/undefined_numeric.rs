@@ -110,7 +110,7 @@ pub(crate) fn routine_no_match(name: &str, args: &[Value]) -> RuntimeError {
     let types = args
         .iter()
         .map(|arg| {
-            let smiley = if arg.is_package_value() { "U" } else { "D" };
+            let smiley = if arg.is_package_value() || arg.is_nil() { "U" } else { "D" };
             format!("{}:{smiley}", crate::value::types::what_type_name(arg))
         })
         .collect::<Vec<_>>()
@@ -136,7 +136,7 @@ fn refusal(kind: Kind, type_name: &str, method: &str, profile: &str) -> Option<R
     if kind == Kind::Numeric {
         return Some(match method {
             "exp" | "log" => no_match(method, type_name, profile),
-            "log2" | "log10" => no_match("log", type_name, "Num:D"),
+            "log2" | "log10" => no_match("log", type_name, ""),
             _ => make_method_not_found_error(method, type_name, false),
         });
     }
@@ -160,7 +160,7 @@ fn refusal(kind: Kind, type_name: &str, method: &str, profile: &str) -> Option<R
             _ => wants_defined("Real", type_name, method),
         },
         "round" | "sqrt" | "exp" | "log" => no_match(method, type_name, profile),
-        "log2" | "log10" => no_match("log", type_name, "Num:D"),
+        "log2" | "log10" => no_match("log", type_name, ""),
         "is-prime" => match kind {
             Kind::Int => RuntimeError::new(
                 "Can only perform big integer operations on concrete objects".to_string(),
@@ -191,6 +191,50 @@ fn no_attributes(type_name: &str) -> RuntimeError {
     RuntimeError::new(format!(
         "Cannot look up attributes in a {type_name} type object. Did you forget a '.new'?"
     ))
+}
+
+/// Whether `method` is one of the conversions [`conversion_refusal`] judges.
+// Cost: O(1).
+fn is_conversion(method: &str) -> bool {
+    matches!(
+        method,
+        "Int" | "UInt" | "Num" | "Rat" | "FatRat" | "Complex" | "Bridge" | "Numeric"
+    )
+}
+
+/// What a conversion of a type object answers: an error, a warning and the
+/// zero's conversion, or `None` for the types whose own rows answer it.
+// Cost: O(1) plus the message's length.
+fn conversion_refusal(kind: Kind, type_name: &str, method: &str) -> Option<Option<RuntimeError>> {
+    let refused = |err| Some(Some(err));
+    match (method, kind) {
+        ("Bridge", Kind::Int | Kind::Num | Kind::Rational | Kind::Real) | ("UInt", Kind::Int)
+            if type_name != "Bool" || method == "Bridge" =>
+        {
+            refused(RuntimeError::numeric_uninitialized(type_name))
+        }
+        ("UInt", Kind::Int) => refused(make_multi_no_match_error_detailed(
+            "Int",
+            type_name,
+            false,
+            "",
+            &["(Bool:D $:: *%_)".to_string()],
+        )),
+        ("Int" | "UInt", Kind::Rational | Kind::Real) | ("UInt", Kind::Num | Kind::Complex) => {
+            refused(wants_defined(kind.owner(), type_name, "Int"))
+        }
+        ("UInt", Kind::Cool) if type_name == "Str" => {
+            refused(wants_defined("Str", type_name, "Int"))
+        }
+        ("Num" | "Rat" | "FatRat", Kind::Real) => refused(wants_defined("Real", type_name, method)),
+        ("Num", Kind::Int) if type_name == "Bool" => {
+            refused(wants_defined("Int", type_name, method))
+        }
+        ("UInt" | "Rat" | "FatRat" | "Complex", Kind::Cool) => Some(None),
+        // The two roles have no zero of their own.
+        ("Numeric", _) if matches!(type_name, "Real" | "Numeric") => Some(None),
+        _ => None,
+    }
 }
 
 /// [`refusal`] for a built-in numeric type object, asked by the method table
@@ -262,7 +306,7 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let number = self.call_method_with_values(target.clone(), "Numeric", Vec::new())?;
+        let number = self.numify_undefined_operand(target.clone(), "Numeric", None)?;
         self.call_method_with_values(number, method, args.to_vec())
     }
 
@@ -275,7 +319,17 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if !target.is_package_value() || !is_numeric_family(method) {
+        if !target.is_package_value() {
+            return None;
+        }
+        if is_conversion(method) && args.is_empty() {
+            let (kind, type_name) = self.undefined_numeric_kind(target)?;
+            return Some(match conversion_refusal(kind, &type_name, method)? {
+                Some(err) => Err(err),
+                None => self.numify_then_call(target, method, args),
+            });
+        }
+        if !is_numeric_family(method) {
             return None;
         }
         let (kind, type_name) = self.undefined_numeric_kind(target)?;
@@ -297,6 +351,16 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let first = args.first()?;
         let is_nil = first.is_nil();
+        if name == "chr" && args.len() == 1 && (is_nil || first.is_package_value()) {
+            let type_name = crate::value::types::what_type_name(first);
+            return Some(Err(if type_name == "Mu" {
+                routine_no_match(name, args)
+            } else if is_nil || self.undefined_numeric_kind(first).is_some() {
+                no_match(name, if is_nil { "Nil" } else { &type_name }, "")
+            } else {
+                make_method_not_found_error(name, &type_name, false)
+            }));
+        }
         if !(is_nil || first.is_package_value()) || !is_numeric_family(name) {
             return None;
         }
@@ -322,6 +386,9 @@ impl Interpreter {
             "cis" if matches!(kind, Some(Kind::Complex | Kind::Numeric)) => false,
             // Their catch-all candidate coerces any object.
             "floor" | "ceiling" | "round" if !is_number => type_name != "Mu",
+            "log2" | "log10" if is_number => {
+                return Some(Err(no_match("log", &type_name, "Num:D")));
+            }
             "is-prime" if kind.is_none() => {
                 return Some(Err(make_method_not_found_error(name, &type_name, false)));
             }

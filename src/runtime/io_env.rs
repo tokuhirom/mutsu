@@ -653,10 +653,10 @@ impl Interpreter {
     /// ...) → `Int 0`. Mirrors rakudo's `Mu.Numeric` per-type coercion.
     pub(crate) fn type_object_numeric_zero(type_name: &str) -> Value {
         match type_name {
-            "Num" => Value::num(0.0),
-            "Rat" => crate::value::make_rat(0, 1),
+            "Num" | "NumStr" => Value::num(0.0),
+            "Rat" | "RatStr" => crate::value::make_rat(0, 1),
             "FatRat" => crate::value::make_big_fat_rat(0.into(), 1.into()),
-            "Complex" => Value::complex(0.0, 0.0),
+            "Complex" | "ComplexStr" => Value::complex(0.0, 0.0),
             _ => Value::int(0),
         }
     }

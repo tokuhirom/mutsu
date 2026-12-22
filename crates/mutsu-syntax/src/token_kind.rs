@@ -48,6 +48,18 @@ pub enum MetaAssignIdentity {
     TooFewPositionals,
     /// `infix:<gcd>()` has no zero-argument meaning.
     NoZeroArgGcd,
+    /// `infix:<lcm>()` has none that Rakudo can pick.
+    NoZeroArgLcm,
+    /// `infix:<+&>()` is `-1`, all bits set: `my $x; $x +&= 4` is `4`.
+    AllBits,
+    /// `infix:«+<»` has no zero-argument candidate.
+    NoZeroArgShiftLeft,
+    /// `infix:«+>»` has no zero-argument candidate.
+    NoZeroArgShiftRight,
+    /// `infix:<%%>` has no zero-argument candidate.
+    NoZeroArgDivisible,
+    /// `infix:<x>` has no zero-argument candidate.
+    NoZeroArgRepeat,
     /// `infix:<(|)>()`, `(&)`, `(-)` and `(^)` are `set()`: `my $s; $s ∪= 0`
     /// unions from the empty set.
     EmptySet,
@@ -71,11 +83,17 @@ impl MetaAssignIdentity {
             MetaAssignIdentity::EmptyBag => 6,
             MetaAssignIdentity::TooFewPositionals => 7,
             MetaAssignIdentity::NoZeroArgGcd => 8,
+            MetaAssignIdentity::NoZeroArgLcm => 9,
+            MetaAssignIdentity::AllBits => 10,
+            MetaAssignIdentity::NoZeroArgShiftLeft => 11,
+            MetaAssignIdentity::NoZeroArgShiftRight => 12,
+            MetaAssignIdentity::NoZeroArgDivisible => 13,
+            MetaAssignIdentity::NoZeroArgRepeat => 14,
         }
     }
 
     /// Whether seeding this identity can never throw (every identity but the
-    /// two "no zero-argument candidate" ones). The JIT emits a void shim with
+    /// "no zero-argument candidate" ones). The JIT emits a void shim with
     /// no status check for these.
     pub fn is_infallible(self) -> bool {
         !matches!(
@@ -84,6 +102,11 @@ impl MetaAssignIdentity {
                 | MetaAssignIdentity::NoZeroArgMod
                 | MetaAssignIdentity::TooFewPositionals
                 | MetaAssignIdentity::NoZeroArgGcd
+                | MetaAssignIdentity::NoZeroArgLcm
+                | MetaAssignIdentity::NoZeroArgShiftLeft
+                | MetaAssignIdentity::NoZeroArgShiftRight
+                | MetaAssignIdentity::NoZeroArgDivisible
+                | MetaAssignIdentity::NoZeroArgRepeat
         )
     }
 
@@ -99,6 +122,12 @@ impl MetaAssignIdentity {
             6 => MetaAssignIdentity::EmptyBag,
             7 => MetaAssignIdentity::TooFewPositionals,
             8 => MetaAssignIdentity::NoZeroArgGcd,
+            9 => MetaAssignIdentity::NoZeroArgLcm,
+            10 => MetaAssignIdentity::AllBits,
+            11 => MetaAssignIdentity::NoZeroArgShiftLeft,
+            12 => MetaAssignIdentity::NoZeroArgShiftRight,
+            13 => MetaAssignIdentity::NoZeroArgDivisible,
+            14 => MetaAssignIdentity::NoZeroArgRepeat,
             _ => MetaAssignIdentity::Zero,
         }
     }

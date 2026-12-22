@@ -112,14 +112,24 @@ pub(crate) fn nil_predispatch_verdict(
                 Err(err) => NilPredispatchVerdict::Error(err),
             })
         }
-        "abs" | "floor" | "ceiling" | "round" | "truncate" | "sign" if no_args => {
+        "abs" | "floor" | "ceiling" | "round" | "truncate" | "sign" | "UInt" if no_args => {
             Some(NilPredispatchVerdict::Warn {
                 message: "Use of Nil in numeric context".into(),
                 resume: Value::int(0),
             })
         }
+        // `Any` declares the aggregates for a defined invocant only.
+        "sum" | "min" | "max" | "minmax" if no_args => Some(NilPredispatchVerdict::Error(
+            crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
+                method,
+                "Nil",
+                false,
+                "",
+                &[],
+            ),
+        )),
         // `Cool` declares these for a defined invocant only.
-        "sqrt" | "exp" | "log" => Some(NilPredispatchVerdict::Error(
+        "sqrt" | "exp" | "log" | "chr" => Some(NilPredispatchVerdict::Error(
             crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
                 method,
                 "Nil",

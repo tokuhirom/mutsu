@@ -271,7 +271,7 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
     }
     match target.view() {
         ValueView::Array(items, ..) => {
-            // `Interpreter::undefined_sum` folds these: the addend warns.
+            // `Interpreter::undefined_aggregate` folds these: the addend warns.
             if has_undefined_addend(target) {
                 return None;
             }

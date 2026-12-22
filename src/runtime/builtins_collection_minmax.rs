@@ -1,4 +1,5 @@
 use super::*;
+use crate::vm::vm_undefined_operands::is_undefined_operand;
 
 impl Interpreter {
     /// Apply :k, :v, :kv, :p adverbs to min/max result.
@@ -197,6 +198,8 @@ pub(crate) fn collect_minmax_candidates(value: &Value, out: &mut Vec<Value>) {
                 collect_minmax_candidates(item, out);
             }
         }
+        // An undefined value takes no part.
+        _ if is_undefined_operand(value) => {}
         _ => out.push(value.clone()),
     }
 }
@@ -274,6 +277,7 @@ where
                 _ => candidates.push(arg.clone()),
             }
         }
+        candidates.retain(|value| !is_undefined_operand(value));
     } else {
         for arg in positional {
             collect_minmax_candidates(arg, &mut candidates);

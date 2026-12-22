@@ -78,16 +78,36 @@ impl Interpreter {
                 Err(_) => Ok(value),
             };
         }
+        let zero = Self::type_object_numeric_zero(&type_name);
+        self.warn_named_uninitialized_numeric(&type_name, var, zero)
+    }
+
+    /// The warning itself, resumed with `zero`.
+    // Cost: O(h), h = active CONTROL handlers.
+    pub(crate) fn warn_named_uninitialized_numeric(
+        &mut self,
+        type_name: &str,
+        var: Option<String>,
+        zero: Value,
+    ) -> Result<Value, RuntimeError> {
         let msg = format!(
             "Use of uninitialized value{} of type {} in numeric context",
             var.map(|v| format!(" {v}")).unwrap_or_default(),
-            crate::value::user_facing_type_name(&type_name),
+            crate::value::user_facing_type_name(type_name),
         );
         let caller_code = self.current_code;
-        let resumed =
-            self.raise_resumable_warning(&msg, Self::type_object_numeric_zero(&type_name))?;
+        let resumed = self.raise_resumable_warning(&msg, zero)?;
         self.reconcile_caller_after_internal_dispatch(caller_code);
         Ok(resumed)
+    }
+
+    /// The source names of both operands of the numeric op being executed.
+    // Cost: O(log n), n = named ops in the chunk.
+    pub(super) fn numeric_operand_var_names(&self) -> [Option<String>; 2] {
+        [
+            self.numeric_operand_var_name(0),
+            self.numeric_operand_var_name(1),
+        ]
     }
 
     /// The source name of operand `side` of the numeric op the interpreter

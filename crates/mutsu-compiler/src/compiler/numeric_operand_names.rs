@@ -198,6 +198,11 @@ impl Compiler {
                 | OpCode::NumLe
                 | OpCode::NumGt
                 | OpCode::NumGe
+                | OpCode::Gcd
+                | OpCode::Lcm
+                | OpCode::DivisibleBy
+                | OpCode::NotDivisibleBy
+                | OpCode::Spaceship
         ) {
             return;
         }

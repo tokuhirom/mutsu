@@ -7,7 +7,7 @@ pub(crate) mod block_routine_shadow;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
-mod complex_real;
+pub(crate) mod complex_real;
 pub(crate) mod eval_caller_world;
 pub(crate) mod eval_pure_unit;
 mod module_check_restart;

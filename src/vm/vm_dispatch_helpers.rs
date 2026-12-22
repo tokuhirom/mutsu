@@ -177,8 +177,12 @@ impl Interpreter {
             if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
                 return Ok(v);
             }
-            let (l, r) =
-                self.numify_undefined_operands(normalized_op, left.clone(), right.clone())?;
+            let (l, r) = self.numify_undefined_operands(
+                normalized_op,
+                left.clone(),
+                right.clone(),
+                [None, None],
+            )?;
             let (l, r) = self.coerce_numeric_bridge_pair(l, r)?;
             return Interpreter::apply_reduction_op(normalized_op, &l, &r);
         }

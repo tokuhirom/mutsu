@@ -1,5 +1,6 @@
 //! Addition and subtraction arithmetic operators.
 
+use super::is_complex;
 use super::range::{mixin_range_arith, mixin_range_arith_val, range_offset};
 use super::rat::{
     big_int_add, big_int_sub, is_fat_rat_like, make_fat_rat, needs_bigrat_path, rat_add_checked,
@@ -142,7 +143,13 @@ fn arith_add_coerced(l: Value, r: Value) -> Value {
     {
         let (ar, ai) = crate::runtime::to_complex_parts(&l).unwrap_or((0.0, 0.0));
         let (br, bi) = crate::runtime::to_complex_parts(&r).unwrap_or((0.0, 0.0));
-        Value::complex(ar + br, ai + bi)
+        // A `Real` operand leaves the imaginary part alone (`1 + <0-0i>`).
+        let im = match (is_complex(&l), is_complex(&r)) {
+            (true, false) => ai,
+            (false, true) => bi,
+            _ => ai + bi,
+        };
+        Value::complex(ar + br, im)
     } else if let Some(sum) = big_int_add(&l, &r) {
         sum
     } else if let (Some((an, ad)), Some((bn, bd))) = (to_big_rat_parts(&l), to_big_rat_parts(&r))
@@ -305,7 +312,13 @@ pub(crate) fn arith_sub(left: Value, right: Value) -> Value {
     {
         let (ar, ai) = crate::runtime::to_complex_parts(&l).unwrap_or((0.0, 0.0));
         let (br, bi) = crate::runtime::to_complex_parts(&r).unwrap_or((0.0, 0.0));
-        Value::complex(ar - br, ai - bi)
+        // `1 - <0+0i>` is `<1-0i>`: a `Real` minuend negates the imaginary part.
+        let im = match (is_complex(&l), is_complex(&r)) {
+            (true, false) => ai,
+            (false, true) => -bi,
+            _ => ai - bi,
+        };
+        Value::complex(ar - br, im)
     } else if let Some(diff) = big_int_sub(&l, &r) {
         diff
     } else if let (Some((an, ad)), Some((bn, bd))) = (to_big_rat_parts(&l), to_big_rat_parts(&r))

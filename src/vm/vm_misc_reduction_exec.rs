@@ -289,6 +289,13 @@ impl Interpreter {
             base_op = op.as_str();
             callable = None;
         }
+        // `infix:<div>` and `infix:<mod>` have binary candidates only.
+        if callable.is_none() && !scan && list.len() < 2 && matches!(base_op, "div" | "mod") {
+            return Err(RuntimeError::new(format!(
+                "Too few positionals passed; expected 2 arguments but got {}",
+                list.len()
+            )));
+        }
         // `base_op` is final from here on (the `R&callable` strip and the
         // builtin-callable unwrap above are the last things that can change
         // it), so its shape is decoded ONCE — the fold, scan and chain loops
@@ -675,6 +682,19 @@ impl Interpreter {
                 // `x` as it is, `[~|] x` its Str, `[?|] x` its Bool (rakudo).
                 if list.len() == 1 && callable.is_none() {
                     let one = match base_op {
+                        "min" if is_undefined_operand(&list[0]) => Some(Value::num(f64::INFINITY)),
+                        "max" if is_undefined_operand(&list[0]) => {
+                            Some(Value::num(f64::NEG_INFINITY))
+                        }
+                        "minmax" => {
+                            let (lo, hi) = minmax_bounds_of_value(&list[0]);
+                            Some(
+                                crate::runtime::builtins_collection::make_inclusive_range_pub(
+                                    lo, hi,
+                                ),
+                            )
+                        }
+                        "%%" => Some(Value::TRUE),
                         "+|" | "+&" | "+^" => Some(list[0].clone()),
                         "~|" | "~&" | "~^" if !value_is_buf(&list[0]) => {
                             Some(Value::str(self.stringify_value(list[0].clone())?))
@@ -690,12 +710,11 @@ impl Interpreter {
                 }
                 if list.len() == 1
                     && callable.is_none()
-                    && matches!(base_op, "+" | "-" | "*" | "/" | "%" | "**" | "gcd")
+                    && matches!(base_op, "+" | "-" | "*" | "/" | "%" | "**" | "gcd" | "lcm")
                 {
                     // `infix:<+>(\a)` is `a.Numeric`: an undefined one warns.
                     if is_undefined_operand(&list[0]) {
-                        let v =
-                            self.call_method_with_values(list[0].clone(), "Numeric", Vec::new())?;
+                        let v = self.numify_lone_operand(base_op, list[0].clone())?;
                         let result = if negate { Value::truth(!v.truthy()) } else { v };
                         self.stack.push(result);
                         return Ok(());
@@ -704,10 +723,9 @@ impl Interpreter {
                     if let ValueView::Str(s) = list[0].view()
                         && crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none()
                     {
-                        return Err(RuntimeError::str_numeric(
-                            &s,
-                            "base-10 number must begin with valid digits or '.'",
-                        ));
+                        self.stack
+                            .push(crate::builtins::methods_0arg::str_numeric_failure(&s));
+                        return Ok(());
                     }
                     // Coerce Instance values via Numeric()/Bridge() so that
                     // user-defined numeric types work (e.g. `[*] CustomNumify.new`).
