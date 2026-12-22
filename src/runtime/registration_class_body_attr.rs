@@ -398,7 +398,14 @@ impl Interpreter {
             captured_unit: None,
             declaring_package: Some(crate::symbol::Symbol::intern(cx.name)),
             is_rw: effective_is_rw,
-            is_required: self.attr_required_trait(&decl)?,
+            // A forward shell runs before the unit's earlier statements have
+            // stored what the reason reads; the real declaration evaluates it
+            // (#23027).
+            is_required: if cx.is_hoisted_shell == HoistedShell::Forward {
+                decl.is_required.clone()
+            } else {
+                self.attr_required_trait(&decl)?
+            },
             sigil: decl.sigil,
             // A lexical `my class P` named as the type is resolved to the
             // storage name it is registered under while it is still in
@@ -448,7 +455,11 @@ impl Interpreter {
         // .VAR.default and Nil-restore behavior.
         // When only `default` is set (from `is default(X)` without `= value`),
         // also store it as the is_default trait value.
-        if let Some(is_default_arg) = &decl.is_default {
+        // A forward shell leaves it to the real declaration, which runs after
+        // the statements the value may read (#23027).
+        if let Some(is_default_arg) = &decl.is_default
+            && cx.is_hoisted_shell != HoistedShell::Forward
+        {
             if let Ok(val) = self.eval_decl_trait_arg(is_default_arg) {
                 // Type-check the default value against the attribute's type
                 // constraint. For an object hash (`%.a{KeyType}`) the
