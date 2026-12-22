@@ -336,6 +336,19 @@ fn skip_balanced(chars: &[char], at: usize, open: char, close: char) -> usize {
             i += 2;
             continue;
         }
+        // A quoted string inside the block (`{ “}”.chars }`) holds no
+        // delimiter; an apostrophe inside an identifier (`don't`) opens none.
+        if open == '{'
+            && quote_closer(c).is_some()
+            && !(c == '\''
+                && i > 0
+                && chars[i - 1].is_alphanumeric()
+                && chars.get(i + 1).is_some_and(|next| next.is_alphabetic()))
+            && let Some(end) = quote_end(chars, i)
+        {
+            i = end + 1;
+            continue;
+        }
         if c == open {
             depth += 1;
         } else if c == close {

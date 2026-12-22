@@ -347,6 +347,19 @@ fn skip_interp_block(chars: &mut std::str::CharIndices<'_>) -> Option<()> {
                     }
                 }
             }
+            // A curly-quoted string (`“}”`, `‘a’`) holds no brace either.
+            open if !open.is_ascii() && crate::regex_qq_atoms::quote_closer(open).is_some() => {
+                loop {
+                    match chars.next() {
+                        Some((_, '\\')) => {
+                            chars.next();
+                        }
+                        Some((_, c2)) if crate::regex_qq_atoms::quote_closes(open, c2) => break,
+                        Some(_) => {}
+                        None => return None,
+                    }
+                }
+            }
             _ => {}
         }
     }

@@ -880,9 +880,10 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         && !after_m.starts_with("::")
     {
         let (spec, mut adverbs) = parse_match_adverbs(after_m, "m")?;
-        let spec = parse_compact_match_adverbs(spec, &mut adverbs);
-        // `m:x(2)(a)`: after an adverb, `(` is a delimiter too (#22962).
+        // `m:x(2)(a)`: after a `:` adverb, `(` is a delimiter too (#22962).
+        // A compact one (`ms(...)`) is not: that is a call.
         let had_adverb = spec.len() != after_m.len();
+        let spec = parse_compact_match_adverbs(spec, &mut adverbs);
         let pre_ws_len = spec.len();
         let (spec, _) = ws(spec)?;
         let had_ws = spec.len() != pre_ws_len || had_adverb;
