@@ -42,6 +42,7 @@ impl Encode for CompiledFunction {
             named_call_plan,
             deprecated_info,
             trir,
+            multi_trir,
             declared_locals,
             param_name_syms,
             param_fast_types,
@@ -89,6 +90,7 @@ impl Encode for CompiledFunction {
         named_call_plan.encode(encoder)?;
         deprecated_info.encode(encoder)?;
         trir.encode(encoder)?;
+        multi_trir.encode(encoder)?;
         match declared_locals {
             None => false.encode(encoder)?,
             Some(set) => {
@@ -144,6 +146,7 @@ impl Decode<DecodeCtx> for CompiledFunction {
             named_call_plan: Decode::decode(decoder)?,
             deprecated_info: Decode::decode(decoder)?,
             trir: Decode::decode(decoder)?,
+            multi_trir: Decode::decode(decoder)?,
             declared_locals: if bool::decode(decoder)? {
                 Some(decode_set(decoder)?)
             } else {

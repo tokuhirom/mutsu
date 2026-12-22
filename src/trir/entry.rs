@@ -92,6 +92,33 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         frame_lexical: bool,
     ) -> Option<Result<Value, RuntimeError>> {
+        self.try_call_trir_chunk(cf, false, args_base, caller_code, compiled_fns, frame_lexical)
+    }
+
+    /// [`Self::try_call_trir`] for a multi call whose dispatch already chose
+    /// `cf`: runs its `multi_trir` chunk (#22600).
+    // Cost: O(a) binds plus the chunk's body.
+    pub(crate) fn try_call_multi_winner_trir(
+        &mut self,
+        cf: &CompiledFunction,
+        args_base: usize,
+        caller_code: Option<&CompiledCode>,
+        compiled_fns: &CompiledFns,
+    ) -> Option<Result<Value, RuntimeError>> {
+        self.try_call_trir_chunk(cf, true, args_base, caller_code, compiled_fns, false)
+    }
+
+    /// Run `cf`'s `trir` chunk, or its `multi_trir` one when `multi`.
+    // Cost: O(a) binds plus the chunk's body.
+    fn try_call_trir_chunk(
+        &mut self,
+        cf: &CompiledFunction,
+        multi: bool,
+        args_base: usize,
+        caller_code: Option<&CompiledCode>,
+        compiled_fns: &CompiledFns,
+        frame_lexical: bool,
+    ) -> Option<Result<Value, RuntimeError>> {
         // The caller's declaring activation, when a frame-lexical TRIR frame
         // calls this sibling (`TrFrame::activation`); taken on every path.
         let inherited_activation = self.trir.pending_activation.take();
@@ -104,7 +131,8 @@ impl Interpreter {
         {
             return None;
         }
-        let chunk = cf.trir.as_ref()?.clone();
+        let chunk = if multi { &cf.multi_trir } else { &cf.trir };
+        let chunk = chunk.as_ref()?.clone();
         chunk.note_def_file(cf);
         if self.stack.len() - args_base != chunk.params.len() {
             return None;

@@ -291,6 +291,7 @@ mod vm_list_self_lane;
 mod vm_method_named_args;
 mod vm_mop_macro;
 mod vm_multi_light_call;
+mod vm_multi_trir_call;
 pub(crate) mod vm_named_param_bind;
 mod vm_nqp_hash_key_ops;
 mod vm_nqp_istype_site;
