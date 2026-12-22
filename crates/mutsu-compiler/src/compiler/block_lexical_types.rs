@@ -161,44 +161,55 @@ impl Compiler {
     /// Record a `class`/`role` declaration in the scope being compiled, by
     /// the name the registry will hold it under, so an `OUTER::` lookup of
     /// its spelling from a nested scope resolves to this very type (#18213).
-    /// Only a declaration in the `GLOBAL` package is recorded: elsewhere the
-    /// registry name also depends on the package the declaration runs in.
     ///
     /// Cost: O(|name|).
     pub(super) fn record_scope_type_decl(&mut self, stmt: &crate::ast::Stmt) {
-        let (name, is_lexical, decl_id) = match stmt {
-            crate::ast::Stmt::ClassDecl {
-                name,
-                is_lexical,
-                decl_id,
-                ..
-            }
-            | crate::ast::Stmt::RoleDecl {
-                name,
-                is_lexical,
-                decl_id,
-                ..
-            } => (*name, *is_lexical, *decl_id),
-            _ => return,
-        };
-        if self.runtime_current_package() != "GLOBAL" || self.in_unit_package {
-            return;
-        }
-        let spelled = name.resolve();
-        if spelled.is_empty() || spelled.contains("::") || spelled.starts_with("__") {
-            return;
-        }
-        let registered = if is_lexical {
-            if decl_id == 0 {
-                return;
-            }
-            format!("{spelled}\u{0}{decl_id}")
-        } else {
-            spelled.clone()
-        };
-        if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
+        if let Some((spelled, Some(registered))) = self.scope_type_ahead(stmt)
+            && let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut)
+        {
             frame.record_type(&spelled, registered);
         }
+    }
+
+    /// The type `stmt` declares in the scope being compiled: its spelling and
+    /// the name the registry will hold it under. That name is known only for
+    /// a `class`/`role` declared in the `GLOBAL` package: elsewhere it also
+    /// depends on the package the declaration runs in. `None` for a statement
+    /// that declares no type of a plain name.
+    ///
+    /// Cost: O(|name|).
+    pub(super) fn scope_type_ahead(
+        &self,
+        stmt: &crate::ast::Stmt,
+    ) -> Option<(String, Option<String>)> {
+        use crate::ast::Stmt;
+        let (name, lexical_id) = match stmt {
+            Stmt::ClassDecl {
+                name,
+                is_lexical,
+                decl_id,
+                ..
+            }
+            | Stmt::RoleDecl {
+                name,
+                is_lexical,
+                decl_id,
+                ..
+            } => (*name, Some(is_lexical.then_some(*decl_id))),
+            Stmt::SubsetDecl { name, .. } | Stmt::EnumDecl { name, .. } => (*name, None),
+            _ => return None,
+        };
+        let spelled = name.resolve();
+        if spelled.is_empty() || spelled.contains("::") || spelled.starts_with("__") {
+            return None;
+        }
+        let in_global = self.runtime_current_package() == "GLOBAL" && !self.in_unit_package;
+        let registered = match lexical_id {
+            Some(None) if in_global => Some(spelled.clone()),
+            Some(Some(id)) if in_global && id != 0 => Some(format!("{spelled}\u{0}{id}")),
+            _ => None,
+        };
+        Some((spelled, registered))
     }
 
     /// The registered name of a lexical type that shadows a core type's
