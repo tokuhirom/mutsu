@@ -121,16 +121,13 @@ fn pair_node(key: &str, value: Value<'_>) -> RakuAstNode {
     )
 }
 
-/// The `Name` of a routine declared as `written`, whose flat name is
-/// `canonical`: its colonpairs as the source spells them (`a:x(3)`).
+/// The `Name` of a routine declared as `written`, with its colonpairs as the
+/// source spells them (`a:x(3)`).
 // Cost: O(n), n = length of the written name.
-pub(super) fn view_written(
-    names: &NameScope,
-    written: &str,
-    canonical: &str,
-) -> Option<RakuAstNode> {
+pub(super) fn view_written(names: &NameScope, written: &str) -> Option<RakuAstNode> {
     let pairs = crate::parser::written_name_colonpairs(written)?;
-    let mut node = view(canonical)?;
+    let stem = &written[..written.len() - pairs.len()];
+    let mut node = view(&format!("{stem}:x"))?;
     let views = crate::parser::name_colonpair_exprs(pairs)?
         .iter()
         .map(|e| super::view::view_expr(names, e).map(|n| Item::rakuast(Box::new(n))))
@@ -141,12 +138,18 @@ pub(super) fn view_written(
         .iter_mut()
         .find(|f| f.name == Some("colonpairs"))?;
     field.value = RakuAstFieldValue::List(views);
-    node.fields
-        .push(leaf_field(Some(FIELD), Item::str(canonical.to_string())));
     Some(node)
 }
 
-/// The flat name of a `Name` that keeps one ([`view_written`]).
+/// Keep the flat name `canonical` in `name`, whose colonpairs are written
+/// another way.
+// Cost: O(n), n = length of the name.
+pub(super) fn keep_canonical(name: &mut RakuAstNode, canonical: &str) {
+    name.fields
+        .push(leaf_field(Some(FIELD), Item::str(canonical.to_string())));
+}
+
+/// The flat name of a `Name` that keeps one ([`keep_canonical`]).
 // Cost: O(1).
 pub(super) fn canonical(node: &RakuAstNode) -> Option<&str> {
     let field = node.fields.iter().find(|f| is_hidden(node, f))?;

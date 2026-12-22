@@ -19,3 +19,4 @@ Follow-ups to the parse-parity work of #22962:
   error, which is an `X::Method::InvalidQualifier` on an instance too.
 - `.AST` of an extended name (`method a:x() { }`) is a `RakuAST::Name` with
   `colonpairs`, and the value of `:x()` holds an empty `SemiList`.
+- `EVAL` sees the symbolic terms of its caller (`my \term:<•> = 4; EVAL '•'`).

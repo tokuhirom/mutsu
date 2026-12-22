@@ -406,9 +406,10 @@ pub(super) fn apply_written_name(
 ) {
     if let Some(written) = spans.and_then(|s| s.name_written.as_deref())
         && let Some(field) = node.fields.iter_mut().find(|f| f.name == Some("name"))
-        && let Some(name) = written_operator_name(names, written)
-            .or_else(|| super::extended_name::view_written(names, written, canonical))
+        && let Some(mut name) = written_operator_name(names, written)
+            .or_else(|| super::extended_name::view_written(names, written))
     {
+        super::extended_name::keep_canonical(&mut name, canonical);
         *field = super::view::node_field(Some("name"), name);
     }
 }

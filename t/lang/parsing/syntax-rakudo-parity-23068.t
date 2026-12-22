@@ -88,4 +88,12 @@ is-deeply (need Test; 3)[1], 3, '(need Test; 3)';
     throws-like { C.L::foo }, X::Method::InvalidQualifier, message => /' on L '/, 'a lexical class';
 }
 
+# A term named by a symbol is one in an EVAL too.
+{
+    my \term:<•> = 4;
+    is EVAL('•'), 4, 'my \term:<•>';
+    sub term:<ℵ₁> { 5 }
+    is EVAL('ℵ₁'), 5, 'sub term:<ℵ₁>';
+}
+
 done-testing;
