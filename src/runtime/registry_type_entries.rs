@@ -414,6 +414,7 @@ impl Registry {
             buildplans,
             attribute_build_overrides,
             class_attribute_defaults,
+            attr_elem_type_storage,
             role_attribute_default_exprs,
             role_class_level_attrs,
             class_level_attr_names,
@@ -559,6 +560,7 @@ impl Registry {
         copy(buildplans, &mut dst.buildplans, names);
         copy(attribute_build_overrides, &mut dst.attribute_build_overrides, names);
         copy(class_attribute_defaults, &mut dst.class_attribute_defaults, names);
+        copy(attr_elem_type_storage, &mut dst.attr_elem_type_storage, names);
         copy(role_attribute_default_exprs, &mut dst.role_attribute_default_exprs, names);
         copy(role_class_level_attrs, &mut dst.role_class_level_attrs, names);
         copy(class_attribute_default_exprs, &mut dst.class_attribute_default_exprs, names);

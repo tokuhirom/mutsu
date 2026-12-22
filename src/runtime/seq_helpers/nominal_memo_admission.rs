@@ -22,7 +22,7 @@ impl Interpreter {
     /// from the base.
     // Cost: O(1) expected on a hit; on a miss O(n) in the name's length plus
     // up to six registry probes and one intern.
-    pub(super) fn nominal_type_admission(
+    pub(crate) fn nominal_type_admission(
         &mut self,
         ty: Symbol,
         allow_definite: bool,
@@ -90,7 +90,7 @@ impl Interpreter {
     /// shadows it). `registered` says the registry holds a class or role
     /// under exactly `base`, which spares the resolution its own probe.
     // Cost: one capture lookup and one scope lookup of the name.
-    pub(super) fn admitted_type_names_itself(
+    pub(crate) fn admitted_type_names_itself(
         &self,
         base: &str,
         base_sym: Symbol,

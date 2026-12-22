@@ -346,7 +346,13 @@ impl Interpreter {
                     let _ = memo.set(joined);
                 }
                 let elem_type = memo.get().map_or("", String::as_str);
-                match self.finalize_typed_container_attr(attr_name, sigil, elem_type, val) {
+                match self.finalize_typed_container_attr(
+                    attr.declaring_package,
+                    attr_name,
+                    sigil,
+                    elem_type,
+                    val,
+                ) {
                     // Hashes embed the element type in `HashData`, so store the
                     // tagged value back into the attrs that move into the instance.
                     Ok(tagged) => {

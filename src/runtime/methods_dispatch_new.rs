@@ -1017,7 +1017,13 @@ impl Interpreter {
                 let elem_type =
                     self.attribute_reported_constraint(cn_resolved, &attr.name, elem_type);
                 let tagged =
-                    self.finalize_typed_container_attr(&attr.name, attr.sigil, &elem_type, value)?;
+                    self.finalize_typed_container_attr(
+                        attr.declaring_package,
+                        &attr.name,
+                        attr.sigil,
+                        &elem_type,
+                        value,
+                    )?;
                 attributes.insert(attr_sym, tagged);
             }
         }
