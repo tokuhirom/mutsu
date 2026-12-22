@@ -61,7 +61,6 @@ impl Interpreter {
         if !self.mark_ctx.store_flags_clear()
             || !self.lexicals.escaping_our_lexical_names.is_empty()
             || !self.coherence.pending_alias_bind_names.is_empty()
-            || self.module.lexical_fatal_mode
             || crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym)
         {
             return Ok(false);

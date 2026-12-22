@@ -60,12 +60,15 @@ impl LoopSource {
     }
 }
 
-/// The `ForLoop` at `at + 1` of a body, when the source before it is
+/// The `ForLoop` after op `at` of a body, when the source before it is
 /// `UptoRange` or a plain `.keys` or `.reverse` call, and the loop binds one
 /// plain scalar parameter in a local and nothing else: `(parameter local,
-/// RestoreForParam ip, source)`.
+/// RestoreForParam ip, ForLoop ip, source)`.
 // Cost: O(1).
-pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize, LoopSource)> {
+pub(super) fn for_loop_shape(
+    body: &CompiledCode,
+    at: usize,
+) -> Option<(u32, usize, usize, LoopSource)> {
     let source = match body.ops.get(at)? {
         OpCode::UptoRange => LoopSource::Range,
         OpCode::CallMethod {
@@ -90,7 +93,15 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usi
         },
         _ => return None,
     };
-    let Some(OpCode::ForLoop(spec)) = body.ops.get(at + 1) else {
+    // `@a.reverse` tags `@a` as the loop's source, for a parameter that
+    // writes back to its elements; the shape below has none.
+    let tagged = source == LoopSource::Reversed
+        && matches!(
+            body.ops.get(at + 1),
+            Some(OpCode::TagContainerRefReversed(..))
+        );
+    let loop_at = at + 1 + usize::from(tagged);
+    let Some(OpCode::ForLoop(spec)) = body.ops.get(loop_at) else {
         return None;
     };
     let end = spec.body_end as usize;
@@ -132,7 +143,7 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<(u32, usi
     name.chars()
         .next()
         .is_some_and(|c| c.is_alphabetic() || c == '_')
-        .then_some((param, end, source))
+        .then_some((param, end, loop_at, source))
 }
 
 /// Whether the parameter's local `slot` is one the frame plan seeds with
@@ -254,15 +265,16 @@ impl LoopRun {
     ) -> Option<usize> {
         let lp = spec.loops.get(usize::from(l))?;
         let (cur, end) = self.counters.get_mut(usize::from(l))?;
-        *cur += 1;
-        if *cur < *end {
+        let next = *cur + 1;
+        if next < *end {
             let v = if lp.source.items() {
-                self.items.as_deref()?[usize::from(l)]
-                    .get(usize::try_from(*cur).ok()?)?
-                    .clone()
+                loop_item(self.items.as_deref()?[usize::from(l)].get(usize::try_from(next).ok()?)?)?
             } else {
-                Value::int(*cur)
+                Value::int(next)
             };
+            // Counted only once the item is known to fit: a stop here
+            // continues the frame in the iteration just finished.
+            *cur = next;
             *locals.get_mut(usize::from(lp.param))? = v;
             return Some(usize::from(body));
         }
@@ -320,7 +332,10 @@ impl Interpreter {
                 _ => self.spec_loop_reversed(stack.peek(0)?)?,
             };
             let n = i64::try_from(keys.len()).ok()?;
-            let first = keys.first().cloned();
+            let first = match keys.first() {
+                Some(item) => Some(loop_item(item)?),
+                None => None,
+            };
             lr.items
                 .get_or_insert_with(|| Box::new(std::array::from_fn(|_| Vec::new())))
                 [usize::from(l)] = keys;
@@ -361,10 +376,11 @@ impl Interpreter {
         Some(crate::value::list_gen_mappy::mappy_snapshot(hash, false))
     }
 
-    /// The values `for @l.reverse` runs over, as the built-in `reverse`
-    /// hands them to the frame's loop: a plain eager List or Array (no
-    /// composed role, no shape, no hole) whose `reverse` no user changed.
-    /// `None` for anything else.
+    /// The items `for @l.reverse` runs over, as the built-in `reverse`
+    /// hands them to the frame's loop: an Array's element containers, read
+    /// when their iteration comes (a store the body makes is seen), or a
+    /// List's plain values. Eager, no composed role, no shape, no hole, and
+    /// a `reverse` no user changed; `None` for anything else.
     // Cost: O(k), k = items.
     fn spec_loop_reversed(&mut self, list: &Value) -> Option<Vec<Value>> {
         if crate::runtime::find_method_intercept::any_user_find_method() {
@@ -385,12 +401,30 @@ impl Interpreter {
         {
             return None;
         }
-        let _structure =
-            crate::value::container_lock::ContainerStructGuard::acquire_for(None, list);
-        let plain = |e: &Value| e.is_inert_scalar_store_payload() && !e.is_nil();
-        if !items.iter().all(plain) {
+        if let Some(mut cells) = Self::array_element_cells(list) {
+            cells.reverse();
+            return Some(cells);
+        }
+        if kind.is_real_array() || !items.iter().all(plain_loop_item) {
             return None;
         }
         Some(items.iter().rev().cloned().collect())
     }
+}
+
+/// Whether a loop's `$v` parameter can hold `v` as it is.
+// Cost: O(1).
+fn plain_loop_item(v: &Value) -> bool {
+    (v.is_inert_scalar_store_payload() || v.is_inert_instance_store_payload()) && !v.is_nil()
+}
+
+/// What a loop's `$v` parameter gets from `item`, reading an element's
+/// container now; `None` for a value it would not hold as it is.
+// Cost: O(1).
+fn loop_item(item: &Value) -> Option<Value> {
+    if item.is_container_ref() {
+        let v = item.deref_container();
+        return plain_loop_item(&v).then_some(v);
+    }
+    Some(item.clone())
 }
