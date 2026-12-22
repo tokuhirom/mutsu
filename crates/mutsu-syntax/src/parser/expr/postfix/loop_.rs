@@ -1083,6 +1083,14 @@ fn postfix_expr_loop_from<'a>(
         // `foo\#`(comment).method`, etc.
         if rest.starts_with('\\') {
             let scan = consume_unspace(rest);
+            // `$x\ms`: a backslash right before a declared postfix (#22962).
+            let scan = if std::ptr::eq(scan, rest)
+                && crate::parser::stmt::simple::match_user_declared_postfix_op(&rest[1..]).is_some()
+            {
+                &rest[1..]
+            } else {
+                scan
+            };
             if !std::ptr::eq(scan, rest) {
                 // Only consume unspace if followed by a postfix operator
                 if (scan.starts_with('.') && !scan.starts_with(".."))
@@ -1102,6 +1110,12 @@ fn postfix_expr_loop_from<'a>(
                     // A declared postfix operator, symbolic or a word
                     // (`$tree\ data-root`).
                     || crate::parser::stmt::simple::match_user_declared_postfix_op(scan).is_some()
+                    || crate::parser::stmt::simple::match_user_declared_postcircumfix_op(scan)
+                        .is_some()
+                    // A superscript power or the `i` postfix (`$x\ ²`,
+                    // `$x\ i`, #22962).
+                    || scan.starts_with(['²', '³', '¹', '⁰', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹', '⁻', '⁺'])
+                    || (scan.starts_with('i') && !is_ident_char(scan.as_bytes().get(1).copied()))
                 {
                     // Unspace deliberately glues the postfix onto the term, so
                     // the whitespace it just skipped must NOT count as a gap.

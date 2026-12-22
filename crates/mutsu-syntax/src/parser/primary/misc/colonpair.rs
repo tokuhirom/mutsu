@@ -415,6 +415,31 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 },
             ));
         }
+        // `:&infix:<+>`: an operator's routine (#22962).
+        if sigil == "&"
+            && [
+                "infix:",
+                "prefix:",
+                "postfix:",
+                "circumfix:",
+                "postcircumfix:",
+                "term:",
+            ]
+            .iter()
+            .any(|category| after_sigil.starts_with(category))
+            && let Ok((rest, var_expr)) = crate::parser::primary::var::code_var(r)
+        {
+            let key = &after_sigil[..after_sigil.len() - rest.len()];
+            return Ok((
+                rest,
+                Expr::Binary {
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(key.to_string()))),
+                    op: crate::token_kind::TokenKind::FatArrow,
+                    right: Box::new(var_expr),
+                    form: crate::ast::BinaryForm::ColonPairVariable,
+                },
+            ));
+        }
         // Check for twigils: *, ?, ^, =, ~, :, !, .
         let (after_twigil, twigil) = if after_sigil.starts_with('*')
             || after_sigil.starts_with('?')
