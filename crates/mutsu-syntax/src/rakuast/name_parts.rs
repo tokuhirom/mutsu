@@ -404,8 +404,21 @@ pub(super) fn apply_written_name(
     canonical: &str,
     spans: Option<&crate::ast::parsed::RoutineSpans>,
 ) {
-    if let Some(written) = spans.and_then(|s| s.name_written.as_deref())
-        && let Some(field) = node.fields.iter_mut().find(|f| f.name == Some("name"))
+    if let Some(written) = spans.and_then(|s| s.name_written.as_deref()) {
+        set_written_name(names, node, canonical, written);
+    }
+}
+
+/// Put the operator or extended name `canonical` on the `name` field of `node`
+/// as `written` spells it.
+// Cost: O(n), n = length of the written name.
+pub(super) fn set_written_name(
+    names: &crate::scope::NameScope,
+    node: &mut RakuAstNode,
+    canonical: &str,
+    written: &str,
+) {
+    if let Some(field) = node.fields.iter_mut().find(|f| f.name == Some("name"))
         && let Some(mut name) = written_operator_name(names, written)
             .or_else(|| super::extended_name::view_written(names, written))
     {

@@ -15,61 +15,29 @@ impl Interpreter {
         make_assoc_indexing_failure(&name)
     }
 
-    /// What a several-key subscript (`5<a b>`, `(1, 2){*}`, `5{1..2}`) of a
-    /// value without associative indexing answers: a Failure for each key
-    /// (#23068). A Pair answers as a one-pair Hash. `None` when `index` is one
-    /// key or an endless Range, or when `target` may have keys.
-    // Cost: O(k), k = keys, plus one `.^name` of `target`.
-    fn keyless_slice(&mut self, target: &Value, index: &Value) -> Option<Value> {
+    /// What a several-key subscript (`(a => 1)<a b>`, `(a => 1){*}`) of a Pair
+    /// answers: it reads as a one-pair Hash (#23068). `None` for any other
+    /// target, and when `index` is one key or an endless Range.
+    // Cost: O(k), k = keys.
+    fn pair_key_slice(&mut self, target: &Value, index: &Value) -> Option<Value> {
+        let (key, value) = match target.view() {
+            ValueView::Pair(key, value) => (key.to_string(), value),
+            ValueView::ValuePair(key, value) => (key.to_string_value(), value),
+            _ => return None,
+        };
         let keys = match index.view() {
             ValueView::Array(keys, _) => keys.to_vec(),
-            ValueView::Whatever => Vec::new(),
+            ValueView::Whatever => return Some(Value::array(vec![value.clone()])),
             _ if index.is_range() && !crate::builtins::methods_0arg::is_infinite_range(index) => {
                 crate::runtime::value_to_list(index)
             }
             _ => return None,
         };
-        let all = matches!(index.view(), ValueView::Whatever);
-        let pair = match target.view() {
-            ValueView::Pair(key, value) => Some((key.to_string(), value)),
-            ValueView::ValuePair(key, value) => Some((key.to_string_value(), value)),
-            _ => None,
+        let value_of = |k: &Value| match k.to_string_value() == key {
+            true => value.clone(),
+            false => Value::NIL,
         };
-        if let Some((key, value)) = pair {
-            if all {
-                return Some(Value::array(vec![value.clone()]));
-            }
-            let value_of = |k: &Value| match k.to_string_value() == key {
-                true => value.clone(),
-                false => Value::NIL,
-            };
-            return Some(Value::array(keys.iter().map(value_of).collect()));
-        }
-        let keyless = matches!(
-            target.view(),
-            ValueView::Int(_)
-                | ValueView::BigInt(_)
-                | ValueView::Num(_)
-                | ValueView::Rat(..)
-                | ValueView::Bool(_)
-                | ValueView::Str(_)
-                | ValueView::Array(..)
-                | ValueView::Seq(_)
-        ) || target.is_range();
-        if !keyless {
-            return None;
-        }
-        // `5{*}` asks once per position of the value.
-        let count = match target.view() {
-            _ if !all => keys.len(),
-            ValueView::Array(items, _) => items.len(),
-            ValueView::Seq(items) => items.len(),
-            _ => 1,
-        };
-        let failures = (0..count)
-            .map(|_| self.assoc_indexing_failure_of(target))
-            .collect();
-        Some(Value::array(failures))
+        Some(Value::array(keys.iter().map(value_of).collect()))
     }
 
     /// A from-the-end subscript (`*-1`, `*-0`, `* div 2`) resolved against the
@@ -1807,7 +1775,7 @@ impl Interpreter {
         if is_positional && matches!(target.view(), ValueView::Array(..)) {
             crate::vm::vm_var_multidim_helpers::reject_pair_positional_index(&index)?;
         }
-        if !is_positional && let Some(result) = self.keyless_slice(&target, &index) {
+        if !is_positional && let Some(result) = self.pair_key_slice(&target, &index) {
             self.stack.push(result);
             return Ok(());
         }
