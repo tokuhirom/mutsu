@@ -1,12 +1,136 @@
 //! What a role method mixed into a value defers to: the candidates behind it
 //! (`callsame` / `nextsame` / `callwith` / `nextwith` out of the role's
 //! method).
+use super::methods_mixin_dispatch::{MixinRoles, mixin_roles_newest_first};
 use super::*;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 
 impl Interpreter {
+    /// Whether one of `roles`, mixed in through `mixins`, has a public method
+    /// `method` with a body.
+    // Cost: O(r * c), r = roles, c = candidates of the method in each.
+    pub(super) fn mixin_role_answers(
+        &self,
+        mixins: &crate::value::MixinOverrides,
+        roles: &[String],
+        method: &str,
+    ) -> bool {
+        roles.iter().any(|role| {
+            self.types
+                .with_mixin_role_def(mixins, role, |def| {
+                    def.methods.get(method).is_some_and(|overloads| {
+                        overloads
+                            .iter()
+                            .any(|def| !def.is_private && !Self::is_runtime_stub_method_def(def))
+                    })
+                })
+                .unwrap_or(false)
+        })
+    }
 
+    /// `__mutsu_mixin_next(method, after, invocant, |args)`: the method of the
+    /// newest role older than `after` mixed into the invocant, or the value's
+    /// own.
+    // Cost: O(r), r = roles mixed in, plus the call.
+    pub(super) fn builtin_mixin_next(
+        &mut self,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let mut args = args.into_iter();
+        let (Some(method), Some(after), Some(invocant)) = (args.next(), args.next(), args.next())
+        else {
+            return Err(RuntimeError::new("__mutsu_mixin_next: bad arguments"));
+        };
+        let (method, after) = (method.to_string_value(), after.to_string_value());
+        let args: Vec<Value> = args.collect();
+        let from_role = self.dispatch_mixin_role_walk(
+            &invocant,
+            &method,
+            args.clone(),
+            None,
+            MixinRoles::After(&after),
+        );
+        match from_role {
+            Some(result) => result,
+            None => self
+                .mixin_base_native_entry(&invocant, &method, &args)
+                .unwrap_or(Ok(Value::NIL)),
+        }
+    }
+
+    /// Every method `method` of a mixin around a value that is no instance,
+    /// for `.+` and `.*`: each role's, the newest first, then the value's own.
+    /// A core type's method declared at several levels of its MRO answers once
+    /// for each: the first is the value's, and the ones above it ask the
+    /// invocant again (`Any.elems` is `self.list.elems`), which is the mixin.
+    // Cost: O(r) role calls and O(l) builtin calls, l = defining MRO levels.
+    pub(super) fn call_mixin_method_all(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: Vec<Value>,
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        let ValueView::Mixin(inner, mixins) = target.view() else {
+            return Ok(None);
+        };
+        if method.starts_with('!') || matches!(inner.view(), ValueView::Instance { .. }) {
+            return Ok(None);
+        }
+        let roles: Vec<String> = mixin_roles_newest_first(mixins)
+            .into_iter()
+            .filter(|role| self.mixin_role_answers(mixins, std::slice::from_ref(role), method))
+            .collect();
+        // A value mixed in (`5 but "x"`) answers under its type's name.
+        let mixed_value = if args.is_empty() {
+            mixins.get(method).cloned()
+        } else {
+            None
+        };
+        if roles.is_empty() && mixed_value.is_none() {
+            return Ok(None);
+        }
+        let mut out: Vec<Value> = mixed_value.into_iter().collect();
+        for role in &roles {
+            match self.dispatch_mixin_role_walk(
+                target,
+                method,
+                args.clone(),
+                None,
+                MixinRoles::Only(role),
+            ) {
+                Some(result) => out.push(result?),
+                None => return Ok(None),
+            }
+        }
+        if let ValueView::Package(class) = inner.view()
+            && self.has_user_method(class.as_str(), method)
+        {
+            let class_name = class.resolve();
+            let (candidates, _) = self.resolve_methods_per_mro_level(&class_name, method, &args)?;
+            for (owner, def) in candidates {
+                let (result, _) = self.run_resolved_method_compiled_or_treewalk(
+                    &class_name,
+                    owner.as_str(),
+                    method,
+                    def,
+                    crate::value::AttrMap::default(),
+                    args.clone(),
+                    Some(target.clone()),
+                )?;
+                out.push(result);
+            }
+            return Ok(Some(out));
+        }
+        let levels = self.builtin_mro_method_candidate_count(inner, method);
+        if let Some(result) = self.mixin_base_native_entry(target, method, &args) {
+            out.push(result?);
+            for _ in 1..levels {
+                out.push(self.call_method_with_values(target.clone(), method, args.clone())?);
+            }
+        }
+        Ok(Some(out))
+    }
 
     /// The candidates behind a role method of a mixin whose inner value is an
     /// instance of `base_class`, after the base class's own candidates

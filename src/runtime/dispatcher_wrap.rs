@@ -336,23 +336,45 @@ impl Interpreter {
     // Cost: O(1) amortized; O(n), n = length of `method`, for the parse on
     // the first call per method name.
     pub(crate) fn dispatcher_redispatch_callee(&mut self, method: &str) -> Option<Value> {
-        // The callable depends on nothing but the method name, so it is built
-        // once per name instead of being parsed and compiled per call (#12875).
-        if let Some(cached) = self.caches.dispatcher_redispatch_callees.get(method) {
+        let quoted = quoted_name(method);
+        self.redispatch_callee(
+            method.to_string(),
+            &format!("__mutsu_dispatcher_redispatch('{quoted}', obj, |c)"),
+        )
+    }
+
+    /// The callable `nextcallee` answers in the method `method` of a role
+    /// mixed into a value: the method of the newest role older than `after`,
+    /// or the value's own (`__mutsu_mixin_next`).
+    // Cost: O(1) amortized, as `dispatcher_redispatch_callee`.
+    pub(crate) fn mixin_next_callee(&mut self, method: &str, after: &str) -> Option<Value> {
+        let (quoted, role) = (quoted_name(method), quoted_name(after));
+        self.redispatch_callee(
+            format!("{after}\0{method}"),
+            &format!("__mutsu_mixin_next('{quoted}', '{role}', obj, |c)"),
+        )
+    }
+
+    /// `sub (\obj, |c) { <call> }`, built once per `key` instead of being
+    /// parsed and compiled per `nextcallee` (#12875).
+    fn redispatch_callee(&mut self, key: String, call: &str) -> Option<Value> {
+        if let Some(cached) = self.caches.dispatcher_redispatch_callees.get(&key) {
             return Some(cached.clone());
         }
-        let quoted = method.replace('\\', "\\\\").replace('\'', "\\'");
-        let src = format!(
-            "sub (\\obj, |c) {{ __mutsu_dispatcher_redispatch('{quoted}', obj, |c) }}"
-        );
+        let src = format!("sub (\\obj, |c) {{ {call} }}");
         let (stmts, _) = crate::runtime::prelude_source::parse_prelude_source(&src).ok()?;
         let value = self.eval_block_value(&stmts).ok()?;
         value.as_sub()?;
         self.caches
             .dispatcher_redispatch_callees
-            .insert(method.to_string(), value.clone());
+            .insert(key, value.clone());
         Some(value)
     }
+}
+
+/// `name` as the inside of a single-quoted Raku string.
+fn quoted_name(name: &str) -> String {
+    name.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
 /// The wrap slot a `.wrap`/`.unwrap` on a method Sub with

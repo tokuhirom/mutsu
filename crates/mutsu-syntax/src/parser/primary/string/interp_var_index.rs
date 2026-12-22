@@ -1,6 +1,45 @@
 //! Shared postcircumfix parsing for interpolated variable references.
 use super::*;
 
+/// `[ ... ]` or `{ ... }` (the opener `open`) after an interpolated term: the
+/// `semilist` a subscript outside a string holds, read by the same parser, so
+/// nested brackets, slices, blocks and `;` dimensions mean the same. `None`
+/// for a zen slice and for text that is no subscript.
+// Cost: O(n), n = length of the subscript.
+fn parse_semilist_subscript<'a>(
+    input: &'a str,
+    open: char,
+    target: &Expr,
+) -> Option<(Expr, &'a str)> {
+    use crate::parser::expr::{ParsedBracketIndex, parse_bracket_indices_inner};
+    let (is_positional, close) = match open {
+        '[' => (true, ']'),
+        _ => (false, '}'),
+    };
+    let (inner, _) = ws(input.strip_prefix(open)?).ok()?;
+    if inner.starts_with(close) {
+        return None;
+    }
+    let (rest, parsed) = parse_bracket_indices_inner(inner).ok()?;
+    let (rest, _) = ws(rest).ok()?;
+    let rest = rest.strip_prefix(close)?;
+    let target = Box::new(target.clone());
+    let subscript = match parsed {
+        ParsedBracketIndex::Single(index) => Expr::Index {
+            target,
+            index: Box::new(index),
+            is_positional,
+            spelling: Default::default(),
+        },
+        ParsedBracketIndex::MultiDim(dimensions) => Expr::MultiDimIndex {
+            target,
+            is_positional,
+            dimensions,
+        },
+    };
+    Some((subscript, rest))
+}
+
 fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
     // A `.`-prefixed postcircumfix calls the same operator via method
     // syntax (`$m.<x>` same as `$m<x>`, `@a.[1]` same as `@a[1]`,
@@ -76,7 +115,12 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
             &after_lt[end + 1..],
         );
     }
-    // Square bracket indexing: $var[expr]
+    if let Some(open @ ('[' | '{')) = input.chars().next()
+        && let Some(subscript) = parse_semilist_subscript(input, open, &target)
+    {
+        return subscript;
+    }
+    // Square bracket indexing: $var[expr], of an index the parser does not take
     if let Some(after_bracket) = input.strip_prefix('[')
         && let Some(end) = after_bracket.find(']')
     {
@@ -117,7 +161,7 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
             &after_bracket[end + 1..],
         );
     }
-    // Curly brace indexing: %hash{expr}
+    // Curly brace indexing: %hash{expr}, likewise
     if let Some(after_brace) = input.strip_prefix('{') {
         // Find matching closing brace respecting nesting
         let mut depth = 1usize;

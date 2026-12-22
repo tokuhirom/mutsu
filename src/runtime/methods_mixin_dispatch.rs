@@ -397,32 +397,27 @@ impl Interpreter {
                 }
             }
         }
-        // Order by application order, most-recently-applied first: Rakudo
-        // resolves a method-name collision between mixed-in roles by
-        // later-wins precedence (`(0 but A) but B).m` answers from B), and
-        // this loop returns on the first match below. Each application site
-        // stamps `__mutsu_role_seq__{name}` with a monotonic counter (see
-        // todo/tickets/mixin-role-order-not-tracked.md); missing/unstamped
-        // entries (should not occur once every site is updated) sort last.
-        let mut role_names: Vec<(i64, String)> = mixins
-            .iter()
-            .filter_map(|(key, value)| {
-                key.strip_prefix("__mutsu_role__")
-                    .and_then(|name| value.truthy().then_some(name.to_string()))
-            })
-            .map(|name| {
-                let seq = mixins
-                    .get(MetaNs::RoleSeq.str_key_for_str(&name))
-                    .and_then(|v| match v.view() {
-                        ValueView::Int(n) => Some(n),
-                        _ => None,
-                    })
-                    .unwrap_or(i64::MIN);
-                (seq, name)
-            })
-            .collect();
-        role_names.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        let role_names: Vec<String> = role_names.into_iter().map(|(_, name)| name).collect();
+        self.dispatch_mixin_role_walk(target, method, args, front_key, MixinRoles::All)
+    }
+
+    /// The role walk of [`Self::dispatch_mixin_method_call`]: the method of the
+    /// newest of `roles` that has one binding `args`, then (for
+    /// [`MixinRoles::All`]) what the mixin itself answers around its value.
+    /// `None` when neither does.
+    // Cost: O(r * c), r = roles walked, c = candidates each declares.
+    pub(super) fn dispatch_mixin_role_walk(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: Vec<Value>,
+        front_key: Option<MixinFrontKey>,
+        roles: MixinRoles<'_>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Mixin(inner, mixins) = target.view() else {
+            return None;
+        };
+        let newest_first = mixin_roles_newest_first(mixins);
+        let role_names = roles.of(&newest_first);
         // Determine if this is a private method call (method starts with '!')
         let is_private_call = method.starts_with('!');
         let lookup_name = if is_private_call {
@@ -436,7 +431,7 @@ impl Interpreter {
         // call none of them accepts falls through to the value's dispatch
         // (`$driver but LiteralSQL` adding one `translate` candidate).
         let mut role_candidates_all_multi = true;
-        for role_name in &role_names {
+        for (walked, role_name) in role_names.iter().enumerate() {
             // Only what the call reads, copied out of the borrowed def: the
             // whole `RoleDef` (every method) cost ~19k Ir per call (#16215).
             // The candidates themselves are cloned only when the winner memo
@@ -729,6 +724,7 @@ impl Interpreter {
                 && let Some(result) = self.run_straight_line_method(&def, target, &args)
             {
                 if !is_private_call
+                    && matches!(roles, MixinRoles::All)
                     && let Some(key) = front_key.or_else(|| {
                         self.mixin_front_key(target, inner, mixins, method, &args)
                     })
@@ -853,6 +849,11 @@ impl Interpreter {
             // method calls `nextsame` must reach the class's original method.
             let base_class = match inner.as_ref().view() {
                 ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
+                // `(C but A).m`: the class's own method follows, run on the
+                // type object.
+                ValueView::Package(name) if self.has_user_method(name.as_str(), lookup_name) => {
+                    Some(name.resolve())
+                }
                 _ => None,
             };
             // A body that is a straight line of local reads and `nqp::` ops
@@ -921,6 +922,23 @@ impl Interpreter {
             } else {
                 base_remaining
             };
+            // An older role mixed into the same value stands between this one
+            // and the value (`((5 but A) but B).m`: `B`'s, `A`'s, `Int`'s). An
+            // instance's roles are in `base_remaining` already.
+            let mut base_remaining = base_remaining;
+            if !light
+                && !is_private_call
+                && !matches!(inner.view(), ValueView::Instance { .. })
+                && self.mixin_role_answers(mixins, &role_names[walked + 1..], lookup_name)
+            {
+                base_remaining.insert(
+                    0,
+                    super::DeferralEntry::MixinRole {
+                        name: lookup_name.to_string(),
+                        after: role_name.clone(),
+                    },
+                );
+            }
             // The frame is pushed even when no base candidate follows: an empty
             // frame is the role method's own dispatch boundary, so its
             // `callsame`/`nextsame` answer `Nil` instead of reaching (and
@@ -1013,7 +1031,7 @@ impl Interpreter {
             // (`(Int+{R} $:: Int $x, *%_)`).
             let type_name = crate::value::what_type_name(target);
             let mut sigs = Vec::new();
-            for role_name in &role_names {
+            for role_name in role_names {
                 let role_sigs = self.types.with_mixin_role_def(mixins, role_name, |role| {
                     role.methods
                         .get(lookup_name)
@@ -1034,6 +1052,9 @@ impl Interpreter {
                     method, &type_name, true, &profile, &sigs,
                 ),
             ));
+        }
+        if !matches!(roles, MixinRoles::All) {
+            return None;
         }
         // The base class's own `Str`/`Stringy` answers its mixed type object,
         // as `gist` does below (`(C but R).Str` is `C.Str`, #21589).
@@ -1125,6 +1146,60 @@ impl Interpreter {
 
         None
     }
+}
+
+/// Which of a mixin's roles a [`Interpreter::dispatch_mixin_role_walk`] asks.
+#[derive(Clone, Copy)]
+pub(super) enum MixinRoles<'a> {
+    /// Every role, and then the mixin itself.
+    All,
+    /// The roles older than this one: what its method defers to.
+    After(&'a str),
+    /// This one alone.
+    Only(&'a str),
+}
+
+impl MixinRoles<'_> {
+    // Cost: O(r), r = roles mixed in.
+    fn of<'n>(&self, newest_first: &'n [String]) -> &'n [String] {
+        let at = |role: &str| newest_first.iter().position(|name| name == role);
+        match self {
+            Self::All => newest_first,
+            Self::After(role) => at(role).map_or(&[], |i| &newest_first[i + 1..]),
+            Self::Only(role) => at(role).map_or(&[], |i| &newest_first[i..=i]),
+        }
+    }
+}
+
+/// The names of the roles `mixins` composes, the newest first.
+// Cost: O(r log r), r = roles mixed in.
+pub(super) fn mixin_roles_newest_first(mixins: &crate::value::MixinOverrides) -> Vec<String> {
+    // Order by application order, most-recently-applied first: Rakudo
+    // resolves a method-name collision between mixed-in roles by
+    // later-wins precedence (`(0 but A) but B).m` answers from B), and
+    // this loop returns on the first match below. Each application site
+    // stamps `__mutsu_role_seq__{name}` with a monotonic counter (see
+    // todo/tickets/mixin-role-order-not-tracked.md); missing/unstamped
+    // entries (should not occur once every site is updated) sort last.
+    let mut role_names: Vec<(i64, String)> = mixins
+        .iter()
+        .filter_map(|(key, value)| {
+            key.strip_prefix("__mutsu_role__")
+                .and_then(|name| value.truthy().then_some(name.to_string()))
+        })
+        .map(|name| {
+            let seq = mixins
+                .get(MetaNs::RoleSeq.str_key_for_str(&name))
+                .and_then(|v| match v.view() {
+                    ValueView::Int(n) => Some(n),
+                    _ => None,
+                })
+                .unwrap_or(i64::MIN);
+            (seq, name)
+        })
+        .collect();
+    role_names.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    role_names.into_iter().map(|(_, name)| name).collect()
 }
 
 /// Most remembered winners before the table is dropped.
