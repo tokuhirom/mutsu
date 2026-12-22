@@ -6,7 +6,7 @@ use Test;
 # exactly as the executor does, also at the edges where they hand the op
 # back to it (an Int past 48 bits, a NaN, a Str operand, a mixed Int/Num).
 
-plan 11;
+plan 13;
 
 # Each method makes a call, which keeps it off the leaf method kernel, so
 # it runs as a specialized body.
@@ -26,6 +26,7 @@ class Acc {
         (self.eq($a, $b), self.ne($a, $b), self.lt($a, $b),
          self.le($a, $b), self.gt($a, $b), self.ge($a, $b))
     }
+    method add-k($a, :$k = 0) { my $o = self.one; $a * $o + $k }
     method flip($x) { my $o = self.one; !($x * $o > 0) }
     method count-up($n) {
         my $sum = 0;
@@ -43,6 +44,7 @@ for ^1000 -> $k {
     $a.cmp($k, 7);
     $a.flip($k - 500);
     $a.count-up(5);
+    $a.add-k($k);
 }
 
 is $a.step(10, 3), 13 - 30, 'Int arithmetic';
@@ -59,3 +61,5 @@ is-deeply $a.cmp(2, 2e0), (True, False, False, True, False, True),
 is-deeply ($a.flip(3), $a.flip(-3)), (False, True), '! of a comparison';
 is $a.count-up(100), 4950, 'a loop over plain `my` numbers';
 is $a.step("4", "2"), 6 - 8, 'Str operands take the general path';
+is $a.add-k(:k(2), 5), 7, 'a named argument before the positional one';
+is $a.add-k(5e0), 5e0, 'a Num argument';
