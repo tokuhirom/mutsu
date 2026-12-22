@@ -12,6 +12,7 @@ fn parse_semilist_subscript<'a>(
     target: &Expr,
 ) -> Option<(Expr, &'a str)> {
     use crate::parser::expr::{ParsedBracketIndex, parse_bracket_indices_inner};
+    use crate::parser::helpers::ws;
     let (is_positional, close) = match open {
         '[' => (true, ']'),
         _ => (false, '}'),

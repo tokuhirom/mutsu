@@ -129,6 +129,7 @@ fn known_int(expr: &Expr) -> Option<i64> {
         Expr::Unary {
             op: TokenKind::Minus,
             expr,
+            ..
         } => known_int(expr)?.checked_neg(),
         Expr::Binary {
             left, op, right, ..
