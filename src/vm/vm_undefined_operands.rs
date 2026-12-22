@@ -29,7 +29,7 @@ pub(crate) fn numifies_operands(op: &str) -> bool {
 /// `X::Multi::NoMatch` when either operand is `Mu`, which no candidate takes.
 // Cost: O(1).
 pub(super) fn refuse_mu_operand(op: &str, left: &Value, right: &Value) -> Result<(), RuntimeError> {
-    let is_mu = |v: &Value| matches!(v.view(), ValueView::Package(name) if name == "Mu");
+    let is_mu = |v: &Value| matches!(v.view(), ValueView::Package(name) if name == crate::sym!("Mu"));
     if is_mu(left) || is_mu(right) {
         return Err(routine_no_match(
             &format!("infix:<{op}>"),
@@ -90,7 +90,7 @@ impl Interpreter {
             return (name != "Mu" && Interpreter::is_builtin_type(&name)).then(|| {
                 Err(make_multi_no_match_error_detailed(
                     method,
-                    crate::value::user_facing_type_name(&name),
+                    &crate::value::user_facing_type_name(&name),
                     false,
                     "",
                     &[],
@@ -118,7 +118,7 @@ impl Interpreter {
         name: Symbol,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if name != "sum" {
+        if name != crate::sym!("sum") {
             return None;
         }
         if let [only] = args {
