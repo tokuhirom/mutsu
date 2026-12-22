@@ -773,6 +773,22 @@ impl Compiler {
                 );
                 continue;
             }
+            // A `{*}`-only `proto method` compiles no body, but a `where` in
+            // its signature still runs against this scope's variables when
+            // the proto binds it (#23033): record what it captures as an
+            // uncompiled type-body routine does.
+            if let Stmt::ProtoDecl {
+                params,
+                param_defs,
+                body,
+                is_method: true,
+                ..
+            } = stmt
+                && !is_hoisted_shell
+                && param_defs.iter().any(|pd| pd.where_constraint.is_some())
+            {
+                self.record_type_body_captures_uncompiled(params, param_defs, body);
+            }
             // A `sub` / `my sub` of the type body is installed at run time like a
             // method, with no closure-creation op: the frame lexicals it writes
             // must be boxed at their declaration like a method's (#15782).
