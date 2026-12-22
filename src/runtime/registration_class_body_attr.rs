@@ -514,15 +514,6 @@ impl Interpreter {
                         return Err(runtime_err);
                     }
                 }
-                // `is default(X)` without `= value` also gives each instance
-                // its starting value: X itself, evaluated this once as rakudo
-                // does, not again per `.new` (#23027).
-                if decl.default_is_trait
-                    && let Some(attr) = cx.class_def.attributes.last_mut()
-                    && attr.name == attr_name_str
-                {
-                    attr.default = Some(crate::opcode::DeclTraitArg::Literal(val.clone()));
-                }
                 self.types.registry_mut()
                     .class_attribute_defaults
                     .insert(cx.name, &attr_name_str, val);
