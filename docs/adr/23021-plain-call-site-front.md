@@ -1,6 +1,6 @@
 # ADR-23021: A plain sub call answers its probe chain once per site and world epoch
 
-- **Status**: Proposed (2026-12-22)
+- **Status**: Accepted (tokuhirom, 2026-12-22)
 - Date: 2026-12-22
 - Issue: [#23021](https://github.com/tokuhirom/mutsu/issues/23021), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's application benchmarks) and
