@@ -87,9 +87,7 @@ impl Interpreter {
                     run,
                     pc,
                     (&mut stack, &mut locals),
-                    stores,
-                    &mut effected,
-                    &mut lr,
+                    (stores, &mut effected, &mut lr),
                 ) {
                     super::vm_spec_native::NativeExit::OffEnd => {
                         pc = spec.ops.len();

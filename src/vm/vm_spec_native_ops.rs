@@ -48,17 +48,14 @@ impl Emit {
     fn item_addr(&self, b: &mut FunctionBuilder, base: ClValue, idx: ClValue) -> ClValue {
         let off = b.ins().ishl_imm_u(idx, 3);
         let at = b.ins().iadd(base, off);
-        b.ins()
-            .iadd_imm_s(at, i64::from(SpecStack::ITEMS_OFFSET))
+        b.ins().iadd_imm_s(at, i64::from(SpecStack::ITEMS_OFFSET))
     }
 
     /// Branch to `slow` unless the stack holds at least `n` values; on the
     /// way on, the addresses of the top `n` items, deepest first.
     fn need(&self, b: &mut FunctionBuilder, p: &Peek, n: i64, slow: Block) -> Vec<ClValue> {
         let has = b.create_block();
-        let short = b
-            .ins()
-            .icmp_imm_s(IntCC::UnsignedLessThan, p.len, n);
+        let short = b.ins().icmp_imm_s(IntCC::UnsignedLessThan, p.len, n);
         b.ins().brif(short, slow, &[], has, &[]);
         b.switch_to_block(has);
         (0..n)
@@ -71,8 +68,7 @@ impl Emit {
 
     fn set_len(&self, b: &mut FunctionBuilder, p: &Peek, delta: i64) {
         let len = b.ins().iadd_imm_s(p.len, delta);
-        b.ins()
-            .store(self.mf, len, p.base, SpecStack::LEN_OFFSET);
+        b.ins().store(self.mf, len, p.base, SpecStack::LEN_OFFSET);
     }
 
     /// Push the word `word`, which owns nothing (`slow` when the stack is
@@ -94,7 +90,13 @@ impl Emit {
 
     /// Branch to `yes` when `word` owns nothing (an Int or Num, a Bool or a
     /// type object), else to `no` (`TierB::branch_on_refcount_free`).
-    pub(super) fn branch_free(&self, b: &mut FunctionBuilder, word: ClValue, yes: Block, no: Block) {
+    pub(super) fn branch_free(
+        &self,
+        b: &mut FunctionBuilder,
+        word: ClValue,
+        yes: Block,
+        no: Block,
+    ) {
         let page = b.ins().ushr_imm_u(word, i64::from(w::PAGE_SHIFT));
         let page_rel = b.ins().iadd_imm_s(page, -(w::INT_PAGE as i64));
         let int_or_num = b.ins().icmp_imm_s(
@@ -310,9 +312,7 @@ impl Emit {
         let flip = b.create_block();
         b.ins().brif(is_bool, flip, &[], slow, &[]);
         b.switch_to_block(flip);
-        let is_true = b
-            .ins()
-            .icmp_imm_s(IntCC::Equal, word, w::TRUE_BITS as i64);
+        let is_true = b.ins().icmp_imm_s(IntCC::Equal, word, w::TRUE_BITS as i64);
         let t = Self::word(b, w::TRUE_BITS);
         let f = Self::word(b, w::FALSE_BITS);
         let word = b.ins().select(is_true, f, t);
@@ -402,9 +402,7 @@ impl Emit {
         let on = b.create_block();
         b.ins().brif(is_bool, on, &[], slow, &[]);
         b.switch_to_block(on);
-        let truth = b
-            .ins()
-            .icmp_imm_s(IntCC::Equal, word, w::TRUE_BITS as i64);
+        let truth = b.ins().icmp_imm_s(IntCC::Equal, word, w::TRUE_BITS as i64);
         if pops {
             let nil = Self::word(b, crate::value::Value::NIL.nanbox_bits());
             b.ins().store(self.mf, nil, at[0], 0);

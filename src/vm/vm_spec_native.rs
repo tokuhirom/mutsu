@@ -18,14 +18,12 @@
 
 use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
 use super::vm_spec_body_loop::LoopRun;
-use super::vm_spec_native_ops::Emit;
 use super::vm_spec_exec::{SpecRun, SpecStack, Step};
+use super::vm_spec_native_ops::Emit;
 use super::vm_spec_run::SpecStores;
 use super::*;
 use cranelift_codegen::ir::condcodes::IntCC;
-use cranelift_codegen::ir::{
-    AbiParam, Block, InstBuilder, JumpTableData, MemFlagsData, types,
-};
+use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, JumpTableData, MemFlagsData, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{Linkage, Module};
 use std::sync::atomic::Ordering::Relaxed;
@@ -120,9 +118,7 @@ pub(super) fn run_native(
     run: &SpecRun<'_>,
     pc: usize,
     (stack, locals): (&mut SpecStack, &mut [Value; MAX_SPEC_LOCALS]),
-    stores: &mut SpecStores,
-    effected: &mut bool,
-    lr: &mut LoopRun,
+    (stores, effected, lr): (&mut SpecStores, &mut bool, &mut LoopRun),
 ) -> NativeExit {
     let mut env = StepEnv {
         interp,
@@ -179,8 +175,15 @@ extern "C" fn spec_native_step(ctx: *mut NativeCtx, pc: u32) -> u32 {
         return ST_EXIT;
     };
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        env.interp
-            .spec_one_op(env.run, op, pc, (stack, locals), env.stores, env.effected, env.lr)
+        env.interp.spec_one_op(
+            env.run,
+            op,
+            pc,
+            (stack, locals),
+            env.stores,
+            env.effected,
+            env.lr,
+        )
     }));
     let step = match ran {
         Ok(step) => step,
@@ -269,7 +272,11 @@ fn build(
     ctx.func.signature.params.push(AbiParam::new(types::I32));
     ctx.func.signature.returns.push(AbiParam::new(types::I32));
     let id = module
-        .declare_function(&format!("mutsu_spec_{n}"), Linkage::Local, &ctx.func.signature)
+        .declare_function(
+            &format!("mutsu_spec_{n}"),
+            Linkage::Local,
+            &ctx.func.signature,
+        )
         .ok()?;
     let mut fb_ctx = FunctionBuilderContext::new();
     let mut b = FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
