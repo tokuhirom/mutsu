@@ -24,6 +24,25 @@ impl Interpreter {
         stack.push(pair)
     }
 
+    /// `%(k => v, ...)` of `n` keys as `MakeHash` builds it. `None`, with
+    /// the stack as found, for a type-object key (its `.Str` warns or runs
+    /// user code) or a Proxy value (its FETCH runs user code).
+    // Cost: O(n).
+    pub(super) fn spec_make_hash(&mut self, stack: &mut SpecStack, n: u16) -> Option<()> {
+        let k = 2 * usize::from(n);
+        let items = stack.top(k)?;
+        if items
+            .chunks(2)
+            .any(|kv| matches!(kv[0].view(), ValueView::Package(_)) || kv[1].is_proxy_value())
+        {
+            return None;
+        }
+        let items = items.to_vec();
+        let hash = self.make_hash_of_kv(&items).ok()?;
+        stack.truncate(stack.len.checked_sub(k)?);
+        stack.push(hash)
+    }
+
     /// `@a[*-k]` / `@a[^(*-k)]` of the plain eager Array on top of the stack:
     /// the element at `len - k`, or the List of the elements before it, as
     /// the subscript reads the WhateverCode's answer

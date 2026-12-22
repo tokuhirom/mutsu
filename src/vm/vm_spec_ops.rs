@@ -340,6 +340,9 @@ pub(super) enum SOp {
     /// lazy) of a value that is no variable reference: the named Pair
     /// (`vm_spec_exec_make`).
     NamedPair,
+    /// `%(k => v, ...)` of `n` keys (`MakeHash`) whose keys are no type
+    /// objects and whose values are no Proxy: the Hash (`make_hash_of_kv`).
+    MakeHash(u16),
     /// `@a[*-k]` (`upto` false: the element) or `@a[^(*-k)]` (`upto`: the
     /// List of the elements before it) of a plain eager Array, as the
     /// subscript reads the WhateverCode's answer (`MakeLambda`, maybe a

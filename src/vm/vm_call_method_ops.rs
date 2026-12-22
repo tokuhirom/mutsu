@@ -463,7 +463,7 @@ impl Interpreter {
         // array or hash the previous expression produced: see
         // `vm_collection_append_lane` and `vm_collection_view_lane`.
         if let Some(result) =
-            self.try_collection_call_lane(name, arity, modifier_idx, quoted, arg_sources_idx)
+            self.try_collection_call_lane(code, name, arity, modifier_idx, quoted, arg_sources_idx)
         {
             self.stack.push(result?);
             return Ok(());

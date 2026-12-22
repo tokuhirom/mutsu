@@ -25,6 +25,7 @@ pub(super) fn make_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             readonly: false,
             lazy: false,
         } => (SOp::NamedPair, 1),
+        OpCode::MakeHash(n) => (SOp::MakeHash(u16::try_from(*n).ok()?), 1),
         OpCode::LexImportBuiltinOp {
             chain_idx,
             name_idx,

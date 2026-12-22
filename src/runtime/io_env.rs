@@ -561,6 +561,11 @@ impl Interpreter {
         variable_name: Option<&str>,
         element: bool,
     ) -> Result<Value, RuntimeError> {
+        let noted = match variable_name {
+            None if !element => self.noted_operand_name(),
+            _ => None,
+        };
+        let variable_name = variable_name.or(noted.as_deref());
         // A lexically-scoped or role-candidate type carries a mangled storage
         // name (ADR-0047 P1: `Foo\u{0}<decl-id>`) — show the user-facing bare
         // name in the message.
@@ -598,9 +603,7 @@ impl Interpreter {
         type_name: &str,
         resume: Value,
     ) -> Result<Value, RuntimeError> {
-        // Demangled for the same reason as the string-context sibling above.
-        let type_name = crate::value::user_facing_type_name(type_name);
-        let msg = format!("Use of uninitialized value of type {type_name} in numeric context");
+        let msg = self.numeric_uninit_message(type_name);
         let caller_code = self.current_code;
         let resumed = self.raise_resumable_warning(&msg, resume)?;
         self.reconcile_caller_after_internal_dispatch(caller_code);

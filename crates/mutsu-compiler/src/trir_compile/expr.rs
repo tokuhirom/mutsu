@@ -93,6 +93,10 @@ impl TrirCompiler<'_> {
                 if self.inline_subs.contains_key(name.as_str()) {
                     return self.compile_inline_call(name, &[]);
                 }
+                // A bare `nextsame` is a call, resolved by name at run time.
+                if self.declines_returning_redispatch(name) {
+                    return None;
+                }
                 self.ops.push(TrOp::ClassOperand(Box::new(
                     crate::opcode_sites::ClassOperandSite::term(crate::symbol::Symbol::intern(
                         name,

@@ -13,7 +13,7 @@ impl Interpreter {
     ///
     /// `None` (an AOT-compiled body) means the main script.
     #[inline]
-    pub(super) fn enter_compilation_unit(&mut self, cf: &CompiledFunction) -> Symbol {
+    pub(crate) fn enter_compilation_unit(&mut self, cf: &CompiledFunction) -> Symbol {
         // `CompiledFunction::source_file_sym` interns the declaring path ONCE
         // per routine. Going through the `&str` form re-hashed the whole path
         // (often 60+ bytes) on every named call (#7736).
