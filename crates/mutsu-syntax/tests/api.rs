@@ -373,3 +373,36 @@ fn rakudo_parse_parity_22962_part3() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// Regex rows of #22962 that rakudo 2026.11 parses (part 4): aliases over
+/// any assertion, curly-quoted atoms, `:!i`, `m:x(2)(...)`, and an embedded
+/// comment in a code block.
+#[test]
+fn rakudo_parse_parity_22962_part4() {
+    const ROWS: &[&str] = &[
+        "say \"ab\" ~~ m:x(2)(a)",
+        "say \"ab\" ~~ / <x'y=alpha> /",
+        "say \"ab\" ~~ / <x=?{ 1 }> /",
+        "say \"ab\" ~~ / <x=?before a> /",
+        "my regex r($x) { a }; say \"ab\" ~~ / <x=r a> /",
+        "say \"ab\" ~~ / <.x=alpha> /",
+        "say \"ab\" ~~ / <x=y=alpha> /",
+        "say \"ab\" ~~ / a { #`( c ) say 1 } b /",
+        "my regex r:!i { a }",
+        "say \"ab\" ~~ m:!i/a/",
+        "my regex r($x) { a }; say \"ab\" ~~ / <.r a> /",
+        "say \"ab\" ~~ / ’a’ /",
+        "say \"ab\" ~~ / ”a” /",
+        "say \"ab\" ~~ / „a“ /",
+        "grammar G { token a { a { self.panic(„x“) } } }",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
