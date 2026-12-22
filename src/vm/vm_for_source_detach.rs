@@ -1,0 +1,146 @@
+//! A `for @a` loop keeps iterating the elements it started with when the
+//! body assigns `@a` wholesale (#22125).
+//!
+//! Rakudo's Array iterator holds the array's reified storage; `@a = 7, 8`
+//! gives the array new storage, so the remaining iterations still bind the
+//! old element containers (writes through `$_` reach containers nothing else
+//! holds). mutsu's whole-container assignment instead refills the SAME node
+//! in place (`array_inplace_reassign`, which keeps the container's identity),
+//! and a live `for` reads that node by index, so the remaining iterations saw
+//! the new contents.
+//!
+//! The cost stays with the assignment. A live array loop counts itself in a
+//! thread-local counter for its extent; a refill while any such loop runs
+//! moves the old contents into a fresh node and posts it, keyed by the
+//! refilled node, with a sequence number. Each loop compares the sequence
+//! counter with the one it last saw once per iteration (one relaxed
+//! atomic load); when it moved, the loop picks up a node posted for the node it is
+//! reading, and from then on reads, and aliases into, that detached node.
+//! With no live loop running, the refill pays one counter check. The posts
+//! are dropped when the last live loop ends.
+//!
+//! A refill from another thread is not seen: the registry is per thread, as
+//! a concurrent wholesale assignment to an array a loop is iterating is a
+//! data race in rakudo too.
+
+use super::*;
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Sequence number of the last hand-over, on any thread. A process-wide
+/// atomic rather than a thread-local, as the per-iteration check is one
+/// relaxed load of it; a hand-over on another thread only costs this
+/// thread's loops a look at their (empty) posts.
+static HANDOVERS: AtomicU64 = AtomicU64::new(0);
+
+/// The current hand-over sequence number.
+// Cost: O(1).
+#[inline]
+fn handovers() -> u64 {
+    HANDOVERS.load(Ordering::Relaxed)
+}
+
+thread_local! {
+    /// Live array `for` loops running on this thread.
+    static LIVE_LOOPS: Cell<u32> = const { Cell::new(0) };
+    /// The hand-overs since the outermost live loop began: (refilled node,
+    /// sequence number, node holding its old contents).
+    /// `HANDOVERS` when `POSTED` was last cleared.
+    static CLEARED_AT: Cell<u64> = const { Cell::new(0) };
+    static POSTED: RefCell<Vec<(usize, u64, Value)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A live array `for` loop's registration, removed when the loop ends
+/// (however it ends).
+pub(super) struct ForSourceRegistration {
+    /// The node the loop reads, the key of a hand-over meant for it.
+    node: Cell<usize>,
+    /// `HANDOVERS` as this loop last saw it.
+    seen: Cell<u64>,
+}
+
+impl ForSourceRegistration {
+    /// Count a loop over `array`'s node for its extent; `None` when
+    /// `array` is not an Array.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn register(array: &Value) -> Option<Self> {
+        let node = array_node_addr(array)?;
+        LIVE_LOOPS.with(|n| n.set(n.get() + 1));
+        Some(Self {
+            node: Cell::new(node),
+            seen: Cell::new(handovers()),
+        })
+    }
+
+    /// The node holding the elements the loop started with, once the node
+    /// it reads was refilled wholesale since the last call.
+    // Cost: O(1) unless a hand-over happened since the last call; then
+    // O(p), p = hand-overs posted while live loops run.
+    #[inline]
+    pub(super) fn take_detached(&self) -> Option<Value> {
+        let now = handovers();
+        if now == self.seen.get() {
+            return None;
+        }
+        let seen = self.seen.replace(now);
+        let node = self.node.get();
+        // The first refill after `seen` holds the elements the loop started
+        // with; a later one holds the first refill's contents.
+        let detached = POSTED.with(|p| {
+            p.borrow()
+                .iter()
+                .find(|(n, seq, _)| *n == node && *seq > seen)
+                .map(|(_, _, v)| v.clone())
+        })?;
+        // The loop reads the detached node from now on, so a later
+        // assignment to the variable is no longer its business.
+        self.node.set(array_node_addr(&detached)?);
+        Some(detached)
+    }
+}
+
+impl Drop for ForSourceRegistration {
+    fn drop(&mut self) {
+        let left = LIVE_LOOPS.with(|n| {
+            let left = n.get().saturating_sub(1);
+            n.set(left);
+            left
+        });
+        let now = handovers();
+        if left == 0 && CLEARED_AT.with(|c| c.replace(now)) != now {
+            POSTED.with(|p| p.borrow_mut().clear());
+        }
+    }
+}
+
+/// The address of `array`'s backing node, the hand-over key.
+// Cost: O(1).
+fn array_node_addr(array: &Value) -> Option<usize> {
+    match array.view() {
+        ValueView::Array(items, _) => Some(crate::gc::Gc::as_ptr(&items) as usize),
+        _ => None,
+    }
+}
+
+/// Whether a live array loop is running on this thread: a refill must then
+/// hand its old contents over (see [`hand_over_old_contents`]).
+// Cost: O(1).
+#[inline]
+pub(crate) fn live_loops_running() -> bool {
+    LIVE_LOOPS.with(Cell::get) != 0
+}
+
+/// Post the contents `old` that a wholesale assignment took out of `node`
+/// for the live loops iterating `node`, as a fresh node of the same kind.
+// Cost: O(1) amortized.
+pub(crate) fn hand_over_old_contents(
+    node: &crate::gc::Gc<crate::value::ArrayData>,
+    old: crate::value::ArrayData,
+    kind: ArrayKind,
+) {
+    let addr = crate::gc::Gc::as_ptr(node) as usize;
+    let detached = Value::array_with_kind(crate::gc::Gc::new(old), kind);
+    let seq = HANDOVERS.fetch_add(1, Ordering::Relaxed) + 1;
+    POSTED.with(|p| p.borrow_mut().push((addr, seq, detached)));
+}

@@ -1311,8 +1311,11 @@ fn array_inplace_reassign_inner(
     new_data.composition = old_gc.composition.copy_for_clone();
     // SAFETY: single audited aliased in-place write; `new_data` is a fresh
     // clone and no borrow into `old_gc`'s contents is live across the write.
-    unsafe {
-        *crate::value::gc_contents_mut(old_gc) = new_data;
+    let old_data = unsafe { std::mem::replace(crate::value::gc_contents_mut(old_gc), new_data) };
+    // A live `for` loop over this node keeps the elements it started with,
+    // as rakudo's iterator keeps the storage the assignment replaced (#22125).
+    if super::vm_for_source_detach::live_loops_running() {
+        super::vm_for_source_detach::hand_over_old_contents(old_gc, old_data, kind);
     }
     Value::array_with_kind(old_gc.clone(), kind)
 }

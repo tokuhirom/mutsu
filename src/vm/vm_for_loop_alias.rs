@@ -98,6 +98,16 @@ impl ForElementAlias {
     pub(super) fn is_active(&self) -> bool {
         !matches!(self, Self::None)
     }
+
+    /// Point a direct `@` source's plan at `detached`, the node holding the
+    /// elements the loop started with after the body assigned the array
+    /// wholesale (#22125, `vm_for_source_detach`).
+    // Cost: O(1).
+    pub(super) fn retarget_array(&mut self, detached: &Value) {
+        if let Self::ArrayIndex(_, arr) = self {
+            *arr = detached.clone();
+        }
+    }
 }
 
 impl Interpreter {
