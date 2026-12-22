@@ -1341,7 +1341,11 @@ fn postfix_expr_loop_from<'a>(
             // consumed is part of the span the loop measures, so the term no
             // longer "ends with whitespace" and `.{...}` still reads as a
             // subscript rather than a block.
-            if r.starts_with(['[', '{', '<', '\u{00AB}']) {
+            // A declared postcircumfix after the dot, likewise (`$x.⟦ 1 ⟧`,
+            // #22962).
+            if r.starts_with(['[', '{', '<', '\u{00AB}'])
+                || crate::parser::stmt::simple::match_user_declared_postcircumfix_op(r).is_some()
+            {
                 dotted_subscript = true;
                 rest = r;
                 continue;

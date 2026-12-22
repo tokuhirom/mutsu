@@ -23,3 +23,13 @@ More of the constructs in #22962 now parse, and run as they do in Rakudo
   - `<::alpha>`, a name with an empty leading part;
   - `<?~~>`;
   - `:i(True)`.
+- Strings and quotes:
+  - `"{ ‘a}’ }"`, a curly-quoted string inside a closure;
+  - `«a „b c“»` and `<<a „b c“>>`, where a low-9 quote is closed by a high one;
+  - `"$::('a')"`, a symbolic variable inside a string;
+  - `qx:s/…/` and `qqx:!c/…/`, quote adverbs on `qx`;
+  - `qx-l:`, a label whose name starts with `qx`.
+- Also:
+  - `$x .= Int::abs`;
+  - `$x.⟦ 1 ⟧`, a declared postcircumfix after a dot;
+  - `unit sub MAIN() is export;`.

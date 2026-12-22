@@ -329,6 +329,9 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 match c {
                     '｢' => corner_depth = 1,
                     '\'' | '"' => in_quote = Some(c),
+                    // Curly quotes are strings too (`"{ ‘a}’ }"`, #22962).
+                    '‘' | '‚' => in_quote = Some('’'),
+                    '“' | '„' => in_quote = Some('”'),
                     '{' => depth += 1,
                     '}' => {
                         depth -= 1;
@@ -402,6 +405,17 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
         // `$&code`) is a contextualizer prefix on the following sigil-variable,
         // not a bare dollar — leave it so the sigil-variable interpolates on
         // the next iteration.
+        // `"$::('a')"`: a symbolic variable lookup interpolates (#22962).
+        if rest.starts_with("$::(")
+            && let Ok((after, expr)) = crate::parser::primary::primary(rest)
+        {
+            if !current.is_empty() {
+                parts.push(Expr::Literal(literal_str(std::mem::take(&mut current))));
+            }
+            parts.push(expr);
+            rest = after;
+            continue;
+        }
         if rest.starts_with('$') && !rest[1..].starts_with(['$', '@', '%', '&']) {
             return Err(non_variable_dollar_perror());
         }

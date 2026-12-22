@@ -3,7 +3,7 @@ use Test;
 # #22962, part 7: more constructs that rakudo 2026.11 parses and
 # mutsu-syntax rejected. Expectations are rakudo's.
 
-plan 19;
+plan 27;
 
 {
     sub term:<♥> { 1 }
@@ -57,4 +57,26 @@ is ~("ab" ~~ / <::alpha> /), 'a', '<::alpha> calls alpha';
 {
     my token x { b }
     is ~("b" ~~ /<::x>/), 'b', '<::x> calls a lexical token';
+}
+is "{ ‘a}’ }", 'a}', 'a curly-quoted string in a closure interpolation';
+{
+    sub postcircumfix:<⟦ ⟧>($a, $b) { $b * 2 }
+    my $x;
+    is $x.⟦ 1 ⟧, 2, 'a declared postcircumfix after a dot';
+}
+{
+    my $n = 0;
+    qx-l: for 1, 2 { $n++; next qx-l }
+    is $n, 2, 'a label that starts with qx';
+}
+is «a „b c“».elems, 2, 'a low-9 quote closed by a high one in «»';
+is <<a „b c“>>.elems, 2, 'and in << >>';
+{
+    our $b = 6;
+    is "x$::('b')y", 'x6y', 'a symbolic variable interpolates';
+}
+is qqx:!c/echo {1}/.chomp, '{1}', 'qqx:!c leaves braces alone';
+{
+    my $a = 5;
+    is qx:s/echo $a/.chomp, '5', 'qx:s interpolates a scalar';
 }

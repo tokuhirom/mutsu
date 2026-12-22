@@ -263,7 +263,12 @@ pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usi
                 escaped = false;
             } else if ch == '\\' {
                 escaped = true;
-            } else if ch == quote {
+            } else if ch == quote
+                // A low-9 opener (`„b c“`, `‚b‘`) closes with either high
+                // quote (#22962).
+                || (quote == '\u{201E}' && matches!(ch, '\u{201C}' | '\u{201D}'))
+                || (quote == '\u{201A}' && matches!(ch, '\u{2018}' | '\u{2019}'))
+            {
                 quoted_by = None;
             }
         } else if ch == '"'
@@ -280,10 +285,10 @@ pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usi
                 '\'' => '\'',
                 '\u{201C}' => '\u{201D}',
                 '\u{201D}' => '\u{201D}',
-                '\u{201E}' => '\u{201D}',
+                '\u{201E}' => '\u{201E}',
                 '\u{2018}' => '\u{2019}',
                 '\u{2019}' => '\u{2019}',
-                '\u{201A}' => '\u{2019}',
+                '\u{201A}' => '\u{201A}',
                 _ => unreachable!(),
             });
         }

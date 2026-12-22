@@ -488,6 +488,15 @@ fn rakudo_parse_parity_22962_part7() {
         "sub prefix:<√>($a) is looser(&infix:<+>) { }; say √4",
         "sub prefix:<√>($a) { }; my @a; say √«@a",
         "my $v but True",
+        "my $x; $x .= Int::abs",
+        "say \"{ ‘a}’ }\"",
+        "sub postcircumfix:<⟦ ⟧>($a, $b) { }; my $x; say $x.⟦ 1 ⟧",
+        "qx-l: for 1 { next qx-l }",
+        "say «a „b c“»",
+        "say qqx:!c/echo/",
+        "say qx:s/echo/",
+        "my $a; say \"$::('a')\"",
+        "unit sub MAIN() is export;",
     ];
     let failures = on_parser_thread(|| {
         ROWS.iter()

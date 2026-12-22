@@ -415,7 +415,9 @@ fn stmt_list_inner(
             let (tail_rest, tail_stmts) =
                 stmt_list_inner(after_decl, false, emit_setline, suppressed)?;
             if let Stmt::SubDecl { body, .. } = &mut main_sub {
-                *body = tail_stmts;
+                // The rest of the unit follows the written-trait record the
+                // declaration's body already holds (#22962).
+                body.extend(tail_stmts);
             }
             stmts.push(main_sub);
             return Ok((tail_rest, with_merged(merged_lexicals, stmts)));
