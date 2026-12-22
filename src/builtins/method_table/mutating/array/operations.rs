@@ -60,6 +60,14 @@ pub(super) fn grow(
             "Cannot eagerly append an infinite range",
         ));
     }
+    // The one Seq `append` / `prepend` iterates is consumed by it.
+    let owned;
+    let args = if matches!(op, Op::Append | Op::Prepend) && args.len() == 1 {
+        owned = [interp.own_seq_for_store(args[0].clone(), '@')?];
+        &owned[..]
+    } else {
+        args
+    };
     let args: Vec<Value> = args
         .iter()
         .map(|arg| match arg.view() {

@@ -299,7 +299,13 @@ impl Interpreter {
                 | ValueView::LazyList(_)
                     if base_class_name != "List" && !arg.is_item_seq() =>
                 {
-                    items.extend(crate::runtime::utils::value_to_list(arg));
+                    // `Array.new(s)` iterates its one Seq, which consumes it.
+                    let arg = if args.len() == 1 {
+                        self.own_seq_for_store(arg.clone(), '@')?
+                    } else {
+                        arg.clone()
+                    };
+                    items.extend(crate::runtime::utils::value_to_list(&arg));
                 }
                 // `Array.new(|c)` slurps with `+@`, so the single-argument rule
                 // applies: `Array.new((1,2))`, `Array.new([1,2])` and

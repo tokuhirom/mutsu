@@ -799,6 +799,12 @@ impl Interpreter {
                 // deferred `.map` initializer stored an empty array.
                 if !is_bind_ctx
                     && !is_rebind
+                    && let Some(sigil @ ('@' | '%')) = name_str.chars().next()
+                {
+                    self.own_stack_top_seq_for_store(sigil)?;
+                }
+                if !is_bind_ctx
+                    && !is_rebind
                     && (name_str.starts_with('@') || name_str.starts_with('%'))
                     && let Some(top) = self.stack.last().cloned()
                 {
@@ -4358,6 +4364,7 @@ impl Interpreter {
             // Cost: O(1) (see `Interpreter::list_assign_rhs_value`).
             OpCode::ListAssignRhs => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
+                let val = self.own_seq_for_list_assign(val)?;
                 self.stack.push(Self::list_assign_rhs_value(&val));
                 *ip += 1;
             }

@@ -69,6 +69,7 @@ impl Interpreter {
         let Some((key, old_gc)) = plain_array_attr_slot(&attributes, layout_id, slot) else {
             return Ok(false);
         };
+        self.own_stack_top_seq_for_store('@')?;
         let Some(rhs) = self.stack.last() else {
             return Ok(false);
         };

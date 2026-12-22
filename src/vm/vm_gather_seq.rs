@@ -321,21 +321,23 @@ impl Interpreter {
         Ok(())
     }
 
-    /// An `@`/`%` attribute's initializer owns its elements: a deferred
-    /// `.map`/`.grep` or a plain gather is run before the pure sigil coercion
-    /// reads it (`has @.c = gather {...}`, ADR-11678). A no-op for a `$`
-    /// attribute, which keeps the Seq itself.
+    /// The value an `@`/`%` attribute's initializer stores: a Seq held elsewhere
+    /// too is consumed, and a deferred `.map`/`.grep` or a plain gather is run
+    /// before the pure sigil coercion reads it (`has @.c = gather {...}`,
+    /// ADR-11678). A `$` attribute keeps the Seq itself.
     // Cost: runs a deferred Seq to completion; O(1) otherwise.
-    pub(crate) fn reify_list_attr_value(
+    pub(crate) fn list_attr_value(
         &mut self,
-        value: &Value,
+        value: Value,
         sigil: char,
-    ) -> Result<(), RuntimeError> {
-        if matches!(sigil, '@' | '%') {
-            self.reify_map_grep_seq(value)?;
-            self.reify_gather_seq(value)?;
+    ) -> Result<Value, RuntimeError> {
+        if !matches!(sigil, '@' | '%') {
+            return Ok(value);
         }
-        Ok(())
+        let value = self.own_seq_for_store(value, sigil)?;
+        self.reify_map_grep_seq(&value)?;
+        self.reify_gather_seq(&value)?;
+        Ok(value)
     }
 }
 
