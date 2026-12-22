@@ -328,7 +328,30 @@ impl Interpreter {
                     });
                 let mut i = 0usize;
                 let mut by_last = false;
-                while !src.satisfied(result, produced_base) && src.has(i + 1) {
+                // B1 (ADR-22833 Amendment 2): an env-untouched body takes the
+                // lean per-item loop, which shares this loop's item arms.
+                if let Some(topic_slot) = topic_slot.filter(|_| {
+                    env_untouched && plan.param_slots.is_none() && !has_next_phaser
+                }) {
+                    let run = super::map_lean_item_loop::LeanMapRun {
+                        code,
+                        compiled_fns,
+                        declares_routines,
+                        topic_slot,
+                        consumed_base,
+                        produced_base,
+                        authoritative: block_authoritative,
+                        owned: block_owned,
+                    };
+                    (i, by_last) = vm.run_lean_map_items(
+                        &run,
+                        src,
+                        result,
+                        consumed,
+                        kernel.take(),
+                    )?;
+                }
+                while !by_last && !src.satisfied(result, produced_base) && src.has(i + 1) {
                     if arity > 1 && !src.has(i + arity) {
                         return Err(RuntimeError::new(format!(
                             "Too few positionals passed; expected {arity} arguments but got {}",
@@ -495,48 +518,24 @@ impl Interpreter {
                     });
                     let seed = topic_slot.zip(seed_topic.clone());
                     let mut param_seeds = Vec::new();
-                        vm.param_seeds_from_env(&plan, &mut param_seeds);
-                        match vm.run_loop_body_seeded(
-                            code,
-                            compiled_fns,
-                            declares_routines,
-                            seed,
-                            &mut param_seeds,
-                        ) {
-                        Ok(()) => {
-                            let val = vm
-                                .last_stack_value()
-                                .cloned()
-                                .or_else(|| seed_topic.clone())
-                                .or_else(|| vm.env().get_sym(crate::symbol::wk::topic()).cloned())
-                                .unwrap_or(Value::NIL);
-                            writeback(&mut src.buf, vm);
-                            let val = vm.reify_finite_pipe_value(val)?;
-                            super::resolution_map_grep::push_map_value(result, val);
-                        }
-                        Err(e) if e.is_next() => {
-                            writeback(&mut src.buf, vm);
-                        }
-                        Err(e) if e.is_last() => {
-                            writeback(&mut src.buf, vm);
-                            vm.async_state.map_grep_last_depth =
-                                Some(crate::runtime::loop_handler_depth::loop_handler_depth());
-                            by_last = true;
-                            break;
-                        }
-                        // A matched `when`/`default` escapes as a succeed
-                        // signal instead of returning normally — absorb it the
-                        // same way the `Ok` arm does.
-                        Err(e) if e.is_succeed() => {
-                            vm.topic_state.set_when_matched(saved_when_matched);
-                            let val = e.return_value.unwrap_or(Value::NIL);
-                            writeback(&mut src.buf, vm);
-                            let val = vm.reify_finite_pipe_value(val)?;
-                            super::resolution_map_grep::push_map_value(result, val);
-                        }
-                        Err(e) => {
-                            return Err(e);
-                        }
+                    vm.param_seeds_from_env(&plan, &mut param_seeds);
+                    let outcome = vm.run_loop_body_seeded(
+                        code,
+                        compiled_fns,
+                        declares_routines,
+                        seed,
+                        &mut param_seeds,
+                    );
+                    let flow = vm.settle_map_item(
+                        outcome,
+                        seed_topic.as_ref(),
+                        saved_when_matched,
+                        result,
+                        |vm| writeback(&mut src.buf, vm),
+                    )?;
+                    if matches!(flow, super::map_lean_item_loop::MapItemFlow::Last) {
+                        by_last = true;
+                        break;
                     }
                     drop(_readonly_guard);
                     if has_next_phaser {

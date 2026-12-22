@@ -79,6 +79,7 @@ mod builtin_method_candidates;
 mod resolution_lazy;
 pub(crate) mod resolution_map_grep;
 mod resolution_map_grep_rw;
+mod map_lean_item_loop;
 mod resolution_method;
 mod resolution_method_rank;
 mod method_rival;
