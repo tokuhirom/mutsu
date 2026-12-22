@@ -115,7 +115,7 @@ pub fn try_parse_interp_self_accessor_call<'a>(
 /// Also supports methods with arguments: "$var.substr(0,1)".
 /// Also supports indirect (quoted) method names: "$var.'method'()" or "$var."method"()".
 /// A chain goes on for as long as each link ends in a bracket, so a call may be
-/// followed by a subscript or another call: "$var.lines()[0].uc()".
+/// followed by a subscript or another call: `"$var.lines()[0].uc()"`.
 // Cost: O(n) per link, n = chars of the chain.
 pub fn try_parse_interp_method_call(input: &str, target: Expr) -> (Expr, &str) {
     let (mut expr, mut rest) = interp_method_link(input, target);
