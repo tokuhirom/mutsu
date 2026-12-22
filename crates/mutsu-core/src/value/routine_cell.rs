@@ -85,6 +85,11 @@ struct Inner {
     wrappers: RwLock<Vec<(u64, super::Value)>>,
     /// Whether [`Self::wrappers`] holds an entry; cleared with the last one.
     has_wrappers: AtomicBool,
+    /// Set once a first-class value of the routine (`&g`) was handed out:
+    /// the next execution of its declaration makes a clone with a cell of
+    /// its own, so a later `.wrap` of either clone leaves the other alone
+    /// (ADR-20889 W1, #20889). Never set on a fork.
+    handed_out: AtomicBool,
     /// The code object a by-name call of this routine dispatches through
     /// while its chain is a bound `$!do` body alone (`wrapped_sub_for_call`):
     /// that body never defers to the declared one, so the object built for
@@ -423,6 +428,22 @@ impl RoutineCell {
     // Cost: O(1).
     pub fn has_wrappers(&self) -> bool {
         self.0.has_wrappers.load(Ordering::Acquire)
+    }
+
+    /// Record that a first-class value of this routine was handed out.
+    // Cost: O(1), one relaxed load (and a store the first time).
+    pub fn note_handed_out(&self) {
+        if !self.0.handed_out.load(Ordering::Relaxed) {
+            self.0.handed_out.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the next execution of the routine's declaration makes a clone
+    /// with a cell of its own: a run-time wrap sits on this one, or a value
+    /// of it was handed out that a later wrap could reach (#20889).
+    // Cost: O(1).
+    pub fn clone_needs_own_cell(&self) -> bool {
+        self.has_wrappers() || self.0.handed_out.load(Ordering::Relaxed)
     }
 
     /// An owned copy of the routine's wrap chain (innermost first), `None`

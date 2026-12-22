@@ -126,6 +126,7 @@ impl Interpreter {
         let compiled_routine = compiled_body.get::<crate::compiled_lazy::RoutineBody>().map(|body| body.get()).cloned();
         let declared_readonly = def.captured_readonly().cloned();
         let routine_cell = def.routine_cell().clone();
+        routine_cell.note_handed_out();
         let mut data = Value::sub_data_for_routine(
             def.package,
             def.name,

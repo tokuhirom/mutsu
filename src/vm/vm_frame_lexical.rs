@@ -103,11 +103,12 @@ impl Interpreter {
             .is_some_and(|plan| plan.frame_lexical_value);
         if let Some(target) = self.lexicals.frame_lexical_routines.get(&r) {
             // Each entry of the scope makes a new clone of the routine
-            // (rakudo): a run-time wrap of the previous entry's clone stays
-            // on it, and this entry starts from a cell of its own
-            // (ADR-20889 W1). The site's prototype chain is adopted again.
+            // (rakudo): a run-time wrap of the previous entry's clone, made
+            // or still to be made through a `&name` value of it, stays on
+            // it, and this entry starts from a cell of its own (ADR-20889
+            // W1, #20889). The site's prototype chain is adopted again.
             if let Some(def) = target.def.as_ref()
-                && def.routine_cell().has_wrappers()
+                && def.routine_cell().clone_needs_own_cell()
             {
                 let mut fresh = (**def).clone();
                 fresh.set_routine_cell(self.dispatch.fresh_clone_cell(def.routine_cell()));
