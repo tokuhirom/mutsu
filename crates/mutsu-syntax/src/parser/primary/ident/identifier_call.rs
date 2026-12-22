@@ -1235,6 +1235,13 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             }
             // anon method (...) { ... } in expression context
             let (r_ws, _) = ws(rest)?;
+            // `anon token a { a }`: the anonymous regex term (#22962).
+            if ["token", "regex", "rule"]
+                .iter()
+                .any(|kw| keyword(kw, r_ws).is_some())
+            {
+                return identifier_or_call(r_ws);
+            }
             // `anon subset NAME of T where ...`: the subset's type object,
             // named but installed nowhere.
             if let Some(after) = keyword("subset", r_ws)
@@ -1521,6 +1528,21 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 _ => crate::regex_tree::RegexDeclKind::Token,
             };
             let (r, _) = ws(rest)?;
+            // `token :: { a }` / `token enum { a }` (from `anon token a { }`):
+            // a name before the body names no installed routine (#22962).
+            // TODO: keep the name on the Regex value (`.name`).
+            let r = match r
+                .strip_prefix("::")
+                .or_else(|| {
+                    crate::parser::stmt::ident_pub(r)
+                        .ok()
+                        .map(|(after, _)| after)
+                })
+                .map(ws)
+            {
+                Some(Ok((after, _))) if after.starts_with('{') => after,
+                _ => r,
+            };
             if r.starts_with('{') {
                 let (r_body, pat) = parse_raw_braced_regex_body(r)?;
                 let value = anon_regex_value(input, r, r_body, &pat, kind, None)?;

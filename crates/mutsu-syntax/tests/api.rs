@@ -440,3 +440,29 @@ fn rakudo_parse_parity_22962_part5() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// More rows of #22962 that rakudo 2026.11 parses (part 6): postfixes after
+/// an unspace, a class-qualified topic method, named anonymous regexes, and
+/// `:&infix:<+>`.
+#[test]
+fn rakudo_parse_parity_22962_part6() {
+    const ROWS: &[&str] = &[
+        "say (:&infix:<+>)",
+        "my $r = anon token a { a }",
+        "my $r = token :: { a }",
+        "say .Int::abs",
+        "sub postcircumfix:<⟨ ⟩>($a, $b) { }; my $x; say $x\\ ⟨1⟩",
+        "sub postfix:<ms>($a) { }; my $x; say $x\\ms",
+        "my $x; say $x\\ ²",
+        "my $x; say $x\\ i",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}

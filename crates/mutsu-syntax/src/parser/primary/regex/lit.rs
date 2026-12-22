@@ -1096,6 +1096,15 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             },
         ));
     }
+    // `.Int::abs`: a class-qualified method on the topic, which the postfix
+    // loop reads as it does `$x.Int::abs` (#22962).
+    if let Ok((after, _)) = crate::parser::parse_result::take_while1(r, |c: char| {
+        c.is_alphanumeric() || c == '_' || c == '-'
+    }) && after.starts_with("::")
+        && after[2..].starts_with(|c: char| c.is_alphabetic() || c == '_')
+    {
+        return crate::parser::expr::postfix_expr_continue(input, Expr::Var("_".to_string()));
+    }
     // .=method — mutating topic method call: $_ = $_.method(args)
     if let Some(stripped) = r.strip_prefix('=') {
         let (r, _) = ws(stripped)?;
