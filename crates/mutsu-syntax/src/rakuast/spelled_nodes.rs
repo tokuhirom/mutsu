@@ -17,6 +17,36 @@ pub(super) fn statement_empty() -> RakuAstNode {
     }
 }
 
+/// The `SemiList` of `(1; 2)`: one statement per section, and an empty
+/// section (`(1;;2)`) is a `Statement::Empty`.
+// Cost: O(n), n = nodes of the sections.
+pub(super) fn paren_semilist(
+    names: &NameScope,
+    sections: &[Vec<Expr>],
+) -> Result<RakuAstNode, ParseFailure> {
+    let fields = sections
+        .iter()
+        .map(|items| {
+            let expression = match items.as_slice() {
+                [] => return Ok(super::view::node_field(None, statement_empty())),
+                [single] => view_expr(names, single)?,
+                _ => super::view::comma_list_node(names, items)?,
+            };
+            let statement = if expression.class == RakuAstClass::StatementExpression {
+                expression
+            } else {
+                super::view::statement_expression(expression)
+            };
+            Ok(super::view::node_field(None, statement))
+        })
+        .collect::<Result<Vec<_>, ParseFailure>>()?;
+    Ok(RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::SemiList,
+        fields,
+    })
+}
+
 /// `@a».^name`: the metamethod call the parser kept undistributed, with its
 /// postfix wrapped in `MetaPostfix::Hyper` as rakudo spells the written `».`.
 // Cost: O(n), n = nodes of the call.

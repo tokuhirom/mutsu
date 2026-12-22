@@ -40,17 +40,40 @@ pub(super) fn view_node(
             ],
         })));
     }
-    // The parser reads `is` traits both before and after the `will` ones and
-    // keeps no order between the two kinds, so a mix stays the boundary.
-    if declaration.fields.iter().any(|f| f.name == Some("traits")) {
-        return Err(unsupported("`will` trait next to other traits"));
+    // The parser keeps where the `will` traits stood among the others.
+    if let Some(RakuAstField {
+        value: RakuAstFieldValue::List(written),
+        ..
+    }) = declaration
+        .fields
+        .iter_mut()
+        .find(|f| f.name == Some("traits"))
+    {
+        let pos = match decl {
+            Stmt::VarDecl { marks, .. } => marks.will_traits_pos,
+            _ => None,
+        }
+        .ok_or_else(|| unsupported("`will` trait next to other traits"))?;
+        let at = usize::from(pos).min(written.len());
+        written.splice(at..at, traits);
+    } else {
+        super::decl_traits::insert(&mut declaration, traits);
     }
-    super::decl_traits::insert(&mut declaration, traits);
     Ok(statement_expression(declaration))
 }
 
 /// A lowered `will` phaser: its kind and body.
 type LoweredPhaser = (PhaserKind, Vec<Stmt>);
+
+/// A declaration split from its `will` traits.
+pub(super) struct SplitWill {
+    /// The declaration node without its `Trait::Will` entries.
+    pub node: RakuAstNode,
+    /// The phasers the `will` traits declare.
+    pub phasers: Vec<LoweredPhaser>,
+    /// How many of the other traits came before the first `will`.
+    pub first_will: usize,
+}
 
 /// A declaration node without its `Trait::Will` entries, and the phasers they
 /// declare (kind and lowered body); `None` when it has none.
@@ -58,7 +81,7 @@ type LoweredPhaser = (PhaserKind, Vec<Stmt>);
 pub(super) fn split(
     names: &NameScope,
     node: &RakuAstNode,
-) -> Result<Option<(RakuAstNode, Vec<LoweredPhaser>)>, ParseFailure> {
+) -> Result<Option<SplitWill>, ParseFailure> {
     let Some(RakuAstField {
         value: RakuAstFieldValue::List(items),
         ..
@@ -68,9 +91,13 @@ pub(super) fn split(
     };
     let mut phasers = Vec::new();
     let mut kept = Vec::new();
+    let mut first_will = 0;
     for item in items {
         match rakuast_node_of(item) {
             Some(t) if t.class == RakuAstClass::TraitWill => {
+                if phasers.is_empty() {
+                    first_will = kept.len();
+                }
                 let kind = crate::ast::var_will::phase_kind(&leaf_str(t, "phase")?)
                     .ok_or_else(|| super::lower::unsupported(t))?;
                 phasers.push((kind, lower_block(names, named_child(t, "block")?)?));
@@ -91,5 +118,9 @@ pub(super) fn split(
     {
         f.value = RakuAstFieldValue::List(kept);
     }
-    Ok(Some((stripped, phasers)))
+    Ok(Some(SplitWill {
+        node: stripped,
+        phasers,
+        first_will,
+    }))
 }

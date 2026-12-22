@@ -47,6 +47,21 @@ pub fn item_statements_parts(expr: &Expr) -> Option<&[crate::ast::Stmt]> {
     (args.is_empty() && name.with_str(|n| n == "item")).then_some(body.as_slice())
 }
 
+/// A contextualizer's parens hold a statement sequence, not a semilist:
+/// `$(;)` holds only empty statements and is the empty list `$( )`, not the
+/// `Nil` of a bare `(;)`. Returns the input after `)` in that case.
+// Cost: O(n), n = length of the parens.
+fn only_empty_statements(paren: &str) -> Option<&str> {
+    let mut rest = paren.strip_prefix('(')?.trim_start();
+    if !rest.starts_with(';') {
+        return None;
+    }
+    while let Some(after) = rest.strip_prefix(';') {
+        rest = after.trim_start();
+    }
+    rest.strip_prefix(')')
+}
+
 /// Parse itemized parenthesized expression: `$(...)`.
 ///
 /// In Raku, `$(expr)` creates an item container — the value is evaluated and
@@ -70,7 +85,10 @@ pub fn itemized_paren_expr(input: &str) -> PResult<'_, Expr> {
         };
         return Ok((block_rest, item_statements_expr(body)));
     }
-    let (rest, inner) = paren_expr(rest)?;
+    let (rest, inner) = match only_empty_statements(rest) {
+        Some(after) => (after, Expr::ArrayLiteral(Vec::new())),
+        None => paren_expr(rest)?,
+    };
     // $(expr) compiles to expr.item — wraps the value in a Scalar container
     Ok((
         rest,
@@ -119,7 +137,10 @@ pub fn list_context_paren_expr(input: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('(') {
         return Err(PError::expected("list-context parenthesized expression"));
     }
-    let (rest, inner) = paren_expr(rest)?;
+    let (rest, inner) = match only_empty_statements(rest) {
+        Some(after) => (after, Expr::ArrayLiteral(Vec::new())),
+        None => paren_expr(rest)?,
+    };
     Ok((
         rest,
         Expr::Contextualizer {
@@ -140,7 +161,10 @@ pub fn hash_context_paren_expr(input: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('(') {
         return Err(PError::expected("hash-context parenthesized expression"));
     }
-    let (rest, inner) = paren_expr(rest)?;
+    let (rest, inner) = match only_empty_statements(rest) {
+        Some(after) => (after, Expr::ArrayLiteral(Vec::new())),
+        None => paren_expr(rest)?,
+    };
     Ok((
         rest,
         Expr::Contextualizer {

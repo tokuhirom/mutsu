@@ -3465,11 +3465,17 @@ pub(super) fn lower_var_decl_kept(
     let is_attribute = matches!(leaf_str(node, "scope").as_deref(), Ok("has" | "HAS"))
         || matches!(leaf_str(node, "twigil").as_deref(), Ok("." | "!"));
     // `my $x will begin { ... }`: the parser's phasers after the declaration.
-    if !is_attribute && let Some((stripped, phasers)) = super::var_will::split(names, node)? {
-        let declaration = lower_var_decl(names, &stripped)?;
-        let Stmt::VarDecl { name, .. } = &declaration else {
+    if !is_attribute && let Some(split) = super::var_will::split(names, node)? {
+        let super::var_will::SplitWill {
+            node: stripped,
+            phasers,
+            first_will,
+        } = split;
+        let mut declaration = lower_var_decl(names, &stripped)?;
+        let Stmt::VarDecl { name, marks, .. } = &mut declaration else {
             return Err(unsupported(node));
         };
+        marks.will_traits_pos = u16::try_from(first_will).ok();
         let name = name.clone();
         return super::conditional_lower::lower_parsed(
             names,
@@ -3534,6 +3540,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
     let super::decl_traits::LoweredTraits {
         traits: custom_traits,
         dynamic: dynamic_trait,
+        dynamic_pos,
         of_type,
     } = super::decl_traits::lower_with_of(names, node)?;
     let mut marks = crate::ast::var_marks::VarMarks::default();
@@ -3548,6 +3555,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
     };
     if let Some(argument) = &dynamic_trait {
         marks.dynamic_argument = argument.clone().map(Box::new);
+        marks.dynamic_trait_pos = u16::try_from(dynamic_pos).ok();
     }
     let sigil = leaf_str(node, "sigil")?;
     let type_constraint =

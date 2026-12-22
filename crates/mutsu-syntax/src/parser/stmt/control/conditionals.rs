@@ -27,8 +27,16 @@ pub fn if_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, condition) = conditional_expr(rest)?;
     let (rest, _) = ws(rest)?;
     let (rest, then) = if_clause_block(rest)?;
+    let rest_before_ws = rest;
     let (rest, _) = ws(rest)?;
     let (rest, (clauses, else_block)) = parse_elsif_chain(rest)?;
+    // With no `elsif`/`else`, the whitespace after the block is not the
+    // statement's: `do if 1 { } <=> 1` must not see `<=>` as a glued subscript.
+    let rest = if clauses.is_empty() && else_block.is_none() {
+        rest_before_ws
+    } else {
+        rest
+    };
     let node = Conditional {
         kind: ConditionalKind::If,
         condition,
@@ -79,6 +87,8 @@ pub fn parse_elsif_chain(
     let mut rest = input;
     let mut clauses = Vec::new();
     let mut after_orwith = false;
+    // The end of the last clause's block, before the whitespace after it.
+    let mut last_block_end = None;
 
     loop {
         if let Some(r) = keyword("elsif", rest) {
@@ -89,6 +99,7 @@ pub fn parse_elsif_chain(
             let (r, condition) = conditional_expr(r)?;
             let (r, _) = ws(r)?;
             let (r, then) = if_clause_block(r)?;
+            last_block_end = Some(r);
             let (r, _) = ws(r)?;
             clauses.push(ConditionalClause {
                 kind: ClauseKind::Elsif,
@@ -104,6 +115,7 @@ pub fn parse_elsif_chain(
             let (r, condition) = condition_expr(r)?;
             let (r, _) = ws(r)?;
             let (r, then) = topic_clause_block(r)?;
+            last_block_end = Some(r);
             let (r, _) = ws(r)?;
             clauses.push(ConditionalClause {
                 kind: ClauseKind::Orwith,
@@ -134,7 +146,7 @@ pub fn parse_elsif_chain(
         return Ok((r, (clauses, Some(block))));
     }
 
-    Ok((rest, (clauses, None)))
+    Ok((last_block_end.unwrap_or(rest), (clauses, None)))
 }
 
 /// The block of a `with` / `orwith` / `without` / `else` clause: a plain

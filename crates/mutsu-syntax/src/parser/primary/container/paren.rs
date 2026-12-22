@@ -109,6 +109,16 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
         // Empty parens = empty list
         return Ok((input, Expr::ArrayLiteral(Vec::new())));
     }
+    // `(;)`, `(;1)`: the semilist opens with empty statements.
+    if input.starts_with(';') {
+        let mut sections = Vec::new();
+        let input = take_empty_statements(input, &mut sections)?;
+        if let Ok((input, _)) = parse_char(input, ')') {
+            return Ok((input, finalize_paren_sections(sections, Vec::new(), true)));
+        }
+        let (input, first) = expression_no_sequence(input)?;
+        return paren_sections_tail(input, sections, vec![first], true);
+    }
     // Try class declaration in parens: (class A { })
     if (input.starts_with("class ") || input.starts_with("class\t") || input.starts_with("class\n"))
         && let Ok((r, class_stmt)) = crate::parser::stmt::class::class_decl(input)
@@ -314,10 +324,30 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
     // semicolon-group: `(1,2;3,4)` is `((1,2),(3,4))`, not the flat `(1,2,3,4)`.
     // `items` accumulates the CURRENT section; completed sections move into
     // `sections`. With no semicolon present, the result is the usual flat list.
-    let mut sections: Vec<Vec<Expr>> = Vec::new();
-    let mut items = vec![first];
-    let mut saw_semicolon = false;
-    let mut input_rest = after_first;
+    paren_sections_tail(after_first, Vec::new(), vec![first], false)
+}
+
+/// Each `;` at `input` (after the one already taken) ends an empty statement:
+/// push one empty section per `;`.
+fn take_empty_statements<'a>(
+    mut input: &'a str,
+    sections: &mut Vec<Vec<Expr>>,
+) -> Result<&'a str, PError> {
+    while let Some(after) = input.strip_prefix(';') {
+        sections.push(Vec::new());
+        input = ws(after)?.0;
+    }
+    Ok(input)
+}
+
+/// The rest of a parenthesized comma / semicolon list after its first item.
+fn paren_sections_tail(
+    input_rest: &str,
+    mut sections: Vec<Vec<Expr>>,
+    mut items: Vec<Expr>,
+    mut saw_semicolon: bool,
+) -> PResult<'_, Expr> {
+    let mut input_rest = input_rest;
     loop {
         let (input, _) = ws(input_rest)?;
         // Space-separated colonpairs form a list without commas: (:$a :$b),
@@ -357,7 +387,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
         }
         let sep = if input.starts_with(',') {
             ','
-        } else if input.starts_with(';') && !input.starts_with(";;") {
+        } else if input.starts_with(';') {
             ';'
         } else {
             // The next line opens with a plain term after an item that ended the
@@ -375,9 +405,12 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
         };
         let (input, _) = parse_char(input, sep)?;
         let (input, _) = ws(input)?;
+        let mut input = input;
         if sep == ';' {
             saw_semicolon = true;
             sections.push(std::mem::take(&mut items));
+            // `(1;;2)`: each further `;` ends an empty statement, a `Nil` section.
+            input = take_empty_statements(input, &mut sections)?;
         }
         if !saw_semicolon
             && let Some(result) = try_inline_modifier(input, finalize_paren_list(items.clone()))

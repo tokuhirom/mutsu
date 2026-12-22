@@ -319,6 +319,10 @@ impl Compiler {
         self.inherit_enclosing_scopes(&mut sub_compiler);
         self.inherit_deferred_unit_sets(&mut sub_compiler);
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
+        // Known before the body compiles: a routine nested in another one
+        // keeps the run-time lookup of its outer `my` types
+        // (`enclosing_declared_type_at_site`, #22076).
+        sub_compiler.code.declared_in_routine = self.is_routine || self.lexically_in_routine;
         sub_compiler.is_routine = true;
         sub_compiler.lexically_in_routine = true;
         sub_compiler.routine_top_stmt = true;

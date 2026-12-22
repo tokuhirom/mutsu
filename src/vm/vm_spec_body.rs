@@ -586,6 +586,7 @@ impl SpecBody {
             src_ip: src_ip.into_boxed_slice(),
             has_calls,
             accessor_calls: AtomicBool::new(false),
+            attr_code_memo: AtomicU64::new(0),
             #[cfg(feature = "jit")]
             native_runs: AtomicU32::new(0),
             #[cfg(feature = "jit")]
