@@ -87,11 +87,11 @@ impl Compiler {
         // `(for ... -> |c { })`: the capture is declared in the body (#22777).
         let desugared = crate::rakuast::for_capture::desugar(stmt);
         let stmt = desugared.as_ref().unwrap_or(stmt);
-        match stmt {
-            // A `FIRST` term outside a loop body (a loop's own are taken out by
-            // `expand_loop_phasers`): its block runs once per clone of the
-            // code that holds it and the term reads that value afterwards,
-            // which is exactly a `state` variable's initializer (#22971).
+        // A `FIRST` term outside a loop body (a loop's own are taken out by
+        // `expand_loop_phasers`): its block runs once per clone of the code
+        // that holds it and the term reads that value afterwards, which is
+        // exactly a `state` variable's initializer (#22971).
+        let first_term = match stmt {
             Stmt::Phaser {
                 kind: crate::ast::PhaserKind::First,
                 body,
@@ -99,9 +99,12 @@ impl Compiler {
             } => {
                 let name = format!("__mutsu_first_term_{}", self.tmp_counter);
                 self.tmp_counter += 1;
-                let decl = Self::first_term_state_decl(name, body);
-                self.compile_expr_do_stmt(&decl);
+                Some(Self::first_term_state_decl(name, body))
             }
+            _ => None,
+        };
+        let stmt = first_term.as_ref().unwrap_or(stmt);
+        match stmt {
             Stmt::MethodDecl {
                 is_my: false,
                 is_our: false,

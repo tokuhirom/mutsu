@@ -199,7 +199,12 @@ fn same_block_stmts_mut(stmt: &mut Stmt) -> Option<Vec<&mut Stmt>> {
             else_branch,
             is_statement_modifier: true,
             ..
-        } => Some(then_branch.iter_mut().chain(else_branch.iter_mut()).collect()),
+        } => Some(
+            then_branch
+                .iter_mut()
+                .chain(else_branch.iter_mut())
+                .collect(),
+        ),
         _ => None,
     }
 }
