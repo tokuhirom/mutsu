@@ -1,6 +1,6 @@
 # ADR-18580: Multi sub and operator calls run a keyed call-site plan
 
-- **Status**: Accepted (2026-11-22, by the maintainer); Amendment 1 Accepted (2026-12-22); Amendment 2 Proposed (2026-12-23). Conditions: D2 applies only to a winner
+- **Status**: Accepted (2026-11-22, by the maintainer); Amendment 1 Accepted (2026-12-22); Amendment 2 Accepted (tokuhirom, 2026-12-23). Conditions: D2 applies only to a winner
   picked by a keyed program, never to a plain call, and its PR carries the `S06-multi` /
   `S12-subset` roast files, `t/routines/dispatch` and an ecosystem parity table.
 - **Issue**: [#18580](https://github.com/tokuhirom/mutsu/issues/18580) (`bench-multi-dispatch@section`
@@ -296,7 +296,7 @@ runs its chunk (checked by the call counts of `run_trir_routine`): 9,597 -> 7,70
 
 ## Amendment 2: a call of an imported multi family skips the dispatcher funnel (#22600)
 
-- **Status**: Proposed (2026-12-23)
+- **Status**: Accepted (tokuhirom, 2026-12-23)
 - **Issue**: [#22600](https://github.com/tokuhirom/mutsu/issues/22600)
 
 ### A2.1 Context
@@ -448,7 +448,7 @@ alternates a few types hits.
   prototype, 1,000 `EVAL`s that each `use` the module and call the import twice take the same resident
   memory with the table on and off (60 -> 65 MB, flat from the 400th on).
 - The existing suites `t/modules/import-export` and `t/routines/dispatch` (937 files) pass on the
-  prototype with the table on and off. The prototype does not have D13's assertion yet.
+  prototype with the table on and off. A debug build with D13's assertion ran all of `t/` without a mismatch.
 
 ### A2.5 Alternatives
 
