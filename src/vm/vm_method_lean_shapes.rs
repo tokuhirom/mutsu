@@ -156,10 +156,11 @@ pub(super) fn lean_plain_named_ok(
     pd: &crate::ast::ParamDef,
 ) -> bool {
     // A plain `:@x`/`:%x`: bound to the supplied container itself when the
-    // per-call check admits it (`named_param_fast_eligible`).
+    // per-call check admits it (`named_param_fast_eligible`). A required one
+    // (`:@x!`) too: that check admits a call only when it supplies the key,
+    // and the general binder raises the error for one that does not.
     if crate::vm::vm_call_eligibility::plain_aggregate_named_key(pd).is_some() {
-        return !pd.required
-            && !pd.is_invocant
+        return !pd.is_invocant
             && pd.default.is_none()
             && pd.type_constraint.is_none()
             && pd.type_capture.is_none()
