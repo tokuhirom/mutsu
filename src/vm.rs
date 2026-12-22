@@ -364,6 +364,7 @@ mod vm_for_loop_body;
 mod vm_for_loop_dispatch;
 mod vm_for_loop_intrange;
 mod vm_for_loop_items;
+mod vm_for_source_detach;
 mod vm_for_loop_lazy;
 #[cfg(feature = "jit")]
 mod vm_for_loop_list_kernel;

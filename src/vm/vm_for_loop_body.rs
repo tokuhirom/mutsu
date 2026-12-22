@@ -803,7 +803,7 @@ impl Interpreter {
             Some(items) => items,
             None => &chunked_items,
         };
-        let element_alias = self.plan_for_element_alias(
+        let mut element_alias = self.plan_for_element_alias(
             code,
             spec,
             container_binding.as_deref(),
@@ -869,7 +869,19 @@ impl Interpreter {
             loop_end,
             self.in_task_root_frame(code),
         );
+        // A wholesale assignment to the live source hands this loop the
+        // elements it started with (#22125).
+        let source_registration = live
+            .and_then(super::vm_for_source_detach::ForSourceRegistration::register);
         'for_loop: loop {
+            if let Some(reg) = &source_registration
+                && let Some(detached) = reg.take_detached()
+            {
+                element_alias.retarget_array(&detached);
+                if let ForItemIter::Live { array, .. } = &mut loop_items {
+                    *array = detached;
+                }
+            }
             let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
                 Ok(Some(next)) => next,
                 Ok(None) => break,
@@ -1784,10 +1796,18 @@ impl Interpreter {
                             // source-entry guard must compare the same cell, not
                             // the old by-value snapshot that preceded promotion.
                             let mut resume_items = match (live, &mut loop_items) {
-                                (Some(array), _) => match array.view() {
-                                    ValueView::Array(current, _) => current.to_vec(),
-                                    _ => Vec::new(),
-                                },
+                                (Some(live_array), current) => {
+                                    // A detached source (#22125) is what the
+                                    // loop reads now.
+                                    let array = match current {
+                                        ForItemIter::Live { array, .. } => &*array,
+                                        _ => live_array,
+                                    };
+                                    match array.view() {
+                                        ValueView::Array(current, _) => current.to_vec(),
+                                        _ => Vec::new(),
+                                    }
+                                }
                                 // A streamed `.map`/`.grep` has to be pulled
                                 // whole for the list continuation to hold it.
                                 (None, ForItemIter::Pulled { stream, .. }) => {
