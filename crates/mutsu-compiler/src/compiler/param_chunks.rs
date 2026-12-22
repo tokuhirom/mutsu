@@ -263,7 +263,10 @@ impl Compiler {
     }
 
     // Cost: O(p), p = the parameters, sub-signatures included.
-    pub(super) fn collect_signature_bound_names(param_defs: &[crate::ast::ParamDef], out: &mut Vec<String>) {
+    pub(super) fn collect_signature_bound_names(
+        param_defs: &[crate::ast::ParamDef],
+        out: &mut Vec<String>,
+    ) {
         for pd in param_defs {
             if !pd.name.is_empty() {
                 out.push(pd.name.clone());
