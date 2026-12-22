@@ -60,15 +60,25 @@ impl Interpreter {
                 arg_sources_idx,
                 literal_native_args,
                 static_arg_types,
-            } => self.exec_call_func_op(
+            } => match self.try_plain_call_front(
                 code,
                 *name_idx,
                 *arity,
                 *arg_sources_idx,
-                *literal_native_args,
                 *static_arg_types,
                 compiled_fns,
-            ),
+            ) {
+                Some(done) => done,
+                None => self.exec_call_func_op(
+                    code,
+                    *name_idx,
+                    *arity,
+                    *arg_sources_idx,
+                    *literal_native_args,
+                    *static_arg_types,
+                    compiled_fns,
+                ),
+            },
             OpCode::CallFuncNamed {
                 name_idx,
                 arity,

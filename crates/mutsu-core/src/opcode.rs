@@ -9353,6 +9353,15 @@ pub struct CallIcSlot {
     pub name: u32,
     /// `Symbol::id()` of the package the call ran under.
     pub pkg: u32,
+    /// What a plain call of this name may run directly (ADR-23021 D2):
+    /// [`CallIcSlot::PLAIN_NONE`], [`CallIcSlot::PLAIN_KERNEL`] or
+    /// [`CallIcSlot::PLAIN_TRIR`]. Set only after the ordinary path itself
+    /// ran the call that way, with every name-keyed probe answering "nothing
+    /// special"; valid while `epoch` and the two world generations hold.
+    pub plain: u8,
+    /// The world stamp the plain verdict was taken at (the sum of the
+    /// module-visibility, unit-private-names and wrap-table generations).
+    pub world_gen: u64,
 }
 
 impl CallIcSlot {
@@ -9362,7 +9371,16 @@ impl CallIcSlot {
         target: 0,
         name: 0,
         pkg: 0,
+        plain: Self::PLAIN_NONE,
+        world_gen: 0,
     };
+
+    /// No plain verdict: the call takes the ordinary path.
+    pub const PLAIN_NONE: u8 = 0;
+    /// The callee's native kernel may run directly.
+    pub const PLAIN_KERNEL: u8 = 1;
+    /// The callee's TRIR body may run directly.
+    pub const PLAIN_TRIR: u8 = 2;
 
     /// Which way of the table a callee name maps to.
     #[inline]
