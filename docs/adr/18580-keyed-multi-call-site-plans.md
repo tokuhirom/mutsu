@@ -1,6 +1,6 @@
 # ADR-18580: Multi sub and operator calls run a keyed call-site plan
 
-- **Status**: Accepted (2026-11-22, by the maintainer). Conditions: D2 applies only to a winner
+- **Status**: Accepted (2026-11-22, by the maintainer); Amendment 1 Proposed (2026-12-22). Conditions: D2 applies only to a winner
   picked by a keyed program, never to a plain call, and its PR carries the `S06-multi` /
   `S12-subset` roast files, `t/routines/dispatch` and an ecosystem parity table.
 - **Issue**: [#18580](https://github.com/tokuhirom/mutsu/issues/18580) (`bench-multi-dispatch@section`
@@ -136,3 +136,115 @@ program also uses.
   slot could carry it. Decide when D3 is measured.
 - The CI runner's ratio (1.75) is higher than this box's whole-benchmark ratio (1.29). Each slice
   quotes the local per-section A/B, and the close condition is read from `bench-history.tsv` only.
+
+## Amendment 1: a chosen multi winner runs on the TRIR tier (#22600)
+
+- **Status**: Proposed (2026-12-22)
+- **Issue**: [#22600](https://github.com/tokuhirom/mutsu/issues/22600) (close condition: the
+  single-candidate `multi`, `proto`+`multi` (`Int:D`, `UInt:D`) and named-param rows each within
+  1.5x of the matching `only` sub row).
+
+### A1.1 Context
+
+Measured on main 9652e22cf1, profiling build, callgrind slope (5k to 15k calls) of
+`$acc += f($i, 1.5e0)`, Ir per call:
+
+| declaration | Ir/call | vs `only` |
+| --- | ---: | ---: |
+| `only sub (Int:D $k, Numeric:D $x)` | 3,898 | 1.00 |
+| `multi sub (Int:D $k, Numeric:D $x)`, one candidate | 9,001 | 2.31 |
+| `proto (Int:D, Numeric:D) {*}` + one `multi` | 9,273 | 2.38 |
+| `proto ($k, $x) {*}` + `multi (UInt:D, Numeric:D)` + `multi (Int:D, ...)` | 11,423 | 2.93 vs `only (UInt:D, ...)` 3,888 |
+| `proto`/`multi d($k, $x, :$m = 1)`, no named arg | 11,481 | 1.32 vs `only` 8,693 |
+| same, `:m(2)` | 24,307 | 2.89 vs `only` 8,401 |
+
+D3's keyed cache works: the winner is found from the argument type keys (1.1k) without the
+ranking. What remains is the tier the winner runs on. An `only` sub with the same body is
+TRIR-admitted, and its call runs the TRIR chunk (`try_call_trir`, 3.3k). A multi candidate never
+gets a chunk: the TRIR admission in `compile_function_body` rejects every `multi`, because TRIR's
+by-name call linkage (`record_trir_routine`, the resolution-cache hit paths that test
+`cf.trir.is_some()`) would otherwise call a candidate without its dispatch. So the cached winner
+binds through the positional light bind (5.8k), after pushing a multi-dispatch frame (0.6k) and a
+samewith context (0.2k).
+
+### A1.2 Decision
+
+**D5. A multi candidate's chunk is kept apart.** The TRIR admission no longer rejects `multi`.
+A candidate's chunk goes to a new `CompiledFunction::multi_trir` field, never to `trir`. Every
+existing reader of `trir` (the by-name hit paths, `record_trir_routine`'s static `CallTrir`
+linkage, frame-lexical calls, zero-parameter calls) is unchanged and still sees `None` for a
+multi, so none of them can run a candidate past its dispatch. The field is serialized with the
+rest of `CompiledFunction`, and the precompilation cache format version goes up by one.
+
+**D6. Only a winner the dispatch already chose runs it.** `try_multi_light_call`, after it has
+taken the winner from the keyed cache or a keyed stage program (D2), runs `multi_trir` when the
+winner has one, through the same TRIR entry an `only` sub's call uses (its scope-prototype and
+parked-task checks, arity check and parameter binds included). It declines, leaving the stack as
+it was, for a junction or Pair argument and a callsite-line marker; the light bind then runs as
+today. The admission checks that run before the light bind (the proto guard, the compilation
+unit of a registry-resolved body, a test assertion, a wrap) run before this too.
+
+**D7. The dispatch frames are pushed when something can read them.** The multi-dispatch frame
+and the samewith context are read only by `callsame`/`nextsame`/`callwith`/`nextwith`/
+`nextcallee`/`lastcall` and `samewith`, from the candidate's body or from any routine it calls
+(rakudo lets a called sub defer to its caller's dispatcher, and so does mutsu; the test pins it).
+So a per-body proof is not enough. They are pushed around the TRIR call exactly as around the
+light bind, and skipped only when both hold:
+
+- the process-global dispatcher latch (`samewith_context_possible`) is unset: no compiled code in
+  the program has named any of those seven names. The latch is monotonic, so code compiled later
+  (an `EVAL`, a `require`) turns the frames back on for every later call;
+- the winner's body names no `EVAL`, whose code is compiled while the body runs.
+
+`use Test` names some of them, so test files and most programs that load modules keep the frames.
+The skip is what a program that never redispatches saves on top of D6.
+
+**D8. A switch.** `MUTSU_MULTI_TRIR=off` turns D6 off, so a suspected regression can be checked
+against the light bind without a rebuild.
+
+### A1.3 Measured (prototype, branch `perf/22600-multi-winner-trir`)
+
+| row | main | D5-D6, frames pushed (`use Test`) | D5-D7, no redispatch name |
+| --- | ---: | ---: | ---: |
+| `multi (Int:D, Numeric:D)` | 9,001 | 7,371 (1.89x) | 6,453 (1.66x) |
+| `proto` + `multi` | 9,273 | 7,639 (1.96x) | 6,745 (1.73x) |
+| `UInt:D` proto/multi | 11,423 | 10,238 (2.63x) | 9,282 (2.39x) |
+| named `d`, either form | unchanged | | |
+
+This does not meet the close condition by itself. What is left in the `multi (Int:D, ...)` row
+over the `only` sub's 3.9k: the type keys (1.1k), the copy of the arguments into a `Vec` and its
+drop (~0.4k), and the general `CallFunc` entry that the `only` sub skips through ADR-23021's front
+(~1k). The named rows bind through `call_compiled_function_light` or the general binder, which
+D6 does not touch (#22600 item 4, shared with #18267).
+
+### A1.4 Consequences
+
+- Positive: a multi call costs what an `only` call costs plus its dispatch, and keeps every
+  behaviour the light bind had: the frames when they can be read, the same declines.
+- Positive: no reader of `trir` changes, so the static linkage that motivated the `!multi`
+  exclusion stays correct by construction.
+- Negative: TRIR now compiles every TRIR-admissible multi candidate, which costs compile time for
+  candidates that are never called warm. TRIR compiles the same bodies for `only` subs today, so
+  the per-routine cost is the known one.
+- Negative: D7 relies on the global latch and on the claim that only those seven names read the
+  two frames. The redispatch tests in `t/routines/dispatch/multi-winner-trir-tier-redispatch.t`
+  (a called routine's `nextsame`, `callsame`, `samewith`, each in a warm loop) and the
+  run-time-compiled case in `t/routines/dispatch/multi-winner-trir-tier.t` pin it, as do the
+  `S06-multi` roast files.
+
+### A1.5 Alternatives
+
+- **Remove the `!multi` exclusion and set `trir`.** Every by-name path that tests
+  `cf.trir.is_some()` would then need its own multi check; one missed path calls a candidate
+  without its dispatch. Rejected for D5's separate field.
+- **Skip the frames when the winner's own body names no redispatch keyword.** Wrong: a routine
+  the body calls can redispatch through them (see D7).
+- **A site slot that also holds the winner, so a call skips the type keys and the general
+  `CallFunc` entry (ADR-23021's front for multis).** It is the next step for the remaining ~2.5k
+  and needs its own guard on the argument kinds. It builds on D6 and is left to a later amendment
+  once D5-D7 have landed and the rest is measured.
+
+### A1.6 Found on the way
+
+- #23050: `nextsame` called from a sub that a multi candidate calls makes the multi call return
+  the next candidate's value, where rakudo returns from the sub. Present on main with D6 off.
