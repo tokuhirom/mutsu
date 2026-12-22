@@ -986,6 +986,11 @@ impl Interpreter {
         } else {
             v.clone()
         };
+        // `my ($a is default(1)) = Nil`: a list of one `Nil`, which the staging
+        // array must keep for the target's own default (#23068).
+        if inner.is_nil() {
+            return Value::array(vec![Value::NIL]);
+        }
         if let ValueView::Array(items, kind) = inner.view()
             && kind.is_itemized()
         {

@@ -41,6 +41,25 @@ pub fn parse_colonpair_paren_value(input: &str) -> Option<(&str, String)> {
     Some((rest, text))
 }
 
+/// The declared sub that `base` with a parenthesized colon pair at `rest`
+/// names (`a:x()` is `a:x<>`, `a:x(3)` is `a:x<3>`), and what follows the
+/// name. `input` starts at `base`. `None` when no such sub is declared, so a
+/// call with an adverb (`f :x(3)`) keeps its reading.
+// Cost: O(u + n) besides a compile-time run of the value, u = user subs in
+// scope, n = the name's length; O(1) when `rest` is at no colon pair.
+pub fn declared_paren_name<'a>(
+    base: &str,
+    input: &'a str,
+    rest: &'a str,
+) -> Option<(&'a str, String)> {
+    let (value, _) = ident(rest.strip_prefix(':')?).ok()?;
+    if !value.starts_with('(') || !crate::parser::stmt::simple::is_extended_user_sub_base(base) {
+        return None;
+    }
+    let (after, name) = crate::parser::stmt::parse_extended_sub_name(input, rest, true)?;
+    crate::parser::stmt::simple::is_user_declared_sub(&name).then_some((after, name))
+}
+
 /// The name text of a colon-pair value, when it is known at parse time.
 // Cost: O(n) besides a compile-time run, n = size of `expr`.
 fn colonpair_value_text(expr: Expr) -> Option<String> {

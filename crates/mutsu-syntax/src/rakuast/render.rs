@@ -344,6 +344,7 @@ pub(crate) fn rendered_fields(node: &RakuAstNode) -> Vec<&RakuAstField> {
                 || super::arg_invocant::is_hidden_invocant(node, field)
                 || super::why_doc::is_hidden(node, field)
                 || super::for_otherwise::is_hidden(node, field)
+                || super::extended_name::is_hidden(node, field)
                 || super::unit_finish::is_hidden(node, field)
                 || super::diagnostics::is_hidden(node, field)
                 || super::phaser_condition::is_source(node, field)

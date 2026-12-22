@@ -43,7 +43,9 @@ pub(super) fn apply(
     let ItemView::RakuAst(name) = name.view() else {
         return Ok(());
     };
-    let Some(identifier) = identifier(name) else {
+    let Some(super::name_parts::NameShape::Identifier(identifier)) =
+        super::name_parts::name_shape(name)
+    else {
         return Ok(());
     };
     let (_, canonical) = crate::parser::canonical_name_colonpairs(written, String::new());
@@ -66,18 +68,6 @@ pub(super) fn apply(
     });
     *field = node_field(Some("desigilname"), named);
     Ok(())
-}
-
-/// The identifier of a `Name.from-identifier("…")` without colonpairs.
-// Cost: O(1).
-fn identifier(name: &RakuAstNode) -> Option<String> {
-    if name.class != RakuAstClass::Name || name.fields.len() != 1 {
-        return None;
-    }
-    match (&name.fields[0].name, &name.fields[0].value) {
-        (None, RakuAstFieldValue::Node(v)) => v.as_str().map(str::to_string),
-        _ => None,
-    }
 }
 
 /// The canonical variable name of a `desigilname` that carries colonpairs:

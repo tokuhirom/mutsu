@@ -353,7 +353,7 @@ pub(crate) fn make_multi_ambiguous_error(
 /// A type minted under a name another type already held is registered as
 /// `Name\0<id>` (ADR-0047); a message names the declared one.
 // Cost: O(n), n = chars of the name.
-fn declared_class_name(name: &str) -> &str {
+pub(super) fn declared_class_name(name: &str) -> &str {
     name.split('\u{0}').next().unwrap_or(name)
 }
 
