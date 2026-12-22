@@ -20,6 +20,8 @@ use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
 use super::vm_spec_body_loop::LoopRun;
 use super::vm_spec_exec::{SpecRun, SpecStack, Step};
 use super::vm_spec_native_ops::Emit;
+use super::vm_spec_native_reads::{NativeIndex, Reads};
+use super::vm_spec_ops::IndexFrom;
 use super::vm_spec_run::SpecStores;
 use super::*;
 use cranelift_codegen::ir::condcodes::IntCC;
@@ -44,26 +46,29 @@ const _: () = assert!(std::mem::size_of::<Value>() == 8);
 /// What the native function and its shim share. `stack`, `locals` and
 /// `jump` are read and written by native code at fixed offsets.
 #[repr(C)]
-struct NativeCtx {
+pub(super) struct NativeCtx {
     stack: *mut SpecStack,
     locals: *mut Value,
     jump: u64,
-    env: *mut (),
+    pub(super) env: *mut (),
     /// The call's positional arguments (read only).
     args: *const Value,
     nargs: u64,
+    /// The call's receiver (read only).
+    receiver: *const Value,
 }
 const CTX_STACK: i32 = std::mem::offset_of!(NativeCtx, stack) as i32;
 const CTX_LOCALS: i32 = std::mem::offset_of!(NativeCtx, locals) as i32;
 const CTX_JUMP: i32 = std::mem::offset_of!(NativeCtx, jump) as i32;
 const CTX_ARGS: i32 = std::mem::offset_of!(NativeCtx, args) as i32;
+const CTX_RECEIVER: i32 = std::mem::offset_of!(NativeCtx, receiver) as i32;
 const CTX_NARGS: i32 = std::mem::offset_of!(NativeCtx, nargs) as i32;
 
 /// The Rust side of one native run, behind `NativeCtx::env`.
-struct StepEnv<'a, 'r> {
-    interp: &'a mut Interpreter,
-    run: &'a SpecRun<'r>,
-    stores: &'a mut SpecStores,
+pub(super) struct StepEnv<'a, 'r> {
+    pub(super) interp: &'a mut Interpreter,
+    pub(super) run: &'a SpecRun<'r>,
+    pub(super) stores: &'a mut SpecStores,
     effected: &'a mut bool,
     lr: &'a mut LoopRun,
     /// The op and step that ended the run.
@@ -141,6 +146,7 @@ pub(super) fn run_native(
         env: (&mut env as *mut StepEnv<'_, '_>).cast(),
         args: run.args.as_ptr(),
         nargs: run.args.len() as u64,
+        receiver: run.receiver as *const Value,
     };
     // SAFETY: `entry` is a function `lower` built with the signature
     // `extern "C" fn(*mut NativeCtx, u32) -> u32`, finalized in the
@@ -245,6 +251,9 @@ fn emits_inline(op: &SOp, body: &CompiledCode) -> bool {
         SOp::Arith(sym) => matches!(sym, b'+' | b'-' | b'*'),
         SOp::Jump(_)
         | SOp::Param(_)
+        | SOp::SelfValue
+        | SOp::Attr(_)
+        | SOp::AttrIndex { .. }
         | SOp::Nil
         | SOp::Bool(_)
         | SOp::Dup
@@ -316,6 +325,8 @@ fn build(
         ctx_stack: CTX_STACK,
         ctx_locals: CTX_LOCALS,
         ctx_args: (CTX_ARGS, CTX_NARGS),
+        ctx_receiver: CTX_RECEIVER,
+        reads: Reads::import(&mut b, module.isa().default_call_conv(), ptr),
     };
     b.ins().jump(dispatch, &[start.into()]);
 
@@ -364,6 +375,24 @@ fn build(
             }
             SOp::LocalSet(k) if usize::from(k) < MAX_SPEC_LOCALS => {
                 e.local_set(&mut b, k, next, slow);
+            }
+            SOp::SelfValue => e.receiver(&mut b, next, slow),
+            SOp::Attr(idx) => e.attr(&mut b, idx, next, slow),
+            SOp::AttrIndex { attr, from } => {
+                let from = match from {
+                    IndexFrom::Local(k) => Some(NativeIndex::Local(k)),
+                    IndexFrom::Const(c) => body
+                        .constants
+                        .get(usize::from(c))
+                        .and_then(Value::as_int)
+                        .map(NativeIndex::Int),
+                };
+                match from {
+                    Some(from) => e.attr_index(&mut b, (attr, from), at(i + 3), slow),
+                    None => {
+                        b.ins().jump(slow, &[]);
+                    }
+                }
             }
             SOp::Param(i) => e.param(&mut b, i, next, slow),
             SOp::Dup => e.dup_pop(&mut b, true, next, slow),

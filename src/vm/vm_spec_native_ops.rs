@@ -12,7 +12,7 @@ use cranelift_codegen::ir::{Block, InstBuilder, MemFlagsData, Value as ClValue, 
 use cranelift_frontend::FunctionBuilder;
 
 /// Capacity of the run's stack (`SpecStack`'s fixed array).
-const STACK_CAP: i64 = super::vm_spec_body::MAX_SPEC_STACK as i64;
+pub(super) const STACK_CAP: i64 = super::vm_spec_body::MAX_SPEC_STACK as i64;
 
 /// The pieces every emitter shares: the context pointer and the offsets of
 /// the stack and locals pointers in it.
@@ -24,13 +24,16 @@ pub(super) struct Emit {
     pub(super) ctx_locals: i32,
     /// Offsets of the arguments pointer and count.
     pub(super) ctx_args: (i32, i32),
+    /// Offset of the receiver pointer.
+    pub(super) ctx_receiver: i32,
+    pub(super) reads: super::vm_spec_native_reads::Reads,
 }
 
 /// The stack's base, its length, and the address and word of the value
 /// `n` below the top (0: the top).
-struct Peek {
-    base: ClValue,
-    len: ClValue,
+pub(super) struct Peek {
+    pub(super) base: ClValue,
+    pub(super) len: ClValue,
 }
 
 impl Emit {
@@ -38,7 +41,7 @@ impl Emit {
         b.ins().iconst(types::I64, bits as i64)
     }
 
-    fn peek_stack(&self, b: &mut FunctionBuilder) -> Peek {
+    pub(super) fn peek_stack(&self, b: &mut FunctionBuilder) -> Peek {
         let base = b.ins().load(self.ptr, self.mf, self.ctxp, self.ctx_stack);
         let len = b
             .ins()
@@ -47,7 +50,12 @@ impl Emit {
     }
 
     /// Address of stack item `idx` (a value) of the stack at `base`.
-    fn item_addr(&self, b: &mut FunctionBuilder, base: ClValue, idx: ClValue) -> ClValue {
+    pub(super) fn item_addr(
+        &self,
+        b: &mut FunctionBuilder,
+        base: ClValue,
+        idx: ClValue,
+    ) -> ClValue {
         let off = b.ins().ishl_imm_u(idx, 3);
         let at = b.ins().iadd(base, off);
         b.ins().iadd_imm_s(at, i64::from(SpecStack::ITEMS_OFFSET))
@@ -68,7 +76,7 @@ impl Emit {
             .collect()
     }
 
-    fn set_len(&self, b: &mut FunctionBuilder, p: &Peek, delta: i64) {
+    pub(super) fn set_len(&self, b: &mut FunctionBuilder, p: &Peek, delta: i64) {
         let len = b.ins().iadd_imm_s(p.len, delta);
         b.ins().store(self.mf, len, p.base, SpecStack::LEN_OFFSET);
     }
@@ -125,7 +133,7 @@ impl Emit {
         b.ins().ushr_imm_u(word, i64::from(w::PAGE_SHIFT))
     }
 
-    fn is_int(b: &mut FunctionBuilder, word: ClValue) -> ClValue {
+    pub(super) fn is_int(b: &mut FunctionBuilder, word: ClValue) -> ClValue {
         let page = Self::page(b, word);
         b.ins().icmp_imm_s(IntCC::Equal, page, w::INT_PAGE as i64)
     }
@@ -146,7 +154,7 @@ impl Emit {
             .icmp_imm_s(IntCC::Equal, masked, w::BOOL_PATTERN as i64)
     }
 
-    fn sx48(b: &mut FunctionBuilder, word: ClValue) -> ClValue {
+    pub(super) fn sx48(b: &mut FunctionBuilder, word: ClValue) -> ClValue {
         let hi = b.ins().ishl_imm_u(word, 16);
         b.ins().sshr_imm_u(hi, 16)
     }
@@ -393,9 +401,13 @@ impl Emit {
         let locals = b.ins().load(self.ptr, self.mf, self.ctxp, self.ctx_locals);
         let word = b.ins().load(types::I64, self.mf, locals, i32::from(k) * 8);
         let fast = b.create_block();
-        self.branch_free(b, word, fast, slow);
+        let owned = b.create_block();
+        self.branch_free(b, word, fast, owned);
         b.switch_to_block(fast);
         self.push(b, word, next, slow);
+        b.switch_to_block(owned);
+        let at = b.ins().iadd_imm_s(locals, i64::from(k) * 8);
+        self.push_copy_of(b, at, next, slow);
     }
 
     /// `Dup` or `Pop` of a top word that owns nothing.

@@ -13,6 +13,7 @@ use super::vm_method_kernel_run::AccessorRead;
 use super::vm_method_kernel_value::{self as kv, KV};
 use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
 use super::vm_spec_body_loop::LoopRun;
+use super::vm_spec_ops::IndexFrom;
 use super::vm_spec_run::{SpecResume, SpecStores};
 pub(super) use super::vm_spec_stack::SpecStack;
 use super::*;
@@ -207,6 +208,21 @@ impl Interpreter {
             SOp::ForNext { l, body } => lr
                 .next(spec, (l, body, pc), locals)
                 .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
+            SOp::AttrIndex { attr, from } => {
+                let index = match from {
+                    IndexFrom::Local(k) => locals.get(usize::from(k)),
+                    IndexFrom::Const(c) => run.body.constants.get(usize::from(c)),
+                };
+                if stores.get(attr).is_none()
+                    && let Some(v) = index
+                        .and_then(Value::as_int)
+                        .and_then(|i| self.spec_attr_index(run, attr as usize, i))
+                {
+                    stack.push(v)?;
+                    return Some(Step::Jump(u16::try_from(pc + 3).ok()?));
+                }
+                self.spec_step(run, SOp::Attr(attr), (stack, locals), stores, effected)
+            }
             _ => self.spec_step(run, op, (stack, locals), stores, effected),
         }
     }
@@ -589,7 +605,7 @@ impl Interpreter {
                 stack.set_top(Value::truth(exists != negated))?;
             }
             // Run by `run_spec_body` itself (they step its loop state).
-            SOp::ForStart { .. } | SOp::ForNext { .. } => return None,
+            SOp::ForStart { .. } | SOp::ForNext { .. } | SOp::AttrIndex { .. } => return None,
             SOp::CallAttrCode { at, arity } => {
                 return self.spec_call_attr_code(run, (at, arity), stack, stores, effected);
             }

@@ -805,6 +805,8 @@ mod vm_spec_leaf_closure;
 mod vm_spec_native;
 #[cfg(feature = "jit")]
 mod vm_spec_native_ops;
+#[cfg(feature = "jit")]
+mod vm_spec_native_reads;
 mod vm_spec_ops;
 mod vm_spec_run;
 mod vm_spec_stack;
