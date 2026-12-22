@@ -134,6 +134,7 @@ mod vm_baggy_subclass_delegate;
 mod vm_bitwise_ops;
 mod vm_call_frame;
 pub(crate) use vm_call_frame::{VmCallFrame, VmCallFrameSpill};
+mod vm_begin_time_error;
 mod vm_block_operator;
 mod vm_call_atomic;
 mod vm_call_autothread;
@@ -241,6 +242,7 @@ mod vm_qualified_method_lane;
 pub(crate) use vm_qualified_method_lane::QualifiedMethodMemo;
 mod vm_seq_consumer_lane;
 mod vm_seq_map_lane;
+mod vm_seq_store_consume;
 mod vm_shapeless_site_lane;
 pub(crate) use vm_attr_type_constraint::AttrTypeConstraintCache;
 mod vm_accessor_lane;
@@ -805,7 +807,13 @@ mod vm_spec_leaf_closure;
 #[cfg(feature = "jit")]
 mod vm_spec_native;
 #[cfg(feature = "jit")]
+mod vm_spec_native_build;
+#[cfg(feature = "jit")]
 mod vm_spec_native_ops;
+#[cfg(feature = "jit")]
+mod vm_spec_native_reads;
+#[cfg(feature = "jit")]
+mod vm_spec_native_words;
 mod vm_spec_ops;
 mod vm_spec_run;
 mod vm_spec_stack;

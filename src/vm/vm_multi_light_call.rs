@@ -172,7 +172,8 @@ impl Interpreter {
             // the arg-source table, an `@`/`%` passed by name could be one
             // that must share its container, so such a call stays general.
             let named_light = super::vm_call_eligibility::is_light_call_eligible(cf, name)
-                && !Self::passes_unshared_container_by_name(&args);
+                && !Self::passes_unshared_container_by_name(&args)
+                && super::vm_light_aggregate_params::light_named_aggregates_admitted(cf, &args);
             // A registry-resolved winner the light binds do not take (a
             // default, `is copy`) still skips the resolution: it enters
             // through the by-definition call the generic path would make

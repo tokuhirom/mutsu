@@ -25,7 +25,9 @@
 
 use crate::ast::FunctionDef;
 use crate::runtime::Interpreter;
+use crate::runtime::registration_sub::registration_identity;
 use crate::symbol::Symbol;
+use crate::value::RuntimeError;
 use std::sync::Arc;
 
 /// One registry entry a hoist-pass registration touched.
@@ -41,11 +43,26 @@ pub(crate) struct HoistedEntry {
     pub(crate) displaced: Option<Arc<FunctionDef>>,
 }
 
-/// Every registry entry one hoisted declaration touched.
+/// Every registry entry one hoisted declaration touched. A name keeps one
+/// record per open scope that has not reached its declaration, outermost first.
 pub(crate) type HoistedDeclRecord = Vec<HoistedEntry>;
 
 /// A registry key and the def to put back under it (`None` = remove).
 type RegistryUndo = Vec<(Symbol, Option<Arc<FunctionDef>>)>;
+
+/// Whether `inner` was hoisted over `outer`, a declaration of its own in an
+/// enclosing block rather than an earlier registration of the same one.
+// Cost: O(1) (the definitions' memoized identities).
+fn displaced_an_outer_declaration(inner: &HoistedEntry, outer: &HoistedEntry) -> bool {
+    let (Some(displaced), Some(installed)) = (&inner.displaced, &outer.installed) else {
+        return false;
+    };
+    Arc::ptr_eq(displaced, installed)
+        && inner
+            .installed
+            .as_ref()
+            .is_none_or(|own| registration_identity(own) != registration_identity(installed))
+}
 
 impl Interpreter {
     fn hoisted_decl_key(&self, name: &str) -> Symbol {
@@ -127,39 +144,68 @@ impl Interpreter {
                 displaced: Some(def),
             });
         }
-        let record_key = self.hoisted_decl_key(name);
-        if entries.is_empty() {
-            self.lexicals.hoisted_unreached_decls.remove(&record_key);
-        } else {
-            self.lexicals
-                .hoisted_unreached_decls
-                .insert(record_key, entries);
+        // An enclosing block's unreached `sub` of the same name stays recorded
+        // under this one, as long as this one displaced it. Any other record
+        // is of a scope that was left before the declaration, or of this very
+        // declaration's earlier hoist pass. The candidates of a `multi` family
+        // share one record: reaching one of them reaches the family.
+        let records = self
+            .lexicals
+            .hoisted_unreached_decls
+            .entry(self.hoisted_decl_key(name))
+            .or_default();
+        if multi {
+            records.clear();
         }
+        // Nothing to roll back; the declaration still ends its own record.
+        if entries.is_empty() {
+            if records.last().is_none_or(|last| !last.is_empty()) {
+                records.push(entries);
+            }
+            return;
+        }
+        while records.last().is_some_and(|outer| {
+            !outer.iter().any(|o| {
+                entries.iter().any(|e| {
+                    e.key == o.key && displaced_an_outer_declaration(e, o)
+                })
+            })
+        }) {
+            records.pop();
+        }
+        records.push(entries);
     }
 
     /// The declaration has now been reached in source order: its in-sequence
     /// `RegisterDecl` is executing, so it is visible to any later BEGIN-time
     /// evaluation exactly as rakudo's compile-time pad install would be.
-    pub(crate) fn mark_hoisted_decl_reached(&mut self, name: &str) {
+    // Cost: O(1).
+    pub(crate) fn mark_hoisted_decl_reached(&mut self, name: &str, multi: bool) {
+        if name.starts_with("trait_mod:") {
+            self.lexicals.unit_trait_handlers = true;
+        }
         if self.lexicals.hoisted_unreached_decls.is_empty() {
             return;
         }
         let key = self.hoisted_decl_key(name);
-        self.lexicals.hoisted_unreached_decls.remove(&key);
+        if let Some(records) = self.lexicals.hoisted_unreached_decls.get_mut(&key) {
+            records.pop();
+            if multi || records.is_empty() {
+                self.lexicals.hoisted_unreached_decls.remove(&key);
+            }
+        }
     }
 
 
-    pub(crate) fn begin_time_enter(&mut self) {
-        if !self.control.begin_time_hidden.is_empty()
-            || self.lexicals.hoisted_unreached_decls.is_empty()
-        {
-            self.control.begin_time_hidden.push(Vec::new());
-            return;
-        }
+    /// Roll every hoisted-but-not-yet-reached declaration back to what it
+    /// displaced, returning what [`Self::restore_hidden_decls`] puts back.
+    // Cost: O(u), u = registry entries of the unreached declarations.
+    fn hide_unreached_decls(&mut self) -> RegistryUndo {
         let records: Vec<HoistedDeclRecord> = self
             .lexicals
             .hoisted_unreached_decls
             .values()
+            .flat_map(|records| records.iter().rev())
             .cloned()
             .collect();
         let mut undo: RegistryUndo = Vec::new();
@@ -185,6 +231,64 @@ impl Interpreter {
         if !undo.is_empty() {
             self.invalidate_fn_resolution();
         }
+        undo
+    }
+
+    // Cost: O(u), u = `undo`'s entries.
+    fn restore_hidden_decls(&mut self, undo: RegistryUndo) {
+        if undo.is_empty() {
+            return;
+        }
+        // The last state taken away from a key was its first one.
+        for (key, def) in undo.into_iter().rev() {
+            self.types.apply_registry_entry(key, def);
+        }
+        self.invalidate_fn_resolution();
+    }
+
+    /// Run `apply`, a user trait handler's call. Rakudo applies a trait when it
+    /// compiles the declaration, so a handler of this unit does not see the
+    /// routines declared below it (#9927). An imported handler has its own
+    /// unit's lexical scope, which is complete.
+    // Cost: O(1) unless the unit declares a trait handler, else O(u) for the
+    // unreached declarations' registry entries.
+    pub(crate) fn at_trait_time<T>(
+        &mut self,
+        apply: impl FnOnce(&mut Self) -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
+        if !self.lexicals.unit_trait_handlers
+            || self.lexicals.hoisted_unreached_decls.is_empty()
+            || self.control.in_begin_time()
+            || !self.control.trait_time_hidden.is_empty()
+        {
+            return apply(self);
+        }
+        self.control.trait_time_hidden = self.hide_unreached_decls();
+        let line = i64::from(self.current_source_line().unwrap_or(0));
+        // A handler's error leaves the compile, not the frame the `EVAL` was
+        // called in: that frame's CATCH sees the error reported below.
+        let result = self.with_catch_marker(apply);
+        let undo = std::mem::take(&mut self.control.trait_time_hidden);
+        let result = result.map_err(|error| {
+            match crate::runtime::undeclared_routines::undeclared_callee(&error) {
+                Some(name) if undo.iter().any(|(key, _)| crate::qualified::last_segment(*key).as_str() == name) => {
+                    crate::runtime::undeclared_routines::undeclared_routine_error(&name, line, Vec::new())
+                }
+                _ => error,
+            }
+        });
+        self.restore_hidden_decls(undo);
+        result
+    }
+
+    pub(crate) fn begin_time_enter(&mut self) {
+        if !self.control.begin_time_hidden.is_empty()
+            || self.lexicals.hoisted_unreached_decls.is_empty()
+        {
+            self.control.begin_time_hidden.push(Vec::new());
+            return;
+        }
+        let undo = self.hide_unreached_decls();
         self.control.begin_time_hidden.push(undo);
     }
 
@@ -194,15 +298,21 @@ impl Interpreter {
         let Some(undo) = self.control.begin_time_hidden.pop() else {
             return;
         };
-        if undo.is_empty() {
-            return;
-        }
-        for (key, def) in undo {
-            self.types.apply_registry_entry(key, def);
-        }
-        self.invalidate_fn_resolution();
+        self.restore_hidden_decls(undo);
     }
 
+
+    /// Whether the running BEGIN-time region hides the routine `name`, which
+    /// the program declares further down.
+    // Cost: O(1) outside a region, else O(h), h = hidden registry entries.
+    pub(crate) fn begin_time_hides(&self, name: &str) -> bool {
+        if !self.control.in_begin_time() && self.control.trait_time_hidden.is_empty() {
+            return false;
+        }
+        let key = self.hoisted_decl_key(name);
+        let regions = self.control.begin_time_hidden.iter().flatten();
+        regions.chain(&self.control.trait_time_hidden).any(|(hidden, _)| *hidden == key)
+    }
 
     /// Unwind BEGIN-time regions left open by a throw, back to `depth` — the
     /// `begin_time_hidden` length the enclosing scope was entered with. A

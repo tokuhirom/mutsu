@@ -1069,6 +1069,20 @@ impl Interpreter {
         Ok(Value::NIL)
     }
 
+    /// The sigil of the `@`/`%` attribute whose public accessor `method` is on
+    /// `target`.
+    // Cost: O(d), d = MRO depth.
+    fn aggregate_attr_sigil(&mut self, target: &Value, method: &str) -> Option<char> {
+        let target = target.unwrap_varref().deref_container();
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        self.types
+            .find_public_class_attribute(class_name.as_str(), method)
+            .map(|attr| attr.sigil)
+            .filter(|sigil| matches!(sigil, '@' | '%'))
+    }
+
     // Cost: O(p + n + c), p = method arguments, n = realized sequence elements,
     // c = invoked method and store cost.
     pub(super) fn builtin_assign_method_lvalue(
@@ -1119,6 +1133,11 @@ impl Interpreter {
             ValueView::ContainerRef(_) if !value.container_ref_is_itemized() => {
                 value.deref_container()
             }
+            _ => value,
+        };
+        // An `@`/`%` attribute's store iterates the Seq, which consumes it.
+        let value = match self.aggregate_attr_sigil(&target, &method) {
+            Some(sigil) if value.is_seq_value() => self.own_seq_for_store(value, sigil)?,
             _ => value,
         };
         // A list-valued accessor assignment (`$obj.data .= grep &pred`)

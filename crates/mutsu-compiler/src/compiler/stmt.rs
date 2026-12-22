@@ -1917,7 +1917,7 @@ impl Compiler {
                 let constant_init_phaser_start = if is_constant_decl {
                     Some(self.code.emit(OpCode::CheckPhaserStart {
                         end_ip: 0,
-                        is_begin: false,
+                        is_begin: true,
                         scope: 0,
                         // The constant initializer's value is left for the
                         // store below, so this region must not be skipped.
@@ -2352,7 +2352,7 @@ impl Compiler {
                             && !is_constant
                             && !preapply_container_default
                             && !our_typed_aggregate;
-                        if our_dup && name.starts_with('@') {
+                        if our_dup && name.starts_with(['@', '%']) {
                             // A lazy initializer is flagged once, so the local
                             // slot and the package store share one lazy list.
                             let idx = self.code.add_constant(Value::str(name.clone()));
@@ -2361,7 +2361,10 @@ impl Compiler {
                         // Below the package store's copy, so `SetGlobalRaw`
                         // consumes that one and the raw value waits for its trait.
                         if stash_raw_init {
-                            self.code.emit(OpCode::StashVarDeclInit { keep_raw: true });
+                            self.code.emit(OpCode::StashVarDeclInit {
+                                keep_raw: true,
+                                hash: name.starts_with('%'),
+                            });
                         }
                         // A sigilless bind (`my \x := EXPR`) settles its
                         // writability from what the RHS actually DENOTES, and

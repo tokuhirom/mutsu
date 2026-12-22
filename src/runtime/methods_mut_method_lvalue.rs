@@ -1084,6 +1084,11 @@ impl Interpreter {
                 // declaration's default or its type object.
                 let value =
                     self.check_attr_store_type(class_name.as_str(), method, attr_sigil, value)?;
+                let value = if matches!(attr_sigil, '@' | '%') {
+                    self.own_seq_for_store(value, attr_sigil)?
+                } else {
+                    value
+                };
                 // A gather is represented by a lazy list until it reaches a
                 // strict aggregate assignment.  An `@` attribute owns a real
                 // mutable Array, so finish a finite gather here before the

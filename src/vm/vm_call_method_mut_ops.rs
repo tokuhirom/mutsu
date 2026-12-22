@@ -265,10 +265,10 @@ impl Interpreter {
         {
             self.pun_memoized_parametric_receiver(receiver_idx, name.sym);
             self.current_routine_receiver(receiver_idx);
-        } else if crate::vm::vm_call_method_ops::is_meta_modifier(code, modifier_idx)
+        } else if let Some(idx) = modifier_idx
             && let Some(receiver_idx) = self.stack.len().checked_sub(arity as usize + 1)
         {
-            self.current_aggregate_receiver(receiver_idx);
+            self.current_modified_call_receiver(code, idx, receiver_idx);
         }
         // A raw `VMArray`/`VMHash` receiver has no methods (ADR-12666).
         if let Some(target_idx) = self.stack.len().checked_sub(arity as usize + 1)

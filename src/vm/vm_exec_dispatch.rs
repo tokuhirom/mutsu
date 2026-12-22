@@ -799,6 +799,12 @@ impl Interpreter {
                 // deferred `.map` initializer stored an empty array.
                 if !is_bind_ctx
                     && !is_rebind
+                    && let Some(sigil @ ('@' | '%')) = name_str.chars().next()
+                {
+                    self.own_stack_top_seq_for_store(sigil)?;
+                }
+                if !is_bind_ctx
+                    && !is_rebind
                     && (name_str.starts_with('@') || name_str.starts_with('%'))
                     && let Some(top) = self.stack.last().cloned()
                 {
@@ -3592,9 +3598,12 @@ impl Interpreter {
                 self.shaped_decl_context().set(true);
                 *ip += 1;
             }
-            // Cost: O(1).
-            OpCode::StashVarDeclInit { keep_raw } => {
+            // Cost: O(1); a Seq held elsewhere too costs its pull.
+            OpCode::StashVarDeclInit { keep_raw, hash } => {
                 self.trait_init_context().set(true);
+                if *keep_raw {
+                    self.keep_stack_top_seq_for_stores(if *hash { '%' } else { '@' })?;
+                }
                 // The copy goes below the value the next store pops, for the
                 // `ApplyVarTrait { raw_init: true }` the compiler emitted.
                 if *keep_raw && let Some(top) = self.stack.last().cloned() {
@@ -4358,6 +4367,7 @@ impl Interpreter {
             // Cost: O(1) (see `Interpreter::list_assign_rhs_value`).
             OpCode::ListAssignRhs => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
+                let val = self.own_seq_for_list_assign(val)?;
                 self.stack.push(Self::list_assign_rhs_value(&val));
                 *ip += 1;
             }
@@ -6162,7 +6172,7 @@ impl Interpreter {
             // path pays O(s) for the backtrace.
             OpCode::RuntimeHasDecl(spec) => {
                 // A `has`-attribute declaration that reached the VM instead of
-                // being installed declaratively by `register_class_decl`. Three
+                // being installed declaratively by `register_class_decl`. Four
                 // cases:
                 // 1. A class body is currently being registered (`class Foo {
                 //    BEGIN EVAL q[has $.x] }`) — attach the attribute to that
@@ -6179,7 +6189,10 @@ impl Interpreter {
                 //    whose runtime control-flow position is irrelevant, so
                 //    reaching this statement a second (or first) time at
                 //    runtime is a no-op, never a re-declaration.
-                // 3. Neither: throw the pre-built X::Attribute error.
+                // 3. An `EVAL` a class or role body runs (`class C { EVAL
+                //    q[has $.x] }`): the class is composed already, so rakudo
+                //    accepts the declaration and nothing comes of it.
+                // 4. None of these: throw the pre-built X::Attribute error.
                 if let Some(class_name) = self.types.defining_class.clone() {
                     self.register_runtime_attribute(&class_name, spec)?;
                     *ip += 1;
@@ -6195,6 +6208,7 @@ impl Interpreter {
                             .any(|a| a.name == spec.decl.name && a.sigil == spec.decl.sigil)
                             || class_def.class_level_attrs.contains_key(&spec.decl.name)
                     })
+                    || self.package_body_accepts_attributes()
                 {
                     *ip += 1;
                 } else {
@@ -7798,9 +7812,9 @@ impl Interpreter {
                 self.exec_publish_export_stash_var_op(code, *name_idx);
                 *ip += 1;
             }
-            // Cost: O(1) (one lazy-list header clone; the generation cache is shared lazily).
+            // Cost: O(1) (one lazy-list header clone; the generation cache is shared lazily); a Seq held elsewhere too costs its pull.
             OpCode::ShareLazyArrayInit { name_idx } => {
-                self.exec_share_lazy_array_init_op(code, *name_idx);
+                self.exec_share_lazy_array_init_op(code, *name_idx)?;
                 *ip += 1;
             }
             // Cost: O(1) plus the trait's own work (a tied container's STORE may copy the initializer, O(e)).

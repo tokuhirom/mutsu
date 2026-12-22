@@ -21,16 +21,18 @@
 //! gathered in the same traversal to keep them symmetric.
 
 use crate::ast::{Stmt, UndeclaredRoutineCall};
-use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueMap};
+use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueMap, ValueView};
 use std::collections::HashSet;
 
 use super::Interpreter;
 
+mod begin_order;
 mod conditional;
 
 mod names;
 mod package_scope;
 mod resolve;
+pub(crate) use begin_order::EarlyUse;
 use names::{COMPILER_SPECIAL_CALL_NAMES, NATIVE_TYPE_NAMES};
 pub(crate) use names::CORE_TERM_CONSTANTS;
 
@@ -387,6 +389,7 @@ pub(crate) fn check_undeclared_routines_without_interpreter(
     stmts: &[Stmt],
 ) -> Result<(), RuntimeError> {
     check_terms_in_source_order(stmts)?;
+    check_begin_time_order(stmts)?;
     let Some(found) = unexplained_calls(stmts, ScanMode::Mainline) else {
         return Ok(());
     };
@@ -460,6 +463,65 @@ fn premature_term_use(stmts: &[Stmt]) -> Option<PrematureTerm> {
     })
 }
 
+/// A routine a `BEGIN`-time expression uses before its declaration
+/// ([`begin_order`]), judged like [`check_terms_in_source_order`] on the unit
+/// as parsed.
+// Cost: O(n + u), n = size of the unit's AST, u = the early uses.
+pub(crate) fn check_begin_time_order(stmts: &[Stmt]) -> Result<(), RuntimeError> {
+    early_begin_time_use(stmts, |_| false).map_or(Ok(()), |early| Err(early.error()))
+}
+
+/// The first early use whose name neither the core, an import nor `known`
+/// explains.
+// Cost: as `check_begin_time_order`, plus `known` per early use.
+pub(crate) fn early_begin_time_use(
+    stmts: &[Stmt],
+    known: impl Fn(&str) -> bool,
+) -> Option<EarlyUse> {
+    let none = HashSet::new();
+    let imports: HashSet<&str> = HashSet::new();
+    begin_order::early_uses(stmts).into_iter().find(|early| {
+        !known_without_an_interpreter(&early.name, &none, &imports, ScanMode::Mainline)
+            && !known(&early.name)
+    })
+}
+
+/// Rakudo's error for `&name` evaluated before the routine exists.
+// Cost: O(n), n = length of the name.
+pub(crate) fn no_compile_time_value_error(name: &str, line: i64) -> RuntimeError {
+    let message = format!("Could not find a compile-time-value for lexical &{name}");
+    let mut attrs = ValueMap::default();
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    attrs.insert("payload".to_string(), Value::str(message));
+    attrs.insert("line".to_string(), Value::int(line));
+    attrs.insert("is-compile-time".to_string(), Value::TRUE);
+    let mut error = RuntimeError::typed("X::Comp::AdHoc", attrs);
+    error.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    error.set_line(usize::try_from(line).ok());
+    error
+}
+
+/// The routine `error` could not find when it was called, if that is what the
+/// error is about.
+// Cost: O(n), n = length of the name.
+pub(crate) fn undeclared_callee(error: &RuntimeError) -> Option<String> {
+    if !error.message.starts_with("Unknown function: ") {
+        return None;
+    }
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = error.exception.as_deref()?.view()
+    else {
+        return None;
+    };
+    if class_name != crate::sym!("X::Undeclared::Symbols") {
+        return None;
+    }
+    Some(attributes.as_map().get("symbol")?.to_string_value())
+}
+
 impl Interpreter {
 
     /// [`check_terms_in_source_order`] for an `EVAL`'d unit: a routine the
@@ -469,17 +531,18 @@ impl Interpreter {
         &self,
         stmts: &[Stmt],
     ) -> Result<(), RuntimeError> {
-        let Some(found) = premature_term_use(stmts) else {
-            return Ok(());
+        let caller_has = |name: &str| {
+            self.has_function(name)
+                || self.has_multi_function_unindexed(name)
+                || self.has_proto(name)
+                || self.env().contains_key(&format!("&{name}"))
         };
-        if self.has_function(&found.name)
-            || self.has_multi_function_unindexed(&found.name)
-            || self.has_proto(&found.name)
-            || self.env().contains_key(&format!("&{}", found.name))
+        if let Some(found) = premature_term_use(stmts)
+            && !caller_has(&found.name)
         {
-            return Ok(());
+            return Err(found.into_error());
         }
-        Err(found.into_error())
+        early_begin_time_use(stmts, caller_has).map_or(Ok(()), |early| Err(early.error()))
     }
 
     /// Reject a mainline call to a routine that is declared nowhere in the
