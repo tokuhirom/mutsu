@@ -2061,8 +2061,10 @@ impl Interpreter {
         // unqualified `Any` env binding, and following it here would make
         // `42 ~~ Any` (and untyped-param binding, which checks `Any`) resolve to
         // the user `Foo::Any` and wrongly fail. Core type names always mean the
-        // core type in type matching.
+        // core type in type matching. Nor inside a `CORE::`-pinned check, where
+        // a registered name is that type (#23111).
         if !crate::runtime::utils::is_known_type_constraint(constraint)
+            && !(self.types.core_pin_depth > 0 && self.has_type_direct(constraint))
             && let Some(bound_val) = self.type_name_binding(constraint)
             && let ValueView::Package(bound) = bound_val.view()
             && bound.as_str() != constraint

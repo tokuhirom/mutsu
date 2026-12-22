@@ -152,6 +152,7 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
     ("X::Parameter::WrongOrder", false, "Cannot put {misplaced} parameter {parameter} after {after} parameters"),
     ("X::ParametricConstant", false, "Parameterization of constants is forbidden"),
     ("X::Phaser::Multiple", false, "Only one {block} block is allowed"),
+    ("X::PhaserExceptions", false, "Multiple exceptions were thrown by LEAVE/POST phasers"),
     ("X::Placeholder::Attribute", false, "Cannot use placeholder parameter {placeholder} in an attribute initializer"),
     ("X::Placeholder::Block", true, "Placeholder variable '{placeholder}' may not be used here because the surrounding block does not take a signature."),
     ("X::Placeholder::Mainline", false, "Cannot use placeholder parameter {placeholder} outside of a sub or block"),
@@ -338,6 +339,57 @@ fn attr_strings(attrs: &AttrMap, name: &str) -> Vec<String> {
     attrs.get(name).map(strings).unwrap_or_default()
 }
 
+/// The keys of the hash attribute `name`, sorted.
+// Cost: O(k log k), k = the keys.
+fn attr_keys(attrs: &AttrMap, name: &str) -> Vec<String> {
+    let mut keys: Vec<String> = match defined_attr(attrs, name).map(Value::view) {
+        Some(ValueView::Hash(map)) => map.keys().cloned().collect(),
+        _ => Vec::new(),
+    };
+    keys.sort();
+    keys
+}
+
+/// `X::Undeclared::Symbols` built by a program from its hashes: one section
+/// for each kind of name, a name per line with the lines it is used at. As in
+/// rakudo, a single use at line 1 names no line.
+// Cost: O(n log n), n = the names.
+fn undeclared_symbols(attrs: &AttrMap) -> String {
+    let mut out = String::new();
+    for (table, suggestions, heading) in [
+        ("post_types", "", "Illegally post-declared type"),
+        ("unk_types", "type_suggestion", "Undeclared name"),
+        ("unk_routines", "routine_suggestion", "Undeclared routine"),
+    ] {
+        let names = attr_keys(attrs, table);
+        if names.is_empty() {
+            continue;
+        }
+        out.push_str(heading);
+        out.push_str(if names.len() == 1 { ":\n" } else { "s:\n" });
+        for name in names {
+            let entry = |hash: &str| match defined_attr(attrs, hash).map(Value::view) {
+                Some(ValueView::Hash(map)) => map.get(&name).map(strings).unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            let lines = entry(table);
+            let used = match lines.as_slice() {
+                [] => String::new(),
+                [line] if line == "1" => String::new(),
+                [line] => format!("at line {line}"),
+                lines => format!("at lines {}", lines.join(", ")),
+            };
+            out.push_str(&format!("    {name} used {used}"));
+            let suggested = entry(suggestions);
+            if !suggested.is_empty() {
+                out.push_str(&format!(". Did you mean {}?", quoted(&suggested)));
+            }
+            out.push('\n');
+        }
+    }
+    out
+}
+
 /// The message of the exception an attribute holds.
 // Cost: O(m), m = length of the message.
 fn nested_message(exception: &Value) -> String {
@@ -453,16 +505,6 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
             parts.extend(attr_items(attrs, "worries"));
             let texts: Vec<String> = parts.iter().map(nested_message).collect();
             texts.join("\n")
-        }
-        "X::PhaserExceptions" => {
-            let texts: Vec<String> = attr_items(attrs, "exceptions")
-                .iter()
-                .map(|exception| format!("\n{}", indented(&nested_message(exception))))
-                .collect();
-            format!(
-                "Multiple exceptions were thrown by LEAVE/POST phasers{}",
-                texts.concat()
-            )
         }
         "X::Comp::FailGoal" => {
             let place = match attr_str(attrs, "filename-real").as_str() {
@@ -719,7 +761,10 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
         "X::Redeclaration::Multi" => {
             let ambiguous: Vec<String> = attr_items(attrs, "ambiguous")
                 .iter()
-                .map(crate::value::raku_repr::raku_value)
+                .map(|signature| match crate::value::signature::extract_sig_info(signature) {
+                    Some(info) => format!(":{}", crate::value::signature::signature_gist(&info)),
+                    None => crate::value::raku_repr::raku_value(signature),
+                })
                 .collect();
             format!(
                 "{}\n\t{}",
@@ -731,6 +776,27 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
                 ambiguous.join("\n\t")
             )
         }
+        "X::Nominalizable::NoWrappee" => {
+            format!(
+                "Can't find requested wrappee of {} on {}",
+                attr_keys(attrs, "kinds").join(", or "),
+                fill("{nominalizable:type|Mu}", attrs)
+            )
+        }
+        "X::NotSingleGrapheme" => {
+            let names: Vec<String> = attr_str(attrs, "characters")
+                .chars()
+                .map(|c| {
+                    mutsu_syntax::ucd::unicode_name::char_name(c)
+                        .unwrap_or_else(|| format!("<unassigned-{:04X}>", c as u32))
+                })
+                .collect();
+            wrapped(&format!(
+                "\"\\c[{}]\" did not resolve to a single grapheme",
+                names.join(", ")
+            ))
+        }
+        "X::Undeclared::Symbols" => undeclared_symbols(attrs),
         "X::Sequence::Deduction" => match defined_attr(attrs, "from") {
             Some(from) => format!(
                 "Unable to deduce arithmetic or geometric sequence from: {}\nDid you really mean \

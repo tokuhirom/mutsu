@@ -89,7 +89,7 @@ pub(crate) fn reorder_phasers_for_eval(stmts: &mut Vec<Stmt>) -> usize {
         // Re-run reorder to properly sort the newly inserted phasers
         prologue_len += reorder_recursive(stmts, true, true);
     }
-    crate::runtime::twin_routines::separate(stmts);
+    crate::runtime::twin_routines::separate_in_eval(stmts);
     prologue_len
 }
 

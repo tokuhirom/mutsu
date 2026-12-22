@@ -557,7 +557,7 @@ impl Interpreter {
                         Some("num" | "num32" | "num64") => super::AttrSeed::NativeNum,
                         Some("str") => super::AttrSeed::NativeStr,
                         Some(tc) => {
-                            let nominal = self.nominal_type_object_name_for_constraint(tc);
+                            let nominal = self.attr_type_object_name(tc);
                             super::AttrSeed::TypeObject(crate::symbol::Symbol::intern(&nominal))
                         }
                         // A `&`-sigil attribute with no type holds the `Callable`

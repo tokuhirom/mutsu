@@ -13,6 +13,11 @@
 //! So each further declaration gets its line marker repeated at the head of
 //! its body, once more than the previous one: nothing runs differently, and
 //! its fingerprint is its own.
+//!
+//! The units of two `EVAL`s run in one interpreter and both start at line 1,
+//! so their routines meet the same way. A routine that an `EVAL`'d unit
+//! declares inside a block or another routine carries its unit's fingerprint
+//! in such a marker ([`separate_in_eval`]).
 
 use crate::ast::{SrcSpan, Stmt, function_body_fingerprint};
 use crate::ast_visit::{Visit, VisitMut, walk_stmt, walk_stmt_mut};
@@ -105,4 +110,63 @@ pub(super) fn separate(stmts: &mut [Stmt]) {
     for stmt in stmts.iter_mut() {
         pass.visit_stmt_mut(stmt);
     }
+}
+
+/// Marks each `sub` nested in a block or routine with the unit it is in.
+struct MarkUnit {
+    unit: Option<i64>,
+    /// How many blocks and routines are around the statements being walked.
+    depth: usize,
+    line: i64,
+    found: bool,
+}
+
+impl VisitMut for MarkUnit {
+    fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        if let Stmt::SetLine(line, _) = stmt {
+            self.line = *line;
+            return;
+        }
+        let line = self.line;
+        self.depth += 1;
+        walk_stmt_mut(self, stmt);
+        self.depth -= 1;
+        let Stmt::SubDecl { body, .. } = stmt else {
+            return;
+        };
+        if self.depth == 0 || super::registration::is_stub_routine_body(body) {
+            return;
+        }
+        self.found = true;
+        let Some(unit) = self.unit else {
+            return;
+        };
+        // The routine's own line stays the first and the last one set.
+        let marker = |line| Stmt::SetLine(line, SrcSpan::NONE);
+        body.splice(0..0, [marker(line), marker(unit), marker(line)]);
+    }
+}
+
+/// [`separate`] for the unit of an `EVAL`: its nested routines are also told
+/// apart from those another `EVAL`'d text declares.
+// Cost: O(n), n = size of the unit's AST; it is hashed only when it declares a
+// nested `sub`.
+pub(super) fn separate_in_eval(stmts: &mut [Stmt]) {
+    let mut pass = MarkUnit {
+        unit: None,
+        depth: 0,
+        line: 0,
+        found: false,
+    };
+    for stmt in stmts.iter_mut() {
+        pass.visit_stmt_mut(stmt);
+    }
+    if pass.found {
+        let unit = function_body_fingerprint(&[], &[], stmts);
+        pass.unit = Some((unit & 0x7fff_ffff) as i64);
+        for stmt in stmts.iter_mut() {
+            pass.visit_stmt_mut(stmt);
+        }
+    }
+    separate(stmts);
 }

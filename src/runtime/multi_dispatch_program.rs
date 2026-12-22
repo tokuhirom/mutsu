@@ -275,7 +275,9 @@ impl Interpreter {
             let arg = crate::runtime::types::unwrap_varref_value_for_dispatch(raw);
             match pd.type_constraint.as_deref() {
                 Some(tc) => {
-                    if self.try_resolved_type_capture_name(tc).is_some() {
+                    if self.try_resolved_type_capture_name(tc).is_some()
+                        || self.written_param_constraint(pd, tc).is_some()
+                    {
                         return None;
                     }
                     // A smiley'd subset (`UInt:D`) is still a subset: its

@@ -102,6 +102,25 @@ impl Compiler {
             .flatten()
     }
 
+    /// [`Self::written_param_type`] for a routine's return type
+    /// (`CompiledCode::return_written_type`). Ask the compiler of the scope
+    /// that declares the routine.
+    // Cost: O(s), s = scope frames.
+    pub(super) fn written_return_type(&self, return_type: Option<&String>) -> Option<String> {
+        self.written_param_type(return_type?).map(str::to_string)
+    }
+
+    /// Declare, in the unit's root scope, the types a declaration composed
+    /// on its own at parse time sees around it: spelling and registered name.
+    // Cost: O(t), t = `types`.
+    pub fn seed_scope_types(&mut self, types: impl IntoIterator<Item = (String, String)>) {
+        if let Some(frame) = self.local_scopes.first_mut().map(std::rc::Rc::make_mut) {
+            for (spelled, registered) in types {
+                frame.note_type_ahead(&spelled, Some(registered));
+            }
+        }
+    }
+
     fn signature_needs_chunks(pd: &crate::ast::ParamDef) -> bool {
         (!pd.code.has_chunks() && Self::param_has_evaluated_exprs(pd))
             || [&pd.sub_signature, &pd.outer_sub_signature]

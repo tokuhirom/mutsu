@@ -559,7 +559,7 @@ impl Interpreter {
                     {
                         return ty;
                     }
-                    let nominal = self.nominal_type_object_name_for_constraint(tc);
+                    let nominal = self.attr_type_object_name(tc);
                     Value::package(Symbol::intern(&nominal))
                 }
                 // A `&`-sigil attribute with no type holds the `Callable` type object.

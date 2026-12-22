@@ -1173,7 +1173,7 @@ impl Interpreter {
                 if let Some(constraint) = &pd.type_constraint
                     && let Some(ref val) = arg_val
                 {
-                    let resolved_constraint = self.resolved_type_capture_name(constraint);
+                    let resolved_constraint = self.resolved_param_constraint(pd, constraint);
                     // An aliased named parameter (`Str :f(:@foo)`) carries the
                     // sigil on the alias, as for the sigil checks below
                     // (Getopt::Long's `Str :fooo(:f(:@foo))`).
@@ -1560,7 +1560,13 @@ impl Interpreter {
     // else a few registry probes.
     pub(crate) fn written_param_constraint(&self, pd: &ParamDef, constraint: &str) -> Option<String> {
         use crate::param_code::ParamCode;
-        let registered = pd.code.written_type()?;
+        self.written_type_spelling(pd.code.written_type()?, constraint)
+    }
+
+    /// `constraint` spelled as the class or role `registered`, which it names
+    /// where it is written; see [`Self::written_param_constraint`].
+    // Cost: as `written_param_constraint`.
+    pub(crate) fn written_type_spelling(&self, registered: &str, constraint: &str) -> Option<String> {
         let (base, smiley) = strip_type_smiley(constraint);
         if !crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(base))
             || !self.has_type_direct(registered)

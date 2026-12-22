@@ -1838,7 +1838,13 @@ impl Interpreter {
                 ValueView::Str(s) => Some(s.to_string()),
                 _ => None,
             })
-            .map(|spec| self.resolve_return_spec_in(data.package.as_str(), &spec));
+            .map(|spec| {
+                self.resolve_return_spec_in(
+                    data.package.as_str(),
+                    &spec,
+                    cc.return_written_type.as_deref(),
+                )
+            });
 
         // Environment writeback: merge changes back to caller
         let frame = self.pop_call_frame();

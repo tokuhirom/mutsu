@@ -126,7 +126,7 @@ impl Interpreter {
                         if let Some(c) = type_constraints.get(key)
                             && crate::runtime::methods_object::native_scalar_default(c).is_none()
                             && !crate::runtime::methods_object::is_native_coercion_ctor_constraint(c)
-                            && !self.type_matches_value(c, val)
+                            && !matches!(self.attr_type_accepts(c, val), Ok(true))
                         {
                             return None;
                         }

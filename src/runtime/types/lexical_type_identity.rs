@@ -26,4 +26,39 @@ impl Interpreter {
             && self.types.registry().has_lexical_type_key_for(base)
             && (self.has_type_direct(base) || self.types.unique_lexical_type_key(base).is_none())
     }
+
+    /// `constraint`, recorded by a declaration that stores a lexical type by
+    /// its registered name, spelled so that it cannot name a running scope's
+    /// `my` type: a plain name in it is the package's type (#23111). `None`
+    /// when the plain spelling names one type anyway.
+    // Cost: as `type_spelling_is_ambiguous`.
+    pub(crate) fn package_type_spelling(&self, constraint: &str) -> Option<String> {
+        let (base, _) = strip_type_smiley(constraint);
+        (self.type_spelling_is_ambiguous(base) && self.has_type_direct(base))
+            .then(|| format!("CORE::{constraint}"))
+    }
+
+    /// The name of the type object an unset attribute recorded as
+    /// `constraint` holds.
+    // Cost: as `nominal_type_object_name_for_constraint`.
+    pub(crate) fn attr_type_object_name(&self, constraint: &str) -> String {
+        match self.package_type_spelling(constraint) {
+            Some(own) => self.nominal_type_object_name_for_constraint(&own),
+            None => self.nominal_type_object_name_for_constraint(constraint),
+        }
+    }
+
+    /// Whether `value` is of the type an attribute declaration recorded as
+    /// `constraint`.
+    // Cost: one type check.
+    pub(crate) fn attr_type_accepts(
+        &mut self,
+        constraint: &str,
+        value: &crate::value::Value,
+    ) -> Result<bool, crate::value::RuntimeError> {
+        match self.package_type_spelling(constraint) {
+            Some(own) => self.type_matches_value_checked(&own, value),
+            None => self.type_matches_value_checked(constraint, value),
+        }
+    }
 }

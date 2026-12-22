@@ -78,7 +78,7 @@ impl Interpreter {
         let names = [name];
         let registered = self.snapshot_routine_names(&names);
         let suspended = crate::parser::unit_state::suspend();
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, true, &[], &[], None);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, true, &[], &[], Vec::new(), None);
         let result = if kind == ParseKind::Program {
             self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns))
         } else {
@@ -146,7 +146,7 @@ impl Interpreter {
         let Ok(lowered) = lowered else {
             return Ok(());
         };
-        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[], &[], None);
+        let (code, compiled_fns) = self.compile_program_fragment(&lowered, false, &[], &[], Vec::new(), None);
         let before: std::collections::HashSet<Symbol> = self.env.keys().copied().collect();
         let result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
         drop(suspended);
@@ -181,6 +181,7 @@ impl Interpreter {
         begin_value: bool,
         unit_lexicals: &[String],
         outer_code_vars: &[String],
+        outer_types: Vec<(String, String)>,
         package_scope: Option<&str>,
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
         let mut compiler = crate::compiler::Compiler::new();
@@ -188,6 +189,7 @@ impl Interpreter {
         // The `&` variables of the scopes around a declaration the parse
         // composes: its methods read them as those scopes' variables.
         compiler.seed_outer_code_var_names(outer_code_vars.iter().cloned());
+        compiler.seed_scope_types(outer_types);
         compiler.set_current_package(self.current_package());
         // A BEGIN compiled before its unit exists still reads and writes the
         // unit's lexical pad by its bare name, even inside a package. Without
@@ -373,6 +375,7 @@ impl Interpreter {
             }
             _ => Vec::new(),
         };
+        let outer_types = self.composed_signature_types(decl);
         let suspended = crate::parser::unit_state::suspend();
         // The unit's parse-time `use`s run first, as the prologue runs them
         // ahead of the declaration: their modules are loaded, so running one
@@ -402,7 +405,7 @@ impl Interpreter {
             return false;
         };
         let (code, compiled_fns) =
-            self.compile_program_fragment(&lowered, false, &[], &outer_code_vars, None);
+            self.compile_program_fragment(&lowered, false, &[], &outer_code_vars, outer_types, None);
         // The run's topic, match and error are its own: the declaration's
         // value must not become the unit's `$_` (`{ say $_ }` after a block
         // whose lexical class composed here said the class).
