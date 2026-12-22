@@ -881,9 +881,11 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     {
         let (spec, mut adverbs) = parse_match_adverbs(after_m, "m")?;
         let spec = parse_compact_match_adverbs(spec, &mut adverbs);
+        // `m:x(2)(a)`: after an adverb, `(` is a delimiter too (#22962).
+        let had_adverb = spec.len() != after_m.len();
         let pre_ws_len = spec.len();
         let (spec, _) = ws(spec)?;
-        let had_ws = spec.len() != pre_ws_len;
+        let had_ws = spec.len() != pre_ws_len || had_adverb;
         // After stripping whitespace, check if this is a fat arrow pair (e.g., `m => 1000`).
         // The initial `=>` check above only catches `m=>` without whitespace.
         if spec.starts_with("=>") {

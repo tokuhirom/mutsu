@@ -231,6 +231,11 @@ pub(super) fn parse_match_adverbs<'a>(
             }
         }
         let mut r = &spec[1..];
+        // `:!i`: a negated flag adverb (#22962).
+        let negated = r.starts_with('!');
+        if negated {
+            r = &r[1..];
+        }
         let mut leading_digits = String::new();
         while let Some(ch) = r.chars().next() {
             if ch.is_ascii_digit() {
@@ -256,6 +261,17 @@ pub(super) fn parse_match_adverbs<'a>(
         if let Some(canonical) = crate::parser::stmt::simple::l10n_adverb_alias("adverb-rx", &name)
         {
             name = canonical;
+        }
+        // A negated flag is its default, off; it sets nothing.
+        if negated
+            && leading_digits.is_empty()
+            && matches!(
+                name.as_str(),
+                "i" | "ignorecase" | "m" | "ignoremark" | "s" | "sigspace" | "r" | "ratchet"
+            )
+        {
+            spec = r;
+            continue;
         }
 
         let mut arg: Option<&str> = None;

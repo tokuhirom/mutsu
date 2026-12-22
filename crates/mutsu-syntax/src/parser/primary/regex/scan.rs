@@ -291,6 +291,28 @@ fn skip_interp_block(chars: &mut std::str::CharIndices<'_>) -> Option<()> {
                     return Some(());
                 }
             }
+            // An embedded comment (`#`( c )`, #22962) ends at its closing
+            // bracket, not at the end of the line.
+            '#' if chars.as_str().starts_with('`')
+                && chars
+                    .as_str()
+                    .chars()
+                    .nth(1)
+                    .is_some_and(|open| embedded_comment_closer(open).is_some()) =>
+            {
+                chars.next();
+                let (_, open) = chars.next()?;
+                let close = embedded_comment_closer(open)?;
+                let mut depth = 1u32;
+                while depth > 0 {
+                    let (_, c2) = chars.next()?;
+                    if c2 == open {
+                        depth += 1;
+                    } else if c2 == close {
+                        depth -= 1;
+                    }
+                }
+            }
             '#' => {
                 // Code assertions use Main-slang comments. Skip the rest of
                 // the line before looking for quotes or braces: an apostrophe
@@ -577,3 +599,16 @@ fn skip_nested_slash_regex(chars: &mut std::str::CharIndices<'_>) -> Option<()> 
 mod inner;
 
 use inner::scan_to_delim_inner;
+
+/// The closing bracket of an embedded comment opened with `#`` and `open`.
+// Cost: O(1).
+fn embedded_comment_closer(open: char) -> Option<char> {
+    match open {
+        '(' => Some(')'),
+        '[' => Some(']'),
+        '{' => Some('}'),
+        '<' => Some('>'),
+        '\u{AB}' => Some('\u{BB}'),
+        _ => None,
+    }
+}

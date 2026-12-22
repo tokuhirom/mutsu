@@ -101,6 +101,12 @@ pub fn parse_token_like_name(input: &str) -> PResult<'_, String> {
         // part name. Allow an empty part in that case.
         let (r, part) = if r.starts_with('<') || r.starts_with("<<") || r.starts_with('\u{ab}') {
             (r, "")
+        } else if let Some(after_bang) = r.strip_prefix('!') {
+            // `r:!i`: a negated adverb is part of the name (#22962).
+            let (after, word) = take_while1(after_bang, |c: char| {
+                c.is_alphanumeric() || c == '_' || c == '-'
+            })?;
+            (after, &r[..1 + word.len()])
         } else {
             take_while1(r, |c: char| c.is_alphanumeric() || c == '_' || c == '-')?
         };
