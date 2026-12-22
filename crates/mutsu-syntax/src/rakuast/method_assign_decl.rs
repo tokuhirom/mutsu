@@ -153,7 +153,11 @@ pub(super) fn call_method(
     args: &[Expr],
     modifier: Option<char>,
 ) -> Result<RakuAstNode, ParseFailure> {
-    let name_node = super::view::name_from_identifier(name);
+    // `C.WHO::` ends its name with an empty part, as `C::` does (#22962).
+    let name_node = name
+        .strip_suffix("::")
+        .and_then(super::name_parts::stash_name)
+        .unwrap_or_else(|| super::view::name_from_identifier(name));
     // Field order matches raku: name, args, dispatch.
     let mut fields = vec![node_field(Some("name"), name_node)];
     if !args.is_empty() {

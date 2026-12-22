@@ -168,29 +168,11 @@ impl AttributeTraits {
                             class: RakuAstClass::TraitDoes,
                             fields: vec![node_field(None, super::bareword::simple_type_node(name))],
                         })),
-                        "will" => match argument {
-                            Some(Expr::AnonSub {
-                                body,
-                                is_block: true,
-                                is_rw: false,
-                                is_raw: false,
-                                ..
-                            }) => Item::rakuast(Box::new(RakuAstNode {
-                                origin: Default::default(),
-                                class: RakuAstClass::TraitWill,
-                                fields: vec![
-                                    super::view::leaf_field(
-                                        Some("phase"),
-                                        Item::str_from(name.as_str()),
-                                    ),
-                                    node_field(
-                                        Some("block"),
-                                        super::view::signature_block_node(names, body)?,
-                                    ),
-                                ],
-                            })),
-                            _ => return Err(unsupported("attribute `will` trait without a block")),
-                        },
+                        "will" => Item::rakuast(Box::new(super::will_trait::view_node(
+                            names,
+                            name,
+                            argument.as_ref(),
+                        )?)),
                         _ => return Err(unsupported("attribute with an unknown trait kind")),
                     }
                 }
@@ -333,19 +315,10 @@ pub(super) fn lower_traits(
             // `will PHASE BLOCK`: the block is trait_mod:<will>'s positional
             // Callable, as the parser keeps it.
             RakuAstClass::TraitWill => {
-                let phase = super::lower::leaf_str(t, "phase")?;
-                let body = super::lower::lower_block(names, named_child(t, "block")?)?;
-                traits.unknown_traits.push((
-                    "will".to_string(),
-                    phase,
-                    Some(Expr::AnonSub {
-                        body,
-                        is_rw: false,
-                        is_raw: false,
-                        is_block: true,
-                        doc: Default::default(),
-                    }),
-                ));
+                let (phase, block) = super::will_trait::lower(names, t)?;
+                traits
+                    .unknown_traits
+                    .push(("will".to_string(), phase, Some(block)));
                 traits.order.push(AttrTrait::Custom);
             }
             RakuAstClass::TraitIs => lower_trait_is(names, node, t, is_aggregate, &mut traits)?,

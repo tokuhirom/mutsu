@@ -6,6 +6,10 @@ use crate::ast::parsed::{
 };
 
 pub(super) fn conditional_expr(input: &str) -> PResult<'_, Expr> {
+    header_expr(input, conditional_expr_inner)
+}
+
+fn conditional_expr_inner(input: &str) -> PResult<'_, Expr> {
     match parse_comma_or_expr(input) {
         Ok((rest, cond)) => {
             let (tail, _) = ws(rest)?;

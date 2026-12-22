@@ -80,9 +80,13 @@ fn shadowed_by_user_sub(name: &str) -> PResult<'_, ()> {
 
 /// A feed after the arguments (`say 1 ==> say()`) is looser than the listop:
 /// leave the statement to the general listop-call parser, which feeds the
-/// whole call (#22962).
-fn feed_follows(rest: &str) -> PResult<'_, ()> {
+/// whole call (#22962). A declared `infix:<{>` likewise ends the arguments and
+/// applies to the whole call.
+fn looser_infix_follows(rest: &str) -> PResult<'_, ()> {
     let r = rest.trim_start();
+    if crate::parser::expr::precedence::brace_goal::infix_follows(r) {
+        return Err(PError::expected("io statement before a brace infix"));
+    }
     if r.starts_with("==>") || r.starts_with("<==") {
         return Err(PError::expected("io statement before a feed"));
     }
@@ -100,7 +104,7 @@ pub fn say_stmt(input: &str) -> PResult<'_, Stmt> {
         return parse_statement_modifier(rest, stmt);
     }
     let (rest, args) = parse_io_expr_list(rest)?;
-    feed_follows(rest)?;
+    looser_infix_follows(rest)?;
     let stmt = Stmt::Say(args);
     parse_statement_modifier(rest, stmt)
 }
@@ -116,7 +120,7 @@ pub fn print_stmt(input: &str) -> PResult<'_, Stmt> {
         return parse_statement_modifier(rest, stmt);
     }
     let (rest, args) = parse_io_expr_list(rest)?;
-    feed_follows(rest)?;
+    looser_infix_follows(rest)?;
     let stmt = Stmt::Print(args);
     parse_statement_modifier(rest, stmt)
 }
@@ -132,7 +136,7 @@ pub fn put_stmt(input: &str) -> PResult<'_, Stmt> {
         return parse_statement_modifier(rest, stmt);
     }
     let (rest, args) = parse_io_expr_list(rest)?;
-    feed_follows(rest)?;
+    looser_infix_follows(rest)?;
     let stmt = Stmt::Put(args);
     parse_statement_modifier(rest, stmt)
 }
@@ -157,7 +161,10 @@ pub fn note_stmt(input: &str) -> PResult<'_, Stmt> {
             return parse_statement_modifier(rest3, stmt);
         }
         match parse_io_expr_list(rest2) {
-            Ok((rest3, args)) => return parse_statement_modifier(rest3, Stmt::Note(args)),
+            Ok((rest3, args)) => {
+                looser_infix_follows(rest3)?;
+                return parse_statement_modifier(rest3, Stmt::Note(args));
+            }
             // A trailing word-logical bails the whole statement to the general
             // listop-call parser (`note 0 or die` must not become bare `note`).
             Err(err)
@@ -247,6 +254,11 @@ pub fn parse_expr_list(input: &str) -> PResult<'_, Vec<Expr>> {
 }
 
 fn parse_io_expr_list(input: &str) -> PResult<'_, Vec<Expr>> {
+    // The arguments end at a `{` (#22962).
+    crate::parser::expr::precedence::brace_goal::ending_at_brace(|| parse_io_expr_list_inner(input))
+}
+
+fn parse_io_expr_list_inner(input: &str) -> PResult<'_, Vec<Expr>> {
     // A sequence operator (`...`/`…`) is looser than comma, so `say a, b ... limit`
     // is ONE sequence argument (seed `a, b`), not `a` plus `b ... limit`. Absorb the
     // whole comma level like the parenthesized-list parser does.
@@ -276,7 +288,9 @@ fn parse_io_expr_list(input: &str) -> PResult<'_, Vec<Expr>> {
 }
 
 fn parse_io_colon_invocant_stmt<'a>(input: &'a str, method_name: &str) -> PResult<'a, Stmt> {
-    let (rest_after_target, target) = expression(input)?;
+    // The arguments end at a `{` (#22962).
+    let (rest_after_target, target) =
+        crate::parser::expr::precedence::brace_goal::ending_at_brace(|| expression(input))?;
     let (rest_after_target, _) = ws(rest_after_target)?;
     if !rest_after_target.starts_with(':') || rest_after_target.starts_with("::") {
         return Err(PError::expected("io colon invocant call"));

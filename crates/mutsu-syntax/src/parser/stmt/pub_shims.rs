@@ -128,6 +128,16 @@ pub fn my_decl_expr_pub(input: &str) -> PResult<'_, Stmt> {
     decl::my_decl_expr(input)
 }
 
+/// Whether the `has` at `input` is read as a term (`decl::has_tail`).
+pub fn has_term_at_pub(input: &str) -> bool {
+    decl::has_tail::is_term_at(input)
+}
+
+/// Parse a `has` declaration in expression context.
+pub fn has_decl_pub(input: &str) -> PResult<'_, Stmt> {
+    decl::has_decl(input)
+}
+
 /// Public accessor for `for` statement parser (used by primary.rs for `for` expressions).
 pub fn for_stmt_pub(input: &str) -> PResult<'_, Stmt> {
     control::for_stmt(input)

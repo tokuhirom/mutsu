@@ -170,6 +170,9 @@ pub(super) fn view_node(
     right: &Expr,
     whole: &Expr,
 ) -> Result<RakuAstNode, ParseFailure> {
+    if let Some(list) = super::sequence_meta::view_sequential_comma(names, whole) {
+        return list;
+    }
     let Some(class) = meta_class(meta) else {
         return Err(unsupported_expr(&format!("{whole:?}")));
     };

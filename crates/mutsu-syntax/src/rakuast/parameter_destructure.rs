@@ -33,9 +33,9 @@ pub(super) fn anonymous_destructuring(
     if pd.named || pd.sigilless {
         return Ok(None);
     }
-    if pd.optional_marker || pd.type_capture.is_some() {
+    if pd.optional_marker {
         return Err(unsupported(
-            "anonymous sub-signature with an optional marker or type capture",
+            "anonymous sub-signature with an optional marker",
         ));
     }
     let mut sub = signature(names, sub_params, type_setting, None)?;
@@ -51,6 +51,12 @@ pub(super) fn anonymous_destructuring(
             fields.push(node_field(Some("type"), type_setting_any()));
         }
         None => {}
+    }
+    // `::T (Int)`: the capture of what is destructured.
+    if let Some(name) = super::view::type_capture_name(pd) {
+        fields.push(super::view::type_captures_field(
+            super::type_capture_ctor::capture_of(names, name, pd)?,
+        ));
     }
     if let Some(default) = &pd.default {
         fields.push(node_field(
