@@ -371,7 +371,7 @@ impl<'a> TrirCompiler<'a> {
         let value_stmts: Vec<usize> = body
             .iter()
             .enumerate()
-            .filter(|(_, s)| !matches!(s, Stmt::SetLine(..)))
+            .filter(|(_, s)| !matches!(s, Stmt::SetLine(..)) && !s.is_routine_traits())
             .map(|(i, _)| i)
             .collect();
         let final_idx = value_stmts.last().copied();
@@ -381,6 +381,10 @@ impl<'a> TrirCompiler<'a> {
                     self.cur_line = u32::try_from(*line).unwrap_or(0);
                     continue;
                 }
+                // The written-traits record is not code. The traits that change
+                // how a call runs are declined by the caller, off the
+                // execution fields the parser folded them into.
+                stmt if stmt.is_routine_traits() => continue,
                 Stmt::Expr(e) => {
                     if !sink_all && Some(i) == final_idx {
                         let kind = self.compile_expr_tail(e)?;

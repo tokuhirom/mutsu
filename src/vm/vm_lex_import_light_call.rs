@@ -60,14 +60,18 @@ impl Interpreter {
         self.stack.truncate(end);
         let cf = std::sync::Arc::clone(cf);
         let fns = cf.compiled_fns.clone();
-        let result = self.call_compiled_function_positional_light_at(
-            &cf,
-            start,
-            fns.as_deref().unwrap_or(compiled_fns),
-            (name, code.const_sym(name_idx)),
-            Some(code),
-            &crate::runtime::call_site::CallSite::none(),
-        )?;
+        let fns = fns.as_deref().unwrap_or(compiled_fns);
+        let result = match self.lane_call_trir(&cf, start, Some(code), fns) {
+            Some(result) => result?,
+            None => self.call_compiled_function_positional_light_at(
+                &cf,
+                start,
+                fns,
+                (name, code.const_sym(name_idx)),
+                Some(code),
+                &crate::runtime::call_site::CallSite::none(),
+            )?,
+        };
         let result = self.maybe_fetch_rw_proxy(result, cf.fetches_returned_proxy())?;
         self.stack.push(result);
         Ok(true)

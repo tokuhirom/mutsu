@@ -44,7 +44,7 @@ impl Interpreter {
         // The generic instance clone unwraps to the inner value and drops the
         // role composition, so the clone lost all attributes (`Zef::Client.fetch`'s
         // `$candi.clone(:$dist)` then had no `.as`). Clone the mixin instead:
-        // recursively clone the inner value, deep-copy the role cell, copy every
+        // recursively clone the inner value, copy the role cell, copy every
         // marker, and apply each `:attr(val)` override to the new role cell.
         // Restricted to role mixins (a `__mutsu_role__`/`__mutsu_attr__` marker is
         // present) so allomorph / non-role `but` mixins keep their existing path.
@@ -58,7 +58,7 @@ impl Interpreter {
             // marker) or an attribute of the inner class. Apply the former to the
             // marker; forward the rest to the inner clone so `$w.clone(:id(99))`
             // on a `Widget but Named` still overrides Widget's own `$.id`.
-            // An override that lands on a role marker must reach the deep-copied
+            // An override that lands on a role marker must reach the copied
             // role cell too — otherwise the accessor would keep serving the
             // pre-clone value from that cell.
             let inner_attrs = Self::self_instance_attrs(inner);

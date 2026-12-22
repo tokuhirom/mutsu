@@ -6,7 +6,7 @@ use crate::value::ValueView;
 
 impl Interpreter {
     /// Store `value` at `index` of `current`, in place, when `current` is the
-    /// very `Hash`/`Array` the instance `target` holds in its `method`
+    /// very `Hash`/`Array` the instance or role mixin `target` holds in its `method`
     /// attribute. Returns whether it stored.
     ///
     /// The attribute is one container in raku, shared by everything bound to
@@ -31,11 +31,22 @@ impl Interpreter {
         index: &Value,
         value: &Value,
     ) -> Result<bool, RuntimeError> {
-        let ValueView::Instance { attributes, .. } = target.view() else {
-            return Ok(false);
+        let instance_cell;
+        let mixin_node;
+        let map = match target.view() {
+            ValueView::Instance { attributes, .. } => {
+                instance_cell = attributes.clone();
+                instance_cell.as_map()
+            }
+            // A role mixed into a plain value (`1 but R`) keeps its attributes
+            // under owner-qualified keys, so the slot is found by identity.
+            ValueView::Mixin(_, mixins) => {
+                mixin_node = mixins.clone();
+                mixin_node.attributes().as_map()
+            }
+            _ => return Ok(false),
         };
         let held = {
-            let map = attributes.as_map();
             match map.get(method) {
                 Some(slot) => crate::runtime::builtins_multidim_assign::deref_lvalue_value(slot.clone()),
                 // An rw method named apart from its attribute (`method hh()
@@ -52,6 +63,8 @@ impl Interpreter {
                 },
             }
         };
+        // The store below can run user code, which may write the same cell.
+        drop(map);
         // An element is a Scalar and cannot hold `Nil`: it takes the
         // container's own default (ADR-0049), as `decay_nil_container_elements`
         // gives the general path's rebuilt container.

@@ -60,20 +60,44 @@ impl Interpreter {
         let name_sym = data.name;
         let fns = cf.compiled_fns.as_deref().unwrap_or(compiled_fns);
         loan_env!(self, set_pending_callsite_line(None));
-        let result = self.call_compiled_function_positional_light_at(
-            &cf,
-            start,
-            fns,
-            (name_sym.as_str(), name_sym),
-            None,
-            &crate::runtime::call_site::CallSite::none(),
-        );
+        let result = match self.lane_call_trir(&cf, start, None, fns) {
+            Some(result) => result,
+            None => self.call_compiled_function_positional_light_at(
+                &cf,
+                start,
+                fns,
+                (name_sym.as_str(), name_sym),
+                None,
+                &crate::runtime::call_site::CallSite::none(),
+            ),
+        };
         Some(result.and_then(|value| {
             let value = loan_env!(self, maybe_fetch_rw_proxy(value, fetch))?;
             self.apply_pending_rw_writeback(code);
             self.stack.push(value);
             Ok(())
         }))
+    }
+
+    /// Run `cf` on the typed tier (ADR-0110) with the arguments at
+    /// `stack[start..]`, for a lane that already admitted the call to the
+    /// positional light bind: no named, `|` or Junction argument, no
+    /// callsite-line marker, no wrapper. `None`, with the stack untouched,
+    /// leaves it to that bind.
+    // Cost: O(a) binds plus the body, a = arguments.
+    pub(super) fn lane_call_trir(
+        &mut self,
+        cf: &CompiledFunction,
+        start: usize,
+        caller_code: Option<&CompiledCode>,
+        compiled_fns: &CompiledFns,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if cf.trir.is_none()
+            || (cf.param_defs.is_empty() && !crate::vm::vm_call_zero_param::zero_param_trir_ok(cf))
+        {
+            return None;
+        }
+        self.try_call_trir(cf, start, caller_code, compiled_fns)
     }
 
     /// Whether `target` is a plain program-scope routine a call through its

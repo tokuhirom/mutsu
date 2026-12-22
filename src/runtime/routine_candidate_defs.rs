@@ -79,9 +79,19 @@ impl Interpreter {
         drop(registry);
         // A compunit-scoped family the running code cannot see is not one of
         // this routine's candidates (#11081, `runtime/unit_multi_scope.rs`).
+        // A family of a module's own package is judged from that module, not
+        // from the code asking (#23058).
         if self.module.operator_has_import_scope(name) {
             let name_sym = Symbol::intern(name);
-            candidates.retain(|(def, _)| self.operator_candidate_visible(name_sym, def));
+            let home = candidates
+                .iter()
+                .find(|(def, _)| !crate::qualified::is_global_package(def.package))
+                .filter(|_| !crate::qualified::is_global_name(package))
+                .map(|(def, _)| self.io.unit_of_source(def.source_file.as_deref()));
+            candidates.retain(|(def, _)| match home {
+                Some(unit) => self.family_visible_to_unit(name_sym, def, unit),
+                None => self.operator_candidate_visible(name_sym, def),
+            });
         }
         // A nested scope's family holds only the outer candidates the parse
         // reached before the scope's first one (#21049).

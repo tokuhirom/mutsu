@@ -878,6 +878,8 @@ impl Compiler {
         if !is_rw
             && !is_raw
             && !is_cached
+            // Each call reports itself, which the TRIR entry does not do.
+            && cf.deprecated_info.is_none()
             && (!cf.has_inner_subs || crate::trir_compile::admits_inner_closures(&cf))
             && !cf.code.uses_capture
             // A body that reads its caller's frame (`CALLER::`,
@@ -886,7 +888,7 @@ impl Compiler {
             && !cf.code.uses_callframe
             && cf.code.lexical_import_chains.is_empty()
         {
-            let chunk = crate::trir_compile::compile_routine(
+            let mut chunk = crate::trir_compile::compile_routine(
                 crate::symbol::Symbol::intern(name),
                 param_defs,
                 params,
@@ -907,6 +909,11 @@ impl Compiler {
                     .then(|| cf.package_sym()),
                 },
             );
+            if cf.is_hidden_from_backtrace
+                && let Some(chunk) = &mut chunk
+            {
+                std::sync::Arc::make_mut(chunk).is_hidden_from_backtrace = true;
+            }
             // ADR-19656: its generic calls wait for the scope that declares
             // their names.
             if let Some(chunk) = &chunk {
