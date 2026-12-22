@@ -369,6 +369,7 @@ impl Registry {
             role_pun_stand_ins,
             lexical_classes,
             method_local_types,
+            class_decl_packages,
             // The re-entry stamp of a static declaration site.
             class_site_stamps: _,
             namespaced_lexical_types,
@@ -528,6 +529,7 @@ impl Registry {
         copy(role_pun_stand_ins, &mut dst.role_pun_stand_ins, names);
         copy(lexical_classes, &mut dst.lexical_classes, names);
         copy(method_local_types, &mut dst.method_local_types, names);
+        copy(class_decl_packages, &mut dst.class_decl_packages, names);
         copy(namespaced_lexical_types, &mut dst.namespaced_lexical_types, names);
         copy(
             classes_with_method_type_decls,

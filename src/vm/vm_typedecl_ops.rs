@@ -807,6 +807,27 @@ impl Interpreter {
                 || site_stamp
                     .as_ref()
                     .is_some_and(|stamp| self.types.class_site_is_registered(&storage_name, stamp));
+            // A compound name that puts the class under a package it is not
+            // declared inside keeps that package's body statics out of its
+            // methods (#22972).
+            let foreign_parent = crate::qualified::package_parent(qualified_sym)
+                .is_some_and(|parent| parent != current_package_sym);
+            if foreign_parent {
+                self.types
+                    .registry_mut()
+                    .class_decl_packages
+                    .insert(storage_name.clone(), current_package_sym);
+            } else if self
+                .types
+                .registry()
+                .class_decl_packages
+                .contains_key(storage_name.as_str())
+            {
+                self.types
+                    .registry_mut()
+                    .class_decl_packages
+                    .remove(&storage_name);
+            }
             let modifiers = crate::runtime::ClassDeclModifiers {
                 class_is_rw: *class_is_rw,
                 is_hidden: *is_hidden,
