@@ -783,6 +783,8 @@ mod vm_spec_body_shape;
 mod vm_spec_body_typed;
 mod vm_spec_call_resolve;
 mod vm_spec_exec;
+#[cfg(feature = "jit")]
+mod vm_spec_native;
 mod vm_spec_exec_action;
 mod vm_spec_exec_agg;
 mod vm_spec_exec_attr_hash;
