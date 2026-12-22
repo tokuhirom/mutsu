@@ -127,6 +127,14 @@ pub fn parse_meta_compound_assign_op(input: &str) -> Option<(&str, String, Strin
     {
         return Some((&after_meta[1..], meta.to_string(), "=".to_string()));
     }
+    // `$x R♥= 2`: a user-declared symbol infix under the meta (#22962).
+    if let Some((symbol, len)) =
+        crate::parser::stmt::simple::match_user_declared_infix_symbol_op(after_meta)
+        && let Some(rest) = after_meta[len..].strip_prefix('=')
+        && !rest.starts_with(['=', '>'])
+    {
+        return Some((rest, meta.to_string(), symbol));
+    }
     let (rest, op) = parse_compound_assign_op(after_meta)?;
     let op_name = op
         .symbol()

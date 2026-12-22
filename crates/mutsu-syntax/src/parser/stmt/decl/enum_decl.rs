@@ -397,6 +397,9 @@ pub(super) fn parse_enum_decl_body_with_type(
     // enums; this is the same for the file being parsed.
     super::super::simple::register_user_type(&name_str);
     super::super::simple::register_user_enum_type(&name_str);
+    // TODO: keep the `:ver<>`/`:auth<>` adverbs of the name (`enum E:ver<1>
+    // <a b>`, #22962); they are read and dropped.
+    let (rest, _) = crate::parser::stmt::class::parse_declarator_traits(rest)?;
     let (rest, _) = ws(rest)?;
 
     // Parse the declaration's trait clauses (`is export`, `does Role`) that

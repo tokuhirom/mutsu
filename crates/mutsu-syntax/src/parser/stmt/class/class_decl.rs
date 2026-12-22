@@ -532,6 +532,10 @@ pub fn anon_class_decl(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws1(rest)?;
     // Parse the class name
     let (rest, user_name) = qualified_ident(rest)?;
+    // TODO: keep the `:ver<>`/`:auth<>` adverbs of an anon class's name
+    // (`anon class N:ver<1> { }`, #22962); they are read and dropped, so its
+    // `.^ver` is not set.
+    let (rest, _) = parse_declarator_traits(rest)?;
     let (rest, _) = ws(rest)?;
     // Parse parent classes
     let mut parents = Vec::new();

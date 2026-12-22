@@ -63,7 +63,13 @@ pub fn parse_custom_infix_word(input: &str) -> Option<(String, usize)> {
     // Try user-declared symbol/mixed operators (e.g. ©, ×, _<_)
     let symbol_match = crate::parser::stmt::simple::match_user_declared_infix_symbol_op(input)
         // `!!` closes a `??` then-branch, whatever user operator it also names.
-        .filter(|(name, _)| !(name == "!!" && super::ternary::in_ternary_then_branch()));
+        .filter(|(name, _)| !(name == "!!" && super::ternary::in_ternary_then_branch()))
+        // `$x ♥= 2`: an `=` right after the symbol makes the compound
+        // assignment, which the assignment level reads (#22962).
+        .filter(|(_, len)| {
+            let after = &input[*len..];
+            !(after.starts_with('=') && !after.starts_with("==") && !after.starts_with("=>"))
+        });
 
     // Prefer the longer match
     match (word_match, symbol_match) {

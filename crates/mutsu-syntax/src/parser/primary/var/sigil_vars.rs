@@ -634,6 +634,18 @@ pub fn hash_var(input: &str) -> PResult<'_, Expr> {
 /// lookups like `&::($expr)::name` or `&CALLER::($expr)::name`.
 pub fn code_var(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '&')?;
+    // `&::f` / `&::Pkg::f`: the optional leading `::` names the same routine
+    // as `&f` / `&Pkg::f` (#22962).
+    let input = match input.strip_prefix("::") {
+        Some(after)
+            if after.starts_with(crate::parser::helpers::is_raku_identifier_start)
+                && parse_qualified_ident_with_hyphens(after)
+                    .is_ok_and(|(rest, _)| !rest.starts_with("::")) =>
+        {
+            after
+        }
+        _ => input,
+    };
     // `.` twigil: `&.name` → the public accessor of a `has &.name` callable
     // attribute, i.e. `self.name`, mirroring `$.attr`. Desugaring to the method
     // call (rather than a `.`-named CodeVar) reuses the accessor dispatch, so a

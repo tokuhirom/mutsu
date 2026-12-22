@@ -36,6 +36,12 @@ pub fn parse_export_trait_tags(input: &str) -> PResult<'_, Vec<String>> {
             i += c_len;
             continue;
         }
+        // An embedded comment (`is export(#`( c ) :a)`, #22962).
+        if c == '#' {
+            let (after, _) = ws(&inner[i..])?;
+            i = inner.len() - after.len();
+            continue;
+        }
         if c == ':' {
             i += c_len;
             if let Some(next) = inner[i..].chars().next()

@@ -100,6 +100,11 @@ pub(in crate::parser::stmt) fn package_name_or_anon<'a>(
     if rest.len() == input.len() {
         return Err(PError::expected("package name"));
     }
+    // `module ::N { }`: a leading `::` before the name declares `N` (#22962).
+    let rest = rest
+        .strip_prefix("::")
+        .filter(|r| r.starts_with(crate::parser::helpers::is_raku_identifier_start))
+        .unwrap_or(rest);
     let (after, name) = crate::parser::stmt::qualified_ident(rest)?;
     let span = crate::parser::primary::source_span(rest, after);
     check_pseudo_package_in_decl(&name)?;

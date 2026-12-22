@@ -907,7 +907,13 @@ pub fn block_stmt(input: &str) -> PResult<'_, Stmt> {
     // `{ ... }` as a term via `block_or_hash_expr` and continues into the
     // infix expression.
     let ws_before_next = &rest[..rest.len() - r_ws.len()];
-    if !ws_before_next.contains('\n') && starts_with_infix_operand_marker(r_ws) {
+    // A core symbolic infix counts too (`{ $_ } == 1`, `{ $_ } ~~ Int`,
+    // #22962).
+    if !ws_before_next.contains('\n')
+        && (starts_with_infix_operand_marker(r_ws)
+            || crate::core_infix_names::longest_core_symbolic_infix(r_ws)
+                .is_some_and(|op| !matches!(op, "," | "...")))
+    {
         return Err(PError::expected("statement (block is an infix operand)"));
     }
     // Without a statement modifier the block is a statement of its own, built

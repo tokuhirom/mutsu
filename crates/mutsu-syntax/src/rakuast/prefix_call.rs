@@ -218,13 +218,8 @@ pub(super) fn view_eager(names: &NameScope, inner: &Expr) -> Result<RakuAstNode,
         Expr::DoStmt(stmt) if super::view::is_modifier_statement(stmt) => {
             prefix_statement(names, inner)?
         }
-        _ => {
-            let operand = view_expr(names, inner)?;
-            if operand.class == RakuAstClass::Block {
-                return Err(super::view::unsupported("eager block"));
-            }
-            statement_expression(operand)
-        }
+        // `eager { 1 }` holds the block itself, which runs (#22962).
+        _ => blorst(names, inner)?,
     };
     Ok(RakuAstNode {
         origin: Default::default(),
