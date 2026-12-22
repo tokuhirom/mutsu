@@ -29,6 +29,8 @@ pub fn parse_compound_assign_op(input: &str) -> Option<(&str, CompoundAssignOp)>
     for (sym, op, bare) in [
         ("\u{00D7}=", CompoundAssignOp::Mul, "\u{00D7}"),
         ("\u{00F7}=", CompoundAssignOp::Div, "\u{00F7}"),
+        // `−=` (U+2212 MINUS SIGN) == `-=` (#22962).
+        ("\u{2212}=", CompoundAssignOp::Sub, "\u{2212}"),
     ] {
         if let Some(stripped) = input.strip_prefix(sym)
             && !crate::parser::stmt::simple::is_user_defined_infix(bare)
@@ -119,6 +121,9 @@ pub fn parse_meta_compound_assign_op(input: &str) -> Option<(&str, String, Strin
         && !after_meta.starts_with("==")
         && !after_meta.starts_with("=>")
         && !after_meta.starts_with("=:=")
+        // `Z=~=` zips with `=~=`, a longer infix than `=` (#22962).
+        && crate::core_infix_names::longest_core_symbolic_infix(after_meta)
+            .is_none_or(|op| op.len() <= 1)
     {
         return Some((&after_meta[1..], meta.to_string(), "=".to_string()));
     }

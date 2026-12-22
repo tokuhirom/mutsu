@@ -163,6 +163,9 @@ pub(super) enum MultiplicativeOp {
     StrBitAnd,
     BitShiftLeft,
     BitShiftRight,
+    /// `~<` / `~>`: rakudo parses them, and dies NYI when they run.
+    StrShiftLeft,
+    StrShiftRight,
 }
 
 impl MultiplicativeOp {
@@ -180,6 +183,8 @@ impl MultiplicativeOp {
             MultiplicativeOp::StrBitAnd => TokenKind::Ident("~&".to_string()),
             MultiplicativeOp::BitShiftLeft => TokenKind::BitShiftLeft,
             MultiplicativeOp::BitShiftRight => TokenKind::BitShiftRight,
+            MultiplicativeOp::StrShiftLeft => TokenKind::Ident("~<".to_string()),
+            MultiplicativeOp::StrShiftRight => TokenKind::Ident("~>".to_string()),
         }
     }
 }
@@ -202,6 +207,8 @@ fn parse_pure_concat_op_plain(r: &str) -> Option<(ConcatOp, usize)> {
         && !r.starts_with("~&")
         && !r.starts_with("~|")
         && !r.starts_with("~^")
+        && !r.starts_with("~<")
+        && !r.starts_with("~>")
     {
         Some((ConcatOp::Concat, 1))
     } else {
@@ -279,7 +286,7 @@ fn parse_additive_op_plain(r: &str) -> Option<(AdditiveOp, usize)> {
         return None;
     }
     // Unicode: − (U+2212 MINUS SIGN) subtraction
-    if r.starts_with('\u{2212}') {
+    if r.starts_with('\u{2212}') && !r.starts_with("\u{2212}=") {
         return Some((AdditiveOp::Sub, '\u{2212}'.len_utf8()));
     }
     // Leave the compound-assignment forms (`+|=`, `+^=`, `~|=`, `~^=`) for the
@@ -380,6 +387,10 @@ fn parse_multiplicative_op_plain(r: &str) -> Option<(MultiplicativeOp, usize)> {
         Some((MultiplicativeOp::BitShiftLeft, 2))
     } else if r.starts_with("+>") && !r.starts_with("+>=") {
         Some((MultiplicativeOp::BitShiftRight, 2))
+    } else if r.starts_with("~<") && !r.starts_with("~<=") {
+        Some((MultiplicativeOp::StrShiftLeft, 2))
+    } else if r.starts_with("~>") && !r.starts_with("~>=") {
+        Some((MultiplicativeOp::StrShiftRight, 2))
     } else if r.starts_with('*') && !r.starts_with("**") && !r.starts_with("*=") {
         Some((MultiplicativeOp::Mul, 1))
     } else if r.starts_with('/') && !r.starts_with("//") && !r.starts_with("/=") {
@@ -555,6 +566,8 @@ pub(super) fn parse_prefix_unary_op(input: &str) -> Option<(PrefixUnaryOp, usize
             || c == '<'
             || c == '"'
             || c == '\''
+            // Curly and corner-bracket quotes: `+“42”`, `+｢42｣` (#22962).
+            || matches!(c, '‘' | '‚' | '’' | '“' | '„' | '”' | '｢')
             || c == '/'
             || c == '*'
             || c.is_ascii_digit()

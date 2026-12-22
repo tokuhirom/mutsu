@@ -329,6 +329,18 @@ pub fn try_custom_infix_word<'a>(
         };
         return Ok(Some(rest));
     }
+    // `1 Sfoo 2`: the sequential metaoperator over a declared infix is the
+    // infix itself (mutsu never runs an infix in parallel).
+    let user_infix = |s: &str| {
+        parse_custom_infix_word(s)
+            .filter(|(name, _)| crate::parser::stmt::simple::is_user_defined_infix(name))
+    };
+    if let Some(sequential) = r.strip_prefix('S')
+        && user_infix(r).is_none()
+        && user_infix(sequential).is_some()
+    {
+        return try_custom_infix_word_plain(sequential, left, min_level, max_level, operand);
+    }
     try_custom_infix_word_plain(r, left, min_level, max_level, operand)
 }
 

@@ -170,7 +170,23 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
         seeds.push(item);
         rest = r2;
     };
-    Some(build_sequence_from_seeds(op_input, seeds))
+    let built = build_sequence_from_seeds(op_input, seeds.clone());
+    // A chained sequence over one seed (`say 1 ... 5 ... 1`) is the sequence
+    // parser's waypoint chain (#22962).
+    if seeds.len() == 1
+        && let Ok((rest, _)) = &built
+        && ws(rest).is_ok_and(|(r, _)| starts_with_sequence_op(r))
+    {
+        return Some(
+            crate::parser::expr::precedence::sequence_only_expr(input).map(|(rest, chain)| {
+                (
+                    rest,
+                    crate::rakuast::list_infix::normalize_sequence_waypoints(chain),
+                )
+            }),
+        );
+    }
+    Some(built)
 }
 
 /// Build a sequence `Expr` from already-parsed `seeds`, with `input` positioned at

@@ -186,7 +186,10 @@ fn is_valid_reduction_op(op: &str) -> bool {
         return is_valid_reduction_op(after_scan);
     }
     let s = if s == "∘" { "o" } else { s };
-    if REDUCTION_OPS.contains(&s) {
+    if REDUCTION_OPS.contains(&s)
+        || crate::core_infix_names::longest_core_symbolic_infix(s)
+            .is_some_and(|core| core.len() == s.len())
+    {
         return true;
     }
     // Set operators in parenthesized and unicode form

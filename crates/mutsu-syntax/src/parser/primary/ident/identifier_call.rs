@@ -846,6 +846,25 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 ),
             ));
         }
+        // `my $a = react 1`: the prefix over an expression (#22962).
+        "react"
+            if ws1(rest)
+                .is_ok_and(|(r, _)| !r.starts_with(['{', ';', ')', '}']) && !r.is_empty())
+                && !crate::parser::stmt::simple::is_user_declared_sub("react") =>
+        {
+            let (r, _) = ws(rest)?;
+            let (r_after, expr) = crate::parser::expr::expression(r)?;
+            return Ok((
+                r_after,
+                Expr::spelled(
+                    Expr::DoStmt(Box::new(Stmt::React {
+                        body: vec![Stmt::Expr(expr)],
+                        blorst: true,
+                    })),
+                    || Spelling::BareStatement,
+                ),
+            ));
+        }
         "try" => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
@@ -971,8 +990,19 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             }
             // do if/unless/given/for/while — wrap the control flow statement
             {
+                // `do if 1 { } <=> 1`: the conditional alone, so an infix
+                // after its block applies to the `do` (#22962).
+                let control = |r| {
+                    if keyword("if", r).is_some() {
+                        crate::parser::stmt::if_stmt_pub(r)
+                    } else if keyword("unless", r).is_some() {
+                        crate::parser::stmt::unless_stmt_pub(r)
+                    } else {
+                        crate::parser::stmt::statement_pub(r)
+                    }
+                };
                 if starts_with_control_statement(r)
-                    && let Ok((r_after, stmt)) = crate::parser::stmt::statement_pub(r)
+                    && let Ok((r_after, stmt)) = control(r)
                 {
                     let r_after = restore_statement_terminator(r, r_after);
                     return Ok((

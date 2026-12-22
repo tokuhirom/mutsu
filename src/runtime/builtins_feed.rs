@@ -50,6 +50,22 @@ impl Interpreter {
         Ok(Value::array(new_items))
     }
 
+    /// `(TARGETS) X= RHS`: every pair of the cross assigns in turn, so each
+    /// target ends with the last right value (an empty right side leaves the
+    /// targets alone). The merged list is returned for the outer store.
+    // Cost: O(n + m), n = target count, m = right-side length.
+    pub(super) fn builtin_cross_assign(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let lhs = args.first().cloned().unwrap_or(Value::NIL);
+        let rhs = args.get(1).cloned().unwrap_or(Value::NIL);
+        let last = crate::runtime::value_to_list(&rhs).last().cloned();
+        let items = crate::runtime::value_to_list(&lhs);
+        let new_items = items
+            .iter()
+            .map(|it| last.clone().unwrap_or_else(|| it.clone()))
+            .collect();
+        Ok(Value::array(new_items))
+    }
+
     /// The store of a hyper assignment whose right operand sets the length
     /// (`@a «=« (9, 8)`, `@a «+=« (10, 20)`): the assignment writes the elements
     /// the right side reaches and leaves the others alone, it does not replace

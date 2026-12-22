@@ -425,6 +425,13 @@ pub fn parse_meta_op(input: &str) -> Option<(String, String, usize)> {
         return Some((meta.to_string(), op, 1 + len));
     }
 
+    // A hyper infix under the meta: `R»+«`, `Z»+«` (#22962).
+    if let Some((_, _, _, len)) = super::hyper_spelling::parse_hyper_op(r)
+        && !r[len..].starts_with('=')
+    {
+        return Some((meta.to_string(), r[..len].to_string(), 1 + len));
+    }
+
     // A declared symbolic infix may extend a built-in prefix (`+%`, `+++`,
     // `<>`). Let it win when it is the longer token. Equal-length spellings
     // stay with the built-in operator, matching the ordinary infix parser.
@@ -468,6 +475,14 @@ pub fn parse_meta_op(input: &str) -> Option<(String, String, usize)> {
         && *len > builtin_len
     {
         return Some((meta.to_string(), op.clone(), 1 + len));
+    }
+    // Any other symbolic infix rakudo declares, when it is the longer
+    // spelling: `Z<=>`, `Z=~=`, `Z?|`, `Z^...`, `Z&`, `Z≡`, `Z⊂` (#22962).
+    if let Some(op) = crate::core_infix_names::longest_core_symbolic_infix(r)
+        && op.len() > builtin_len
+        && user_sym.as_ref().is_none_or(|(_, len)| *len < op.len())
+    {
+        return Some((meta.to_string(), op.to_string(), 1 + op.len()));
     }
     for op in ops {
         if r.starts_with(op) {
@@ -584,6 +599,17 @@ fn strip_sequence_op_plain(input: &str) -> Option<(&str, TokenKind, &str)> {
     }
 }
 
+/// A bracketed hyper infix, `[»+«]`: its op, DWIM sides and total length.
+pub fn parse_bracket_hyper_op(input: &str) -> Option<(String, bool, bool, usize)> {
+    if !input.starts_with('[') {
+        return None;
+    }
+    let end = find_matching_bracket(input)?;
+    let inner = &input[1..end];
+    let (op, dwim_left, dwim_right, len) = super::hyper_spelling::parse_hyper_op(inner)?;
+    (len == inner.len() && op != "=").then_some((op, dwim_left, dwim_right, end + 1))
+}
+
 /// Parse bracket infix operator: `[+]`, `[R-]`, `[Z*]`, `[Z[cmp]]`, `[blue]`, etc.
 /// Returns (kind, total_consumed_len) where kind is an enum describing
 /// whether it's a plain op, meta op, or user-defined infix.
@@ -605,8 +631,9 @@ pub fn parse_bracket_infix_op(input: &str) -> Option<BracketInfix> {
     if !input.starts_with('[') {
         return None;
     }
-    // Don't match [&func] (handled by parse_infix_func_op)
-    if input.starts_with("[&") {
+    // Don't match [&func] (handled by parse_infix_func_op); `[&]` and
+    // `[&&]` are the junction and logical-and infixes.
+    if input.starts_with("[&") && !input.starts_with("[&]") && !input.starts_with("[&&]") {
         return None;
     }
     let end = find_matching_bracket(input)?;
@@ -633,7 +660,10 @@ pub fn parse_bracket_infix_op(input: &str) -> Option<BracketInfix> {
     }
 
     // Check if it's a known plain operator
-    if KNOWN_OPS.contains(&flattened.as_str()) {
+    if KNOWN_OPS.contains(&flattened.as_str())
+        || crate::core_infix_names::longest_core_symbolic_infix(&flattened)
+            .is_some_and(|op| op.len() == flattened.len())
+    {
         return Some(BracketInfix::PlainOp(flattened, total_len));
     }
 
