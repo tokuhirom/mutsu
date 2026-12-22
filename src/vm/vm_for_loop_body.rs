@@ -871,8 +871,8 @@ impl Interpreter {
         );
         // A wholesale assignment to the live source hands this loop the
         // elements it started with (#22125).
-        let source_registration = live
-            .and_then(super::vm_for_source_detach::ForSourceRegistration::register);
+        let source_registration =
+            live.and_then(super::vm_for_source_detach::ForSourceRegistration::register);
         'for_loop: loop {
             if let Some(reg) = &source_registration
                 && let Some(detached) = reg.take_detached()

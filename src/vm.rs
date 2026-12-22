@@ -364,7 +364,6 @@ mod vm_for_loop_body;
 mod vm_for_loop_dispatch;
 mod vm_for_loop_intrange;
 mod vm_for_loop_items;
-mod vm_for_source_detach;
 mod vm_for_loop_lazy;
 #[cfg(feature = "jit")]
 mod vm_for_loop_list_kernel;
@@ -372,6 +371,7 @@ mod vm_for_loop_map_grep;
 mod vm_for_loop_param_restore;
 mod vm_for_loop_slot_bind;
 mod vm_for_loop_topic_source;
+mod vm_for_source_detach;
 mod vm_for_value_sequence;
 mod vm_gather_seq;
 mod vm_given_topic_alias;
