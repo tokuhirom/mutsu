@@ -209,7 +209,8 @@ impl Interpreter {
     #[inline]
     fn direct_entry_current(&self, site: &KernelSiteEntry) -> bool {
         !self.accessor_ref().get()
-            && !self.module.fatal_mode
+            // Lexical, as `method_site_ic_gates_clear` (#22988).
+            && !self.module.lexical_fatal_mode
             && !self.rw_return_context
             && self.lexicals.var_bindings.is_empty()
             && super::vm_method_kernel_run::kernels_on()

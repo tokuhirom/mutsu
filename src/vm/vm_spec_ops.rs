@@ -54,6 +54,10 @@ pub(crate) struct SpecBody {
     pub(super) returns_self: bool,
     /// No op makes a call or runs user code (`ops_are_leaf`).
     pub(super) leaf: bool,
+    /// An accessor op met a receiver whose method of that name is not a
+    /// generated accessor (`.get-bounds` on a delegate): the body calls,
+    /// and is a leaf no longer. Set once, by the run that found it.
+    pub(super) accessor_calls: AtomicBool,
     /// The frame's argument gate (`lean_args_ok`) passed for arguments of the
     /// entry kinds, and every entry kind fixes that answer (see
     /// `SpecBody::kinds_fix_arg_gate`): later calls with the tuple skip it.
@@ -92,7 +96,7 @@ impl SpecCell {
     pub(crate) fn leaf_ready(&self) -> bool {
         self.get()
             .flatten()
-            .is_some_and(|b| b.leaf && !b.disabled.load(std::sync::atomic::Ordering::Relaxed))
+            .is_some_and(|b| b.is_leaf() && !b.disabled.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     /// The body may still be a ready leaf: compilation was not tried yet
@@ -124,6 +128,20 @@ impl SpecBody {
     // Cost: O(1).
     pub(super) fn is_leaf(&self) -> bool {
         self.leaf
+            && !self
+                .accessor_calls
+                .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Whether the body calls methods (`has_calls`, or an accessor op that
+    /// turned out to be a call): it runs only where a slot frame can
+    /// continue it, and is a frame its callees see.
+    // Cost: O(1).
+    pub(super) fn calls(&self) -> bool {
+        self.has_calls
+            || self
+                .accessor_calls
+                .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Every entry kind decides the argument gate's answer by itself: a
