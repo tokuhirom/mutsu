@@ -6,11 +6,10 @@ sub with the same body ran its TRIR chunk at about half the cost.
 
 A candidate's chunk is now compiled into a separate `multi_trir` slot (ADR-18580 Amendment 1), which
 no by-name TRIR path reads, and only the multi call that chose the winner runs it. The
-multi-dispatch frame and the samewith context are still pushed around the call whenever any code
-in the program names a redispatch routine (`callsame`, `nextsame`, `samewith` and kin), because a
-routine the candidate calls can redispatch through them too. `MUTSU_MULTI_TRIR=off` restores the
-light bind.
+multi-dispatch frame and the samewith context are pushed around it as before, because a routine
+the candidate calls can redispatch through them too. `MUTSU_MULTI_TRIR=off` restores the light
+bind.
 
 `$acc += f($i, 1.5e0)` with `multi sub f(Int:D $k, Numeric:D $x)`, instructions per call: 9,001 ->
-7,371 with the frames, 6,453 without (`only sub`: 3,898). With a `{*}` proto: 9,273 -> 7,639 /
-6,745 (#22600).
+7,224 (`only sub`: 3,898). With a `{*}` proto: 9,273 -> 7,521. With `UInt:D`: 11,423 -> 10,085
+(#22600).

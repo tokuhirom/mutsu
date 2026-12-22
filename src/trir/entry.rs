@@ -92,7 +92,14 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         frame_lexical: bool,
     ) -> Option<Result<Value, RuntimeError>> {
-        self.try_call_trir_chunk(cf, false, args_base, caller_code, compiled_fns, frame_lexical)
+        self.try_call_trir_chunk(
+            cf,
+            false,
+            args_base,
+            caller_code,
+            compiled_fns,
+            frame_lexical,
+        )
     }
 
     /// [`Self::try_call_trir`] for a multi call whose dispatch already chose

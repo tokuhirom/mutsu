@@ -215,15 +215,14 @@ impl Interpreter {
         // the dispatch frames only when something can read them
         // (`vm_multi_trir_call`).
         if cl.is_none()
-            && let Some(result) =
-                self.try_multi_winner_trir(
-                    code,
-                    cf,
-                    compiled_fns,
-                    (name, name_sym),
-                    &args,
-                    (&hit.def, site),
-                )
+            && let Some(result) = self.try_multi_winner_trir(
+                code,
+                cf,
+                compiled_fns,
+                (name, name_sym),
+                &args,
+                (&hit.def, site),
+            )
         {
             let result = match result {
                 Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, cf.fetches_returned_proxy()))?,

@@ -4,7 +4,7 @@ use Test;
 # typed body (#22600). Each case calls the multi in a warm loop, so the later
 # calls take that tier, and checks what the body or the caller can observe.
 
-plan 14;
+plan 21;
 
 multi sub add(Int:D $a, Int:D $b) { $a + $b }
 multi sub add(Num:D $a, Num:D $b) { $a * $b }
@@ -92,6 +92,61 @@ multi sub stash-line(Int:D $k) { callframe(0).line }
     my $l;
     $l = stash-line($_) for ^30;
     ok $l > 0, 'callframe inside the winner';
+}
+
+multi sub typed-ret(Int:D $k --> Int) { $k > 25 ?? 'str' !! $k }
+{
+    my $s = 0;
+    my $err;
+    for ^30 { $s += typed-ret($_); CATCH { default { $err = .^name; last } } }
+    is $err, 'X::TypeCheck::Return', 'the return type is checked in a warm winner';
+}
+
+multi sub early(Int:D $k) { return 'small' if $k < 10; 'big' }
+{
+    my @r = (^20).map({ early($_) });
+    is-deeply (@r[0], @r[19]), ('small', 'big'), 'return from a warm winner';
+}
+
+multi sub bt-frame(Int:D $k) { die 'boom' if $k == 25; $k }
+{
+    my $bt;
+    for ^30 { bt-frame($_); CATCH { default { $bt = .backtrace.Str; last } } }
+    like $bt, /'bt-frame'/, 'the backtrace names the winner';
+}
+
+# A redispatch compiled by a routine the warm winner calls, while it runs.
+sub compile-later() { EVAL 'call' ~ 'same' }
+multi sub defer-late(Int:D $k) { try compile-later() if $k == 25; 'int' }
+multi sub defer-late(Any $k) { 'any' }
+{
+    my $r;
+    $r = defer-late($_) for ^30;
+    # Whether the EVALed keyword finds the dispatcher is #23054; the winner goes
+    # on either way.
+    is $r, 'int', 'the winner goes on after a redispatch EVALed in a callee';
+}
+
+multi sub routine-of(Int:D $k) { &?ROUTINE.signature.params.elems }
+{
+    my $n;
+    $n = routine-of($_) for ^30;
+    is $n, 1, "&?ROUTINE is the candidate";
+}
+
+multi sub caller-line(Int:D $k) { callframe(1).line }
+{
+    my $l;
+    $l = caller-line($_) for ^30;
+    ok $l > 0, 'callframe(1) from a warm winner';
+}
+
+multi sub as-value(Int:D $k) { $k + 1 }
+{
+    my &f = &as-value;
+    my $s = 0;
+    $s += f($_) for ^30;
+    is $s, 465, 'the multi called through a value';
 }
 
 done-testing;
