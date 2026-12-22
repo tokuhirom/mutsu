@@ -208,8 +208,10 @@ impl Interpreter {
         // through this mechanism, and a later re-declaration un-suppresses the name.
         // The suppression probe first: it is one set lookup and almost always
         // misses, so the name is interned only for a suppressed short name.
+        // A type of that short name the running code's file imported is
+        // another type, and stays visible (#23078).
         if self.types.is_name_suppressed(name) && !crate::qualified::is_qualified(Symbol::intern(name)) {
-            return false;
+            return self.package_type_alias(name).is_some();
         }
         if self.has_type_direct(name) {
             return true;
@@ -1268,7 +1270,7 @@ impl Interpreter {
         // and no longer resolvable under its bare short name (built-in types are
         // never suppressed, so this never hides a core type). Mirrors `has_type`.
         if self.types.is_name_suppressed(base) && !crate::qualified::is_qualified(Symbol::intern(base)) {
-            return false;
+            return self.package_type_alias(base).is_some();
         }
         // Check built-in types
         if matches!(
