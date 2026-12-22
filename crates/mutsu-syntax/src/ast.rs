@@ -4016,6 +4016,7 @@ pub use param_default_ref::default_reads_earlier_positional;
 pub mod decl_compound_assign;
 pub mod decl_modifier;
 pub mod decl_tail;
+pub mod first_tail;
 pub mod does_target;
 pub mod dotty_assign;
 pub mod immediate_call;

@@ -386,6 +386,8 @@ fn is_type_declaration(stmt: &Stmt) -> bool {
 /// part of `phasers::reorder_phasers`. Returns the prologue's length.
 pub(crate) fn order_unit(stmts: &mut Vec<Stmt>) -> usize {
     lift_nested_exports(stmts);
+    // A trailing `FIRST` statement gives its block a value (#23004).
+    crate::ast::first_tail::hoist_tail_first_below(stmts);
     let mut prologue = take_unit_prologue_as(stmts, false, true);
     let prologue_len = prologue.len();
     if prologue_len > 0 {

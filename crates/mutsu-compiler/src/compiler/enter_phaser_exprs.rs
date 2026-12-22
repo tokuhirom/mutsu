@@ -330,7 +330,10 @@ pub(super) fn first_body_value(body: &[Stmt]) -> Expr {
         .collect();
     match body.as_slice() {
         [Stmt::Expr(e)] => e.clone(),
-        [stmt] => Expr::DoStmt(Box::new(stmt.clone())),
+        // A declaration stays in the enclosing scope (`FIRST my $x = 5`);
+        // any other statement is run as a block for its value (`FIRST say 1`
+        // is `True`).
+        [stmt @ Stmt::VarDecl { .. }] => Expr::DoStmt(Box::new(stmt.clone())),
         _ => Expr::DoBlock {
             body,
             label: None,
