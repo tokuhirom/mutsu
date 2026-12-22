@@ -828,6 +828,10 @@ pub(crate) struct Registry {
     /// registration has (#22078); the in-place registration of the same
     /// declaration must not repeat them.
     pub(crate) nested_shell_traits_applied: CowTable<HashSet<u64>>,
+    /// Role declaration sites (`decl_id`) a custom declarator's HOW built, with
+    /// the role each one registered: the HOW's protocol runs once per
+    /// declaration, so a re-entered block keeps that role (#9926).
+    pub(crate) how_built_roles: CowTable<HashMap<u64, u64>>,
     /// `(class, attribute)` pairs whose traits a nested declaration's
     /// compile-time shell ran (#21944), with what those traits left for the
     /// class: the `compose` hooks they queued and the methods they added. The

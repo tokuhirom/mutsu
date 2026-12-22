@@ -220,6 +220,7 @@ pub(crate) use vm_call_method_compiled_io::note_io_handle_user_method_declared;
 mod vm_attr_aggregate_slot;
 mod vm_attr_global_site;
 use vm_attr_global_site::GlobalAttrSite;
+mod vm_array_reassign_lane;
 mod vm_attr_array_store_lane;
 pub(crate) mod vm_attr_param_slots;
 mod vm_attr_site;
@@ -731,6 +732,7 @@ mod vm_iterbuf_raw_args;
 mod vm_keyless_subscript;
 #[cfg(feature = "jit")]
 mod vm_lean_store_slot;
+mod vm_list_assign_contents;
 mod vm_list_slice_entry;
 mod vm_method_value;
 mod vm_mixin_type_new;

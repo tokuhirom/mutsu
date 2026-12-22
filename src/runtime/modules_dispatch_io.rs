@@ -110,6 +110,7 @@ mod metamodel;
 mod metamodel_destroy;
 mod metamodel_new_type;
 mod metamodel_role_how;
+mod role_how_protocol;
 mod method_dispatch_frame;
 mod method_dispatch_lazy;
 mod nextcallee_chain;

@@ -1150,10 +1150,24 @@ pub(super) fn parse_memo_enabled() -> bool {
 /// Invalidate all parse memo caches.  Called when a new user-declared operator
 /// changes parsing behavior (e.g. circumfix, postcircumfix, prefix operators).
 pub fn invalidate_all_memos() {
+    invalidate_term_memos();
+    if parse_memo_enabled() {
+        stmt::reset_statement_memo();
+    }
+}
+
+/// Invalidate the expression and primary memos, keeping the statement memo:
+/// for a syntax change that ends with its block. A lookahead past the block may
+/// have read an expression under the ended syntax, but every statement parsed
+/// under it lies inside the block, next to the `use` that brings it. A second
+/// parse of the block (a bare block is first tried as a hash composer) must
+/// replay those statements: parsing them again would run their `BEGIN`s and
+/// declarations twice.
+// Cost: O(m), m = memoized expressions and terms.
+pub(in crate::parser) fn invalidate_term_memos() {
     if parse_memo_enabled() {
         expr::reset_expression_memo();
         primary::reset_primary_memo();
-        stmt::reset_statement_memo();
     }
 }
 
