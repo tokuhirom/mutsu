@@ -18,11 +18,19 @@
 //! created in it, and no symbolic lookup is made. A run-time name lookup the
 //! compiler cannot see (`EVAL`, `CALLER::`) is answered by mirroring the slot
 //! into the env while one is possible (`reflective_name_access_possible`).
+//!
+//! An `@` parameter is bound to its element's list (`DeitemizeForBind`, as the
+//! prefix binds it) in the same way, when the body only reads it: the whole
+//! array as a call's argument, one element as an operand, or a method that
+//! does not change it (`reads_array_param`). Every other use of an array
+//! compiles to an op that names the variable, which has no env binding here.
 
 use crate::ast::{AssignOp, Expr, ParamDef, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt};
+use crate::token_kind::TokenKind;
 
-/// Whether every parameter of `-> params` is a plain required `$name` and
+/// Whether every parameter of `-> params` is a plain required `$name` (or an
+/// `@name` the body only reads) and
 /// `body` cannot reach the parameters other than through their slots (see the
 /// module docs). `params` are the loop's parameter names as the parser spells
 /// them (`$k` is `"k"`), `params_def` their definitions.
@@ -36,7 +44,10 @@ pub(super) fn multi_params_bind_in_slots(
         return false;
     }
     for (i, (name, def)) in params.iter().zip(params_def).enumerate() {
-        if !plain_scalar_name(name) || !plain_def(def) || params[..i].contains(name) {
+        if !plain_scalar_name(name.strip_prefix('@').unwrap_or(name))
+            || !plain_def(def)
+            || params[..i].contains(name)
+        {
             return false;
         }
     }
@@ -86,6 +97,16 @@ fn plain_def(def: &ParamDef) -> bool {
         && def.traits.is_empty()
 }
 
+/// A method that reads its array invocant and hands out nothing that aliases
+/// one of its element containers.
+// Cost: O(1).
+fn reads_array_param(method: &str) -> bool {
+    matches!(
+        method,
+        "elems" | "end" | "sum" | "join" | "Str" | "gist" | "raku" | "Bool" | "Int" | "Numeric"
+    )
+}
+
 /// Refuses a body that could reach a parameter other than through its slot.
 struct SlotBindScan<'p> {
     params: &'p [String],
@@ -96,6 +117,22 @@ impl SlotBindScan<'_> {
     // Cost: O(p), p = parameters.
     fn names_param(&self, name: &str) -> bool {
         self.params.iter().any(|p| p == name)
+    }
+
+    /// Whether `expr` is one of the `@` parameters.
+    // Cost: O(p), p = parameters.
+    fn is_array_param(&self, expr: &Expr) -> bool {
+        matches!(expr, Expr::ArrayVar(name)
+            if self.params.iter().any(|p| p.strip_prefix('@') == Some(name.as_str())))
+    }
+
+    /// Visit a call's argument or an operator's operand, where an `@`
+    /// parameter may stand whole.
+    // Cost: O(n), n = AST nodes of `expr`.
+    fn visit_operand(&mut self, expr: &Expr) {
+        if !self.is_array_param(expr) {
+            self.visit_expr(expr);
+        }
     }
 }
 
@@ -108,11 +145,12 @@ impl<'ast> Visit<'ast> for SlotBindScan<'_> {
             // A `my` of a parameter's name shadows it with a slot of its own,
             // and a `:=` rebinds the parameter's slot.
             Stmt::VarDecl { name, .. } if self.names_param(name) => self.ok = false,
-            Stmt::Assign {
-                name,
-                op: AssignOp::Bind,
-                ..
-            } if self.names_param(name) => self.ok = false,
+            Stmt::Assign { name, op, .. }
+                if self.names_param(name)
+                    && (matches!(op, AssignOp::Bind) || name.starts_with('@')) =>
+            {
+                self.ok = false
+            }
             Stmt::VarDecl { .. }
             | Stmt::Assign { .. }
             | Stmt::Expr(_)
@@ -144,11 +182,43 @@ impl<'ast> Visit<'ast> for SlotBindScan<'_> {
             return;
         }
         match expr {
-            Expr::AssignExpr {
+            Expr::AssignExpr { name, is_bind, .. }
+                if self.names_param(name) && (*is_bind || name.starts_with('@')) =>
+            {
+                self.ok = false
+            }
+            Expr::MethodCall {
+                target,
                 name,
-                is_bind: true,
+                args,
+                modifier: None,
                 ..
-            } if self.names_param(name) => self.ok = false,
+            } if self.is_array_param(target) && name.with_str(reads_array_param) => {
+                for arg in args {
+                    self.visit_operand(arg);
+                }
+            }
+            Expr::MethodCall { target, args, .. } => {
+                self.visit_expr(target);
+                for arg in args {
+                    self.visit_operand(arg);
+                }
+            }
+            // A pair may hold its value's container.
+            Expr::Binary {
+                left, op, right, ..
+            } if !matches!(op, TokenKind::FatArrow) => {
+                for side in [left, right] {
+                    match &**side {
+                        Expr::Index { target, index, .. } if self.is_array_param(target) => {
+                            self.visit_expr(index)
+                        }
+                        side => self.visit_expr(side),
+                    }
+                }
+            }
+            // Any other use of an `@` parameter.
+            expr if self.is_array_param(expr) => self.ok = false,
             // Code created in the body captures by name; a regex can embed
             // code and interpolate by name; a symbolic lookup names a
             // variable at run time.
