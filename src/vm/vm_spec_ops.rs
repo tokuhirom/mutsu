@@ -62,6 +62,10 @@ pub(crate) struct SpecBody {
     /// entry kinds, and every entry kind fixes that answer (see
     /// `SpecBody::kinds_fix_arg_gate`): later calls with the tuple skip it.
     pub(super) args_proved: AtomicBool,
+    /// The `&!attr` a `CallAttrCode` site last read, as `at << 48 |
+    /// layout id << 16 | (slot + 1)` (0: none): the next read on a receiver
+    /// of that layout takes the slot without the by-key search.
+    pub(super) attr_code_memo: AtomicU64,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
     /// Runs counted toward lowering the body to native code, and its native
