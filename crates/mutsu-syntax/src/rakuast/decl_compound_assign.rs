@@ -63,6 +63,24 @@ pub fn lower_parsed(decl: Stmt, op: String, source: Expr) -> Result<Stmt, ParseF
         let value = super::compound::expansion::zip_assign_call(Expr::Var(name.clone()), source);
         return Ok(crate::ast::decl_compound_assign::expand(decl, name, value));
     }
+    // `my $s ∪= 2`: the set operator over the declared variable, seeded with
+    // the operator's zero-argument value (`set()` / `bag()`), as `$s ∪= 2`
+    // on an undefined `$s` is (#22991).
+    if let Some(tok) = super::compound::set::set_op_from_spelling(&op)
+        && let Stmt::VarDecl { name, .. } = &decl
+    {
+        let name = name.clone();
+        let value = Expr::Binary {
+            left: Box::new(super::compound::op::autoviv_set_compound_lhs(
+                Expr::Var(name.clone()),
+                &tok,
+            )),
+            op: tok,
+            right: Box::new(source),
+            form: Default::default(),
+        };
+        return Ok(crate::ast::decl_compound_assign::expand(decl, name, value));
+    }
     let Some(compound) = super::compound::op::compound_assign_op_from_name(&op) else {
         let Stmt::VarDecl { name, .. } = &decl else {
             return Err(ParseFailure::new("a compound declaration of this target"));

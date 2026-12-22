@@ -229,6 +229,8 @@ pub const UNICODE_INFIX_ALIASES: &[(&str, &str)] = &[
     ("\u{2264}", "<="), // ≤
     ("\u{2265}", ">="), // ≥
     ("\u{2260}", "!="), // ≠
+    ("\u{2A75}", "=="), // ⩵
+    ("\u{2245}", "=~="), // ≅
 ];
 
 /// The ASCII spelling a Unicode operator alias folds to, or `op` unchanged.
@@ -326,6 +328,7 @@ pub fn is_builtin_infix(op: &str) -> bool {
             | "==="
             | "=:="
             | "!=:="
+            | "=~="
             | "=>"
             | "eqv"
             | "eq"

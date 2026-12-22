@@ -64,6 +64,7 @@ pub(crate) fn is_chain_comparison_op(op: &str) -> bool {
             | "<="
             | ">="
             | "==="
+            | "=~="
             | "!=="
             | "=:="
             | "eqv"

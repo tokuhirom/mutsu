@@ -747,6 +747,18 @@ impl Interpreter {
                         Some(arg) => self.eval_decl_trait_arg(arg),
                         None => self.eval_block_value(&[crate::ast::Stmt::Expr((**expr).clone())]),
                     };
+                    // A Hash or Map is a matcher, as any non-Positional,
+                    // non-Pair value is in rakudo: a method delegates under
+                    // its own name when it is a key (`handles { up => "uc" }`
+                    // forwards `.up`, not to `.uc`; #22991).
+                    if let Ok(value) = &value
+                        && let ValueView::Hash(map) = value.deref_container().view()
+                    {
+                        for key in map.map.keys() {
+                            expanded.push(HandleSpec::Name(key.to_string()));
+                        }
+                        continue;
+                    }
                     if let Ok(value) = value
                     {
                         // Each item reads as a `handles` thunk's value does: a
