@@ -864,6 +864,13 @@ pub(crate) struct ResolutionCaches {
     /// package type-alias count it was resolved under
     /// (`Interpreter::accessor_hash_elements_constraint`).
     pub(crate) accessor_elem_constraint: rustc_hash::FxHashMap<(Symbol, Symbol), AccessorElemEntry>,
+    /// The instance type-check memo's key for a typed `%`/`@` attribute's
+    /// element type, from the type its declaring scope recorded
+    /// (`Registry::attr_elem_type_storage`), by `(receiver class, bare
+    /// attribute name)`, with the registry write generation it was computed
+    /// under (`Interpreter::attr_elem_type_matches`, ADR-21102 Amendment 1).
+    pub(crate) attr_elem_type_keys:
+        rustc_hash::FxHashMap<(Symbol, Symbol), (u64, Option<crate::runtime::attr_elem_type_key::AttrElemKey>)>,
     pub(crate) nominal_type_admission: (
         u64,
         rustc_hash::FxHashMap<(Symbol, bool), NominalAdmissionEntry>,

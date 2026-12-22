@@ -671,6 +671,12 @@ pub(crate) struct Registry {
     pub(crate) attribute_build_overrides: Sharded<(String, String), Value>,
     /// Per-attribute default value: (class, attr) -> default value.
     pub(crate) class_attribute_defaults: CowTable<super::class_attr_table::ClassAttrTable<Value>>,
+    /// The type a typed `%`/`@` attribute's element type names in the scope
+    /// that declared the class, recorded when the class is composed: a
+    /// lexical type's storage name or a package/core type's own name
+    /// (ADR-21102 Amendment 1). No entry: every store resolves the spelling
+    /// itself.
+    pub(crate) attr_elem_type_storage: CowTable<super::class_attr_table::ClassAttrTable<crate::symbol::Symbol>>,
     /// Per-attribute `is default(...)` expression for a parametric role, where the
     /// value cannot be evaluated until the role is composed and its type params
     /// are bound: (role-base, attr) -> expr. Evaluated at instance construction

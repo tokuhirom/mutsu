@@ -149,7 +149,10 @@ impl Interpreter {
         if let Some(vt) = value_type.as_deref() {
             let mut memo = crate::runtime::elem_type_memo::ElemTypeMemo::default();
             for v in h.values() {
-                if !self.type_matches_value_memo(vt, &load(v), &mut memo).ok()? {
+                if !self
+                    .attr_elem_type_matches(Some(class), bare, vt, &load(v), &mut memo)
+                    .ok()?
+                {
                     return None;
                 }
             }

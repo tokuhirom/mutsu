@@ -1258,7 +1258,7 @@ impl Interpreter {
                         && !matches!(tc.as_str(), "Mu" | "Any")
                     {
                         let tagged =
-                            self.finalize_typed_container_attr(method, attr_sigil, &tc, existing)?;
+                            self.finalize_typed_container_attr(None, method, attr_sigil, &tc, existing)?;
                         updated.insert_through(attr_key.as_str(), tagged.clone());
                         tagged
                     } else {

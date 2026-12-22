@@ -314,6 +314,7 @@ impl Interpreter {
             {
                 let type_constraint = type_constraint.replace("::?CLASS", cx.name);
                 self.finalize_typed_container_attr(
+                    None,
                     &attr_name_str,
                     decl.sigil,
                     &type_constraint,
@@ -413,6 +414,16 @@ impl Interpreter {
             && tc.contains('[')
         {
             self.meta_parameterized_type(&tc);
+        }
+        // A typed `%`/`@` attribute's element type, as this (the declaring)
+        // scope names it (ADR-21102 Amendment 1).
+        if let Some(tc) = cx
+            .class_def
+            .attributes
+            .last()
+            .and_then(|a| a.type_constraint.clone())
+        {
+            self.record_attr_elem_type_storage(cx.name, &attr_name_str, decl.sigil, &tc);
         }
         if decl.where_constraint.is_some() {
             Self::mark_attr_where_constraint_seen();

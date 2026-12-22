@@ -131,10 +131,12 @@ impl Interpreter {
             return Ok(val);
         };
         let mut memo = crate::runtime::elem_type_memo::ElemTypeMemo::default();
+        let owner = self.self_instance_class();
+        let bare = crate::value::attr_twigil_base(name).map_or("", |(bare, _)| bare);
         for item in &elems {
             if !matches!(value_type, "Mu" | "Any")
                 && !item.is_nil()
-                && !self.type_matches_value_memo(value_type, item, &mut memo)?
+                && !self.attr_elem_type_matches(owner, bare, value_type, item, &mut memo)?
             {
                 return Err(self.type_check_element_failure(name, value_type, item));
             }
