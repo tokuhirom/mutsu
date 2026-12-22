@@ -114,14 +114,17 @@ impl Interpreter {
     // `MAX_BINDING_CHAIN`).
     pub(crate) fn binding_reads_bound_decont(holder: &Value) -> bool {
         const MAX_BINDING_CHAIN: usize = 64;
+        // An `IterationBuffer` is not iterable: it stays one item.
+        if holder.is_iteration_buffer_view() {
+            return false;
+        }
+        if holder.is_container_ref() && holder.deref_container().is_iteration_buffer_view() {
+            return false;
+        }
         let mut word = holder.clone();
         for _ in 0..MAX_BINDING_CHAIN {
-            // An `IterationBuffer` is not iterable: it stays one item.
-            if word.is_iteration_buffer_view() {
-                return false;
-            }
             if word.is_bound_decont_holder() {
-                return !word.deref_container().is_iteration_buffer_view();
+                return true;
             }
             match Self::binding_cell_of(&word) {
                 Some(cell) => word = cell.load(),
