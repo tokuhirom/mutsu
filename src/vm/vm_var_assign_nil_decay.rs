@@ -166,7 +166,9 @@ impl Interpreter {
             ValueView::Array(items, kind)
                 if kind.is_real_array() && items.iter().any(Value::is_nil)
         );
-        if !has_nil_elements {
+        // The staging temp of `my ($a, $b) = ...` is the RHS list: its `Nil`
+        // resets each target to that target's own default (#23068).
+        if !has_nil_elements || is_destructure_staging_temp(name) {
             return Ok(value);
         }
         // Only a `Nil` here: the value is already built, so a type object in

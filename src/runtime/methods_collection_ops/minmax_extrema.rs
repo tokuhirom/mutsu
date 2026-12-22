@@ -1,194 +1,86 @@
 use super::*;
 
 impl Interpreter {
-    /// Cost: O(e), e = elements of the invocant (one comparison against the
-    /// running best each; ties are appended, a new best clears them).
+    /// `.minpairs` / `.maxpairs`: the receiver's `.pairs` whose value is the
+    /// smallest / largest by `by` (default `cmp`), without the undefined ones.
+    /// `by` is a comparator, or a sort key when it takes one argument.
+    // Cost: O(p) comparisons or `by` calls, p = pairs of the receiver.
     pub(crate) fn dispatch_minmaxpairs(
         &mut self,
         target: Value,
         method: &str,
+        by: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
-        // `Any.minpairs` is `self.list.minpairs`: a `Match` reads its positional
-        // captures, compared as the `Match`es they are (#13195).
-        if target.is_match_instance() {
-            let items = self.call_method_with_values(target, "list", Vec::new())?;
-            return self.dispatch_minmaxpairs(items, method);
-        }
-        if matches!(target.view(), ValueView::Instance { .. })
-            && let Ok(pairs) = self.call_method_with_values(target.clone(), "pairs", Vec::new())
-        {
-            return Ok(pairs);
-        }
-        let want_max = method == "maxpairs";
-        let to_pairs = |items: &[Value]| -> Value {
-            let mut best: Option<Value> = None;
-            let mut out: Vec<Value> = Vec::new();
-            for (idx, item) in items.iter().enumerate() {
-                if matches!(item.view(), ValueView::Nil)
-                    || matches!(item.view(), ValueView::Package(n) if n == crate::sym!("Any"))
-                {
-                    continue;
-                }
-                let ord = if let Some(current) = &best {
-                    // Use `cmp` semantics: numeric comparison for numeric
-                    // pairs, string comparison otherwise
-                    match (item.view(), current.view()) {
-                        (ValueView::Int(a), ValueView::Int(b)) => a.cmp(&b),
-                        (ValueView::Num(a), ValueView::Num(b)) => {
-                            a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
-                        }
-                        (ValueView::Int(a), ValueView::Num(b)) => (a as f64)
-                            .partial_cmp(&b)
-                            .unwrap_or(std::cmp::Ordering::Equal),
-                        (ValueView::Num(a), ValueView::Int(b)) => a
-                            .partial_cmp(&(b as f64))
-                            .unwrap_or(std::cmp::Ordering::Equal),
-                        (ValueView::Rat(..), _) | (_, ValueView::Rat(..)) => {
-                            if let (Some((an, ad)), Some((bn, bd))) = (
-                                crate::runtime::to_rat_parts(item),
-                                crate::runtime::to_rat_parts(current),
-                            ) {
-                                crate::runtime::compare_rat_parts((an, ad), (bn, bd))
-                            } else {
-                                item.to_string_value().cmp(&current.to_string_value())
-                            }
-                        }
-                        _ => item.to_string_value().cmp(&current.to_string_value()),
-                    }
-                } else {
-                    std::cmp::Ordering::Equal
-                };
-                let replace = best.is_none()
-                    || (want_max && ord == std::cmp::Ordering::Greater)
-                    || (!want_max && ord == std::cmp::Ordering::Less);
-                if replace {
-                    best = Some(item.clone());
-                    out.clear();
-                    out.push(Value::value_pair(Value::int(idx as i64), item.clone()));
-                } else if ord == std::cmp::Ordering::Equal {
-                    out.push(Value::value_pair(Value::int(idx as i64), item.clone()));
-                }
+        // Every member of a `Setty` has the same value (`self.pairs`).
+        let setty = match target.view() {
+            ValueView::Set(..) => true,
+            // A user class composing `Setty` answers its own `pairs`.
+            ValueView::Instance { class_name, .. } => {
+                by.is_none() && self.class_does_role(&class_name.resolve(), "Setty")
             }
-            Value::array(out)
+            _ => false,
         };
-        Ok(match target.view() {
-            ValueView::Array(items, ..) => to_pairs(&items),
-            ValueView::Set(set, ..) => {
-                if set.elements.is_empty() {
-                    Value::array(Vec::new())
-                } else {
-                    // All Set weights are True, so min == max == all elements
-                    let out: Vec<Value> = set
-                        .elements
-                        .iter()
-                        .map(|k| {
-                            crate::runtime::utils::quanthash_typed_pair(
-                                set.typed_key(k),
-                                Value::TRUE,
-                            )
-                        })
-                        .collect();
-                    Value::array(out)
+        if setty {
+            return self.call_method_with_values(target, "pairs", Vec::new());
+        }
+        if crate::builtins::methods_0arg::is_value_lazy(&target) {
+            return Err(RuntimeError::cannot_lazy(method));
+        }
+        // A `Match` reads its positional captures, compared as the `Match`es
+        // they are (#13195).
+        let target = if target.is_match_instance() {
+            self.call_method_with_values(target, "list", Vec::new())?
+        } else {
+            target
+        };
+        // The pairs of an `Array` or a `Hash` hold its element containers.
+        let pairs = match self.try_element_container_producer(&target, "pairs", &[])? {
+            Some(pairs) => pairs,
+            None => self.call_method_with_values(target, "pairs", Vec::new())?,
+        };
+        let pairs = self.reify_or_consume_seq_target(pairs, "List")?;
+        let by = by.map(|by| (by, self.extrema_callable_arity(by) == 1));
+        let wanted = if method == "maxpairs" {
+            std::cmp::Ordering::Greater
+        } else {
+            std::cmp::Ordering::Less
+        };
+        let mut best: Option<Value> = None;
+        let mut out: Vec<Value> = Vec::new();
+        for pair in crate::runtime::value_to_list(&pairs) {
+            let value = match pair.view() {
+                ValueView::Pair(_, value) | ValueView::ValuePair(_, value) => {
+                    self.auto_fetch_proxy(&value.deref_container())?
                 }
+                _ => continue,
+            };
+            if !crate::runtime::types::value_is_defined(&value) {
+                continue;
             }
-            ValueView::Bag(bag, ..) => {
-                if bag.is_empty() {
-                    Value::array(Vec::new())
-                } else {
-                    let mut best_count: Option<num_bigint::BigInt> = None;
-                    let mut out: Vec<Value> = Vec::new();
-                    for (key, count) in bag.iter() {
-                        let ord = if let Some(ref current) = best_count {
-                            count.cmp(current)
-                        } else {
-                            std::cmp::Ordering::Equal
-                        };
-                        let replace = best_count.is_none()
-                            || (want_max && ord == std::cmp::Ordering::Greater)
-                            || (!want_max && ord == std::cmp::Ordering::Less);
-                        if replace {
-                            best_count = Some(count.clone());
-                            out.clear();
-                            out.push(crate::runtime::utils::quanthash_typed_pair(
-                                bag.typed_key(key),
-                                Value::from_bigint(count.clone()),
-                            ));
-                        } else if ord == std::cmp::Ordering::Equal {
-                            out.push(crate::runtime::utils::quanthash_typed_pair(
-                                bag.typed_key(key),
-                                Value::from_bigint(count.clone()),
-                            ));
-                        }
-                    }
-                    Value::array(out)
+            let key = match by {
+                Some((by, true)) => self
+                    .call_sub_value(by.clone(), vec![value])?
+                    .deref_container(),
+                _ => value,
+            };
+            let order = match (&best, by) {
+                (None, _) => wanted,
+                (Some(best), Some((by, false))) => {
+                    let result =
+                        self.call_sub_value(by.clone(), vec![key.clone(), best.clone()])?;
+                    crate::runtime::builtins_collection_minmax::order_to_int(&result).cmp(&0)
                 }
+                (Some(best), _) => super::sort::dispatched_cmp_ordering(self, &key, best)?,
+            };
+            if order == wanted {
+                best = Some(key);
+                out.clear();
+                out.push(pair);
+            } else if order == std::cmp::Ordering::Equal {
+                out.push(pair);
             }
-            ValueView::Mix(mix, ..) => {
-                if mix.is_empty() {
-                    Value::array(Vec::new())
-                } else {
-                    let mut best_weight: Option<crate::value::MixWeight> = None;
-                    let mut out: Vec<Value> = Vec::new();
-                    for (key, weight) in mix.iter() {
-                        let ord = if let Some(current) = &best_weight {
-                            weight
-                                .partial_cmp(current)
-                                .unwrap_or(std::cmp::Ordering::Equal)
-                        } else {
-                            std::cmp::Ordering::Equal
-                        };
-                        let replace = best_weight.is_none()
-                            || (want_max && ord == std::cmp::Ordering::Greater)
-                            || (!want_max && ord == std::cmp::Ordering::Less);
-                        if replace {
-                            best_weight = Some(weight.clone());
-                            out.clear();
-                            out.push(crate::runtime::utils::quanthash_typed_pair(
-                                mix.typed_key(key),
-                                crate::value::mix_weight_to_value(weight.clone()),
-                            ));
-                        } else if ord == std::cmp::Ordering::Equal {
-                            out.push(crate::runtime::utils::quanthash_typed_pair(
-                                mix.typed_key(key),
-                                crate::value::mix_weight_to_value(weight.clone()),
-                            ));
-                        }
-                    }
-                    Value::array(out)
-                }
-            }
-            ValueView::Hash(hash) => {
-                if hash.is_empty() {
-                    Value::array(Vec::new())
-                } else {
-                    // For Hash, compare values
-                    let mut best: Option<&Value> = None;
-                    let mut out: Vec<Value> = Vec::new();
-                    for (key, value) in hash.iter() {
-                        let ord = if let Some(current) = best {
-                            match (value.view(), current.view()) {
-                                (ValueView::Int(a), ValueView::Int(b)) => a.cmp(&b),
-                                _ => value.to_string_value().cmp(&current.to_string_value()),
-                            }
-                        } else {
-                            std::cmp::Ordering::Equal
-                        };
-                        let replace = best.is_none()
-                            || (want_max && ord == std::cmp::Ordering::Greater)
-                            || (!want_max && ord == std::cmp::Ordering::Less);
-                        if replace {
-                            best = Some(value);
-                            out.clear();
-                            out.push(hash.typed_pair(key, value.clone()));
-                        } else if ord == std::cmp::Ordering::Equal {
-                            out.push(hash.typed_pair(key, value.clone()));
-                        }
-                    }
-                    Value::array(out)
-                }
-            }
-            _ => Value::array(vec![Value::value_pair(Value::int(0), target.clone())]),
-        })
+        }
+        Ok(Value::array(out))
     }
 
     pub(in crate::runtime) fn dispatch_supply_running_extrema(
@@ -200,8 +92,10 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = target.view() else {
             return Err(RuntimeError::new("Expected Supply instance"));
         };
-        let values = if let Some(ValueView::Array(items, ..)) =
-            attributes.as_map().get(crate::sym!("values")).map(Value::view)
+        let values = if let Some(ValueView::Array(items, ..)) = attributes
+            .as_map()
+            .get(crate::sym!("values"))
+            .map(Value::view)
         {
             items.to_vec()
         } else {

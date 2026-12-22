@@ -853,7 +853,7 @@ impl Interpreter {
         let named_light = unit_admits_light
             && !light_eligible
             && crate::vm::vm_call_eligibility::is_light_call_eligible(&cf, &name)
-            && !crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param(
+            && !crate::vm::vm_call_eligibility::named_light_call_needs_binder(
                 &cf,
                 &args,
                 arg_sources.as_deref(),

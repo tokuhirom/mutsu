@@ -494,11 +494,10 @@ and any future rework of this area must keep them green.
 
 ### 9.4 What is still open
 
-- The record is keyed by `Pkg::name` and holds one entry per name, so when two
-  nested blocks both hoist the same name and *neither* has been reached, the
-  inner hoist's record replaces the outer's. The BEGIN-time view then shows the
-  outer block's declaration rather than refusing the name. Reaching either
-  declaration clears the record, so this only affects a doubly-unreached name.
+- (Resolved by #9927.) The record held one entry per name, so an inner hoist's
+  record replaced the outer's when neither had been reached. It is now a stack
+  per name, and the BEGIN-time view undoes the entries innermost first, so a
+  doubly-unreached name is refused like any other.
 - A non-`multi` hoist tracks only the single `Pkg::name` key (a `multi` family
   additionally tracks its candidate keys). A plain `sub` that lexically shadows
   a `multi` family therefore restores the single key but not the candidate keys

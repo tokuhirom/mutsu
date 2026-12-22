@@ -163,6 +163,13 @@ pub(crate) struct ControlState {
     /// hid, and the defs to put back when it closes. Depth-aligned with
     /// `check_phaser_depth`.
     pub(crate) begin_time_hidden: Vec<Vec<(Symbol, Option<Arc<FunctionDef>>)>>,
+    /// The registry entries hidden while one of the unit's own trait handlers
+    /// runs (`Interpreter::at_trait_time`).
+    pub(crate) trait_time_hidden: Vec<(Symbol, Option<Arc<FunctionDef>>)>,
+    /// The program's first use of a routine in a BEGIN-time expression before
+    /// the routine's declaration, found before the program runs: what its
+    /// `BEGIN` reports when it gets there.
+    pub(crate) early_routine_use: Option<crate::runtime::undeclared_routines::EarlyUse>,
     /// Bumped every time a resume-safe `CONTROL` handler run INLINE at a warn
     /// raise site (`try_control_inline`) writes one of the installing frame's
     /// lexicals into `env`.

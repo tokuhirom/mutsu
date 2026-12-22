@@ -131,6 +131,12 @@ impl Interpreter {
             if key.with_str(is_operator_routine_name) {
                 seen.insert(key.resolve());
             }
+            // `my &term:<•> = { ... }`.
+            if let Some(term) = key.with_str(|k| {
+                k.strip_prefix('&').filter(|k| k.starts_with("term:<")).map(str::to_string)
+            }) {
+                seen.insert(term);
+            }
         }
         // Also include operators imported via `use Module` at runtime. This
         // captures prefix/infix/postfix operators declared with `is export`
@@ -257,6 +263,14 @@ impl Interpreter {
                 .filter(|stored| self.constant_marker_visible(stored))
                 .filter_map(term_name),
         );
+        // `my \term:<•> = ...`: the parser takes the symbol for a term only when
+        // it knows the declaration, unlike the bareword `my \x` names (#23068).
+        names.extend(
+            self.env
+                .visible_user_keys_where(|name| name.starts_with("\\term:<"))
+                .into_iter()
+                .filter_map(|key| key.strip_prefix('\\').map(str::to_string)),
+        );
         // A constant is `our`-scoped too: one declared in a block that has
         // already ended (`{ constant c = 1 }; EVAL 'c'`) is still a GLOBAL
         // member. `our_vars` keeps a GLOBAL sigilless symbol under its `\name`
@@ -331,6 +345,8 @@ fn is_operator_routine_name(name: &str) -> bool {
             name.starts_with("prefix:") || name.starts_with("postfix:") || name.starts_with("postcircumfix:")
         }
         Some(b'c') => name.starts_with("circumfix:"),
+        // `sub term:<•>`: only its declaration makes the symbol a term.
+        Some(b't') => name.starts_with("term:"),
         _ => false,
     }
 }

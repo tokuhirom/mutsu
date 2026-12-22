@@ -17,7 +17,7 @@ pub(super) fn statement_empty() -> RakuAstNode {
     }
 }
 
-/// The `SemiList` of `(1; 2)`: one statement per section, and an empty
+/// The `SemiList` of `(1; 2)` / `[1; 2]`: one statement per section, and an empty
 /// section (`(1;;2)`) is a `Statement::Empty`.
 // Cost: O(n), n = nodes of the sections.
 pub(super) fn paren_semilist(
@@ -32,11 +32,7 @@ pub(super) fn paren_semilist(
                 [single] => view_expr(names, single)?,
                 _ => super::view::comma_list_node(names, items)?,
             };
-            let statement = if expression.class == RakuAstClass::StatementExpression {
-                expression
-            } else {
-                super::view::statement_expression(expression)
-            };
+            let statement = super::semilist_statement::of(expression);
             Ok(super::view::node_field(None, statement))
         })
         .collect::<Result<Vec<_>, ParseFailure>>()?;

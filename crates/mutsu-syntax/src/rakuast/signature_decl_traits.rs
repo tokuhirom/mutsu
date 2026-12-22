@@ -112,12 +112,15 @@ pub(super) fn with_declaration(target: &mut RakuAstNode, traits: &[RakuAstNode])
         class: RakuAstClass::VarDeclarationSimple,
         fields: vec![traits_field(traits)],
     };
+    // The group's trait takes the place of the element's own.
+    target.fields.retain(|f| f.name != Some("declaration"));
     target
         .fields
         .push(node_field(Some("declaration"), declaration));
 }
 
-/// The group default a `VarDeclaration::Signature` carries: the argument of
+/// The default a `VarDeclaration::Signature`, or the declaration of one of
+/// its elements, carries: the argument of
 /// its `is default(...)` trait.
 // Cost: O(t + n), t = traits, n = size of the argument.
 pub(super) fn group_default(

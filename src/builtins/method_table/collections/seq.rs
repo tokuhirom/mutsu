@@ -87,7 +87,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     narrow!("list", list_value),
     narrow!("Array", array_value, RowFlags::CONSUMES),
     narrow!("cache", cache, RowFlags::LAZY_OK),
-    narrow!("Capture", capture),
+    narrow!("Capture", capture, RowFlags::CONSUMES),
     narrow!("reverse", list::reverse, RowFlags::CONSUMES),
     narrow!("sink", sink, RowFlags::CONSUMES),
     narrow!("head", super::terminals::head_one, RowFlags::CONSUMES),

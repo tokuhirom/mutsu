@@ -1148,12 +1148,13 @@ impl Interpreter {
         // package the declaration is in (`GLOBAL` at the top level).
         let package = self.current_package();
         let saved_package_var = self.bind_trait_package(&package);
-        let call_result = match self
-            .try_imported_trait_mod("trait_mod:<is>", &[var_obj.clone(), named_arg.clone()])
-        {
-            Some(result) => result,
-            None => self.vm_call_function("trait_mod:<is>", vec![var_obj, named_arg]),
-        };
+        let call_result = self.at_trait_time(|vm| {
+            match vm.try_imported_trait_mod("trait_mod:<is>", &[var_obj.clone(), named_arg.clone()])
+            {
+                Some(result) => result,
+                None => vm.vm_call_function("trait_mod:<is>", vec![var_obj, named_arg]),
+            }
+        });
         self.restore_trait_package(saved_package_var);
         self.types.trait_capture.key = saved_writeback_key;
         let mixin_writeback = self.types.trait_capture.value.take();
@@ -1295,7 +1296,7 @@ impl Interpreter {
         if let Some(result) = self.try_lexical_trait_mod("trait_mod:<is>", &args) {
             return result;
         }
-        match self.vm_call_function("trait_mod:<is>", args.clone()) {
+        match self.at_trait_time(|vm| vm.vm_call_function("trait_mod:<is>", args.clone())) {
             Err(err) if Self::is_trait_mod_no_candidate(&err) => {
                 // The same resolution `&trait_mod:<is>` gets (module-scope
                 // lexicals included).
