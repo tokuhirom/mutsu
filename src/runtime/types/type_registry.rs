@@ -509,7 +509,9 @@ impl Interpreter {
     }
 
     /// [`Self::lookup_in_package_chain`] for a lookup anchored on running code:
-    /// the walk follows [`Self::package_lookup_scopes`], so a compound-named
+    /// the walk follows
+    /// [`TypeState::package_lookup_scopes`](crate::runtime::type_state::TypeState::package_lookup_scopes),
+    /// so a compound-named
     /// declaration (`class N::DateTime` at file scope) does not see the
     /// file-scope lexicals of package `N` — `our constant DateTime =
     /// N::DateTime` in `module N` must not shadow the core `DateTime` inside
