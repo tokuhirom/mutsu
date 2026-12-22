@@ -17170,6 +17170,13 @@ pub struct CompiledFunction {
     /// path unchanged, which is correct; TRIR never has to prove a negative
     /// about the rest of the program to decline (ADR-0110 §4).
     pub trir: Option<std::sync::Arc<crate::trir_ir::TrChunk>>,
+    /// A multi candidate's typed, resolved IR (#22600): compiled with the
+    /// same admission as [`Self::trir`], but kept apart from it, so every
+    /// path that runs `trir` on a name's routine still leaves a multi to its
+    /// dispatch. Only a call whose winner the dispatch already chose, and
+    /// whose dispatch frames nothing can read, runs it
+    /// (`vm_multi_trir_call`).
+    pub multi_trir: Option<std::sync::Arc<crate::trir_ir::TrChunk>>,
     /// Set of variable names declared locally in this function (via `my`).
     /// Used by the positional light call path to distinguish function-local vars
     /// (which should be restored after recursive calls) from captured outer vars
@@ -17976,6 +17983,7 @@ mod compiled_fns_identity {
             named_call_plan: None,
             deprecated_info: None,
             trir: None,
+            multi_trir: None,
             declared_locals: None,
             param_name_syms: Vec::new(),
             param_fast_types: Vec::new(),

@@ -285,8 +285,8 @@ fn fns_difference(a: &CompiledFns, b: &CompiledFns) -> Option<String> {
         if let Some(diff) = first_code_difference(&fa.code, &fb.code) {
             return Some(format!("routine {key} {diff}"));
         }
-        if crate::precomp_codec::encode(&fa.trir).ok()
-            != crate::precomp_codec::encode(&fb.trir).ok()
+        if crate::precomp_codec::encode(&(&fa.trir, &fa.multi_trir)).ok()
+            != crate::precomp_codec::encode(&(&fb.trir, &fb.multi_trir)).ok()
         {
             return Some(format!("routine {key} TRIR body differs"));
         }

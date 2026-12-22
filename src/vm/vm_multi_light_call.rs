@@ -211,6 +211,30 @@ impl Interpreter {
             self.drain_and_reconcile_after_cached_call(code);
             return Ok(true);
         }
+        // The winner runs on the tier an `only` sub with its body gets, with
+        // the dispatch frames only when something can read them
+        // (`vm_multi_trir_call`).
+        if cl.is_none()
+            && let Some(result) = self.try_multi_winner_trir(
+                code,
+                cf,
+                compiled_fns,
+                (name, name_sym),
+                &args,
+                (&hit.def, site),
+            )
+        {
+            let result = match result {
+                Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, cf.fetches_returned_proxy()))?,
+                Err(e) => {
+                    self.apply_pending_rw_writeback(code);
+                    return Err(e);
+                }
+            };
+            self.stack.push(result);
+            self.drain_and_reconcile_after_cached_call(code);
+            return Ok(true);
+        }
         self.stack.truncate(start);
         loan_env!(self, set_pending_callsite_line(cl));
         let pushed_dispatch = loan_env!(

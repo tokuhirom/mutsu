@@ -820,6 +820,7 @@ impl Compiler {
             named_call_plan: None,
             deprecated_info,
             trir: None,
+            multi_trir: None,
             declared_locals: None,
             param_name_syms: Vec::new(),
             param_fast_types: Vec::new(),
@@ -851,9 +852,10 @@ impl Compiler {
         // ADR-0110: the typed, resolved IR, when this routine's variables,
         // types and operand kinds are all statically known. The single site
         // that attaches one, so the eligibility gate and the chunk can never
-        // disagree about which routines have it. A `multi` declines because
-        // dispatch picks its candidate by signature at the call site, which
-        // is exactly the by-name resolution TRIR replaces; `is rw`/`is raw`
+        // disagree about which routines have it. A `multi` candidate's chunk
+        // goes to `multi_trir` instead, because dispatch picks its candidate
+        // by signature at the call site, which is exactly the by-name
+        // resolution TRIR replaces (#22600); `is rw`/`is raw`
         // on the ROUTINE decline because the caller then owns the returned
         // container. A routine that reads its call's capture
         // (`nqp::usecapture`, `nqp::p6argvmarray`) declines too: a TRIR entry
@@ -873,8 +875,7 @@ impl Compiler {
         // (`LexImportCall`, ADR-8751) declines too: TRIR compiles from the AST
         // and links its calls by name, so it would never consult the sets and
         // an imported routine would be an unknown function (#14140).
-        if !multi
-            && !is_rw
+        if !is_rw
             && !is_raw
             && !is_cached
             // Each call reports itself, which the TRIR entry does not do.
@@ -887,7 +888,7 @@ impl Compiler {
             && !cf.code.uses_callframe
             && cf.code.lexical_import_chains.is_empty()
         {
-            cf.trir = crate::trir_compile::compile_routine(
+            let chunk = crate::trir_compile::compile_routine(
                 crate::symbol::Symbol::intern(name),
                 param_defs,
                 params,
@@ -910,8 +911,15 @@ impl Compiler {
             );
             // ADR-19656: its generic calls wait for the scope that declares
             // their names.
-            if let Some(chunk) = &cf.trir {
+            if let Some(chunk) = &chunk {
                 self.trir_forward_queue(chunk, &frame_lexicals);
+            }
+            // A multi candidate's chunk runs only once its dispatch chose it
+            // (#22600), so it never becomes the name's `trir`.
+            if multi {
+                cf.multi_trir = chunk;
+            } else {
+                cf.trir = chunk;
             }
         }
         // Contribute this directly-nested named sub's cell-requiring capture set
