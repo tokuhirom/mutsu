@@ -145,7 +145,17 @@ impl Interpreter {
             return false;
         };
         let storable = |v: &Value| hash_slot_storable(v, old_gc.as_ref());
-        let plain_value = |v: &Value| !matches!(v.view(), ValueView::Scalar(..)) && storable(v);
+        // A pair made of a variable (`:$j` of a captured or `is copy` one)
+        // holds its container: `coerce_to_hash` stores what it holds now.
+        let held_scalar = |v: &Value| {
+            let held = v.deref_container();
+            held.is_inert_scalar_store_payload() && !held.is_nil()
+        };
+        let plain_value = |v: &Value| match v.view() {
+            ValueView::Scalar(..) => false,
+            ValueView::ContainerRef(..) => held_scalar(v),
+            _ => storable(v),
+        };
         // A Pair with a string key: `Pair` keeps the key as a string, and a
         // `ValuePair` (`$k => $v` with a computed key) holding a `Str` key is
         // the same entry to `coerce_to_hash`.

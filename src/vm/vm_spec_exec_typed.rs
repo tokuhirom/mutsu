@@ -96,12 +96,7 @@ impl Interpreter {
                     KV::F(f) => f,
                     _ => return None,
                 };
-                let at = usize::from(at);
-                let Some(OpCode::SmartMatchExpr { rhs_end, .. }) = body.ops.get(at) else {
-                    return None;
-                };
-                let nums =
-                    super::vm_spec_body_typed::const_num_rhs(body, at + 1, *rhs_end as usize)?;
+                let (_, nums) = run.spec.match_nums.iter().find(|(a, _)| *a == at)?;
                 let matched = nums
                     .iter()
                     .any(|n| if n.is_nan() { x.is_nan() } else { x == *n });

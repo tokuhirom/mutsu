@@ -45,12 +45,6 @@ pub(crate) fn method_array_slurpy_light(pd: &crate::ast::ParamDef) -> bool {
         && pd.trait_args.is_empty()
 }
 
-/// Whether `method_def` declares a light positional slurpy.
-// Cost: O(p), p = parameters.
-pub(crate) fn method_has_light_array_slurpy(method_def: &crate::runtime::MethodDef) -> bool {
-    method_def.param_defs.iter().any(method_array_slurpy_light)
-}
-
 /// Whether every positional argument past the `lead` ones the ordinary
 /// positional parameters take can be flattened without running code (see the
 /// module docs).

@@ -110,7 +110,7 @@ pub(crate) struct MethodCallPlan {
     /// so it is answered once here rather than by a parameter scan per call.
     pub(crate) named_slurpy: bool,
     /// For a method with a `*@x` the fast binder fills
-    /// (`method_has_light_array_slurpy`), its ordinary positional parameter
+    /// (`MethodDef::has_light_array_slurpy`), its ordinary positional parameter
     /// count: a replay checks the arguments past those.
     pub(crate) array_slurpy: Option<usize>,
     /// The lean frame binds every parameter without reading where its
@@ -558,7 +558,7 @@ impl Interpreter {
             container_params: def.has_container_params(),
             private,
             named_slurpy: crate::vm::vm_method_named_slurpy::method_has_light_named_slurpy(def),
-            array_slurpy: crate::vm::vm_method_array_slurpy::method_has_light_array_slurpy(def)
+            array_slurpy: def.has_light_array_slurpy()
                 .then(|| {
                     def.param_defs
                         .iter()
