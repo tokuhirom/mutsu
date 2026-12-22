@@ -8,6 +8,8 @@
 //! name may still hold the bare type object, which is accepted too.
 
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
+use crate::ast::Expr;
+use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
 
 /// Whether `value` is a `RakuAST::Name::Part`: a part node, or one of the
@@ -175,7 +177,11 @@ fn with_empty_edge(fields: &mut [RakuAstField], at_end: bool) {
 /// `::Array`, `::Int:D`: the view of a type term written after a leading
 /// `::`, its name (or its smiley's base type's) starting with the empty edge.
 // Cost: O(k), k = number of parts of the name.
-pub(super) fn leading_colons(mut node: RakuAstNode) -> RakuAstNode {
+pub(super) fn leading_colons(
+    names: &crate::scope::NameScope,
+    term: &Expr,
+) -> Result<RakuAstNode, ParseFailure> {
+    let mut node = super::view::view_expr(names, term)?;
     match node.class {
         RakuAstClass::TypeSimple | RakuAstClass::TermName => with_leading_empty(&mut node.fields),
         RakuAstClass::TypeDefinedness => {
@@ -185,7 +191,7 @@ pub(super) fn leading_colons(mut node: RakuAstNode) -> RakuAstNode {
         }
         _ => {}
     }
-    node
+    Ok(node)
 }
 
 /// Whether a `RakuAST::Name` starts with the empty edge (`::Foo`).
@@ -409,10 +415,25 @@ pub(super) fn apply_written_name(
     }
 }
 
+/// The view of the call `call`, whose routine name the program spells as
+/// `written` (`a:x(3)` for `a:x<3>`).
+// Cost: that of the call's view, plus O(n), n = length of the written name.
+pub(super) fn called_as(
+    names: &crate::scope::NameScope,
+    call: &Expr,
+    written: &str,
+) -> Result<RakuAstNode, ParseFailure> {
+    let mut node = super::view::view_expr(names, call)?;
+    if let Expr::Call { name, .. } | Expr::UserRoutineCall { name, .. } = call {
+        set_written_name(names, &mut node, name.as_str(), written);
+    }
+    Ok(node)
+}
+
 /// Put the operator or extended name `canonical` on the `name` field of `node`
 /// as `written` spells it.
 // Cost: O(n), n = length of the written name.
-pub(super) fn set_written_name(
+fn set_written_name(
     names: &crate::scope::NameScope,
     node: &mut RakuAstNode,
     canonical: &str,
